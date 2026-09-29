@@ -9,7 +9,7 @@
 A **Child Safety Engine** egy hardveresen optimalizált, szülői felügyeletet biztosító háttérszolgáltatás Android eszközökre (tesztelve: Samsung Galaxy A33 5G, Android 14 / One UI 6). A rendszer valós időben, közvetlenül az eszköz processzorán és memóriájában elemzi a képernyő tartalmát, felismeri a nem kívánt felnőtt/szexuális tartalmakat, és azonnal, villódzásmentesen kitakarja a veszélyes területeket vagy teljes zárolást aktivál anélkül, hogy a felhasználói érintéseket blokkolná.
 
 ---
-
+sss
 ## 🌟 Főbb Képességek és Funkciók
 
 1. **🧠 Valós Idejű Mesterséges Intelligencia (NudeNet YOLOv8):**
