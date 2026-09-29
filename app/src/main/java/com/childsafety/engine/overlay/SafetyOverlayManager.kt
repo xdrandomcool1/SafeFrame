@@ -22,9 +22,22 @@ class SafetyOverlayManager(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val debounceFilter = DebounceFilter(persistenceMs = 300L)
+    private val debounceFilter = DebounceFilter(persistenceMs = 1200L)
 
-    private val plateViews = mutableListOf<MaskPlateView>()
+    private class TrackedPlate(
+        val plate: MaskPlateView,
+        var params: WindowManager.LayoutParams,
+        var lastCenterX: Int,
+        var lastCenterY: Int,
+        var targetBounds: Rect,
+        var lastSeenMs: Long,
+        var stableWidth: Int,
+        var stableHeight: Int,
+        var stableX: Int,
+        var stableY: Int
+    )
+
+    private val trackedPlates = mutableListOf<TrackedPlate>()
     private var fullScreenBlockView: FullScreenBlockView? = null
     private var isAttached = false
 
@@ -115,130 +128,224 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // 2. Handle Multi-Window Regional Plates with Stacking Support
+        // 2. Spatial Tracking & Anti-Jitter Deadband Plate Management
         val screenW = context.resources.displayMetrics.widthPixels
         val screenH = context.resources.displayMetrics.heightPixels
+        val now = System.currentTimeMillis()
 
-        while (plateViews.size < masks.size) {
-            val plate = MaskPlateView(context)
-            plateViews.add(plate)
+        if (masks.isEmpty()) {
+            val it = trackedPlates.iterator()
+            while (it.hasNext()) {
+                val tp = it.next()
+                if (now - tp.lastSeenMs > 1200L) {
+                    try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
+                    it.remove()
+                }
+            }
+            updateStackIndices()
+            return
         }
 
-        for (i in masks.indices) {
-            val mask = masks[i]
-            val plate = plateViews[i]
-            plate.setRegion(mask)
-            plate.stackIndex = i + 1
-            plate.stackTotal = masks.size
-            plate.isStackedMode = isStackModeEnabled
+        // Match incoming masks to existing plates spatially by Euclidean distance
+        val unmatchedIncoming = masks.toMutableList()
+        val matchedPlates = mutableSetOf<TrackedPlate>()
 
-            val bounds = mask.screenBounds
+        while (unmatchedIncoming.isNotEmpty()) {
+            var bestDist = Double.MAX_VALUE
+            var bestMaskIdx = -1
+            var bestPlate: TrackedPlate? = null
 
-            // Calculate card dimensions
-            val cardW = if (isStackModeEnabled) {
-                minOf(screenW - 60, 560)
-            } else {
-                minOf(screenW - 20, maxOf(340, bounds.width()))
-            }
-            val cardH = if (isStackModeEnabled) {
-                320
-            } else {
-                minOf(screenH - 80, maxOf(240, bounds.height()))
-            }
+            for (mIdx in unmatchedIncoming.indices) {
+                val mask = unmatchedIncoming[mIdx]
+                val mCx = mask.screenBounds.centerX()
+                val mCy = mask.screenBounds.centerY()
 
-            // Calculate card position (Stacked deck in center vs. centered over content)
-            val posX: Int
-            val posY: Int
-
-            if (isStackModeEnabled && masks.size > 1) {
-                val baseX = (screenW - cardW) / 2
-                val baseY = (screenH - cardH) / 2 - 60
-                val offset = (i - masks.size / 2) * 32
-                posX = (baseX + offset).coerceIn(20, screenW - cardW - 20)
-                posY = (baseY + offset).coerceIn(60, screenH - cardH - 60)
-            } else {
-                val targetX = bounds.centerX() - cardW / 2
-                val targetY = bounds.centerY() - cardH / 2
-                posX = targetX.coerceIn(10, maxOf(10, screenW - cardW - 10))
-                posY = targetY.coerceIn(40, maxOf(40, screenH - cardH - 40))
+                for (tp in trackedPlates) {
+                    if (tp in matchedPlates) continue
+                    val dist = Math.hypot((mCx - tp.lastCenterX).toDouble(), (mCy - tp.lastCenterY).toDouble())
+                    if (dist < 260.0 && dist < bestDist) {
+                        bestDist = dist
+                        bestMaskIdx = mIdx
+                        bestPlate = tp
+                    }
+                }
             }
 
-            val params = plate.windowParams ?: WindowManager.LayoutParams(
-                cardW,
-                cardH,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    @Suppress("DEPRECATION")
-                    WindowManager.LayoutParams.TYPE_PHONE
-                },
+            if (bestPlate != null && bestMaskIdx >= 0) {
+                val mask = unmatchedIncoming.removeAt(bestMaskIdx)
+                matchedPlates.add(bestPlate)
+                bestPlate.lastSeenMs = now
+                bestPlate.targetBounds = mask.screenBounds
+                bestPlate.lastCenterX = mask.screenBounds.centerX()
+                bestPlate.lastCenterY = mask.screenBounds.centerY()
+                bestPlate.plate.setRegion(mask)
+            } else {
+                break
+            }
+        }
+
+        // Add brand-new plates for new detections
+        for (newMask in unmatchedIncoming) {
+            val plate = MaskPlateView(context)
+            val bounds = newMask.screenBounds
+            val initialW = minOf(screenW - 20, maxOf(340, bounds.width() + 40))
+            val initialH = minOf(screenH - 80, maxOf(240, bounds.height() + 40))
+            val initialX = (bounds.centerX() - initialW / 2).coerceIn(10, maxOf(10, screenW - initialW - 10))
+            val initialY = (bounds.centerY() - initialH / 2).coerceIn(40, maxOf(40, screenH - initialH - 40))
+
+            val params = WindowManager.LayoutParams(
+                initialW, initialH,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
+                x = initialX
+                y = initialY
                 alpha = 1.0f
             }
 
-            params.width = cardW
-            params.height = cardH
-            if (!plate.isDragging) {
-                params.x = posX
-                params.y = posY
-            }
             plate.windowParams = params
+            plate.setRegion(newMask)
 
-            // Interactive Drag and Drop to reposition or stack windows manually
-            plate.onDragMove = { newX, newY ->
-                params.x = newX
-                params.y = newY
-                try {
-                    windowManager.updateViewLayout(plate, params)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
+            val tp = TrackedPlate(
+                plate = plate,
+                params = params,
+                lastCenterX = bounds.centerX(),
+                lastCenterY = bounds.centerY(),
+                targetBounds = bounds,
+                lastSeenMs = now,
+                stableWidth = initialW,
+                stableHeight = initialH,
+                stableX = initialX,
+                stableY = initialY
+            )
+            trackedPlates.add(tp)
+            matchedPlates.add(tp)
 
-            // Bring tapped window to the front
-            plate.onBringToFront = {
-                bringPlateToFront(plate)
-            }
+            setupPlateListeners(tp)
 
-            // Toggle unified stack mode
-            plate.onToggleStackRequested = {
-                toggleStackMode(masks)
-            }
-
-            // Dismiss single plate
-            plate.onUnlockRequested = {
-                dismissPlate(plate)
-            }
-
-            if (plate.parent == null) {
-                try {
-                    windowManager.addView(plate, params)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            } else {
-                try {
-                    windowManager.updateViewLayout(plate, params)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+            try {
+                windowManager.addView(plate, params)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
         }
 
-        // Remove unused plates
-        while (plateViews.size > masks.size) {
-            val excess = plateViews.removeAt(plateViews.size - 1)
-            try {
-                windowManager.removeView(excess)
-            } catch (e: Exception) {}
+        // Expire plates that have not been seen for > 1500ms
+        val it = trackedPlates.iterator()
+        while (it.hasNext()) {
+            val tp = it.next()
+            if (tp !in matchedPlates && (now - tp.lastSeenMs > 1500L)) {
+                try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
+                it.remove()
+            }
+        }
+
+        // Update layout with Deadband (Freeze on static screen, follow on scroll)
+        val totalPlates = trackedPlates.size
+        for ((idx, tp) in trackedPlates.withIndex()) {
+            tp.plate.stackIndex = idx + 1
+            tp.plate.stackTotal = totalPlates
+            tp.plate.isStackedMode = isStackModeEnabled
+
+            if (tp.plate.isDragging) {
+                // User is physically dragging this plate: do not modify position!
+                continue
+            }
+
+            val bounds = tp.targetBounds
+
+            if (isStackModeEnabled && totalPlates > 1) {
+                val cardW = minOf(screenW - 60, 560)
+                val cardH = 320
+                val baseX = (screenW - cardW) / 2
+                val baseY = (screenH - cardH) / 2 - 60
+                val offset = (idx - totalPlates / 2) * 32
+                val posX = (baseX + offset).coerceIn(20, screenW - cardW - 20)
+                val posY = (baseY + offset).coerceIn(60, screenH - cardH - 60)
+
+                var needUpdate = false
+                if (tp.params.x != posX || tp.params.y != posY || tp.params.width != cardW || tp.params.height != cardH) {
+                    tp.params.x = posX
+                    tp.params.y = posY
+                    tp.params.width = cardW
+                    tp.params.height = cardH
+                    needUpdate = true
+                }
+                if (needUpdate) {
+                    try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
+                }
+            } else {
+                // Sizing adapts to thumbnail
+                val desiredW = minOf(screenW - 20, maxOf(340, bounds.width() + 40))
+                val desiredH = minOf(screenH - 80, maxOf(240, bounds.height() + 40))
+
+                // Size deadband: 24px threshold kills resizing jitter
+                if (Math.abs(desiredW - tp.stableWidth) > 24) {
+                    tp.stableWidth = desiredW
+                }
+                if (Math.abs(desiredH - tp.stableHeight) > 24) {
+                    tp.stableHeight = desiredH
+                }
+
+                val targetX = (bounds.centerX() - tp.stableWidth / 2).coerceIn(10, maxOf(10, screenW - tp.stableWidth - 10))
+                val targetY = (bounds.centerY() - tp.stableHeight / 2).coerceIn(40, maxOf(40, screenH - tp.stableHeight - 40))
+
+                // Position deadband: 16px threshold completely eliminates jitter on static view!
+                if (Math.abs(targetX - tp.stableX) > 16) {
+                    tp.stableX = targetX
+                }
+                if (Math.abs(targetY - tp.stableY) > 16) {
+                    tp.stableY = targetY
+                }
+
+                var needUpdate = false
+                if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {
+                    tp.params.x = tp.stableX
+                    tp.params.y = tp.stableY
+                    tp.params.width = tp.stableWidth
+                    tp.params.height = tp.stableHeight
+                    needUpdate = true
+                }
+                if (needUpdate) {
+                    try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
+                }
+            }
         }
 
         updateStackIndices()
+    }
+
+    private fun setupPlateListeners(tp: TrackedPlate) {
+        val plate = tp.plate
+        val params = tp.params
+
+        plate.onDragMove = { newX, newY ->
+            params.x = newX
+            params.y = newY
+            tp.stableX = newX
+            tp.stableY = newY
+            try {
+                windowManager.updateViewLayout(plate, params)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        plate.onBringToFront = {
+            bringPlateToFront(plate)
+        }
+
+        plate.onToggleStackRequested = {
+            toggleStackMode()
+        }
+
+        plate.onUnlockRequested = {
+            dismissPlate(plate)
+        }
     }
 
     /**
@@ -256,12 +363,13 @@ class SafetyOverlayManager(private val context: Context) {
      * Re-orders windows in WindowManager to bring the selected plate to top of z-order.
      */
     fun bringPlateToFront(plate: MaskPlateView) {
-        if (plate.parent != null && plate.windowParams != null) {
+        val tp = trackedPlates.find { it.plate === plate } ?: return
+        if (plate.parent != null) {
             try {
                 windowManager.removeView(plate)
-                windowManager.addView(plate, plate.windowParams)
-                if (plateViews.remove(plate)) {
-                    plateViews.add(plate)
+                windowManager.addView(plate, tp.params)
+                if (trackedPlates.remove(tp)) {
+                    trackedPlates.add(tp)
                     updateStackIndices()
                 }
             } catch (e: Exception) {
@@ -271,30 +379,34 @@ class SafetyOverlayManager(private val context: Context) {
     }
 
     private fun updateStackIndices() {
-        for (i in plateViews.indices) {
-            plateViews[i].stackIndex = i + 1
-            plateViews[i].stackTotal = plateViews.size
-            plateViews[i].postInvalidate()
+        val total = trackedPlates.size
+        for ((i, tp) in trackedPlates.withIndex()) {
+            tp.plate.stackIndex = i + 1
+            tp.plate.stackTotal = total
+            tp.plate.postInvalidate()
         }
     }
 
     fun dismissPlate(plate: MaskPlateView) {
         mainHandler.post {
-            try {
-                windowManager.removeView(plate)
-            } catch (e: Exception) {}
-            plateViews.remove(plate)
-            updateStackIndices()
+            val tp = trackedPlates.find { it.plate === plate }
+            if (tp != null) {
+                try {
+                    windowManager.removeView(plate)
+                } catch (e: Exception) {}
+                trackedPlates.remove(tp)
+                updateStackIndices()
+            }
         }
     }
 
     private fun removeAllPlates() {
-        for (plate in plateViews) {
+        for (tp in trackedPlates) {
             try {
-                windowManager.removeView(plate)
+                windowManager.removeView(tp.plate)
             } catch (e: Exception) {}
         }
-        plateViews.clear()
+        trackedPlates.clear()
     }
 
     fun dismissFullScreenBlock() {

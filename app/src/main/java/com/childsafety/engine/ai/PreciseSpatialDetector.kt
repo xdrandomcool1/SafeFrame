@@ -30,12 +30,12 @@ class PreciseSpatialDetector(
     private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
     private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.15f
+    val defaultConfidenceThreshold: Float = 0.12f
 ) {
     companion object {
         const val DEFAULT_PORTRAIT_W = 288
         const val DEFAULT_PORTRAIT_H = 640
-        private const val MAX_DETECTIONS = 40
+        private const val MAX_DETECTIONS = 50
         private const val IOU_THRESHOLD = 0.45f
 
         // Sensitive classes from NudeNet 18-class taxonomy:
@@ -138,7 +138,7 @@ class PreciseSpatialDetector(
                 val inShape = interp.getInputTensor(0).shape()
                 val outBoxesShape = interp.getOutputTensor(0).shape()
 
-                inputSize = inShape.getOrNull(1) ?: INPUT_SIZE
+                inputSize = inShape.getOrNull(1) ?: 320
                 maxDetections = outBoxesShape.getOrNull(1) ?: MAX_DETECTIONS
 
                 inputBuffer = ByteBuffer.allocateDirect(1 * inputSize * inputSize * 3).apply {
@@ -163,28 +163,32 @@ class PreciseSpatialDetector(
         val startTime = System.nanoTime()
         val detections = mutableListOf<DetectedObject>()
 
-        // 1. Prepare Letterbox input (preserve aspect ratio)
-        letterboxCanvas.drawColor(Color.BLACK)
+        // 1. Direct aspect-ratio matched scaling (Zero black bars, maximum detail capture)
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val scale = minOf(INPUT_SIZE.toFloat() / srcW, INPUT_SIZE.toFloat() / srcH)
-        val targetW = (srcW * scale).toInt()
-        val targetH = (srcH * scale).toInt()
-        val left = (INPUT_SIZE - targetW) / 2
-        val top = (INPUT_SIZE - targetH) / 2
+        val isPortrait = srcH >= srcW
+        val targetW = if (isPortrait) DEFAULT_PORTRAIT_W else DEFAULT_PORTRAIT_H
+        val targetH = if (isPortrait) DEFAULT_PORTRAIT_H else DEFAULT_PORTRAIT_W
 
-        val dstRect = Rect(left, top, left + targetW, top + targetH)
-        letterboxCanvas.drawBitmap(srcBitmap, null, dstRect, letterboxPaint)
+        if (targetW != currentModelW || targetH != currentModelH) {
+            currentModelW = targetW
+            currentModelH = targetH
+            scaledBitmap.recycle()
+            scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            scaledCanvas = Canvas(scaledBitmap)
+        }
+
+        scaledCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
 
         // 2. Execute ONNX Runtime if available (Genuine NudeNet model)
         val session = ortSession
         val env = ortEnv
         if (session != null && env != null) {
-            letterboxBitmap.getPixels(pixelBuffer, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
+            scaledBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
 
-            // Fill float buffer in NCHW format: [1, 3, 320, 320] using fast precomputed lookup table
+            // Fill float buffer in NCHW format: [1, 3, targetH, targetW] using fast precomputed lookup table
             onnxFloatBuffer.rewind()
-            val totalPixels = INPUT_SIZE * INPUT_SIZE
+            val totalPixels = targetW * targetH
 
             // Red channel
             for (i in 0 until totalPixels) {
@@ -200,7 +204,7 @@ class PreciseSpatialDetector(
             }
             onnxFloatBuffer.rewind()
 
-            val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong()))
+            val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
             val results = session.run(mapOf(session.inputNames.first() to inputTensor))
             val candidateDetections = mutableListOf<DetectedObject>()
 
@@ -208,10 +212,10 @@ class PreciseSpatialDetector(
                 val rawOutput = results[0].value
                 android.util.Log.d("SafetyEngine", "rawOutput type: ${rawOutput?.javaClass?.name}")
 
-                // YOLOv8 output format is [1, 22, 2100]
+                // YOLOv8 output format is [1, 22, N]
                 if (rawOutput is Array<*> && rawOutput.isNotEmpty() && rawOutput[0] is Array<*>) {
                     @Suppress("UNCHECKED_CAST")
-                    val matrix = rawOutput[0] as Array<FloatArray> // [22, 2100]
+                    val matrix = rawOutput[0] as Array<FloatArray> // [22, N]
                     val numPredictions = matrix[0].size
 
                     var globalMaxScore = 0f
@@ -239,7 +243,7 @@ class PreciseSpatialDetector(
                             val femaleFace = matrix[4 + 1][col]
                             val maleFace = matrix[4 + 12][col]
                             val maxFace = max(femaleFace, maleFace)
-                            if (maxFace > 0.60f && maxFace > bestSensitiveScore * 1.5f) {
+                            if (maxFace > 0.70f && maxFace > bestSensitiveScore * 2.5f) {
                                 continue
                             }
 
@@ -250,20 +254,18 @@ class PreciseSpatialDetector(
                                 val w = matrix[2][col]
                                 val h = matrix[3][col]
 
-                                val x1 = max(0f, (cx - w / 2f) / INPUT_SIZE.toFloat())
-                                val y1 = max(0f, (cy - h / 2f) / INPUT_SIZE.toFloat())
-                                val x2 = min(1f, (cx + w / 2f) / INPUT_SIZE.toFloat())
-                                val y2 = min(1f, (cy + h / 2f) / INPUT_SIZE.toFloat())
+                                val x1 = (cx - w / 2f) / targetW.toFloat()
+                                val y1 = (cy - h / 2f) / targetH.toFloat()
+                                val x2 = (cx + w / 2f) / targetW.toFloat()
+                                val y2 = (cy + h / 2f) / targetH.toFloat()
 
-                                val letterboxedRect = RectF(x1, y1, x2, y2)
-                                val unletterboxed = CoordinateTransformer.unletterboxNormalizedBox(
-                                    box = letterboxedRect,
-                                    srcWidth = srcW,
-                                    srcHeight = srcH,
-                                    modelInputWidth = INPUT_SIZE,
-                                    modelInputHeight = INPUT_SIZE
+                                val normalRect = RectF(
+                                    x1.coerceIn(0f, 1f),
+                                    y1.coerceIn(0f, 1f),
+                                    x2.coerceIn(0f, 1f),
+                                    y2.coerceIn(0f, 1f)
                                 )
-                                candidateDetections.add(DetectedObject(category, bestSensitiveScore, unletterboxed))
+                                candidateDetections.add(DetectedObject(category, bestSensitiveScore, normalRect))
                             }
                         }
                     }
@@ -285,8 +287,10 @@ class PreciseSpatialDetector(
             val activeInterpreter = interpreter
             if (activeInterpreter != null) {
                 inputBuffer.rewind()
+                val tfliteBitmap = Bitmap.createScaledBitmap(srcBitmap, inputSize, inputSize, true)
                 val pixels = IntArray(inputSize * inputSize)
-                letterboxBitmap.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
+                tfliteBitmap.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
+                tfliteBitmap.recycle()
 
                 for (pixel in pixels) {
                     inputBuffer.put(((pixel shr 16) and 0xFF).toByte())
@@ -396,5 +400,8 @@ class PreciseSpatialDetector(
         ortEnv = null
         interpreter?.close()
         interpreter = null
+        if (!scaledBitmap.isRecycled) {
+            scaledBitmap.recycle()
+        }
     }
 }

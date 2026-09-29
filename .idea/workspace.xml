@@ -11,18 +11,10 @@
   <component name="ChangeListManager">
     <list default="true" id="5a3c5bad-3a4c-4c5b-ad40-6ac430a80ea6" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/MainActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/MainActivity.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ai/PreciseSpatialDetector.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ai/PreciseSpatialDetector.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/capture/MediaProjectionService.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/capture/MediaProjectionService.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/capture/ScreenFrameProcessor.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/capture/ScreenFrameProcessor.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/FullScreenBlockView.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/FullScreenBlockView.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/MaskPlateView.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/MaskPlateView.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/DebounceFilter.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/DebounceFilter.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/SafetyOverlayManager.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/overlay/SafetyOverlayManager.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/policy/ParentalProfile.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/policy/ParentalProfile.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/policy/PolicyEngine.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/policy/PolicyEngine.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MainScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MainScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/test/java/com/childsafety/engine/ChangeDetectorTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/com/childsafety/engine/ChangeDetectorTest.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/test/java/com/childsafety/engine/PolicyEngineTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/com/childsafety/engine/PolicyEngineTest.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -43,7 +35,12 @@
       <state>
         <projects_view>
           <tree_state>
-            <expand />
+            <expand>
+              <path>
+                <item name="" type="6a2764b6:ExternalProjectsStructure$RootNode" />
+                <item name="ChildSafetyEngine" type="f1a62948:ProjectNode" />
+              </path>
+            </expand>
             <select />
           </tree_state>
         </projects_view>

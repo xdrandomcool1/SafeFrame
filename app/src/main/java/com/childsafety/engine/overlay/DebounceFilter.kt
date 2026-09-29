@@ -8,7 +8,7 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
  * without flickering or premature mask disappearance when the screen is static.
  */
 class DebounceFilter(
-    private var persistenceMs: Long = 300L // Fast coordinate smoothing
+    private var persistenceMs: Long = 1200L // 1200ms temporal persistence prevents flickering
 ) {
     data class ActiveMaskEntry(
         var region: ResolvedMaskRegion,
@@ -23,25 +23,41 @@ class DebounceFilter(
 
     /**
      * Updates tracked regions with new detections.
-     * Retains active regions across frames while policy engine requests masking,
-     * but immediately clears all entries when policy engine resolves an empty mask list (safe navigation).
+     * Retains active regions across frames without flickering when screen is static.
      */
     @Synchronized
     fun filter(incomingRegions: List<ResolvedMaskRegion>, currentTimeMs: Long = System.currentTimeMillis()): List<ResolvedMaskRegion> {
         if (incomingRegions.isEmpty()) {
-            activeEntries.clear()
-            return emptyList()
+            // Keep recent active entries until they expire through persistenceMs
+            activeEntries.removeAll { entry ->
+                (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
+            }
+            return activeEntries.map { it.region }
         }
 
         for (incoming in incomingRegions) {
             val matching = activeEntries.firstOrNull { existing ->
-                existing.region.category == incoming.category &&
-                        calculateIoU(existing.region.screenBounds, incoming.screenBounds) > 0.15f
+                val iou = calculateIoU(existing.region.screenBounds, incoming.screenBounds)
+                val dist = Math.hypot(
+                    (existing.region.screenBounds.centerX() - incoming.screenBounds.centerX()).toDouble(),
+                    (existing.region.screenBounds.centerY() - incoming.screenBounds.centerY()).toDouble()
+                )
+                iou > 0.15f || dist < 140.0
             }
 
             if (matching != null) {
-                // Update bounds smoothly to current detection
-                matching.region = incoming
+                // Stabilize bounding box with a 14px deadband to eliminate micro-jitter
+                val oldB = matching.region.screenBounds
+                val newB = incoming.screenBounds
+                val left = if (Math.abs(newB.left - oldB.left) > 14) newB.left else oldB.left
+                val top = if (Math.abs(newB.top - oldB.top) > 14) newB.top else oldB.top
+                val right = if (Math.abs(newB.right - oldB.right) > 14) newB.right else oldB.right
+                val bottom = if (Math.abs(newB.bottom - oldB.bottom) > 14) newB.bottom else oldB.bottom
+
+                matching.region = incoming.copy(
+                    screenBounds = Rect(left, top, right, bottom),
+                    confidence = maxOf(matching.region.confidence, incoming.confidence)
+                )
                 matching.lastSeenTimestamp = currentTimeMs
             } else {
                 activeEntries.add(ActiveMaskEntry(incoming, currentTimeMs))
