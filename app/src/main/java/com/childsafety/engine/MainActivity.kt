@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.security.ParentalSecurityManager
 import com.childsafety.engine.ui.MainScreen
@@ -146,6 +147,12 @@ class MainActivity : ComponentActivity() {
                             generatedRecoveryCode = recoveryCode
                             Toast.makeText(this, "Új szülői PIN beállítva!", Toast.LENGTH_SHORT).show()
                         }
+                    },
+                    onTriggerTestStack = {
+                        triggerTestStackWindows()
+                    },
+                    onDismissTestStack = {
+                        dismissTestStackWindows()
                     }
                 )
             }
@@ -213,5 +220,39 @@ class MainActivity : ComponentActivity() {
         }
         startService(stopIntent)
         isServiceRunning = false
+    }
+
+    private var standaloneOverlayManager: SafetyOverlayManager? = null
+
+    private fun triggerTestStackWindows() {
+        if (!hasOverlayPermission) {
+            requestOverlayPermission()
+            return
+        }
+        if (MediaProjectionService.isServiceRunning) {
+            val testIntent = Intent(this, MediaProjectionService::class.java).apply {
+                action = MediaProjectionService.ACTION_TEST_STACK
+            }
+            startService(testIntent)
+        } else {
+            if (standaloneOverlayManager == null) {
+                standaloneOverlayManager = SafetyOverlayManager(this)
+            }
+            standaloneOverlayManager?.attach()
+            standaloneOverlayManager?.showTestStackedWindows()
+        }
+        Toast.makeText(this, "📚 3 blokkoló ablak megnyitva stack módban! Mozgathatod vagy szétnyithatod őket.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun dismissTestStackWindows() {
+        if (MediaProjectionService.isServiceRunning) {
+            val dismissIntent = Intent(this, MediaProjectionService::class.java).apply {
+                action = MediaProjectionService.ACTION_DISMISS_TEST_STACK
+            }
+            startService(dismissIntent)
+        } else {
+            standaloneOverlayManager?.dismissAllOverlays()
+        }
+        Toast.makeText(this, "Teszt ablakok bezárva.", Toast.LENGTH_SHORT).show()
     }
 }

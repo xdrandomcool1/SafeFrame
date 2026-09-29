@@ -73,4 +73,29 @@ class PolicyEngineTest {
         assertFalse(decision.isFullScreenBlocked)
         assertTrue(decision.regionsToMask.isEmpty())
     }
+
+    @Test
+    fun testMultipleDetectionsCreateMultipleBlockingRegions() {
+        val engine = PolicyEngine(ParentalProfile.CHILD)
+        val detections = listOf(
+            DetectedObject(
+                category = SafetyCategory.NUDITY,
+                confidence = 0.85f,
+                boundingBox = RectF(0.1f, 0.1f, 0.3f, 0.3f)
+            ),
+            DetectedObject(
+                category = SafetyCategory.WEAPONS,
+                confidence = 0.80f,
+                boundingBox = RectF(0.6f, 0.6f, 0.8f, 0.8f)
+            )
+        )
+        val evaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            detections = detections
+        )
+        val decision = engine.evaluate(evaluation, 1080, 2400)
+        assertFalse(decision.isFullScreenBlocked)
+        assertEquals(2, decision.regionsToMask.size)
+    }
 }
+

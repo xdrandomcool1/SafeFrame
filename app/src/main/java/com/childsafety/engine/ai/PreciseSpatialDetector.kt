@@ -27,32 +27,44 @@ import kotlin.math.min
  */
 class PreciseSpatialDetector(
     private val context: Context,
-    private val onnxModelAssetPath: String = "models/nudenet_320n_int8.onnx",
-    private val fallbackOnnxAssetPath: String = "models/nudenet_320n.onnx",
+    private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
+    private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.20f
+    val defaultConfidenceThreshold: Float = 0.15f
 ) {
     companion object {
-        const val INPUT_SIZE = 320
-        private const val MAX_DETECTIONS = 20
+        const val DEFAULT_PORTRAIT_W = 288
+        const val DEFAULT_PORTRAIT_H = 640
+        private const val MAX_DETECTIONS = 40
         private const val IOU_THRESHOLD = 0.45f
+
+        // Sensitive classes from NudeNet 18-class taxonomy:
+        // 0: FEMALE_GENITALIA_COVERED, 2: BUTTOCKS_EXPOSED, 3: FEMALE_BREAST_EXPOSED,
+        // 4: FEMALE_GENITALIA_EXPOSED, 5: MALE_BREAST_EXPOSED, 6: ANUS_EXPOSED,
+        // 13: BELLY_EXPOSED, 14: MALE_GENITALIA_EXPOSED, 15: ANUS_COVERED,
+        // 16: FEMALE_BREAST_COVERED, 17: BUTTOCKS_COVERED
+        private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
     }
 
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
 
     private var interpreter: Interpreter? = null
-    private var inputSize = INPUT_SIZE
+    private var inputSize = 320
     private var maxDetections = MAX_DETECTIONS
 
-    // Float buffer for ONNX (NCHW 1x3x320x320)
-    private val onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * INPUT_SIZE * INPUT_SIZE)
-    // Precomputed normalization lookup table (replaces 300,000 float divisions per frame)
+    private var currentModelW = DEFAULT_PORTRAIT_W
+    private var currentModelH = DEFAULT_PORTRAIT_H
+    private val maxPixels = 640 * 288 // 184,320 pixels
+
+    // Float buffer for ONNX (NCHW 1x3xHxW)
+    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * maxPixels)
+    // Precomputed normalization lookup table (replaces float divisions per frame)
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
-    private val pixelBuffer = IntArray(INPUT_SIZE * INPUT_SIZE)
+    private var pixelBuffer = IntArray(maxPixels)
 
     // TFLite buffers
-    private var inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(1 * INPUT_SIZE * INPUT_SIZE * 3).apply {
+    private var inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(1 * 320 * 320 * 3).apply {
         order(ByteOrder.nativeOrder())
     }
     private var outputBoxes = Array(1) { Array(MAX_DETECTIONS) { FloatArray(4) } }
@@ -60,9 +72,9 @@ class PreciseSpatialDetector(
     private var outputScores = Array(1) { FloatArray(MAX_DETECTIONS) }
     private var outputCount = FloatArray(1)
 
-    private val letterboxBitmap = Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888)
-    private val letterboxCanvas = Canvas(letterboxBitmap)
-    private val letterboxPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var scaledBitmap = Bitmap.createBitmap(currentModelW, currentModelH, Bitmap.Config.ARGB_8888)
+    private var scaledCanvas = Canvas(scaledBitmap)
+    private val scaledPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
         tryLoadModels()
@@ -201,30 +213,37 @@ class PreciseSpatialDetector(
                     @Suppress("UNCHECKED_CAST")
                     val matrix = rawOutput[0] as Array<FloatArray> // [22, 2100]
                     val numPredictions = matrix[0].size
-                    val numClasses = matrix.size - 4
 
                     var globalMaxScore = 0f
                     var globalMaxClass = -1
 
                     for (col in 0 until numPredictions) {
-                        var bestScore = 0f
-                        var bestClassId = -1
+                        var bestSensitiveScore = 0f
+                        var bestSensitiveClassId = -1
 
-                        for (cls in 0 until numClasses) {
+                        for (cls in SENSITIVE_CLASSES) {
                             val score = matrix[4 + cls][col]
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestClassId = cls
+                            if (score > bestSensitiveScore) {
+                                bestSensitiveScore = score
+                                bestSensitiveClassId = cls
                             }
                         }
 
-                        if (bestScore > globalMaxScore) {
-                            globalMaxScore = bestScore
-                            globalMaxClass = bestClassId
+                        if (bestSensitiveScore > globalMaxScore) {
+                            globalMaxScore = bestSensitiveScore
+                            globalMaxClass = bestSensitiveClassId
                         }
 
-                        if (bestScore >= defaultConfidenceThreshold && bestClassId != -1) {
-                            val category = mapNudeNetClassToCategory(bestClassId)
+                        if (bestSensitiveScore >= defaultConfidenceThreshold && bestSensitiveClassId != -1) {
+                            // Check if this anchor box is primarily a face to prevent false alarms on safe portraits
+                            val femaleFace = matrix[4 + 1][col]
+                            val maleFace = matrix[4 + 12][col]
+                            val maxFace = max(femaleFace, maleFace)
+                            if (maxFace > 0.60f && maxFace > bestSensitiveScore * 1.5f) {
+                                continue
+                            }
+
+                            val category = mapNudeNetClassToCategory(bestSensitiveClassId)
                             if (category != null) {
                                 val cx = matrix[0][col]
                                 val cy = matrix[1][col]
@@ -244,7 +263,7 @@ class PreciseSpatialDetector(
                                     modelInputWidth = INPUT_SIZE,
                                     modelInputHeight = INPUT_SIZE
                                 )
-                                candidateDetections.add(DetectedObject(category, bestScore, unletterboxed))
+                                candidateDetections.add(DetectedObject(category, bestSensitiveScore, unletterboxed))
                             }
                         }
                     }
@@ -317,7 +336,7 @@ class PreciseSpatialDetector(
         for (candidate in sorted) {
             var shouldSelect = true
             for (chosen in selected) {
-                if (chosen.category == candidate.category && calculateIoU(chosen.boundingBox, candidate.boundingBox) > IOU_THRESHOLD) {
+                if (calculateIoU(chosen.boundingBox, candidate.boundingBox) > IOU_THRESHOLD) {
                     shouldSelect = false
                     break
                 }
@@ -349,7 +368,7 @@ class PreciseSpatialDetector(
      */
     private fun mapNudeNetClassToCategory(classId: Int): SafetyCategory? {
         return when (classId) {
-            0 -> SafetyCategory.EXPLICIT_SEXUAL     // FEMALE_GENITALIA_COVERED
+            0 -> SafetyCategory.EXPLICIT_SEXUAL     // FEMALE_GENITALIA_COVERED (lingerie, bikini bottom)
             1 -> null                               // FACE_FEMALE (safe)
             2 -> SafetyCategory.NUDITY              // BUTTOCKS_EXPOSED
             3 -> SafetyCategory.NUDITY              // FEMALE_BREAST_EXPOSED
@@ -357,15 +376,15 @@ class PreciseSpatialDetector(
             5 -> SafetyCategory.NUDITY              // MALE_BREAST_EXPOSED
             6 -> SafetyCategory.EXPLICIT_SEXUAL     // ANUS_EXPOSED
             7 -> null                               // FEET_EXPOSED (safe)
-            8 -> SafetyCategory.NUDITY              // BELLY_COVERED
+            8 -> null                               // BELLY_COVERED (safe, clothed midriff)
             9, 10 -> null                           // FEET_COVERED, ARMPITS_COVERED (safe)
-            11 -> SafetyCategory.NUDITY             // ARMPITS_EXPOSED
+            11 -> null                              // ARMPITS_EXPOSED (safe)
             12 -> null                              // FACE_MALE (safe)
-            13 -> SafetyCategory.NUDITY             // BELLY_EXPOSED
+            13 -> SafetyCategory.NUDITY             // BELLY_EXPOSED (bikini, crop top, bare stomach)
             14 -> SafetyCategory.EXPLICIT_SEXUAL    // MALE_GENITALIA_EXPOSED
             15 -> SafetyCategory.EXPLICIT_SEXUAL    // ANUS_COVERED
-            16 -> SafetyCategory.NUDITY             // FEMALE_BREAST_COVERED
-            17 -> SafetyCategory.NUDITY             // BUTTOCKS_COVERED
+            16 -> SafetyCategory.NUDITY             // FEMALE_BREAST_COVERED (bikini top, bra, lingerie)
+            17 -> SafetyCategory.NUDITY             // BUTTOCKS_COVERED (swimwear, underwear)
             else -> null
         }
     }

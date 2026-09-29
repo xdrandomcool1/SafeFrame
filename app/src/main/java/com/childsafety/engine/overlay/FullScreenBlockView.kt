@@ -10,7 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 
 /**
- * 100% Solid Fullscreen Block View for Incognito and High-Danger Content.
+ * 100% Solid Fullscreen Block View for High-Danger Content.
  */
 class FullScreenBlockView(context: Context) : View(context) {
 

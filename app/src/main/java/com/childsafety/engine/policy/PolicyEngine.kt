@@ -75,7 +75,7 @@ class PolicyEngine(
             emptyStreak = 0
             lastMaskTimestamp = now
 
-            val candidateRects = mutableListOf<Rect>()
+            val candidateRegions = mutableListOf<ResolvedMaskRegion>()
             var triggerCategory: SafetyCategory? = null
             var maxConfidence = 0f
 
@@ -102,10 +102,14 @@ class PolicyEngine(
                 if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
                     val w = box.width()
                     val h = box.height()
-                    val expTop = (box.top - (h * 4.0f).coerceAtLeast(0.40f)).coerceIn(0.12f, 0.95f)
-                    val expBottom = (box.bottom + (h * 1.5f).coerceAtLeast(0.20f)).coerceIn(0.10f, 0.98f)
-                    val expLeft = (box.left - (w * 0.40f).coerceAtLeast(0.10f)).coerceIn(0.02f, 0.98f)
-                    val expRight = (box.right + (w * 0.40f).coerceAtLeast(0.10f)).coerceIn(0.02f, 0.98f)
+                    // Proportional expansion around sensitive region (e.g. bikini, underwear, torso)
+                    // Keeps box comfortably wrapping the item without exploding into a full-height column
+                    val padX = (w * 0.25f).coerceIn(0.02f, 0.08f)
+                    val padY = (h * 0.30f).coerceIn(0.02f, 0.10f)
+                    val expLeft = (box.left - padX).coerceIn(0f, 1f)
+                    val expTop = (box.top - padY).coerceIn(0f, 1f)
+                    val expRight = (box.right + padX).coerceIn(0f, 1f)
+                    val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
                     expandedBox = RectF(expLeft, expTop, expRight, expBottom)
                 } else {
                     expandedBox = box
@@ -117,51 +121,50 @@ class PolicyEngine(
                     screenHeight = screenHeight,
                     paddingPx = rule.paddingPx
                 )
-                candidateRects.add(screenRect)
-            }
 
-            // Merge overlapping and adjacent bounding boxes into unified solid shields
-            val mergedRects = mutableListOf<Rect>()
-            for (rect in candidateRects) {
-                mergedRects.add(Rect(rect))
-            }
-
-            var merged = true
-            while (merged) {
-                merged = false
-                for (i in 0 until mergedRects.size) {
-                    for (j in i + 1 until mergedRects.size) {
-                        val r1 = mergedRects[i]
-                        val r2 = mergedRects[j]
-                        val expandedR1 = Rect(r1.left - 120, r1.top - 120, r1.right + 120, r1.bottom + 120)
-                        if (Rect.intersects(expandedR1, r2)) {
-                            mergedRects[i] = Rect(
-                                minOf(r1.left, r2.left),
-                                minOf(r1.top, r2.top),
-                                maxOf(r1.right, r2.right),
-                                maxOf(r1.bottom, r2.bottom)
-                            )
-                            mergedRects.removeAt(j)
-                            merged = true
-                            break
-                        }
-                    }
-                    if (merged) break
-                }
-            }
-
-            val activeMasks = mergedRects.map { rect ->
-                ResolvedMaskRegion(
-                    category = triggerCategory ?: SafetyCategory.NUDITY,
-                    action = MaskAction.MASK_SOLID_SHIELD,
-                    screenBounds = rect,
-                    confidence = maxConfidence
+                candidateRegions.add(
+                    ResolvedMaskRegion(
+                        category = detection.category,
+                        action = rule.action,
+                        screenBounds = screenRect,
+                        confidence = detection.confidence
+                    )
                 )
+            }
+
+            // Deduplicate/merge overlapping regions on the same item/photo, while keeping distinct items separate
+            val distinctRegions = mutableListOf<ResolvedMaskRegion>()
+            for (region in candidateRegions) {
+                val existingIndex = distinctRegions.indexOfFirst { existing ->
+                    val iou = computeIoU(existing.screenBounds, region.screenBounds)
+                    val interArea = computeIntersectionArea(existing.screenBounds, region.screenBounds)
+                    val minArea = minOf(
+                        existing.screenBounds.width().toLong() * existing.screenBounds.height(),
+                        region.screenBounds.width().toLong() * region.screenBounds.height()
+                    )
+                    val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
+                    iou > 0.30f || overlapRatio > 0.50f
+                }
+                if (existingIndex >= 0) {
+                    val existing = distinctRegions[existingIndex]
+                    val mergedBounds = Rect(
+                        minOf(existing.screenBounds.left, region.screenBounds.left),
+                        minOf(existing.screenBounds.top, region.screenBounds.top),
+                        maxOf(existing.screenBounds.right, region.screenBounds.right),
+                        maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
+                    )
+                    distinctRegions[existingIndex] = existing.copy(
+                        screenBounds = mergedBounds,
+                        confidence = maxOf(existing.confidence, region.confidence)
+                    )
+                } else {
+                    distinctRegions.add(region)
+                }
             }
 
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
-                regionsToMask = activeMasks,
+                regionsToMask = distinctRegions,
                 triggerCategory = triggerCategory,
                 highestConfidence = maxConfidence
             )
@@ -202,4 +205,30 @@ class PolicyEngine(
         lastDecision = safeDecision
         return safeDecision
     }
+
+    private fun computeIntersectionArea(r1: Rect, r2: Rect): Long {
+        val interLeft = maxOf(r1.left, r2.left)
+        val interTop = maxOf(r1.top, r2.top)
+        val interRight = minOf(r1.right, r2.right)
+        val interBottom = minOf(r1.bottom, r2.bottom)
+
+        return if (interLeft < interRight && interTop < interBottom) {
+            (interRight - interLeft).toLong() * (interBottom - interTop)
+        } else 0L
+    }
+
+    private fun computeIoU(r1: Rect, r2: Rect): Float {
+        val interLeft = maxOf(r1.left, r2.left)
+        val interTop = maxOf(r1.top, r2.top)
+        val interRight = minOf(r1.right, r2.right)
+        val interBottom = minOf(r1.bottom, r2.bottom)
+
+        if (interLeft >= interRight || interTop >= interBottom) return 0f
+        val intersectionArea = (interRight - interLeft).toLong() * (interBottom - interTop)
+        val area1 = r1.width().toLong() * r1.height()
+        val area2 = r2.width().toLong() * r2.height()
+        val unionArea = area1 + area2 - intersectionArea
+        return if (unionArea > 0) intersectionArea.toFloat() / unionArea.toFloat() else 0f
+    }
 }
+

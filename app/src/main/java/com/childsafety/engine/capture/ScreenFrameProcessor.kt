@@ -138,72 +138,7 @@ class ScreenFrameProcessor(
         }
     }
 
-    private var isIncognitoBlockActive = false
-    private var secureBlackoutStreak = 0
-    private var normalContentStreak = 0
-
-    private fun isSecureWindowBlackout(bitmap: Bitmap): Boolean {
-        val w = bitmap.width
-        val h = bitmap.height
-        // Check grid of 25 points strictly inside central webpage viewport (y: 25% to 73%, x: 20% to 80%)
-        // Safely avoids Chrome's top address bar and system navigation bar
-        var darkPixelCount = 0
-        for (i in 0 until 5) {
-            val y = (h * (25 + i * 12)) / 100
-            for (j in 0 until 5) {
-                val x = (w * (20 + j * 15)) / 100
-                val pixel = bitmap.getPixel(x, y)
-                val r = (pixel shr 16) and 0xFF
-                val g = (pixel shr 8) and 0xFF
-                val b = pixel and 0xFF
-                if (r <= 10 && g <= 10 && b <= 10) {
-                    darkPixelCount++
-                }
-            }
-        }
-        return darkPixelCount >= 20 // At least 80% of points pure black
-    }
-
     private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
-        val isBlackout = isSecureWindowBlackout(bitmap)
-
-        if (isBlackout) {
-            secureBlackoutStreak++
-            normalContentStreak = 0
-
-            if (secureBlackoutStreak >= 2) {
-                if (!isIncognitoBlockActive) {
-                    isIncognitoBlockActive = true
-                    overlayManager.updateMasks(
-                        rawMasks = emptyList(),
-                        isFullScreenBlocked = true,
-                        blockTitle = "🛡️ Privát / Inkognitó Mód Letiltva",
-                        blockSubtitle = "A szülői felügyelet tiltja a privát böngészést a gyermek védelmében.",
-                        blockInstruction = "Koppints a lenti gombra a kezdőképernyőhöz!"
-                    )
-                }
-                // Short-circuit: do NOT run AI models while blocked to save 100% CPU & battery
-                return
-            }
-        } else {
-            normalContentStreak++
-            // Require at least 5 consecutive non-blackout frames (over 1.5 seconds) to prevent ANY flicker
-            if (normalContentStreak >= 5) {
-                secureBlackoutStreak = 0
-                if (isIncognitoBlockActive) {
-                    isIncognitoBlockActive = false
-                    overlayManager.updateMasks(
-                        rawMasks = emptyList(),
-                        isFullScreenBlocked = false
-                    )
-                }
-            }
-        }
-
-        // If block is still latched, do not run cascade
-        if (isIncognitoBlockActive) {
-            return
-        }
 
         // Execute 3-Tier AI Cascade
         val cascadeResult = cascadeEngine.processFrame(bitmap)

@@ -32,6 +32,8 @@ class MediaProjectionService : Service() {
         const val ACTION_STOP = "com.childsafety.engine.action.STOP"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
+        const val ACTION_TEST_STACK = "com.childsafety.engine.action.TEST_STACK"
+        const val ACTION_DISMISS_TEST_STACK = "com.childsafety.engine.action.DISMISS_TEST_STACK"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
         private const val NOTIFICATION_ID = 1001
 
@@ -43,6 +45,9 @@ class MediaProjectionService : Service() {
                 field = value
                 _isRunningFlow.value = value
             }
+
+        var activeOverlayManager: SafetyOverlayManager? = null
+            private set
 
         fun markStarting() {
             _isRunningFlow.value = true
@@ -64,6 +69,7 @@ class MediaProjectionService : Service() {
         super.onCreate()
         overlayManager = SafetyOverlayManager(this)
         policyEngine = PolicyEngine(ParentalProfile.CHILD)
+        activeOverlayManager = overlayManager
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -101,6 +107,12 @@ class MediaProjectionService : Service() {
             ACTION_STOP -> {
                 stopCapture()
                 stopSelf()
+            }
+            ACTION_TEST_STACK -> {
+                overlayManager.showTestStackedWindows()
+            }
+            ACTION_DISMISS_TEST_STACK -> {
+                overlayManager.dismissAllOverlays()
             }
         }
         return START_NOT_STICKY
@@ -253,6 +265,7 @@ class MediaProjectionService : Service() {
     }
 
     override fun onDestroy() {
+        activeOverlayManager = null
         stopCapture()
         super.onDestroy()
     }

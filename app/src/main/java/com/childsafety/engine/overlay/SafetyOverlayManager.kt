@@ -2,17 +2,21 @@ package com.childsafety.engine.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
+import com.childsafety.engine.policy.SafetyCategory
 
 /**
- * Manages 100% solid, zero-transparency privacy shield plates directly via WindowManager.
- * Each plate is placed exactly over the sensitive content with full 100% opacity (no FLAG_NOT_TOUCHABLE clamp).
+ * Manages 100% solid, zero-transparency privacy shield plates and blocking windows directly via WindowManager.
+ * Supports multiple blocking windows simultaneously, interactive dragging, z-order elevation,
+ * and unified card-stacking (stacking/cascading).
  */
 class SafetyOverlayManager(private val context: Context) {
 
@@ -24,6 +28,9 @@ class SafetyOverlayManager(private val context: Context) {
     private var fullScreenBlockView: FullScreenBlockView? = null
     private var isAttached = false
 
+    var isStackModeEnabled: Boolean = false
+    private var lastKnownMasks: List<ResolvedMaskRegion> = emptyList()
+
     fun canDrawOverlays(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(context)
@@ -31,8 +38,6 @@ class SafetyOverlayManager(private val context: Context) {
             true
         }
     }
-
-    private var wasClean = true
 
     @Synchronized
     fun attach() {
@@ -50,6 +55,7 @@ class SafetyOverlayManager(private val context: Context) {
         if (!isAttached || !canDrawOverlays()) return
 
         val smoothedMasks = debounceFilter.filter(rawMasks)
+        lastKnownMasks = smoothedMasks
 
         mainHandler.post {
             applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
@@ -63,7 +69,7 @@ class SafetyOverlayManager(private val context: Context) {
         blockSubtitle: String? = null,
         blockInstruction: String? = null
     ) {
-        // 1. Handle Full Screen Block (100% Solid Opaque)
+        // 1. Handle Full Screen Block
         if (fullScreenBlock) {
             if (fullScreenBlockView == null) {
                 val blockView = FullScreenBlockView(context)
@@ -94,7 +100,9 @@ class SafetyOverlayManager(private val context: Context) {
                 try {
                     windowManager.addView(blockView, params)
                     fullScreenBlockView = blockView
-                } catch (e: Exception) {}
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             } else if (blockTitle != null && blockSubtitle != null) {
                 fullScreenBlockView?.setMessage(blockTitle, blockSubtitle, blockInstruction ?: "")
             }
@@ -107,7 +115,10 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // 2. Handle Regional Plates (100% Solid Opaque Windows)
+        // 2. Handle Multi-Window Regional Plates with Stacking Support
+        val screenW = context.resources.displayMetrics.widthPixels
+        val screenH = context.resources.displayMetrics.heightPixels
+
         while (plateViews.size < masks.size) {
             val plate = MaskPlateView(context)
             plateViews.add(plate)
@@ -117,14 +128,44 @@ class SafetyOverlayManager(private val context: Context) {
             val mask = masks[i]
             val plate = plateViews[i]
             plate.setRegion(mask)
+            plate.stackIndex = i + 1
+            plate.stackTotal = masks.size
+            plate.isStackedMode = isStackModeEnabled
 
             val bounds = mask.screenBounds
-            val w = maxOf(60, bounds.width())
-            val h = maxOf(60, bounds.height())
 
-            val params = WindowManager.LayoutParams(
-                w,
-                h,
+            // Calculate card dimensions
+            val cardW = if (isStackModeEnabled) {
+                minOf(screenW - 60, 560)
+            } else {
+                minOf(screenW - 20, maxOf(340, bounds.width()))
+            }
+            val cardH = if (isStackModeEnabled) {
+                320
+            } else {
+                minOf(screenH - 80, maxOf(240, bounds.height()))
+            }
+
+            // Calculate card position (Stacked deck in center vs. centered over content)
+            val posX: Int
+            val posY: Int
+
+            if (isStackModeEnabled && masks.size > 1) {
+                val baseX = (screenW - cardW) / 2
+                val baseY = (screenH - cardH) / 2 - 60
+                val offset = (i - masks.size / 2) * 32
+                posX = (baseX + offset).coerceIn(20, screenW - cardW - 20)
+                posY = (baseY + offset).coerceIn(60, screenH - cardH - 60)
+            } else {
+                val targetX = bounds.centerX() - cardW / 2
+                val targetY = bounds.centerY() - cardH / 2
+                posX = targetX.coerceIn(10, maxOf(10, screenW - cardW - 10))
+                posY = targetY.coerceIn(40, maxOf(40, screenH - cardH - 40))
+            }
+
+            val params = plate.windowParams ?: WindowManager.LayoutParams(
+                cardW,
+                cardH,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 } else {
@@ -137,9 +178,41 @@ class SafetyOverlayManager(private val context: Context) {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = bounds.left
-                y = bounds.top
                 alpha = 1.0f
+            }
+
+            params.width = cardW
+            params.height = cardH
+            if (!plate.isDragging) {
+                params.x = posX
+                params.y = posY
+            }
+            plate.windowParams = params
+
+            // Interactive Drag and Drop to reposition or stack windows manually
+            plate.onDragMove = { newX, newY ->
+                params.x = newX
+                params.y = newY
+                try {
+                    windowManager.updateViewLayout(plate, params)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            // Bring tapped window to the front
+            plate.onBringToFront = {
+                bringPlateToFront(plate)
+            }
+
+            // Toggle unified stack mode
+            plate.onToggleStackRequested = {
+                toggleStackMode(masks)
+            }
+
+            // Dismiss single plate
+            plate.onUnlockRequested = {
+                dismissPlate(plate)
             }
 
             if (plate.parent == null) {
@@ -164,6 +237,55 @@ class SafetyOverlayManager(private val context: Context) {
                 windowManager.removeView(excess)
             } catch (e: Exception) {}
         }
+
+        updateStackIndices()
+    }
+
+    /**
+     * Toggles between content-anchored positioning and centered card deck stacking.
+     */
+    fun toggleStackMode(masks: List<ResolvedMaskRegion>? = null) {
+        isStackModeEnabled = !isStackModeEnabled
+        val currentMasks = masks ?: lastKnownMasks
+        if (currentMasks.isNotEmpty()) {
+            applyMasksOnMainThread(currentMasks, fullScreenBlock = false)
+        }
+    }
+
+    /**
+     * Re-orders windows in WindowManager to bring the selected plate to top of z-order.
+     */
+    fun bringPlateToFront(plate: MaskPlateView) {
+        if (plate.parent != null && plate.windowParams != null) {
+            try {
+                windowManager.removeView(plate)
+                windowManager.addView(plate, plate.windowParams)
+                if (plateViews.remove(plate)) {
+                    plateViews.add(plate)
+                    updateStackIndices()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun updateStackIndices() {
+        for (i in plateViews.indices) {
+            plateViews[i].stackIndex = i + 1
+            plateViews[i].stackTotal = plateViews.size
+            plateViews[i].postInvalidate()
+        }
+    }
+
+    fun dismissPlate(plate: MaskPlateView) {
+        mainHandler.post {
+            try {
+                windowManager.removeView(plate)
+            } catch (e: Exception) {}
+            plateViews.remove(plate)
+            updateStackIndices()
+        }
     }
 
     private fun removeAllPlates() {
@@ -177,6 +299,50 @@ class SafetyOverlayManager(private val context: Context) {
 
     fun dismissFullScreenBlock() {
         mainHandler.post {
+            fullScreenBlockView?.let {
+                try {
+                    windowManager.removeView(it)
+                } catch (e: Exception) {}
+                fullScreenBlockView = null
+            }
+        }
+    }
+
+    /**
+     * Demonstrates multiple blocking windows in stacked deck mode for testing.
+     */
+    fun showTestStackedWindows() {
+        val testMasks = listOf(
+            ResolvedMaskRegion(
+                category = SafetyCategory.NUDITY,
+                action = MaskAction.MASK_SOLID_SHIELD,
+                screenBounds = Rect(120, 320, 680, 800),
+                confidence = 0.95f
+            ),
+            ResolvedMaskRegion(
+                category = SafetyCategory.VIOLENCE,
+                action = MaskAction.MASK_SOLID_SHIELD,
+                screenBounds = Rect(160, 680, 720, 1160),
+                confidence = 0.89f
+            ),
+            ResolvedMaskRegion(
+                category = SafetyCategory.WEAPONS,
+                action = MaskAction.MASK_SOLID_SHIELD,
+                screenBounds = Rect(200, 1040, 760, 1520),
+                confidence = 0.82f
+            )
+        )
+        isStackModeEnabled = true
+        mainHandler.post {
+            isAttached = true
+            lastKnownMasks = testMasks
+            applyMasksOnMainThread(testMasks, fullScreenBlock = false)
+        }
+    }
+
+    fun dismissAllOverlays() {
+        mainHandler.post {
+            removeAllPlates()
             fullScreenBlockView?.let {
                 try {
                     windowManager.removeView(it)

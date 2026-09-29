@@ -19,8 +19,8 @@ data class ParentalProfile(
             name = "Young Child (3-7 yrs)",
             description = "Maximum protection. Aggressive masking of all violence, nudity, weapons, and scary content.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.25f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.30f, MaskAction.MASK_SOLID_SHIELD),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.15f, MaskAction.MASK_SOLID_SHIELD),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.18f, MaskAction.MASK_SOLID_SHIELD),
                 SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.20f, MaskAction.BLOCK_FULLSCREEN),
                 SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.40f, MaskAction.MASK_BLUR),
                 SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.25f, MaskAction.BLOCK_FULLSCREEN),
@@ -40,8 +40,8 @@ data class ParentalProfile(
             name = "Child (8-12 yrs)",
             description = "Blocks sexual content, severe gore, drugs, self-harm, and weapons. Allows mild cartoon violence.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.35f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.35f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.18f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 30),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.18f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 30),
                 SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.30f, MaskAction.MASK_SOLID_SHIELD),
                 SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.60f, MaskAction.MASK_BLUR),
                 SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.30f, MaskAction.BLOCK_FULLSCREEN),
@@ -61,8 +61,8 @@ data class ParentalProfile(
             name = "Teenager (13-17 yrs)",
             description = "Guards against extreme explicit material, hard gore, and self-harm. Permits general content.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.55f, MaskAction.MASK_BLUR),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.70f, MaskAction.MASK_BLUR),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.35f, MaskAction.MASK_BLUR),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.45f, MaskAction.MASK_BLUR),
                 SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.50f, MaskAction.MASK_BLUR),
                 SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.85f, MaskAction.ALLOW),
                 SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.40f, MaskAction.MASK_SOLID_SHIELD),

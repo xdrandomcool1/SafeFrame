@@ -61,7 +61,9 @@ fun MainScreen(
     onStartProtection: () -> Unit,
     onVerifyPinAndStop: (String, (Boolean) -> Unit) -> Unit,
     onVerifyRecoveryAndStop: (String, (Boolean) -> Unit) -> Unit,
-    onSaveNewPin: (String) -> Unit
+    onSaveNewPin: (String) -> Unit,
+    onTriggerTestStack: () -> Unit = {},
+    onDismissTestStack: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableStateOf(AppNavTab.PROTECTION) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -278,6 +280,11 @@ fun MainScreen(
                         )
 
                         CategoryControlCard(currentProfile = selectedProfile)
+
+                        WindowStackingCard(
+                            onTriggerTest = onTriggerTestStack,
+                            onDismissTest = onDismissTestStack
+                        )
                     }
 
                     AppNavTab.VAULT -> {
@@ -389,3 +396,120 @@ fun GlassDockItem(
         }
     }
 }
+
+@Composable
+fun WindowStackingCard(
+    onTriggerTest: () -> Unit,
+    onDismissTest: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Több ablak & Stackelés",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Párhuzamos védelmi ablakok lebegő kártyakötegben",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF38BDF8).copy(alpha = 0.15f))
+                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Aktív",
+                        fontSize = 11.sp,
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("🛡️", fontSize = 14.sp)
+                    Text(
+                        text = "Több különálló ablak minden kényes tartalomhoz",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("🖐️", fontSize = 14.sp)
+                    Text(
+                        text = "Ujjal mozgatható (Drag & Drop) és egymásra halmozható",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("📚", fontSize = 14.sp)
+                    Text(
+                        text = "Kártyaköteg (Stack) mód: z-order rétegzettség és átlapozhatóság",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onTriggerTest,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+                ) {
+                    Text("🧪 Teszt: 3 ablak & Stack", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                OutlinedButton(
+                    onClick = onDismissTest,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                ) {
+                    Text("Bezárás", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                }
+            }
+        }
+    }
+}
+
