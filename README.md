@@ -1,175 +1,154 @@
-# SafeFrame - On-Device AI Gyermekvédelmi Rendszer Androidra
+# SafeFrame
 
-[![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-3DDC84.svg?style=flat&logo=android)](https://developer.android.com)
-[![Privacy](https://img.shields.io/badge/Adatvedelem-100%25%20Offline%20%2F%20RAM-0052CC.svg?style=flat)](README.md#adatvedelem-es-biztonsag)
-[![Runtime](https://img.shields.io/badge/AI%20Runtime-ONNX%20Runtime%20%7C%20YOLOv8-FF6F00.svg?style=flat)](README.md#ai-architektura)
-[![Build](https://img.shields.io/badge/Build-Gradle%20Kotlin%20DSL-02303A.svg?style=flat&logo=gradle)](README.md#forditas-es-telepites)
+Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
-A SafeFrame egy hardveresen optimalizalt, szuloi felugyeletet biztosito hatterben futo vedelmi rendszer Android eszkozokre (tesztelve: Samsung Galaxy A33 5G, Android 14 / One UI 6). A rendszer valos idoben, kozvetlenul a keszulek processzoran es memoriajaban elemzi a kepernyo vizualis tartalmat, felismeri a felnott, szexualis vagy veszelyes tartalmakat, es azonnal, villodzasmentesen kitakarja az erintett teruleteket anelkul, hogy a felhasznaloi erinteseket blokkolna.
+[![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
+[![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
+[![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
+[![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
 
----
+A SafeFrame egy Androidos szülői felügyeleti háttérszolgáltatás, amit kifejezetten arra terveztünk, hogy felhő és adatgyűjtés nélkül, közvetlenül a telefonon szűrje a nem kívánt tartalmakat. A képernyőt valós időben pásztázza, és ha meztelenséget, felnőtt vagy veszélyes tartalmat lát, azonnal kitakarja a kényes részeket anélkül, hogy megakasztaná az érintéseket vagy a telefon működését.
 
-## Fobb Kepessegek
-
-1. **Valos Ideju Melytanulasi Detektor (NudeNet YOLOv8):**
-   - 320x320 felbontasra optimalizalt ONNX modell, amely kepes 18 kulonbozo anatomiai es biztonsagi osztalyt azonositani valos idoben.
-   - Pontos teglalap-alapu kitakaras (MaskPlateView) vagy szukseg eseten teljes kepernyos zarolas (FullScreenBlockView).
-
-2. **Akkumulator- es Erororras-optimalizacio (Samsung Galaxy A33 es ARM64 eszkozok):**
-   - **Tier 0 Mozgaserzekelo (ChangeDetector):** 64x36-os grayscale luminancia-osszehasonlitas (<0.1 ms futasi ido). Statikus tartalom (olvasas, cikkek) soran a melytanulasi modell nem fut le, a processzor terhelese gyakorlatilag 0%.
-   - **Adaptiv FPS Szabalyozas:** Statikus kepernyonel 1-2 FPS, lassu gorgetesnel 3 FPS, folyamatos mozgaskor vagy videolejatszaskor szigoruan 4 FPS keretkorlat (250 ms valaszido mellett tobb mint 65%-os akkumulator-megtakaritas).
-   - **Exynos Heterogen Magkezeles:** 2 szalra korlatozott ONNX futtatas (setIntraOpNumThreads(2)), amely a 2 darab Cortex-A78 nagymagra illeszkedik, elkerulve a szalutemezesi kesleltetest es a tulmelegedest.
-   - **Zero Memoria-szemetes (GC Free):** Elore lefoglalt pufferkeszlet (FrameBufferPool), ujrafelhasznalt Canvas es normalizacios keresotabla az allando memoriafoglalasok elkerulesere.
-
-3. **Villodzasmentes Inkognito es Privat Bongeszes Tiltas:**
-   - A Chrome es mas bongeszok privat lapjai vedett tartalomkent (FLAG_SECURE) fekete kepernyokent jelennek meg a kepernyorogzito szamara.
-   - A rendszer beepitett 5-frame hiszterezissel es mintavetelezesi logikaval azonositja a fekete ablakokat, es azonnal aktivalja a teljes kepernyos blokkolast.
-   - A kitakaro nezet maga is megkapja a FLAG_SECURE jelzot, megszuntetve a visszacsatolasi hurkot es a villodzast.
-
-4. **Szuloi PIN es Zarlat (Glassmorphic UI):**
-   - Matt uveghatasu (Glassmorphism) vezerlopult es numerikus PIN billentyuzet.
-   - A vedelmi szolgaltatas leallitasahoz es a szuloi profilok modositasahoz szuloi PIN szukseges.
-   - 3 hibas probalkozas utan 30 masodperces idozarlat lep eletbe, valamint beepitett biztonsagi kerdeses helyreallitas erheto el.
-
-5. **100% Adatvedelem es Offline Mukodes:**
-   - Nincs felho-kommunikacio, nincs analitika, egyetlen kepkocka sem mentodik a hattertarra. Minden muvelet kizarolag a RAM-ban tortenik.
+Tesztelve: Samsung Galaxy A33 5G (Android 14, One UI 6, Exynos 1280 processzor).
 
 ---
 
-## Rendszerarchitektura
+## Mit tud a rendszer?
 
-```mermaid
-flowchart TD
-    A["Kepernyo Tartalom (Android Display)"] --> B["MediaProjectionService (VirtualDisplay)"]
-    B --> C["ImageReader (4 Puffer / RGBA_8888)"]
-    C --> D["ScreenFrameProcessor (FrameBufferPool)"]
-    
-    D --> E{"Inkognito Fekete Kepernyo?"}
-    E -- "Igen" --> F["FullScreenBlockView (Kezdokepernyo Gomb)"]
-    
-    E -- "Nem" --> G["Tier 0: ChangeDetector (64x36 Grayscale)"]
-    G -- "Nincs valtozas (< 1.2f)" --> H["Alvas / Kepkocka eldobasa (0% CPU)"]
-    
-    G -- "Valtozas tortent" --> I["Tier 2: PreciseSpatialDetector (ONNX NudeNet)"]
-    I --> J["Detekciok es Koordinatak"]
-    
-    J --> K["PolicyEngine (Szuloi Szabalyok es Profilok)"]
-    K --> L["DebounceFilter (Idobeli Simitas)"]
-    L --> M["SafetyOverlayManager (WindowManager)"]
-    M --> N["Szilard Maszk Lapok (MaskPlateView)"]
-```
+### 1. Valós idejű képfelismerés (NudeNet YOLOv8)
+A háttérben egy 320x320 felbontásra optimalizált NudeNet modell dolgozik ONNX Runtime alatt. Képes felismerni a meztelenséget, fehérneműt, fürdőruhát és egyéb nem gyerekeknek való tartalmakat. Ha talál valamit, a képernyőre helyezett fedőréteggel (MaskPlateView) pontosan kitakarja a problémás részeket, vagy durvább esetben zárolja a képernyőt.
+
+### 2. Nem meríti feleslegesen az akkumulátort
+A folyamatos képernyőfigyelés általában hamar lemerítené a telefont, ezért több lépcsős optimalizálást kapott:
+- **Változásérzékelő (ChangeDetector):** Egy nagyon gyors (0.1 ms alatti), kis felbontású összehasonlító fut le először. Ha a képernyőn nem mozdul semmi (például olvasás vagy fotónézegetés közben), az AI modell egyáltalán el sem indul. A processzorhasználat ilyenkor szinte 0%.
+- **Adaptív képkockaszám:** Olvasás közben 1-2 FPS-re lassít, lassú görgetésnél 3 FPS-re vált, gyors videózásnál vagy TikTok közben pedig fixen maximum 4 FPS-sel vizsgálódik. Ez 250 ms-os reakcióidőt ad, de 65-70%-kal kevesebb energiát kér, mintha 10-12 FPS-sel pörögne.
+- **2 szálra optimalizálva:** Az ONNX futtató fixen 2 szálra van korlátozva, hogy pontosan a telefon két erős Cortex-A78 processzormagján fusson. Nem ugrál a magok között és nem forrósítja fel a telefont.
+- **Nincs memóriaszemét:** Az előre lefoglalt képpuffereknek (FrameBufferPool) köszönhetően a rendszer nem gyárt folyamatosan felesleges memóriaszemetet, így a Java szemétgyűjtője (GC) nem szaggatja be a telefont.
+
+### 3. Inkognitó és privát mód tiltása
+A böngészők inkognitó ablakai biztonsági okból (FLAG_SECURE) fekete képként jelennek meg a képernyőrögzítőnek. A SafeFrame felismeri, ha a böngésző ablaka megfeketedik, és azonnal kitesz egy zároló képernyőt egy "Vissza a kezdőképernyőre" gombbal, így a gyerek nem tudja a felügyeletet privát lapokkal megkerülni. A zárolás nem villog és nem akad össze a rendszerrel.
+
+### 4. Szülői PIN-kód és védelem
+A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillentyűzettel.
+- A védelmet a gyerek nem tudja kikapcsolni; a leállításhoz kötelező megadni a 4 jegyű szülői PIN-kódot.
+- Ha valaki 3-szor rossz kódot ír be, 30 másodpercre zárol a felület.
+- Elfelejtett kód esetére biztonsági kérdéssel lehet feloldani a zárolást.
+
+### 5. Teljesen offline és biztonságos
+- Egyetlen képkocka sem mentődik a telefon háttértárára.
+- Semmilyen adat nem megy ki az internetre; nincs benne analitika, szerverkapcsolat vagy adatgyűjtés. Minden csak a telefon memóriájában él arra a pár ezredmásodpercre, amíg a modell átfut rajta.
 
 ---
 
-## Projekt Felepitese
+## Projekt felépítése
 
 ```text
 SafeFrame/
 ├── app/
 │   ├── src/main/
-│   │   ├── AndroidManifest.xml              # API 34 jogosultsagok es MediaProjection service
+│   │   ├── AndroidManifest.xml              # Jogosultságok és háttérszolgáltatás leírása
 │   │   ├── assets/models/
-│   │   │   ├── nudenet_320n.onnx            # FP32 NudeNet YOLOv8 AI modell
-│   │   │   ├── nudenet_320n_int8.onnx       # INT8 kvantalt modell
-│   │   │   └── precise_spatial_detector_int8.tflite # Tartalek TFLite modell
-│   │   ├── java/com/childsafety/engine/
-│   │   │   ├── MainActivity.kt              # Foablak es jogosultsag-vezerles
-│   │   │   ├── ChildSafetyApplication.kt    # Ertesitesi csatorna es app inicializacio
-│   │   │   ├── capture/
-│   │   │   │   ├── MediaProjectionService.kt # Eloterben futo kijelzorogzito szolgaltatas
-│   │   │   │   ├── ScreenFrameProcessor.kt  # Kepkocka-feldolgozo es inkognito logikai modul
-│   │   │   │   └── FrameBufferPool.kt       # GC-mentes Bitmap-puffer kezelo
-│   │   │   ├── ai/
-│   │   │   │   ├── SafetyCascadeEngine.kt   # Adaptiv FPS vezerlo es AI koordinator
-│   │   │   │   ├── ChangeDetector.kt        # Tier 0 mozgaserzekelo
-│   │   │   │   ├── PreciseSpatialDetector.kt# ONNX NudeNet detektor motor
-│   │   │   │   ├── CoordinateTransformer.kt # Keparany- es kepernyo-koordinata transzformacio
-│   │   │   │   └── ModelInferenceResult.kt  # Detekcios adatmodellek
-│   │   │   ├── overlay/
-│   │   │   │   ├── SafetyOverlayManager.kt  # WindowManager ablakkezelo
-│   │   │   │   ├── MaskPlateView.kt         # Szilard kitakaro pajzs nezet
-│   │   │   │   ├── FullScreenBlockView.kt   # Teljes kepernyos zarolo nezet
-│   │   │   │   └── DebounceFilter.kt        # Idobeli remegesszuro
-│   │   │   ├── policy/
-│   │   │   │   ├── SafetyCategory.kt        # 10 biztonsagi kategoria
-│   │   │   │   ├── ParentalProfile.kt       # Kisgyermek, Iskolas, Tinedzser profilok
-│   │   │   │   └── PolicyEngine.kt          # Szabalyertekeles
-│   │   │   ├── security/
-│   │   │   │   └── PinSecurityManager.kt    # SHA-256 PIN titkositas, lockout, recovery
-│   │   │   ├── metrics/
-│   │   │   │   └── PerformanceMonitor.kt    # Valos ideju telemetria (FPS, kesleltetes, RAM)
-│   │   │   └── ui/
-│   │   │       ├── MainScreen.kt            # Fokepernyo
-│   │   │       ├── PinPadDialog.kt          # Numerikus PIN felulet
-│   │   │       ├── MetricsDashboard.kt      # Telemetriai panel
-│   │   │       └── ProfileSelector.kt       # Profilvalaszto kartyak
-├── models/                                  # Modelltanito es konvertalo eszkozok
-│   ├── large_scale_pipeline.py              # Adathalmaz es tanito csovezetek
-│   ├── train_and_finetune.py                # YOLOv8 finomhangolo szkript
-│   └── export_models.py                     # ONNX/TFLite exportalas
-├── build.gradle.kts                         # Projekt szintu Gradle konfiguracio
-├── settings.gradle.kts                      # Modul definiciok
-├── gradle.properties                        # JVM es fordito beallitasok
-├── .gitignore                               # Git kizarasi szabalyok
+│   │   │   ├── nudenet_320n.onnx            # A valódi NudeNet YOLOv8 modell
+│   │   │   ├── nudenet_320n_int8.onnx       # INT8 kvantált változat
+│   │   │   └── precise_spatial_detector_int8.tflite # Tartalék modell
+│   │   └── java/com/childsafety/engine/
+│   │       ├── MainActivity.kt              # Főablak, engedélykérések és állapotkezelés
+│   │       ├── ChildSafetyApplication.kt    # Alkalmazás inicializálása és értesítési sáv
+│   │       ├── capture/                     # Képernyőrögzítés és képfeldolgozó puffer
+│   │       ├── ai/                          # Változásérzékelő és az ONNX modell futtatója
+│   │       ├── overlay/                     # A képernyőre rajzolt kitakarások és zárolások
+│   │       ├── policy/                      # Szülői szabályok (korcsoportos profilok)
+│   │       ├── security/                    # SHA-256 PIN-kód titkosítás és biztonsági kérdés
+│   │       ├── metrics/                     # Teljesítmény- és késleltetésmérő
+│   │       └── ui/                          # Jetpack Compose kezelőfelület
+├── models/                                  # Modellképző és konvertáló szkriptek
+├── build.gradle.kts                         # Projekt szintű Gradle konfiguráció
+├── settings.gradle.kts                      # Gradle modulok
+├── gradle.properties                        # Memória- és fordítási beállítások
+├── .gitignore                               # Verziókövetésből kizárt fájlok
 └── README.md
 ```
 
 ---
 
-## Rendszerkovetelmenyek es Forditas
+## Rendszerkövetelmények
 
-### Kovetelmenyek:
-- Android Studio Ladybug / Koala vagy ujabb
-- Android SDK (API 34)
-- Java Development Kit (JDK 17)
-- Csatlakoztatott Android eszkoz vagy emulator (Android 10 - 14+)
+- **Telefon:** Android 10 (API 29) vagy újabb, ARM64 processzorral.
+- **Fejlesztéshez:** Android Studio, JDK 17, Android SDK API 34.
+- **Szükséges engedélyek a telefonon:**
+  1. *Megjelenítés más alkalmazások felett* (a kitakaráshoz szükséges).
+  2. *Képernyőfelvétel engedélyezése* (MediaProjection rendszerüzenet indításkor).
+  3. *Értesítések engedélyezése* (hogy a rendszer ne lője le a háttérszolgáltatást).
 
-### Forditas (Gradle):
-A projekt letoltese utan az alkalmazas csomag (APK) a terminalbol egyszeruen felepitheto:
+---
+
+## Milyen eszközökön érdemes használni?
+
+A SafeFrame közvetlenül a telefon processzorán futtatja a neurális hálót, így az akkumulátor és a sebesség szempontjából fontos a megfelelő hardver:
+
+### Kifejezetten ajánlott (ideális választás):
+- **Modern közép- és felsőkategóriás telefonok:** Olyan 8 magos ARM64 processzorral szerelt készülékek, amelyekben legalább 2 darab erős mag (Cortex-A76, A77, A78 vagy újabb) dolgozik.
+  - **Samsung:** Galaxy A33 5G, A34, A35, A53, A54, A55, valamint az összes Galaxy S szériás modell (S20-tól felfelé).
+  - **Xiaomi / Redmi / POCO:** Redmi Note 11 Pro, 12 Pro, 13 Pro, POCO X5, X6 széria vagy erősebb.
+  - **Google Pixel:** Pixel 6, 7, 8 vagy újabb készülékek (a Tensor chipek kifejezetten gyorsak).
+  - **Gyakori processzorok:** Samsung Exynos 1280/1380/1480, Snapdragon 778G, 7-es és 8-as széria, MediaTek Dimensity 7050 és újabbak.
+- **Memória (RAM):** Legalább 4 GB (ajánlott: 6 GB vagy 8 GB), hogy az Android memóriakezelője ne állítsa le a háttérszolgáltatást nagyobb alkalmazások futtatásakor sem.
+
+### Nem ajánlott (nagyon olcsó, belépőszintű telefonok):
+- **2-3 GB RAM-mal szerelt alapmodellek:** Például Galaxy A03, A04, A05, vagy régebbi MediaTek Helio A22 / G25 / G35 chipes eszközök, amelyekben kizárólag gyengébb kis magok (Cortex-A53 / A55) találhatók.
+- **Miért?** Ezeken a gyenge chipeken a képfelismerő modell futása képkockánként 120-180 ms-ig is eltart, ami érezhető lassulást okozhat a használatban, ráadásul az Android szigorú memóriatisztítója (Low Memory Killer) hamar bezárhatja a háttérszolgáltatást.
+
+---
+
+## Fordítás és telepítés
+
+### 1. APK fordítása terminálból:
+Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
 
 ```powershell
-# Debug APK forditas
+# Debug APK fordítása
 .\gradlew assembleDebug
 
-# Egysegtesztek futtatasa
+# Tesztek futtatása
 .\gradlew test
 ```
 
-A sikeres forditas utan a friss `.apk` fajl az alabbi mappaban keletkezik:
+A sikeres fordítás után a kész telepítőcsomag itt található:
 `app/build/outputs/apk/debug/app-debug.apk`
 
-### Telepites ADB-n Keresztul:
-Csatlakoztatott USB-hibakeresos telefonra a frissen forditott APK azonnal telepitheto:
+### 2. Telepítés közvetlenül telefonra ADB-vel:
+Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
+
 ```powershell
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### GitHub Releases (Binaris disztribucio):
-A szoftverfejlesztesi iranyelveknek megfeleloen a nagyméretű, 100 MB feletti lefordított `.apk` csomagok nem a forraszkoddal egyutt szerepelnek a Git taroloban, hanem a GitHub tarolo **Releases** fulere tolthetok fel kiadaskent.
+### Megjegyzés a Githez és a GitHubhoz:
+A GitHub 100 MB feletti fájlokat nem enged fel a forráskódba, ráadásul a lefordított APK-kat és az `app/build` mappát a szoftverfejlesztési szabályok szerint sem tároljuk a repóban. A kész APK-t szükség esetén a GitHub felületén a **Releases** fül alá lehet feltölteni.
 
 ---
 
-## Hasznalati Utmutato
+## Használat
 
-1. **Elso Inditas:**
-   - Nyisd meg a SafeFrame alkalmazast.
-   - Allitsd be a szuloi 4-jegyu PIN kodot es valaszolj a biztonsagi kerdesre.
-   - Add meg a kert "Megjelenites mas alkalmazasok felett" (Overlay) jogosultsagot.
+1. **Első indításkor:**
+   - Nyisd meg a SafeFrame appot.
+   - Állíts be egy 4 jegyű szülői PIN-kódot és adj meg egy választ a biztonsági kérdésre.
+   - Add meg a "Megjelenítés más alkalmazások felett" engedélyt, amikor a telefon kéri.
 
-2. **Vedelem Bekapcsolasa:**
-   - Valaszd ki a megfelelo szuloi profilt:
-     - **Young Child (3-7 ev):** Maximalis szigorusag, azonnali kitakaras fehernemure, furdoruhara es eroszakra is.
-     - **Child (8-12 ev):** Kiegyensulyozott szures (durva meztelenseg, explicit tartalmak).
-     - **Teenager (13-17 ev):** Engedekenyebb szures (kizarolag explicit felnott tartalmak blokkolasa).
-   - Nyomj a **Vedelem bekapcsolasa** gombra, majd hagyd jovahagyva a rendszer kepernyomegosztasi engedelykereset.
+2. **Védelem indítása:**
+   - Válaszd ki a megfelelő szülői profilt:
+     - **Young Child (3-7 év):** Nagyon szigorú, a fehérneműt és fürdőruhát is szűri.
+     - **Child (8-12 év):** Kiegyensúlyozott, a kifejezett meztelenséget és felnőtt tartalmat szűri.
+     - **Teenager (13-17 év):** Csak a durva vagy egyértelműen felnőtt tartalmakat tiltja.
+   - Nyomj a **Védelem bekapcsolása** gombra, majd a felugró rendszerablakban hagyd jóvá a képernyőmegosztást.
 
-3. **Vedelem Leallitasa:**
-   - A vedelmi szolgaltatas leallitasahoz meg kell adni a korabban beallitott szuloi PIN kodot. PIN nelkul a szolgaltatas nem allithato le.
+3. **Védelem leállítása:**
+   - Nyisd meg az appot és nyomj a leállításra. A felugró számbillentyűzeten írd be a szülői PIN-kódot. Enélkül a felügyelet aktív marad.
 
 ---
 
-## Adatvedelem es Biztonsag
+## Adatvédelem
 
-- **Zero Halozati Forgalom:** Az alkalmazas semmilyen halozati kommunikaciot nem folytat, nem tartalmaz kulso kovetokodot vagy analitikat.
-- **Helyi Memoriahasznalat:** A kepernyofelvetelek soha nem irodnak lemezre, kizarolag a keszulek memoriajaban leteznek nehany milliszekundumig a vizsgalat idejere.
-- **PIN Titkositas:** A szuloi PIN kod biztonsagos SHA-256 hash formaban tarolodik a keszulek privat konfiguraciojaban.
+- **Nincs internetforgalom:** Az alkalmazás semmilyen hálózati hívást nem indít, nem küld telemetriát vagy adatokat sehova.
+- **Csak RAM:** A rögzített képkockák csak addig léteznek a telefon memóriájában, amíg a modell átnézi őket, utána azonnal törlődnek.
+- **Biztonságos PIN:** A szülői PIN-kód nem szövegként, hanem sózott SHA-256 hash formájában van eltárolva az Android védett tárolójában.
