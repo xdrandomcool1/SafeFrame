@@ -1,0 +1,261 @@
+package com.childsafety.engine.capture
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import com.childsafety.engine.ChildSafetyApplication
+import com.childsafety.engine.MainActivity
+import com.childsafety.engine.R
+import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.overlay.SafetyOverlayManager
+import com.childsafety.engine.policy.ParentalProfile
+import com.childsafety.engine.policy.PolicyEngine
+
+class MediaProjectionService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.childsafety.engine.action.START"
+        const val ACTION_STOP = "com.childsafety.engine.action.STOP"
+        const val EXTRA_RESULT_CODE = "extra_result_code"
+        const val EXTRA_RESULT_DATA = "extra_result_data"
+        const val EXTRA_PROFILE_ID = "extra_profile_id"
+        private const val NOTIFICATION_ID = 1001
+
+        private val _isRunningFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val isRunningFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isRunningFlow
+
+        var isServiceRunning = false
+            private set(value) {
+                field = value
+                _isRunningFlow.value = value
+            }
+
+        fun markStarting() {
+            _isRunningFlow.value = true
+        }
+    }
+
+    private var mediaProjection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var backgroundThread: HandlerThread? = null
+    private var backgroundHandler: Handler? = null
+
+    private lateinit var overlayManager: SafetyOverlayManager
+    private lateinit var policyEngine: PolicyEngine
+    private var frameProcessor: ScreenFrameProcessor? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        overlayManager = SafetyOverlayManager(this)
+        policyEngine = PolicyEngine(ParentalProfile.CHILD)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+                }
+                val profileId = intent.getStringExtra(EXTRA_PROFILE_ID)
+
+                profileId?.let { id ->
+                    ParentalProfile.ALL_PROFILES.firstOrNull { it.id == id }?.let {
+                        policyEngine.currentProfile = it
+                    }
+                }
+
+                if (resultCode != 0 && resultData != null) {
+                    try {
+                        startForegroundWithNotification()
+                        startCapture(resultCode, resultData)
+                    } catch (t: Throwable) {
+                        android.util.Log.e("MediaProjectionService", "Failed to start capture: ${t.message}", t)
+                        stopCapture()
+                        stopSelf()
+                    }
+                } else {
+                    android.util.Log.e("MediaProjectionService", "Invalid resultCode ($resultCode) or null resultData")
+                    stopSelf()
+                }
+            }
+            ACTION_STOP -> {
+                stopCapture()
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundWithNotification() {
+        ChildSafetyApplication.ensureChannel(this)
+
+        val launchIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notification: Notification = NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
+            .setContentTitle(getString(R.string.service_notification_title))
+            .setContentText(getString(R.string.service_notification_text))
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        isServiceRunning = true
+        PerformanceMonitor.setEngineRunning(true)
+    }
+
+    private fun startCapture(resultCode: Int, resultData: Intent) {
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = projectionManager.getMediaProjection(resultCode, resultData) ?: run {
+            android.util.Log.e("MediaProjectionService", "Failed to obtain MediaProjection instance!")
+            stopSelf()
+            return
+        }
+        mediaProjection = projection
+
+        // Background thread for ImageReader callbacks
+        val thread = HandlerThread("ScreenCaptureCallbackThread").apply { start() }
+        backgroundThread = thread
+        val handler = Handler(thread.looper)
+        backgroundHandler = handler
+
+        // CRITICAL FOR ANDROID 14+ (API 34):
+        // Must register MediaProjection.Callback BEFORE calling createVirtualDisplay()
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                android.util.Log.i("MediaProjectionService", "MediaProjection stopped by system or user")
+                stopCapture()
+                stopSelf()
+            }
+        }
+        projectionCallback = callback
+        projection.registerCallback(callback, handler)
+
+        val displayMetrics = resources.displayMetrics
+        val width = displayMetrics.widthPixels
+        val height = displayMetrics.heightPixels
+        val density = displayMetrics.densityDpi
+
+        // Attach overlay window
+        overlayManager.attach()
+
+        // Frame processor
+        val processor = ScreenFrameProcessor(
+            context = this,
+            screenWidth = width,
+            screenHeight = height,
+            densityDpi = density,
+            policyEngine = policyEngine,
+            overlayManager = overlayManager
+        )
+        frameProcessor = processor
+
+        // Create ImageReader at scaled capture resolution
+        val reader = ImageReader.newInstance(
+            processor.captureWidth,
+            processor.captureHeight,
+            PixelFormat.RGBA_8888,
+            4
+        )
+        imageReader = reader
+        reader.setOnImageAvailableListener(processor, handler)
+
+        virtualDisplay = projection.createVirtualDisplay(
+            "ChildSafetyVirtualDisplay",
+            processor.captureWidth,
+            processor.captureHeight,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            handler
+        )
+        android.util.Log.i("MediaProjectionService", "VirtualDisplay successfully created and capturing.")
+    }
+
+    private fun stopCapture() {
+        try {
+            projectionCallback?.let { cb ->
+                mediaProjection?.unregisterCallback(cb)
+            }
+        } catch (e: Exception) {
+            // Ignore unregister callback error during shutdown
+        }
+        projectionCallback = null
+
+        try {
+            virtualDisplay?.release()
+        } catch (e: Exception) {}
+        virtualDisplay = null
+
+        try {
+            imageReader?.close()
+        } catch (e: Exception) {}
+        imageReader = null
+
+        try {
+            mediaProjection?.stop()
+        } catch (e: Exception) {}
+        mediaProjection = null
+
+        try {
+            frameProcessor?.release()
+        } catch (e: Exception) {}
+        frameProcessor = null
+
+        try {
+            overlayManager.detach()
+        } catch (e: Exception) {}
+
+        try {
+            backgroundThread?.quitSafely()
+        } catch (e: Exception) {}
+        backgroundThread = null
+        backgroundHandler = null
+
+        isServiceRunning = false
+        PerformanceMonitor.setEngineRunning(false)
+    }
+
+    override fun onDestroy() {
+        stopCapture()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ChildSafety AI Engine</string>
+    <string name="service_notification_title">Child Safety Engine Active</string>
+    <string name="service_notification_text">On-device real-time visual safety filter is running</string>
+</resources>
