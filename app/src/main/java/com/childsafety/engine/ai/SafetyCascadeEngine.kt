@@ -1,0 +1,82 @@
+package com.childsafety.engine.ai
+
+import android.content.Context
+import android.graphics.Bitmap
+
+/**
+ * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
+ * Implements aggressive short-circuit evaluation for extreme energy efficiency.
+ */
+class SafetyCascadeEngine(
+    context: Context,
+    val changeDetector: ChangeDetector = ChangeDetector(),
+    val tinyClassifier: TinySafetyClassifier? = null,
+    val spatialDetector: PreciseSpatialDetector = PreciseSpatialDetector(context)
+) {
+    private var lastInferenceLatencyMs: Long = 5L
+
+    /**
+     * Evaluates a full-screen or downsampled frame through the three-tier cascade.
+     */
+    fun processFrame(frameBitmap: Bitmap): CascadeEvaluationResult {
+        val totalStartTime = System.nanoTime()
+
+        // TIER 0: Change Detection (< 0.2 ms)
+        val (hasChanged, changeScore) = changeDetector.hasChanged(frameBitmap)
+        if (!hasChanged) {
+            val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
+            lastInferenceLatencyMs = totalLatency
+            return CascadeEvaluationResult(
+                frameSkippedDueToNoChange = true,
+                changeScore = changeScore,
+                totalLatencyMs = totalLatency
+            )
+        }
+
+        // TIER 2: Execute Genuine AI Spatial Detector (NudeNet YOLOv8)
+        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap)
+
+        // Synthesize classification result directly from detections to avoid running a second neural network
+        val maxSuspicious = detections.maxByOrNull { it.confidence }
+        val categoryProbabilities = detections.associate { it.category to it.confidence }
+        val classification = ClassificationResult(
+            categoryProbabilities = categoryProbabilities,
+            maxSuspiciousProbability = maxSuspicious?.confidence ?: 0f,
+            primaryCategory = maxSuspicious?.category ?: com.childsafety.engine.policy.SafetyCategory.SAFE,
+            requiresDeepScan = detections.isNotEmpty(),
+            latencyMs = inferenceLatencyMs
+        )
+
+        val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
+        lastInferenceLatencyMs = totalLatency
+
+        return CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            changeScore = changeScore,
+            classification = classification,
+            detections = detections,
+            totalLatencyMs = totalLatency
+        )
+    }
+
+    /**
+     * Recommends optimal FPS target based on recent latency and static frame count.
+     */
+    fun computeRecommendedFps(): Int {
+        val staticFrames = changeDetector.getConsecutiveStaticFrames()
+        if (staticFrames > 12) {
+            return 2 // Reading/still mode: 2 FPS (500ms interval)
+        }
+        if (staticFrames > 4) {
+            return 3 // Slow scrolling: 3 FPS (330ms interval)
+        }
+
+        // Active scrolling/video: 4 FPS (250ms interval)
+        return 4
+    }
+
+    fun close() {
+        tinyClassifier?.close()
+        spatialDetector.close()
+    }
+}

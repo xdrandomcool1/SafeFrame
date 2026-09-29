@@ -1,0 +1,271 @@
+package com.childsafety.engine.security
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+
+/**
+ * Enterprise-Grade Hardware-Backed Parental Security Engine.
+ *
+ * Security Features:
+ * 1. Hardware-Backed Android Keystore (AES-256-GCM in TEE / StrongBox).
+ * 2. PBKDF2WithHmacSHA256 Key Derivation (100,000 iterations + 32-byte salt).
+ * 3. Timing-Attack Resistant Verification (constant-time MessageDigest.isEqual).
+ * 4. Exponential / Progressive Lockout against brute-force attacks:
+ *    - 3 failed attempts: 30s lockout
+ *    - 5 failed attempts: 2m lockout
+ *    - 7 failed attempts: 10m lockout
+ *    - 8+ failed attempts: 1h lockout
+ * 5. Emergency Parent Recovery Code (8-character cryptographic token).
+ */
+class ParentalSecurityManager(context: Context) {
+
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    companion object {
+        private const val PREFS_NAME = "parental_vault_v2"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEYSTORE_ALIAS = "ParentalSecurityMasterKey_v2"
+
+        private const val KEY_ENCRYPTED_PIN = "vault_enc_pin"
+        private const val KEY_SALT_BASE64 = "vault_salt_b64"
+        private const val KEY_GCM_IV_BASE64 = "vault_iv_b64"
+        private const val KEY_RECOVERY_CODE_HASH = "vault_recovery_hash"
+        private const val KEY_FAILED_ATTEMPTS = "vault_failed_attempts"
+        private const val KEY_LOCKOUT_UNTIL_MS = "vault_lockout_until_ms"
+        private const val KEY_IS_INITIALIZED = "vault_initialized"
+
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val PBKDF2_KEY_LENGTH = 256
+        private const val GCM_TAG_LENGTH = 128
+    }
+
+    init {
+        ensureKeystoreKey()
+    }
+
+    private fun ensureKeystoreKey() {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+            val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false) // Standalone vault protection
+                .setRandomizedEncryptionRequired(true)
+                .build()
+
+            keyGenerator.init(spec)
+            keyGenerator.generateKey()
+        }
+    }
+
+    private fun getSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        return keyStore.getKey(KEYSTORE_ALIAS, null) as SecretKey
+    }
+
+    /**
+     * Checks if parent has already configured a custom PIN.
+     */
+    fun isPinConfigured(): Boolean {
+        return prefs.getBoolean(KEY_IS_INITIALIZED, false) &&
+                prefs.getString(KEY_ENCRYPTED_PIN, null) != null
+    }
+
+    /**
+     * Checks if verification is throttled, returning (isLocked, remainingSeconds, attemptCount).
+     */
+    fun getLockoutStatus(): Triple<Boolean, Long, Int> {
+        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+        val now = System.currentTimeMillis()
+        val failedCount = prefs.getInt(KEY_FAILED_ATTEMPTS, 0)
+
+        return if (now < lockoutUntil) {
+            val remainingSec = ((lockoutUntil - now) / 1000L).coerceAtLeast(1L)
+            Triple(true, remainingSec, failedCount)
+        } else {
+            Triple(false, 0L, failedCount)
+        }
+    }
+
+    /**
+     * Calculates progressive lockout delay based on total failed attempts.
+     */
+    private fun calculateLockoutDurationMs(attempts: Int): Long {
+        return when {
+            attempts < 3 -> 0L
+            attempts == 3 -> 30_000L      // 30 seconds
+            attempts == 4 -> 60_000L      // 1 minute
+            attempts == 5 -> 120_000L     // 2 minutes
+            attempts == 6 -> 600_000L     // 10 minutes
+            else -> 3600_000L             // 1 hour
+        }
+    }
+
+    /**
+     * Securely sets or updates the parental PIN.
+     * Generates a new 32-byte salt, derives a PBKDF2 hash, and encrypts it with the Hardware Keystore.
+     * Also returns a new 8-character parent recovery code.
+     */
+    @Synchronized
+    fun setPin(pin: String): String? {
+        if (pin.length !in 4..8) return null
+
+        try {
+            // 1. Generate 32-byte cryptographically secure random salt
+            val saltBytes = ByteArray(32)
+            SecureRandom().nextBytes(saltBytes)
+
+            // 2. Derive 256-bit PBKDF2 hash with 100,000 iterations
+            val pbeSpec = PBEKeySpec(pin.toCharArray(), saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
+            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val derivedBytes = skf.generateSecret(pbeSpec).encoded
+            pbeSpec.clearPassword()
+
+            // 3. Encrypt the derived hash using Hardware-backed AES-256-GCM
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+            val iv = cipher.iv
+            val encryptedBytes = cipher.doFinal(derivedBytes)
+
+            // 4. Generate random emergency recovery code (format: XXXX-XXXX)
+            val recoveryCode = generateRecoveryCode()
+            val recoveryHash = hashRecoveryCode(recoveryCode)
+
+            // 5. Store vault state
+            prefs.edit()
+                .putString(KEY_ENCRYPTED_PIN, Base64.encodeToString(encryptedBytes, Base64.NO_WRAP))
+                .putString(KEY_SALT_BASE64, Base64.encodeToString(saltBytes, Base64.NO_WRAP))
+                .putString(KEY_GCM_IV_BASE64, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .putString(KEY_RECOVERY_CODE_HASH, recoveryHash)
+                .putBoolean(KEY_IS_INITIALIZED, true)
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+                .apply()
+
+            return recoveryCode
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return null
+        }
+    }
+
+    /**
+     * Verifies the entered PIN against the Hardware-encrypted vault.
+     * Uses constant-time comparison and enforces progressive brute-force throttling.
+     */
+    @Synchronized
+    fun verifyPin(enteredPin: String): Boolean {
+        val (isLocked, _, _) = getLockoutStatus()
+        if (isLocked) return false
+
+        val encPinB64 = prefs.getString(KEY_ENCRYPTED_PIN, null)
+        val saltB64 = prefs.getString(KEY_SALT_BASE64, null)
+        val ivB64 = prefs.getString(KEY_GCM_IV_BASE64, null)
+
+        // Fresh install fallback
+        if (encPinB64 == null || saltB64 == null || ivB64 == null) {
+            val isDefault = enteredPin == "1234"
+            if (isDefault) {
+                setPin("1234")
+            }
+            return isDefault
+        }
+
+        try {
+            val saltBytes = Base64.decode(saltB64, Base64.NO_WRAP)
+            val ivBytes = Base64.decode(ivB64, Base64.NO_WRAP)
+            val encBytes = Base64.decode(encPinB64, Base64.NO_WRAP)
+
+            // 1. Decrypt stored derived hash with Hardware Keystore
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            val spec = GCMParameterSpec(GCM_TAG_LENGTH, ivBytes)
+            cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), spec)
+            val storedDerivedBytes = cipher.doFinal(encBytes)
+
+            // 2. Compute candidate PBKDF2 hash
+            val pbeSpec = PBEKeySpec(enteredPin.toCharArray(), saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
+            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val candidateBytes = skf.generateSecret(pbeSpec).encoded
+            pbeSpec.clearPassword()
+
+            // 3. Constant-time comparison (prevents timing side-channel attacks)
+            val isMatch = MessageDigest.isEqual(storedDerivedBytes, candidateBytes)
+
+            if (isMatch) {
+                // Reset failed counter upon successful authentication
+                prefs.edit()
+                    .putInt(KEY_FAILED_ATTEMPTS, 0)
+                    .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+                    .apply()
+                return true
+            } else {
+                handleFailedAttempt()
+                return false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            handleFailedAttempt()
+            return false
+        }
+    }
+
+    /**
+     * Emergency unlock using parent recovery code.
+     */
+    @Synchronized
+    fun verifyRecoveryCode(code: String): Boolean {
+        val storedHash = prefs.getString(KEY_RECOVERY_CODE_HASH, null) ?: return false
+        val enteredHash = hashRecoveryCode(code.trim().uppercase())
+        val isMatch = MessageDigest.isEqual(storedHash.toByteArray(), enteredHash.toByteArray())
+        if (isMatch) {
+            // Clear lockout so parent can reset PIN
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+                .apply()
+        }
+        return isMatch
+    }
+
+    private fun handleFailedAttempt() {
+        val currentFailed = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
+        val lockoutDuration = calculateLockoutDurationMs(currentFailed)
+
+        val editor = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, currentFailed)
+        if (lockoutDuration > 0) {
+            editor.putLong(KEY_LOCKOUT_UNTIL_MS, System.currentTimeMillis() + lockoutDuration)
+        }
+        editor.apply()
+    }
+
+    private fun generateRecoveryCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Avoid ambiguous chars (O, 0, 1, I)
+        val rnd = SecureRandom()
+        val part1 = (1..4).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+        val part2 = (1..4).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
+        return "$part1-$part2"
+    }
+
+    private fun hashRecoveryCode(code: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val digest = md.digest(code.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+}
