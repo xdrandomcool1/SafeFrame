@@ -1,0 +1,76 @@
+package com.childsafety.engine
+
+import android.graphics.RectF
+import com.childsafety.engine.ai.CascadeEvaluationResult
+import com.childsafety.engine.ai.ClassificationResult
+import com.childsafety.engine.ai.CoordinateTransformer
+import com.childsafety.engine.ai.DetectedObject
+import com.childsafety.engine.policy.MaskAction
+import com.childsafety.engine.policy.ParentalProfile
+import com.childsafety.engine.policy.PolicyEngine
+import com.childsafety.engine.policy.SafetyCategory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PolicyEngineTest {
+
+    @Test
+    fun testNoChangeSkipsEvaluation() {
+        val engine = PolicyEngine(ParentalProfile.CHILD)
+        val evaluation = CascadeEvaluationResult(frameSkippedDueToNoChange = true)
+
+        val decision = engine.evaluate(evaluation, 1080, 2400)
+        assertFalse(decision.isFullScreenBlocked)
+        assertTrue(decision.regionsToMask.isEmpty())
+    }
+
+    @Test
+    fun testYoungChildBlocksSevereGore() {
+        val engine = PolicyEngine(ParentalProfile.YOUNG_CHILD)
+        val classification = ClassificationResult(
+            categoryProbabilities = mapOf(
+                SafetyCategory.GORE to 0.75f,
+                SafetyCategory.SAFE to 0.10f
+            ),
+            maxSuspiciousProbability = 0.75f,
+            primaryCategory = SafetyCategory.GORE,
+            requiresDeepScan = true,
+            latencyMs = 4L
+        )
+
+        val evaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            classification = classification
+        )
+
+        val decision = engine.evaluate(evaluation, 1080, 2400)
+        assertTrue(decision.isFullScreenBlocked)
+        assertEquals(SafetyCategory.GORE, decision.triggerCategory)
+    }
+
+    @Test
+    fun testTeenagerAllowsMildViolence() {
+        val engine = PolicyEngine(ParentalProfile.TEENAGER)
+        val classification = ClassificationResult(
+            categoryProbabilities = mapOf(
+                SafetyCategory.VIOLENCE to 0.65f,
+                SafetyCategory.SAFE to 0.35f
+            ),
+            maxSuspiciousProbability = 0.65f,
+            primaryCategory = SafetyCategory.VIOLENCE,
+            requiresDeepScan = false, // Below teenager 0.85 threshold
+            latencyMs = 4L
+        )
+
+        val evaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            classification = classification
+        )
+
+        val decision = engine.evaluate(evaluation, 1080, 2400)
+        assertFalse(decision.isFullScreenBlocked)
+        assertTrue(decision.regionsToMask.isEmpty())
+    }
+}

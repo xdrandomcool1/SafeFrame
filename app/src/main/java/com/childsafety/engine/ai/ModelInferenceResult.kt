@@ -1,0 +1,36 @@
+package com.childsafety.engine.ai
+
+import android.graphics.RectF
+import com.childsafety.engine.policy.SafetyCategory
+
+/**
+ * Normalized bounding box result from spatial detector (0.0 to 1.0 coordinates).
+ */
+data class DetectedObject(
+    val category: SafetyCategory,
+    val confidence: Float,
+    val boundingBox: RectF // [left, top, right, bottom] in normalized (0..1) coords
+)
+
+/**
+ * Result of Tier 1 Tiny Safety Classifier.
+ */
+data class ClassificationResult(
+    val categoryProbabilities: Map<SafetyCategory, Float>,
+    val maxSuspiciousProbability: Float,
+    val primaryCategory: SafetyCategory,
+    val requiresDeepScan: Boolean,
+    val latencyMs: Long
+)
+
+/**
+ * Consolidated decision from the full safety cascade.
+ */
+data class CascadeEvaluationResult(
+    val frameSkippedDueToNoChange: Boolean = false,
+    val changeScore: Float = 0f,
+    val classification: ClassificationResult? = null,
+    val detections: List<DetectedObject> = emptyList(),
+    val totalLatencyMs: Long = 0L,
+    val timestampMs: Long = System.currentTimeMillis()
+)
