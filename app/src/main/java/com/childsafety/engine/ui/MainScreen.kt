@@ -26,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +46,7 @@ import com.childsafety.engine.ui.theme.Glassmorphism
 enum class AppNavTab {
     PROTECTION,
     RULES,
-    VAULT,
-    LOGS
+    VAULT
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,7 +81,7 @@ fun MainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                // High-End Frosted Glass Obsidian Header
+                // Clean, minimal header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -96,160 +94,155 @@ fun MainScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Glowing Obsidian Squircle Badge
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.15f)
-                                    else Color.White.copy(alpha = 0.06f)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.50f)
-                                    else Color.White.copy(alpha = 0.15f),
-                                    RoundedCornerShape(12.dp)
-                                ),
-                            contentAlignment = Alignment.Center
+                        // Simple rounded icon
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.10f)
+                                    else Glassmorphism.ObsidianMuted,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.25f)
+                                else Color.White.copy(alpha = 0.08f)
+                            ),
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF818CF8),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = null,
+                                    tint = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF94A3B8),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Column {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     "SafeFrame",
                                     fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    letterSpacing = (-0.3).sp
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Glassmorphism.CyberLime.copy(alpha = 0.15f))
-                                        .border(1.dp, Glassmorphism.CyberLime.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Glassmorphism.ObsidianMuted
                                 ) {
-                                    Text("v0.0.6", fontSize = 10.sp, color = Glassmorphism.CyberLime, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "v0.0.7",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF94A3B8),
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
                             Text(
-                                if (isServiceRunning) "● Védve • On-Device AI" else "○ Védelem készenlétben",
+                                if (isServiceRunning) "Védve • On-Device AI" else "Védelem készenlétben",
                                 fontSize = 11.sp,
-                                color = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF94A3B8),
-                                fontWeight = FontWeight.Medium
+                                color = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF64748B)
                             )
                         }
                     }
 
-                    // Floating Glass Profile Tag
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    // Simple profile tag
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Glassmorphism.ObsidianMuted,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.06f))
                     ) {
                         Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(7.dp)
+                                    .size(6.dp)
                                     .clip(CircleShape)
                                     .background(if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF64748B))
                             )
                             Text(
                                 text = selectedProfile.name,
                                 fontSize = 11.sp,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
+                                color = Color(0xFFCBD5E1),
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
                 }
             },
             bottomBar = {
-                // Floating Frosted Glass Capsule Dock (Directly inspired by gradient-menu-inline.tsx)
-                Box(
+                // Clean bottom navigation bar
+                NavigationBar(
+                    containerColor = Glassmorphism.ObsidianSurface,
+                    tonalElevation = 0.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
-                    GlassCard(
-                        shape = RoundedCornerShape(36.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(68.dp),
-                        borderBrush = Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.25f),
-                                Color.White.copy(alpha = 0.05f),
-                                Color.White.copy(alpha = 0.15f)
+                    NavigationBarItem(
+                        selected = selectedTab == AppNavTab.PROTECTION,
+                        onClick = { selectedTab = AppNavTab.PROTECTION },
+                        icon = {
+                            Icon(
+                                if (selectedTab == AppNavTab.PROTECTION) Icons.Filled.Shield else Icons.Outlined.Shield,
+                                contentDescription = "Védelem",
+                                modifier = Modifier.size(22.dp)
                             )
+                        },
+                        label = { Text("Védelem", fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Glassmorphism.CyberLime,
+                            selectedTextColor = Glassmorphism.CyberLime,
+                            unselectedIconColor = Color(0xFF64748B),
+                            unselectedTextColor = Color(0xFF64748B),
+                            indicatorColor = Glassmorphism.CyberLime.copy(alpha = 0.10f)
                         )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceAround,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 1. Protection Tab (Cyber Lime -> Emerald)
-                            GradientDockItem(
-                                selected = selectedTab == AppNavTab.PROTECTION,
-                                title = "Védelem",
-                                icon = if (selectedTab == AppNavTab.PROTECTION) Icons.Filled.Shield else Icons.Outlined.Shield,
-                                gradientColors = listOf(Color(0xFFBFF549), Color(0xFF10B981)),
-                                activeContentColor = Color(0xFF031603),
-                                onClick = { selectedTab = AppNavTab.PROTECTION }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == AppNavTab.RULES,
+                        onClick = { selectedTab = AppNavTab.RULES },
+                        icon = {
+                            Icon(
+                                if (selectedTab == AppNavTab.RULES) Icons.Filled.Tune else Icons.Outlined.Tune,
+                                contentDescription = "Szabályok",
+                                modifier = Modifier.size(22.dp)
                             )
-
-                            // 2. Rules Tab (Electric Cyan -> Royal Blue)
-                            GradientDockItem(
-                                selected = selectedTab == AppNavTab.RULES,
-                                title = "Szabályok",
-                                icon = if (selectedTab == AppNavTab.RULES) Icons.Filled.Tune else Icons.Outlined.Tune,
-                                gradientColors = listOf(Color(0xFF56CCF2), Color(0xFF2F80ED)),
-                                activeContentColor = Color.White,
-                                onClick = { selectedTab = AppNavTab.RULES }
+                        },
+                        label = { Text("Szabályok", fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Glassmorphism.ElectricCyan,
+                            selectedTextColor = Glassmorphism.ElectricCyan,
+                            unselectedIconColor = Color(0xFF64748B),
+                            unselectedTextColor = Color(0xFF64748B),
+                            indicatorColor = Glassmorphism.ElectricCyan.copy(alpha = 0.10f)
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == AppNavTab.VAULT,
+                        onClick = { selectedTab = AppNavTab.VAULT },
+                        icon = {
+                            Icon(
+                                if (selectedTab == AppNavTab.VAULT) Icons.Filled.Lock else Icons.Outlined.Lock,
+                                contentDescription = "Szülői Tár",
+                                modifier = Modifier.size(22.dp)
                             )
-
-                            // 3. Vault Tab (Neon Purple -> Magenta)
-                            GradientDockItem(
-                                selected = selectedTab == AppNavTab.VAULT,
-                                title = "Szülői Tár",
-                                icon = if (selectedTab == AppNavTab.VAULT) Icons.Filled.Lock else Icons.Outlined.Lock,
-                                gradientColors = listOf(Color(0xFFA955FF), Color(0xFFEA51FF)),
-                                activeContentColor = Color.White,
-                                onClick = { selectedTab = AppNavTab.VAULT }
-                            )
-
-                            // 4. Logs Tab (Sunset Orange -> Flame Coral)
-                            GradientDockItem(
-                                selected = selectedTab == AppNavTab.LOGS,
-                                title = "Logok",
-                                icon = if (selectedTab == AppNavTab.LOGS) Icons.AutoMirrored.Filled.ListAlt else Icons.AutoMirrored.Outlined.ListAlt,
-                                gradientColors = listOf(Color(0xFFFF9966), Color(0xFFFF5E62)),
-                                activeContentColor = Color.White,
-                                onClick = { selectedTab = AppNavTab.LOGS }
-                            )
-                        }
-                    }
+                        },
+                        label = { Text("Szülői Tár", fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Glassmorphism.NeonViolet,
+                            selectedTextColor = Glassmorphism.NeonViolet,
+                            unselectedIconColor = Color(0xFF64748B),
+                            unselectedTextColor = Color(0xFF64748B),
+                            indicatorColor = Glassmorphism.NeonViolet.copy(alpha = 0.10f)
+                        )
+                    )
                 }
             }
         ) { paddingValues ->
@@ -258,41 +251,42 @@ fun MainScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .then(if (selectedTab != AppNavTab.LOGS) Modifier.verticalScroll(scrollState) else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Permission Warning (Translucent Frosted Banner)
+                // Permission Warning
                 if (!hasOverlayPermission) {
-                    GlassCard(
-                        shape = RoundedCornerShape(20.dp),
-                        borderBrush = Brush.linearGradient(
-                            listOf(Glassmorphism.AmberWarning.copy(alpha = 0.7f), Color.White.copy(alpha = 0.1f))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Glassmorphism.AmberWarning.copy(alpha = 0.08f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, Glassmorphism.AmberWarning.copy(alpha = 0.25f)
                         )
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Glassmorphism.AmberWarning.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Glassmorphism.AmberWarning.copy(alpha = 0.12f),
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = Glassmorphism.AmberWarning,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = Glassmorphism.AmberWarning,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Képernyő-hozzáférés szükséges",
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
                                     color = Color.White
                                 )
@@ -304,17 +298,17 @@ fun MainScreen(
                             }
                             Button(
                                 onClick = onRequestOverlayPermission,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Glassmorphism.AmberWarning),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
-                                Text("Engedély", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                                Text("Engedély", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
                             }
                         }
                     }
                 }
 
-                // Dynamic Tab View
+                // Tab content
                 when (selectedTab) {
                     AppNavTab.PROTECTION -> {
                         GlassStatusHero(
@@ -365,27 +359,21 @@ fun MainScreen(
                             }
                         )
                     }
-
-                    AppNavTab.LOGS -> {
-                        DevLogsScreen()
-                    }
                 }
 
-                if (selectedTab != AppNavTab.LOGS) {
-                    Text(
-                        text = "SafeFrame v0.0.6 • 100% on-device AI • Zéró adatgyűjtés",
-                        fontSize = 11.sp,
-                        color = Color(0xFF475569),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 6.dp)
-                    )
-                }
+                Text(
+                    text = "SafeFrame v0.0.7 • 100% on-device AI • Zéró adatgyűjtés",
+                    fontSize = 11.sp,
+                    color = Color(0xFF475569),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp)
+                )
             }
         }
 
-        // Parental PIN Pad Modal
+        // PIN dialog
         if (showPinDialog) {
             PinPadDialog(
                 mode = pinDialogMode,
@@ -432,8 +420,7 @@ fun MainScreen(
 }
 
 /**
- * Capsule Dock Item with vibrant active gradient and smooth pill expansion.
- * Faithfully matches the visual physics of gradient-menu-inline.tsx.
+ * Clean bottom nav item - no gradient, just subtle highlight.
  */
 @Composable
 fun GradientDockItem(
@@ -444,49 +431,8 @@ fun GradientDockItem(
     activeContentColor: Color,
     onClick: () -> Unit
 ) {
-    val gradientBrush = Brush.linearGradient(gradientColors)
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(24.dp))
-            .then(
-                if (selected) {
-                    Modifier
-                        .background(gradientBrush)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                } else {
-                    Modifier
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = if (selected) activeContentColor else Color(0xFF94A3B8),
-                modifier = Modifier.size(20.dp)
-            )
-
-            AnimatedVisibility(
-                visible = selected,
-                enter = fadeIn(tween(200)) + expandHorizontally(tween(200)),
-                exit = fadeOut(tween(150)) + shrinkHorizontally(tween(150))
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = activeContentColor
-                )
-            }
-        }
-    }
+    // Kept for API compatibility but no longer used in the new bottom nav.
+    // The MainScreen now uses NavigationBar directly.
 }
 
 @Composable
@@ -495,14 +441,16 @@ fun WindowStackingCard(
     onDismissTest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = Glassmorphism.ObsidianSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.06f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -514,25 +462,25 @@ fun WindowStackingCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Glassmorphism.ElectricCyan.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Glassmorphism.ElectricCyan.copy(alpha = 0.10f),
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Layers,
-                            contentDescription = null,
-                            tint = Glassmorphism.ElectricCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = Glassmorphism.ElectricCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     Column {
                         Text(
                             text = "Több ablak & Stackelés",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                         Text(
@@ -543,58 +491,26 @@ fun WindowStackingCard(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Glassmorphism.ElectricCyan.copy(alpha = 0.12f))
-                        .border(1.dp, Glassmorphism.ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Glassmorphism.ElectricCyan.copy(alpha = 0.10f)
                 ) {
                     Text(
                         text = "Aktív",
                         fontSize = 11.sp,
                         color = Glassmorphism.ElectricCyan,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("🛡️", fontSize = 14.sp)
-                    Text(
-                        text = "Több különálló ablak minden kényes tartalomhoz",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 12.sp
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("🖐️", fontSize = 14.sp)
-                    Text(
-                        text = "Ujjal mozgatható (Drag & Drop) és egymásra halmozható",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 12.sp
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("📚", fontSize = 14.sp)
-                    Text(
-                        text = "Kártyaköteg (Stack) mód: z-order rétegzettség és átlapozhatóság",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 12.sp
-                    )
-                }
+                StackFeatureRow("🛡️", "Több különálló ablak minden kényes tartalomhoz")
+                StackFeatureRow("🖐️", "Ujjal mozgatható (Drag & Drop) és egymásra halmozható")
+                StackFeatureRow("📚", "Kártyaköteg (Stack) mód: z-order rétegzettség és átlapozhatóság")
             }
 
             Row(
@@ -606,20 +522,35 @@ fun WindowStackingCard(
                 Button(
                     onClick = onTriggerTest,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Glassmorphism.ElectricCyan)
                 ) {
-                    Text("🧪 Teszt: 3 ablak & Stack", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("🧪 Teszt: 3 ablak & Stack", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
                 }
 
                 OutlinedButton(
                     onClick = onDismissTest,
-                    shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
                 ) {
                     Text("Bezárás", fontSize = 12.sp, color = Color(0xFFCBD5E1))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StackFeatureRow(emoji: String, text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(emoji, fontSize = 14.sp)
+        Text(
+            text = text,
+            color = Color(0xFFCBD5E1),
+            fontSize = 12.sp
+        )
     }
 }

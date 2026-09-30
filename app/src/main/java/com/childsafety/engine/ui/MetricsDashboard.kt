@@ -14,44 +14,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.metrics.EngineMetricsSnapshot
-import com.childsafety.engine.ui.theme.GlassCard
 import com.childsafety.engine.ui.theme.Glassmorphism
 
 /**
- * Gorgeous Bento Grid Hardware & AI Telemetry Dashboard.
- * Inspired by Dashboard.tsx with vibrant gradient icon squircle badges,
- * high-contrast values, and live performance metrics.
+ * Clean metrics dashboard with a 2x2 grid layout.
  */
 @Composable
 fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifier) {
-    GlassCard(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = Glassmorphism.ObsidianSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.06f))
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header Row
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Rendszer & AI Telemetria",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        letterSpacing = (-0.3).sp
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
                     )
                     Text(
                         text = "Valós idejű hardver és neurális modell diagnosztika",
@@ -60,57 +57,47 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (metrics.isRunning) Glassmorphism.CyberLime.copy(alpha = 0.12f)
-                            else Color.White.copy(alpha = 0.05f)
-                        )
-                        .border(
-                            1.dp,
-                            if (metrics.isRunning) Glassmorphism.CyberLime.copy(alpha = 0.40f)
-                            else Color.White.copy(alpha = 0.10f),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (metrics.isRunning) Glassmorphism.CyberLime.copy(alpha = 0.08f)
+                            else Glassmorphism.ObsidianMuted
                 ) {
                     Text(
-                        text = if (metrics.isRunning) "● ÉLŐ MÉRÉS" else "○ SZÜNETEL",
+                        text = if (metrics.isRunning) "● Élő" else "○ Szünetel",
                         color = if (metrics.isRunning) Glassmorphism.CyberLime else Color(0xFF94A3B8),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
-            // 2x2 Bento Box Grid
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Row 1: CPU + RAM
+            // 2x2 Grid
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    BentoMetricTile(
+                    MetricTile(
                         icon = Icons.Default.Memory,
-                        iconGradient = Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF2563EB))),
-                        iconTint = Color.White,
-                        label = "Processzor (CPU)",
+                        iconColor = Glassmorphism.ElectricCyan,
+                        label = "CPU",
                         value = "${metrics.cpuUsagePercent}%",
                         subtext = "App terheltség",
                         progress = (metrics.cpuUsagePercent / 100f).coerceIn(0f, 1f),
                         progressColor = Glassmorphism.ElectricCyan,
                         modifier = Modifier.weight(1f)
                     )
-
-                    BentoMetricTile(
+                    MetricTile(
                         icon = Icons.Default.Storage,
-                        iconGradient = Brush.linearGradient(listOf(Color(0xFFA855F7), Color(0xFF7C3AED))),
-                        iconTint = Color.White,
-                        label = "Memória (RAM)",
+                        iconColor = Glassmorphism.NeonViolet,
+                        label = "RAM",
                         value = "${metrics.memoryUsageMb} MB",
                         subtext = "Szabad: ${metrics.availDeviceRamMb.toInt()} MB",
                         progress = (metrics.memoryUsageMb / (metrics.memoryUsageMb + metrics.availDeviceRamMb.coerceAtLeast(1f))).coerceIn(0f, 1f),
@@ -118,29 +105,24 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
                         modifier = Modifier.weight(1f)
                     )
                 }
-
-                // Row 2: Battery Watts + AI FPS
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    BentoMetricTile(
+                    MetricTile(
                         icon = Icons.Default.Bolt,
-                        iconGradient = Brush.linearGradient(listOf(Color(0xFFFF9966), Color(0xFFFF5E62))),
-                        iconTint = Color.White,
-                        label = "Akkufogyasztás",
+                        iconColor = Glassmorphism.SunsetOrange,
+                        label = "Akku",
                         value = "${metrics.batteryWatts} W",
                         subtext = "${metrics.batteryVoltageMv} mV • ${metrics.batteryPct.toInt()}%",
                         progress = (metrics.batteryWatts / 10f).coerceIn(0f, 1f),
-                        progressColor = Glassmorphism.SunsetCoral,
+                        progressColor = Glassmorphism.SunsetOrange,
                         modifier = Modifier.weight(1f)
                     )
-
-                    BentoMetricTile(
+                    MetricTile(
                         icon = Icons.Default.Speed,
-                        iconGradient = Brush.linearGradient(listOf(Glassmorphism.CyberLime, Color(0xFF10B981))),
-                        iconTint = Glassmorphism.CyberLimeDark,
-                        label = "Képkocka & AI",
+                        iconColor = Glassmorphism.CyberLime,
+                        label = "AI FPS",
                         value = "${metrics.currentFps} FPS",
                         subtext = "Válaszidő: ${metrics.avgInferenceLatencyMs} ms",
                         progress = (metrics.currentFps / metrics.targetFps.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
@@ -154,13 +136,12 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
 }
 
 /**
- * Individual Bento Grid Tile with a glowing gradient icon box and progress bar.
+ * Individual metric tile with icon, value, and progress bar.
  */
 @Composable
-fun BentoMetricTile(
+fun MetricTile(
     icon: ImageVector,
-    iconGradient: Brush,
-    iconTint: Color,
+    iconColor: Color,
     label: String,
     value: String,
     subtext: String,
@@ -168,46 +149,35 @@ fun BentoMetricTile(
     progressColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.15f),
-                        Color.White.copy(alpha = 0.03f)
-                    )
-                ),
-                RoundedCornerShape(18.dp)
-            )
-            .padding(14.dp)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = Glassmorphism.ObsidianElevated,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.04f))
     ) {
         Column(
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Icon squircle badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconGradient),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = iconColor.copy(alpha = 0.10f),
+                    modifier = Modifier.size(30.dp)
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
-
                 Text(
                     text = label,
                     fontSize = 11.sp,
@@ -216,13 +186,11 @@ fun BentoMetricTile(
                 )
             }
 
-            // Big high-contrast value
             Text(
                 text = value,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                letterSpacing = (-0.5).sp
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
             )
 
             // Progress bar
@@ -231,7 +199,7 @@ fun BentoMetricTile(
                     .fillMaxWidth()
                     .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
+                    .background(Color.White.copy(alpha = 0.06f))
             ) {
                 Box(
                     modifier = Modifier
@@ -242,7 +210,6 @@ fun BentoMetricTile(
                 )
             }
 
-            // Subtext
             Text(
                 text = subtext,
                 fontSize = 11.sp,
@@ -251,4 +218,29 @@ fun BentoMetricTile(
             )
         }
     }
+}
+
+// Keep old function name for backward compat (BentoMetricTile)
+@Composable
+fun BentoMetricTile(
+    icon: ImageVector,
+    iconGradient: androidx.compose.ui.graphics.Brush,
+    iconTint: Color,
+    label: String,
+    value: String,
+    subtext: String,
+    progress: Float,
+    progressColor: Color,
+    modifier: Modifier = Modifier
+) {
+    MetricTile(
+        icon = icon,
+        iconColor = progressColor,
+        label = label,
+        value = value,
+        subtext = subtext,
+        progress = progress,
+        progressColor = progressColor,
+        modifier = modifier
+    )
 }

@@ -15,11 +15,17 @@ import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class LogLevel {
     DEBUG,
@@ -76,6 +82,15 @@ object AppLogger {
     private var fileWriter: BufferedWriter? = null
     private var canonicalFileWriter: BufferedWriter? = null
 
+    // Remote log shipping to Proxmox server (192.168.1.231:8000 / 10.0.2.2:8000 fallback)
+    private val remoteQueue = ConcurrentLinkedQueue<LogEntry>()
+    private var remoteExecutor: ScheduledExecutorService? = null
+    private val REMOTE_LOG_ENDPOINTS = listOf(
+        "https://safeframe.xdrandom.me/api/safeframe/logs",
+        "http://192.168.1.231:8000/api/safeframe/logs",
+        "http://10.0.2.2:8000/api/safeframe/logs"
+    )
+
     fun init(context: Context) {
         try {
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -107,8 +122,12 @@ object AppLogger {
             // Write diagnostic launch header
             writeSessionHeader(context)
 
+            // Start background remote log shipper to Proxmox
+            startRemoteLogDispatcher()
+
             i("AppLogger", "SafeFrame session started: $sessionId")
             i("AppLogger", "Active launch log file: ${canonicalCurrentLogFile?.absolutePath}")
+            i("AppLogger", "Proxmox remote logging active -> http://192.168.1.231:8000/safeframe")
         } catch (e: Exception) {
             Log.e("AppLogger", "Failed to initialize AppLogger: ${e.message}", e)
         }
@@ -223,6 +242,9 @@ object AppLogger {
             LogLevel.ERROR -> Log.e(tag, message, throwable)
         }
 
+        // Queue for background Proxmox remote log shipping
+        remoteQueue.offer(entry)
+
         // Asynchronous non-blocking file write
         val line = entry.toDisplayString()
         diskExecutor.execute {
@@ -238,6 +260,76 @@ object AppLogger {
                 Log.e("AppLogger", "Disk logging failed: ${e.message}")
             }
         }
+    }
+
+    private fun startRemoteLogDispatcher() {
+        if (remoteExecutor != null) return
+        val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "SafeFrame-RemoteLogShipper").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }
+        }
+        remoteExecutor = executor
+        executor.scheduleWithFixedDelay({
+            flushRemoteLogs()
+        }, 2, 2, TimeUnit.SECONDS)
+    }
+
+    private fun flushRemoteLogs() {
+        if (remoteQueue.isEmpty()) return
+        val batch = mutableListOf<LogEntry>()
+        while (batch.size < 60) {
+            val item = remoteQueue.poll() ?: break
+            batch.add(item)
+        }
+        if (batch.isEmpty()) return
+
+        try {
+            val json = JSONObject()
+            json.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
+            json.put("session_id", sessionId)
+            val entriesArray = JSONArray()
+            for (entry in batch) {
+                val obj = JSONObject()
+                obj.put("timestamp", entry.formattedTime)
+                obj.put("level", entry.level.name)
+                obj.put("tag", entry.tag)
+                obj.put("message", entry.message)
+                if (entry.throwableString != null) {
+                    obj.put("throwable", entry.throwableString)
+                }
+                entriesArray.put(obj)
+            }
+            json.put("entries", entriesArray)
+            val payloadBytes = json.toString().toByteArray(Charsets.UTF_8)
+
+            for (endpointUrl in REMOTE_LOG_ENDPOINTS) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val url = URL(endpointUrl)
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    }
+                    conn.outputStream.use { os ->
+                        os.write(payloadBytes)
+                        os.flush()
+                    }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        break
+                    }
+                } catch (_: Exception) {
+                    // Try next endpoint or drop gracefully
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     fun d(tag: String, message: String) = addEntry(LogLevel.DEBUG, tag, message)

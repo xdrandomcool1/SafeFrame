@@ -11,8 +11,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.0.6"
+        versionCode = 7
+        versionName = "0.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -61,6 +61,13 @@ android {
         noCompress += "tflite"
         noCompress += "onnx"
     }
+
+    applicationVariants.all {
+        outputs.all {
+            val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            output?.outputFileName = "SafeFrame-v${versionName}.apk"
+        }
+    }
 }
 
 dependencies {
@@ -93,4 +100,16 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+}
+
+afterEvaluate {
+    tasks.named("assembleDebug") {
+        doLast {
+            copy {
+                from(layout.buildDirectory.dir("outputs/apk/debug"))
+                include("SafeFrame-*.apk")
+                into(rootDir)
+            }
+        }
+    }
 }
