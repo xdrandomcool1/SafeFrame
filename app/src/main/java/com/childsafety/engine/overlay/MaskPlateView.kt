@@ -11,7 +11,7 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
 
 /**
  * Solid black privacy mask overlay plate.
- * Clean, minimal, zero distraction: strictly a pure black rectangle covering unwanted content.
+ * 100% opaque, zero transparency, strictly a pitch-black solid rectangle completely blocking unwanted content.
  */
 class MaskPlateView(context: Context) : View(context) {
 
@@ -33,6 +33,17 @@ class MaskPlateView(context: Context) : View(context) {
         style = Paint.Style.FILL
     }
 
+    init {
+        // Enforce 100% solid black background at the View level
+        setBackgroundColor(Color.BLACK)
+    }
+
+    /**
+     * Informs Android RenderNode and SurfaceFlinger that this view is strictly opaque,
+     * preventing any alpha blending or translucent compositor passes.
+     */
+    override fun isOpaque(): Boolean = true
+
     fun setRegion(region: ResolvedMaskRegion) {
         this.currentRegion = region
         postInvalidate()
@@ -42,8 +53,9 @@ class MaskPlateView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // 100% solid, pure black rectangle - zero text, zero icons, zero buttons
+        // 100% solid, pitch-black rectangle - strictly no opacity / no translucency
         canvas.drawColor(Color.BLACK)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), blackPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

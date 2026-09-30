@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var securityManager: ParentalSecurityManager
 
-    private var selectedProfile by mutableStateOf(ParentalProfile.CHILD)
+    private var selectedProfile by mutableStateOf(ParentalProfile.STRICT)
     private var isServiceRunning by mutableStateOf(false)
     private var hasOverlayPermission by mutableStateOf(false)
     private var hasNotificationPermission by mutableStateOf(true)

@@ -27,7 +27,7 @@ data class PolicyDecision(
 )
 
 class PolicyEngine(
-    var currentProfile: ParentalProfile = ParentalProfile.CHILD
+    var currentProfile: ParentalProfile = ParentalProfile.STRICT
 ) {
 
     private var lastDecision = PolicyDecision(isFullScreenBlocked = false, regionsToMask = emptyList())
@@ -102,17 +102,25 @@ class PolicyEngine(
                 if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
                     val w = box.width()
                     val h = box.height()
-                    // Proportional expansion around sensitive region (e.g. bikini, underwear, torso)
-                    // Keeps box comfortably wrapping the item without exploding into a full-height column
-                    val padX = (w * 0.25f).coerceIn(0.02f, 0.08f)
-                    val padY = (h * 0.30f).coerceIn(0.02f, 0.10f)
+                    // Generous coverage to ensure 100% of the subject is completely blocked without leaking edges
+                    val padX = (w * 0.45f).coerceIn(0.06f, 0.22f)
+                    val padY = (h * 0.50f).coerceIn(0.06f, 0.25f)
                     val expLeft = (box.left - padX).coerceIn(0f, 1f)
                     val expTop = (box.top - padY).coerceIn(0f, 1f)
                     val expRight = (box.right + padX).coerceIn(0f, 1f)
                     val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
                     expandedBox = RectF(expLeft, expTop, expRight, expBottom)
                 } else {
-                    expandedBox = box
+                    val w = box.width()
+                    val h = box.height()
+                    val padX = (w * 0.25f).coerceIn(0.03f, 0.12f)
+                    val padY = (h * 0.25f).coerceIn(0.03f, 0.12f)
+                    expandedBox = RectF(
+                        (box.left - padX).coerceIn(0f, 1f),
+                        (box.top - padY).coerceIn(0f, 1f),
+                        (box.right + padX).coerceIn(0f, 1f),
+                        (box.bottom + padY).coerceIn(0f, 1f)
+                    )
                 }
 
                 val screenRect = CoordinateTransformer.mapNormalizedToScreen(

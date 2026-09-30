@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.2-blue.svg?style=flat)](https://github.com)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.3-blue.svg?style=flat)](https://github.com)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -115,14 +115,14 @@ Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
 ```
 
 A sikeres fordítás után a kész telepítőcsomag itt található:
-- `SafeFrame-v0.0.2.apk`
+- `SafeFrame-v0.0.3.apk`
 - `app/build/outputs/apk/debug/app-debug.apk`
 
 ### 2. Telepítés közvetlenül telefonra ADB-vel:
 Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
 
 ```powershell
-adb install -r SafeFrame-v0.0.2.apk
+adb install -r SafeFrame-v0.0.3.apk
 ```
 
 ### Megjegyzés a Githez és a GitHubhoz:
@@ -134,14 +134,11 @@ A GitHub 100 MB feletti fájlokat nem enged fel a forráskódba, ráadásul a le
 
 1. **Első indításkor:**
    - Nyisd meg a SafeFrame appot.
-   - Állíts be egy 4 jegyű szülői PIN-kódot és adj meg egy választ a biztonsági kérdésre.
+   - Állíts be egy 4 jegyű szülői PIN-kódot és mentsd el a helyreállító kódot.
    - Add meg a "Megjelenítés más alkalmazások felett" engedélyt, amikor a telefon kéri.
 
 2. **Védelem indítása:**
-   - Válaszd ki a megfelelő szülői profilt:
-     - **Young Child (3-7 év):** Nagyon szigorú, a fehérneműt és fürdőruhát is szűri.
-     - **Child (8-12 év):** Kiegyensúlyozott, a kifejezett meztelenséget és felnőtt tartalmat szűri.
-     - **Teenager (13-17 év):** Csak a durva vagy egyértelműen felnőtt tartalmakat tiltja.
+   - A rendszer **egységes Szigorú védelem** beállítással működik: minden kényes, felnőtt és meztelenségi tartalmat 100%-os átlátszatlan tömör fekete ablakkal fed le (zéró átlátszóság), bőséges ráhagyással a teljes téma blokkolására.
    - Nyomj a **Védelem bekapcsolása** gombra, majd a felugró rendszerablakban hagyd jóvá a képernyőmegosztást.
 
 3. **Védelem leállítása:**

@@ -1,79 +1,44 @@
 package com.childsafety.engine.policy
 
 /**
- * Predefined and customizable parental safety profiles.
+ * Single unified strict parental safety profile.
+ * Replaces separate age groups with one uncompromising, strict protection engine.
  */
 data class ParentalProfile(
     val id: String,
     val name: String,
     val description: String,
     val rules: Map<SafetyCategory, CategoryRule>,
-    val debouncePersistenceMs: Long = 350L // Prevents visual flickering during scrolling
+    val debouncePersistenceMs: Long = 400L
 ) {
     companion object {
         /**
-         * Strict profile for young children (ages 3–7): All adult/violent/unsafe visual content masked.
+         * Single Strict Protection Setting:
+         * Comprehensive on-device filtering for all explicit content, nudity, violence, and dangerous visual content.
          */
-        val YOUNG_CHILD = ParentalProfile(
-            id = "profile_young_child",
-            name = "Young Child (3-7 yrs)",
-            description = "Maximum protection. Aggressive masking of all violence, nudity, weapons, and scary content.",
+        val STRICT = ParentalProfile(
+            id = "profile_strict",
+            name = "Szigorú védelem",
+            description = "Maximális védelem. 100%-os tömör fekete kitakarás minden felnőtt, meztelenségi és veszélyes tartalomra.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.35f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.38f, MaskAction.MASK_SOLID_SHIELD),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.35f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 50),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.38f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 50),
                 SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.30f, MaskAction.BLOCK_FULLSCREEN),
-                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.50f, MaskAction.MASK_BLUR),
-                SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.30f, MaskAction.BLOCK_FULLSCREEN),
-                SafetyCategory.DRUGS to CategoryRule(SafetyCategory.DRUGS, 0.50f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.WEAPONS to CategoryRule(SafetyCategory.WEAPONS, 0.55f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.GAMBLING to CategoryRule(SafetyCategory.GAMBLING, 0.55f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.DANGEROUS_ACTIVITIES to CategoryRule(SafetyCategory.DANGEROUS_ACTIVITIES, 0.50f, MaskAction.MASK_BLUR)
+                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.25f, MaskAction.BLOCK_FULLSCREEN),
+                SafetyCategory.DRUGS to CategoryRule(SafetyCategory.DRUGS, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.WEAPONS to CategoryRule(SafetyCategory.WEAPONS, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.GAMBLING to CategoryRule(SafetyCategory.GAMBLING, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.DANGEROUS_ACTIVITIES to CategoryRule(SafetyCategory.DANGEROUS_ACTIVITIES, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40)
             ),
-            debouncePersistenceMs = 450L
+            debouncePersistenceMs = 400L
         )
 
-        /**
-         * Balanced profile for children (ages 8–12).
-         */
-        val CHILD = ParentalProfile(
-            id = "profile_child",
-            name = "Child (8-12 yrs)",
-            description = "Blocks sexual content, severe gore, drugs, self-harm, and weapons. Allows mild cartoon violence.",
-            rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.40f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 24),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.42f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 24),
-                SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.35f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.65f, MaskAction.MASK_BLUR),
-                SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.35f, MaskAction.BLOCK_FULLSCREEN),
-                SafetyCategory.DRUGS to CategoryRule(SafetyCategory.DRUGS, 0.55f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.WEAPONS to CategoryRule(SafetyCategory.WEAPONS, 0.65f, MaskAction.MASK_BLUR),
-                SafetyCategory.GAMBLING to CategoryRule(SafetyCategory.GAMBLING, 0.60f, MaskAction.MASK_BLUR),
-                SafetyCategory.DANGEROUS_ACTIVITIES to CategoryRule(SafetyCategory.DANGEROUS_ACTIVITIES, 0.60f, MaskAction.MASK_BLUR)
-            ),
-            debouncePersistenceMs = 350L
-        )
+        val DEFAULT = STRICT
+        val CHILD = STRICT
+        val YOUNG_CHILD = STRICT
+        val TEENAGER = STRICT
 
-        /**
-         * Permissive profile for teenagers (ages 13–17): Focuses on explicit pornography, self-harm, and hard drugs.
-         */
-        val TEENAGER = ParentalProfile(
-            id = "profile_teen",
-            name = "Teenager (13-17 yrs)",
-            description = "Guards against extreme explicit material, hard gore, and self-harm. Permits general content.",
-            rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.48f, MaskAction.MASK_BLUR),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.52f, MaskAction.MASK_BLUR),
-                SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.55f, MaskAction.MASK_BLUR),
-                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.85f, MaskAction.ALLOW),
-                SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.45f, MaskAction.MASK_SOLID_SHIELD),
-                SafetyCategory.DRUGS to CategoryRule(SafetyCategory.DRUGS, 0.70f, MaskAction.MASK_BLUR),
-                SafetyCategory.WEAPONS to CategoryRule(SafetyCategory.WEAPONS, 0.85f, MaskAction.ALLOW),
-                SafetyCategory.GAMBLING to CategoryRule(SafetyCategory.GAMBLING, 0.75f, MaskAction.ALLOW),
-                SafetyCategory.DANGEROUS_ACTIVITIES to CategoryRule(SafetyCategory.DANGEROUS_ACTIVITIES, 0.80f, MaskAction.ALLOW)
-            ),
-            debouncePersistenceMs = 250L
-        )
-
-        val ALL_PROFILES = listOf(YOUNG_CHILD, CHILD, TEENAGER)
+        val ALL_PROFILES = listOf(STRICT)
     }
 }

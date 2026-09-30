@@ -189,10 +189,11 @@ class SafetyOverlayManager(private val context: Context) {
         for (newMask in unmatchedIncoming) {
             val plate = MaskPlateView(context)
             val bounds = newMask.screenBounds
-            val initialW = bounds.width().coerceIn(24, screenW)
-            val initialH = bounds.height().coerceIn(24, screenH)
-            val initialX = bounds.left.coerceIn(0, maxOf(0, screenW - initialW))
-            val initialY = bounds.top.coerceIn(0, maxOf(0, screenH - initialH))
+            val marginPx = 25
+            val initialW = (bounds.width() + marginPx * 2).coerceIn(40, screenW)
+            val initialH = (bounds.height() + marginPx * 2).coerceIn(40, screenH)
+            val initialX = (bounds.left - marginPx).coerceIn(0, maxOf(0, screenW - initialW))
+            val initialY = (bounds.top - marginPx).coerceIn(0, maxOf(0, screenH - initialH))
 
             val params = WindowManager.LayoutParams(
                 initialW, initialH,
@@ -201,7 +202,7 @@ class SafetyOverlayManager(private val context: Context) {
                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                PixelFormat.TRANSLUCENT
+                PixelFormat.OPAQUE
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = initialX
@@ -231,7 +232,7 @@ class SafetyOverlayManager(private val context: Context) {
 
             try {
                 windowManager.addView(plate, params)
-                AppLogger.i("Overlay", "Created black mask rectangle at ($initialX, $initialY, ${initialW}x$initialH) for ${newMask.category}")
+                AppLogger.i("Overlay", "Created 100% opaque black mask at ($initialX, $initialY, ${initialW}x$initialH) for ${newMask.category}")
             } catch (e: Exception) {
                 AppLogger.e("Overlay", "Failed adding mask plate to WindowManager: ${e.message}", e)
                 e.printStackTrace()
@@ -263,9 +264,10 @@ class SafetyOverlayManager(private val context: Context) {
             }
 
             val bounds = tp.targetBounds
+            val marginPx = 25
 
-            val desiredW = bounds.width().coerceIn(24, screenW)
-            val desiredH = bounds.height().coerceIn(24, screenH)
+            val desiredW = (bounds.width() + marginPx * 2).coerceIn(40, screenW)
+            val desiredH = (bounds.height() + marginPx * 2).coerceIn(40, screenH)
 
             // Size deadband: 16px threshold kills resizing jitter
             if (Math.abs(desiredW - tp.stableWidth) > 16) {
@@ -275,8 +277,8 @@ class SafetyOverlayManager(private val context: Context) {
                 tp.stableHeight = desiredH
             }
 
-            val targetX = bounds.left.coerceIn(0, maxOf(0, screenW - tp.stableWidth))
-            val targetY = bounds.top.coerceIn(0, maxOf(0, screenH - tp.stableHeight))
+            val targetX = (bounds.left - marginPx).coerceIn(0, maxOf(0, screenW - tp.stableWidth))
+            val targetY = (bounds.top - marginPx).coerceIn(0, maxOf(0, screenH - tp.stableHeight))
 
             // Position deadband: 12px threshold eliminates jitter on static view
             if (Math.abs(targetX - tp.stableX) > 12) {
