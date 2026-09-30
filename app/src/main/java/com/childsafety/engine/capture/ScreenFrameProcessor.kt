@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.media.Image
 import android.media.ImageReader
 import com.childsafety.engine.ai.SafetyCascadeEngine
+import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
@@ -71,7 +72,7 @@ class ScreenFrameProcessor(
         try {
             copyImageToBitmap(image, bitmap)
         } catch (e: Exception) {
-            android.util.Log.e("ScreenFrameProcessor", "copyImageToBitmap error: ${e.message}", e)
+            AppLogger.e("ScreenFrameProcessor", "copyImageToBitmap error: ${e.message}", e)
             bufferPool.release(bitmap)
             image.close()
             return
@@ -90,7 +91,7 @@ class ScreenFrameProcessor(
             try {
                 processBitmap(bitmap, recommendedFps)
             } catch (e: Exception) {
-                android.util.Log.e("ScreenFrameProcessor", "processBitmap error: ${e.message}", e)
+                AppLogger.e("ScreenFrameProcessor", "processBitmap error: ${e.message}", e)
                 e.printStackTrace()
             } finally {
                 bufferPool.release(bitmap)
@@ -155,6 +156,10 @@ class ScreenFrameProcessor(
             rawMasks = policyDecision.regionsToMask,
             isFullScreenBlocked = policyDecision.isFullScreenBlocked
         )
+
+        if (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked) {
+            AppLogger.i("Policy", "Mask decision: ${policyDecision.regionsToMask.size} regions masked, fullBlock=${policyDecision.isFullScreenBlocked}, trigger=${policyDecision.triggerCategory?.displayName}")
+        }
 
         // Log Metrics for benchmarking
         PerformanceMonitor.recordFrame(

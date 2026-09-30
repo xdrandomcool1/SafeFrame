@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +45,8 @@ import com.childsafety.engine.ui.theme.Glassmorphism
 enum class AppNavTab {
     PROTECTION,
     RULES,
-    VAULT
+    VAULT,
+    LOGS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,12 +111,22 @@ fun MainScreen(
                         }
 
                         Column {
-                            Text(
-                                "ChildSafety Glass",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "SafeFrame",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("v0.0.2", fontSize = 10.sp, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Text(
                                 if (isServiceRunning) "Készülék védve • On-Device" else "Védelem készenlétben",
                                 fontSize = 11.sp,
@@ -191,18 +204,26 @@ fun MainScreen(
                                 activeColor = Color(0xFFFBBF24),
                                 onClick = { selectedTab = AppNavTab.VAULT }
                             )
+                            GlassDockItem(
+                                selected = selectedTab == AppNavTab.LOGS,
+                                label = "Logok",
+                                icon = if (selectedTab == AppNavTab.LOGS) Icons.AutoMirrored.Filled.ListAlt else Icons.AutoMirrored.Outlined.ListAlt,
+                                activeColor = Color(0xFF38BDF8),
+                                onClick = { selectedTab = AppNavTab.LOGS }
+                            )
                         }
                     }
                 }
             }
         ) { paddingValues ->
+            val scrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .then(if (selectedTab != AppNavTab.LOGS) Modifier.verticalScroll(scrollState) else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Permission Warning (Translucent Frosted Banner)
                 if (!hasOverlayPermission) {
@@ -299,17 +320,23 @@ fun MainScreen(
                             }
                         )
                     }
+
+                    AppNavTab.LOGS -> {
+                        DevLogsScreen()
+                    }
                 }
 
-                Text(
-                    text = "100% on-device AI • Zéró adatgyűjtés",
-                    fontSize = 11.sp,
-                    color = Color(0xFF64748B),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 4.dp)
-                )
+                if (selectedTab != AppNavTab.LOGS) {
+                    Text(
+                        text = "SafeFrame v0.0.2 • 100% on-device AI • Zéró adatgyűjtés",
+                        fontSize = 11.sp,
+                        color = Color(0xFF64748B),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 4.dp)
+                    )
+                }
             }
         }
 

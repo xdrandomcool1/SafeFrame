@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
+import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.ParentalProfile
@@ -94,17 +95,19 @@ class MediaProjectionService : Service() {
                     try {
                         startForegroundWithNotification()
                         startCapture(resultCode, resultData)
+                        AppLogger.i("MediaProjectionService", "Started screen capture protection with profile: ${policyEngine.currentProfile.name}")
                     } catch (t: Throwable) {
-                        android.util.Log.e("MediaProjectionService", "Failed to start capture: ${t.message}", t)
+                        AppLogger.e("MediaProjectionService", "Failed to start capture: ${t.message}", t)
                         stopCapture()
                         stopSelf()
                     }
                 } else {
-                    android.util.Log.e("MediaProjectionService", "Invalid resultCode ($resultCode) or null resultData")
+                    AppLogger.e("MediaProjectionService", "Invalid resultCode ($resultCode) or null resultData")
                     stopSelf()
                 }
             }
             ACTION_STOP -> {
+                AppLogger.i("MediaProjectionService", "Stopping protection service")
                 stopCapture()
                 stopSelf()
             }

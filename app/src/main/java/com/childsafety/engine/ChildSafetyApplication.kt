@@ -46,6 +46,9 @@ class ChildSafetyApplication : Application() {
         super.onCreate()
         ensureChannel(this)
 
+        com.childsafety.engine.logging.AppLogger.init(this)
+        com.childsafety.engine.metrics.PerformanceMonitor.init(this)
+
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             // Suppress known Android Compose framework hover exit bug on Samsung pointer/touch events
@@ -58,6 +61,7 @@ class ChildSafetyApplication : Application() {
 
             try {
                 Log.e("ChildSafetyCrash", "FATAL EXCEPTION in thread ${thread.name}", throwable)
+                com.childsafety.engine.logging.AppLogger.e("FATAL", "Exception in thread ${thread.name}: ${throwable.message}", throwable)
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
                 val crashText = "Crash on ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT}):\n${sw}"

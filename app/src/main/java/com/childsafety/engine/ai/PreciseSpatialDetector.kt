@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.policy.SafetyCategory
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -30,7 +31,7 @@ class PreciseSpatialDetector(
     private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
     private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.12f
+    val defaultConfidenceThreshold: Float = 0.38f
 ) {
     companion object {
         const val DEFAULT_PORTRAIT_W = 288
@@ -44,6 +45,24 @@ class PreciseSpatialDetector(
         // 13: BELLY_EXPOSED, 14: MALE_GENITALIA_EXPOSED, 15: ANUS_COVERED,
         // 16: FEMALE_BREAST_COVERED, 17: BUTTOCKS_COVERED
         private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
+
+        fun getPerClassThreshold(classId: Int): Float {
+            return when (classId) {
+                // High severity explicit content (genitalia, anus exposed)
+                4, 14, 6 -> 0.36f
+                // Exposed female breasts, exposed buttocks
+                3, 2 -> 0.40f
+                // Covered genitalia, covered anus (lingerie, bikini bottom)
+                0, 15 -> 0.46f
+                // Covered female breasts, covered buttocks (bikini top, bra, underwear)
+                16, 17 -> 0.48f
+                // Male breast exposed (shirtless man) -> higher threshold to avoid shirts/collars/chests
+                5 -> 0.58f
+                // Exposed belly/midriff (crop tops, casual clothes, cartoon characters)
+                13 -> 0.65f
+                else -> 0.45f
+            }
+        }
     }
 
     private var ortEnv: OrtEnvironment? = null
@@ -221,6 +240,31 @@ class PreciseSpatialDetector(
                     var globalMaxScore = 0f
                     var globalMaxClass = -1
 
+                    // 1. Pass: Detect all faces across the image for portrait/talking-head protection
+                    val detectedFaces = mutableListOf<RectF>()
+                    for (col in 0 until numPredictions) {
+                        val femaleFace = matrix[4 + 1][col]
+                        val maleFace = matrix[4 + 12][col]
+                        val faceScore = max(femaleFace, maleFace)
+                        if (faceScore >= 0.25f) {
+                            val cx = matrix[0][col]
+                            val cy = matrix[1][col]
+                            val w = matrix[2][col]
+                            val h = matrix[3][col]
+                            val x1 = (cx - w / 2f) / targetW.toFloat()
+                            val y1 = (cy - h / 2f) / targetH.toFloat()
+                            val x2 = (cx + w / 2f) / targetW.toFloat()
+                            val y2 = (cy + h / 2f) / targetH.toFloat()
+                            detectedFaces.add(RectF(
+                                x1.coerceIn(0f, 1f),
+                                y1.coerceIn(0f, 1f),
+                                x2.coerceIn(0f, 1f),
+                                y2.coerceIn(0f, 1f)
+                            ))
+                        }
+                    }
+
+                    // 2. Pass: Evaluate sensitive threats against tuned per-class thresholds
                     for (col in 0 until numPredictions) {
                         var bestSensitiveScore = 0f
                         var bestSensitiveClassId = -1
@@ -238,38 +282,67 @@ class PreciseSpatialDetector(
                             globalMaxClass = bestSensitiveClassId
                         }
 
-                        if (bestSensitiveScore >= defaultConfidenceThreshold && bestSensitiveClassId != -1) {
-                            // Check if this anchor box is primarily a face to prevent false alarms on safe portraits
-                            val femaleFace = matrix[4 + 1][col]
-                            val maleFace = matrix[4 + 12][col]
-                            val maxFace = max(femaleFace, maleFace)
-                            if (maxFace > 0.70f && maxFace > bestSensitiveScore * 2.5f) {
+                        val classThreshold = getPerClassThreshold(bestSensitiveClassId)
+                        if (bestSensitiveScore >= classThreshold && bestSensitiveClassId != -1) {
+                            val cx = matrix[0][col]
+                            val cy = matrix[1][col]
+                            val w = matrix[2][col]
+                            val h = matrix[3][col]
+
+                            val x1 = (cx - w / 2f) / targetW.toFloat()
+                            val y1 = (cy - h / 2f) / targetH.toFloat()
+                            val x2 = (cx + w / 2f) / targetW.toFloat()
+                            val y2 = (cy + h / 2f) / targetH.toFloat()
+
+                            val normalRect = RectF(
+                                x1.coerceIn(0f, 1f),
+                                y1.coerceIn(0f, 1f),
+                                x2.coerceIn(0f, 1f),
+                                y2.coerceIn(0f, 1f)
+                            )
+
+                            // A. Noise rejection: filter tiny noise boxes from video game textures / skeletons
+                            val boxArea = normalRect.width() * normalRect.height()
+                            if (boxArea < 0.003f || normalRect.width() < 0.035f || normalRect.height() < 0.035f) {
+                                continue
+                            }
+
+                            // B. Portrait face & neck suppression: prevents false positives on talking heads / necks
+                            var isPortraitFalseAlarm = false
+                            val candCenterX = normalRect.centerX()
+                            val candCenterY = normalRect.centerY()
+
+                            for (face in detectedFaces) {
+                                // Overlap with face bounding box
+                                if (calculateIoU(face, normalRect) > 0.12f) {
+                                    isPortraitFalseAlarm = true
+                                    break
+                                }
+                                // Neck / chin / collar zone directly beneath detected face
+                                val faceH = face.height()
+                                val neckBottom = face.bottom + faceH * 1.25f
+                                val neckLeft = face.left - face.width() * 0.35f
+                                val neckRight = face.right + face.width() * 0.35f
+                                if (candCenterX in neckLeft..neckRight && candCenterY in face.top..neckBottom) {
+                                    // Suppress non-extreme detections in neck/collar zone
+                                    if (bestSensitiveClassId in intArrayOf(5, 13, 16, 17, 0, 3) && bestSensitiveScore < 0.82f) {
+                                        isPortraitFalseAlarm = true
+                                        break
+                                    }
+                                }
+                            }
+
+                            if (isPortraitFalseAlarm) {
                                 continue
                             }
 
                             val category = mapNudeNetClassToCategory(bestSensitiveClassId)
                             if (category != null) {
-                                val cx = matrix[0][col]
-                                val cy = matrix[1][col]
-                                val w = matrix[2][col]
-                                val h = matrix[3][col]
-
-                                val x1 = (cx - w / 2f) / targetW.toFloat()
-                                val y1 = (cy - h / 2f) / targetH.toFloat()
-                                val x2 = (cx + w / 2f) / targetW.toFloat()
-                                val y2 = (cy + h / 2f) / targetH.toFloat()
-
-                                val normalRect = RectF(
-                                    x1.coerceIn(0f, 1f),
-                                    y1.coerceIn(0f, 1f),
-                                    x2.coerceIn(0f, 1f),
-                                    y2.coerceIn(0f, 1f)
-                                )
                                 candidateDetections.add(DetectedObject(category, bestSensitiveScore, normalRect))
                             }
                         }
                     }
-                    android.util.Log.i("SafetyEngine", "Frame evaluated: globalMaxScore=${(globalMaxScore*100).toInt()}% class=$globalMaxClass, candidates=${candidateDetections.size}")
+                    AppLogger.d("SafetyEngine", "Frame evaluated: globalMaxScore=${(globalMaxScore * 100).toInt()}% class=$globalMaxClass, candidates=${candidateDetections.size}")
                 }
             } finally {
                 inputTensor.close()
@@ -280,7 +353,7 @@ class PreciseSpatialDetector(
             val filtered = applyNms(candidateDetections)
             detections.addAll(filtered)
             if (detections.isNotEmpty()) {
-                android.util.Log.i("SafetyEngine", "Detections: ${detections.size} -> ${detections.map { "${it.category.name}(${(it.confidence * 100).toInt()}%) at ${it.boundingBox}" }}")
+                AppLogger.i("SafetyEngine", "Valid AI Detections: ${detections.size} -> ${detections.map { "${it.category.name}(${(it.confidence * 100).toInt()}%) at ${it.boundingBox}" }}")
             }
         } else {
             // Fallback to TFLite interpreter

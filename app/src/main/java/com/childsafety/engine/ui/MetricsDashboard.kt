@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.metrics.EngineMetricsSnapshot
 import com.childsafety.engine.ui.theme.GlassCard
-import com.childsafety.engine.ui.theme.Glassmorphism
 
 @Composable
 fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifier) {
@@ -34,13 +33,13 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
             ) {
                 Column {
                     Text(
-                        text = "Eszköz és Adatvédelem",
+                        text = "Rendszer és Hardver Diagnosztika",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
                     )
                     Text(
-                        text = "Hardveres erőforrás-kihasználtság",
+                        text = "Valós idejű CPU, RAM és fogyasztásmérés",
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8)
                     )
@@ -69,35 +68,54 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
+            // Row 1: CPU and RAM
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 GlassMetricItem(
-                    label = "Feldolgozás",
-                    value = "${metrics.currentFps} FPS",
-                    subtext = "Dinamikus skálázás"
+                    label = "Processzor (CPU)",
+                    value = "${metrics.cpuUsagePercent}%",
+                    subtext = "App terheltség"
                 )
                 GlassMetricItem(
-                    label = "Válaszidő",
-                    value = "${metrics.avgInferenceLatencyMs} ms",
-                    subtext = "On-Device NPU/CPU"
+                    label = "Memória (RAM)",
+                    value = "${metrics.memoryUsageMb} MB",
+                    subtext = "Szabad: ${metrics.availDeviceRamMb.toInt()} MB"
                 )
             }
 
+            // Row 2: Battery Power (Watts) and Battery Status
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 GlassMetricItem(
-                    label = "Akkukímélő",
-                    value = "${metrics.skipRatioPercent}%",
-                    subtext = "Mozgásszűrő arány"
+                    label = "Akkufogyasztás",
+                    value = "${metrics.batteryWatts} W",
+                    subtext = "${metrics.batteryVoltageMv} mV • ${metrics.batteryCurrentMa.toInt()} mA"
                 )
                 GlassMetricItem(
-                    label = "Memória",
-                    value = "${metrics.memoryUsageMb} MB",
-                    subtext = "Zéró allokáció"
+                    label = "Akkumulátor",
+                    value = "${metrics.batteryPct.toInt()}%",
+                    subtext = "Hőm: ${metrics.batteryTempC}°C"
+                )
+            }
+
+            // Row 3: Frame Rate and Inference Latency
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                GlassMetricItem(
+                    label = "Feldolgozás (FPS)",
+                    value = "${metrics.currentFps} FPS",
+                    subtext = "Cél: ${metrics.targetFps} FPS (Skip: ${metrics.skipRatioPercent}%)"
+                )
+                GlassMetricItem(
+                    label = "AI Válaszidő",
+                    value = "${metrics.avgInferenceLatencyMs} ms",
+                    subtext = "YOLOv8 On-Device NPU/CPU"
                 )
             }
         }

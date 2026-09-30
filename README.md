@@ -3,6 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.2-blue.svg?style=flat)](https://github.com)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -114,13 +115,14 @@ Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
 ```
 
 A sikeres fordítás után a kész telepítőcsomag itt található:
-`app/build/outputs/apk/debug/app-debug.apk`
+- `SafeFrame-v0.0.2.apk`
+- `app/build/outputs/apk/debug/app-debug.apk`
 
 ### 2. Telepítés közvetlenül telefonra ADB-vel:
 Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
 
 ```powershell
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r SafeFrame-v0.0.2.apk
 ```
 
 ### Megjegyzés a Githez és a GitHubhoz:

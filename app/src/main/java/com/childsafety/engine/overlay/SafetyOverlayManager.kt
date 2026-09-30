@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
@@ -188,15 +189,16 @@ class SafetyOverlayManager(private val context: Context) {
         for (newMask in unmatchedIncoming) {
             val plate = MaskPlateView(context)
             val bounds = newMask.screenBounds
-            val initialW = minOf(screenW - 20, maxOf(340, bounds.width() + 40))
-            val initialH = minOf(screenH - 80, maxOf(240, bounds.height() + 40))
-            val initialX = (bounds.centerX() - initialW / 2).coerceIn(10, maxOf(10, screenW - initialW - 10))
-            val initialY = (bounds.centerY() - initialH / 2).coerceIn(40, maxOf(40, screenH - initialH - 40))
+            val initialW = bounds.width().coerceIn(24, screenW)
+            val initialH = bounds.height().coerceIn(24, screenH)
+            val initialX = bounds.left.coerceIn(0, maxOf(0, screenW - initialW))
+            val initialY = bounds.top.coerceIn(0, maxOf(0, screenH - initialH))
 
             val params = WindowManager.LayoutParams(
                 initialW, initialH,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT
@@ -229,7 +231,9 @@ class SafetyOverlayManager(private val context: Context) {
 
             try {
                 windowManager.addView(plate, params)
+                AppLogger.i("Overlay", "Created black mask rectangle at ($initialX, $initialY, ${initialW}x$initialH) for ${newMask.category}")
             } catch (e: Exception) {
+                AppLogger.e("Overlay", "Failed adding mask plate to WindowManager: ${e.message}", e)
                 e.printStackTrace()
             }
         }
@@ -239,7 +243,10 @@ class SafetyOverlayManager(private val context: Context) {
         while (it.hasNext()) {
             val tp = it.next()
             if (tp !in matchedPlates && (now - tp.lastSeenMs > 1500L)) {
-                try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
+                try {
+                    windowManager.removeView(tp.plate)
+                    AppLogger.d("Overlay", "Dismissed expired mask plate")
+                } catch (e: Exception) {}
                 it.remove()
             }
         }
@@ -252,67 +259,43 @@ class SafetyOverlayManager(private val context: Context) {
             tp.plate.isStackedMode = isStackModeEnabled
 
             if (tp.plate.isDragging) {
-                // User is physically dragging this plate: do not modify position!
                 continue
             }
 
             val bounds = tp.targetBounds
 
-            if (isStackModeEnabled && totalPlates > 1) {
-                val cardW = minOf(screenW - 60, 560)
-                val cardH = 320
-                val baseX = (screenW - cardW) / 2
-                val baseY = (screenH - cardH) / 2 - 60
-                val offset = (idx - totalPlates / 2) * 32
-                val posX = (baseX + offset).coerceIn(20, screenW - cardW - 20)
-                val posY = (baseY + offset).coerceIn(60, screenH - cardH - 60)
+            val desiredW = bounds.width().coerceIn(24, screenW)
+            val desiredH = bounds.height().coerceIn(24, screenH)
 
-                var needUpdate = false
-                if (tp.params.x != posX || tp.params.y != posY || tp.params.width != cardW || tp.params.height != cardH) {
-                    tp.params.x = posX
-                    tp.params.y = posY
-                    tp.params.width = cardW
-                    tp.params.height = cardH
-                    needUpdate = true
-                }
-                if (needUpdate) {
-                    try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
-                }
-            } else {
-                // Sizing adapts to thumbnail
-                val desiredW = minOf(screenW - 20, maxOf(340, bounds.width() + 40))
-                val desiredH = minOf(screenH - 80, maxOf(240, bounds.height() + 40))
+            // Size deadband: 16px threshold kills resizing jitter
+            if (Math.abs(desiredW - tp.stableWidth) > 16) {
+                tp.stableWidth = desiredW
+            }
+            if (Math.abs(desiredH - tp.stableHeight) > 16) {
+                tp.stableHeight = desiredH
+            }
 
-                // Size deadband: 24px threshold kills resizing jitter
-                if (Math.abs(desiredW - tp.stableWidth) > 24) {
-                    tp.stableWidth = desiredW
-                }
-                if (Math.abs(desiredH - tp.stableHeight) > 24) {
-                    tp.stableHeight = desiredH
-                }
+            val targetX = bounds.left.coerceIn(0, maxOf(0, screenW - tp.stableWidth))
+            val targetY = bounds.top.coerceIn(0, maxOf(0, screenH - tp.stableHeight))
 
-                val targetX = (bounds.centerX() - tp.stableWidth / 2).coerceIn(10, maxOf(10, screenW - tp.stableWidth - 10))
-                val targetY = (bounds.centerY() - tp.stableHeight / 2).coerceIn(40, maxOf(40, screenH - tp.stableHeight - 40))
+            // Position deadband: 12px threshold eliminates jitter on static view
+            if (Math.abs(targetX - tp.stableX) > 12) {
+                tp.stableX = targetX
+            }
+            if (Math.abs(targetY - tp.stableY) > 12) {
+                tp.stableY = targetY
+            }
 
-                // Position deadband: 16px threshold completely eliminates jitter on static view!
-                if (Math.abs(targetX - tp.stableX) > 16) {
-                    tp.stableX = targetX
-                }
-                if (Math.abs(targetY - tp.stableY) > 16) {
-                    tp.stableY = targetY
-                }
-
-                var needUpdate = false
-                if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {
-                    tp.params.x = tp.stableX
-                    tp.params.y = tp.stableY
-                    tp.params.width = tp.stableWidth
-                    tp.params.height = tp.stableHeight
-                    needUpdate = true
-                }
-                if (needUpdate) {
-                    try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
-                }
+            var needUpdate = false
+            if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {
+                tp.params.x = tp.stableX
+                tp.params.y = tp.stableY
+                tp.params.width = tp.stableWidth
+                tp.params.height = tp.stableHeight
+                needUpdate = true
+            }
+            if (needUpdate) {
+                try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
             }
         }
 
