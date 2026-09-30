@@ -124,7 +124,7 @@ fun MainScreen(
                                         .background(Color.White.copy(alpha = 0.12f))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("v0.0.3", fontSize = 10.sp, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
+                                    Text("v0.0.4", fontSize = 10.sp, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
@@ -328,7 +328,7 @@ fun MainScreen(
 
                 if (selectedTab != AppNavTab.LOGS) {
                     Text(
-                        text = "SafeFrame v0.0.3 • 100% on-device AI • Zéró adatgyűjtés",
+                        text = "SafeFrame v0.0.4 • 100% on-device AI • Zéró adatgyűjtés",
                         fontSize = 11.sp,
                         color = Color(0xFF64748B),
                         textAlign = TextAlign.Center,

@@ -69,7 +69,7 @@ class MediaProjectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         overlayManager = SafetyOverlayManager(this)
-        policyEngine = PolicyEngine(ParentalProfile.CHILD)
+        policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
     }
 

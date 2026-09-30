@@ -36,6 +36,8 @@ class MaskPlateView(context: Context) : View(context) {
     init {
         // Enforce 100% solid black background at the View level
         setBackgroundColor(Color.BLACK)
+        setWillNotDraw(false)
+        alpha = 1.0f
     }
 
     /**
@@ -59,7 +61,7 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Do not intercept touches: let interactions flow freely to the underlying app
-        return false
+        // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped
+        return true
     }
 }
