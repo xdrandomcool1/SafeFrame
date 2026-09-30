@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,10 @@ enum class PinDialogMode {
     RECOVERY_UNLOCK
 }
 
+/**
+ * Gorgeous Obsidian & Cyber Lime Keypad Dialog.
+ * Refined modal design with specular border lighting and glowing feedback.
+ */
 @Composable
 fun PinPadDialog(
     mode: PinDialogMode,
@@ -50,22 +55,22 @@ fun PinPadDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(32.dp))
-                .background(Color(0xFF0F131D).copy(alpha = 0.90f))
+                .background(Glassmorphism.ObsidianBg.copy(alpha = 0.94f))
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.08f),
                             Color.White.copy(alpha = 0.02f)
                         )
                     )
                 )
                 .border(
-                    1.5.dp,
+                    1.2.dp,
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.45f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.20f)
+                            Color.White.copy(alpha = 0.35f),
+                            Glassmorphism.CyberLime.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.10f)
                         )
                     ),
                     RoundedCornerShape(32.dp)
@@ -77,13 +82,16 @@ fun PinPadDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header Glass Disc
+                // Header Disc with Ambient Glow
                 Box(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFA955FF), Color(0xFFEA51FF))
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -102,16 +110,17 @@ fun PinPadDialog(
                             PinDialogMode.SETUP_NEW_PIN -> "Új PIN Beállítása"
                             PinDialogMode.RECOVERY_UNLOCK -> "Helyreállító Kód"
                         },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        letterSpacing = (-0.3).sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = when (currentMode) {
                             PinDialogMode.AUTHENTICATE_TO_STOP -> "A védelem leállításához adja meg a 4-jegyű PIN-t."
-                            PinDialogMode.SETUP_NEW_PIN -> "Válasszon egy új szülői PIN kódot."
-                            PinDialogMode.RECOVERY_UNLOCK -> "Adja meg a vészhelyzeti 8-jegyű kódot."
+                            PinDialogMode.SETUP_NEW_PIN -> "Válasszon egy új szülői PIN kódot a védelemhez."
+                            PinDialogMode.RECOVERY_UNLOCK -> "Adja meg a vészhelyzeti 8-jegyű mesterkódot."
                         },
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8),
@@ -124,9 +133,9 @@ fun PinPadDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF064E3B).copy(alpha = 0.5f))
-                            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Glassmorphism.CyberLime.copy(alpha = 0.08f))
+                            .border(1.dp, Glassmorphism.CyberLime.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
                             .padding(12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -134,14 +143,15 @@ fun PinPadDialog(
                             Text(
                                 text = "Mentse el a helyreállító kódot!",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF6EE7B7)
+                                fontWeight = FontWeight.Bold,
+                                color = Glassmorphism.CyberLime
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = newRecoveryCode,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
                                 color = Color.White,
                                 letterSpacing = 2.sp
                             )
@@ -157,7 +167,7 @@ fun PinPadDialog(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF818CF8),
+                            focusedBorderColor = Glassmorphism.ElectricCyan,
                             unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
                         ),
                         singleLine = true,
@@ -170,34 +180,38 @@ fun PinPadDialog(
                     ) {
                         OutlinedButton(
                             onClick = { currentMode = PinDialogMode.AUTHENTICATE_TO_STOP },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text("Vissza", color = Color(0xFF94A3B8))
                         }
                         Button(
                             onClick = { onRecoverySubmitted(enteredRecoveryText) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
-                            modifier = Modifier.weight(1f)
+                            colors = ButtonDefaults.buttonColors(containerColor = Glassmorphism.ElectricCyan),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Feloldás", color = Color.White)
+                            Text("Feloldás", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
-                    // Dot Indicators
+                    // Glowing Dot Indicators
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        modifier = Modifier.padding(vertical = 6.dp)
                     ) {
                         repeat(maxDigits) { index ->
                             val isFilled = index < enteredDigits.length
                             Box(
                                 modifier = Modifier
-                                    .size(15.dp)
+                                    .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(if (isFilled) Color(0xFF818CF8) else Color.Transparent)
+                                    .background(
+                                        if (isFilled) Glassmorphism.CyberLime else Color.Transparent
+                                    )
                                     .border(
                                         width = 1.5.dp,
-                                        color = if (isFilled) Color(0xFF818CF8) else Color.White.copy(alpha = 0.3f),
+                                        color = if (isFilled) Glassmorphism.CyberLime else Color.White.copy(alpha = 0.25f),
                                         shape = CircleShape
                                     )
                             )
@@ -209,24 +223,24 @@ fun PinPadDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF4C0519).copy(alpha = 0.6f))
-                                .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .background(Glassmorphism.SunsetCoral.copy(alpha = 0.15f))
+                                .border(1.dp, Glassmorphism.SunsetCoral.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Biztonsági zárolás: próbálja újra ${lockoutSeconds} mp múlva",
-                                color = Color(0xFFFECDD3),
+                                color = Glassmorphism.SunsetCoral,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center
                             )
                         }
                     } else if (errorMessage != null) {
                         Text(
                             text = errorMessage,
-                            color = Color(0xFFF87171),
+                            color = Glassmorphism.SunsetCoral,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -304,8 +318,9 @@ fun PinPadDialog(
                         ) {
                             Text(
                                 text = "Elfelejtett PIN kód?",
-                                color = Color(0xFF818CF8),
-                                fontSize = 12.sp
+                                color = Glassmorphism.ElectricCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -326,13 +341,13 @@ fun GlassKeypadButton(
         modifier = Modifier
             .size(64.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(Color.White.copy(alpha = 0.05f))
             .border(
                 1.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.30f),
-                        Color.White.copy(alpha = 0.05f)
+                        Color.White.copy(alpha = 0.20f),
+                        Color.White.copy(alpha = 0.04f)
                     )
                 ),
                 CircleShape
@@ -346,15 +361,15 @@ fun GlassKeypadButton(
         ) {
             Text(
                 text = digit,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
                 color = if (enabled) Color.White else Color(0xFF4B5563)
             )
             if (subtext.isNotEmpty()) {
                 Text(
                     text = subtext,
                     fontSize = 8.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     color = if (enabled) Color(0xFF94A3B8) else Color(0xFF4B5563)
                 )
             }

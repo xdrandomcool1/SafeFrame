@@ -11,13 +11,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.ui.theme.GlassCard
+import com.childsafety.engine.ui.theme.Glassmorphism
 
+/**
+ * High-End Unified Protection Profile Card.
+ * Adheres strictly to the single-tier strict protection standard.
+ */
 @Composable
 fun ProfileSelector(
     selectedProfile: ParentalProfile = ParentalProfile.STRICT,
@@ -34,13 +40,14 @@ fun ProfileSelector(
         ) {
             Column {
                 Text(
-                    text = "Védelmi Beállítás",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    text = "Védelmi Szint & Szabályrendszer",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    letterSpacing = (-0.3).sp
                 )
                 Text(
-                    text = "Egységes, kompromisszummentes védelmi szint",
+                    text = "Egységes, kompromisszummentes hardveres védelem",
                     fontSize = 12.sp,
                     color = Color(0xFF94A3B8)
                 )
@@ -49,12 +56,18 @@ fun ProfileSelector(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF4F46E5).copy(alpha = 0.20f))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
                     .border(
                         1.dp,
-                        Color(0xFF818CF8).copy(alpha = 0.6f),
-                        RoundedCornerShape(16.dp)
+                        Brush.linearGradient(
+                            listOf(
+                                Glassmorphism.ElectricCyan.copy(alpha = 0.5f),
+                                Color(0xFF2563EB).copy(alpha = 0.2f),
+                                Color.White.copy(alpha = 0.1f)
+                            )
+                        ),
+                        RoundedCornerShape(18.dp)
                     )
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
@@ -65,16 +78,19 @@ fun ProfileSelector(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF4F46E5).copy(alpha = 0.35f))
-                            .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF56CCF2), Color(0xFF2F80ED))
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Shield,
                             contentDescription = "Szigorú védelem",
-                            tint = Color(0xFF818CF8),
+                            tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -93,21 +109,22 @@ fun ProfileSelector(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF10B981).copy(alpha = 0.2f))
-                                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                    .background(Glassmorphism.CyberLime.copy(alpha = 0.15f))
+                                    .border(1.dp, Glassmorphism.CyberLime.copy(alpha = 0.40f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "AKTÍV",
+                                    text = "● AKTÍV",
                                     fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF34D399)
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.5.sp,
+                                    color = Glassmorphism.CyberLime
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "100%-os átlátszatlan tömör fekete kitakarás minden felnőtt, meztelenségi és veszélyes tartalomra az egész eszközön.",
+                            text = "100%-os átlátszatlan tömör fekete kitakarás minden felnőtt, meztelenségi és veszélyes vizuális tartalomra a rendszer teljes felületén.",
                             fontSize = 12.sp,
                             color = Color(0xFFCBD5E1),
                             lineHeight = 16.sp

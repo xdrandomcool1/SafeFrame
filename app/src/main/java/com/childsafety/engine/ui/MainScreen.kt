@@ -1,6 +1,7 @@
 package com.childsafety.engine.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
@@ -81,56 +83,71 @@ fun MainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                // Frosted Translucent Header
+                // High-End Frosted Glass Obsidian Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Glowing Obsidian Squircle Badge
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.15f)
+                                    else Color.White.copy(alpha = 0.06f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = 0.50f)
+                                    else Color.White.copy(alpha = 0.15f),
+                                    RoundedCornerShape(12.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = if (isServiceRunning) Color(0xFF34D399) else Color(0xFF818CF8),
-                                modifier = Modifier.size(20.dp)
+                                tint = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF818CF8),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
 
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
                                     "SafeFrame",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    letterSpacing = (-0.3).sp
                                 )
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .background(Glassmorphism.CyberLime.copy(alpha = 0.15f))
+                                        .border(1.dp, Glassmorphism.CyberLime.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
                                 ) {
-                                    Text("v0.0.5", fontSize = 10.sp, color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold)
+                                    Text("v0.0.6", fontSize = 10.sp, color = Glassmorphism.CyberLime, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Text(
-                                if (isServiceRunning) "Készülék védve • On-Device" else "Védelem készenlétben",
+                                if (isServiceRunning) "● Védve • On-Device AI" else "○ Védelem készenlétben",
                                 fontSize = 11.sp,
-                                color = Color(0xFF94A3B8)
+                                color = if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF94A3B8),
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -138,9 +155,9 @@ fun MainScreen(
                     // Floating Glass Profile Tag
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Row(
@@ -149,66 +166,86 @@ fun MainScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isServiceRunning) Color(0xFF34D399) else Color(0xFF94A3B8))
+                                    .background(if (isServiceRunning) Glassmorphism.CyberLime else Color(0xFF64748B))
                             )
                             Text(
                                 text = selectedProfile.name,
                                 fontSize = 11.sp,
                                 color = Color.White,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
             },
             bottomBar = {
-                // Floating Frosted Glass Navigation Dock
+                // Floating Frosted Glass Capsule Dock (Directly inspired by gradient-menu-inline.tsx)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     GlassCard(
-                        shape = RoundedCornerShape(32.dp),
+                        shape = RoundedCornerShape(36.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(64.dp)
+                            .height(68.dp),
+                        borderBrush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.25f),
+                                Color.White.copy(alpha = 0.05f),
+                                Color.White.copy(alpha = 0.15f)
+                            )
+                        )
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceAround,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GlassDockItem(
+                            // 1. Protection Tab (Cyber Lime -> Emerald)
+                            GradientDockItem(
                                 selected = selectedTab == AppNavTab.PROTECTION,
-                                label = "Védelem",
+                                title = "Védelem",
                                 icon = if (selectedTab == AppNavTab.PROTECTION) Icons.Filled.Shield else Icons.Outlined.Shield,
-                                activeColor = Color(0xFF34D399),
+                                gradientColors = listOf(Color(0xFFBFF549), Color(0xFF10B981)),
+                                activeContentColor = Color(0xFF031603),
                                 onClick = { selectedTab = AppNavTab.PROTECTION }
                             )
-                            GlassDockItem(
+
+                            // 2. Rules Tab (Electric Cyan -> Royal Blue)
+                            GradientDockItem(
                                 selected = selectedTab == AppNavTab.RULES,
-                                label = "Szabályok",
+                                title = "Szabályok",
                                 icon = if (selectedTab == AppNavTab.RULES) Icons.Filled.Tune else Icons.Outlined.Tune,
-                                activeColor = Color(0xFF818CF8),
+                                gradientColors = listOf(Color(0xFF56CCF2), Color(0xFF2F80ED)),
+                                activeContentColor = Color.White,
                                 onClick = { selectedTab = AppNavTab.RULES }
                             )
-                            GlassDockItem(
+
+                            // 3. Vault Tab (Neon Purple -> Magenta)
+                            GradientDockItem(
                                 selected = selectedTab == AppNavTab.VAULT,
-                                label = "Szülői Tár",
+                                title = "Szülői Tár",
                                 icon = if (selectedTab == AppNavTab.VAULT) Icons.Filled.Lock else Icons.Outlined.Lock,
-                                activeColor = Color(0xFFFBBF24),
+                                gradientColors = listOf(Color(0xFFA955FF), Color(0xFFEA51FF)),
+                                activeContentColor = Color.White,
                                 onClick = { selectedTab = AppNavTab.VAULT }
                             )
-                            GlassDockItem(
+
+                            // 4. Logs Tab (Sunset Orange -> Flame Coral)
+                            GradientDockItem(
                                 selected = selectedTab == AppNavTab.LOGS,
-                                label = "Logok",
+                                title = "Logok",
                                 icon = if (selectedTab == AppNavTab.LOGS) Icons.AutoMirrored.Filled.ListAlt else Icons.AutoMirrored.Outlined.ListAlt,
-                                activeColor = Color(0xFF38BDF8),
+                                gradientColors = listOf(Color(0xFFFF9966), Color(0xFFFF5E62)),
+                                activeContentColor = Color.White,
                                 onClick = { selectedTab = AppNavTab.LOGS }
                             )
                         }
@@ -223,47 +260,55 @@ fun MainScreen(
                     .padding(paddingValues)
                     .then(if (selectedTab != AppNavTab.LOGS) Modifier.verticalScroll(scrollState) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Permission Warning (Translucent Frosted Banner)
                 if (!hasOverlayPermission) {
                     GlassCard(
                         shape = RoundedCornerShape(20.dp),
                         borderBrush = Brush.linearGradient(
-                            listOf(Color(0xFFF59E0B).copy(alpha = 0.6f), Color.White.copy(alpha = 0.1f))
+                            listOf(Glassmorphism.AmberWarning.copy(alpha = 0.7f), Color.White.copy(alpha = 0.1f))
                         )
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = Color(0xFFF59E0B),
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Glassmorphism.AmberWarning.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Glassmorphism.AmberWarning,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Képernyő-hozzáférés szükséges",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Szükséges a nemkívánatos képek maszkolásához.",
+                                    text = "Szükséges a nemkívánatos képek valós idejű maszkolásához.",
                                     fontSize = 11.sp,
                                     color = Color(0xFF94A3B8)
                                 )
                             }
                             Button(
                                 onClick = onRequestOverlayPermission,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Glassmorphism.AmberWarning),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
-                                Text("Engedély", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Engedély", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                             }
                         }
                     }
@@ -289,7 +334,7 @@ fun MainScreen(
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
 
                         MetricsDashboard(metrics = metrics)
                     }
@@ -328,13 +373,13 @@ fun MainScreen(
 
                 if (selectedTab != AppNavTab.LOGS) {
                     Text(
-                        text = "SafeFrame v0.0.5 • 100% on-device AI • Zéró adatgyűjtés",
+                        text = "SafeFrame v0.0.6 • 100% on-device AI • Zéró adatgyűjtés",
                         fontSize = 11.sp,
-                        color = Color(0xFF64748B),
+                        color = Color(0xFF475569),
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 4.dp)
+                            .padding(top = 10.dp, bottom = 6.dp)
                     )
                 }
             }
@@ -386,20 +431,35 @@ fun MainScreen(
     }
 }
 
+/**
+ * Capsule Dock Item with vibrant active gradient and smooth pill expansion.
+ * Faithfully matches the visual physics of gradient-menu-inline.tsx.
+ */
 @Composable
-fun GlassDockItem(
+fun GradientDockItem(
     selected: Boolean,
-    label: String,
+    title: String,
     icon: ImageVector,
-    activeColor: Color,
+    gradientColors: List<Color>,
+    activeContentColor: Color,
     onClick: () -> Unit
 ) {
+    val gradientBrush = Brush.linearGradient(gradientColors)
+
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(24.dp))
+            .then(
+                if (selected) {
+                    Modifier
+                        .background(gradientBrush)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -408,16 +468,21 @@ fun GlassDockItem(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) activeColor else Color(0xFF64748B),
-                modifier = Modifier.size(19.dp)
+                contentDescription = title,
+                tint = if (selected) activeContentColor else Color(0xFF94A3B8),
+                modifier = Modifier.size(20.dp)
             )
-            if (selected) {
+
+            AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(tween(200)) + expandHorizontally(tween(200)),
+                exit = fadeOut(tween(150)) + shrinkHorizontally(tween(150))
+            ) {
                 Text(
-                    text = label,
+                    text = title,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold,
+                    color = activeContentColor
                 )
             }
         }
@@ -445,32 +510,51 @@ fun WindowStackingCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Több ablak & Stackelés",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Párhuzamos védelmi ablakok lebegő kártyakötegben",
-                        fontSize = 12.sp,
-                        color = Color(0xFF94A3B8)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Glassmorphism.ElectricCyan.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = null,
+                            tint = Glassmorphism.ElectricCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Több ablak & Stackelés",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Párhuzamos lebegő védelmi ablakok",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
                 }
 
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF38BDF8).copy(alpha = 0.15f))
-                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .background(Glassmorphism.ElectricCyan.copy(alpha = 0.12f))
+                        .border(1.dp, Glassmorphism.ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "Aktív",
                         fontSize = 11.sp,
-                        color = Color(0xFF38BDF8),
-                        fontWeight = FontWeight.Medium
+                        color = Glassmorphism.ElectricCyan,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -539,4 +623,3 @@ fun WindowStackingCard(
         }
     }
 }
-

@@ -1,12 +1,13 @@
 package com.childsafety.engine.ui.theme
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -17,24 +18,49 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Ultra-Modern Glassmorphic Visual System.
- * Refractive frosted glass, specular gradient highlights, and multi-layer ambient aurora mesh.
+ * Gorgeous Obsidian & Cyber-Glow Design System.
+ * Inspired by high-end dark mode aesthetics: deep obsidian canvas, luminous Cyber Lime accents,
+ * specular edge lighting, floating bento cards, and responsive gradient navigation docks.
  */
 object Glassmorphism {
 
-    // Ambient Aurora Colors
-    val AuroraMidnight = Color(0xFF090B10)
-    val AuroraIndigo = Color(0xFF4338CA)
-    val AuroraCyan = Color(0xFF06B6D4)
-    val AuroraEmerald = Color(0xFF10B981)
-    val AuroraViolet = Color(0xFF7C3AED)
-    val AuroraRose = Color(0xFFE11D48)
+    // Obsidian Space Canvas & Surface Tones
+    val ObsidianBg = Color(0xFF02040A)
+    val ObsidianSurface = Color(0xFF070B14)
+    val ObsidianElevated = Color(0xFF0D1322)
+    val ObsidianMuted = Color(0xFF131A2B)
 
-    // Frosted Glass Fills
+    // Luminous Cyber Accents (From Gorgeous Design System)
+    val CyberLime = Color(0xFFBFF549)       // Primary action & active protection
+    val CyberLimeDark = Color(0xFF031603)   // High-contrast text on Cyber Lime
+    val ElectricCyan = Color(0xFF38BDF8)    // On-device AI, engine telemetry
+    val ElectricBlue = Color(0xFF2563EB)
+    val NeonViolet = Color(0xFFA855F7)      // Hardware TEE & Vault
+    val NeonMagenta = Color(0xFFEA51FF)
+    val SunsetOrange = Color(0xFFFF9966)    // Diagnostics & battery
+    val SunsetCoral = Color(0xFFFF5E62)     // Danger / Stop / Alert
+    val NeonMint = Color(0xFF10B981)        // Secure state
+    val AmberWarning = Color(0xFFFBBF24)
+
+    // Vibrant Gradients (Matching reference gradient-menu-inline.tsx)
+    val ProtectionGradient = Brush.horizontalGradient(
+        listOf(CyberLime, NeonMint)
+    )
+    val RulesGradient = Brush.horizontalGradient(
+        listOf(Color(0xFF56CCF2), Color(0xFF2F80ED))
+    )
+    val VaultGradient = Brush.horizontalGradient(
+        listOf(Color(0xFFA955FF), Color(0xFFEA51FF))
+    )
+    val LogsGradient = Brush.horizontalGradient(
+        listOf(Color(0xFFFF9966), Color(0xFFFF5E62))
+    )
+
+    // Frosted Glass Layer Fills
     val GlassFillLight = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.12f),
-            Color.White.copy(alpha = 0.03f)
+            Color.White.copy(alpha = 0.08f),
+            Color.White.copy(alpha = 0.02f)
         ),
         start = Offset(0f, 0f),
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
@@ -42,8 +68,8 @@ object Glassmorphism {
 
     val GlassFillDark = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF1C2230).copy(alpha = 0.70f),
-            Color(0xFF0F141F).copy(alpha = 0.85f)
+            Color(0xFF0E1424).copy(alpha = 0.78f),
+            Color(0xFF060913).copy(alpha = 0.88f)
         ),
         start = Offset(0f, 0f),
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
@@ -52,9 +78,9 @@ object Glassmorphism {
     // Specular Highlight Borders
     val GlassBorderSpecular = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.40f),
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.18f)
+            Color.White.copy(alpha = 0.35f),
+            Color.White.copy(alpha = 0.06f),
+            Color.White.copy(alpha = 0.16f)
         ),
         start = Offset(0f, 0f),
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
@@ -62,9 +88,19 @@ object Glassmorphism {
 
     val GlassBorderActive = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF34D399).copy(alpha = 0.80f),
-            Color(0xFF10B981).copy(alpha = 0.30f),
-            Color.White.copy(alpha = 0.40f)
+            CyberLime.copy(alpha = 0.85f),
+            NeonMint.copy(alpha = 0.35f),
+            Color.White.copy(alpha = 0.30f)
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+    )
+
+    val GlassBorderCyan = Brush.linearGradient(
+        colors = listOf(
+            ElectricCyan.copy(alpha = 0.80f),
+            Color(0xFF2F80ED).copy(alpha = 0.30f),
+            Color.White.copy(alpha = 0.25f)
         ),
         start = Offset(0f, 0f),
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
@@ -72,8 +108,8 @@ object Glassmorphism {
 
     val GlassBorderDanger = Brush.linearGradient(
         colors = listOf(
-            Color(0xFFF87171).copy(alpha = 0.80f),
-            Color(0xFFEF4444).copy(alpha = 0.25f),
+            SunsetCoral.copy(alpha = 0.85f),
+            Color(0xFFDC2626).copy(alpha = 0.30f),
             Color.White.copy(alpha = 0.30f)
         ),
         start = Offset(0f, 0f),
@@ -82,7 +118,7 @@ object Glassmorphism {
 }
 
 /**
- * Fullscreen ambient aurora mesh background filling 100% of the display edge-to-edge.
+ * Fullscreen ambient obsidian space background with pulsating neon aurora orbs.
  */
 @Composable
 fun FullscreenGlassBackground(
@@ -90,63 +126,88 @@ fun FullscreenGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "ambientGlow")
+    
+    // Breathing pulse for ambient lighting
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseScale"
+    )
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.38f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Glassmorphism.AuroraMidnight)
+            .background(Glassmorphism.ObsidianBg)
     ) {
-        // Top-Left Luminous Aurora Sphere
+        // Top-Left Luminous Aurora Sphere (Cyber Lime / Indigo breathing)
         Box(
             modifier = Modifier
-                .size(340.dp)
-                .offset(x = (-80).dp, y = (-60).dp)
+                .size((360 * pulseScale).dp)
+                .offset(x = (-90).dp, y = (-70).dp)
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            if (isServiceRunning) Color(0xFF059669).copy(alpha = 0.35f) else Color(0xFF4F46E5).copy(alpha = 0.35f),
+                            if (isServiceRunning) Glassmorphism.CyberLime.copy(alpha = pulseAlpha * 0.75f) 
+                            else Color(0xFF4338CA).copy(alpha = pulseAlpha),
                             Color.Transparent
                         )
                     )
                 )
         )
 
-        // Center-Right Ambient Glow Sphere
-        Box(
-            modifier = Modifier
-                .size(360.dp)
-                .offset(x = 180.dp, y = 220.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            if (isServiceRunning) Color(0xFF0D9488).copy(alpha = 0.28f) else Color(0xFF7C3AED).copy(alpha = 0.30f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
-        // Bottom Deep Luminous Sphere
+        // Center-Right Ambient Cyan Glow Sphere
         Box(
             modifier = Modifier
                 .size(380.dp)
-                .offset(x = (-40).dp, y = 560.dp)
+                .offset(x = 180.dp, y = 200.dp)
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            if (isServiceRunning) Color(0xFF047857).copy(alpha = 0.25f) else Color(0xFF1E1B4B).copy(alpha = 0.40f),
+                            if (isServiceRunning) Glassmorphism.ElectricCyan.copy(alpha = 0.22f) 
+                            else Glassmorphism.NeonViolet.copy(alpha = 0.25f),
                             Color.Transparent
                         )
                     )
                 )
         )
 
-        // Main content layered over ambient glass mesh
+        // Bottom Deep Purple/Obsidian Sphere
+        Box(
+            modifier = Modifier
+                .size(400.dp)
+                .offset(x = (-60).dp, y = 540.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            if (isServiceRunning) Color(0xFF047857).copy(alpha = 0.20f) 
+                            else Color(0xFF1E1B4B).copy(alpha = 0.35f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        // Main content layered over cosmic ambient glass mesh
         content()
     }
 }
 
 /**
- * Premium Frosted Glass Card with refractive specular borders.
+ * Premium Frosted Obsidian Glass Card with specular refractive borders.
  */
 @Composable
 fun GlassCard(
@@ -161,6 +222,28 @@ fun GlassCard(
             .clip(shape)
             .background(Glassmorphism.GlassFillDark)
             .background(Glassmorphism.GlassFillLight)
+            .border(borderWidth, borderBrush, shape)
+    ) {
+        content()
+    }
+}
+
+/**
+ * Bento Grid Card with subtle glow aura and optional gradient border.
+ */
+@Composable
+fun BentoCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(22.dp),
+    borderBrush: Brush = Glassmorphism.GlassBorderSpecular,
+    borderWidth: Dp = 1.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Glassmorphism.GlassFillDark)
+            .background(Color.White.copy(alpha = 0.03f))
             .border(borderWidth, borderBrush, shape)
     ) {
         content()
