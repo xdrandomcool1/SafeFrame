@@ -1,10 +1,16 @@
 package com.childsafety.engine.logging
 
+import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
@@ -12,6 +18,8 @@ import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class LogLevel {
     DEBUG,
@@ -39,35 +47,149 @@ data class LogEntry(
 }
 
 /**
- * High-performance, memory-safe in-app and on-disk developer logging system.
- * Keeps latest in-memory logs for UI dashboard and persists to disk for debugging.
+ * Enterprise-grade, asynchronous developer logging system for SafeFrame.
+ * Writes each application launch into a single dedicated log file and maintains
+ * a canonical 'safeframe_current.log' for easy developer inspection and extraction.
  */
 object AppLogger {
 
-    private const val MAX_IN_MEMORY_LOGS = 500
-    private const val MAX_LOG_FILE_SIZE_BYTES = 2 * 1024 * 1024L // 2 MB
+    private const val MAX_IN_MEMORY_LOGS = 600
 
-    private var logFile: File? = null
+    private var currentSessionLogFile: File? = null
+    private var canonicalCurrentLogFile: File? = null
+    private var logDirectory: File? = null
+    private var sessionId: String = ""
+
     private var sequenceId = 0L
-
-    private val logList = ArrayDeque<LogEntry>(MAX_IN_MEMORY_LOGS + 10)
+    private val logList = ArrayDeque<LogEntry>(MAX_IN_MEMORY_LOGS + 20)
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
 
-    fun init(context: Context) {
-        try {
-            val logDir = File(context.filesDir, "logs")
-            if (!logDir.exists()) {
-                logDir.mkdirs()
-            }
-            logFile = File(logDir, "safeframe_dev.log")
-            i("AppLogger", "SafeFrame logging system initialized. File: ${logFile?.absolutePath}")
-        } catch (e: Exception) {
-            Log.e("AppLogger", "Failed to init log file: ${e.message}", e)
+    // Single-threaded background worker for zero-jank asynchronous file writing
+    private val diskExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SafeFrame-LogWriter").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
         }
     }
 
-    fun getLogFilePath(): String = logFile?.absolutePath ?: "N/A"
+    private var fileWriter: BufferedWriter? = null
+    private var canonicalFileWriter: BufferedWriter? = null
+
+    fun init(context: Context) {
+        try {
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            sessionId = "session_$timestamp"
+
+            // Prefer getExternalFilesDir so files can be pulled via ADB without root
+            val primaryDir = context.getExternalFilesDir("logs")
+            logDirectory = if (primaryDir != null && (primaryDir.exists() || primaryDir.mkdirs())) {
+                primaryDir
+            } else {
+                File(context.filesDir, "logs").apply { if (!exists()) mkdirs() }
+            }
+
+            val dir = logDirectory ?: File(context.filesDir, "logs")
+
+            // 1. Session-specific log file: safeframe_session_YYYYMMDD_HHmmss.log
+            currentSessionLogFile = File(dir, "safeframe_${sessionId}.log")
+
+            // 2. Canonical current log file (always fresh per launch): safeframe_current.log
+            canonicalCurrentLogFile = File(dir, "safeframe_current.log")
+
+            // Rotate older sessions: keep last 5 sessions
+            rotateOldLogs(dir)
+
+            // Open buffered writers (overwrite for canonical to ensure single clean launch log)
+            fileWriter = BufferedWriter(FileWriter(currentSessionLogFile!!, false))
+            canonicalFileWriter = BufferedWriter(FileWriter(canonicalCurrentLogFile!!, false))
+
+            // Write diagnostic launch header
+            writeSessionHeader(context)
+
+            i("AppLogger", "SafeFrame session started: $sessionId")
+            i("AppLogger", "Active launch log file: ${canonicalCurrentLogFile?.absolutePath}")
+        } catch (e: Exception) {
+            Log.e("AppLogger", "Failed to initialize AppLogger: ${e.message}", e)
+        }
+    }
+
+    private fun rotateOldLogs(dir: File) {
+        try {
+            val sessionFiles = dir.listFiles { f ->
+                f.isFile && f.name.startsWith("safeframe_session_") && f.name.endsWith(".log")
+            }?.sortedBy { it.lastModified() } ?: return
+
+            if (sessionFiles.size > 5) {
+                val toDelete = sessionFiles.take(sessionFiles.size - 5)
+                for (oldFile in toDelete) {
+                    oldFile.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("AppLogger", "Error rotating old logs: ${e.message}")
+        }
+    }
+
+    private fun writeSessionHeader(context: Context) {
+        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val runtime = Runtime.getRuntime()
+        val maxMemoryMb = runtime.maxMemory() / (1024 * 1024)
+
+        var availRamMb = 0L
+        var totalRamMb = 0L
+        try {
+            val actMan = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            actMan?.getMemoryInfo(memInfo)
+            availRamMb = memInfo.availMem / (1024 * 1024)
+            totalRamMb = memInfo.totalMem / (1024 * 1024)
+        } catch (_: Exception) {}
+
+        var batteryPct = -1
+        var batteryVoltsMv = 0
+        try {
+            val bIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = bIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = bIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+            batteryVoltsMv = bIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+        } catch (_: Exception) {}
+
+        val header = buildString {
+            appendLine("================================================================================")
+            appendLine(" SafeFrame Diagnostics & Performance Log - Launch Session")
+            appendLine(" Launch Time:      $dateStr")
+            appendLine(" Session ID:       $sessionId")
+            appendLine(" Device:           ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+            appendLine(" OS Version:       Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine(" Hardware Cores:   ${Runtime.getRuntime().availableProcessors()} cores")
+            appendLine(" Memory:           Total RAM: ${totalRamMb}MB | Avail: ${availRamMb}MB | JVM Max: ${maxMemoryMb}MB")
+            appendLine(" Battery at Start: $batteryPct% (${batteryVoltsMv}mV)")
+            appendLine(" Canonical Log:    ${canonicalCurrentLogFile?.absolutePath}")
+            appendLine(" Session Log:      ${currentSessionLogFile?.absolutePath}")
+            appendLine("================================================================================")
+        }
+
+        diskExecutor.execute {
+            try {
+                fileWriter?.write(header)
+                fileWriter?.flush()
+                canonicalFileWriter?.write(header)
+                canonicalFileWriter?.flush()
+            } catch (e: Exception) {
+                Log.e("AppLogger", "Failed to write session header: ${e.message}")
+            }
+        }
+    }
+
+    fun getLogFilePath(): String = canonicalCurrentLogFile?.absolutePath
+        ?: currentSessionLogFile?.absolutePath
+        ?: "N/A"
+
+    fun getLogFile(): File? = canonicalCurrentLogFile ?: currentSessionLogFile
+
+    fun getSessionId(): String = sessionId
 
     @Synchronized
     private fun addEntry(level: LogLevel, tag: String, message: String, throwable: Throwable? = null) {
@@ -86,7 +208,7 @@ object AppLogger {
             throwableString = stackTrace
         )
 
-        // Add to ring buffer
+        // Add to ring buffer for UI display
         if (logList.size >= MAX_IN_MEMORY_LOGS) {
             logList.removeFirst()
         }
@@ -101,58 +223,53 @@ object AppLogger {
             LogLevel.ERROR -> Log.e(tag, message, throwable)
         }
 
-        // Append to file asynchronously / safely
-        writeToFile(entry)
-    }
+        // Asynchronous non-blocking file write
+        val line = entry.toDisplayString()
+        diskExecutor.execute {
+            try {
+                fileWriter?.write(line)
+                fileWriter?.newLine()
+                fileWriter?.flush()
 
-    private fun writeToFile(entry: LogEntry) {
-        val file = logFile ?: return
-        try {
-            // Trim file if too big
-            if (file.exists() && file.length() > MAX_LOG_FILE_SIZE_BYTES) {
-                val lines = file.readLines()
-                val keepLines = lines.takeLast(lines.size / 2)
-                file.writeText(keepLines.joinToString("\n") + "\n")
+                canonicalFileWriter?.write(line)
+                canonicalFileWriter?.newLine()
+                canonicalFileWriter?.flush()
+            } catch (e: Exception) {
+                Log.e("AppLogger", "Disk logging failed: ${e.message}")
             }
-
-            FileWriter(file, true).use { writer ->
-                writer.append(entry.toDisplayString()).append("\n")
-            }
-        } catch (e: Exception) {
-            Log.e("AppLogger", "Failed writing to log file: ${e.message}")
         }
     }
 
-    fun d(tag: String, message: String) {
-        addEntry(LogLevel.DEBUG, tag, message)
-    }
+    fun d(tag: String, message: String) = addEntry(LogLevel.DEBUG, tag, message)
+    fun i(tag: String, message: String) = addEntry(LogLevel.INFO, tag, message)
+    fun metric(tag: String, message: String) = addEntry(LogLevel.METRIC, tag, message)
+    fun w(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.WARN, tag, message, throwable)
+    fun e(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.ERROR, tag, message, throwable)
 
-    fun i(tag: String, message: String) {
-        addEntry(LogLevel.INFO, tag, message)
-    }
-
-    fun metric(tag: String, message: String) {
-        addEntry(LogLevel.METRIC, tag, message)
-    }
-
-    fun w(tag: String, message: String, throwable: Throwable? = null) {
-        addEntry(LogLevel.WARN, tag, message, throwable)
-    }
-
-    fun e(tag: String, message: String, throwable: Throwable? = null) {
-        addEntry(LogLevel.ERROR, tag, message, throwable)
+    fun flush() {
+        try {
+            diskExecutor.submit {
+                fileWriter?.flush()
+                canonicalFileWriter?.flush()
+            }.get(500, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {}
     }
 
     @Synchronized
     fun clear() {
         logList.clear()
         _logs.value = emptyList()
-        try {
-            logFile?.let {
-                if (it.exists()) it.writeText("")
+        diskExecutor.execute {
+            try {
+                fileWriter?.close()
+                canonicalFileWriter?.close()
+                currentSessionLogFile?.writeText("")
+                canonicalCurrentLogFile?.writeText("")
+                fileWriter = BufferedWriter(FileWriter(currentSessionLogFile!!, true))
+                canonicalFileWriter = BufferedWriter(FileWriter(canonicalCurrentLogFile!!, true))
+            } catch (e: Exception) {
+                Log.e("AppLogger", "Error clearing log file: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e("AppLogger", "Error clearing log file: ${e.message}")
         }
         i("AppLogger", "Log history cleared.")
     }
@@ -160,5 +277,13 @@ object AppLogger {
     @Synchronized
     fun getAllLogsAsText(): String {
         return logList.joinToString("\n") { it.toDisplayString() }
+    }
+
+    fun readFullLogFileText(): String {
+        return try {
+            canonicalCurrentLogFile?.readText() ?: getAllLogsAsText()
+        } catch (e: Exception) {
+            getAllLogsAsText()
+        }
     }
 }

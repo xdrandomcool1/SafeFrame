@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,22 +89,35 @@ fun DevLogsScreen(modifier: Modifier = Modifier) {
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = {
-                                val fullText = AppLogger.getAllLogsAsText()
+                                val fullText = AppLogger.readFullLogFileText()
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
                                 cm.setPrimaryClip(clip)
-                                Toast.makeText(context, "Logok másolva a vágólapra!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Teljes logfájl kimásolva!", Toast.LENGTH_SHORT).show()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Másolás", fontSize = 12.sp)
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Másolás", fontSize = 11.sp)
+                        }
+
+                        Button(
+                            onClick = {
+                                shareLogFile(context)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Megosztás", fontSize = 11.sp)
                         }
 
                         OutlinedButton(
@@ -113,21 +127,36 @@ fun DevLogsScreen(modifier: Modifier = Modifier) {
                             },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Törlés", fontSize = 12.sp)
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Törlés", fontSize = 11.sp)
                         }
                     }
                 }
 
-                Text(
-                    text = "Naplófájl: ${AppLogger.getLogFilePath()}",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color(0xFF64748B)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .clickable {
+                            val path = AppLogger.getLogFilePath()
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clip = ClipData.newPlainText("SafeFrame Log Path", path)
+                            cm.setPrimaryClip(clip)
+                            Toast.makeText(context, "Fájl útvonala másolva!", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Naplófájl (indításonként külön): ${AppLogger.getLogFilePath()}",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
 
                 // Filter Chips
                 Row(
@@ -305,5 +334,38 @@ fun LogEntryCard(entry: LogEntry) {
                 }
             }
         }
+    }
+}
+
+private fun shareLogFile(context: Context) {
+    try {
+        AppLogger.flush()
+        val file = AppLogger.getLogFile()
+        if (file != null && file.exists()) {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, "SafeFrame Log - ${file.name}")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "SafeFrame Log Exportálása"))
+        } else {
+            val fullText = AppLogger.readFullLogFileText()
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
+            cm.setPrimaryClip(clip)
+            Toast.makeText(context, "Logfájl kimásolva a vágólapra!", Toast.LENGTH_SHORT).show()
+        }
+    } catch (e: Exception) {
+        val fullText = AppLogger.readFullLogFileText()
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
+        cm.setPrimaryClip(clip)
+        Toast.makeText(context, "Logfájl kimásolva a vágólapra!", Toast.LENGTH_SHORT).show()
     }
 }

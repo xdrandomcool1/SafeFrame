@@ -62,6 +62,7 @@ class ChildSafetyApplication : Application() {
             try {
                 Log.e("ChildSafetyCrash", "FATAL EXCEPTION in thread ${thread.name}", throwable)
                 com.childsafety.engine.logging.AppLogger.e("FATAL", "Exception in thread ${thread.name}: ${throwable.message}", throwable)
+                com.childsafety.engine.logging.AppLogger.flush()
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
                 val crashText = "Crash on ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT}):\n${sw}"
