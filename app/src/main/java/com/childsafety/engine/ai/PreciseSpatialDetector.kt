@@ -31,7 +31,7 @@ class PreciseSpatialDetector(
     private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
     private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.38f
+    val defaultConfidenceThreshold: Float = 0.30f
 ) {
     companion object {
         const val DEFAULT_PORTRAIT_W = 288
@@ -49,18 +49,18 @@ class PreciseSpatialDetector(
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
                 // High severity explicit content (genitalia, anus exposed)
-                4, 14, 6 -> 0.36f
+                4, 14, 6 -> 0.30f
                 // Exposed female breasts, exposed buttocks
-                3, 2 -> 0.40f
+                3, 2 -> 0.30f
                 // Covered genitalia, covered anus (lingerie, bikini bottom)
-                0, 15 -> 0.46f
+                0, 15 -> 0.30f
                 // Covered female breasts, covered buttocks (bikini top, bra, underwear)
-                16, 17 -> 0.48f
-                // Male breast exposed (shirtless man) -> higher threshold to avoid shirts/collars/chests
-                5 -> 0.58f
+                16, 17 -> 0.32f
+                // Male breast exposed (shirtless man)
+                5 -> 0.38f
                 // Exposed belly/midriff (crop tops, casual clothes, cartoon characters)
-                13 -> 0.65f
-                else -> 0.45f
+                13 -> 0.38f
+                else -> 0.32f
             }
         }
     }
@@ -324,8 +324,8 @@ class PreciseSpatialDetector(
                                 val neckLeft = face.left - face.width() * 0.35f
                                 val neckRight = face.right + face.width() * 0.35f
                                 if (candCenterX in neckLeft..neckRight && candCenterY in face.top..neckBottom) {
-                                    // Suppress non-extreme detections in neck/collar zone
-                                    if (bestSensitiveClassId in intArrayOf(5, 13, 16, 17, 0, 3) && bestSensitiveScore < 0.82f) {
+                                    // Only suppress male breast or belly with low confidence in immediate collar zone
+                                    if (bestSensitiveClassId in intArrayOf(5, 13) && bestSensitiveScore < 0.50f) {
                                         isPortraitFalseAlarm = true
                                         break
                                     }

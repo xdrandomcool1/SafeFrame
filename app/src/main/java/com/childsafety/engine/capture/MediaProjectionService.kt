@@ -66,11 +66,33 @@ class MediaProjectionService : Service() {
     private lateinit var policyEngine: PolicyEngine
     private var frameProcessor: ScreenFrameProcessor? = null
 
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    AppLogger.i("MediaProjectionService", "Screen OFF: pausing frame processing to save battery")
+                    frameProcessor?.isPaused = true
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    AppLogger.i("MediaProjectionService", "Screen ON: resuming frame processing")
+                    frameProcessor?.isPaused = false
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         overlayManager = SafetyOverlayManager(this)
         policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
+
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        registerReceiver(screenReceiver, filter)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -173,9 +195,9 @@ class MediaProjectionService : Service() {
         // Must register MediaProjection.Callback BEFORE calling createVirtualDisplay()
         val callback = object : MediaProjection.Callback() {
             override fun onStop() {
-                android.util.Log.i("MediaProjectionService", "MediaProjection stopped by system or user")
-                stopCapture()
-                stopSelf()
+                android.util.Log.i("MediaProjectionService", "MediaProjection stopped by system")
+                // Do not stopSelf() here: prevents premature service shutdown when the phone screen turns off.
+                // The service remains active in foreground until explicitly stopped via parental PIN.
             }
         }
         projectionCallback = callback
@@ -269,6 +291,9 @@ class MediaProjectionService : Service() {
 
     override fun onDestroy() {
         activeOverlayManager = null
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {}
         stopCapture()
         super.onDestroy()
     }

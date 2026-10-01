@@ -102,9 +102,8 @@ class PolicyEngine(
                 if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
                     val w = box.width()
                     val h = box.height()
-                    // Generous coverage to ensure 100% of the subject is completely blocked without leaking edges
-                    val padX = (w * 0.45f).coerceIn(0.06f, 0.22f)
-                    val padY = (h * 0.50f).coerceIn(0.06f, 0.25f)
+                    val padX = (w * 0.15f).coerceIn(0.02f, 0.08f)
+                    val padY = (h * 0.15f).coerceIn(0.02f, 0.08f)
                     val expLeft = (box.left - padX).coerceIn(0f, 1f)
                     val expTop = (box.top - padY).coerceIn(0f, 1f)
                     val expRight = (box.right + padX).coerceIn(0f, 1f)
@@ -113,8 +112,8 @@ class PolicyEngine(
                 } else {
                     val w = box.width()
                     val h = box.height()
-                    val padX = (w * 0.25f).coerceIn(0.03f, 0.12f)
-                    val padY = (h * 0.25f).coerceIn(0.03f, 0.12f)
+                    val padX = (w * 0.12f).coerceIn(0.02f, 0.06f)
+                    val padY = (h * 0.12f).coerceIn(0.02f, 0.06f)
                     expandedBox = RectF(
                         (box.left - padX).coerceIn(0f, 1f),
                         (box.top - padY).coerceIn(0f, 1f),
@@ -140,7 +139,7 @@ class PolicyEngine(
                 )
             }
 
-            // Deduplicate/merge overlapping regions on the same item/photo, while keeping distinct items separate
+            // Only deduplicate truly near-duplicate overlapping boxes, allowing arbitrary multiple plates
             val distinctRegions = mutableListOf<ResolvedMaskRegion>()
             for (region in candidateRegions) {
                 val existingIndex = distinctRegions.indexOfFirst { existing ->
@@ -151,7 +150,7 @@ class PolicyEngine(
                         region.screenBounds.width().toLong() * region.screenBounds.height()
                     )
                     val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
-                    iou > 0.30f || overlapRatio > 0.50f
+                    iou > 0.65f || overlapRatio > 0.80f
                 }
                 if (existingIndex >= 0) {
                     val existing = distinctRegions[existingIndex]

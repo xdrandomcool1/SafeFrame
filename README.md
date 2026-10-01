@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.5-blue.svg?style=flat)](https://github.com)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.8-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.0.8)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -38,6 +38,12 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 ### 5. Teljesen offline és biztonságos
 - Egyetlen képkocka sem mentődik a telefon háttértárára.
 - Semmilyen adat nem megy ki az internetre; nincs benne analitika, szerverkapcsolat vagy adatgyűjtés. Minden csak a telefon memóriájában él arra a pár ezredmásodpercre, amíg a modell átfut rajta.
+
+### 6. Agresszív AI cenzúra és korlátlan fekete kitakarás (v0.0.8)
+- **Érzékenyebb detektálás:** Az AI modell és a szülői szabályok küszöbértékei 0.30–0.32-re lettek finomhangolva, megszüntetve az arc alatti intim területek téves elnyomását.
+- **Korlátlan számú fekete maszk:** A rendszer egyszerre tetszőlegesen sok különálló, 100%-os tömör fekete téglalapot (`MaskPlateView`) tud kitenni a képernyőre anélkül, hogy mesterségesen egyetlen mezővé olvasztaná őket.
+- **Stabil képernyőzár-kezelés:** Képernyő lezárásakor akkukímélő szüneteltetés lép életbe (nem meríti a telefont és nem melegszik), feloldáskor a védelem azonnal folytatódik.
+- **Kizárólag PIN-kódos leállítás:** A háttérszolgáltatás képernyő lezárásakor vagy rendszereseményre nem áll le; kikapcsolni csakis a 4 jegyű szülői PIN-kód beírásával lehet.
 
 ---
 
@@ -115,14 +121,14 @@ Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
 ```
 
 A sikeres fordítás után a kész telepítőcsomag itt található:
-- `SafeFrame-v0.0.5.apk`
-- `app/build/outputs/apk/debug/app-debug.apk`
+- `SafeFrame-v0.0.8.apk`
+- `app/build/outputs/apk/debug/SafeFrame-v0.0.8.apk`
 
 ### 2. Telepítés közvetlenül telefonra ADB-vel:
 Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
 
 ```powershell
-adb install -r SafeFrame-v0.0.5.apk
+adb install -r SafeFrame-v0.0.8.apk
 ```
 
 ### Megjegyzés a Githez és a GitHubhoz:

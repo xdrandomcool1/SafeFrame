@@ -44,6 +44,8 @@ class ScreenFrameProcessor(
 
     private var lastProcessTimestamp = 0L
     private var isProcessing = false
+    @Volatile
+    var isPaused: Boolean = false
 
     override fun onImageAvailable(reader: ImageReader) {
         val image = try {
@@ -52,9 +54,14 @@ class ScreenFrameProcessor(
             null
         } ?: return
 
+        if (isPaused) {
+            try { image.close() } catch (e: Exception) {}
+            return
+        }
+
         // Drop immediately if cascade is already processing a frame
         if (isProcessing) {
-            image.close()
+            try { image.close() } catch (e: Exception) {}
             return
         }
 
@@ -64,17 +71,20 @@ class ScreenFrameProcessor(
 
         if (now - lastProcessTimestamp < minFrameIntervalMs) {
             // Drop frame to enforce adaptive FPS and throttle CPU load
-            image.close()
+            try { image.close() } catch (e: Exception) {}
             return
         }
 
         val bitmap = bufferPool.acquire()
         try {
             copyImageToBitmap(image, bitmap)
-        } catch (e: Exception) {
-            AppLogger.e("ScreenFrameProcessor", "copyImageToBitmap error: ${e.message}", e)
+        } catch (e: IllegalStateException) {
+            // Image was invalidated concurrently during screen-off or display transition
             bufferPool.release(bitmap)
-            image.close()
+            return
+        } catch (e: Exception) {
+            AppLogger.w("ScreenFrameProcessor", "copyImageToBitmap non-fatal error: ${e.message}")
+            bufferPool.release(bitmap)
             return
         } finally {
             try {
@@ -89,7 +99,9 @@ class ScreenFrameProcessor(
 
         scope.launch {
             try {
-                processBitmap(bitmap, recommendedFps)
+                if (!isPaused) {
+                    processBitmap(bitmap, recommendedFps)
+                }
             } catch (e: Exception) {
                 AppLogger.e("ScreenFrameProcessor", "processBitmap error: ${e.message}", e)
                 e.printStackTrace()
@@ -101,8 +113,18 @@ class ScreenFrameProcessor(
     }
 
     private fun copyImageToBitmap(image: Image, bitmap: Bitmap) {
-        val plane = image.planes[0]
-        val buffer: ByteBuffer = plane.buffer
+        val planes = try {
+            image.planes
+        } catch (e: Exception) {
+            return
+        }
+        if (planes.isNullOrEmpty()) return
+        val plane = planes[0] ?: return
+        val buffer: ByteBuffer = try {
+            plane.buffer
+        } catch (e: Exception) {
+            return
+        }
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val rowPadding = rowStride - pixelStride * image.width

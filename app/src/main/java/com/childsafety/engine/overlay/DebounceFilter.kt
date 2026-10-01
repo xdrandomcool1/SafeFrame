@@ -35,17 +35,21 @@ class DebounceFilter(
             return activeEntries.map { it.region }
         }
 
+        val matchedEntries = mutableSetOf<ActiveMaskEntry>()
+
         for (incoming in incomingRegions) {
             val matching = activeEntries.firstOrNull { existing ->
+                if (existing in matchedEntries) return@firstOrNull false
                 val iou = calculateIoU(existing.region.screenBounds, incoming.screenBounds)
                 val dist = Math.hypot(
                     (existing.region.screenBounds.centerX() - incoming.screenBounds.centerX()).toDouble(),
                     (existing.region.screenBounds.centerY() - incoming.screenBounds.centerY()).toDouble()
                 )
-                iou > 0.15f || dist < 140.0
+                iou > 0.25f || dist < 60.0
             }
 
             if (matching != null) {
+                matchedEntries.add(matching)
                 // Stabilize bounding box with a 14px deadband to eliminate micro-jitter
                 val oldB = matching.region.screenBounds
                 val newB = incoming.screenBounds
@@ -60,7 +64,9 @@ class DebounceFilter(
                 )
                 matching.lastSeenTimestamp = currentTimeMs
             } else {
-                activeEntries.add(ActiveMaskEntry(incoming, currentTimeMs))
+                val newEntry = ActiveMaskEntry(incoming, currentTimeMs)
+                activeEntries.add(newEntry)
+                matchedEntries.add(newEntry)
             }
         }
 
