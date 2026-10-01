@@ -23,13 +23,22 @@ This document is the authoritative project context and guidelines for AI coding 
      - Every build must produce the APK to `Z:\APKs\SafeFrame-v<version>.apk`.
      - The `app/build.gradle.kts` file includes an automated `afterEvaluate` task that copies the APK directly to `Z:\APKs`.
      - Always verify that the file exists in `Z:\APKs` after building.
-- **Versioning Strategy (SemVer):**
-  - `versionCode` in `app/build.gradle.kts`: Strictly monotonically increasing integer (`10`, `11`, `12`...). Required for Android update installs.
-  - `versionName`: `MAJOR.MINOR.PATCH` (e.g., `0.0.9`, `0.1.0`).
+- **Versioning Authority & Strategy (AI Decides Versioning):**
+  - **The AI assistant is fully responsible for determining and advancing the version numbers** based on the scope of changes:
+    - **PATCH** (`0.1.x`): Bugfixes, minor threshold tweaks, logging adjustments.
+    - **MINOR** (`0.x.0`): New capabilities, AI engine optimizations, UI overhauls, hardware/system improvements.
+    - **MAJOR** (`1.0.0`): Production-ready release baseline.
+  - `versionCode` in `app/build.gradle.kts`: Strictly monotonically increasing integer (`10`, `11`, `12`...). Must be incremented on EVERY APK build to allow seamless overwriting/updating on target devices without uninstallation.
+  - `versionName`: Semantic versioning `MAJOR.MINOR.PATCH` (e.g., `0.1.0`).
   - When releasing, synchronize version strings across:
     - `app/build.gradle.kts` (`versionCode`, `versionName`)
     - `app/src/main/java/com/childsafety/engine/ui/MainScreen.kt` (Header badge & footer)
     - `README.md` (Badge, install instructions, release notes)
+- **Cryptographic Release Signing (Keystore):**
+  - Dedicated release keystore: `keystore/safeframe-release.jks` (RSA 2048, 10000 days validity).
+  - Alias: `safeframe`, Password: `safeframe2026`.
+  - Configured in `app/build.gradle.kts` under `signingConfigs.create("release")` supporting v1, v2, v3, and v4 APK signature schemes.
+  - Both debug and release builds are signed with this key to eliminate Play Protect / Xiaomi security warnings and guarantee update compatibility across all builds.
 
 ---
 

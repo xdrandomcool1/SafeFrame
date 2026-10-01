@@ -11,3 +11,5 @@ See [GEMINI.md](file:///c:/Users/3arne/Desktop/OTIO/SafeFrame/GEMINI.md) for ful
    - Target frame rate on screen motion: **5 FPS** (`200ms` interval) for minimum consumption.
 4. **Sensitivity Tuning:** High thresholds for benign parts (belly: 0.58, male chest: 0.52, covered: 0.48) to avoid false positives on crop tops and normal clothing.
 5. **Logging:** Only log `[METRIC] [PerfMetrics]` lines, suppress all other logs.
+6. **Versioning Authority:** The AI assistant decides and increments the version numbers (`SemVer` `MAJOR.MINOR.PATCH` and incrementing `versionCode` integer) for the project.
+7. **Release Keystore:** All APKs are signed with `keystore/safeframe-release.jks` (alias `safeframe`, pass `safeframe2026`) with v1, v2, v3, v4 schemes.
