@@ -132,7 +132,7 @@ fun MainScreen(
                                     color = Glassmorphism.ObsidianMuted
                                 ) {
                                     Text(
-                                        "v0.1.0",
+                                        "v0.1.1",
                                         fontSize = 10.sp,
                                         color = Color(0xFF94A3B8),
                                         fontWeight = FontWeight.Medium,
@@ -362,7 +362,7 @@ fun MainScreen(
                 }
 
                 Text(
-                    text = "SafeFrame v0.1.0 • 100% on-device AI • Zéró adatgyűjtés",
+                    text = "SafeFrame v0.1.1 • 100% on-device AI • Zéró adatgyűjtés",
                     fontSize = 11.sp,
                     color = Color(0xFF475569),
                     textAlign = TextAlign.Center,

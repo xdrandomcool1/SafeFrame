@@ -102,8 +102,8 @@ class PolicyEngine(
                 if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
                     val w = box.width()
                     val h = box.height()
-                    val padX = (w * 0.15f).coerceIn(0.02f, 0.08f)
-                    val padY = (h * 0.15f).coerceIn(0.02f, 0.08f)
+                    val padX = (w * 0.20f).coerceIn(0.02f, 0.08f)
+                    val padY = (h * 0.20f).coerceIn(0.02f, 0.08f)
                     val expLeft = (box.left - padX).coerceIn(0f, 1f)
                     val expTop = (box.top - padY).coerceIn(0f, 1f)
                     val expRight = (box.right + padX).coerceIn(0f, 1f)
