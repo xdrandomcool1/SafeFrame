@@ -13,8 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
-import java.io.PrintWriter
-import java.io.StringWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -41,14 +39,16 @@ data class LogEntry(
     val level: LogLevel,
     val tag: String,
     val message: String,
+    val deviceLabel: String = "",
     val throwableString: String? = null
 ) {
     val formattedTime: String
         get() = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(Date(timestamp))
 
     fun toDisplayString(): String {
-        val base = "[$formattedTime] [${level.name}] [$tag] $message"
-        return if (throwableString != null) "$base\n$throwableString" else base
+        // Format: [HH:mm:ss.SSS] [METRIC] [tag] [device] message
+        val devicePart = if (deviceLabel.isNotEmpty()) " [$deviceLabel]" else ""
+        return "[$formattedTime] [${level.name}] [$tag]$devicePart $message"
     }
 }
 
@@ -65,6 +65,11 @@ object AppLogger {
     private var canonicalCurrentLogFile: File? = null
     private var logDirectory: File? = null
     private var sessionId: String = ""
+
+    // Device label embedded in every METRIC line: "Xiaomi 2511FPC34G (Android 16)"
+    private val deviceLabel: String by lazy {
+        "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+    }
 
     private var sequenceId = 0L
     private val logList = ArrayDeque<LogEntry>(MAX_IN_MEMORY_LOGS + 20)
@@ -211,12 +216,9 @@ object AppLogger {
     fun getSessionId(): String = sessionId
 
     @Synchronized
-    private fun addEntry(level: LogLevel, tag: String, message: String, throwable: Throwable? = null) {
-        val stackTrace = throwable?.let {
-            val sw = StringWriter()
-            it.printStackTrace(PrintWriter(sw))
-            sw.toString()
-        }
+    private fun addEntry(level: LogLevel, tag: String, message: String) {
+        // Only METRIC-level lines are logged. Everything else is silently discarded.
+        if (level != LogLevel.METRIC) return
 
         val entry = LogEntry(
             id = ++sequenceId,
@@ -224,7 +226,7 @@ object AppLogger {
             level = level,
             tag = tag,
             message = message,
-            throwableString = stackTrace
+            deviceLabel = deviceLabel
         )
 
         // Add to ring buffer for UI display
@@ -234,13 +236,8 @@ object AppLogger {
         logList.addLast(entry)
         _logs.value = logList.toList()
 
-        // Android logcat output
-        when (level) {
-            LogLevel.DEBUG -> Log.d(tag, message)
-            LogLevel.INFO, LogLevel.METRIC -> Log.i(tag, message)
-            LogLevel.WARN -> Log.w(tag, message, throwable)
-            LogLevel.ERROR -> Log.e(tag, message, throwable)
-        }
+        // Logcat output
+        Log.i(tag, entry.toDisplayString())
 
         // Queue for background Proxmox remote log shipping
         remoteQueue.offer(entry)
@@ -335,8 +332,10 @@ object AppLogger {
     fun d(tag: String, message: String) = addEntry(LogLevel.DEBUG, tag, message)
     fun i(tag: String, message: String) = addEntry(LogLevel.INFO, tag, message)
     fun metric(tag: String, message: String) = addEntry(LogLevel.METRIC, tag, message)
-    fun w(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.WARN, tag, message, throwable)
-    fun e(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.ERROR, tag, message, throwable)
+    @Suppress("UNUSED_PARAMETER")
+    fun w(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.WARN, tag, message)
+    @Suppress("UNUSED_PARAMETER")
+    fun e(tag: String, message: String, throwable: Throwable? = null) = addEntry(LogLevel.ERROR, tag, message)
 
     fun flush() {
         try {
