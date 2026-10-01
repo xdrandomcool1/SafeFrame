@@ -8,7 +8,7 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
  * without flickering or premature mask disappearance when the screen is static.
  */
 class DebounceFilter(
-    private var persistenceMs: Long = 1200L // 1200ms temporal persistence prevents flickering
+    private var persistenceMs: Long = 700L // 700ms temporal persistence prevents flickering while avoiding stale plates
 ) {
     data class ActiveMaskEntry(
         var region: ResolvedMaskRegion,
@@ -38,25 +38,33 @@ class DebounceFilter(
         val matchedEntries = mutableSetOf<ActiveMaskEntry>()
 
         for (incoming in incomingRegions) {
-            val matching = activeEntries.firstOrNull { existing ->
-                if (existing in matchedEntries) return@firstOrNull false
-                val iou = calculateIoU(existing.region.screenBounds, incoming.screenBounds)
-                val dist = Math.hypot(
-                    (existing.region.screenBounds.centerX() - incoming.screenBounds.centerX()).toDouble(),
-                    (existing.region.screenBounds.centerY() - incoming.screenBounds.centerY()).toDouble()
-                )
-                iou > 0.25f || dist < 60.0
-            }
+            val matching = activeEntries.filter { it !in matchedEntries }
+                .minByOrNull { existing ->
+                    val oldB = existing.region.screenBounds
+                    val newB = incoming.screenBounds
+                    val dx = Math.abs(oldB.centerX() - newB.centerX()).toDouble()
+                    val dy = Math.abs(oldB.centerY() - newB.centerY()).toDouble()
+                    // Scrolling is primarily vertical: weight dy lower so vertical scroll shifts match readily
+                    Math.hypot(dx * 1.5, dy * 0.7)
+                }?.takeIf { existing ->
+                    val oldB = existing.region.screenBounds
+                    val newB = incoming.screenBounds
+                    val iou = calculateIoU(oldB, newB)
+                    val dx = Math.abs(oldB.centerX() - newB.centerX())
+                    val dy = Math.abs(oldB.centerY() - newB.centerY())
+                    val weightedDist = Math.hypot(dx * 1.5, dy * 0.7)
+                    iou > 0.10f || (dx < 150 && dy < 500) || weightedDist < 450.0
+                }
 
             if (matching != null) {
                 matchedEntries.add(matching)
-                // Stabilize bounding box with a 14px deadband to eliminate micro-jitter
+                // Stabilize bounding box with an 8px deadband to eliminate micro-jitter while tracking immediately on scroll
                 val oldB = matching.region.screenBounds
                 val newB = incoming.screenBounds
-                val left = if (Math.abs(newB.left - oldB.left) > 14) newB.left else oldB.left
-                val top = if (Math.abs(newB.top - oldB.top) > 14) newB.top else oldB.top
-                val right = if (Math.abs(newB.right - oldB.right) > 14) newB.right else oldB.right
-                val bottom = if (Math.abs(newB.bottom - oldB.bottom) > 14) newB.bottom else oldB.bottom
+                val left = if (Math.abs(newB.left - oldB.left) > 8) newB.left else oldB.left
+                val top = if (Math.abs(newB.top - oldB.top) > 8) newB.top else oldB.top
+                val right = if (Math.abs(newB.right - oldB.right) > 8) newB.right else oldB.right
+                val bottom = if (Math.abs(newB.bottom - oldB.bottom) > 8) newB.bottom else oldB.bottom
 
                 matching.region = incoming.copy(
                     screenBounds = Rect(left, top, right, bottom),
@@ -71,8 +79,11 @@ class DebounceFilter(
         }
 
         // Expire entries older than persistenceMs
+        // If there are incoming regions and an old entry was NOT matched, expire it quickly (500ms)
+        // so scrolled-away objects do not leave lingering ghost boxes
         activeEntries.removeAll { entry ->
-            (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
+            val maxAge = if (entry in matchedEntries) persistenceMs else 500L
+            (currentTimeMs - entry.lastSeenTimestamp) > maxAge
         }
 
         return activeEntries.map { it.region }

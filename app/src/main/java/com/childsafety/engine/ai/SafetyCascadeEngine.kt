@@ -68,11 +68,11 @@ class SafetyCascadeEngine(
             return 2 // Reading/still mode: 2 FPS (500ms interval)
         }
         if (staticFrames > 4) {
-            return 3 // Slow scrolling: 3 FPS (330ms interval)
+            return 4 // Slow motion: 4 FPS (250ms interval)
         }
 
-        // Active scrolling/video: 4 FPS (250ms interval)
-        return 4
+        // Active scrolling/video: 10 FPS (100ms interval) for ultra-responsive tracking
+        return 10
     }
 
     fun close() {

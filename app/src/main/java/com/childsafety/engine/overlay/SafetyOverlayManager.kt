@@ -23,7 +23,7 @@ class SafetyOverlayManager(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val debounceFilter = DebounceFilter(persistenceMs = 1200L)
+    private val debounceFilter = DebounceFilter(persistenceMs = 700L)
 
     private class TrackedPlate(
         val plate: MaskPlateView,
@@ -138,7 +138,7 @@ class SafetyOverlayManager(private val context: Context) {
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
-                if (now - tp.lastSeenMs > 1200L) {
+                if (now - tp.lastSeenMs > 600L) {
                     try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
                     it.remove()
                 }
@@ -147,7 +147,7 @@ class SafetyOverlayManager(private val context: Context) {
             return
         }
 
-        // Match incoming masks to existing plates spatially by Euclidean distance
+        // Match incoming masks to existing plates spatially with vertical scrolling tolerance
         val unmatchedIncoming = masks.toMutableList()
         val matchedPlates = mutableSetOf<TrackedPlate>()
 
@@ -163,9 +163,12 @@ class SafetyOverlayManager(private val context: Context) {
 
                 for (tp in trackedPlates) {
                     if (tp in matchedPlates) continue
-                    val dist = Math.hypot((mCx - tp.lastCenterX).toDouble(), (mCy - tp.lastCenterY).toDouble())
-                    if (dist < 260.0 && dist < bestDist) {
-                        bestDist = dist
+                    val dx = Math.abs(mCx - tp.lastCenterX).toDouble()
+                    val dy = Math.abs(mCy - tp.lastCenterY).toDouble()
+                    // Anisotropic distance: scale dy lower so rapid vertical scroll shifts are readily matched
+                    val weightedDist = Math.hypot(dx * 1.5, dy * 0.7)
+                    if ((weightedDist < 450.0 || (dx < 150.0 && dy < 500.0)) && weightedDist < bestDist) {
+                        bestDist = weightedDist
                         bestMaskIdx = mIdx
                         bestPlate = tp
                     }
@@ -185,15 +188,17 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
+        val marginX = 25
+        val marginY = 55 // Vertical safety margin covers scroll velocity displacement
+
         // Add brand-new plates for new detections
         for (newMask in unmatchedIncoming) {
             val plate = MaskPlateView(context)
             val bounds = newMask.screenBounds
-            val marginPx = 25
-            val initialW = (bounds.width() + marginPx * 2).coerceIn(40, screenW)
-            val initialH = (bounds.height() + marginPx * 2).coerceIn(40, screenH)
-            val initialX = (bounds.left - marginPx).coerceIn(0, maxOf(0, screenW - initialW))
-            val initialY = (bounds.top - marginPx).coerceIn(0, maxOf(0, screenH - initialH))
+            val initialW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
+            val initialH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
+            val initialX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - initialW))
+            val initialY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - initialH))
 
             val params = WindowManager.LayoutParams(
                 initialW, initialH,
@@ -239,11 +244,11 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Expire plates that have not been seen for > 1500ms
+        // Expire plates that have not been seen for > 600ms
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates && (now - tp.lastSeenMs > 1500L)) {
+            if (tp !in matchedPlates && (now - tp.lastSeenMs > 600L)) {
                 try {
                     windowManager.removeView(tp.plate)
                     AppLogger.d("Overlay", "Dismissed expired mask plate")
@@ -264,27 +269,26 @@ class SafetyOverlayManager(private val context: Context) {
             }
 
             val bounds = tp.targetBounds
-            val marginPx = 25
 
-            val desiredW = (bounds.width() + marginPx * 2).coerceIn(40, screenW)
-            val desiredH = (bounds.height() + marginPx * 2).coerceIn(40, screenH)
+            val desiredW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
+            val desiredH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
 
-            // Size deadband: 16px threshold kills resizing jitter
-            if (Math.abs(desiredW - tp.stableWidth) > 16) {
+            // Size deadband: 12px threshold kills resizing jitter
+            if (Math.abs(desiredW - tp.stableWidth) > 12) {
                 tp.stableWidth = desiredW
             }
-            if (Math.abs(desiredH - tp.stableHeight) > 16) {
+            if (Math.abs(desiredH - tp.stableHeight) > 12) {
                 tp.stableHeight = desiredH
             }
 
-            val targetX = (bounds.left - marginPx).coerceIn(0, maxOf(0, screenW - tp.stableWidth))
-            val targetY = (bounds.top - marginPx).coerceIn(0, maxOf(0, screenH - tp.stableHeight))
+            val targetX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - tp.stableWidth))
+            val targetY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - tp.stableHeight))
 
-            // Position deadband: 12px threshold eliminates jitter on static view
-            if (Math.abs(targetX - tp.stableX) > 12) {
+            // Position deadband: 8px threshold eliminates jitter on static view, tracks immediately on scroll
+            if (Math.abs(targetX - tp.stableX) > 8) {
                 tp.stableX = targetX
             }
-            if (Math.abs(targetY - tp.stableY) > 12) {
+            if (Math.abs(targetY - tp.stableY) > 8) {
                 tp.stableY = targetY
             }
 
