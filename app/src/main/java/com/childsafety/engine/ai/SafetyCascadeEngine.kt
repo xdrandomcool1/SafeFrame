@@ -61,18 +61,19 @@ class SafetyCascadeEngine(
 
     /**
      * Recommends optimal FPS target based on recent latency and static frame count.
+     * Engineered for minimum battery & thermal impact while maintaining steady 5 FPS on motion.
      */
     fun computeRecommendedFps(): Int {
         val staticFrames = changeDetector.getConsecutiveStaticFrames()
-        if (staticFrames > 12) {
-            return 2 // Reading/still mode: 2 FPS (500ms interval)
+        if (staticFrames > 10) {
+            return 2 // Still/reading mode: 2 FPS (500ms interval) for near-zero battery usage
         }
-        if (staticFrames > 4) {
-            return 4 // Slow motion: 4 FPS (250ms interval)
+        if (staticFrames > 3) {
+            return 3 // Slow transition: 3 FPS (333ms interval)
         }
 
-        // Active scrolling/video: 10 FPS (100ms interval) for ultra-responsive tracking
-        return 10
+        // Active motion/scrolling: steady 5 FPS (200ms interval) with minimal power & heat
+        return 5
     }
 
     fun close() {

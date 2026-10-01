@@ -11,7 +11,7 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 10
+        versionCode = 11
         versionName = "0.0.9v2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

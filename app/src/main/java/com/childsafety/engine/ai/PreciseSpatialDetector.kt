@@ -28,14 +28,13 @@ import kotlin.math.min
  */
 class PreciseSpatialDetector(
     private val context: Context,
-    private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
-    private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
+    private val onnxModelAssetPath: String = "models/nudenet_320n_int8.onnx",
+    private val fallbackOnnxAssetPath: String = "models/nudenet_320n.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.30f
+    val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
-        const val DEFAULT_PORTRAIT_W = 288
-        const val DEFAULT_PORTRAIT_H = 640
+        const val MODEL_INPUT_SIZE = 320
         private const val MAX_DETECTIONS = 50
         private const val IOU_THRESHOLD = 0.45f
 
@@ -49,18 +48,20 @@ class PreciseSpatialDetector(
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
                 // High severity explicit content (genitalia, anus exposed)
-                4, 14, 6 -> 0.30f
+                4, 14, 6 -> 0.35f
                 // Exposed female breasts, exposed buttocks
-                3, 2 -> 0.30f
+                3, 2 -> 0.38f
                 // Covered genitalia, covered anus (lingerie, bikini bottom)
-                0, 15 -> 0.30f
+                0, 15 -> 0.40f
                 // Covered female breasts, covered buttocks (bikini top, bra, underwear)
-                16, 17 -> 0.32f
-                // Male breast exposed (shirtless man)
-                5 -> 0.38f
-                // Exposed belly/midriff (crop tops, casual clothes, cartoon characters)
-                13 -> 0.38f
-                else -> 0.32f
+                // Tuned to 0.48f to prevent false censoring on ordinary t-shirts, dresses, tight clothes
+                16, 17 -> 0.48f
+                // Male breast exposed (shirtless man, gym, beach)
+                5 -> 0.52f
+                // Exposed belly/midriff (crop tops, casual shirts, cartoon characters)
+                // Tuned to 0.58f so normal clothes and bare midriff don't get falsely censored
+                13 -> 0.58f
+                else -> 0.42f
             }
         }
     }
@@ -69,18 +70,16 @@ class PreciseSpatialDetector(
     private var ortSession: OrtSession? = null
 
     private var interpreter: Interpreter? = null
-    private var inputSize = 320
+    private var inputSize = MODEL_INPUT_SIZE
     private var maxDetections = MAX_DETECTIONS
 
-    private var currentModelW = DEFAULT_PORTRAIT_W
-    private var currentModelH = DEFAULT_PORTRAIT_H
-    private val maxPixels = 640 * 288 // 184,320 pixels
+    private val totalModelPixels = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE // 102,400 pixels
 
-    // Float buffer for ONNX (NCHW 1x3xHxW)
-    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * maxPixels)
+    // Float buffer for ONNX (NCHW 1x3x320x320)
+    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * totalModelPixels)
     // Precomputed normalization lookup table (replaces float divisions per frame)
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
-    private var pixelBuffer = IntArray(maxPixels)
+    private var pixelBuffer = IntArray(totalModelPixels)
 
     // TFLite buffers
     private var inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(1 * 320 * 320 * 3).apply {
@@ -91,7 +90,7 @@ class PreciseSpatialDetector(
     private var outputScores = Array(1) { FloatArray(MAX_DETECTIONS) }
     private var outputCount = FloatArray(1)
 
-    private var scaledBitmap = Bitmap.createBitmap(currentModelW, currentModelH, Bitmap.Config.ARGB_8888)
+    private var scaledBitmap = Bitmap.createBitmap(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, Bitmap.Config.ARGB_8888)
     private var scaledCanvas = Canvas(scaledBitmap)
     private val scaledPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -106,8 +105,13 @@ class PreciseSpatialDetector(
             val env = OrtEnvironment.getEnvironment()
             val sessionOptions = OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setIntraOpNumThreads(2) // 2 threads: matches 2x Cortex-A78 big cores on Exynos 1280
+                setIntraOpNumThreads(2) // 2 threads: optimal for mobile big cores without thermal throttling
                 setInterOpNumThreads(1)
+                try {
+                    addNnapi()
+                } catch (t: Throwable) {
+                    // NNAPI optional
+                }
             }
             val modelBytes = context.assets.open(onnxModelAssetPath).readBytes()
             ortSession = env.createSession(modelBytes, sessionOptions)
@@ -182,32 +186,32 @@ class PreciseSpatialDetector(
         val startTime = System.nanoTime()
         val detections = mutableListOf<DetectedObject>()
 
-        // 1. Direct aspect-ratio matched scaling (Zero black bars, maximum detail capture)
+        // 1. High-speed aspect-ratio preserving letterbox scaling to fixed 320x320
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val isPortrait = srcH >= srcW
-        val targetW = if (isPortrait) DEFAULT_PORTRAIT_W else DEFAULT_PORTRAIT_H
-        val targetH = if (isPortrait) DEFAULT_PORTRAIT_H else DEFAULT_PORTRAIT_W
+        val scale = min(MODEL_INPUT_SIZE.toFloat() / srcW, MODEL_INPUT_SIZE.toFloat() / srcH)
+        val scaledW = (srcW * scale).toInt()
+        val scaledH = (srcH * scale).toInt()
+        val padX = (MODEL_INPUT_SIZE - scaledW) / 2
+        val padY = (MODEL_INPUT_SIZE - scaledH) / 2
 
-        if (targetW != currentModelW || targetH != currentModelH) {
-            currentModelW = targetW
-            currentModelH = targetH
-            scaledBitmap.recycle()
-            scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-            scaledCanvas = Canvas(scaledBitmap)
-        }
+        scaledCanvas.drawColor(Color.BLACK)
+        scaledCanvas.drawBitmap(
+            srcBitmap,
+            Rect(0, 0, srcW, srcH),
+            Rect(padX, padY, padX + scaledW, padY + scaledH),
+            scaledPaint
+        )
 
-        scaledCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
-
-        // 2. Execute ONNX Runtime if available (Genuine NudeNet model)
+        // 2. Execute ONNX Runtime if available (Genuine NudeNet INT8 model)
         val session = ortSession
         val env = ortEnv
         if (session != null && env != null) {
-            scaledBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
+            scaledBitmap.getPixels(pixelBuffer, 0, MODEL_INPUT_SIZE, 0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
 
-            // Fill float buffer in NCHW format: [1, 3, targetH, targetW] using fast precomputed lookup table
+            // Fill float buffer in NCHW format: [1, 3, 320, 320] using fast precomputed lookup table
             onnxFloatBuffer.rewind()
-            val totalPixels = targetW * targetH
+            val totalPixels = totalModelPixels
 
             // Red channel
             for (i in 0 until totalPixels) {
@@ -223,7 +227,7 @@ class PreciseSpatialDetector(
             }
             onnxFloatBuffer.rewind()
 
-            val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
+            val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, MODEL_INPUT_SIZE.toLong(), MODEL_INPUT_SIZE.toLong()))
             val results = session.run(mapOf(session.inputNames.first() to inputTensor))
             val candidateDetections = mutableListOf<DetectedObject>()
 
@@ -251,10 +255,10 @@ class PreciseSpatialDetector(
                             val cy = matrix[1][col]
                             val w = matrix[2][col]
                             val h = matrix[3][col]
-                            val x1 = (cx - w / 2f) / targetW.toFloat()
-                            val y1 = (cy - h / 2f) / targetH.toFloat()
-                            val x2 = (cx + w / 2f) / targetW.toFloat()
-                            val y2 = (cy + h / 2f) / targetH.toFloat()
+                            val x1 = (cx - w / 2f - padX) / scaledW.toFloat()
+                            val y1 = (cy - h / 2f - padY) / scaledH.toFloat()
+                            val x2 = (cx + w / 2f - padX) / scaledW.toFloat()
+                            val y2 = (cy + h / 2f - padY) / scaledH.toFloat()
                             detectedFaces.add(RectF(
                                 x1.coerceIn(0f, 1f),
                                 y1.coerceIn(0f, 1f),
@@ -289,10 +293,10 @@ class PreciseSpatialDetector(
                             val w = matrix[2][col]
                             val h = matrix[3][col]
 
-                            val x1 = (cx - w / 2f) / targetW.toFloat()
-                            val y1 = (cy - h / 2f) / targetH.toFloat()
-                            val x2 = (cx + w / 2f) / targetW.toFloat()
-                            val y2 = (cy + h / 2f) / targetH.toFloat()
+                            val x1 = (cx - w / 2f - padX) / scaledW.toFloat()
+                            val y1 = (cy - h / 2f - padY) / scaledH.toFloat()
+                            val x2 = (cx + w / 2f - padX) / scaledW.toFloat()
+                            val y2 = (cy + h / 2f - padY) / scaledH.toFloat()
 
                             val normalRect = RectF(
                                 x1.coerceIn(0f, 1f),
