@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.8-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.0.8)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.0.9-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.0.9)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -22,7 +22,7 @@ A háttérben egy 320x320 felbontásra optimalizált NudeNet modell dolgozik ONN
 ### 2. Nem meríti feleslegesen az akkumulátort
 A folyamatos képernyőfigyelés általában hamar lemerítené a telefont, ezért több lépcsős optimalizálást kapott:
 - **Változásérzékelő (ChangeDetector):** Egy nagyon gyors (0.1 ms alatti), kis felbontású összehasonlító fut le először. Ha a képernyőn nem mozdul semmi (például olvasás vagy fotónézegetés közben), az AI modell egyáltalán el sem indul. A processzorhasználat ilyenkor szinte 0%.
-- **Adaptív képkockaszám:** Olvasás közben 1-2 FPS-re lassít, lassú görgetésnél 3 FPS-re vált, gyors videózásnál vagy TikTok közben pedig fixen maximum 4 FPS-sel vizsgálódik. Ez 250 ms-os reakcióidőt ad, de 65-70%-kal kevesebb energiát kér, mintha 10-12 FPS-sel pörögne.
+- **Adaptív képkockaszám:** Olvasás közben 2 FPS-re lassít, lassú mozgásnál 4 FPS-re vált, aktív görgetésnél és videózásnál pedig azonnal 10 FPS-re (100 ms-os képintervallumra) kapcsol a valós idejű követés érdekében.
 - **2 szálra optimalizálva:** Az ONNX futtató fixen 2 szálra van korlátozva, hogy pontosan a telefon két erős Cortex-A78 processzormagján fusson. Nem ugrál a magok között és nem forrósítja fel a telefont.
 - **Nincs memóriaszemét:** Az előre lefoglalt képpuffereknek (FrameBufferPool) köszönhetően a rendszer nem gyárt folyamatosan felesleges memóriaszemetet, így a Java szemétgyűjtője (GC) nem szaggatja be a telefont.
 
@@ -39,11 +39,13 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - Egyetlen képkocka sem mentődik a telefon háttértárára.
 - Semmilyen adat nem megy ki az internetre; nincs benne analitika, szerverkapcsolat vagy adatgyűjtés. Minden csak a telefon memóriájában él arra a pár ezredmásodpercre, amíg a modell átfut rajta.
 
-### 6. Agresszív AI cenzúra és korlátlan fekete kitakarás (v0.0.8)
-- **Érzékenyebb detektálás:** Az AI modell és a szülői szabályok küszöbértékei 0.30–0.32-re lettek finomhangolva, megszüntetve az arc alatti intim területek téves elnyomását.
-- **Korlátlan számú fekete maszk:** A rendszer egyszerre tetszőlegesen sok különálló, 100%-os tömör fekete téglalapot (`MaskPlateView`) tud kitenni a képernyőre anélkül, hogy mesterségesen egyetlen mezővé olvasztaná őket.
-- **Stabil képernyőzár-kezelés:** Képernyő lezárásakor akkukímélő szüneteltetés lép életbe (nem meríti a telefont és nem melegszik), feloldáskor a védelem azonnal folytatódik.
-- **Kizárólag PIN-kódos leállítás:** A háttérszolgáltatás képernyő lezárásakor vagy rendszereseményre nem áll le; kikapcsolni csakis a 4 jegyű szülői PIN-kód beírásával lehet.
+### 6. Nagy sebességű görgetéskövetés és anizotróp maszkolás (v0.0.9)
+- **10 FPS aktív görgetés:** Mozgás és görgetés közben a feldolgozás azonnal 10 FPS-re ugrik (100 ms-os képintervallum), ami 2,5-szer gyorsabb reakciót ad a korábbi változathoz képest.
+- **Anizotróp függőleges követés:** Függőleges görgetéskor a rendszer külön toleranciával követi le a mozgást (dy < 500 px), így a fekete lap folyamatosan csúszik a kényes tartalommal együtt anélkül, hogy beragadna.
+- **Megnövelt függőleges védelmi margó (55 px):** Megakadályozza a cenzúrázott részek kibukkanását gyors ujjmozdulat vagy flick-scrolling közben.
+- **Gyorsított takarítás (600 ms):** Ha elgörgetsz a képről, a levett fekete maszk már 600 ms alatt eltűnik a képernyőről.
+- **Finomított holtsáv (8 px):** Álló képnél teljesen rezgésmentes, mozgásra azonnal reagál.
+- **Teljes crash- és leállásvédelem:** Az Android 16 felületváltási hibái, valamint a képernyőzáráskori leállások elhárítva; a leállítást szigorúan a szülői PIN-kód védi.
 
 ---
 
@@ -121,14 +123,14 @@ Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
 ```
 
 A sikeres fordítás után a kész telepítőcsomag itt található:
-- `SafeFrame-v0.0.8.apk`
-- `app/build/outputs/apk/debug/SafeFrame-v0.0.8.apk`
+- `SafeFrame-v0.0.9.apk`
+- `app/build/outputs/apk/debug/SafeFrame-v0.0.9.apk`
 
 ### 2. Telepítés közvetlenül telefonra ADB-vel:
 Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
 
 ```powershell
-adb install -r SafeFrame-v0.0.8.apk
+adb install -r SafeFrame-v0.0.9.apk
 ```
 
 ### Megjegyzés a Githez és a GitHubhoz:
