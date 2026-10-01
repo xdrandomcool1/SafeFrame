@@ -34,7 +34,11 @@ class SafetyCascadeEngine(
         }
 
         // TIER 2: Execute Genuine AI Spatial Detector (NudeNet YOLOv8)
-        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap)
+        // Dynamic scan mode:
+        // - Fast motion (changeScore >= 6.0f): FAST mode (320x704) to sustain 5 FPS with zero heat and ~35ms latency.
+        // - Slow motion / settling (changeScore < 6.0f): ULTRA-PRECISE DEEP mode (480x1056) to catch all micro-thumbnails!
+        val isDeepScan = changeScore < 6.0f
+        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap, isDeepScan = isDeepScan)
 
         // Synthesize classification result directly from detections to avoid running a second neural network
         val maxSuspicious = detections.maxByOrNull { it.confidence }

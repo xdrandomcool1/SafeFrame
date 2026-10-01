@@ -34,9 +34,11 @@ class PreciseSpatialDetector(
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
-        const val DEFAULT_PORTRAIT_W = 288
-        const val DEFAULT_PORTRAIT_H = 640
-        private const val MAX_DETECTIONS = 50
+        const val FAST_PORTRAIT_W = 320
+        const val FAST_PORTRAIT_H = 704
+        const val DEEP_PORTRAIT_W = 480
+        const val DEEP_PORTRAIT_H = 1056
+        private const val MAX_DETECTIONS = 60
         private const val IOU_THRESHOLD = 0.45f
 
         // Sensitive classes from NudeNet 18-class taxonomy:
@@ -48,19 +50,19 @@ class PreciseSpatialDetector(
 
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
-                // High severity explicit content (genitalia, anus exposed)
-                4, 14, 6 -> 0.26f
+                // High severity explicit content (genitalia exposed, anus exposed)
+                4, 14, 6 -> 0.18f
                 // Exposed female breasts, exposed buttocks
-                3, 2 -> 0.28f
+                3, 2 -> 0.20f
                 // Covered genitalia, covered anus (bikini bottom, lingerie, panties)
-                0, 15 -> 0.28f
+                0, 15 -> 0.22f
                 // Covered female breasts, covered buttocks (bikini top, bra, underwear)
-                16, 17 -> 0.28f
+                16, 17 -> 0.22f
+                // Exposed belly/midriff (bikini stomach vs normal gap)
+                13 -> 0.35f
                 // Male breast exposed (shirtless man)
-                5 -> 0.45f
-                // Exposed belly/midriff
-                13 -> 0.45f
-                else -> 0.30f
+                5 -> 0.42f
+                else -> 0.22f
             }
         }
     }
@@ -72,9 +74,9 @@ class PreciseSpatialDetector(
     private var inputSize = 320
     private var maxDetections = MAX_DETECTIONS
 
-    private var currentModelW = DEFAULT_PORTRAIT_W
-    private var currentModelH = DEFAULT_PORTRAIT_H
-    private val maxPixels = 640 * 288 // 184,320 pixels
+    private var currentModelW = FAST_PORTRAIT_W
+    private var currentModelH = FAST_PORTRAIT_H
+    private val maxPixels = DEEP_PORTRAIT_W * DEEP_PORTRAIT_H // 506,880 pixels
 
     // Float buffer for ONNX (NCHW 1x3xHxW)
     private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * maxPixels)
@@ -183,7 +185,7 @@ class PreciseSpatialDetector(
     fun isModelLoaded(): Boolean = ortSession != null || interpreter != null
 
     @Synchronized
-    fun detect(srcBitmap: Bitmap): Pair<List<DetectedObject>, Long> {
+    fun detect(srcBitmap: Bitmap, isDeepScan: Boolean = false): Pair<List<DetectedObject>, Long> {
         val startTime = System.nanoTime()
         val detections = mutableListOf<DetectedObject>()
 
@@ -191,13 +193,19 @@ class PreciseSpatialDetector(
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
         val isPortrait = srcH >= srcW
-        val targetW = if (isPortrait) DEFAULT_PORTRAIT_W else DEFAULT_PORTRAIT_H
-        val targetH = if (isPortrait) DEFAULT_PORTRAIT_H else DEFAULT_PORTRAIT_W
+
+        val baseW = if (isDeepScan) DEEP_PORTRAIT_W else FAST_PORTRAIT_W
+        val baseH = if (isDeepScan) DEEP_PORTRAIT_H else FAST_PORTRAIT_H
+
+        val targetW = if (isPortrait) baseW else baseH
+        val targetH = if (isPortrait) baseH else baseW
 
         if (targetW != currentModelW || targetH != currentModelH) {
             currentModelW = targetW
             currentModelH = targetH
-            scaledBitmap.recycle()
+            if (!scaledBitmap.isRecycled) {
+                scaledBitmap.recycle()
+            }
             scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
             scaledCanvas = Canvas(scaledBitmap)
         }
@@ -308,7 +316,7 @@ class PreciseSpatialDetector(
 
                             // A. Noise rejection: only reject sub-pixel noise, preserve real thumbnail detections
                             val boxArea = normalRect.width() * normalRect.height()
-                            if (boxArea < 0.00015f || normalRect.width() < 0.012f || normalRect.height() < 0.012f) {
+                            if (boxArea < 0.00010f || normalRect.width() < 0.009f || normalRect.height() < 0.009f) {
                                 continue
                             }
 

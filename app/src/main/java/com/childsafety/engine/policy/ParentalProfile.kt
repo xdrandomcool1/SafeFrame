@@ -21,17 +21,17 @@ data class ParentalProfile(
             name = "Szigorú védelem",
             description = "Maximális védelem. 100%-os tömör fekete kitakarás minden felnőtt, meztelenségi és veszélyes tartalomra.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.25f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 55),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.26f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 55),
-                SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.30f, MaskAction.BLOCK_FULLSCREEN),
-                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.18f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 60),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.20f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 60),
+                SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.25f, MaskAction.BLOCK_FULLSCREEN),
+                SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
                 SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.25f, MaskAction.BLOCK_FULLSCREEN),
                 SafetyCategory.DRUGS to CategoryRule(SafetyCategory.DRUGS, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
                 SafetyCategory.WEAPONS to CategoryRule(SafetyCategory.WEAPONS, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
                 SafetyCategory.GAMBLING to CategoryRule(SafetyCategory.GAMBLING, 0.50f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
                 SafetyCategory.DANGEROUS_ACTIVITIES to CategoryRule(SafetyCategory.DANGEROUS_ACTIVITIES, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40)
             ),
-            debouncePersistenceMs = 400L
+            debouncePersistenceMs = 500L
         )
 
         val DEFAULT = STRICT
