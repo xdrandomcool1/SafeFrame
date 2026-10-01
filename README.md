@@ -107,36 +107,6 @@ A SafeFrame közvetlenül a telefon processzorán futtatja a neurális hálót, 
 - **2-3 GB RAM-mal szerelt alapmodellek:** Például Galaxy A03, A04, A05, vagy régebbi MediaTek Helio A22 / G25 / G35 chipes eszközök, amelyekben kizárólag gyengébb kis magok (Cortex-A53 / A55) találhatók.
 - **Miért?** Ezeken a gyenge chipeken a képfelismerő modell futása képkockánként 120-180 ms-ig is eltart, ami érezhető lassulást okozhat a használatban, ráadásul az Android szigorú memóriatisztítója (Low Memory Killer) hamar bezárhatja a háttérszolgáltatást.
 
----
-
-## Fordítás és telepítés
-
-### 1. APK fordítása terminálból:
-Nyiss egy terminált a `SafeFrame` mappában, és futtasd:
-
-```powershell
-# Debug APK fordítása
-.\gradlew assembleDebug
-
-# Tesztek futtatása
-.\gradlew test
-```
-
-A sikeres fordítás után a kész telepítőcsomag itt található:
-- `SafeFrame-v0.0.9v2.apk`
-- `app/build/outputs/apk/debug/SafeFrame-v0.0.9v2.apk`
-
-### 2. Telepítés közvetlenül telefonra ADB-vel:
-Csatlakoztasd a telefont USB-n (bekapcsolt USB-hibakereséssel):
-
-```powershell
-adb install -r SafeFrame-v0.0.9v2.apk
-```
-
-### Megjegyzés a Githez és a GitHubhoz:
-A GitHub 100 MB feletti fájlokat nem enged fel a forráskódba, ráadásul a lefordított APK-kat és az `app/build` mappát a szoftverfejlesztési szabályok szerint sem tároljuk a repóban. A kész APK-t szükség esetén a GitHub felületén a **Releases** fül alá lehet feltölteni.
-
----
 
 ## Használat
 
