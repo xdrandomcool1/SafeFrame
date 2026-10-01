@@ -19,3 +19,4 @@ test_output_masked.jpg
 *.apk
 *.aab
 app-debug.apk
+.agents/

@@ -35,17 +35,48 @@ class DebounceFilter(
             return activeEntries.map { it.region }
         }
 
+        // 1-to-1 index reservation: track claimed existing indices in this frame
+        val claimedExistingIndices = mutableSetOf<Int>()
+        // Only existing entries present prior to processing incoming regions are eligible for matching
+        val eligibleExistingCount = activeEntries.size
+
         for (incoming in incomingRegions) {
-            val matching = activeEntries.firstOrNull { existing ->
-                val iou = calculateIoU(existing.region.screenBounds, incoming.screenBounds)
-                val dist = Math.hypot(
-                    (existing.region.screenBounds.centerX() - incoming.screenBounds.centerX()).toDouble(),
-                    (existing.region.screenBounds.centerY() - incoming.screenBounds.centerY()).toDouble()
-                )
-                iou > 0.15f || dist < 140.0
+            var bestMatchIndex = -1
+            var bestIou = 0f
+            var bestDist = Double.MAX_VALUE
+
+            val inBounds = incoming.screenBounds
+            val inCenterX = (inBounds.left + inBounds.right) / 2.0
+            val inCenterY = (inBounds.top + inBounds.bottom) / 2.0
+
+            for (i in 0 until eligibleExistingCount) {
+                if (i in claimedExistingIndices) continue
+                val existing = activeEntries[i]
+                val exBounds = existing.region.screenBounds
+                val iou = calculateIoU(exBounds, inBounds)
+                val exCenterX = (exBounds.left + exBounds.right) / 2.0
+                val exCenterY = (exBounds.top + exBounds.bottom) / 2.0
+                val dist = Math.hypot(exCenterX - inCenterX, exCenterY - inCenterY)
+
+                if (iou > 0.15f || dist < 140.0) {
+                    val isBetter = when {
+                        bestMatchIndex == -1 -> true
+                        iou > bestIou -> true
+                        iou == bestIou && dist < bestDist -> true
+                        else -> false
+                    }
+                    if (isBetter) {
+                        bestMatchIndex = i
+                        bestIou = iou
+                        bestDist = dist
+                    }
+                }
             }
 
-            if (matching != null) {
+            if (bestMatchIndex != -1) {
+                claimedExistingIndices.add(bestMatchIndex)
+                val matching = activeEntries[bestMatchIndex]
+
                 // Stabilize bounding box with a 14px deadband to eliminate micro-jitter
                 val oldB = matching.region.screenBounds
                 val newB = incoming.screenBounds
@@ -54,8 +85,14 @@ class DebounceFilter(
                 val right = if (Math.abs(newB.right - oldB.right) > 14) newB.right else oldB.right
                 val bottom = if (Math.abs(newB.bottom - oldB.bottom) > 14) newB.bottom else oldB.bottom
 
+                val stabilizedRect = Rect(left, top, right, bottom).apply {
+                    this.left = left
+                    this.top = top
+                    this.right = right
+                    this.bottom = bottom
+                }
                 matching.region = incoming.copy(
-                    screenBounds = Rect(left, top, right, bottom),
+                    screenBounds = stabilizedRect,
                     confidence = maxOf(matching.region.confidence, incoming.confidence)
                 )
                 matching.lastSeenTimestamp = currentTimeMs

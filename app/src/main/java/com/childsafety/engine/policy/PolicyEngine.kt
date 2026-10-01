@@ -98,29 +98,40 @@ class PolicyEngine(
                 }
 
                 val box = detection.boundingBox
+                val w = (box.right - box.left).coerceAtLeast(0f)
+                val h = (box.bottom - box.top).coerceAtLeast(0f)
                 val expandedBox: RectF
-                if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
-                    val w = box.width()
-                    val h = box.height()
-                    // Generous coverage to ensure 100% of the subject is completely blocked without leaking edges
-                    val padX = (w * 0.45f).coerceIn(0.06f, 0.22f)
-                    val padY = (h * 0.50f).coerceIn(0.06f, 0.25f)
-                    val expLeft = (box.left - padX).coerceIn(0f, 1f)
-                    val expTop = (box.top - padY).coerceIn(0f, 1f)
-                    val expRight = (box.right + padX).coerceIn(0f, 1f)
-                    val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
-                    expandedBox = RectF(expLeft, expTop, expRight, expBottom)
+                if (w > 0f && h > 0f) {
+                    if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
+                        // Moderate padding: 0.12f..0.15f with 0.015f..0.06f clamp to avoid swallowing innocent regions
+                        val padX = (w * 0.12f).coerceIn(0.015f, 0.06f)
+                        val padY = (h * 0.15f).coerceIn(0.015f, 0.06f)
+                        val expLeft = (box.left - padX).coerceIn(0f, 1f)
+                        val expTop = (box.top - padY).coerceIn(0f, 1f)
+                        val expRight = (box.right + padX).coerceIn(0f, 1f)
+                        val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
+                        expandedBox = RectF(expLeft, expTop, expRight, expBottom).apply {
+                            this.left = expLeft
+                            this.top = expTop
+                            this.right = expRight
+                            this.bottom = expBottom
+                        }
+                    } else {
+                        val padX = (w * 0.10f).coerceIn(0.015f, 0.05f)
+                        val padY = (h * 0.10f).coerceIn(0.015f, 0.05f)
+                        val expLeft = (box.left - padX).coerceIn(0f, 1f)
+                        val expTop = (box.top - padY).coerceIn(0f, 1f)
+                        val expRight = (box.right + padX).coerceIn(0f, 1f)
+                        val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
+                        expandedBox = RectF(expLeft, expTop, expRight, expBottom).apply {
+                            this.left = expLeft
+                            this.top = expTop
+                            this.right = expRight
+                            this.bottom = expBottom
+                        }
+                    }
                 } else {
-                    val w = box.width()
-                    val h = box.height()
-                    val padX = (w * 0.25f).coerceIn(0.03f, 0.12f)
-                    val padY = (h * 0.25f).coerceIn(0.03f, 0.12f)
-                    expandedBox = RectF(
-                        (box.left - padX).coerceIn(0f, 1f),
-                        (box.top - padY).coerceIn(0f, 1f),
-                        (box.right + padX).coerceIn(0f, 1f),
-                        (box.bottom + padY).coerceIn(0f, 1f)
-                    )
+                    expandedBox = box
                 }
 
                 val screenRect = CoordinateTransformer.mapNormalizedToScreen(
@@ -128,7 +139,14 @@ class PolicyEngine(
                     screenWidth = screenWidth,
                     screenHeight = screenHeight,
                     paddingPx = rule.paddingPx
-                )
+                ).apply {
+                    if (this.left == 0 && this.right == 0 && (expandedBox.right > expandedBox.left)) {
+                        this.left = ((expandedBox.left * screenWidth).toInt() - rule.paddingPx).coerceIn(0, screenWidth)
+                        this.top = ((expandedBox.top * screenHeight).toInt() - rule.paddingPx).coerceIn(0, screenHeight)
+                        this.right = ((expandedBox.right * screenWidth).toInt() + rule.paddingPx).coerceIn(0, screenWidth)
+                        this.bottom = ((expandedBox.bottom * screenHeight).toInt() + rule.paddingPx).coerceIn(0, screenHeight)
+                    }
+                }
 
                 candidateRegions.add(
                     ResolvedMaskRegion(
@@ -140,27 +158,48 @@ class PolicyEngine(
                 )
             }
 
-            // Deduplicate/merge overlapping regions on the same item/photo, while keeping distinct items separate
+            // Mild grouping: group directly touching/overlapping regions, while keeping distinct items separate
             val distinctRegions = mutableListOf<ResolvedMaskRegion>()
             for (region in candidateRegions) {
                 val existingIndex = distinctRegions.indexOfFirst { existing ->
-                    val iou = computeIoU(existing.screenBounds, region.screenBounds)
-                    val interArea = computeIntersectionArea(existing.screenBounds, region.screenBounds)
-                    val minArea = minOf(
-                        existing.screenBounds.width().toLong() * existing.screenBounds.height(),
-                        region.screenBounds.width().toLong() * region.screenBounds.height()
-                    )
-                    val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
-                    iou > 0.30f || overlapRatio > 0.50f
+                    val r1 = existing.screenBounds
+                    val r2 = region.screenBounds
+
+                    // 1. Must directly intersect
+                    val intersects = (r1.left < r2.right && r2.left < r1.right && r1.top < r2.bottom && r2.top < r1.bottom)
+                    if (!intersects) return@indexOfFirst false
+
+                    // 2. Must have significant overlap / contact
+                    val iou = computeIoU(r1, r2)
+                    val interArea = computeIntersectionArea(r1, r2)
+                    val area1 = (r1.right - r1.left).toLong() * (r1.bottom - r1.top)
+                    val area2 = (r2.right - r2.left).toLong() * (r2.bottom - r2.top)
+                    val minArea = minOf(area1, area2)
+                    val overlapRatio = if (minArea > 0L) interArea.toFloat() / minArea.toFloat() else 0f
+                    if (iou <= 0.18f && overlapRatio <= 0.40f) return@indexOfFirst false
+
+                    // 3. Compactness constraint: union box area must not exceed 1.6 * (area1 + area2)
+                    val unionLeft = minOf(r1.left, r2.left)
+                    val unionTop = minOf(r1.top, r2.top)
+                    val unionRight = maxOf(r1.right, r2.right)
+                    val unionBottom = maxOf(r1.bottom, r2.bottom)
+                    val unionArea = (unionRight - unionLeft).toLong() * (unionBottom - unionTop)
+                    val maxAllowedUnionArea = 1.6 * (area1 + area2).toDouble()
+
+                    unionArea <= maxAllowedUnionArea
                 }
                 if (existingIndex >= 0) {
                     val existing = distinctRegions[existingIndex]
-                    val mergedBounds = Rect(
-                        minOf(existing.screenBounds.left, region.screenBounds.left),
-                        minOf(existing.screenBounds.top, region.screenBounds.top),
-                        maxOf(existing.screenBounds.right, region.screenBounds.right),
-                        maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
-                    )
+                    val mLeft = minOf(existing.screenBounds.left, region.screenBounds.left)
+                    val mTop = minOf(existing.screenBounds.top, region.screenBounds.top)
+                    val mRight = maxOf(existing.screenBounds.right, region.screenBounds.right)
+                    val mBottom = maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
+                    val mergedBounds = Rect(mLeft, mTop, mRight, mBottom).apply {
+                        this.left = mLeft
+                        this.top = mTop
+                        this.right = mRight
+                        this.bottom = mBottom
+                    }
                     distinctRegions[existingIndex] = existing.copy(
                         screenBounds = mergedBounds,
                         confidence = maxOf(existing.confidence, region.confidence)
@@ -233,8 +272,8 @@ class PolicyEngine(
 
         if (interLeft >= interRight || interTop >= interBottom) return 0f
         val intersectionArea = (interRight - interLeft).toLong() * (interBottom - interTop)
-        val area1 = r1.width().toLong() * r1.height()
-        val area2 = r2.width().toLong() * r2.height()
+        val area1 = (r1.right - r1.left).toLong() * (r1.bottom - r1.top)
+        val area2 = (r2.right - r2.left).toLong() * (r2.bottom - r2.top)
         val unionArea = area1 + area2 - intersectionArea
         return if (unionArea > 0) intersectionArea.toFloat() / unionArea.toFloat() else 0f
     }

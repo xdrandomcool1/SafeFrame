@@ -31,7 +31,7 @@ class PreciseSpatialDetector(
     private val onnxModelAssetPath: String = "models/nudenet_320n.onnx",
     private val fallbackOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val tfliteModelAssetPath: String = "models/precise_spatial_detector_int8.tflite",
-    val defaultConfidenceThreshold: Float = 0.38f
+    val defaultConfidenceThreshold: Float = 0.32f
 ) {
     companion object {
         const val DEFAULT_PORTRAIT_W = 288
@@ -49,18 +49,18 @@ class PreciseSpatialDetector(
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
                 // High severity explicit content (genitalia, anus exposed)
-                4, 14, 6 -> 0.36f
+                4, 14, 6 -> 0.30f
                 // Exposed female breasts, exposed buttocks
-                3, 2 -> 0.40f
+                3, 2 -> 0.32f
                 // Covered genitalia, covered anus (lingerie, bikini bottom)
-                0, 15 -> 0.46f
+                0, 15 -> 0.34f
                 // Covered female breasts, covered buttocks (bikini top, bra, underwear)
-                16, 17 -> 0.48f
-                // Male breast exposed (shirtless man) -> higher threshold to avoid shirts/collars/chests
-                5 -> 0.58f
-                // Exposed belly/midriff (crop tops, casual clothes, cartoon characters)
-                13 -> 0.65f
-                else -> 0.45f
+                16, 17 -> 0.34f
+                // Male breast exposed (shirtless man)
+                5 -> 0.35f
+                // Exposed belly/midriff (crop tops, casual clothes)
+                13 -> 0.35f
+                else -> 0.35f
             }
         }
     }
