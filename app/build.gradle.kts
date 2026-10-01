@@ -110,6 +110,14 @@ afterEvaluate {
                 include("SafeFrame-*.apk")
                 into(rootDir)
             }
+            val zApksDir = file("Z:/APKs")
+            if (zApksDir.exists() && zApksDir.isDirectory) {
+                copy {
+                    from(layout.buildDirectory.dir("outputs/apk/debug"))
+                    include("SafeFrame-*.apk")
+                    into(zApksDir)
+                }
+            }
         }
     }
 }
