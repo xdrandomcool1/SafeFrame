@@ -196,45 +196,36 @@ class PreciseSpatialDetector(
         val startTime = System.nanoTime()
         val detections = mutableListOf<DetectedObject>()
 
-        // 1. Direct aspect-ratio matched scaling (Zero black bars, maximum detail capture)
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val isPortrait = srcH >= srcW
+        val targetW = FAST_PORTRAIT_W
+        val targetH = FAST_PORTRAIT_H
 
-        val baseW = if (isDeepScan) DEEP_PORTRAIT_W else FAST_PORTRAIT_W
-        val baseH = if (isDeepScan) DEEP_PORTRAIT_H else FAST_PORTRAIT_H
-
-        val targetW = if (isPortrait) baseW else baseH
-        val targetH = if (isPortrait) baseH else baseW
-
-        val activeBitmap: Bitmap
-        val activeCanvas: Canvas
-
-        if (targetW == FAST_PORTRAIT_W && targetH == FAST_PORTRAIT_H) {
-            activeBitmap = fastBitmap
-            activeCanvas = fastCanvas
-        } else if (targetW == DEEP_PORTRAIT_W && targetH == DEEP_PORTRAIT_H) {
-            activeBitmap = deepBitmap
-            activeCanvas = deepCanvas
+        // Direct zero-copy path: if srcBitmap is already 320x704, read pixels directly without canvas drawing!
+        if (srcW == targetW && srcH == targetH) {
+            srcBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
         } else {
-            // Rare landscape or non-standard aspect ratio fallback
-            if (dynamicBitmap == null || dynamicBitmap!!.width != targetW || dynamicBitmap!!.height != targetH) {
+            val isPortrait = srcH >= srcW
+            val finalTargetW = if (isPortrait) targetW else targetH
+            val finalTargetH = if (isPortrait) targetH else targetW
+
+            val activeBitmap: Bitmap
+            val activeCanvas: Canvas
+            if (dynamicBitmap == null || dynamicBitmap!!.width != finalTargetW || dynamicBitmap!!.height != finalTargetH) {
                 dynamicBitmap?.recycle()
-                dynamicBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                dynamicBitmap = Bitmap.createBitmap(finalTargetW, finalTargetH, Bitmap.Config.ARGB_8888)
                 dynamicCanvas = Canvas(dynamicBitmap!!)
             }
             activeBitmap = dynamicBitmap!!
             activeCanvas = dynamicCanvas!!
+            activeCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, finalTargetW, finalTargetH), scaledPaint)
+            activeBitmap.getPixels(pixelBuffer, 0, finalTargetW, 0, 0, finalTargetW, finalTargetH)
         }
-
-        activeCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
 
         // 2. Execute ONNX Runtime if available (Genuine NudeNet INT8 model)
         val session = ortSession
         val env = ortEnv
         if (session != null && env != null) {
-            activeBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
-
             // Fill float buffer in NCHW format: [1, 3, targetH, targetW] in a SINGLE cache-friendly loop
             val totalPixels = targetW * targetH
             var rIdx = 0

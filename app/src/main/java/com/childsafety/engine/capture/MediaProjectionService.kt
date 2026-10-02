@@ -81,11 +81,24 @@ class MediaProjectionService : Service() {
         }
     }
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
     override fun onCreate() {
         super.onCreate()
         overlayManager = SafetyOverlayManager(this)
         policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
+
+        // Acquire WakeLock to prevent aggressive OEM (Xiaomi/Samsung) background process kill
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            wakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "SafeFrame::ServiceWakeLock")?.apply {
+                setReferenceCounted(false)
+                acquire(24 * 60 * 60 * 1000L) // 24 hours safety window
+            }
+        } catch (e: Exception) {
+            AppLogger.w("MediaProjectionService", "Failed acquiring WakeLock: ${e.message}")
+        }
 
         val filter = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -140,7 +153,7 @@ class MediaProjectionService : Service() {
                 overlayManager.dismissAllOverlays()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startForegroundWithNotification() {
@@ -155,12 +168,14 @@ class MediaProjectionService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
-            .setContentTitle(getString(R.string.service_notification_title))
-            .setContentText(getString(R.string.service_notification_text))
+            .setContentTitle("🛡️ SafeFrame Aktív Védelem")
+            .setContentText("A képernyő valós időben védve van az on-device AI által.")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -222,12 +237,12 @@ class MediaProjectionService : Service() {
         )
         frameProcessor = processor
 
-        // Create ImageReader at scaled capture resolution
+        // Create ImageReader with buffer depth of 2 (prevents frame queue buffering delay)
         val reader = ImageReader.newInstance(
             processor.captureWidth,
             processor.captureHeight,
             PixelFormat.RGBA_8888,
-            4
+            2
         )
         imageReader = reader
         reader.setOnImageAvailableListener(processor, handler)
@@ -294,6 +309,12 @@ class MediaProjectionService : Service() {
         try {
             unregisterReceiver(screenReceiver)
         } catch (e: Exception) {}
+        try {
+            wakeLock?.let {
+                if (it.isHeld) it.release()
+            }
+        } catch (e: Exception) {}
+        wakeLock = null
         stopCapture()
         super.onDestroy()
     }

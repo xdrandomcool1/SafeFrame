@@ -54,6 +54,7 @@ enum class AppNavTab {
 fun MainScreen(
     isServiceRunning: Boolean,
     hasOverlayPermission: Boolean,
+    isBatteryOptimizationIgnored: Boolean = true,
     metrics: EngineMetricsSnapshot,
     selectedProfile: ParentalProfile,
     isPinSet: Boolean,
@@ -61,6 +62,7 @@ fun MainScreen(
     generatedRecoveryCode: String? = null,
     onProfileSelected: (ParentalProfile) -> Unit,
     onRequestOverlayPermission: () -> Unit,
+    onRequestBatteryOptimization: () -> Unit = {},
     onStartProtection: () -> Unit,
     onVerifyPinAndStop: (String, (Boolean) -> Unit) -> Unit,
     onVerifyRecoveryAndStop: (String, (Boolean) -> Unit) -> Unit,
@@ -132,7 +134,7 @@ fun MainScreen(
                                     color = Glassmorphism.ObsidianMuted
                                 ) {
                                     Text(
-                                        "v0.1.3",
+                                        "v0.1.4",
                                         fontSize = 10.sp,
                                         color = Color(0xFF94A3B8),
                                         fontWeight = FontWeight.Medium,
@@ -308,6 +310,59 @@ fun MainScreen(
                     }
                 }
 
+                // Battery Optimization Warning (Critical for Xiaomi / HyperOS / Samsung background persistence)
+                if (!isBatteryOptimizationIgnored) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Glassmorphism.SunsetCoral.copy(alpha = 0.08f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, Glassmorphism.SunsetCoral.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Glassmorphism.SunsetCoral.copy(alpha = 0.15f),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = Glassmorphism.SunsetCoral,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Háttérben futás leállhat!",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "A Xiaomi / Samsung akkumulátorkímélő leállítja a védelmet. Engedélyezd a 'Korlátlan' futást!",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                            Button(
+                                onClick = onRequestBatteryOptimization,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Glassmorphism.SunsetCoral),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text("Feloldás", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+
                 // Tab content
                 when (selectedTab) {
                     AppNavTab.PROTECTION -> {
@@ -362,7 +417,7 @@ fun MainScreen(
                 }
 
                 Text(
-                    text = "SafeFrame v0.1.3 • 100% on-device AI • Zéró adatgyűjtés",
+                    text = "SafeFrame v0.1.4 • 100% on-device AI • Zéró adatgyűjtés",
                     fontSize = 11.sp,
                     color = Color(0xFF475569),
                     textAlign = TextAlign.Center,

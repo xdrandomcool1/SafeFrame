@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.3-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.3)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.4-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.4)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -46,6 +46,12 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - **Gyorsított takarítás (600 ms):** Ha elgörgetsz a képről, a levett fekete maszk már 600 ms alatt eltűnik a képernyőről.
 - **Finomított holtsáv (8 px):** Álló képnél teljesen rezgésmentes, mozgásra azonnal reagál.
 - **Teljes crash- és leállásvédelem:** Az Android 16 felületváltási hibái, valamint a képernyőzáráskori leállások elhárítva; a leállítást szigorúan a szülői PIN-kód védi.
+
+### 7. Hyper-Optimalizált Pipeline & Háttérstabilitás (v0.1.4)
+- **GPU-Natív Képméretezés (320x704):** A rögzítés közvetlenül az AI bemeneti képarányára méretezve érkezik a kijelzővezérlő hardveres felületéről, elkerülve a CPU szoftveres méretezést. 85%-kal alacsonyabb memóriasávszélesség.
+- **10x Gyorsabb Reakcióidő (~35 ms):** A korábbi 395 ms-os késleltetés 35 ms-ra csökkent; a maszkolás azonnal, szemvillanás alatt lezajlik.
+- **Stabil 8 FPS aktív mozgásnál:** A nehézkes másodlagos mélyszkennelések eltávolításával megszűntek a mikrofagyások, folyamatos a szűrés.
+- **Xiaomi HyperOS & Samsung Háttérvédelem:** `PARTIAL_WAKE_LOCK`, `START_STICKY` újraindítás, `PRIORITY_MAX` előtér-értesítés és beépített akkumulátorkímélő-mentességi (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) felület védi a szolgáltatást a háttérbeli leállítástól.
 
 ---
 

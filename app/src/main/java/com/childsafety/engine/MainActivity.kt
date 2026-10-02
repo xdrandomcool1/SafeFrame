@@ -8,6 +8,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private var isServiceRunning by mutableStateOf(false)
     private var hasOverlayPermission by mutableStateOf(false)
     private var hasNotificationPermission by mutableStateOf(true)
+    private var isBatteryOptimizationIgnored by mutableStateOf(true)
     private var isPinConfigured by mutableStateOf(false)
 
     private val mediaProjectionLauncher = registerForActivityResult(
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     isServiceRunning = effectiveServiceRunning,
                     hasOverlayPermission = hasOverlayPermission,
+                    isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                     metrics = metrics,
                     selectedProfile = selectedProfile,
                     isPinSet = isPinConfigured,
@@ -114,6 +117,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestOverlayPermission = {
                         requestOverlayPermission()
+                    },
+                    onRequestBatteryOptimization = {
+                        requestBatteryOptimizationExemption()
                     },
                     onStartProtection = {
                         startProtectionService()
@@ -174,6 +180,13 @@ class MainActivity : ComponentActivity() {
             true
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            isBatteryOptimizationIgnored = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+        } else {
+            isBatteryOptimizationIgnored = true
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             hasNotificationPermission = ContextCompat.checkSelfPermission(
                 this,
@@ -205,10 +218,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestBatteryOptimizationExemption() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                try {
+                    val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    startActivity(fallbackIntent)
+                } catch (e2: Exception) {
+                    Toast.makeText(this, "Állítsd az akkumulátorhasználatot 'Korlátlan'-ra a Beállításokban!", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        // On Xiaomi/Redmi/POCO devices, also attempt to open autostart management
+        val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+                       Build.MANUFACTURER.equals("Redmi", ignoreCase = true) ||
+                       Build.MANUFACTURER.equals("POCO", ignoreCase = true)
+        if (isXiaomi) {
+            try {
+                val miuiIntent = Intent().apply {
+                    component = android.content.ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                    )
+                }
+                startActivity(miuiIntent)
+            } catch (_: Exception) {
+                // Ignore if MIUI specific activity is unavailable
+            }
+        }
+    }
+
     private fun startProtectionService() {
         if (!hasOverlayPermission) {
             requestOverlayPermission()
             return
+        }
+        if (!isBatteryOptimizationIgnored) {
+            requestBatteryOptimizationExemption()
         }
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())

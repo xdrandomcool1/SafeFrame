@@ -21,10 +21,11 @@ class ChildSafetyApplication : Application() {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Notification indicating that the on-device content safety engine is active."
+                    description = "Folyamatos valós idejű védelmi szolgáltatás."
                     setShowBadge(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
                 val manager = context.getSystemService(NotificationManager::class.java)
                 manager?.createNotificationChannel(channel)
