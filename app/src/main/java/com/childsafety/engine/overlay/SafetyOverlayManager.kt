@@ -23,7 +23,7 @@ class SafetyOverlayManager(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val debounceFilter = DebounceFilter(persistenceMs = 700L)
+    private val debounceFilter = DebounceFilter(persistenceMs = 1000L)
 
     private class TrackedPlate(
         val plate: MaskPlateView,
@@ -138,7 +138,7 @@ class SafetyOverlayManager(private val context: Context) {
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
-                if (now - tp.lastSeenMs > 600L) {
+                if (now - tp.lastSeenMs > 1000L) {
                     try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
                     it.remove()
                 }
@@ -147,7 +147,7 @@ class SafetyOverlayManager(private val context: Context) {
             return
         }
 
-        // Match incoming masks to existing plates spatially using IoU and tight distance
+        // Match incoming masks to existing plates spatially using IoU and distance
         val unmatchedIncoming = masks.toMutableList()
         val matchedPlates = mutableSetOf<TrackedPlate>()
 
@@ -165,9 +165,8 @@ class SafetyOverlayManager(private val context: Context) {
                     if (tp in matchedPlates) continue
                     val dist = Math.hypot((mCx - tp.lastCenterX).toDouble(), (mCy - tp.lastCenterY).toDouble())
                     val iou = calculateIoU(mask.screenBounds, tp.targetBounds)
-                    // High-precision matching: only match if overlapping (IoU > 0.20) or very close (< 120px)
-                    // This strictly prevents distinct regions (e.g. chest vs groin) from ever swapping or jumping
-                    if ((iou > 0.20f || dist < 120.0) && dist < bestDist) {
+                    // High-precision matching: match if overlapping (IoU > 0.15) or close (< 300px)
+                    if ((iou > 0.15f || dist < 300.0) && dist < bestDist) {
                         bestDist = dist
                         bestMaskIdx = mIdx
                         bestPlate = tp
@@ -188,8 +187,8 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        val marginX = 10
-        val marginY = 14
+        val marginX = 20
+        val marginY = 24
 
         // Add brand-new plates for new detections
         for (newMask in unmatchedIncoming) {
@@ -244,11 +243,11 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Expire plates that have not been seen for > 600ms
+        // Expire plates that have not been seen for > 1000ms
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates && (now - tp.lastSeenMs > 600L)) {
+            if (tp !in matchedPlates && (now - tp.lastSeenMs > 1000L)) {
                 try {
                     windowManager.removeView(tp.plate)
                     AppLogger.d("Overlay", "Dismissed expired mask plate")
@@ -257,7 +256,7 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Update layout with 24px Deadband (100% frozen on static screen, follow on scroll)
+        // Update layout with Deadband & EMA Smoothing (100% frozen on static screen, glide smoothly on scroll)
         val totalPlates = trackedPlates.size
         for ((idx, tp) in trackedPlates.withIndex()) {
             tp.plate.stackIndex = idx + 1
@@ -272,23 +271,29 @@ class SafetyOverlayManager(private val context: Context) {
 
             val desiredW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
             val desiredH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
+            val targetX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - desiredW))
+            val targetY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - desiredH))
 
-            // Deadband: If change is < 24px, DO NOT move or resize plate (kills all jumping and shivering)
-            if (Math.abs(desiredW - tp.stableWidth) >= 24) {
-                tp.stableWidth = desiredW
-            }
-            if (Math.abs(desiredH - tp.stableHeight) >= 24) {
-                tp.stableHeight = desiredH
-            }
+            val dx = Math.abs(targetX - tp.stableX)
+            val dy = Math.abs(targetY - tp.stableY)
+            val dw = Math.abs(desiredW - tp.stableWidth)
+            val dh = Math.abs(desiredH - tp.stableHeight)
 
-            val targetX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - tp.stableWidth))
-            val targetY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - tp.stableHeight))
-
-            if (Math.abs(targetX - tp.stableX) >= 24) {
-                tp.stableX = targetX
-            }
-            if (Math.abs(targetY - tp.stableY) >= 24) {
-                tp.stableY = targetY
+            // Micro-drift (< 6px): completely freeze (no WindowManager layout calls, zero jitter on static screen)
+            if (dx >= 6 || dy >= 6 || dw >= 6 || dh >= 6) {
+                if (dx > 40 || dy > 40) {
+                    // Fast movement / scroll jump: snap immediately to avoid exposing content
+                    tp.stableX = targetX
+                    tp.stableY = targetY
+                    tp.stableWidth = desiredW
+                    tp.stableHeight = desiredH
+                } else {
+                    // Smooth continuous motion: glide with Exponential Moving Average (EMA)
+                    tp.stableX = (tp.stableX * 0.40f + targetX * 0.60f).toInt().coerceIn(0, maxOf(0, screenW - 40))
+                    tp.stableY = (tp.stableY * 0.40f + targetY * 0.60f).toInt().coerceIn(0, maxOf(0, screenH - 40))
+                    tp.stableWidth = (tp.stableWidth * 0.40f + desiredW * 0.60f).toInt().coerceIn(40, screenW)
+                    tp.stableHeight = (tp.stableHeight * 0.40f + desiredH * 0.60f).toInt().coerceIn(40, screenH)
+                }
             }
 
             if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {

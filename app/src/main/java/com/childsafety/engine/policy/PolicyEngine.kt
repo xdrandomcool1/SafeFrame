@@ -141,6 +141,9 @@ class PolicyEngine(
                 )
             }
 
+            // Deterministic spatial sorting before deduplication ensures identical merge behavior every single frame
+            candidateRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+
             // Clean Deduplication: Only merge masks that physically overlap on the same anatomical feature
             // Keeps distinct items (e.g. bikini top, belly, bikini bottom) separated into multiple crisp boxes
             val distinctRegions = mutableListOf<ResolvedMaskRegion>()
@@ -173,8 +176,8 @@ class PolicyEngine(
                 }
             }
 
-            // Deterministic spatial sorting (top-to-bottom) prevents index oscillation across frames
-            distinctRegions.sortBy { it.screenBounds.top }
+            // Deterministic spatial sorting (top-to-bottom, left-to-right) prevents index oscillation across frames
+            distinctRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
 
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
@@ -188,11 +191,10 @@ class PolicyEngine(
 
         // 3. No sensitive detections found on this frame.
         // UNBREAKABLE ANTI-FLICKER SAFETY LATCH:
-        // If masks were active and the screen has not drastically changed (e.g. user is viewing the image),
-        // retain lastDecision for a 1000ms grace window to guarantee zero flicker.
+        // If masks were active, retain lastDecision for a 1000ms grace window to guarantee zero flicker.
         if (lastDecision.regionsToMask.isNotEmpty()) {
             val isWithinGracePeriod = (now - lastMaskTimestamp) < 1000L
-            if (isWithinGracePeriod && evaluation.changeScore < 10.0f) {
+            if (isWithinGracePeriod) {
                 return lastDecision
             }
         }

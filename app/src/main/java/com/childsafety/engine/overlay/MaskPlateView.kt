@@ -48,7 +48,6 @@ class MaskPlateView(context: Context) : View(context) {
 
     fun setRegion(region: ResolvedMaskRegion) {
         this.currentRegion = region
-        postInvalidate()
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion

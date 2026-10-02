@@ -8,7 +8,7 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
  * without flickering or premature mask disappearance when the screen is static.
  */
 class DebounceFilter(
-    private var persistenceMs: Long = 700L // 700ms temporal persistence prevents flickering while avoiding stale plates
+    private var persistenceMs: Long = 1000L // 1000ms temporal persistence prevents flickering while avoiding stale plates
 ) {
     data class ActiveMaskEntry(
         var region: ResolvedMaskRegion,
@@ -49,7 +49,7 @@ class DebounceFilter(
                     val newB = incoming.screenBounds
                     val iou = calculateIoU(oldB, newB)
                     val dist = Math.hypot((oldB.centerX() - newB.centerX()).toDouble(), (oldB.centerY() - newB.centerY()).toDouble())
-                    iou > 0.20f || dist < 120.0
+                    iou > 0.15f || dist < 300.0
                 }
 
             if (matching != null) {
@@ -61,11 +61,21 @@ class DebounceFilter(
                 val dw = Math.abs(newB.width() - oldB.width())
                 val dh = Math.abs(newB.height() - oldB.height())
 
-                // Deadband stabilization: freeze completely if shift is < 24px to kill micro-jitter
-                val stableBounds = if (dx < 24 && dy < 24 && dw < 24 && dh < 24) {
+                // Deadband + EMA Smoothing:
+                // - Micro-drift (< 6px): completely freeze old bounds to eliminate all vibrating / shiver
+                // - Fast movement (> 40px): snap immediately to prevent exposing sensitive content
+                // - Continuous motion (6..40px): interpolate smoothly (EMA 0.4 old / 0.6 new) to glide without jumping
+                val stableBounds = if (dx < 6 && dy < 6 && dw < 6 && dh < 6) {
                     oldB
-                } else {
+                } else if (dx > 40 || dy > 40 || dw > 40 || dh > 40) {
                     newB
+                } else {
+                    Rect(
+                        (oldB.left * 0.40f + newB.left * 0.60f).toInt(),
+                        (oldB.top * 0.40f + newB.top * 0.60f).toInt(),
+                        (oldB.right * 0.40f + newB.right * 0.60f).toInt(),
+                        (oldB.bottom * 0.40f + newB.bottom * 0.60f).toInt()
+                    )
                 }
 
                 matching.region = incoming.copy(
@@ -81,10 +91,10 @@ class DebounceFilter(
         }
 
         // Expire entries older than persistenceMs
-        // If there are incoming regions and an old entry was NOT matched, expire it quickly (500ms)
-        // so scrolled-away objects do not leave lingering ghost boxes
+        // If there are incoming regions and an old entry was NOT matched, keep for 800ms
+        // so brief model dropouts or fast scrolls do not cause flickering
         activeEntries.removeAll { entry ->
-            val maxAge = if (entry in matchedEntries) persistenceMs else 500L
+            val maxAge = if (entry in matchedEntries) persistenceMs else 800L
             (currentTimeMs - entry.lastSeenTimestamp) > maxAge
         }
 
