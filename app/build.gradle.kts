@@ -11,8 +11,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 18
-        versionName = "0.1.6"
+        versionCode = 19
+        versionName = "0.1.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

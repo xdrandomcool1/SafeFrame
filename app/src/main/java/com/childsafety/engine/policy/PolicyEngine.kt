@@ -173,6 +173,9 @@ class PolicyEngine(
                 }
             }
 
+            // Deterministic spatial sorting (top-to-bottom) prevents index oscillation across frames
+            distinctRegions.sortBy { it.screenBounds.top }
+
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
                 regionsToMask = distinctRegions,

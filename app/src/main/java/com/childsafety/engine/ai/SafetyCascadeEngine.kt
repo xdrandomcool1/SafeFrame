@@ -52,21 +52,20 @@ class SafetyCascadeEngine(
 
     /**
      * Recommends optimal FPS target based on recent motion and static frame count:
-     * - Active motion/scrolling: 6 FPS (166ms interval) for smooth, instant masking without lagging.
-     * - Slow transition: 4 FPS (250ms interval)
-     * - Reading / still: 3 FPS (333ms interval) for near-zero battery usage with instant detection.
+     * - Minimum 5 FPS at all times (200ms interval) as strictly requested by user.
+     * - Active motion/scrolling: 8 FPS (125ms interval) for lightning-fast, smooth masking.
      */
     fun computeRecommendedFps(): Int {
         val staticFrames = changeDetector.getConsecutiveStaticFrames()
-        if (staticFrames > 12) {
-            return 3 // Still/reading mode: 3 FPS (333ms interval) for near-zero battery usage
+        if (staticFrames > 8) {
+            return 5 // Still/reading mode: solid 5 FPS (200ms interval) minimum floor
         }
-        if (staticFrames > 4) {
-            return 4 // Slow transition: 4 FPS (250ms interval)
+        if (staticFrames > 3) {
+            return 6 // Moderate transition: 6 FPS (166ms interval)
         }
 
-        // Active motion/scrolling: steady 6 FPS (166ms interval) for lightning-fast, smooth response
-        return 6
+        // Active motion/scrolling: steady 8 FPS (125ms interval) for ultra-fast, smooth tracking
+        return 8
     }
 
     fun close() {

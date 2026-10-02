@@ -147,7 +147,7 @@ class SafetyOverlayManager(private val context: Context) {
             return
         }
 
-        // Match incoming masks to existing plates spatially with vertical scrolling tolerance
+        // Match incoming masks to existing plates spatially using IoU and tight distance
         val unmatchedIncoming = masks.toMutableList()
         val matchedPlates = mutableSetOf<TrackedPlate>()
 
@@ -163,12 +163,12 @@ class SafetyOverlayManager(private val context: Context) {
 
                 for (tp in trackedPlates) {
                     if (tp in matchedPlates) continue
-                    val dx = Math.abs(mCx - tp.lastCenterX).toDouble()
-                    val dy = Math.abs(mCy - tp.lastCenterY).toDouble()
-                    // Anisotropic distance: scale dy lower so rapid vertical scroll shifts are readily matched
-                    val weightedDist = Math.hypot(dx * 1.5, dy * 0.7)
-                    if ((weightedDist < 450.0 || (dx < 150.0 && dy < 500.0)) && weightedDist < bestDist) {
-                        bestDist = weightedDist
+                    val dist = Math.hypot((mCx - tp.lastCenterX).toDouble(), (mCy - tp.lastCenterY).toDouble())
+                    val iou = calculateIoU(mask.screenBounds, tp.targetBounds)
+                    // High-precision matching: only match if overlapping (IoU > 0.20) or very close (< 120px)
+                    // This strictly prevents distinct regions (e.g. chest vs groin) from ever swapping or jumping
+                    if ((iou > 0.20f || dist < 120.0) && dist < bestDist) {
+                        bestDist = dist
                         bestMaskIdx = mIdx
                         bestPlate = tp
                     }
@@ -188,8 +188,8 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        val marginX = 25
-        val marginY = 55 // Vertical safety margin covers scroll velocity displacement
+        val marginX = 10
+        val marginY = 14
 
         // Add brand-new plates for new detections
         for (newMask in unmatchedIncoming) {
@@ -257,7 +257,7 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Update layout with Deadband (Freeze on static screen, follow on scroll)
+        // Update layout with 24px Deadband (100% frozen on static screen, follow on scroll)
         val totalPlates = trackedPlates.size
         for ((idx, tp) in trackedPlates.withIndex()) {
             tp.plate.stackIndex = idx + 1
@@ -273,34 +273,29 @@ class SafetyOverlayManager(private val context: Context) {
             val desiredW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
             val desiredH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
 
-            // Size deadband: 12px threshold kills resizing jitter
-            if (Math.abs(desiredW - tp.stableWidth) > 12) {
+            // Deadband: If change is < 24px, DO NOT move or resize plate (kills all jumping and shivering)
+            if (Math.abs(desiredW - tp.stableWidth) >= 24) {
                 tp.stableWidth = desiredW
             }
-            if (Math.abs(desiredH - tp.stableHeight) > 12) {
+            if (Math.abs(desiredH - tp.stableHeight) >= 24) {
                 tp.stableHeight = desiredH
             }
 
             val targetX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - tp.stableWidth))
             val targetY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - tp.stableHeight))
 
-            // Position deadband: 8px threshold eliminates jitter on static view, tracks immediately on scroll
-            if (Math.abs(targetX - tp.stableX) > 8) {
+            if (Math.abs(targetX - tp.stableX) >= 24) {
                 tp.stableX = targetX
             }
-            if (Math.abs(targetY - tp.stableY) > 8) {
+            if (Math.abs(targetY - tp.stableY) >= 24) {
                 tp.stableY = targetY
             }
 
-            var needUpdate = false
             if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {
                 tp.params.x = tp.stableX
                 tp.params.y = tp.stableY
                 tp.params.width = tp.stableWidth
                 tp.params.height = tp.stableHeight
-                needUpdate = true
-            }
-            if (needUpdate) {
                 try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
             }
         }
@@ -466,5 +461,18 @@ class SafetyOverlayManager(private val context: Context) {
             debounceFilter.clear()
         }
         isAttached = false
+    }
+
+    private fun calculateIoU(a: Rect, b: Rect): Float {
+        val intersectLeft = maxOf(a.left, b.left)
+        val intersectTop = maxOf(a.top, b.top)
+        val intersectRight = minOf(a.right, b.right)
+        val intersectBottom = minOf(a.bottom, b.bottom)
+        if (intersectRight <= intersectLeft || intersectBottom <= intersectTop) return 0f
+        val interArea = (intersectRight - intersectLeft).toLong() * (intersectBottom - intersectTop)
+        val areaA = (a.right - a.left).toLong() * (a.bottom - a.top)
+        val areaB = (b.right - b.left).toLong() * (b.bottom - b.top)
+        val unionArea = areaA + areaB - interArea
+        return if (unionArea > 0) interArea.toFloat() / unionArea.toFloat() else 0f
     }
 }

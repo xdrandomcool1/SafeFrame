@@ -35,39 +35,41 @@ class DebounceFilter(
             return activeEntries.map { it.region }
         }
 
+        val sortedIncoming = incomingRegions.sortedBy { it.screenBounds.top }
         val matchedEntries = mutableSetOf<ActiveMaskEntry>()
 
-        for (incoming in incomingRegions) {
+        for (incoming in sortedIncoming) {
             val matching = activeEntries.filter { it !in matchedEntries }
                 .minByOrNull { existing ->
                     val oldB = existing.region.screenBounds
                     val newB = incoming.screenBounds
-                    val dx = Math.abs(oldB.centerX() - newB.centerX()).toDouble()
-                    val dy = Math.abs(oldB.centerY() - newB.centerY()).toDouble()
-                    // Scrolling is primarily vertical: weight dy lower so vertical scroll shifts match readily
-                    Math.hypot(dx * 1.5, dy * 0.7)
+                    Math.hypot((oldB.centerX() - newB.centerX()).toDouble(), (oldB.centerY() - newB.centerY()).toDouble())
                 }?.takeIf { existing ->
                     val oldB = existing.region.screenBounds
                     val newB = incoming.screenBounds
                     val iou = calculateIoU(oldB, newB)
-                    val dx = Math.abs(oldB.centerX() - newB.centerX())
-                    val dy = Math.abs(oldB.centerY() - newB.centerY())
-                    val weightedDist = Math.hypot(dx * 1.5, dy * 0.7)
-                    iou > 0.10f || (dx < 150 && dy < 500) || weightedDist < 450.0
+                    val dist = Math.hypot((oldB.centerX() - newB.centerX()).toDouble(), (oldB.centerY() - newB.centerY()).toDouble())
+                    iou > 0.20f || dist < 120.0
                 }
 
             if (matching != null) {
                 matchedEntries.add(matching)
-                // Stabilize bounding box with an 8px deadband to eliminate micro-jitter while tracking immediately on scroll
                 val oldB = matching.region.screenBounds
                 val newB = incoming.screenBounds
-                val left = if (Math.abs(newB.left - oldB.left) > 8) newB.left else oldB.left
-                val top = if (Math.abs(newB.top - oldB.top) > 8) newB.top else oldB.top
-                val right = if (Math.abs(newB.right - oldB.right) > 8) newB.right else oldB.right
-                val bottom = if (Math.abs(newB.bottom - oldB.bottom) > 8) newB.bottom else oldB.bottom
+                val dx = Math.abs(newB.centerX() - oldB.centerX())
+                val dy = Math.abs(newB.centerY() - oldB.centerY())
+                val dw = Math.abs(newB.width() - oldB.width())
+                val dh = Math.abs(newB.height() - oldB.height())
+
+                // Deadband stabilization: freeze completely if shift is < 24px to kill micro-jitter
+                val stableBounds = if (dx < 24 && dy < 24 && dw < 24 && dh < 24) {
+                    oldB
+                } else {
+                    newB
+                }
 
                 matching.region = incoming.copy(
-                    screenBounds = Rect(left, top, right, bottom),
+                    screenBounds = stableBounds,
                     confidence = maxOf(matching.region.confidence, incoming.confidence)
                 )
                 matching.lastSeenTimestamp = currentTimeMs
