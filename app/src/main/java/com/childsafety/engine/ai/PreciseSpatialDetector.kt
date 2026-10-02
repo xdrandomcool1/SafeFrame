@@ -83,6 +83,8 @@ class PreciseSpatialDetector(
     // Precomputed normalization lookup table (replaces float divisions per frame)
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
     private var pixelBuffer = IntArray(maxPixels)
+    // Flat primitive float array for single bulk SIMD JNI buffer transfer
+    private val flatFloatArray = FloatArray(1 * 3 * maxPixels)
 
     // TFLite buffers
     private var inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(1 * 320 * 320 * 3).apply {
@@ -93,8 +95,13 @@ class PreciseSpatialDetector(
     private var outputScores = Array(1) { FloatArray(MAX_DETECTIONS) }
     private var outputCount = FloatArray(1)
 
-    private var scaledBitmap = Bitmap.createBitmap(currentModelW, currentModelH, Bitmap.Config.ARGB_8888)
-    private var scaledCanvas = Canvas(scaledBitmap)
+    // Preallocated Bitmaps & Canvases for Fast & Deep portrait modes (Zero runtime heap churn & GC)
+    private val fastBitmap = Bitmap.createBitmap(FAST_PORTRAIT_W, FAST_PORTRAIT_H, Bitmap.Config.ARGB_8888)
+    private val fastCanvas = Canvas(fastBitmap)
+    private val deepBitmap = Bitmap.createBitmap(DEEP_PORTRAIT_W, DEEP_PORTRAIT_H, Bitmap.Config.ARGB_8888)
+    private val deepCanvas = Canvas(deepBitmap)
+    private var dynamicBitmap: Bitmap? = null
+    private var dynamicCanvas: Canvas? = null
     private val scaledPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
@@ -200,40 +207,50 @@ class PreciseSpatialDetector(
         val targetW = if (isPortrait) baseW else baseH
         val targetH = if (isPortrait) baseH else baseW
 
-        if (targetW != currentModelW || targetH != currentModelH) {
-            currentModelW = targetW
-            currentModelH = targetH
-            if (!scaledBitmap.isRecycled) {
-                scaledBitmap.recycle()
+        val activeBitmap: Bitmap
+        val activeCanvas: Canvas
+
+        if (targetW == FAST_PORTRAIT_W && targetH == FAST_PORTRAIT_H) {
+            activeBitmap = fastBitmap
+            activeCanvas = fastCanvas
+        } else if (targetW == DEEP_PORTRAIT_W && targetH == DEEP_PORTRAIT_H) {
+            activeBitmap = deepBitmap
+            activeCanvas = deepCanvas
+        } else {
+            // Rare landscape or non-standard aspect ratio fallback
+            if (dynamicBitmap == null || dynamicBitmap!!.width != targetW || dynamicBitmap!!.height != targetH) {
+                dynamicBitmap?.recycle()
+                dynamicBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                dynamicCanvas = Canvas(dynamicBitmap!!)
             }
-            scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-            scaledCanvas = Canvas(scaledBitmap)
+            activeBitmap = dynamicBitmap!!
+            activeCanvas = dynamicCanvas!!
         }
 
-        scaledCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
+        activeCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
 
         // 2. Execute ONNX Runtime if available (Genuine NudeNet INT8 model)
         val session = ortSession
         val env = ortEnv
         if (session != null && env != null) {
-            scaledBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
+            activeBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
 
-            // Fill float buffer in NCHW format: [1, 3, targetH, targetW] using fast precomputed lookup table
-            onnxFloatBuffer.rewind()
+            // Fill float buffer in NCHW format: [1, 3, targetH, targetW] in a SINGLE cache-friendly loop
             val totalPixels = targetW * targetH
+            var rIdx = 0
+            var gIdx = totalPixels
+            var bIdx = totalPixels * 2
 
-            // Red channel
             for (i in 0 until totalPixels) {
-                onnxFloatBuffer.put(normLookup[(pixelBuffer[i] shr 16) and 0xFF])
+                val px = pixelBuffer[i]
+                flatFloatArray[rIdx++] = normLookup[(px shr 16) and 0xFF]
+                flatFloatArray[gIdx++] = normLookup[(px shr 8) and 0xFF]
+                flatFloatArray[bIdx++] = normLookup[px and 0xFF]
             }
-            // Green channel
-            for (i in 0 until totalPixels) {
-                onnxFloatBuffer.put(normLookup[(pixelBuffer[i] shr 8) and 0xFF])
-            }
-            // Blue channel
-            for (i in 0 until totalPixels) {
-                onnxFloatBuffer.put(normLookup[pixelBuffer[i] and 0xFF])
-            }
+
+            // High-speed SIMD bulk memory transfer into ONNX float buffer
+            onnxFloatBuffer.rewind()
+            onnxFloatBuffer.put(flatFloatArray, 0, totalPixels * 3)
             onnxFloatBuffer.rewind()
 
             val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
@@ -242,7 +259,6 @@ class PreciseSpatialDetector(
 
             try {
                 val rawOutput = results[0].value
-                android.util.Log.d("SafetyEngine", "rawOutput type: ${rawOutput?.javaClass?.name}")
 
                 // YOLOv8 output format is [1, 22, N]
                 if (rawOutput is Array<*> && rawOutput.isNotEmpty() && rawOutput[0] is Array<*>) {
@@ -486,8 +502,13 @@ class PreciseSpatialDetector(
         ortEnv = null
         interpreter?.close()
         interpreter = null
-        if (!scaledBitmap.isRecycled) {
-            scaledBitmap.recycle()
+        if (!fastBitmap.isRecycled) {
+            fastBitmap.recycle()
         }
+        if (!deepBitmap.isRecycled) {
+            deepBitmap.recycle()
+        }
+        dynamicBitmap?.takeIf { !it.isRecycled }?.recycle()
+        dynamicBitmap = null
     }
 }

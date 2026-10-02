@@ -43,9 +43,16 @@ class ScreenFrameProcessor(
     private var rowBuffer: ByteArray? = null
 
     private var lastProcessTimestamp = 0L
+    @Volatile
+    private var lastProcessFinishedTimestamp = 0L
     private var isProcessing = false
     @Volatile
     var isPaused: Boolean = false
+
+    companion object {
+        // Enforces a strict minimum idle period between frames so CPU big-cores always rest
+        private const val MIN_IDLE_COOLDOWN_MS = 120L
+    }
 
     override fun onImageAvailable(reader: ImageReader) {
         val image = try {
@@ -71,6 +78,12 @@ class ScreenFrameProcessor(
 
         if (now - lastProcessTimestamp < minFrameIntervalMs) {
             // Drop frame to enforce adaptive FPS and throttle CPU load
+            try { image.close() } catch (e: Exception) {}
+            return
+        }
+
+        if (now - lastProcessFinishedTimestamp < MIN_IDLE_COOLDOWN_MS) {
+            // Drop frame to enforce mandatory CPU cooldown floor and prevent thermal runaway
             try { image.close() } catch (e: Exception) {}
             return
         }
@@ -107,6 +120,7 @@ class ScreenFrameProcessor(
                 e.printStackTrace()
             } finally {
                 bufferPool.release(bitmap)
+                lastProcessFinishedTimestamp = System.currentTimeMillis()
                 isProcessing = false
             }
         }
