@@ -10,7 +10,7 @@ import kotlin.math.abs
 class ChangeDetector(
     val lowResWidth: Int = 64,
     val lowResHeight: Int = 36,
-    val changeThreshold: Float = 1.2f // Sensitive threshold to catch all visual changes
+    val changeThreshold: Float = 0.8f // Ultra-sensitive threshold to catch all visual changes
 ) {
     private val totalPixels = lowResWidth * lowResHeight
     private var previousLumaBuffer: ByteArray? = null

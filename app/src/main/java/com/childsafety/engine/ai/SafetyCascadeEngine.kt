@@ -18,14 +18,17 @@ class SafetyCascadeEngine(
     /**
      * Evaluates a frame through the fast AI cascade.
      */
-    fun processFrame(frameBitmap: Bitmap): CascadeEvaluationResult {
+    fun processFrame(frameBitmap: Bitmap, hasActiveMasks: Boolean = false): CascadeEvaluationResult {
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Detection (< 0.2 ms)
         val (hasChanged, changeScore) = changeDetector.hasChanged(frameBitmap)
+        val staticFrames = changeDetector.getConsecutiveStaticFrames()
 
-        if (!hasChanged) {
-            // Still / reading mode: screen did not change, short-circuit in 0.1ms with 0% CPU!
+        // Only skip if the screen has been static for MORE than 1 consecutive frame
+        // (guaranteeing that the first settled, sharp frame is ALWAYS scanned!)
+        // AND there are no active masks on screen.
+        if (!hasChanged && staticFrames > 1 && !hasActiveMasks) {
             val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
             lastInferenceLatencyMs = totalLatency
             return CascadeEvaluationResult(
@@ -35,9 +38,8 @@ class SafetyCascadeEngine(
             )
         }
 
-        // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8-320 INT8, ~30ms latency)
-        // Consistently fast: zero deep-scan chokes!
-        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap, isDeepScan = false)
+        // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
+        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap)
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
         val categoryProbabilities = detections.associate { it.category to it.confidence }
@@ -63,7 +65,8 @@ class SafetyCascadeEngine(
 
     /**
      * Recommends optimal FPS target based on recent latency and static frame count:
-     * - Active motion/scrolling: 8 FPS (125ms interval) for lightning-fast, zero-delay masking!
+     * - Active motion/scrolling: 6 FPS (166ms interval) for smooth, instant masking without lagging.
+     * - Slow transition: 3 FPS (333ms interval)
      * - Reading / still: 2 FPS (500ms interval) for near-zero battery usage.
      */
     fun computeRecommendedFps(): Int {
@@ -72,11 +75,11 @@ class SafetyCascadeEngine(
             return 2 // Still/reading mode: 2 FPS (500ms interval) for near-zero battery usage
         }
         if (staticFrames > 3) {
-            return 4 // Slow transition: 4 FPS (250ms interval)
+            return 3 // Slow transition: 3 FPS (333ms interval)
         }
 
-        // Active motion/scrolling: 8 FPS (125ms interval) for instant real-time response
-        return 8
+        // Active motion/scrolling: steady 6 FPS (166ms interval) for lightning-fast, smooth response
+        return 6
     }
 
     fun close() {

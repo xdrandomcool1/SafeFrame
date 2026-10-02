@@ -237,12 +237,12 @@ class MediaProjectionService : Service() {
         )
         frameProcessor = processor
 
-        // Create ImageReader with buffer depth of 2 (prevents frame queue buffering delay)
+        // Create ImageReader with buffer depth of 4 (prevents buffer starvation or frame drop)
         val reader = ImageReader.newInstance(
             processor.captureWidth,
             processor.captureHeight,
             PixelFormat.RGBA_8888,
-            2
+            4
         )
         imageReader = reader
         reader.setOnImageAvailableListener(processor, handler)

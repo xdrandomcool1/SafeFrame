@@ -34,6 +34,8 @@ class PolicyEngine(
     private var lastMaskTimestamp = 0L
     private var emptyStreak = 0
 
+    fun hasActiveMasks(): Boolean = lastDecision.regionsToMask.isNotEmpty() || lastDecision.isFullScreenBlocked
+
     /**
      * Evaluates AI cascade results against current parental policy rules.
      * Incorporates an Unbreakable Safety Latch to prevent temporal oscillation / flickering.
@@ -139,41 +141,30 @@ class PolicyEngine(
                 )
             }
 
-            // Body-Level Clustering: Merge vertically adjacent sensitive regions belonging to the same torso/person
-            // (e.g., bikini top + belly + bikini bottom, or bra + panties) to create a seamless, solid privacy pillar.
+            // Clean Deduplication: Only merge masks that physically overlap on the same anatomical feature
+            // Keeps distinct items (e.g. bikini top, belly, bikini bottom) separated into multiple crisp boxes
             val distinctRegions = mutableListOf<ResolvedMaskRegion>()
             for (region in candidateRegions) {
-                val matchingIndex = distinctRegions.indexOfFirst { existing ->
-                    val b1 = existing.screenBounds
-                    val b2 = region.screenBounds
-
-                    // Check horizontal alignment: do the boxes share significant horizontal span?
-                    val xOverlap = maxOf(0, minOf(b1.right, b2.right) - maxOf(b1.left, b2.left))
-                    val minW = minOf(b1.width(), b2.width())
-                    val xOverlapRatio = if (minW > 0) xOverlap.toFloat() / minW.toFloat() else 0f
-
-                    // Check vertical proximity: are they close vertically on the same torso?
-                    val vGap = maxOf(0, maxOf(b1.top, b2.top) - minOf(b1.bottom, b2.bottom))
-                    val maxAllowedVGap = (screenHeight * 0.065f).toInt() // ~150px on modern screens
-
-                    // Direct overlap (IoU or containment)
-                    val iou = computeIoU(b1, b2)
-                    val interArea = computeIntersectionArea(b1, b2)
-                    val minArea = minOf(b1.width().toLong() * b1.height(), b2.width().toLong() * b2.height())
+                val existingIndex = distinctRegions.indexOfFirst { existing ->
+                    val iou = computeIoU(existing.screenBounds, region.screenBounds)
+                    val interArea = computeIntersectionArea(existing.screenBounds, region.screenBounds)
+                    val minArea = minOf(
+                        existing.screenBounds.width().toLong() * existing.screenBounds.height(),
+                        region.screenBounds.width().toLong() * region.screenBounds.height()
+                    )
                     val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
-
-                    iou > 0.35f || overlapRatio > 0.60f || (xOverlapRatio > 0.35f && vGap <= maxAllowedVGap)
+                    iou > 0.35f || overlapRatio > 0.55f
                 }
 
-                if (matchingIndex >= 0) {
-                    val existing = distinctRegions[matchingIndex]
+                if (existingIndex >= 0) {
+                    val existing = distinctRegions[existingIndex]
                     val mergedBounds = Rect(
                         minOf(existing.screenBounds.left, region.screenBounds.left),
                         minOf(existing.screenBounds.top, region.screenBounds.top),
                         maxOf(existing.screenBounds.right, region.screenBounds.right),
                         maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
                     )
-                    distinctRegions[matchingIndex] = existing.copy(
+                    distinctRegions[existingIndex] = existing.copy(
                         screenBounds = mergedBounds,
                         confidence = maxOf(existing.confidence, region.confidence)
                     )

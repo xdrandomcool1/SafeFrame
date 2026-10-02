@@ -34,10 +34,8 @@ class PreciseSpatialDetector(
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
-        const val FAST_PORTRAIT_W = 320
-        const val FAST_PORTRAIT_H = 704
-        const val DEEP_PORTRAIT_W = 480
-        const val DEEP_PORTRAIT_H = 1056
+        const val DEFAULT_PORTRAIT_W = 288
+        const val DEFAULT_PORTRAIT_H = 640
         private const val MAX_DETECTIONS = 60
         private const val IOU_THRESHOLD = 0.45f
 
@@ -51,18 +49,18 @@ class PreciseSpatialDetector(
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
                 // High severity explicit content (genitalia exposed, anus exposed)
-                4, 14, 6 -> 0.18f
+                4, 14, 6 -> 0.30f
                 // Exposed female breasts, exposed buttocks
-                3, 2 -> 0.20f
+                3, 2 -> 0.32f
                 // Covered genitalia, covered anus (bikini bottom, lingerie, panties)
-                0, 15 -> 0.22f
+                0, 15 -> 0.35f
                 // Covered female breasts, covered buttocks (bikini top, bra, underwear)
-                16, 17 -> 0.22f
-                // Exposed belly/midriff (bikini stomach vs normal gap)
-                13 -> 0.35f
+                16, 17 -> 0.38f
                 // Male breast exposed (shirtless man)
-                5 -> 0.42f
-                else -> 0.22f
+                5 -> 0.50f
+                // Exposed belly/midriff (crop top, bikini stomach)
+                13 -> 0.55f
+                else -> 0.35f
             }
         }
     }
@@ -74,9 +72,9 @@ class PreciseSpatialDetector(
     private var inputSize = 320
     private var maxDetections = MAX_DETECTIONS
 
-    private var currentModelW = FAST_PORTRAIT_W
-    private var currentModelH = FAST_PORTRAIT_H
-    private val maxPixels = DEEP_PORTRAIT_W * DEEP_PORTRAIT_H // 506,880 pixels
+    private var currentModelW = DEFAULT_PORTRAIT_W
+    private var currentModelH = DEFAULT_PORTRAIT_H
+    private val maxPixels = DEFAULT_PORTRAIT_W * DEFAULT_PORTRAIT_H * 2
 
     // Float buffer for ONNX (NCHW 1x3xHxW)
     private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * maxPixels)
@@ -95,13 +93,8 @@ class PreciseSpatialDetector(
     private var outputScores = Array(1) { FloatArray(MAX_DETECTIONS) }
     private var outputCount = FloatArray(1)
 
-    // Preallocated Bitmaps & Canvases for Fast & Deep portrait modes (Zero runtime heap churn & GC)
-    private val fastBitmap = Bitmap.createBitmap(FAST_PORTRAIT_W, FAST_PORTRAIT_H, Bitmap.Config.ARGB_8888)
-    private val fastCanvas = Canvas(fastBitmap)
-    private val deepBitmap = Bitmap.createBitmap(DEEP_PORTRAIT_W, DEEP_PORTRAIT_H, Bitmap.Config.ARGB_8888)
-    private val deepCanvas = Canvas(deepBitmap)
-    private var dynamicBitmap: Bitmap? = null
-    private var dynamicCanvas: Canvas? = null
+    private var scaledBitmap = Bitmap.createBitmap(currentModelW, currentModelH, Bitmap.Config.ARGB_8888)
+    private var scaledCanvas = Canvas(scaledBitmap)
     private val scaledPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
@@ -192,35 +185,26 @@ class PreciseSpatialDetector(
     fun isModelLoaded(): Boolean = ortSession != null || interpreter != null
 
     @Synchronized
-    fun detect(srcBitmap: Bitmap, isDeepScan: Boolean = false): Pair<List<DetectedObject>, Long> {
+    fun detect(srcBitmap: Bitmap): Pair<List<DetectedObject>, Long> {
         val startTime = System.nanoTime()
         val detections = mutableListOf<DetectedObject>()
 
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val targetW = FAST_PORTRAIT_W
-        val targetH = FAST_PORTRAIT_H
+        val isPortrait = srcH >= srcW
+        val targetW = if (isPortrait) DEFAULT_PORTRAIT_W else DEFAULT_PORTRAIT_H
+        val targetH = if (isPortrait) DEFAULT_PORTRAIT_H else DEFAULT_PORTRAIT_W
 
-        // Direct zero-copy path: if srcBitmap is already 320x704, read pixels directly without canvas drawing!
-        if (srcW == targetW && srcH == targetH) {
-            srcBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
-        } else {
-            val isPortrait = srcH >= srcW
-            val finalTargetW = if (isPortrait) targetW else targetH
-            val finalTargetH = if (isPortrait) targetH else targetW
-
-            val activeBitmap: Bitmap
-            val activeCanvas: Canvas
-            if (dynamicBitmap == null || dynamicBitmap!!.width != finalTargetW || dynamicBitmap!!.height != finalTargetH) {
-                dynamicBitmap?.recycle()
-                dynamicBitmap = Bitmap.createBitmap(finalTargetW, finalTargetH, Bitmap.Config.ARGB_8888)
-                dynamicCanvas = Canvas(dynamicBitmap!!)
-            }
-            activeBitmap = dynamicBitmap!!
-            activeCanvas = dynamicCanvas!!
-            activeCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, finalTargetW, finalTargetH), scaledPaint)
-            activeBitmap.getPixels(pixelBuffer, 0, finalTargetW, 0, 0, finalTargetW, finalTargetH)
+        if (targetW != currentModelW || targetH != currentModelH || scaledBitmap.width != targetW || scaledBitmap.height != targetH) {
+            currentModelW = targetW
+            currentModelH = targetH
+            if (!scaledBitmap.isRecycled) scaledBitmap.recycle()
+            scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            scaledCanvas = Canvas(scaledBitmap)
         }
+
+        scaledCanvas.drawBitmap(srcBitmap, null, Rect(0, 0, targetW, targetH), scaledPaint)
+        scaledBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
 
         // 2. Execute ONNX Runtime if available (Genuine NudeNet INT8 model)
         val session = ortSession
@@ -493,13 +477,8 @@ class PreciseSpatialDetector(
         ortEnv = null
         interpreter?.close()
         interpreter = null
-        if (!fastBitmap.isRecycled) {
-            fastBitmap.recycle()
+        if (!scaledBitmap.isRecycled) {
+            scaledBitmap.recycle()
         }
-        if (!deepBitmap.isRecycled) {
-            deepBitmap.recycle()
-        }
-        dynamicBitmap?.takeIf { !it.isRecycled }?.recycle()
-        dynamicBitmap = null
     }
 }
