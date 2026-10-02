@@ -13,6 +13,7 @@ data class EngineMetricsSnapshot(
     val currentFps: Float = 0f,
     val targetFps: Int = 5,
     val avgInferenceLatencyMs: Float = 0f,
+    val activeModelName: String = "NudeNet INT8 (3.2 MB)",
     val framesProcessedTotal: Long = 0L,
     val framesSkippedNoChange: Long = 0L,
     val tier1DetectionsTotal: Long = 0L,
@@ -34,6 +35,12 @@ object PerformanceMonitor {
 
     private val _metrics = MutableStateFlow(EngineMetricsSnapshot())
     val metrics: StateFlow<EngineMetricsSnapshot> = _metrics.asStateFlow()
+
+    private var currentActiveModelName: String = "NudeNet INT8 (3.2 MB)"
+
+    fun setActiveModelName(name: String) {
+        currentActiveModelName = name
+    }
 
     private var metricsCollector: SystemMetricsCollector? = null
 
@@ -99,6 +106,7 @@ object PerformanceMonitor {
                 currentFps = (measuredFps * 10).toInt() / 10f,
                 targetFps = targetFps,
                 avgInferenceLatencyMs = (avgLatency * 10).toInt() / 10f,
+                activeModelName = currentActiveModelName,
                 framesProcessedTotal = totalFramesProcessed,
                 framesSkippedNoChange = totalFramesSkipped,
                 tier1DetectionsTotal = totalTier1Runs,
@@ -123,7 +131,7 @@ object PerformanceMonitor {
                 lastLogTimestamp = now
                 AppLogger.metric(
                     "PerfMetrics",
-                    "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
+                    "Modell: ${snapshot.activeModelName} | CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}%"
                 )

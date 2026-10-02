@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.7-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.7)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.8-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.8)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -52,6 +52,10 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - **Azonnali és Bőséges Maszkolás (mint a v0.0.2-ben):** Eltávolítva a lassító törzs-összevonás; minden érzékeny elem (mell, fenék, fürdőruha, fehérnemű) azonnal saját, határozott fekete téglalapot kap ("nagyon sok" maszk jelenik meg villámgyorsan).
 - **Megbízható Állókép-Szkennelés:** A görgetés megállásakor a rendszer azonnal leellenőrzi az első éles megállt képkockát, így a mozdulatlan képek sem kerülhetik el a szűrést.
 - **Megtartott Golyóálló Háttérvédelem:** A v0.1.4-ben implementált WakeLock, `START_STICKY`, `PRIORITY_MAX` értesítés és akkukímélő-mentességi felület továbbra is védi a szolgáltatást a háttérbeli leállástól.
+
+### 9. Rögzített INT8 AI Modell & Rezgésmentes Stabilitás Megőrzése (v0.1.8)
+- **Hivatalos INT8 Modellrögzítés:** A rendszer garantáltan a 3.2 MB-os `nudenet_320n_int8.onnx` modellt futtatja optimális többmagos szálkezeléssel, amely a telemetria felületen és a fejlesztői naplókban is transzparensen nyomon követhető.
+- **Érintetlen, Stabil Detektálás:** A v0.1.7-ben bizonyított és megkedvelt 24 px-es mozgásholtsáv, az IoU téglalap-követés, a determinisztikus maszkrendezés és az 5 FPS alapjárat 100%-ban megőrizve, nulla ugrálással vagy rángatózással.
 
 ---
 

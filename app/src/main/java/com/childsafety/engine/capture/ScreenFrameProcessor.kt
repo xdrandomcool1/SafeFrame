@@ -47,6 +47,10 @@ class ScreenFrameProcessor(
     @Volatile
     var isPaused: Boolean = false
 
+    init {
+        PerformanceMonitor.setActiveModelName(cascadeEngine.spatialDetector.activeModelName)
+    }
+
     override fun onImageAvailable(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()

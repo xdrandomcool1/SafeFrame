@@ -51,9 +51,10 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
                         color = Color.White
                     )
                     Text(
-                        text = "Valós idejű hardver és neurális modell diagnosztika",
+                        text = "Aktív modell: ${metrics.activeModelName}",
                         fontSize = 12.sp,
-                        color = Color(0xFF94A3B8)
+                        color = Glassmorphism.CyberLime,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
