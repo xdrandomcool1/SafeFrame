@@ -45,7 +45,6 @@ import com.childsafety.engine.ui.theme.Glassmorphism
 
 enum class AppNavTab {
     PROTECTION,
-    RULES,
     VAULT
 }
 
@@ -208,25 +207,6 @@ fun MainScreen(
                         )
                     )
                     NavigationBarItem(
-                        selected = selectedTab == AppNavTab.RULES,
-                        onClick = { selectedTab = AppNavTab.RULES },
-                        icon = {
-                            Icon(
-                                if (selectedTab == AppNavTab.RULES) Icons.Filled.Tune else Icons.Outlined.Tune,
-                                contentDescription = "Szabályok",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = { Text("Szabályok", fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Glassmorphism.ElectricCyan,
-                            selectedTextColor = Glassmorphism.ElectricCyan,
-                            unselectedIconColor = Color(0xFF64748B),
-                            unselectedTextColor = Color(0xFF64748B),
-                            indicatorColor = Glassmorphism.ElectricCyan.copy(alpha = 0.10f)
-                        )
-                    )
-                    NavigationBarItem(
                         selected = selectedTab == AppNavTab.VAULT,
                         onClick = { selectedTab = AppNavTab.VAULT },
                         icon = {
@@ -386,20 +366,6 @@ fun MainScreen(
                         Spacer(modifier = Modifier.height(2.dp))
 
                         MetricsDashboard(metrics = metrics)
-                    }
-
-                    AppNavTab.RULES -> {
-                        ProfileSelector(
-                            selectedProfile = selectedProfile,
-                            onProfileSelected = onProfileSelected
-                        )
-
-                        CategoryControlCard(currentProfile = selectedProfile)
-
-                        WindowStackingCard(
-                            onTriggerTest = onTriggerTestStack,
-                            onDismissTest = onDismissTestStack
-                        )
                     }
 
                     AppNavTab.VAULT -> {

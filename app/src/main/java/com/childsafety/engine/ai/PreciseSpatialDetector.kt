@@ -68,9 +68,6 @@ class PreciseSpatialDetector(
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
 
-    var activeModelName: String = "Betöltés..."
-        private set
-
     private var interpreter: Interpreter? = null
     private var inputSize = 320
     private var maxDetections = MAX_DETECTIONS
@@ -109,20 +106,18 @@ class PreciseSpatialDetector(
         // 1. Try loading energy-efficient INT8 quantized ONNX model
         try {
             val env = OrtEnvironment.getEnvironment()
-            val cpuCores = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             val sessionOptions = OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setIntraOpNumThreads(cpuCores) // Optimal thread allocation for mobile CPU cores
+                setIntraOpNumThreads(2) // 2 threads: optimal for mobile big cores without thermal throttling
                 setInterOpNumThreads(1)
             }
             val modelBytes = context.assets.open(onnxModelAssetPath).readBytes()
             ortSession = env.createSession(modelBytes, sessionOptions)
             ortEnv = env
             loaded = true
-            activeModelName = "NudeNet INT8 (3.2 MB)"
-            AppLogger.i("SafetyEngine", "Loaded INT8 ONNX model successfully! ($activeModelName, $cpuCores szál)")
+            android.util.Log.i("SafetyEngine", "Loaded INT8 ONNX model successfully!")
         } catch (t: Throwable) {
-            AppLogger.w("SafetyEngine", "INT8 model load failed (${t.message}), falling back to FP32 ONNX model")
+            android.util.Log.w("SafetyEngine", "INT8 model load failed (${t.message}), falling back to FP32 ONNX model")
         }
 
         // 2. Fallback to standard FP32 ONNX model if INT8 has unsupported ops on this runtime
@@ -138,10 +133,9 @@ class PreciseSpatialDetector(
                 ortSession = env.createSession(modelBytes, sessionOptions)
                 ortEnv = env
                 loaded = true
-                activeModelName = "NudeNet FP32 (12.1 MB)"
-                AppLogger.i("SafetyEngine", "Loaded FP32 ONNX model successfully! ($activeModelName)")
+                android.util.Log.i("SafetyEngine", "Loaded FP32 ONNX model successfully! Inputs: ${ortSession?.inputNames}, Outputs: ${ortSession?.outputNames}")
             } catch (t: Throwable) {
-                AppLogger.e("SafetyEngine", "Failed to load FP32 ONNX model: ${t.message}", t)
+                android.util.Log.e("SafetyEngine", "Failed to load FP32 ONNX model: ${t.message}", t)
                 ortSession = null
                 ortEnv = null
             }
@@ -177,12 +171,8 @@ class PreciseSpatialDetector(
                 outputCount = FloatArray(1)
 
                 interpreter = interp
-                activeModelName = "TFLite INT8 Fallback"
-                AppLogger.i("SafetyEngine", "Loaded TFLite fallback model: $activeModelName")
             } catch (e: Exception) {
                 interpreter = null
-                activeModelName = "Nincs modell betöltve"
-                AppLogger.e("SafetyEngine", "Failed to load any safety model: ${e.message}", e)
             }
         }
     }
