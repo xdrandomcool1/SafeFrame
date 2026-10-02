@@ -21,24 +21,11 @@ class SafetyCascadeEngine(
     fun processFrame(frameBitmap: Bitmap, hasActiveMasks: Boolean = false): CascadeEvaluationResult {
         val totalStartTime = System.nanoTime()
 
-        // TIER 0: Temporal Change Detection (< 0.2 ms)
+        // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
         val (hasChanged, changeScore) = changeDetector.hasChanged(frameBitmap)
-        val staticFrames = changeDetector.getConsecutiveStaticFrames()
-
-        // Only skip if the screen has been static for MORE than 1 consecutive frame
-        // (guaranteeing that the first settled, sharp frame is ALWAYS scanned!)
-        // AND there are no active masks on screen.
-        if (!hasChanged && staticFrames > 1 && !hasActiveMasks) {
-            val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
-            lastInferenceLatencyMs = totalLatency
-            return CascadeEvaluationResult(
-                frameSkippedDueToNoChange = true,
-                changeScore = changeScore,
-                totalLatencyMs = totalLatency
-            )
-        }
 
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
+        // Evaluates every frame arriving at target FPS (3-6 FPS) to guarantee live detection & real-time stats
         val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap)
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
@@ -64,18 +51,18 @@ class SafetyCascadeEngine(
     }
 
     /**
-     * Recommends optimal FPS target based on recent latency and static frame count:
+     * Recommends optimal FPS target based on recent motion and static frame count:
      * - Active motion/scrolling: 6 FPS (166ms interval) for smooth, instant masking without lagging.
-     * - Slow transition: 3 FPS (333ms interval)
-     * - Reading / still: 2 FPS (500ms interval) for near-zero battery usage.
+     * - Slow transition: 4 FPS (250ms interval)
+     * - Reading / still: 3 FPS (333ms interval) for near-zero battery usage with instant detection.
      */
     fun computeRecommendedFps(): Int {
         val staticFrames = changeDetector.getConsecutiveStaticFrames()
-        if (staticFrames > 10) {
-            return 2 // Still/reading mode: 2 FPS (500ms interval) for near-zero battery usage
+        if (staticFrames > 12) {
+            return 3 // Still/reading mode: 3 FPS (333ms interval) for near-zero battery usage
         }
-        if (staticFrames > 3) {
-            return 3 // Slow transition: 3 FPS (333ms interval)
+        if (staticFrames > 4) {
+            return 4 // Slow transition: 4 FPS (250ms interval)
         }
 
         // Active motion/scrolling: steady 6 FPS (166ms interval) for lightning-fast, smooth response

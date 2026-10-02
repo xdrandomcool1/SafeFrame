@@ -184,8 +184,16 @@ class PolicyEngine(
         }
 
         // 3. No sensitive detections found on this frame.
-        // If screen was skipped due to no change, line 46 already returned lastDecision.
-        // If the screen changed (user scrolled away), let the overlay manager expire plates smoothly.
+        // UNBREAKABLE ANTI-FLICKER SAFETY LATCH:
+        // If masks were active and the screen has not drastically changed (e.g. user is viewing the image),
+        // retain lastDecision for a 1000ms grace window to guarantee zero flicker.
+        if (lastDecision.regionsToMask.isNotEmpty()) {
+            val isWithinGracePeriod = (now - lastMaskTimestamp) < 1000L
+            if (isWithinGracePeriod && evaluation.changeScore < 10.0f) {
+                return lastDecision
+            }
+        }
+
         val safeDecision = PolicyDecision(
             isFullScreenBlocked = false,
             regionsToMask = emptyList(),

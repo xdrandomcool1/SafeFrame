@@ -74,15 +74,15 @@ class PreciseSpatialDetector(
 
     private var currentModelW = DEFAULT_PORTRAIT_W
     private var currentModelH = DEFAULT_PORTRAIT_H
-    private val maxPixels = DEFAULT_PORTRAIT_W * DEFAULT_PORTRAIT_H * 2
+    private val exactTensorElements = 1 * 3 * DEFAULT_PORTRAIT_W * DEFAULT_PORTRAIT_H // 552,960
 
-    // Float buffer for ONNX (NCHW 1x3xHxW)
-    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * maxPixels)
+    // Float buffer for ONNX (NCHW 1x3xHxW: exactly 552,960 elements)
+    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(exactTensorElements)
     // Precomputed normalization lookup table (replaces float divisions per frame)
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
-    private var pixelBuffer = IntArray(maxPixels)
+    private var pixelBuffer = IntArray(DEFAULT_PORTRAIT_W * DEFAULT_PORTRAIT_H)
     // Flat primitive float array for single bulk SIMD JNI buffer transfer
-    private val flatFloatArray = FloatArray(1 * 3 * maxPixels)
+    private val flatFloatArray = FloatArray(exactTensorElements)
 
     // TFLite buffers
     private var inputBuffer: ByteBuffer = ByteBuffer.allocateDirect(1 * 320 * 320 * 3).apply {
@@ -110,11 +110,6 @@ class PreciseSpatialDetector(
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 setIntraOpNumThreads(2) // 2 threads: optimal for mobile big cores without thermal throttling
                 setInterOpNumThreads(1)
-                try {
-                    addNnapi()
-                } catch (t: Throwable) {
-                    // NNAPI optional
-                }
             }
             val modelBytes = context.assets.open(onnxModelAssetPath).readBytes()
             ortSession = env.createSession(modelBytes, sessionOptions)
@@ -224,16 +219,20 @@ class PreciseSpatialDetector(
             }
 
             // High-speed SIMD bulk memory transfer into ONNX float buffer
-            onnxFloatBuffer.rewind()
-            onnxFloatBuffer.put(flatFloatArray, 0, totalPixels * 3)
-            onnxFloatBuffer.rewind()
+            val totalElements = totalPixels * 3
+            onnxFloatBuffer.position(0)
+            onnxFloatBuffer.limit(totalElements)
+            onnxFloatBuffer.put(flatFloatArray, 0, totalElements)
+            onnxFloatBuffer.position(0)
+            onnxFloatBuffer.limit(totalElements)
 
-            val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
-            val results = session.run(mapOf(session.inputNames.first() to inputTensor))
             val candidateDetections = mutableListOf<DetectedObject>()
-
             try {
-                val rawOutput = results[0].value
+                val inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
+                val results = session.run(mapOf(session.inputNames.first() to inputTensor))
+
+                try {
+                    val rawOutput = results[0].value
 
                 // YOLOv8 output format is [1, 22, N]
                 if (rawOutput is Array<*> && rawOutput.isNotEmpty() && rawOutput[0] is Array<*>) {
@@ -352,6 +351,9 @@ class PreciseSpatialDetector(
                 inputTensor.close()
                 results.close()
             }
+        } catch (t: Throwable) {
+            AppLogger.e("SafetyEngine", "ONNX execution failed: ${t.message}", t)
+        }
 
             // Non-Maximum Suppression (NMS)
             val filtered = applyNms(candidateDetections)
