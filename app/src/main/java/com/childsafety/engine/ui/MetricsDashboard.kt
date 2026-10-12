@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +133,60 @@ fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifi
                     )
                 }
             }
+            
+            // Benchmark Controls
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var isBenchmarking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.childsafety.engine.metrics.BenchmarkSessionLogger.isRecording()) }
+            var exportPath by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Benchmark & Fogyasztás",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isBenchmarking) "Adatgyűjtés folyamatban..." else (exportPath ?: "CSV exportálás SafeFramePower taggel"),
+                        fontSize = 11.sp,
+                        color = if (isBenchmarking) Glassmorphism.CyberLime else Color(0xFF94A3B8),
+                        maxLines = 2
+                    )
+                }
+                
+                Button(
+                    onClick = {
+                        if (isBenchmarking) {
+                            exportPath = "Mentve: ${com.childsafety.engine.metrics.BenchmarkSessionLogger.stopSessionAndExport()}"
+                            isBenchmarking = false
+                        } else {
+                            com.childsafety.engine.metrics.BenchmarkSessionLogger.startSession()
+                            isBenchmarking = true
+                            exportPath = null
+                        }
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isBenchmarking) Glassmorphism.SunsetOrange else Glassmorphism.ElectricCyan
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text(
+                        text = if (isBenchmarking) "Leállítás & Mentés" else "Új Mérés",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isBenchmarking) Color.White else Color.Black
+                    )
+                }
+            }
         }
     }
 }
@@ -221,6 +277,7 @@ fun MetricTile(
 }
 
 // Keep old function name for backward compat (BentoMetricTile)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun BentoMetricTile(
     icon: ImageVector,

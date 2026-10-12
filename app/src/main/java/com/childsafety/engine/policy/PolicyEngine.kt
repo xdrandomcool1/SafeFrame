@@ -3,6 +3,7 @@ package com.childsafety.engine.policy
 import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.ai.CascadeEvaluationResult
+import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
 
@@ -32,7 +33,16 @@ class PolicyEngine(
 
     private var lastDecision = PolicyDecision(isFullScreenBlocked = false, regionsToMask = emptyList())
     private var lastMaskTimestamp = 0L
-    private var emptyStreak = 0
+    private var lastBlockTimestamp = 0L
+
+    companion object {
+        // Grace windows: how long masks / full-screen blocks stay latched when detections
+        // stop or inference fails. Long enough to cover model dropouts, short enough to
+        // release shortly after content is genuinely gone.
+        private const val MASK_GRACE_MS = 1000L
+        private const val BLOCK_GRACE_MS = 1000L
+        private const val INFERENCE_FAILURE_GRACE_MS = 5000L
+    }
 
     fun hasActiveMasks(): Boolean = lastDecision.regionsToMask.isNotEmpty() || lastDecision.isFullScreenBlocked
 
@@ -49,17 +59,41 @@ class PolicyEngine(
             return lastDecision
         }
 
+        val now0 = System.currentTimeMillis()
+
+        // Fail-closed: when the AI itself failed (model missing, ONNX error), do NOT
+        // evaluate this frame as safe. Hold the previous decision; if nothing is masked
+        // yet, fall back to masking whatever the last good frame detected.
+        if (evaluation.inferenceFailed) {
+            AppLogger.w("Policy", "Inference failed - holding last decision (fail-closed)")
+            if (lastDecision.regionsToMask.isEmpty() && lastDecision.isFullScreenBlocked.not() && evaluation.detections.isNotEmpty()) {
+                // Nothing active yet, but we have stale detections from the failed run:
+                // re-evaluate them through the normal path so protection is not lost.
+                val salvaged = evaluation.copy(inferenceFailed = false)
+                return evaluate(salvaged, screenWidth, screenHeight)
+            }
+            if ((now0 - lastMaskTimestamp) < INFERENCE_FAILURE_GRACE_MS) {
+                return lastDecision
+            }
+            // Prolonged failure: if we ever had detections, keep them latched indefinitely
+            // rather than exposing content. Only clear when a healthy frame says it's safe.
+            return lastDecision
+        }
+
         // 1. Check if Tiny Classifier alone triggers emergency full-screen block
         evaluation.classification?.let { cls ->
             for ((category, prob) in cls.categoryProbabilities) {
                 val rule = currentProfile.rules[category] ?: continue
                 if (prob >= rule.threshold && rule.action == MaskAction.BLOCK_FULLSCREEN) {
-                    return PolicyDecision(
+                    lastBlockTimestamp = now0
+                    val blockDecision = PolicyDecision(
                         isFullScreenBlocked = true,
                         regionsToMask = emptyList(),
                         triggerCategory = category,
                         highestConfidence = prob
                     )
+                    lastDecision = blockDecision
+                    return blockDecision
                 }
             }
         }
@@ -74,7 +108,6 @@ class PolicyEngine(
 
         // When sensitive objects are detected, immediately calculate and latch the masks
         if (activeDetections.isNotEmpty()) {
-            emptyStreak = 0
             lastMaskTimestamp = now
 
             val candidateRegions = mutableListOf<ResolvedMaskRegion>()
@@ -89,6 +122,7 @@ class PolicyEngine(
                 }
 
                 if (rule.action == MaskAction.BLOCK_FULLSCREEN) {
+                    lastBlockTimestamp = now
                     val fullDecision = PolicyDecision(
                         isFullScreenBlocked = true,
                         regionsToMask = emptyList(),
@@ -191,10 +225,19 @@ class PolicyEngine(
 
         // 3. No sensitive detections found on this frame.
         // UNBREAKABLE ANTI-FLICKER SAFETY LATCH:
-        // If masks were active, retain lastDecision for a 1000ms grace window to guarantee zero flicker.
+        // If masks were active, retain lastDecision for a grace window to guarantee zero flicker.
         if (lastDecision.regionsToMask.isNotEmpty()) {
-            val isWithinGracePeriod = (now - lastMaskTimestamp) < 1000L
+            val isWithinGracePeriod = (now - lastMaskTimestamp) < MASK_GRACE_MS
             if (isWithinGracePeriod) {
+                return lastDecision
+            }
+        }
+
+        // Full-screen block anti-flicker latch: a single clean frame must not lift an
+        // active block instantly; the block persists for the grace window.
+        if (lastDecision.isFullScreenBlocked) {
+            val isWithinBlockGrace = (now - lastBlockTimestamp) < BLOCK_GRACE_MS
+            if (isWithinBlockGrace) {
                 return lastDecision
             }
         }

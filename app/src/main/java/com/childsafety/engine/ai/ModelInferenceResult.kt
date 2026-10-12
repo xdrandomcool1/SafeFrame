@@ -24,6 +24,15 @@ data class ClassificationResult(
 )
 
 /**
+ * Raw output of the Tier 2 spatial detector.
+ */
+data class SpatialDetectionResult(
+    val detections: List<DetectedObject>,
+    val latencyMs: Long,
+    val inferenceFailed: Boolean
+)
+
+/**
  * Consolidated decision from the full safety cascade.
  */
 data class CascadeEvaluationResult(
@@ -32,5 +41,6 @@ data class CascadeEvaluationResult(
     val classification: ClassificationResult? = null,
     val detections: List<DetectedObject> = emptyList(),
     val totalLatencyMs: Long = 0L,
+    val inferenceFailed: Boolean = false,
     val timestampMs: Long = System.currentTimeMillis()
 )

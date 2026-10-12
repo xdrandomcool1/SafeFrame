@@ -43,7 +43,12 @@ class ScreenFrameProcessor(
     private var rowBuffer: ByteArray? = null
 
     private var lastProcessTimestamp = 0L
+
+    // Written on the ImageReader handler thread, read/written from coroutine workers:
+    // must be volatile for cross-core visibility (ARMv9 weak memory model).
+    @Volatile
     private var isProcessing = false
+
     @Volatile
     var isPaused: Boolean = false
 
@@ -162,10 +167,8 @@ class ScreenFrameProcessor(
     }
 
     private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
-        val hasActiveMasks = policyEngine.hasActiveMasks()
-
         // Execute 3-Tier AI Cascade
-        val cascadeResult = cascadeEngine.processFrame(bitmap, hasActiveMasks)
+        val cascadeResult = cascadeEngine.processFrame(bitmap)
 
         // Resolve Policy Rules against Detections
         val policyDecision = policyEngine.evaluate(

@@ -15,18 +15,46 @@ class SafetyCascadeEngine(
 ) {
     private var lastInferenceLatencyMs: Long = 5L
 
+    private var lastDetections: List<DetectedObject> = emptyList()
+    private var lastClassification: ClassificationResult = ClassificationResult(
+        emptyMap(), 0f, com.childsafety.engine.policy.SafetyCategory.SAFE, false, 0
+    )
+    private var lastRealScanTimestampMs = 0L
+
+    companion object {
+        // Belt-and-braces: even when the change detector reports a static screen, force a
+        // full AI scan at this interval so a stuck "unchanged" state can never leave the
+        // engine blind indefinitely.
+        private const val FORCED_RESCAN_INTERVAL_MS = 2000L
+    }
+
     /**
      * Evaluates a frame through the fast AI cascade.
      */
-    fun processFrame(frameBitmap: Bitmap, hasActiveMasks: Boolean = false): CascadeEvaluationResult {
+    fun processFrame(frameBitmap: Bitmap): CascadeEvaluationResult {
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
         val (hasChanged, changeScore) = changeDetector.hasChanged(frameBitmap)
 
+        if (!hasChanged) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
+                // Short-circuit: The screen hasn't changed, return cached results instantly
+                return CascadeEvaluationResult(
+                    frameSkippedDueToNoChange = true,
+                    changeScore = changeScore,
+                    classification = lastClassification,
+                    detections = lastDetections,
+                    totalLatencyMs = 0
+                )
+            }
+            // Static for too long: fall through to a forced full scan below
+        }
+
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
-        // Evaluates every frame arriving at target FPS (3-6 FPS) to guarantee live detection & real-time stats
-        val (detections, inferenceLatencyMs) = spatialDetector.detect(frameBitmap)
+        val spatialResult = spatialDetector.detect(frameBitmap)
+        val detections = spatialResult.detections
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
         val categoryProbabilities = detections.associate { it.category to it.confidence }
@@ -35,8 +63,16 @@ class SafetyCascadeEngine(
             maxSuspiciousProbability = maxSuspicious?.confidence ?: 0f,
             primaryCategory = maxSuspicious?.category ?: com.childsafety.engine.policy.SafetyCategory.SAFE,
             requiresDeepScan = detections.isNotEmpty(),
-            latencyMs = inferenceLatencyMs
+            latencyMs = spatialResult.latencyMs
         )
+
+        // Fail-closed: on inference failure do NOT overwrite the last good detections,
+        // so the policy layer keeps masking instead of treating the frame as clean.
+        if (!spatialResult.inferenceFailed) {
+            lastDetections = detections
+            lastClassification = classification
+            lastRealScanTimestampMs = System.currentTimeMillis()
+        }
 
         val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
         lastInferenceLatencyMs = totalLatency
@@ -46,7 +82,8 @@ class SafetyCascadeEngine(
             changeScore = changeScore,
             classification = classification,
             detections = detections,
-            totalLatencyMs = totalLatency
+            totalLatencyMs = totalLatency,
+            inferenceFailed = spatialResult.inferenceFailed
         )
     }
 

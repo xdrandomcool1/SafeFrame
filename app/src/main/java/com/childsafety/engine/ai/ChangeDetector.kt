@@ -6,16 +6,26 @@ import kotlin.math.abs
 /**
  * Ultra-low power Temporal Change Detector (Tier 0 in the AI cascade).
  * Operates on downscaled luminance (grayscale) to determine if significant visual motion occurred.
+ *
+ * Deltas are accumulated per 8x8 block instead of one global average: a localized content
+ * change (feed swap, popup, video cut) must trigger the AI even when the global average
+ * luminance barely moves. The reported score is the most-changed block's average delta.
  */
 class ChangeDetector(
     val lowResWidth: Int = 64,
     val lowResHeight: Int = 36,
     val changeThreshold: Float = 0.8f // Ultra-sensitive threshold to catch all visual changes
 ) {
+    companion object {
+        private const val BLOCK_COLS = 8
+        private const val BLOCK_ROWS = 8
+    }
+
     private val totalPixels = lowResWidth * lowResHeight
     private var previousLumaBuffer: ByteArray? = null
     private val currentLumaBuffer = ByteArray(totalPixels)
     private val pixelIntBuffer = IntArray(totalPixels)
+    private val blockSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
 
     // Preallocated canvas and bitmap to eliminate all heap allocation and GC pauses
     private val lowResBitmap = Bitmap.createBitmap(lowResWidth, lowResHeight, Bitmap.Config.ARGB_8888)
@@ -38,11 +48,11 @@ class ChangeDetector(
             scaledBitmap.getPixels(pixelIntBuffer, 0, lowResWidth, 0, 0, lowResWidth, lowResHeight)
         }
 
-        // Convert to Luminance: Y = 0.299R + 0.587G + 0.114B
-        var sumDelta = 0L
         val prev = previousLumaBuffer
+        java.util.Arrays.fill(blockSums, 0L)
 
-        for (i in 0 until totalPixels) {
+        var i = 0
+        while (i < totalPixels) {
             val pixel = pixelIntBuffer[i]
             val r = (pixel shr 16) and 0xFF
             val g = (pixel shr 8) and 0xFF
@@ -52,8 +62,12 @@ class ChangeDetector(
 
             if (prev != null) {
                 val diff = abs((y.toInt() and 0xFF) - (prev[i].toInt() and 0xFF))
-                sumDelta += diff
+                val col = i % lowResWidth
+                val row = i / lowResWidth
+                val blockIdx = (row * BLOCK_ROWS / lowResHeight) * BLOCK_COLS + (col * BLOCK_COLS / lowResWidth)
+                blockSums[blockIdx] = blockSums[blockIdx] + diff
             }
+            i++
         }
 
         if (prev == null) {
@@ -63,7 +77,9 @@ class ChangeDetector(
             return Pair(true, 100f)
         }
 
-        val averageDelta = sumDelta.toFloat() / totalPixels
+        // Max of per-block average deltas: any single region changing is enough to trigger
+        val pixelsPerBlock = totalPixels / (BLOCK_COLS * BLOCK_ROWS)
+        val averageDelta = blockSums.max().toFloat() / pixelsPerBlock
 
         // Store copy for next evaluation
         System.arraycopy(currentLumaBuffer, 0, prev, 0, totalPixels)

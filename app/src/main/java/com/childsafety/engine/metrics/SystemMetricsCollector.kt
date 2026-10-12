@@ -86,9 +86,13 @@ class SystemMetricsCollector(private val context: Context) {
             }
 
             if (currentMicroAmp != 0 && currentMicroAmp != Int.MIN_VALUE) {
-                val absMicroAmp = abs(currentMicroAmp.toFloat())
-                currentMa = absMicroAmp / 1000f
-                val currentAmps = absMicroAmp / 1_000_000f
+                val absRaw = abs(currentMicroAmp.toFloat())
+                // Many Samsung/Exynos devices report mA instead of µA in violation of Android API.
+                // A typical phone draws ~100mA to ~2000mA. 
+                // If the raw value is under 10_000, it's definitely mA, not µA.
+                val absMa = if (absRaw < 10000f) absRaw else absRaw / 1000f
+                currentMa = absMa
+                val currentAmps = absMa / 1000f
                 val volts = voltageMv / 1000f
                 batteryWatts = volts * currentAmps
             } else if (voltageMv > 0) {

@@ -46,8 +46,8 @@ object CoordinateTransformer {
         val srcAspect = srcWidth.toFloat() / srcHeight.toFloat()
         val modelAspect = modelInputWidth.toFloat() / modelInputHeight.toFloat()
 
-        var scaleX = 1.0f
-        var scaleY = 1.0f
+        val scaleX: Float
+        val scaleY: Float
         var padX = 0.0f
         var padY = 0.0f
 

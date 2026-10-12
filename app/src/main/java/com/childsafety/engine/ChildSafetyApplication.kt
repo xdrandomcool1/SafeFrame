@@ -9,6 +9,9 @@ import android.util.Log
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class ChildSafetyApplication : Application() {
 
@@ -49,6 +52,45 @@ class ChildSafetyApplication : Application() {
 
         com.childsafety.engine.logging.AppLogger.init(this)
         com.childsafety.engine.metrics.PerformanceMonitor.init(this)
+        
+        // 1. Upload previous crashes to remote server
+        val lastCrash = getLastCrash(this)
+        if (lastCrash != null) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try {
+                    val client = okhttp3.OkHttpClient()
+                    val jsonBody = """
+                        {
+                            "device": "${Build.MANUFACTURER} ${Build.MODEL}",
+                            "os": "Android ${Build.VERSION.RELEASE}",
+                            "crash_log": ${org.json.JSONObject.quote(lastCrash)}
+                        }
+                    """.trimIndent()
+                    
+                    val body = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val request = okhttp3.Request.Builder()
+                        .url("https://safeframe.xdrandom.me/api/crash")
+                        .post(body)
+                        .build()
+                    val response = client.newCall(request).execute()
+                    if (response.isSuccessful) {
+                        clearLastCrash(this@ChildSafetyApplication)
+                    }
+                } catch (e: Exception) {
+                    Log.e("ChildSafetyApp", "Failed to upload crash log", e)
+                }
+            }
+        }
+        
+        // 2. Schedule Watchdog Worker to ensure foreground service stays alive
+        val watchdogRequest = androidx.work.PeriodicWorkRequestBuilder<com.childsafety.engine.service.WatchdogWorker>(
+            15, java.util.concurrent.TimeUnit.MINUTES
+        ).build()
+        androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "SafeFrameWatchdog",
+            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            watchdogRequest
+        )
 
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

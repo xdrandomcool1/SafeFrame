@@ -97,5 +97,82 @@ class PolicyEngineTest {
         assertFalse(decision.isFullScreenBlocked)
         assertEquals(2, decision.regionsToMask.size)
     }
+
+    @Test
+    fun testInferenceFailureHoldsLastDecision() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        val goodEvaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            detections = listOf(
+                DetectedObject(
+                    category = SafetyCategory.NUDITY,
+                    confidence = 0.9f,
+                    boundingBox = RectF(0.2f, 0.2f, 0.5f, 0.5f)
+                )
+            )
+        )
+        val healthy = engine.evaluate(goodEvaluation, 1080, 2400)
+        assertTrue(healthy.regionsToMask.isNotEmpty())
+
+        // A failed inference frame must NOT be treated as a clean screen:
+        // masks must stay up (fail-closed) instead of flickering away.
+        val failedEvaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            inferenceFailed = true
+        )
+        val held = engine.evaluate(failedEvaluation, 1080, 2400)
+        assertFalse(held.regionsToMask.isEmpty())
+        assertEquals(healthy.regionsToMask.size, held.regionsToMask.size)
+    }
+
+    @Test
+    fun testFullScreenBlockLatchesDuringGracePeriodThenReleases() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        val blockEvaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            classification = ClassificationResult(
+                categoryProbabilities = mapOf(SafetyCategory.GORE to 0.9f),
+                maxSuspiciousProbability = 0.9f,
+                primaryCategory = SafetyCategory.GORE,
+                requiresDeepScan = true,
+                latencyMs = 4L
+            )
+        )
+        val blocked = engine.evaluate(blockEvaluation, 1080, 2400)
+        assertTrue(blocked.isFullScreenBlocked)
+
+        // A single clean frame right after the block must not lift it (anti-flicker latch)
+        val cleanEvaluation = CascadeEvaluationResult(frameSkippedDueToNoChange = false)
+        val stillBlocked = engine.evaluate(cleanEvaluation, 1080, 2400)
+        assertTrue(stillBlocked.isFullScreenBlocked)
+
+        // After the grace window expires, the block must release so benign content is usable
+        Thread.sleep(1200)
+        val released = engine.evaluate(cleanEvaluation, 1080, 2400)
+        assertFalse(released.isFullScreenBlocked)
+    }
+
+    @Test
+    fun testInferenceFailureDoesNotClearFullScreenBlock() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        val blockEvaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            classification = ClassificationResult(
+                categoryProbabilities = mapOf(SafetyCategory.SELF_HARM to 0.8f),
+                maxSuspiciousProbability = 0.8f,
+                primaryCategory = SafetyCategory.SELF_HARM,
+                requiresDeepScan = true,
+                latencyMs = 4L
+            )
+        )
+        assertTrue(engine.evaluate(blockEvaluation, 1080, 2400).isFullScreenBlocked)
+
+        // Engine crashes mid-protection: the block must persist, not expose content
+        val failedEvaluation = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            inferenceFailed = true
+        )
+        assertTrue(engine.evaluate(failedEvaluation, 1080, 2400).isFullScreenBlocked)
+    }
 }
 
