@@ -11,8 +11,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 29
-        versionName = "0.1.12"
+        versionCode = 30
+        versionName = "0.1.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -68,6 +68,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

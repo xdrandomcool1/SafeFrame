@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.metrics.EngineMetricsSnapshot
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.ui.components.CategoryControlCard
@@ -42,6 +43,7 @@ import com.childsafety.engine.ui.components.PinPadDialog
 import com.childsafety.engine.ui.theme.FullscreenGlassBackground
 import com.childsafety.engine.ui.theme.GlassCard
 import com.childsafety.engine.ui.theme.Glassmorphism
+import kotlinx.coroutines.flow.StateFlow
 
 enum class AppNavTab {
     PROTECTION,
@@ -54,7 +56,7 @@ fun MainScreen(
     isServiceRunning: Boolean,
     hasOverlayPermission: Boolean,
     isBatteryOptimizationIgnored: Boolean = true,
-    metrics: EngineMetricsSnapshot,
+    metricsFlow: StateFlow<EngineMetricsSnapshot>,
     selectedProfile: ParentalProfile,
     isPinSet: Boolean,
     lockoutSeconds: Long = 0L,
@@ -73,6 +75,8 @@ fun MainScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var pinDialogMode by remember { mutableStateOf(PinDialogMode.AUTHENTICATE_TO_STOP) }
     var pinErrorMessage by remember { mutableStateOf<String?>(null) }
+    // Always sourced from BuildConfig so the UI can never drift from the Gradle versionName.
+    val appVersionTag = "v${BuildConfig.VERSION_NAME}"
 
     FullscreenGlassBackground(
         isServiceRunning = isServiceRunning,
@@ -133,7 +137,7 @@ fun MainScreen(
                                     color = Glassmorphism.ObsidianMuted
                                 ) {
                                     Text(
-                                        "v0.1.11",
+                                        appVersionTag,
                                         fontSize = 10.sp,
                                         color = Color(0xFF94A3B8),
                                         fontWeight = FontWeight.Medium,
@@ -365,7 +369,7 @@ fun MainScreen(
 
                         Spacer(modifier = Modifier.height(2.dp))
 
-                        MetricsDashboard(metrics = metrics)
+                        MetricsDashboard(metricsFlow = metricsFlow)
                     }
 
                     AppNavTab.VAULT -> {
@@ -383,7 +387,7 @@ fun MainScreen(
                 }
 
                 Text(
-                    text = "SafeFrame v0.1.11 • 100% on-device AI • Zéró adatgyűjtés",
+                    text = "SafeFrame $appVersionTag • 100% on-device AI • Zéró adatgyűjtés",
                     fontSize = 11.sp,
                     color = Color(0xFF475569),
                     textAlign = TextAlign.Center,

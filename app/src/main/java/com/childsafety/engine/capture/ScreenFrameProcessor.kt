@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.media.Image
 import android.media.ImageReader
+import android.os.SystemClock
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
@@ -13,6 +14,7 @@ import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -30,7 +32,10 @@ class ScreenFrameProcessor(
     val overlayManager: SafetyOverlayManager
 ) : ImageReader.OnImageAvailableListener {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Single-lane dispatcher: frames are strictly serialized, so release() only ever has to
+    // wait for one in-flight inference and the ONNX session can never be closed mid-run
+    // from a concurrent worker (native use-after-free crash on stop).
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val cascadeEngine = SafetyCascadeEngine(context)
 
     // Capture at half resolution for AI analysis: proven 100% compatible across all Android display compositors
@@ -52,6 +57,9 @@ class ScreenFrameProcessor(
     @Volatile
     var isPaused: Boolean = false
 
+    @Volatile
+    private var released = false
+
     override fun onImageAvailable(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
@@ -59,7 +67,7 @@ class ScreenFrameProcessor(
             null
         } ?: return
 
-        if (isPaused) {
+        if (isPaused || released) {
             try { image.close() } catch (e: Exception) {}
             return
         }
@@ -104,7 +112,7 @@ class ScreenFrameProcessor(
 
         scope.launch {
             try {
-                if (!isPaused) {
+                if (!isPaused && !released) {
                     processBitmap(bitmap, recommendedFps)
                 }
             } catch (e: Exception) {
@@ -197,8 +205,35 @@ class ScreenFrameProcessor(
         )
     }
 
+    /**
+     * Tears the processor down safely:
+     * 1. Stop accepting new frames (released flag guards both the callback and the worker).
+     * 2. Bounded-wait for the in-flight inference so the ONNX session is never closed
+     *    while native code is still executing (use-after-free crash on stop).
+     * 3. Cancel the scope (fixes the coroutine scope leak) and free pooled bitmaps.
+     */
     fun release() {
+        released = true
+        isPaused = true
+
+        val deadline = SystemClock.elapsedRealtime() + RELEASE_QUIESCE_TIMEOUT_MS
+        while (isProcessing && SystemClock.elapsedRealtime() < deadline) {
+            try {
+                Thread.sleep(10)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
+
+        scope.cancel()
         cascadeEngine.close()
         bufferPool.clear()
+    }
+
+    companion object {
+        // A full cascade inference is ~160ms even on mid-range hardware; 2s is a generous
+        // ceiling that still keeps the service's stop path well under ANR thresholds.
+        private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
     }
 }

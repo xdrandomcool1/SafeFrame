@@ -60,6 +60,7 @@ data class LogEntry(
 object AppLogger {
 
     private const val MAX_IN_MEMORY_LOGS = 600
+    private const val REMOTE_QUEUE_MAX_SIZE = 2000
 
     private var currentSessionLogFile: File? = null
     private var canonicalCurrentLogFile: File? = null
@@ -95,6 +96,34 @@ object AppLogger {
         "http://192.168.1.231:8000/api/safeframe/logs",
         "http://10.0.2.2:8000/api/safeframe/logs"
     )
+
+    // Per-endpoint failure tracking: hammering an unreachable endpoint every 2s with 2.5s
+    // timeouts keeps the radio awake and burns CPU/battery for minutes on end. Endpoints in
+    // backoff are skipped until their cooldown expires; any success resets the state.
+    private class EndpointBackoff {
+        var consecutiveFailures = 0
+        var skipUntilMs = 0L
+
+        fun recordFailure(nowMs: Long) {
+            consecutiveFailures++
+            val delayMs = when {
+                consecutiveFailures >= 4 -> 300_000L // 5 min
+                consecutiveFailures == 3 -> 60_000L
+                consecutiveFailures == 2 -> 30_000L
+                else -> 10_000L
+            }
+            skipUntilMs = nowMs + delayMs
+        }
+
+        fun recordSuccess() {
+            consecutiveFailures = 0
+            skipUntilMs = 0L
+        }
+
+        fun isCoolingDown(nowMs: Long): Boolean = nowMs < skipUntilMs
+    }
+
+    private val endpointBackoffs = REMOTE_LOG_ENDPOINTS.associateWith { EndpointBackoff() }
 
     fun init(context: Context) {
         try {
@@ -239,7 +268,11 @@ object AppLogger {
         // Logcat output
         Log.i(tag, entry.toDisplayString())
 
-        // Queue for background Proxmox remote log shipping
+        // Queue for background Proxmox remote log shipping (bounded: prolonged offline
+        // periods must not grow memory indefinitely)
+        if (remoteQueue.size >= REMOTE_QUEUE_MAX_SIZE) {
+            remoteQueue.poll()
+        }
         remoteQueue.offer(entry)
 
         // Asynchronous non-blocking file write
@@ -275,6 +308,9 @@ object AppLogger {
 
     private fun flushRemoteLogs() {
         if (remoteQueue.isEmpty()) return
+        // All endpoints cooling down: leave entries queued instead of draining and losing them.
+        if (endpointBackoffs.values.all { it.isCoolingDown(System.currentTimeMillis()) }) return
+
         val batch = mutableListOf<LogEntry>()
         while (batch.size < 60) {
             val item = remoteQueue.poll() ?: break
@@ -300,8 +336,11 @@ object AppLogger {
             }
             json.put("entries", entriesArray)
             val payloadBytes = json.toString().toByteArray(Charsets.UTF_8)
+            val nowMs = System.currentTimeMillis()
 
             for (endpointUrl in REMOTE_LOG_ENDPOINTS) {
+                val backoff = endpointBackoffs[endpointUrl] ?: continue
+                if (backoff.isCoolingDown(nowMs)) continue
                 var conn: HttpURLConnection? = null
                 try {
                     val url = URL(endpointUrl)
@@ -318,10 +357,13 @@ object AppLogger {
                     }
                     val code = conn.responseCode
                     if (code in 200..299) {
+                        backoff.recordSuccess()
                         break
+                    } else {
+                        backoff.recordFailure(nowMs)
                     }
                 } catch (_: Exception) {
-                    // Try next endpoint or drop gracefully
+                    backoff.recordFailure(nowMs)
                 } finally {
                     conn?.disconnect()
                 }

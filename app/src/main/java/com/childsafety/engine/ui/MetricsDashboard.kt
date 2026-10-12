@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -23,12 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.metrics.EngineMetricsSnapshot
 import com.childsafety.engine.ui.theme.Glassmorphism
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Clean metrics dashboard with a 2x2 grid layout.
+ * Collects the metrics flow internally so the 1 Hz telemetry updates only
+ * recompose this card instead of the whole screen.
  */
 @Composable
-fun MetricsDashboard(metrics: EngineMetricsSnapshot, modifier: Modifier = Modifier) {
+fun MetricsDashboard(metricsFlow: StateFlow<EngineMetricsSnapshot>, modifier: Modifier = Modifier) {
+    val metrics by metricsFlow.collectAsState()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),

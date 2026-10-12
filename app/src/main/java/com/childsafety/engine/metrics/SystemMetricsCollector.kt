@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
 import kotlin.math.abs
@@ -55,8 +54,9 @@ class SystemMetricsCollector(private val context: Context) {
         val availRamMb = memInfo.availMem / (1024f * 1024f)
         val totalRamMb = memInfo.totalMem / (1024f * 1024f)
 
-        val pssKb = Debug.getPss()
-        val pssMb = if (pssKb > 0) pssKb / 1024f else heapUsedMb
+        // Note: Debug.getPss() was removed from this 1 Hz sampling path: reading
+        // /proc/self/smaps costs 10-50ms of CPU per call and the value was never
+        // consumed by the snapshot (heapUsedMb is used for the RAM tile instead).
 
         // 3. Battery & Power Metrics (Watts, Volts, Amperes)
         var batteryWatts = 0f
@@ -108,7 +108,7 @@ class SystemMetricsCollector(private val context: Context) {
         return HardwareMetrics(
             cpuUsagePercent = (cpuPercent * 10).toInt() / 10f,
             heapUsedMb = (heapUsedMb * 10).toInt() / 10f,
-            pssUsedMb = (pssMb * 10).toInt() / 10f,
+            pssUsedMb = (heapUsedMb * 10).toInt() / 10f,
             availRamMb = (availRamMb * 10).toInt() / 10f,
             totalRamMb = (totalRamMb * 10).toInt() / 10f,
             batteryWatts = (batteryWatts * 100).toInt() / 100f,

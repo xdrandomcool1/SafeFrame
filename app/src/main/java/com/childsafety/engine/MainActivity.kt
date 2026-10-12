@@ -79,7 +79,6 @@ class MainActivity : ComponentActivity() {
         checkPermissions()
 
         setContent {
-            val metrics by PerformanceMonitor.metrics.collectAsState()
             val serviceRunningByFlow by MediaProjectionService.isRunningFlow.collectAsState()
             val effectiveServiceRunning = serviceRunningByFlow || isServiceRunning
             var lockoutSeconds by remember { mutableStateOf(0L) }
@@ -107,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     isServiceRunning = effectiveServiceRunning,
                     hasOverlayPermission = hasOverlayPermission,
                     isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
-                    metrics = metrics,
+                    metricsFlow = PerformanceMonitor.metrics,
                     selectedProfile = selectedProfile,
                     isPinSet = isPinConfigured,
                     lockoutSeconds = lockoutSeconds,

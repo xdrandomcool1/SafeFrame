@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -20,6 +21,10 @@ import com.childsafety.engine.policy.SafetyCategory
  * and unified card-stacking (stacking/cascading).
  */
 class SafetyOverlayManager(private val context: Context) {
+
+    companion object {
+        private const val OVERLAY_PERMISSION_CACHE_MS = 5_000L
+    }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -42,6 +47,15 @@ class SafetyOverlayManager(private val context: Context) {
     private var fullScreenBlockView: FullScreenBlockView? = null
     private var isAttached = false
 
+    // Main-thread overlay state mirrored for the worker thread so updateMasks can skip
+    // dispatching no-op frames (empty masks, nothing on screen) without a cross-thread read.
+    @Volatile private var hasActivePlates = false
+    @Volatile private var hasFullScreenBlock = false
+
+    // canDrawOverlays() performs a WindowManager binder call; it must not run per frame.
+    @Volatile private var cachedOverlayPermission = false
+    @Volatile private var lastOverlayPermissionCheckMs = 0L
+
     var isStackModeEnabled: Boolean = false
     private var lastKnownMasks: List<ResolvedMaskRegion> = emptyList()
 
@@ -53,9 +67,22 @@ class SafetyOverlayManager(private val context: Context) {
         }
     }
 
+    private fun canDrawOverlaysCached(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOverlayPermissionCheckMs > OVERLAY_PERMISSION_CACHE_MS) {
+            lastOverlayPermissionCheckMs = now
+            cachedOverlayPermission = Settings.canDrawOverlays(context)
+        }
+        return cachedOverlayPermission
+    }
+
     @Synchronized
     fun attach() {
         isAttached = true
+        // Refresh the cached permission immediately on attach.
+        lastOverlayPermissionCheckMs = 0L
+        canDrawOverlaysCached()
     }
 
     @Synchronized
@@ -66,10 +93,14 @@ class SafetyOverlayManager(private val context: Context) {
         blockSubtitle: String? = null,
         blockInstruction: String? = null
     ) {
-        if (!isAttached || !canDrawOverlays()) return
+        if (!isAttached || !canDrawOverlaysCached()) return
 
         val smoothedMasks = debounceFilter.filter(rawMasks)
         lastKnownMasks = smoothedMasks
+
+        // Nothing to show and nothing to remove: skip the main-thread dispatch entirely.
+        // This avoids waking up the UI thread at 5-8 Hz on clean static screens.
+        if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock) return
 
         mainHandler.post {
             applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
@@ -121,6 +152,7 @@ class SafetyOverlayManager(private val context: Context) {
                 fullScreenBlockView?.setMessage(blockTitle, blockSubtitle, blockInstruction ?: "")
             }
             removeAllPlates()
+            syncOverlayStateFlags()
             return
         } else {
             fullScreenBlockView?.let {
@@ -144,6 +176,7 @@ class SafetyOverlayManager(private val context: Context) {
                 }
             }
             updateStackIndices()
+            syncOverlayStateFlags()
             return
         }
 
@@ -306,6 +339,16 @@ class SafetyOverlayManager(private val context: Context) {
         }
 
         updateStackIndices()
+        syncOverlayStateFlags()
+    }
+
+    /**
+     * Mirrors main-thread overlay state into volatile flags so the capture worker thread
+     * can cheaply decide whether dispatching a frame update is necessary.
+     */
+    private fun syncOverlayStateFlags() {
+        hasActivePlates = trackedPlates.isNotEmpty()
+        hasFullScreenBlock = fullScreenBlockView != null
     }
 
     private fun setupPlateListeners(tp: TrackedPlate) {
@@ -385,6 +428,7 @@ class SafetyOverlayManager(private val context: Context) {
                 } catch (e: Exception) {}
                 trackedPlates.remove(tp)
                 updateStackIndices()
+                syncOverlayStateFlags()
             }
         }
     }
@@ -406,6 +450,7 @@ class SafetyOverlayManager(private val context: Context) {
                 } catch (e: Exception) {}
                 fullScreenBlockView = null
             }
+            syncOverlayStateFlags()
         }
     }
 
@@ -450,6 +495,7 @@ class SafetyOverlayManager(private val context: Context) {
                 } catch (e: Exception) {}
                 fullScreenBlockView = null
             }
+            syncOverlayStateFlags()
         }
     }
 
@@ -464,6 +510,7 @@ class SafetyOverlayManager(private val context: Context) {
                 fullScreenBlockView = null
             }
             debounceFilter.clear()
+            syncOverlayStateFlags()
         }
         isAttached = false
     }
