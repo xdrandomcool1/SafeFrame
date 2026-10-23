@@ -12,17 +12,7 @@
     <list default="true" id="5a3c5bad-3a4c-4c5b-ad40-6ac430a80ea6" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/app/build.gradle.kts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/AndroidManifest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/AndroidManifest.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/logging/AppLogger.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/logging/AppLogger.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/DevLogsScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/DevLogsScreen.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MainScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MainScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MetricsDashboard.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/MetricsDashboard.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/ProfileSelector.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/ProfileSelector.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/CategoryControlCard.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/CategoryControlCard.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/GlassStatusHero.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/GlassStatusHero.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/ParentVaultCard.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/ParentVaultCard.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/PinPadDialog.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/components/PinPadDialog.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/theme/Glassmorphism.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/childsafety/engine/ui/theme/Glassmorphism.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -169,12 +159,12 @@
       <map>
         <entry key="com.childsafety.engine">
           <value>
-            <CheckInfo lastCheckTimestamp="1790618748140" />
+            <CheckInfo lastCheckTimestamp="1790953104167" />
           </value>
         </entry>
         <entry key="com.childsafety.engine.test">
           <value>
-            <CheckInfo lastCheckTimestamp="1790618748127" />
+            <CheckInfo lastCheckTimestamp="1790953104168" />
           </value>
         </entry>
       </map>
