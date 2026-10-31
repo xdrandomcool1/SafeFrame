@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -27,12 +29,23 @@ android {
 
     signingConfigs {
         create("release") {
-            val keyStoreFile = rootProject.file("keystore/safeframe-release.jks")
-            if (keyStoreFile.exists()) {
+            // Secrets never live in this file: CI passes environment variables, this PC keeps
+            // them in the gitignored SafeFrame-Android/local.properties.
+            val localProps = Properties().apply {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) f.inputStream().use { load(it) }
+            }
+            fun secret(name: String): String? =
+                System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name)
+
+            val keyStoreFile = secret("SAFEFRAME_KEYSTORE_PATH")?.let { file(it) }
+                ?: rootProject.file("../keystore/safeframe-release.jks")
+            val storePass = secret("SAFEFRAME_KEYSTORE_PASSWORD")
+            if (keyStoreFile.exists() && storePass != null) {
                 storeFile = keyStoreFile
-                storePassword = "safeframe2026"
-                keyAlias = "safeframe"
-                keyPassword = "safeframe2026"
+                storePassword = storePass
+                keyAlias = secret("SAFEFRAME_KEY_ALIAS") ?: "safeframe"
+                keyPassword = secret("SAFEFRAME_KEY_PASSWORD") ?: storePass
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
@@ -142,7 +155,8 @@ afterEvaluate {
             copy {
                 from(layout.buildDirectory.dir("outputs/apk/debug"))
                 include("SafeFrame-*.apk")
-                into(rootDir)
+                // Repository root (one level above this Gradle project)
+                into(rootDir.parentFile)
             }
             val zApksDir = file("Z:/APKs")
             if (zApksDir.exists() && zApksDir.isDirectory) {
