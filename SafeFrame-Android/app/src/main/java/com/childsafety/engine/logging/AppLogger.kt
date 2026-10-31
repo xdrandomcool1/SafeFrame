@@ -13,17 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
-import org.json.JSONArray
-import org.json.JSONObject
 
 enum class LogLevel {
     DEBUG,
@@ -56,11 +50,11 @@ data class LogEntry(
  * Enterprise-grade, asynchronous developer logging system for SafeFrame.
  * Writes each application launch into a single dedicated log file and maintains
  * a canonical 'safeframe_current.log' for easy developer inspection and extraction.
+ * Logs never leave the device: there is no remote shipping (see docs/PRIVACY.md).
  */
 object AppLogger {
 
     private const val MAX_IN_MEMORY_LOGS = 600
-    private const val REMOTE_QUEUE_MAX_SIZE = 2000
 
     private var currentSessionLogFile: File? = null
     private var canonicalCurrentLogFile: File? = null
@@ -87,43 +81,6 @@ object AppLogger {
 
     private var fileWriter: BufferedWriter? = null
     private var canonicalFileWriter: BufferedWriter? = null
-
-    // Remote log shipping to Proxmox server (192.168.1.231:8000 / 10.0.2.2:8000 fallback)
-    private val remoteQueue = ConcurrentLinkedQueue<LogEntry>()
-    private var remoteExecutor: ScheduledExecutorService? = null
-    private val REMOTE_LOG_ENDPOINTS = listOf(
-        "https://safeframe.xdrandom.me/api/safeframe/logs",
-        "http://192.168.1.231:8000/api/safeframe/logs",
-        "http://10.0.2.2:8000/api/safeframe/logs"
-    )
-
-    // Per-endpoint failure tracking: hammering an unreachable endpoint every 2s with 2.5s
-    // timeouts keeps the radio awake and burns CPU/battery for minutes on end. Endpoints in
-    // backoff are skipped until their cooldown expires; any success resets the state.
-    private class EndpointBackoff {
-        var consecutiveFailures = 0
-        var skipUntilMs = 0L
-
-        fun recordFailure(nowMs: Long) {
-            consecutiveFailures++
-            val delayMs = when {
-                consecutiveFailures >= 4 -> 300_000L // 5 min
-                consecutiveFailures == 3 -> 60_000L
-                consecutiveFailures == 2 -> 30_000L
-                else -> 10_000L
-            }
-            skipUntilMs = nowMs + delayMs
-        }
-
-        fun recordSuccess() {
-            consecutiveFailures = 0
-            skipUntilMs = 0L
-        }
-
-        fun isCoolingDown(nowMs: Long): Boolean = nowMs < skipUntilMs
-    }
-
-    private val endpointBackoffs = REMOTE_LOG_ENDPOINTS.associateWith { EndpointBackoff() }
 
     fun init(context: Context) {
         try {
@@ -156,12 +113,8 @@ object AppLogger {
             // Write diagnostic launch header
             writeSessionHeader(context)
 
-            // Start background remote log shipper to Proxmox
-            startRemoteLogDispatcher()
-
             i("AppLogger", "SafeFrame session started: $sessionId")
             i("AppLogger", "Active launch log file: ${canonicalCurrentLogFile?.absolutePath}")
-            i("AppLogger", "Proxmox remote logging active -> http://192.168.1.231:8000/safeframe")
         } catch (e: Exception) {
             Log.e("AppLogger", "Failed to initialize AppLogger: ${e.message}", e)
         }
@@ -268,13 +221,6 @@ object AppLogger {
         // Logcat output
         Log.i(tag, entry.toDisplayString())
 
-        // Queue for background Proxmox remote log shipping (bounded: prolonged offline
-        // periods must not grow memory indefinitely)
-        if (remoteQueue.size >= REMOTE_QUEUE_MAX_SIZE) {
-            remoteQueue.poll()
-        }
-        remoteQueue.offer(entry)
-
         // Asynchronous non-blocking file write
         val line = entry.toDisplayString()
         diskExecutor.execute {
@@ -290,85 +236,6 @@ object AppLogger {
                 Log.e("AppLogger", "Disk logging failed: ${e.message}")
             }
         }
-    }
-
-    private fun startRemoteLogDispatcher() {
-        if (remoteExecutor != null) return
-        val executor = Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "SafeFrame-RemoteLogShipper").apply {
-                isDaemon = true
-                priority = Thread.MIN_PRIORITY
-            }
-        }
-        remoteExecutor = executor
-        executor.scheduleWithFixedDelay({
-            flushRemoteLogs()
-        }, 2, 2, TimeUnit.SECONDS)
-    }
-
-    private fun flushRemoteLogs() {
-        if (remoteQueue.isEmpty()) return
-        // All endpoints cooling down: leave entries queued instead of draining and losing them.
-        if (endpointBackoffs.values.all { it.isCoolingDown(System.currentTimeMillis()) }) return
-
-        val batch = mutableListOf<LogEntry>()
-        while (batch.size < 60) {
-            val item = remoteQueue.poll() ?: break
-            batch.add(item)
-        }
-        if (batch.isEmpty()) return
-
-        try {
-            val json = JSONObject()
-            json.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})")
-            json.put("session_id", sessionId)
-            val entriesArray = JSONArray()
-            for (entry in batch) {
-                val obj = JSONObject()
-                obj.put("timestamp", entry.formattedTime)
-                obj.put("level", entry.level.name)
-                obj.put("tag", entry.tag)
-                obj.put("message", entry.message)
-                if (entry.throwableString != null) {
-                    obj.put("throwable", entry.throwableString)
-                }
-                entriesArray.put(obj)
-            }
-            json.put("entries", entriesArray)
-            val payloadBytes = json.toString().toByteArray(Charsets.UTF_8)
-            val nowMs = System.currentTimeMillis()
-
-            for (endpointUrl in REMOTE_LOG_ENDPOINTS) {
-                val backoff = endpointBackoffs[endpointUrl] ?: continue
-                if (backoff.isCoolingDown(nowMs)) continue
-                var conn: HttpURLConnection? = null
-                try {
-                    val url = URL(endpointUrl)
-                    conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 2500
-                        readTimeout = 2500
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    }
-                    conn.outputStream.use { os ->
-                        os.write(payloadBytes)
-                        os.flush()
-                    }
-                    val code = conn.responseCode
-                    if (code in 200..299) {
-                        backoff.recordSuccess()
-                        break
-                    } else {
-                        backoff.recordFailure(nowMs)
-                    }
-                } catch (_: Exception) {
-                    backoff.recordFailure(nowMs)
-                } finally {
-                    conn?.disconnect()
-                }
-            }
-        } catch (_: Exception) {}
     }
 
     fun d(tag: String, message: String) = addEntry(LogLevel.DEBUG, tag, message)
