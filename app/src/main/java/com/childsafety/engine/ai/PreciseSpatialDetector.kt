@@ -6,25 +6,51 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.RectF
 import android.graphics.Paint
-import com.childsafety.engine.logging.AppLogger
+import android.graphics.Rect
+import android.graphics.RectF
 import com.childsafety.engine.policy.SafetyCategory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
+/**
+ * Tier 2: NudeNet YOLOv8 spatial detector.
+ *
+ * Fixed 320x320 letterboxed input (2100 anchors). All per-frame buffers (input/output
+ * tensors, pixel scratch, candidate arrays) are pre-allocated; the ONNX input and output
+ * tensors wrap direct buffers and are reused across runs, so the hot path does not
+ * allocate except for the (small) final detection list.
+ */
 class PreciseSpatialDetector(
     private val context: Context,
+    private val primaryOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
     private val fallbackOnnxAssetPath: String = "models/nudenet_320n.onnx",
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
+        const val INPUT_SIZE = 320
+        private const val NUM_ANCHORS = 2100 // (320/8)^2 + (320/16)^2 + (320/32)^2
+        private const val NUM_CLASSES = 18
+        private const val NUM_CHANNELS = 4 + NUM_CLASSES
+        private const val PLANE = INPUT_SIZE * INPUT_SIZE
+
         private const val MAX_DETECTIONS = 60
+        private const val MAX_CANDIDATES = 256
+        private const val MAX_FACES = 32
         private const val IOU_THRESHOLD = 0.45f
+        private const val FACE_THRESHOLD = 0.25f
         private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
+
+        // YOLO letterbox gray
+        private const val PAD_VALUE = 114f / 255f
+
+        // The INT8 model is dynamically quantized (ConvInteger). On CPUs without a fast
+        // integer GEMM path it can be several times slower than FP32. If its warm-up median
+        // exceeds this budget the FP32 model is benchmarked too and the faster one is kept.
+        private const val INT8_SLOW_THRESHOLD_MS = 80L
+        private const val WARMUP_RUNS = 3
 
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
@@ -38,53 +64,197 @@ class PreciseSpatialDetector(
             }
         }
 
+        private fun mapNudeNetClassToCategory(classId: Int): SafetyCategory? {
+            return when (classId) {
+                0, 4, 6, 14, 15 -> SafetyCategory.EXPLICIT_SEXUAL
+                2, 3, 5, 13, 16, 17 -> SafetyCategory.NUDITY
+                else -> null
+            }
+        }
+
         private const val MODEL_RETRY_INTERVAL_MS = 30_000L
     }
 
     private var ortEnv: OrtEnvironment? = null
     private var ortSession: OrtSession? = null
     private var lastLoadAttemptMs = 0L
+    @Volatile private var loadInProgress = false
 
-    private var currentModelW = 288
-    private var currentModelH = 640
-    private var onnxFloatBuffer: FloatBuffer = FloatBuffer.allocate(1 * 3 * 288 * 640)
+    /** Asset path of the model that is actually running ("" until loaded). */
+    @Volatile var activeModelName: String = ""
+        private set
+
+    // Input: CHW float tensor over a reusable direct buffer. The padding area of
+    // inputArray is written once per geometry change, only the content rect per frame.
+    private val inputArray = FloatArray(3 * PLANE)
+    private val inputBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * PLANE * 4)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val outputArray = FloatArray(NUM_CHANNELS * NUM_ANCHORS)
+    private val outputBuffer: FloatBuffer = ByteBuffer.allocateDirect(NUM_CHANNELS * NUM_ANCHORS * 4)
+        .order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private var inputTensor: OnnxTensor? = null
+    private var outputTensor: OnnxTensor? = null
+    private var inputs: Map<String, OnnxTensor> = emptyMap()
+    private var pinnedOutputs: Map<String, OnnxTensor> = emptyMap()
+    private var usePinnedOutput = true
+
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
-    private var pixelBuffer = IntArray(288 * 640)
-    private var flatFloatArray = FloatArray(1 * 3 * 288 * 640)
+    private val contentPixels = IntArray(PLANE)
+    private var geometry: LetterboxGeometry? = null
+    private var contentBitmap: Bitmap? = null
+    private var contentCanvas: Canvas? = null
+    private val contentRect = Rect()
+    private val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    private var scaledBitmap = Bitmap.createBitmap(currentModelW, currentModelH, Bitmap.Config.ARGB_8888)
-    private var scaledCanvas = Canvas(scaledBitmap)
-    private val scaledPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
 
-    init {
-        tryLoadModels()
-    }
+    // Candidate / face scratch (source-normalized coordinates)
+    private val candScore = FloatArray(MAX_CANDIDATES)
+    private val candL = FloatArray(MAX_CANDIDATES)
+    private val candT = FloatArray(MAX_CANDIDATES)
+    private val candR = FloatArray(MAX_CANDIDATES)
+    private val candB = FloatArray(MAX_CANDIDATES)
+    private val candCls = IntArray(MAX_CANDIDATES)
+    private val nmsOrder = IntArray(MAX_CANDIDATES)
+    private val nmsKeep = IntArray(MAX_DETECTIONS)
+    private val faceL = FloatArray(MAX_FACES)
+    private val faceT = FloatArray(MAX_FACES)
+    private val faceR = FloatArray(MAX_FACES)
+    private val faceB = FloatArray(MAX_FACES)
 
-    private fun tryLoadModels() {
+    fun isModelLoaded(): Boolean = ortSession != null
+
+    /**
+     * Loads the INT8 model first (FP32 as fallback), creates the reusable tensors and runs
+     * warm-up inferences so the first real frame is not slow. Must be called off the main thread.
+     */
+    @Synchronized
+    fun ensureLoaded(): Boolean {
+        if (ortSession != null) return true
         try {
             val env = OrtEnvironment.getEnvironment()
-            val sessionOptions = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setMemoryPatternOptimization(true)
-                try {
-                    addNnapi()
-                    android.util.Log.i("SafetyEngine", "NNAPI Execution Provider successfully attached to ONNX FP32")
-                } catch (e: Exception) {
-                    android.util.Log.w("SafetyEngine", "NNAPI not available for ONNX FP32, falling back to CPU", e)
-                }
-                setIntraOpNumThreads(4)
-                setInterOpNumThreads(1)
-            }
-            val modelBytes = context.assets.open(fallbackOnnxAssetPath).readBytes()
-            ortSession = env.createSession(modelBytes, sessionOptions)
             ortEnv = env
-            android.util.Log.i("SafetyEngine", "Loaded FP32 ONNX model successfully!")
+            if (inputTensor == null) {
+                inputTensor = OnnxTensor.createTensor(
+                    env, inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+                )
+                outputTensor = OnnxTensor.createTensor(
+                    env, outputBuffer, longArrayOf(1, NUM_CHANNELS.toLong(), NUM_ANCHORS.toLong())
+                )
+            }
+            // Warm-up input: uniform letterbox gray
+            java.util.Arrays.fill(inputArray, PAD_VALUE)
+            geometry = null
+
+            var chosen: OrtSession? = null
+            var chosenName = ""
+            var chosenMs = Long.MAX_VALUE
+
+            createSession(env, primaryOnnxAssetPath)?.let { s ->
+                val ms = warmUp(s)
+                if (ms >= 0) { chosen = s; chosenName = primaryOnnxAssetPath; chosenMs = ms } else s.close()
+            }
+            if (chosen == null || chosenMs > INT8_SLOW_THRESHOLD_MS) {
+                createSession(env, fallbackOnnxAssetPath)?.let { s ->
+                    val ms = warmUp(s)
+                    if (ms >= 0 && ms < chosenMs) {
+                        chosen?.close()
+                        chosen = s; chosenName = fallbackOnnxAssetPath; chosenMs = ms
+                    } else {
+                        s.close()
+                    }
+                }
+            }
+
+            val session = chosen ?: return false
+            bindIo(session)
+            ortSession = session
+            activeModelName = chosenName
+            return true
         } catch (t: Throwable) {
-            android.util.Log.e("SafetyEngine", "Failed to load FP32 ONNX model: ${t.message}", t)
+            return false
         }
     }
 
-    fun isModelLoaded(): Boolean = ortSession != null
+    private fun createSession(env: OrtEnvironment, assetPath: String): OrtSession? {
+        return try {
+            val options = OrtSession.SessionOptions().apply {
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                setMemoryPatternOptimization(true)
+                setCPUArenaAllocator(true)
+                try { addNnapi() } catch (_: Exception) { }
+                // 2 performance cores: 4+ threads cause core thrashing and thermal buildup
+                setIntraOpNumThreads(2)
+                setInterOpNumThreads(1)
+            }
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            env.createSession(bytes, options)
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private fun bindIo(session: OrtSession) {
+        val inTensor = inputTensor ?: return
+        inputs = mapOf(session.inputNames.first() to inTensor)
+        pinnedOutputs = outputTensor?.let { mapOf(session.outputNames.first() to it) } ?: emptyMap()
+    }
+
+    /** Returns the median warm-up latency in ms, or -1 if the session cannot run. */
+    private fun warmUp(session: OrtSession): Long {
+        return try {
+            bindIo(session)
+            usePinnedOutput = true
+            runInference(session) // first run: graph/arena initialization, not timed
+            val samples = LongArray(WARMUP_RUNS)
+            for (i in 0 until WARMUP_RUNS) {
+                val t0 = System.nanoTime()
+                runInference(session)
+                samples[i] = (System.nanoTime() - t0) / 1_000_000
+            }
+            samples.sort()
+            samples[WARMUP_RUNS / 2]
+        } catch (t: Throwable) {
+            -1L
+        }
+    }
+
+    /** Copies inputArray into the tensor buffer, runs the session, leaves output in outputArray. */
+    private fun runInference(session: OrtSession) {
+        inputBuffer.clear()
+        inputBuffer.put(inputArray)
+        inputBuffer.rewind()
+
+        if (usePinnedOutput && pinnedOutputs.isNotEmpty()) {
+            try {
+                session.run(inputs, pinnedOutputs).close()
+                outputBuffer.rewind()
+                outputBuffer.get(outputArray)
+                return
+            } catch (t: Throwable) {
+                // Some EP/model combinations reject pre-bound outputs: fall back permanently.
+                usePinnedOutput = false
+            }
+        }
+        session.run(inputs).use { results ->
+            val fb = (results[0] as OnnxTensor).floatBuffer
+            fb.rewind()
+            fb.get(outputArray, 0, minOf(outputArray.size, fb.remaining()))
+        }
+    }
+
+    private fun prepareGeometry(srcW: Int, srcH: Int): LetterboxGeometry {
+        geometry?.let { if (it.matches(srcW, srcH)) return it }
+        val g = LetterboxGeometry(srcW, srcH, INPUT_SIZE)
+        java.util.Arrays.fill(inputArray, PAD_VALUE)
+        contentBitmap?.let { if (!it.isRecycled) it.recycle() }
+        val bmp = Bitmap.createBitmap(g.drawWidth, g.drawHeight, Bitmap.Config.ARGB_8888)
+        contentBitmap = bmp
+        contentCanvas = Canvas(bmp)
+        contentRect.set(0, 0, g.drawWidth, g.drawHeight)
+        geometry = g
+        return g
+    }
 
     /**
      * Detects objects in the source bitmap.
@@ -94,258 +264,160 @@ class PreciseSpatialDetector(
     @Synchronized
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult {
         val startTime = System.nanoTime()
-        val detections = mutableListOf<DetectedObject>()
-        var inferenceFailed = false
-
-        val srcW = srcBitmap.width
-        val srcH = srcBitmap.height
-        
-        // Restored to 120k: 76.8k caused the AI to miss details on the Exynos A33.
-        // 120k runs at ~160ms which is ~6 FPS, but retains much higher accuracy.
-        val maxPixels = 120_000
-        val aspect = srcW.toFloat() / srcH.toFloat()
-        
-        val targetH = (sqrt(maxPixels / aspect) / 32).roundToInt() * 32
-        val targetW = (targetH * aspect / 32).roundToInt() * 32
-
-        if (currentModelW != targetW || currentModelH != targetH || scaledBitmap.width != targetW || scaledBitmap.height != targetH) {
-            currentModelW = targetW
-            currentModelH = targetH
-            
-            val tensorElements = 1 * 3 * targetH * targetW
-            if (onnxFloatBuffer.capacity() != tensorElements) {
-                onnxFloatBuffer = FloatBuffer.allocate(tensorElements)
-            }
-            if (pixelBuffer.size != targetW * targetH) {
-                pixelBuffer = IntArray(targetW * targetH)
-            }
-            if (flatFloatArray.size < tensorElements) {
-                flatFloatArray = FloatArray(tensorElements)
-            }
-            
-            if (!scaledBitmap.isRecycled) scaledBitmap.recycle()
-            scaledBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-            scaledCanvas = Canvas(scaledBitmap)
-        }
-
-        scaledCanvas.drawBitmap(srcBitmap, null, RectF(0f, 0f, targetW.toFloat(), targetH.toFloat()), scaledPaint)
-        scaledBitmap.getPixels(pixelBuffer, 0, targetW, 0, 0, targetW, targetH)
 
         val session = ortSession
-        val env = ortEnv
-        if (session == null || env == null) {
+        if (session == null) {
             // Model unavailable: do not report a silent "safe" frame. Retry loading in the
             // background so a transient load failure cannot leave the engine blind forever.
-            inferenceFailed = true
             val now = System.currentTimeMillis()
-            if (now - lastLoadAttemptMs > MODEL_RETRY_INTERVAL_MS) {
+            if (!loadInProgress && now - lastLoadAttemptMs > MODEL_RETRY_INTERVAL_MS) {
                 lastLoadAttemptMs = now
-                Thread { tryLoadModels() }.start()
+                loadInProgress = true
+                Thread { try { ensureLoaded() } finally { loadInProgress = false } }.start()
             }
-        } else {
-            val totalPixels = targetW * targetH
-            var rIdx = 0
-            var gIdx = totalPixels
-            var bIdx = totalPixels * 2
+            return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
+        }
 
-            for (i in 0 until totalPixels) {
-                val px = pixelBuffer[i]
-                flatFloatArray[rIdx++] = normLookup[(px shr 16) and 0xFF]
-                flatFloatArray[gIdx++] = normLookup[(px shr 8) and 0xFF]
-                flatFloatArray[bIdx++] = normLookup[px and 0xFF]
+        val g = prepareGeometry(srcBitmap.width, srcBitmap.height)
+        val bmp = contentBitmap!!
+        contentCanvas!!.drawBitmap(srcBitmap, null, contentRect, scalePaint)
+        val dw = g.drawWidth
+        val dh = g.drawHeight
+        bmp.getPixels(contentPixels, 0, dw, 0, 0, dw, dh)
+
+        // Single pass: normalize + CHW pack into the content rect of the letterbox
+        val arr = inputArray
+        val lut = normLookup
+        var src = 0
+        for (y in 0 until dh) {
+            var dst = (y + g.padY) * INPUT_SIZE + g.padX
+            for (x in 0 until dw) {
+                val px = contentPixels[src++]
+                arr[dst] = lut[(px shr 16) and 0xFF]
+                arr[PLANE + dst] = lut[(px shr 8) and 0xFF]
+                arr[2 * PLANE + dst] = lut[px and 0xFF]
+                dst++
             }
+        }
 
-            val totalElements = totalPixels * 3
-            onnxFloatBuffer.position(0)
-            onnxFloatBuffer.limit(totalElements)
-            onnxFloatBuffer.put(flatFloatArray, 0, totalElements)
-            onnxFloatBuffer.position(0)
-            onnxFloatBuffer.limit(totalElements)
-
-            val candidateDetections = mutableListOf<DetectedObject>()
-            var inputTensor: OnnxTensor? = null
-            try {
-                inputTensor = OnnxTensor.createTensor(env, onnxFloatBuffer, longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
-                val results = session.run(mapOf(session.inputNames.iterator().next() to inputTensor))
-
-                try {
-                    val rawOutput = results[0].value
-
-                    if (rawOutput is Array<*> && rawOutput.isNotEmpty() && rawOutput[0] is Array<*>) {
-                        @Suppress("UNCHECKED_CAST")
-                        val matrix = rawOutput[0] as Array<FloatArray>
-                        val numPredictions = matrix[0].size
-
-                        val detectedFaces = mutableListOf<RectF>()
-
-                        for (col in 0 until numPredictions) {
-                            val femaleFace = matrix[4 + 1][col]
-                            val maleFace = matrix[4 + 12][col]
-                            val faceScore = max(femaleFace, maleFace)
-                            if (faceScore >= 0.25f) {
-                                val cx = matrix[0][col]
-                                val cy = matrix[1][col]
-                                val w = matrix[2][col]
-                                val h = matrix[3][col]
-                                val normalFace = RectF(
-                                    ((cx - w / 2f) / targetW.toFloat()).coerceIn(0f, 1f),
-                                    ((cy - h / 2f) / targetH.toFloat()).coerceIn(0f, 1f),
-                                    ((cx + w / 2f) / targetW.toFloat()).coerceIn(0f, 1f),
-                                    ((cy + h / 2f) / targetH.toFloat()).coerceIn(0f, 1f)
-                                )
-                                detectedFaces.add(normalFace)
-                            }
-                        }
-
-                        for (col in 0 until numPredictions) {
-                            var bestSensitiveScore = 0f
-                            var bestSensitiveClassId = -1
-
-                            for (cls in SENSITIVE_CLASSES) {
-                                val score = matrix[4 + cls][col]
-                                if (score > bestSensitiveScore) {
-                                    bestSensitiveScore = score
-                                    bestSensitiveClassId = cls
-                                }
-                            }
-
-                            val classThreshold = getPerClassThreshold(bestSensitiveClassId)
-                            if (bestSensitiveScore >= classThreshold && bestSensitiveClassId != -1) {
-                                val cx = matrix[0][col]
-                                val cy = matrix[1][col]
-                                val w = matrix[2][col]
-                                val h = matrix[3][col]
-
-                                val normalRect = RectF(
-                                    ((cx - w / 2f) / targetW.toFloat()).coerceIn(0f, 1f),
-                                    ((cy - h / 2f) / targetH.toFloat()).coerceIn(0f, 1f),
-                                    ((cx + w / 2f) / targetW.toFloat()).coerceIn(0f, 1f),
-                                    ((cy + h / 2f) / targetH.toFloat()).coerceIn(0f, 1f)
-                                )
-
-                                val boxArea = normalRect.width() * normalRect.height()
-                                if (boxArea < 0.00010f || normalRect.width() < 0.009f || normalRect.height() < 0.009f) continue
-
-                                var isPortraitFalseAlarm = false
-                                val candCenterX = normalRect.centerX()
-                                val candCenterY = normalRect.centerY()
-
-                                // High-confidence detections are never suppressed as portrait false
-                                // alarms: a missed explicit region is worse than an extra mask.
-                                for (face in detectedFaces) {
-                                    if (bestSensitiveScore >= 0.55f) break
-                                    if (calculateIoU(face, normalRect) > 0.12f) {
-                                        isPortraitFalseAlarm = true
-                                        break
-                                    }
-                                    val faceH = face.height()
-                                    val neckBottom = face.bottom + faceH * 1.25f
-                                    val neckLeft = face.left - face.width() * 0.35f
-                                    val neckRight = face.right + face.width() * 0.35f
-                                    if (candCenterX in neckLeft..neckRight && candCenterY in face.top..neckBottom) {
-                                        if (bestSensitiveClassId in intArrayOf(5, 13) && bestSensitiveScore < 0.50f) {
-                                            isPortraitFalseAlarm = true
-                                            break
-                                        }
-                                    }
-                                }
-
-                                if (isPortraitFalseAlarm) continue
-
-                                val category = mapNudeNetClassToCategory(bestSensitiveClassId)
-                                if (category != null) {
-                                    candidateDetections.add(DetectedObject(category, bestSensitiveScore, normalRect))
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    results.close()
-                }
-            } catch (t: Throwable) {
-                // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
-                inferenceFailed = true
-                AppLogger.e("SafetyEngine", "ONNX execution failed: ${t.message}", t)
-            } finally {
-                inputTensor?.close()
-            }
-
-            val filtered = applyNms(candidateDetections)
-            detections.addAll(filtered)
-            if (detections.isNotEmpty()) {
-                AppLogger.i("SafetyEngine", "Valid AI Detections: ${detections.size}")
-            }
+        var inferenceFailed = false
+        var detections: List<DetectedObject> = emptyList()
+        try {
+            runInference(session)
+            detections = decode(g)
+        } catch (t: Throwable) {
+            // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
+            inferenceFailed = true
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
 
-    private fun applyNms(candidates: List<DetectedObject>): List<DetectedObject> {
-        if (candidates.isEmpty()) return emptyList()
-        val sorted = candidates.sortedByDescending { it.confidence }
-        val selected = mutableListOf<DetectedObject>()
+    private fun decode(g: LetterboxGeometry): List<DetectedObject> {
+        val out = outputArray
+        val n = NUM_ANCHORS
 
-        for (candidate in sorted) {
-            var shouldSelect = true
-            for (chosen in selected) {
-                if (calculateIoU(chosen.boundingBox, candidate.boundingBox) > IOU_THRESHOLD) {
-                    shouldSelect = false
-                    break
-                }
-            }
-            if (shouldSelect) {
-                selected.add(candidate)
-                if (selected.size >= MAX_DETECTIONS) break
+        // Pass 1: faces (for portrait false-alarm suppression)
+        var faceCount = 0
+        for (col in 0 until n) {
+            val faceScore = max(out[(4 + 1) * n + col], out[(4 + 12) * n + col])
+            if (faceScore >= FACE_THRESHOLD && faceCount < MAX_FACES) {
+                val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
+                faceL[faceCount] = g.toNormX(cx - w / 2f)
+                faceT[faceCount] = g.toNormY(cy - h / 2f)
+                faceR[faceCount] = g.toNormX(cx + w / 2f)
+                faceB[faceCount] = g.toNormY(cy + h / 2f)
+                faceCount++
             }
         }
-        return selected
-    }
 
-    private fun calculateIoU(boxA: RectF, boxB: RectF): Float {
-        val xA = max(boxA.left, boxB.left)
-        val yA = max(boxA.top, boxB.top)
-        val xB = min(boxA.right, boxB.right)
-        val yB = min(boxA.bottom, boxB.bottom)
+        // Pass 2: sensitive candidates, early-rejected by per-class threshold
+        var count = 0
+        for (col in 0 until n) {
+            var best = 0f
+            var cls = -1
+            for (c in SENSITIVE_CLASSES) {
+                val s = out[(4 + c) * n + col]
+                if (s > best) { best = s; cls = c }
+            }
+            if (cls == -1 || best < classThreshold[cls]) continue
 
-        val interArea = max(0f, xB - xA) * max(0f, yB - yA)
-        val boxAArea = max(0f, boxA.right - boxA.left) * max(0f, boxA.bottom - boxA.top)
-        val boxBArea = max(0f, boxB.right - boxB.left) * max(0f, boxB.bottom - boxB.top)
-        val unionArea = boxAArea + boxBArea - interArea
+            val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
+            val l = g.toNormX(cx - w / 2f)
+            val t = g.toNormY(cy - h / 2f)
+            val r = g.toNormX(cx + w / 2f)
+            val b = g.toNormY(cy + h / 2f)
+            val bw = r - l
+            val bh = b - t
+            if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
 
-        return if (unionArea <= 0f) 0f else interArea / unionArea
-    }
+            // High-confidence detections are never suppressed as portrait false
+            // alarms: a missed explicit region is worse than an extra mask.
+            if (best < 0.55f && isPortraitFalseAlarm(l, t, r, b, cls, best, faceCount)) continue
 
-    private fun mapNudeNetClassToCategory(classId: Int): SafetyCategory? {
-        return when (classId) {
-            0 -> SafetyCategory.EXPLICIT_SEXUAL
-            1 -> null
-            2 -> SafetyCategory.NUDITY
-            3 -> SafetyCategory.NUDITY
-            4 -> SafetyCategory.EXPLICIT_SEXUAL
-            5 -> SafetyCategory.NUDITY
-            6 -> SafetyCategory.EXPLICIT_SEXUAL
-            7 -> null
-            8 -> null
-            9, 10 -> null
-            11 -> null
-            12 -> null
-            13 -> SafetyCategory.NUDITY
-            14 -> SafetyCategory.EXPLICIT_SEXUAL
-            15 -> SafetyCategory.EXPLICIT_SEXUAL
-            16 -> SafetyCategory.NUDITY
-            17 -> SafetyCategory.NUDITY
-            else -> null
+            var slot = count
+            if (count >= MAX_CANDIDATES) {
+                // Full: replace the weakest candidate if this one is stronger
+                var minIdx = 0
+                for (i in 1 until MAX_CANDIDATES) if (candScore[i] < candScore[minIdx]) minIdx = i
+                if (candScore[minIdx] >= best) continue
+                slot = minIdx
+            } else {
+                count++
+            }
+            candScore[slot] = best; candCls[slot] = cls
+            candL[slot] = l; candT[slot] = t; candR[slot] = r; candB[slot] = b
         }
+        if (count == 0) return emptyList()
+
+        val kept = DetectionMath.greedyNms(
+            candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS
+        )
+        val result = ArrayList<DetectedObject>(kept)
+        for (k in 0 until kept) {
+            val i = nmsKeep[k]
+            val category = mapNudeNetClassToCategory(candCls[i]) ?: continue
+            result.add(DetectedObject(category, candScore[i], RectF(candL[i], candT[i], candR[i], candB[i])))
+        }
+        return result
     }
 
+    private fun isPortraitFalseAlarm(
+        l: Float, t: Float, r: Float, b: Float, cls: Int, score: Float, faceCount: Int
+    ): Boolean {
+        val cx = (l + r) / 2f
+        val cy = (t + b) / 2f
+        for (f in 0 until faceCount) {
+            if (DetectionMath.iou(faceL[f], faceT[f], faceR[f], faceB[f], l, t, r, b) > 0.12f) return true
+            val fw = faceR[f] - faceL[f]
+            val fh = faceB[f] - faceT[f]
+            val neckBottom = faceB[f] + fh * 1.25f
+            val neckLeft = faceL[f] - fw * 0.35f
+            val neckRight = faceR[f] + fw * 0.35f
+            if (cx in neckLeft..neckRight && cy in faceT[f]..neckBottom) {
+                if ((cls == 5 || cls == 13) && score < 0.50f) return true
+            }
+        }
+        return false
+    }
+
+    @Synchronized
     fun close() {
-        ortSession?.close()
+        try { ortSession?.close() } catch (_: Throwable) { }
         ortSession = null
-        ortEnv?.close()
+        try { inputTensor?.close() } catch (_: Throwable) { }
+        try { outputTensor?.close() } catch (_: Throwable) { }
+        inputTensor = null
+        outputTensor = null
+        inputs = emptyMap()
+        pinnedOutputs = emptyMap()
+        try { ortEnv?.close() } catch (_: Throwable) { }
         ortEnv = null
-        if (!scaledBitmap.isRecycled) {
-            scaledBitmap.recycle()
-        }
+        activeModelName = ""
+        contentBitmap?.let { if (!it.isRecycled) it.recycle() }
+        contentBitmap = null
+        contentCanvas = null
+        geometry = null
     }
 }

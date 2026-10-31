@@ -19,6 +19,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
@@ -28,14 +37,27 @@ import com.childsafety.engine.ui.MainScreen
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var securityManager: ParentalSecurityManager
+    // Keystore access and PBKDF2 (100k iterations) are far too slow for the main thread:
+    // the manager is created and every PIN operation runs on a background dispatcher.
+    private val securityManager: kotlinx.coroutines.Deferred<ParentalSecurityManager> by lazy {
+        lifecycleScope.async(Dispatchers.Default) {
+            ParentalSecurityManager(applicationContext).also { manager ->
+                // Set default PIN to 1234 if fresh install
+                if (!manager.isPinConfigured()) manager.setPin("1234")
+            }
+        }
+    }
+
+    private fun withSecurity(block: suspend (ParentalSecurityManager) -> Unit) {
+        lifecycleScope.launch { block(securityManager.await()) }
+    }
 
     private var selectedProfile by mutableStateOf(ParentalProfile.STRICT)
     private var isServiceRunning by mutableStateOf(false)
     private var hasOverlayPermission by mutableStateOf(false)
     private var hasNotificationPermission by mutableStateOf(true)
     private var isBatteryOptimizationIgnored by mutableStateOf(true)
-    private var isPinConfigured by mutableStateOf(false)
+    private var isPinConfigured by mutableStateOf(true) // a default PIN is always provisioned
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -67,29 +89,26 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
 
-        securityManager = ParentalSecurityManager(this)
-        isPinConfigured = securityManager.isPinConfigured()
-
-        // Set default PIN to 1234 if fresh install
-        if (!isPinConfigured) {
-            securityManager.setPin("1234")
-            isPinConfigured = true
-        }
+        withSecurity { isPinConfigured = true }
 
         checkPermissions()
 
         setContent {
-            val serviceRunningByFlow by MediaProjectionService.isRunningFlow.collectAsState()
+            val serviceRunningByFlow by MediaProjectionService.isRunningFlow.collectAsStateWithLifecycle()
             val effectiveServiceRunning = serviceRunningByFlow || isServiceRunning
             var lockoutSeconds by remember { mutableStateOf(0L) }
             var generatedRecoveryCode by remember { mutableStateOf<String?>(null) }
 
-            // Periodically check lockout status
-            LaunchedEffect(Unit) {
-                while (true) {
-                    val (isLocked, remainingSec, _) = securityManager.getLockoutStatus()
-                    lockoutSeconds = if (isLocked) remainingSec else 0L
-                    kotlinx.coroutines.delay(1000)
+            // Periodically check lockout status, only while the screen is visible
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(lifecycleOwner) {
+                val manager = securityManager.await()
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        val (isLocked, remainingSec, _) = withContext(Dispatchers.Default) { manager.getLockoutStatus() }
+                        lockoutSeconds = if (isLocked) remainingSec else 0L
+                        kotlinx.coroutines.delay(1000)
+                    }
                 }
             }
 
@@ -124,33 +143,39 @@ class MainActivity : ComponentActivity() {
                         startProtectionService()
                     },
                     onVerifyPinAndStop = { enteredPin, callback ->
-                        val isValid = securityManager.verifyPin(enteredPin)
-                        if (isValid) {
-                            stopProtectionService()
-                            callback(true)
-                            Toast.makeText(this, "Védelem leállítva.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val (isLocked, remainingSec, _) = securityManager.getLockoutStatus()
-                            lockoutSeconds = if (isLocked) remainingSec else 0L
-                            callback(false)
+                        withSecurity { manager ->
+                            val isValid = withContext(Dispatchers.Default) { manager.verifyPin(enteredPin) }
+                            if (isValid) {
+                                stopProtectionService()
+                                callback(true)
+                                Toast.makeText(this@MainActivity, "Védelem leállítva.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val (isLocked, remainingSec, _) = withContext(Dispatchers.Default) { manager.getLockoutStatus() }
+                                lockoutSeconds = if (isLocked) remainingSec else 0L
+                                callback(false)
+                            }
                         }
                     },
                     onVerifyRecoveryAndStop = { code, callback ->
-                        val isValid = securityManager.verifyRecoveryCode(code)
-                        if (isValid) {
-                            stopProtectionService()
-                            callback(true)
-                            Toast.makeText(this, "Védelem feloldva helyreállító kóddal.", Toast.LENGTH_LONG).show()
-                        } else {
-                            callback(false)
+                        withSecurity { manager ->
+                            val isValid = withContext(Dispatchers.Default) { manager.verifyRecoveryCode(code) }
+                            if (isValid) {
+                                stopProtectionService()
+                                callback(true)
+                                Toast.makeText(this@MainActivity, "Védelem feloldva helyreállító kóddal.", Toast.LENGTH_LONG).show()
+                            } else {
+                                callback(false)
+                            }
                         }
                     },
                     onSaveNewPin = { newPin ->
-                        val recoveryCode = securityManager.setPin(newPin)
-                        if (recoveryCode != null) {
-                            isPinConfigured = true
-                            generatedRecoveryCode = recoveryCode
-                            Toast.makeText(this, "Új szülői PIN beállítva!", Toast.LENGTH_SHORT).show()
+                        withSecurity { manager ->
+                            val recoveryCode = withContext(Dispatchers.Default) { manager.setPin(newPin) }
+                            if (recoveryCode != null) {
+                                isPinConfigured = true
+                                generatedRecoveryCode = recoveryCode
+                                Toast.makeText(this@MainActivity, "Új szülői PIN beállítva!", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     onTriggerTestStack = {

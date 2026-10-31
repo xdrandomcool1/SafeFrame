@@ -27,7 +27,8 @@ data class EngineMetricsSnapshot(
     val batteryPct: Float = 0f,
     val batteryTempC: Float = 0f,
     val isRunning: Boolean = false,
-    val skipRatioPercent: Float = 0f
+    val skipRatioPercent: Float = 0f,
+    val activeModel: String = ""
 )
 
 object PerformanceMonitor {
@@ -113,7 +114,8 @@ object PerformanceMonitor {
                 batteryPct = hw?.batteryPct ?: 0f,
                 batteryTempC = hw?.batteryTempC ?: 0f,
                 isRunning = true,
-                skipRatioPercent = (skipRatio * 10).toInt() / 10f
+                skipRatioPercent = (skipRatio * 10).toInt() / 10f,
+                activeModel = activeModel
             )
 
             _metrics.value = snapshot
@@ -131,9 +133,15 @@ object PerformanceMonitor {
         }
     }
 
+    @Volatile private var activeModel: String = ""
+
     fun setEngineRunning(running: Boolean) {
         _metrics.value = _metrics.value.copy(isRunning = running)
-        AppLogger.i("PerfMetrics", "Engine state changed: isRunning=$running")
+    }
+
+    fun setActiveModel(assetPath: String) {
+        activeModel = assetPath.substringAfterLast('/')
+        _metrics.value = _metrics.value.copy(activeModel = activeModel)
     }
 
     fun reset() {

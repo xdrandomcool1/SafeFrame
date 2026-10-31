@@ -1,9 +1,7 @@
 package com.childsafety.engine.overlay
 
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -28,15 +26,11 @@ class MaskPlateView(context: Context) : View(context) {
     var isStackedMode: Boolean = false
     val isDragging: Boolean = false
 
-    private val blackPaint = Paint().apply {
-        color = Color.BLACK
-        style = Paint.Style.FILL
-    }
-
     init {
-        // Enforce 100% solid black background at the View level
+        // 100% solid black background at the View level: the background is the only fill,
+        // so onDraw is skipped entirely (one opaque pass per plate instead of three).
         setBackgroundColor(Color.BLACK)
-        setWillNotDraw(false)
+        setWillNotDraw(true)
         alpha = 1.0f
     }
 
@@ -51,13 +45,6 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        // 100% solid, pitch-black rectangle - strictly no opacity / no translucency
-        canvas.drawColor(Color.BLACK)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), blackPaint)
-    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped

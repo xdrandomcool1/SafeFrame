@@ -1,0 +1,4 @@
+# Startup + hot-path baseline profile (hand-written; Compose/AndroidX libraries ship their own).
+# AOT-compiles the app's own classes so cold start and the first frames are not interpreted.
+HSPLcom/childsafety/engine/**;->**(**)**
+Lcom/childsafety/engine/**;

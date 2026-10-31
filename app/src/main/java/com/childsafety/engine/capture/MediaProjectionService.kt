@@ -194,7 +194,6 @@ class MediaProjectionService : Service() {
     private fun startCapture(resultCode: Int, resultData: Intent) {
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val projection = projectionManager.getMediaProjection(resultCode, resultData) ?: run {
-            android.util.Log.e("MediaProjectionService", "Failed to obtain MediaProjection instance!")
             stopSelf()
             return
         }
@@ -210,7 +209,6 @@ class MediaProjectionService : Service() {
         // Must register MediaProjection.Callback BEFORE calling createVirtualDisplay()
         val callback = object : MediaProjection.Callback() {
             override fun onStop() {
-                android.util.Log.i("MediaProjectionService", "MediaProjection stopped by system")
                 // Do not stopSelf() here: prevents premature service shutdown when the phone screen turns off.
                 // The service remains active in foreground until explicitly stopped via parental PIN.
             }
@@ -257,7 +255,6 @@ class MediaProjectionService : Service() {
             null,
             handler
         )
-        android.util.Log.i("MediaProjectionService", "VirtualDisplay successfully created and capturing.")
     }
 
     private fun stopCapture() {

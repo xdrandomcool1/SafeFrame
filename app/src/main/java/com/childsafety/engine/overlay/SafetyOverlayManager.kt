@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
-import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
@@ -269,10 +268,7 @@ class SafetyOverlayManager(private val context: Context) {
 
             try {
                 windowManager.addView(plate, params)
-                AppLogger.i("Overlay", "Created 100% opaque black mask at ($initialX, $initialY, ${initialW}x$initialH) for ${newMask.category}")
-            } catch (e: Exception) {
-                AppLogger.e("Overlay", "Failed adding mask plate to WindowManager: ${e.message}", e)
-                e.printStackTrace()
+            } catch (_: Exception) {
             }
         }
 
@@ -283,7 +279,6 @@ class SafetyOverlayManager(private val context: Context) {
             if (tp !in matchedPlates && (now - tp.lastSeenMs > 1000L)) {
                 try {
                     windowManager.removeView(tp.plate)
-                    AppLogger.d("Overlay", "Dismissed expired mask plate")
                 } catch (e: Exception) {}
                 it.remove()
             }
@@ -411,11 +406,12 @@ class SafetyOverlayManager(private val context: Context) {
     }
 
     private fun updateStackIndices() {
+        // Plates are a solid opaque background; stack indices do not affect drawing, so no
+        // invalidation is needed here (it used to redraw every plate on every frame).
         val total = trackedPlates.size
         for ((i, tp) in trackedPlates.withIndex()) {
             tp.plate.stackIndex = i + 1
             tp.plate.stackTotal = total
-            tp.plate.postInvalidate()
         }
     }
 

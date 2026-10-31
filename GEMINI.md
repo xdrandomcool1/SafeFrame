@@ -49,7 +49,9 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Primary Model (Always First):** `models/nudenet_320n_int8.onnx` (~3.2 MB, INT8 quantized).
   - Uses 8-bit integer SIMD instructions (NEON SDOT/UDOT/SMMLA).
   - Slashes memory bandwidth by 75% compared to FP32.
-- **Fallback Model:** `models/nudenet_320n.onnx` (~12.1 MB, FP32). Only load if INT8 fails.
+- **Fallback Model:** `models/nudenet_320n.onnx` (~12.1 MB, FP32). Loaded if INT8 fails to load/run, **or** if the INT8 warm-up median exceeds 80 ms - then FP32 is warmed up too and the faster session is kept. (The INT8 model is *dynamically* quantized; its `ConvInteger` kernels measured ~13x slower than FP32 on an x86 host. ARM behaviour must be confirmed on-device.) The active model is shown on the Metrics screen.
+- **Unused models** (`fine_tuned_safety_detector.onnx`, the two `.tflite` files) are not shipped in the APK; they live in `models/unused_assets/`. The TFLite runtime dependency was removed (it was never instantiated).
+- **Warm-up:** model load + 1 untimed and 3 timed warm-up inferences run on the single inference lane when the service starts (frames are dropped meanwhile), never on the main thread.
 - **Execution Providers:**
   - Enable NNAPI (`sessionOptions.addNnapi()`) wrapped in `try/catch` to offload to NPU/DSP when available.
   - CPU Threading: `setIntraOpNumThreads(2)` (2 performance cores). Do not use 4+ threads as it causes core thrashing and thermal buildup.
@@ -59,13 +61,16 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Always use fixed $320 \times 320$ letterbox:**
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
-  - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets.
+  - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
+- **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 
-### C. Frame Rate (FPS) & CPU Sleep
+### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)
 - **Active Motion / Scrolling:** Target **5 FPS** (`minFrameIntervalMs = 200ms`).
   - 40ms inference + 160ms CPU idle sleep = ~20% duty cycle.
   - Keeps battery temperature under 35°C even during prolonged use.
-- **Still / Reading Mode:** Target **2 FPS** (`500ms`) or temporal change skip (`< 1.2` delta).
+  - **Motion boost:** 8 FPS only while the measured battery temperature is <= 35 °C (unknown temperature never boosts).
+- **Settling (4-10 static frames):** 5 FPS.
+- **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8); a forced full rescan still runs every 2 s.
 
 ---
 
@@ -74,12 +79,14 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 | Class ID | Description | Threshold | Action |
 | :--- | :--- | :--- | :--- |
-| `4, 14, 6` | Exposed Genitalia / Anus | **0.35f** | Solid Shield / Fullscreen Block |
-| `3, 2` | Exposed Female Breasts / Buttocks | **0.38f** | Solid Shield |
-| `0, 15` | Covered Genitalia / Covered Anus | **0.40f** | Solid Shield |
-| `16, 17` | Covered Breasts / Covered Buttocks | **0.48f** | Solid Shield (filters regular t-shirts/leggings) |
-| `5` | Male Breast Exposed | **0.52f** | Solid Shield (filters shirtless sports/beach) |
-| `13` | Belly Exposed | **0.58f** | Solid Shield (filters crop tops, normal bellies) |
+| `4, 14, 6` | Exposed Genitalia / Anus | **0.30f** | Solid Shield / Fullscreen Block |
+| `3, 2` | Exposed Female Breasts / Buttocks | **0.32f** | Solid Shield |
+| `0, 15` | Covered Genitalia / Covered Anus | **0.35f** | Solid Shield |
+| `16, 17` | Covered Breasts / Covered Buttocks | **0.38f** | Solid Shield |
+| `5` | Male Breast Exposed | **0.50f** | Solid Shield (filters shirtless sports/beach) |
+| `13` | Belly Exposed | **0.55f** | Solid Shield (filters crop tops, normal bellies) |
+
+> These are the values actually in code (`PreciseSpatialDetector.getPerClassThreshold`), confirmed by the owner in v0.3.0. Earlier revisions of this table listed higher values that were never in the shipped code.
 
 ---
 

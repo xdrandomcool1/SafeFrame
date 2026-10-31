@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -44,7 +45,7 @@ enum class LogFilterType {
 @Composable
 fun DevLogsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val logs by AppLogger.logs.collectAsState()
+    val logs by AppLogger.logs.collectAsStateWithLifecycle()
     var selectedFilter by remember { mutableStateOf(LogFilterType.ALL) }
     val listState = rememberLazyListState()
 

@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -33,7 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 @Composable
 fun MetricsDashboard(metricsFlow: StateFlow<EngineMetricsSnapshot>, modifier: Modifier = Modifier) {
-    val metrics by metricsFlow.collectAsState()
+    val metrics by metricsFlow.collectAsStateWithLifecycle()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),

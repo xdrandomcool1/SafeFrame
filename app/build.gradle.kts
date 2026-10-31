@@ -11,12 +11,17 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.1.13"
+        versionCode = 31
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        ndk {
+            // Physical targets are arm64 (A33, Poco); armeabi-v7a for older phones, x86_64 for
+            // the emulator. 32-bit x86 only added ~27 MB of ONNX Runtime to every APK.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 
@@ -86,7 +91,6 @@ android {
     }
 
     androidResources {
-        noCompress += "tflite"
         noCompress += "onnx"
     }
 
@@ -101,6 +105,9 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    // Installs the bundled baseline profile (src/main/baseline-prof.txt) for faster cold start
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.activity:activity-compose:1.8.2")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
 
@@ -118,12 +125,6 @@ dependencies {
 
     // ONNX Runtime Mobile for Real-World AI Models (NudeNet, YOLOv8)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
-
-    // LiteRT / TensorFlow Lite Runtime + GPU Delegate
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
-    implementation("org.tensorflow:tensorflow-lite-gpu:2.14.0")
-    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.14.0")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

@@ -7,7 +7,6 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.SystemClock
 import com.childsafety.engine.ai.SafetyCascadeEngine
-import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
@@ -45,7 +44,6 @@ class ScreenFrameProcessor(
     private val bufferPool = FrameBufferPool(captureWidth, captureHeight)
 
     private var unpackBuffer: ByteBuffer? = null
-    private var rowBuffer: ByteArray? = null
 
     private var lastProcessTimestamp = 0L
 
@@ -59,6 +57,19 @@ class ScreenFrameProcessor(
 
     @Volatile
     private var released = false
+
+    init {
+        // Model load + warm-up runs on the single inference lane before any frame is
+        // accepted (isProcessing drops frames meanwhile), keeping it off the main thread.
+        isProcessing = true
+        scope.launch {
+            try {
+                if (!released) cascadeEngine.warmUp()
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
 
     override fun onImageAvailable(reader: ImageReader) {
         val image = try {
@@ -96,7 +107,6 @@ class ScreenFrameProcessor(
             bufferPool.release(bitmap)
             return
         } catch (e: Exception) {
-            AppLogger.w("ScreenFrameProcessor", "copyImageToBitmap non-fatal error: ${e.message}")
             bufferPool.release(bitmap)
             return
         } finally {
@@ -115,9 +125,7 @@ class ScreenFrameProcessor(
                 if (!isPaused && !released) {
                     processBitmap(bitmap, recommendedFps)
                 }
-            } catch (e: Exception) {
-                AppLogger.e("ScreenFrameProcessor", "processBitmap error: ${e.message}", e)
-                e.printStackTrace()
+            } catch (_: Exception) {
             } finally {
                 bufferPool.release(bitmap)
                 isProcessing = false
@@ -151,26 +159,21 @@ class ScreenFrameProcessor(
             val rowLen = imgW * pixelStride
             val totalBytes = imgW * imgH * 4
 
-            if (unpackBuffer == null || unpackBuffer!!.capacity() < totalBytes) {
-                unpackBuffer = ByteBuffer.allocateDirect(totalBytes).apply {
-                    order(ByteOrder.nativeOrder())
-                }
-            }
-            if (rowBuffer == null || rowBuffer!!.size < rowLen) {
-                rowBuffer = ByteArray(rowLen)
-            }
+            val unpack = unpackBuffer?.takeIf { it.capacity() >= totalBytes }
+                ?: ByteBuffer.allocateDirect(totalBytes).order(ByteOrder.nativeOrder()).also { unpackBuffer = it }
+            unpack.clear()
 
-            val currentUnpack = unpackBuffer!!
-            val currentRow = rowBuffer!!
-            currentUnpack.rewind()
-
+            // Direct-to-direct bulk copy per row (no intermediate heap array)
+            val capacity = buffer.capacity()
             for (y in 0 until imgH) {
-                buffer.position(y * rowStride)
-                buffer.get(currentRow, 0, rowLen)
-                currentUnpack.put(currentRow, 0, rowLen)
+                val start = y * rowStride
+                buffer.limit(start + rowLen)
+                buffer.position(start)
+                unpack.put(buffer)
             }
-            currentUnpack.rewind()
-            bitmap.copyPixelsFromBuffer(currentUnpack)
+            buffer.limit(capacity)
+            unpack.flip()
+            bitmap.copyPixelsFromBuffer(unpack)
         }
     }
 
@@ -190,10 +193,6 @@ class ScreenFrameProcessor(
             rawMasks = policyDecision.regionsToMask,
             isFullScreenBlocked = policyDecision.isFullScreenBlocked
         )
-
-        if (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked) {
-            AppLogger.i("Policy", "Mask decision: ${policyDecision.regionsToMask.size} regions masked, fullBlock=${policyDecision.isFullScreenBlocked}, trigger=${policyDecision.triggerCategory?.displayName}")
-        }
 
         // Log Metrics for benchmarking
         PerformanceMonitor.recordFrame(

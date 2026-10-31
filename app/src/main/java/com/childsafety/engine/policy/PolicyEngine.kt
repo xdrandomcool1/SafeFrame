@@ -3,7 +3,6 @@ package com.childsafety.engine.policy
 import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.ai.CascadeEvaluationResult
-import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
 
@@ -65,7 +64,6 @@ class PolicyEngine(
         // evaluate this frame as safe. Hold the previous decision; if nothing is masked
         // yet, fall back to masking whatever the last good frame detected.
         if (evaluation.inferenceFailed) {
-            AppLogger.w("Policy", "Inference failed - holding last decision (fail-closed)")
             if (lastDecision.regionsToMask.isEmpty() && lastDecision.isFullScreenBlocked.not() && evaluation.detections.isNotEmpty()) {
                 // Nothing active yet, but we have stale detections from the failed run:
                 // re-evaluate them through the normal path so protection is not lost.

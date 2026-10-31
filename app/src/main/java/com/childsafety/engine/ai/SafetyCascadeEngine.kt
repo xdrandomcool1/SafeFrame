@@ -2,6 +2,7 @@ package com.childsafety.engine.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.childsafety.engine.metrics.PerformanceMonitor
 
 /**
  * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
@@ -10,7 +11,6 @@ import android.graphics.Bitmap
 class SafetyCascadeEngine(
     context: Context,
     val changeDetector: ChangeDetector = ChangeDetector(),
-    val tinyClassifier: TinySafetyClassifier? = null,
     val spatialDetector: PreciseSpatialDetector = PreciseSpatialDetector(context)
 ) {
     private var lastInferenceLatencyMs: Long = 5L
@@ -26,6 +26,28 @@ class SafetyCascadeEngine(
         // full AI scan at this interval so a stuck "unchanged" state can never leave the
         // engine blind indefinitely.
         private const val FORCED_RESCAN_INTERVAL_MS = 2000L
+
+        // Frame-rate policy (see GEMINI.md section 3C)
+        const val FPS_STILL = 2
+        const val FPS_DEFAULT = 5
+        const val FPS_MOTION_BOOST = 8
+        // Motion boost is only allowed while the battery is at or below this temperature
+        const val BOOST_MAX_BATTERY_TEMP_C = 35f
+
+        fun recommendedFps(consecutiveStaticFrames: Int, batteryTempC: Float): Int = when {
+            consecutiveStaticFrames > 10 -> FPS_STILL
+            consecutiveStaticFrames > 3 -> FPS_DEFAULT
+            // Unknown temperature (0 before the first sample) never boosts
+            batteryTempC in 1f..BOOST_MAX_BATTERY_TEMP_C -> FPS_MOTION_BOOST
+            else -> FPS_DEFAULT
+        }
+    }
+
+    /** Loads the model and runs warm-up inferences. Call once off the main thread. */
+    fun warmUp(): Boolean {
+        val ok = spatialDetector.ensureLoaded()
+        PerformanceMonitor.setActiveModel(spatialDetector.activeModelName)
+        return ok
     }
 
     /**
@@ -88,25 +110,16 @@ class SafetyCascadeEngine(
     }
 
     /**
-     * Recommends optimal FPS target based on recent motion and static frame count:
-     * - Minimum 5 FPS at all times (200ms interval) as strictly requested by user.
-     * - Active motion/scrolling: 8 FPS (125ms interval) for lightning-fast, smooth masking.
+     * Still/reading (>10 static frames, ~2 s): 2 FPS. Settling: 5 FPS. Real motion: 5 FPS,
+     * boosted to 8 FPS only while the battery stays at or below 35 °C. A single changed frame
+     * resets the static counter, so the next frame is already back at the higher rate.
      */
-    fun computeRecommendedFps(): Int {
-        val staticFrames = changeDetector.getConsecutiveStaticFrames()
-        if (staticFrames > 8) {
-            return 5 // Still/reading mode: solid 5 FPS (200ms interval) minimum floor
-        }
-        if (staticFrames > 3) {
-            return 6 // Moderate transition: 6 FPS (166ms interval)
-        }
-
-        // Active motion/scrolling: steady 8 FPS (125ms interval) for ultra-fast, smooth tracking
-        return 8
-    }
+    fun computeRecommendedFps(): Int = recommendedFps(
+        changeDetector.getConsecutiveStaticFrames(),
+        PerformanceMonitor.metrics.value.batteryTempC
+    )
 
     fun close() {
-        tinyClassifier?.close()
         spatialDetector.close()
     }
 }

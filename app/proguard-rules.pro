@@ -1,11 +1,7 @@
+# ONNX Runtime: JNI looks classes/fields up by name
 -keep class ai.onnxruntime.** { *; }
--keep class org.tensorflow.** { *; }
 -keep class com.microsoft.onnxruntime.** { *; }
-
-# TFLite support library references AutoValue annotations that are not
-# shipped at runtime; R8 must not fail on the missing classes.
--dontwarn com.google.auto.value.AutoValue
--dontwarn com.google.auto.value.AutoValue$Builder
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 
 -keep class * extends androidx.lifecycle.ViewModel { *; }
 -keepclassmembers class * extends androidx.lifecycle.ViewModel { *; }
@@ -22,8 +18,5 @@
 -dontwarn okio.**
 -dontwarn javax.annotation.**
 
-# Jetpack Compose
--keep class androidx.compose.** { *; }
--keepclassmembers class ** {
-    @androidx.compose.runtime.Composable *;
-}
+# Jetpack Compose ships its own consumer R8 rules; a blanket -keep here disabled
+# shrinking and optimization of the whole UI toolkit.

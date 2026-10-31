@@ -27,9 +27,14 @@ class ChangeDetector(
     private val pixelIntBuffer = IntArray(totalPixels)
     private val blockSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
 
+    // Block lookup tables: avoid per-pixel division/modulo in the scoring loop
+    private val blockColOf = IntArray(lowResWidth) { it * BLOCK_COLS / lowResWidth }
+    private val blockRowBase = IntArray(lowResHeight) { (it * BLOCK_ROWS / lowResHeight) * BLOCK_COLS }
+
     // Preallocated canvas and bitmap to eliminate all heap allocation and GC pauses
-    private val lowResBitmap = Bitmap.createBitmap(lowResWidth, lowResHeight, Bitmap.Config.ARGB_8888)
-    private val lowResCanvas = android.graphics.Canvas(lowResBitmap)
+    // (lazy so the pure scoring path is testable on the JVM without Android stubs)
+    private val lowResBitmap by lazy { Bitmap.createBitmap(lowResWidth, lowResHeight, Bitmap.Config.ARGB_8888) }
+    private val lowResCanvas by lazy { android.graphics.Canvas(lowResBitmap) }
     private val lowResPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     private val dstRect = android.graphics.Rect(0, 0, lowResWidth, lowResHeight)
 
@@ -47,27 +52,34 @@ class ChangeDetector(
         } else {
             scaledBitmap.getPixels(pixelIntBuffer, 0, lowResWidth, 0, 0, lowResWidth, lowResHeight)
         }
+        return evaluatePixels(pixelIntBuffer)
+    }
 
+    /**
+     * Scores one low-res ARGB frame ([lowResWidth] x [lowResHeight]) against the previous one.
+     */
+    @Synchronized
+    internal fun evaluatePixels(pixels: IntArray): Pair<Boolean, Float> {
         val prev = previousLumaBuffer
         java.util.Arrays.fill(blockSums, 0L)
 
         var i = 0
-        while (i < totalPixels) {
-            val pixel = pixelIntBuffer[i]
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            val y = ((299 * r + 587 * g + 114 * b) / 1000).toByte()
-            currentLumaBuffer[i] = y
-
-            if (prev != null) {
-                val diff = abs((y.toInt() and 0xFF) - (prev[i].toInt() and 0xFF))
-                val col = i % lowResWidth
-                val row = i / lowResWidth
-                val blockIdx = (row * BLOCK_ROWS / lowResHeight) * BLOCK_COLS + (col * BLOCK_COLS / lowResWidth)
-                blockSums[blockIdx] = blockSums[blockIdx] + diff
+        for (row in 0 until lowResHeight) {
+            val rowBase = blockRowBase[row]
+            for (col in 0 until lowResWidth) {
+                val pixel = pixels[i]
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                // Integer luma (BT.601 weights scaled by 1024): no division
+                val y = (306 * r + 601 * g + 117 * b) shr 10
+                currentLumaBuffer[i] = y.toByte()
+                if (prev != null) {
+                    val idx = rowBase + blockColOf[col]
+                    blockSums[idx] = blockSums[idx] + abs(y - (prev[i].toInt() and 0xFF))
+                }
+                i++
             }
-            i++
         }
 
         if (prev == null) {

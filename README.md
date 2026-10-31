@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.8-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.8)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.3.0-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.3.0)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -57,6 +57,12 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - **Hivatalos INT8 Modellrögzítés:** A rendszer garantáltan a 3.2 MB-os `nudenet_320n_int8.onnx` modellt futtatja optimális többmagos szálkezeléssel, amely a telemetria felületen és a fejlesztői naplókban is transzparensen nyomon követhető.
 - **Érintetlen, Stabil Detektálás:** A v0.1.7-ben bizonyított és megkedvelt 24 px-es mozgásholtsáv, az IoU téglalap-követés, a determinisztikus maszkrendezés és az 5 FPS alapjárat 100%-ban megőrizve, nulla ugrálással vagy rángatózással.
 
+### 10. Teljesítmény-csomag: INT8 + fix 320x320, allokációmentes képútvonal (v0.3.0)
+- **INT8 először, mért tartalékkal:** Indításkor a `nudenet_320n_int8.onnx` bemelegítő futtatást kap; ha a mediánja 80 ms fölött van (a dinamikusan kvantált `ConvInteger` egyes CPU-kon lassú), az FP32 modell is lemérésre kerül, és a gyorsabb marad aktív. Az aktív modell a Metrikák képernyőn látszik.
+- **Fix 320x320 letterbox, 2 szál:** Egyetlen menetben skálázás + normalizálás + CHW csomagolás; az ONNX bemeneti és kimeneti tenzor újrahasznosított direkt pufferekre épül, a NMS primitív tömbökön fut.
+- **FPS-szabály:** Állókép 2 FPS, alapjárat 5 FPS, görgetésnél 8 FPS csak akkor, ha az akku ≤ 35 °C.
+- **Gyorsabb indulás és UI:** Kulcstár/PIN (PBKDF2) és naplófájl-inicializálás a főszálról áthelyezve, baseline profile, R8 a Compose-ra is, 16 MB-nyi nem használt modell és a TFLite futtatókörnyezet eltávolítva az APK-ból.
+
 ---
 
 ## Projekt felépítése
@@ -68,8 +74,7 @@ SafeFrame/
 │   │   ├── AndroidManifest.xml              # Jogosultságok és háttérszolgáltatás leírása
 │   │   ├── assets/models/
 │   │   │   ├── nudenet_320n.onnx            # A valódi NudeNet YOLOv8 modell
-│   │   │   ├── nudenet_320n_int8.onnx       # INT8 kvantált változat
-│   │   │   └── precise_spatial_detector_int8.tflite # Tartalék modell
+│   │   │   └── nudenet_320n_int8.onnx       # INT8 kvantált változat (elsődleges)
 │   │   └── java/com/childsafety/engine/
 │   │       ├── MainActivity.kt              # Főablak, engedélykérések és állapotkezelés
 │   │       ├── ChildSafetyApplication.kt    # Alkalmazás inicializálása és értesítési sáv

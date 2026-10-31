@@ -68,6 +68,7 @@ class FullScreenBlockView(context: Context) : View(context) {
     private var instructionText = "A folytatáshoz lépj vissza a biztonságos oldalra"
 
     private val buttonBounds = RectF()
+    private val cardRect = RectF()
 
     fun setMessage(title: String, subtitle: String, instruction: String = "") {
         titleText = title
@@ -86,7 +87,7 @@ class FullScreenBlockView(context: Context) : View(context) {
 
         val cardW = minOf(width - 60f, 820f)
         val cardH = 440f
-        val cardRect = RectF(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f)
+        cardRect.set(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f)
         canvas.drawRoundRect(cardRect, 32f, 32f, badgePaint)
         canvas.drawRoundRect(cardRect, 32f, 32f, borderPaint)
 
