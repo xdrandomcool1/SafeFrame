@@ -1,0 +1,22 @@
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+}
+
+// Pure Kotlin/JVM: domain models, classifier, limit policy, wire crypto and sync. No Android
+// APIs here, so everything is unit-testable on the JVM and mirrors SafeFrameKit (Swift).
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    // Lightweight API only (X25519, Ed25519, ChaCha20-Poly1305, HKDF): identical behaviour on
+    // every Android version from minSdk 29, unlike the platform providers.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
+}

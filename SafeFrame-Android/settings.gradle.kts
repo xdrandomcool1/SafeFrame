@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ChildSafetyEngine"
-include(":app")
+include(":app", ":core")
