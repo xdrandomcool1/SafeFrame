@@ -11,8 +11,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 31
-        versionName = "0.3.0"
+        versionCode = 32
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -117,6 +117,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 

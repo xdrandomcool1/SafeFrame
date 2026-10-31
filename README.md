@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.3.0-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.3.0)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.4.0-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.4.0)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -62,6 +62,11 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - **Fix 320x320 letterbox, 2 szál:** Egyetlen menetben skálázás + normalizálás + CHW csomagolás; az ONNX bemeneti és kimeneti tenzor újrahasznosított direkt pufferekre épül, a NMS primitív tömbökön fut.
 - **FPS-szabály:** Állókép 2 FPS, alapjárat 5 FPS, görgetésnél 8 FPS csak akkor, ha az akku ≤ 35 °C.
 - **Gyorsabb indulás és UI:** Kulcstár/PIN (PBKDF2) és naplófájl-inicializálás a főszálról áthelyezve, baseline profile, R8 a Compose-ra is, 16 MB-nyi nem használt modell és a TFLite futtatókörnyezet eltávolítva az APK-ból.
+
+### 11. IMPSBL/LAB felület-újratervezés (v0.4.0)
+- **Új dizájnnyelv:** mély ibolya/kék/cián paletta, Unbounded + Instrument Serif + Space Mono betűk (offline, `res/font`), üveg kártyák, számozott szekciók, lebegő pill-dokk (Védelem / Metrikák / Szülői Tár).
+- **Újra elérhető funkciók:** fejlesztői naplók, profil-kártya, kategória-szabályok és a többablakos teszt.
+- **Akkukímélő animáció:** minden díszítés a rajzolási fázisban fut, egy közös 30 FPS-es órával; háttérben, energiatakarékos módban és kikapcsolt animációknál teljesen áll.
 
 ---
 

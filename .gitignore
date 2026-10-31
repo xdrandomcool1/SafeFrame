@@ -20,3 +20,6 @@ test_output_masked.jpg
 *.aab
 app-debug.apk
 .agents/
+
+# local emulator screenshots
+docs/screenshots/

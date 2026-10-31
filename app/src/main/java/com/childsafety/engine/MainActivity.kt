@@ -14,10 +14,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -34,6 +31,7 @@ import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.security.ParentalSecurityManager
 import com.childsafety.engine.ui.MainScreen
+import com.childsafety.engine.ui.theme.SafeFrameTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -112,15 +110,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val darkThemeColors = darkColorScheme(
-                primary = Color(0xFF4F46E5),
-                background = Color(0xFF0F1115),
-                surface = Color(0xFF181A20),
-                onBackground = Color.White,
-                onSurface = Color.White
-            )
-
-            MaterialTheme(colorScheme = darkThemeColors) {
+            SafeFrameTheme {
                 MainScreen(
                     isServiceRunning = effectiveServiceRunning,
                     hasOverlayPermission = hasOverlayPermission,

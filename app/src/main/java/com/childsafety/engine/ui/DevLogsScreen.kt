@@ -1,36 +1,63 @@
 package com.childsafety.engine.ui
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.logging.LogEntry
 import com.childsafety.engine.logging.LogLevel
-import com.childsafety.engine.ui.theme.Glassmorphism
+import com.childsafety.engine.ui.theme.GlassPanel
+import com.childsafety.engine.ui.theme.LabChip
+import com.childsafety.engine.ui.theme.LabTag
+import com.childsafety.engine.ui.theme.SafeFrameColors
+import com.childsafety.engine.ui.theme.SafeFrameFonts
+import com.childsafety.engine.ui.theme.SafeFrameTypography
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LogFilterType {
     ALL,
@@ -39,326 +66,186 @@ enum class LogFilterType {
     METRICS
 }
 
+@Immutable
+private data class LogFilterSpec(val type: LogFilterType, val label: String, val accent: Color)
+
 /**
- * Clean developer diagnostics screen with live filtering and log cards.
+ * Developer diagnostics: live log list with filters, copy/export/clear. Collects the log
+ * flow only while this screen is composed and the activity is at least STARTED.
  */
 @Composable
-fun DevLogsScreen(modifier: Modifier = Modifier) {
+fun DevLogsScreen(modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val logs by AppLogger.logs.collectAsStateWithLifecycle()
     var selectedFilter by remember { mutableStateOf(LogFilterType.ALL) }
     val listState = rememberLazyListState()
 
     val filteredLogs = remember(logs, selectedFilter) {
         when (selectedFilter) {
-            LogFilterType.ALL -> logs.reversed()
-            LogFilterType.ERRORS_ONLY -> logs.filter { it.level == LogLevel.ERROR || it.level == LogLevel.WARN }.reversed()
-            LogFilterType.AI_DETECTIONS -> logs.filter { it.tag.contains("SafetyEngine", ignoreCase = true) || it.tag.contains("AI", ignoreCase = true) }.reversed()
-            LogFilterType.METRICS -> logs.filter { it.level == LogLevel.METRIC || it.tag.contains("Perf", ignoreCase = true) }.reversed()
+            LogFilterType.ALL -> logs.asReversed()
+            LogFilterType.ERRORS_ONLY -> logs.filter { it.level == LogLevel.ERROR || it.level == LogLevel.WARN }.asReversed()
+            LogFilterType.AI_DETECTIONS -> logs.filter { it.tag.contains("SafetyEngine", ignoreCase = true) || it.tag.contains("AI", ignoreCase = true) }.asReversed()
+            LogFilterType.METRICS -> logs.filter { it.level == LogLevel.METRIC || it.tag.contains("Perf", ignoreCase = true) }.asReversed()
+        }
+    }
+    val filters = remember(logs.size) {
+        listOf(
+            LogFilterSpec(LogFilterType.ALL, "Mind (${logs.size})", SafeFrameColors.Cyan),
+            LogFilterSpec(LogFilterType.ERRORS_ONLY, "Hibák", SafeFrameColors.Danger),
+            LogFilterSpec(LogFilterType.AI_DETECTIONS, "AI Detekció", SafeFrameColors.Blue),
+            LogFilterSpec(LogFilterType.METRICS, "Metrikák", SafeFrameColors.Violet)
+        )
+    }
+
+    // Reading the whole log file can take a while: never on the main thread.
+    fun copyAllLogs(toast: String) {
+        scope.launch {
+            val fullText = withContext(Dispatchers.IO) { AppLogger.readFullLogFileText() }
+            copyToClipboard(context, "SafeFrame Logs", fullText)
+            Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Glassmorphism.ObsidianSurface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Fejlesztői Diagnosztika",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "${logs.size} bejegyzés a memóriában",
-                            fontSize = 12.sp,
-                            color = Color(0xFF94A3B8)
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalButton(
-                            onClick = {
-                                val fullText = AppLogger.readFullLogFileText()
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
-                                cm.setPrimaryClip(clip)
-                                Toast.makeText(context, "Teljes logfájl kimásolva!", Toast.LENGTH_SHORT).show()
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Glassmorphism.ElectricCyan.copy(alpha = 0.12f),
-                                contentColor = Glassmorphism.ElectricCyan
-                            )
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Másolás", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-
-                        FilledTonalButton(
-                            onClick = { shareLogFile(context) },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Glassmorphism.CyberLime.copy(alpha = 0.10f),
-                                contentColor = Glassmorphism.CyberLime
-                            )
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Export", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                AppLogger.clear()
-                                Toast.makeText(context, "Logok törölve", Toast.LENGTH_SHORT).show()
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Glassmorphism.SunsetCoral.copy(alpha = 0.10f),
-                                contentColor = Glassmorphism.SunsetCoral
-                            )
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Törlés", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
+        item(key = "header") {
+            GlassPanel(modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Fejlesztői Diagnosztika", style = SafeFrameTypography.TitleM)
+                        Text("${logs.size} bejegyzés a memóriában", style = SafeFrameTypography.Body.copy(fontSize = 12.sp))
                     }
                 }
-
-                // Log file path
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Glassmorphism.ObsidianElevated,
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LogAction("Másolás", Icons.Default.ContentCopy, SafeFrameColors.Cyan, Modifier.weight(1f)) {
+                        copyAllLogs("Teljes logfájl kimásolva!")
+                    }
+                    LogAction("Export", Icons.Default.Share, SafeFrameColors.Violet, Modifier.weight(1f)) {
+                        scope.launch { shareLogFile(context) }
+                    }
+                    LogAction("Törlés", Icons.Default.Delete, SafeFrameColors.Danger, Modifier.weight(1f)) {
+                        AppLogger.clear()
+                        Toast.makeText(context, "Logok törölve", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                Text(
+                    text = "Naplófájl: ${AppLogger.getLogFilePath()}",
+                    style = SafeFrameTypography.Micro.copy(fontSize = 9.sp, letterSpacing = 0.sp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SafeFrameColors.Glass)
                         .clickable {
-                            val path = AppLogger.getLogFilePath()
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("SafeFrame Log Path", path)
-                            cm.setPrimaryClip(clip)
+                            copyToClipboard(context, "SafeFrame Log Path", AppLogger.getLogFilePath())
                             Toast.makeText(context, "Fájl útvonala másolva!", Toast.LENGTH_SHORT).show()
                         }
-                ) {
-                    Text(
-                        text = "Naplófájl: ${AppLogger.getLogFilePath()}",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF94A3B8),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-
-                // Filter Chips
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LogFilterChip(
-                        label = "Mind (${logs.size})",
-                        selected = selectedFilter == LogFilterType.ALL,
-                        activeColor = Glassmorphism.ElectricCyan,
-                        onClick = { selectedFilter = LogFilterType.ALL }
-                    )
-                    LogFilterChip(
-                        label = "Hibák",
-                        selected = selectedFilter == LogFilterType.ERRORS_ONLY,
-                        activeColor = Glassmorphism.SunsetCoral,
-                        onClick = { selectedFilter = LogFilterType.ERRORS_ONLY }
-                    )
-                    LogFilterChip(
-                        label = "AI Detekció",
-                        selected = selectedFilter == LogFilterType.AI_DETECTIONS,
-                        activeColor = Glassmorphism.CyberLime,
-                        onClick = { selectedFilter = LogFilterType.AI_DETECTIONS }
-                    )
-                    LogFilterChip(
-                        label = "Metrikák",
-                        selected = selectedFilter == LogFilterType.METRICS,
-                        activeColor = Glassmorphism.NeonViolet,
-                        onClick = { selectedFilter = LogFilterType.METRICS }
-                    )
+                    filters.forEach { f ->
+                        LabChip(f.label, selected = selectedFilter == f.type, onClick = { selectedFilter = f.type }, accent = f.accent)
+                    }
                 }
             }
         }
 
-        // Logs List
         if (filteredLogs.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Nincsenek megjeleníthető logok ehhez a szűrőhöz.",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 14.sp
-                )
+            item(key = "empty") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                    Text("Nincsenek megjeleníthető logok ehhez a szűrőhöz.", style = SafeFrameTypography.Body)
+                }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filteredLogs, key = { it.id }) { entry ->
-                    LogEntryCard(entry)
-                }
+            items(filteredLogs, key = { it.id }, contentType = { "log" }) { entry ->
+                LogEntryCard(entry)
             }
         }
     }
 }
 
 @Composable
-fun LogFilterChip(
-    label: String,
-    selected: Boolean,
-    activeColor: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) activeColor.copy(alpha = 0.10f) else Glassmorphism.ObsidianElevated,
-        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, activeColor.copy(alpha = 0.25f))
-               else androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.04f)),
-        modifier = Modifier.clickable { onClick() }
+private fun LogAction(label: String, icon: ImageVector, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .background(accent.copy(alpha = 0.10f))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) activeColor else Color(0xFF94A3B8),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        )
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+        Text(label.uppercase(), style = SafeFrameTypography.Micro.copy(color = accent, fontSize = 9.sp), modifier = Modifier.padding(start = 6.dp), maxLines = 1)
     }
 }
 
 @Composable
 fun LogEntryCard(entry: LogEntry) {
     val levelColor = when (entry.level) {
-        LogLevel.ERROR -> Glassmorphism.SunsetCoral
-        LogLevel.WARN -> Glassmorphism.AmberWarning
-        LogLevel.METRIC -> Glassmorphism.CyberLime
-        LogLevel.INFO -> Glassmorphism.ElectricCyan
-        LogLevel.DEBUG -> Color(0xFF64748B)
+        LogLevel.ERROR -> SafeFrameColors.Danger
+        LogLevel.WARN -> SafeFrameColors.Warn
+        LogLevel.METRIC -> SafeFrameColors.Cyan
+        LogLevel.INFO -> SafeFrameColors.Blue
+        LogLevel.DEBUG -> SafeFrameColors.Muted
     }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = when (entry.level) {
-            LogLevel.ERROR -> Color(0xFF450A0A).copy(alpha = 0.4f)
-            LogLevel.WARN -> Color(0xFF451A03).copy(alpha = 0.4f)
-            LogLevel.METRIC -> Color(0xFF032810).copy(alpha = 0.4f)
-            else -> Glassmorphism.ObsidianElevated
-        },
-        border = androidx.compose.foundation.BorderStroke(1.dp, levelColor.copy(alpha = 0.12f)),
-        modifier = Modifier.fillMaxWidth()
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(SafeFrameColors.Glass)
+            .border(1.dp, levelColor.copy(alpha = 0.18f), shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = levelColor.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = entry.level.name,
-                            color = levelColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "[${entry.tag}]",
-                        color = Color(0xFFE2E8F0),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Text(
-                    text = entry.formattedTime,
-                    color = Color(0xFF64748B),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LabTag(entry.level.name, levelColor)
+                Text("[${entry.tag}]", style = SafeFrameTypography.Micro.copy(color = SafeFrameColors.White, letterSpacing = 0.sp))
             }
-
+            Text(entry.formattedTime, style = SafeFrameTypography.Micro.copy(letterSpacing = 0.sp))
+        }
+        Text(
+            entry.message,
+            style = SafeFrameTypography.Body.copy(color = SafeFrameColors.White, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = SafeFrameFonts.SpaceMono)
+        )
+        if (entry.throwableString != null) {
             Text(
-                text = entry.message,
-                color = Color(0xFFF8FAFC),
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 16.sp
+                entry.throwableString,
+                style = SafeFrameTypography.Micro.copy(color = SafeFrameColors.Danger, letterSpacing = 0.sp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .padding(8.dp)
             )
-
-            if (entry.throwableString != null) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.4f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Glassmorphism.SunsetCoral.copy(alpha = 0.15f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = entry.throwableString,
-                        color = Glassmorphism.SunsetCoral,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                }
-            }
         }
     }
 }
 
-private fun shareLogFile(context: Context) {
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+private suspend fun shareLogFile(context: Context) {
     try {
-        AppLogger.flush()
-        val file = AppLogger.getLogFile()
+        val file = withContext(Dispatchers.IO) {
+            AppLogger.flush()
+            AppLogger.getLogFile()
+        }
         if (file != null && file.exists()) {
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_STREAM, uri)
@@ -366,18 +253,11 @@ private fun shareLogFile(context: Context) {
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(android.content.Intent.createChooser(intent, "SafeFrame Log Exportálása"))
-        } else {
-            val fullText = AppLogger.readFullLogFileText()
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
-            cm.setPrimaryClip(clip)
-            Toast.makeText(context, "Logfájl kimásolva a vágólapra!", Toast.LENGTH_SHORT).show()
+            return
         }
-    } catch (e: Exception) {
-        val fullText = AppLogger.readFullLogFileText()
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("SafeFrame Logs", fullText)
-        cm.setPrimaryClip(clip)
-        Toast.makeText(context, "Logfájl kimásolva a vágólapra!", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
     }
+    val fullText = withContext(Dispatchers.IO) { AppLogger.readFullLogFileText() }
+    copyToClipboard(context, "SafeFrame Logs", fullText)
+    Toast.makeText(context, "Logfájl kimásolva a vágólapra!", Toast.LENGTH_SHORT).show()
 }

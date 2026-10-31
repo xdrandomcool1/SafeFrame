@@ -2,7 +2,6 @@ package com.childsafety.engine.metrics
 
 import android.content.Context
 import android.os.Environment
-import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import java.io.File
@@ -42,8 +41,6 @@ object BenchmarkSessionLogger {
         
         // CSV Header
         csvLines.add("Timestamp,FPS,Latency(ms),CPU(%),RAM(MB),Watts(W),Current(mA),Temp(C),Battery(%)")
-        Log.i(TAG, "=== Benchmark Session STARTED ===")
-        
         // Keep initial battery stats from the latest snapshot if available
         val initialSnapshot = PerformanceMonitor.metrics.value
         startBatteryPct = initialSnapshot.batteryPct
@@ -61,7 +58,6 @@ object BenchmarkSessionLogger {
             while (isActive && isRecording) {
                 delay(10 * 60 * 1000L) // 10 minutes
                 if (isRecording) {
-                    Log.i(TAG, "10-minute tick: flushing benchmark chunk...")
                     flushCurrentChunk()
                 }
             }
@@ -86,7 +82,6 @@ object BenchmarkSessionLogger {
                 "${snapshot.batteryTempC},${snapshot.batteryPct}"
         
         csvLines.add(line)
-        Log.d(TAG, "Sample: FPS=${snapshot.currentFps}, Watts=${snapshot.batteryWatts}W, Temp=${snapshot.batteryTempC}C")
     }
     
     fun stopSessionAndExport(): String {
@@ -96,7 +91,6 @@ object BenchmarkSessionLogger {
         periodicUploadJob?.cancel()
         
         val path = flushCurrentChunk()
-        Log.i(TAG, "=== Benchmark Session STOPPED ===")
         return path
     }
     
@@ -117,10 +111,6 @@ object BenchmarkSessionLogger {
         val batteryDrainPct = startBatteryPct - endBatteryPct
         val drainPerHour = if (durationHours > 0) batteryDrainPct / durationHours else 0f
         val tempDelta = endTempC - startTempC
-        
-        Log.i(TAG, "Chunk Duration: ${durationMs / 1000} seconds")
-        Log.i(TAG, "Chunk Avg Power: ${String.format(Locale.US, "%.2f", avgWatts)} W")
-        
         return try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (!downloadsDir.exists()) downloadsDir.mkdirs()
@@ -168,7 +158,6 @@ object BenchmarkSessionLogger {
             
             file.absolutePath
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to flush chunk", e)
             "Hiba történt a mentés során."
         }
     }
@@ -206,12 +195,9 @@ object BenchmarkSessionLogger {
                     
                 val response = client.newCall(request).execute()
                 if (response.isSuccessful) {
-                    Log.i(TAG, "Successfully uploaded benchmark to safeframe.xdrandom.me")
                 } else {
-                    Log.e(TAG, "Failed to upload benchmark: ${response.code}")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error uploading benchmark to server", e)
             }
         }
     }
