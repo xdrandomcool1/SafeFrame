@@ -67,12 +67,25 @@ data class Agreement(
 
 enum class RequestStatus { PENDING, APPROVED, DENIED }
 
+/** Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored. */
+enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT }
+
 data class TimeRequest(
     val id: Long,
+    /** What the child asked for (5–120). */
     val minutes: Int,
     val requestedAt: Long,
-    val status: RequestStatus = RequestStatus.PENDING
-)
+    val status: RequestStatus = RequestStatus.PENDING,
+    val reason: RequestReason? = null,
+    /** What the parent actually granted; may differ from [minutes]. */
+    val grantedMinutes: Int? = null
+) {
+    companion object {
+        const val MIN_MINUTES = 5
+        const val MAX_MINUTES = 120
+        const val STEP_MINUTES = 5
+    }
+}
 
 data class FamilyState(
     val onboarded: Boolean = false,

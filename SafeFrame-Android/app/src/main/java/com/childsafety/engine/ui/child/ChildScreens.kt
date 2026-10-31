@@ -76,7 +76,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 GroupRow(
                     title = when (latest.status) {
                         RequestStatus.PENDING -> stringResource(R.string.child_request_pending, minutesPlural(latest.minutes))
-                        RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.minutes))
+                        RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.grantedMinutes ?: latest.minutes))
                         RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
                     },
                     subtitle = if (pending) stringResource(R.string.child_request_pending_sub) else null,
@@ -120,22 +120,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     }
 
     if (asking) {
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            containerColor = Sf.colors.surface,
-            title = { Text(stringResource(R.string.child_ask_title)) },
-            text = { Text(stringResource(R.string.child_ask_body)) },
-            confirmButton = {
-                TextButton(onClick = { FamilyStore.requestMoreTime(30); asking = false }) {
-                    Text(minutesPlural(30), color = Sf.colors.accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { FamilyStore.requestMoreTime(15); asking = false }) {
-                    Text(minutesPlural(15), color = Sf.colors.accent)
-                }
-            }
-        )
+        RequestTimeSheet(onDismiss = { asking = false })
     }
 }
 

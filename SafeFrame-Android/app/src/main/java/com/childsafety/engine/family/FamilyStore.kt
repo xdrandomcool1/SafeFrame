@@ -58,19 +58,25 @@ object FamilyStore {
         s.copy(bonusMinutes = current + minutes, bonusDay = today)
     }
 
-    fun requestMoreTime(minutes: Int, now: Long = System.currentTimeMillis()) = update { s ->
+    /** The child asks for any number of minutes (clamped to 5–120); one pending request at a time. */
+    fun requestMoreTime(minutes: Int, reason: RequestReason? = null, now: Long = System.currentTimeMillis()) = update { s ->
+        val m = minutes.coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         if (s.requests.any { it.status == RequestStatus.PENDING }) s
-        else s.copy(requests = (listOf(TimeRequest(now, minutes, now)) + s.requests).take(50))
+        else s.copy(requests = (listOf(TimeRequest(now, m, now, reason = reason)) + s.requests).take(50))
     }
 
-    fun answerRequest(id: Long, approve: Boolean, now: Long = System.currentTimeMillis()) {
+    /** The parent approves (optionally with a different amount) or declines. */
+    fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis()) {
         val request = _state.value.requests.firstOrNull { it.id == id } ?: return
+        val granted = (grantedMinutes ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         update { s ->
             s.copy(requests = s.requests.map {
-                if (it.id == id) it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED) else it
+                if (it.id != id) it
+                else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = granted)
+                else it.copy(status = RequestStatus.DENIED)
             })
         }
-        if (approve) addBonusMinutes(request.minutes, now)
+        if (approve) addBonusMinutes(granted, now)
     }
 
     @Synchronized
@@ -103,7 +109,10 @@ object FamilyStore {
         })
         put("requests", JSONArray().apply {
             s.requests.forEach {
-                put(JSONObject().put("id", it.id).put("m", it.minutes).put("t", it.requestedAt).put("st", it.status.name))
+                put(
+                    JSONObject().put("id", it.id).put("m", it.minutes).put("t", it.requestedAt).put("st", it.status.name)
+                        .put("r", it.reason?.name ?: "").put("g", it.grantedMinutes ?: 0)
+                )
             }
         })
         put("bonus", s.bonusMinutes)
@@ -141,7 +150,11 @@ object FamilyStore {
                 )
             },
             requests = o.optJSONArray("requests").objects().map {
-                TimeRequest(it.optLong("id"), it.optInt("m"), it.optLong("t"), enumOr(it.optString("st"), RequestStatus.PENDING))
+                TimeRequest(
+                    it.optLong("id"), it.optInt("m"), it.optLong("t"), enumOr(it.optString("st"), RequestStatus.PENDING),
+                    reason = RequestReason.entries.firstOrNull { r -> r.name == it.optString("r") },
+                    grantedMinutes = it.optInt("g").takeIf { g -> g > 0 }
+                )
             },
             bonusMinutes = o.optInt("bonus"),
             bonusDay = o.optLong("bonusDay"),

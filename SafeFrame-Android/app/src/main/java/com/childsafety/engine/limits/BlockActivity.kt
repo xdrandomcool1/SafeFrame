@@ -24,6 +24,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.childsafety.engine.ui.child.RequestTimeSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,7 +43,6 @@ import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.ui.components.BottomActions
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.SecondaryButton
-import com.childsafety.engine.ui.minutesPlural
 import com.childsafety.engine.ui.theme.SafeFrameTheme
 import com.childsafety.engine.ui.theme.Sf
 
@@ -61,6 +64,8 @@ class BlockActivity : ComponentActivity() {
             SafeFrameTheme {
                 val state by FamilyStore.state.collectAsStateWithLifecycle()
                 val pending = state.requests.any { it.status == RequestStatus.PENDING }
+                var asking by remember { mutableStateOf(false) }
+                if (asking) RequestTimeSheet(onDismiss = { asking = false })
                 Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
                     Column(
                         Modifier
@@ -112,10 +117,7 @@ class BlockActivity : ComponentActivity() {
                     }
                     BottomActions {
                         if (!pending && reason != LimitPolicy.Block.CATEGORY) {
-                            PrimaryButton(
-                                stringResource(R.string.block_ask, minutesPlural(15)),
-                                { FamilyStore.requestMoreTime(15) }
-                            )
+                            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true })
                         }
                         SecondaryButton(stringResource(R.string.block_home), ::goHome)
                     }

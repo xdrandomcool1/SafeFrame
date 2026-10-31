@@ -27,6 +27,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.childsafety.engine.family.TimeRequest
+import com.childsafety.engine.ui.child.reasonLabel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +72,10 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { actions.refresh() }
     val now = System.currentTimeMillis()
+    var answering by remember { mutableStateOf<TimeRequest?>(null) }
+    answering?.let { request ->
+        ApproveRequestSheet(request, state.childName.ifBlank { stringResource(R.string.child_default_name) }) { answering = null }
+    }
 
     Page(title = stringResource(R.string.tab_today)) {
         if (state.role == DeviceRole.PARENT) {
@@ -139,12 +148,14 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
 
         val pending = state.requests.filter { it.status == RequestStatus.PENDING }
         if (pending.isNotEmpty()) {
-            InsetGroup(header = stringResource(R.string.requests_header)) {
+            InsetGroup(header = stringResource(R.string.requests_header), footer = stringResource(R.string.requests_footer)) {
                 pending.forEachIndexed { i, request ->
                     if (i > 0) RowDivider()
                     GroupRow(
                         title = stringResource(R.string.request_title, name, minutesPlural(request.minutes)),
-                        subtitle = formatSignalTime(request.requestedAt),
+                        subtitle = listOfNotNull(formatSignalTime(request.requestedAt), request.reason?.let { reasonLabel(it) })
+                            .joinToString(" · "),
+                        onClick = { answering = request },
                         trailing = {
                             TextButton(onClick = { FamilyStore.answerRequest(request.id, approve = false) }) {
                                 Text(stringResource(R.string.request_deny), color = Sf.colors.secondary)
