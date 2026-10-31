@@ -17,6 +17,8 @@ import com.childsafety.engine.ui.parent.AgreementScreen
 import com.childsafety.engine.ui.parent.LimitsScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
+import com.childsafety.engine.ui.theme.Aurora
+import com.childsafety.engine.ui.theme.AuroraBackground
 import com.childsafety.engine.ui.theme.SafeFrameTheme
 
 private val now = System.currentTimeMillis()
@@ -42,7 +44,10 @@ private val sample = FamilyState(
 )
 
 @Composable
-private fun Themed(dark: Boolean, content: @Composable () -> Unit) = SafeFrameTheme(dark = dark, content = content)
+@Suppress("UNUSED_PARAMETER")
+private fun Themed(dark: Boolean, content: @Composable () -> Unit) = SafeFrameTheme {
+    AuroraBackground(Aurora.Parent) { content() }
+}
 
 @Preview(name = "Ma (szülő)", showSystemUi = true, locale = "hu")
 @Composable
@@ -79,3 +84,11 @@ private fun TransparencyPreview() = Themed(false) { TransparencyScreen(sample) }
 @Preview(name = "Mit lát? (EN, sötét)", showSystemUi = true, locale = "en", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun TransparencyEnDarkPreview() = Themed(true) { TransparencyScreen(sample) }
+
+@Preview(name = "Ma (szülő, RTL)", showSystemUi = true, locale = "ar")
+@Composable
+private fun TodayRtlPreview() = Themed(true) { TodayScreen(sample, PreviewActions()) }
+
+@Preview(name = "Ma (gyerek, 1.3x)", showSystemUi = true, fontScale = 1.3f)
+@Composable
+private fun ChildTodayLargeTextPreview() = Themed(true) { ChildTodayScreen(sample, PreviewActions(), onOpenParentMode = {}) }

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Calm system theme. The window background doubles as the cold-start surface,
-         so there is no flash before the first Compose frame. -->
-    <style name="Theme.ChildSafetyEngine" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- Dark aurora is the brand (no light theme). The window background doubles as the
+         cold-start surface, so there is no flash before the first Compose frame. -->
+    <style name="Theme.ChildSafetyEngine" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/sf_background</item>
         <item name="android:colorBackground">@color/sf_background</item>
         <item name="android:colorAccent">@color/sf_accent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/sf_background</item>
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_launcher_foreground</item>
     </style>

@@ -1,10 +1,13 @@
 package com.childsafety.engine.limits
 
+import com.childsafety.engine.ui.theme.aurora
+import com.childsafety.engine.ui.theme.Aurora
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +53,10 @@ import com.childsafety.engine.ui.theme.Sf
 class BlockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -66,7 +72,7 @@ class BlockActivity : ComponentActivity() {
                 val pending = state.requests.any { it.status == RequestStatus.PENDING }
                 var asking by remember { mutableStateOf(false) }
                 if (asking) RequestTimeSheet(onDismiss = { asking = false })
-                Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+                Column(Modifier.fillMaxSize().aurora(Aurora.Child)) {
                     Column(
                         Modifier
                             .weight(1f)

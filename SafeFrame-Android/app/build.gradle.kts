@@ -13,8 +13,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 34
-        versionName = "0.9.1"
+        versionCode = 35
+        versionName = "0.10.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Hungarian first, English second; drops library translations we never show.

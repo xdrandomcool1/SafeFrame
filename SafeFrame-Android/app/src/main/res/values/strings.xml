@@ -258,7 +258,7 @@
     <string name="a11y_more_minutes">5 perccel több</string>
     <string name="reason_homework">Házi feladat</string>
     <string name="reason_finish_game">Befejezem a játékot</string>
-    <string name="reason_talking">Beszélgetek valakivel</string>
+    <string name="reason_talking">Beszélgetek</string>
     <string name="reason_music_sport">Zene / edzés</string>
     <string name="approve_title">%1$s kérése</string>
     <string name="approve_asked">kért: %1$s</string>
@@ -325,4 +325,23 @@
     <string name="kb_switch">Másik billentyűzet</string>
     <string name="kb_symbols">Számok és jelek</string>
     <string name="kb_letters">Betűk</string>
+    <!-- v1.0 Liquid Glass "Ma" screens (Figma) -->
+    <string name="today_date_pattern" translatable="false">EEEE, MMM d.</string>
+    <string name="today_left_short">Még %1$s van mára</string>
+    <string name="chip_limit">Keret: %1$s</string>
+    <string name="chip_downtime">Pihenő %1$s</string>
+    <string name="request_card_title">%1$s +%2$d percet kér</string>
+    <string name="request_now">most</string>
+    <string name="signals_title">Jelzések</string>
+    <string name="signals_all">Összes</string>
+    <string name="quick_pause_short">Szünet</string>
+    <string name="child_minutes_left_unit">perc maradt</string>
+    <string name="child_limit_label">Időkeret</string>
+    <string name="help_line_sub_short">Ha baj van · ingyenes</string>
+    <string name="ring_a11y">%1$s használva, keret: %2$s</string>
+    <string name="child_ring_a11y">%1$s maradt mára</string>
+    <string name="approve_only">Csak %1$d</string>
+    <string name="unit_minutes_today">perc ma</string>
+    <string name="approve_context">Ma eddig %1$s · keret %2$s · pihenőidő %3$s</string>
+    <string name="approve_context_no_downtime">Ma eddig %1$s · keret %2$s</string>
 </resources>

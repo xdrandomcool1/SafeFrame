@@ -26,8 +26,7 @@ import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskAssessment
 import com.childsafety.engine.text.RiskCategory
 import com.childsafety.engine.text.TextRiskClassifier
-import com.childsafety.engine.ui.theme.DarkSf
-import com.childsafety.engine.ui.theme.LightSf
+import com.childsafety.engine.ui.theme.GlassSf
 import java.util.concurrent.Executors
 
 /**
@@ -54,7 +53,7 @@ class SafeFrameKeyboardService : InputMethodService() {
     private lateinit var nudge: LinearLayout
     private lateinit var nudgeText: TextView
     private lateinit var keys: LinearLayout
-    private val colors get() = if (isDark()) DarkSf else LightSf
+    private val colors get() = GlassSf
 
     private val classifyRunnable = Runnable { classifyNow() }
 
@@ -335,7 +334,6 @@ class SafeFrameKeyboardService : InputMethodService() {
 
     // --- helpers ---
 
-    private fun isDark() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun argb(color: androidx.compose.ui.graphics.Color): Int = android.graphics.Color.argb(
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()

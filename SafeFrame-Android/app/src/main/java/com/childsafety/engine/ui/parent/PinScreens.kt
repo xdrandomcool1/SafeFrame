@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +76,7 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Sf.colors.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Spacer(Modifier.height(48.dp))
         Text(
             stringResource(R.string.parent_mode_title),
@@ -106,7 +107,7 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
     var code by rememberSaveable { mutableStateOf("") }
     var failed by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+    Column(Modifier.fillMaxSize()) {
         Page(
             title = stringResource(R.string.recovery_title),
             subtitle = stringResource(R.string.recovery_body),
@@ -144,7 +145,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
 
     val code = newCode
     if (code != null) {
-        Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+        Column(Modifier.fillMaxSize()) {
             Page(
                 title = stringResource(R.string.onb_recovery_title),
                 subtitle = stringResource(R.string.onb_recovery_body),
@@ -156,7 +157,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
                     letterSpacing = 4.sp,
                     color = Sf.colors.ink,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().background(Sf.colors.surface, Sf.groupShape).padding(vertical = 24.dp)
+                    modifier = Modifier.fillMaxWidth().glass(Sf.groupShape).padding(vertical = 24.dp)
                 )
             }
             BottomActions { PrimaryButton(stringResource(R.string.onb_recovery_cta), onDone) }
@@ -173,7 +174,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
             else -> { first = null; entered = ""; mismatch = true }
         }
     }
-    Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+    Column(Modifier.fillMaxSize()) {
         Page(
             title = stringResource(R.string.change_pin_title),
             backLabel = backLabel,

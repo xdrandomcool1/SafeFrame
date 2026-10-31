@@ -2,17 +2,33 @@ package com.childsafety.engine.ui.child
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.childsafety.engine.ui.components.GlassCard
+import com.childsafety.engine.ui.components.SecondaryButton
+import com.childsafety.engine.ui.components.StatTile
+import com.childsafety.engine.ui.components.TimeRing
+import com.childsafety.engine.ui.theme.SfPalette
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,12 +52,12 @@ import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
-import com.childsafety.engine.ui.components.SummaryCard
 import com.childsafety.engine.ui.formatClock
 import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.minutesPlural
 import com.childsafety.engine.ui.theme.Sf
 
+/** Child "Ma" (Figma 10:116): big time-left ring, two stats, "Több időt kérek", Kék Vonal. */
 @Composable
 fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: () -> Unit) {
     val usage by actions.usage.collectAsStateWithLifecycle()
@@ -54,20 +70,49 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val greeting = if (state.childName.isBlank()) stringResource(R.string.tab_today)
     else stringResource(R.string.child_greeting, state.childName)
 
-    Page(title = greeting) {
-        SummaryCard(
-            label = stringResource(R.string.child_used_label),
-            value = formatMinutes(usage.totalMinutes),
-            detail = when {
-                state.pauseUntil > now -> stringResource(R.string.child_paused)
-                LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
-                left == null -> stringResource(R.string.today_no_limit)
-                left == 0 -> stringResource(R.string.today_limit_used)
-                else -> stringResource(R.string.child_left, minutesPlural(left))
-            },
-            progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else null
-        )
-        Spacer(Modifier.height(16.dp))
+    Page(title = greeting, titleSize = 40) {
+        val status = when {
+            state.pauseUntil > now -> stringResource(R.string.child_paused)
+            LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
+            left == null -> stringResource(R.string.today_no_limit)
+            left == 0 -> stringResource(R.string.today_limit_used)
+            else -> null
+        }
+        val ringA11y = status ?: stringResource(R.string.child_ring_a11y, minutesPlural(left ?: 0))
+        GlassCard(shape = RoundedCornerShape(40.dp), fillAlpha = 0.10f, padding = PaddingValues(25.dp)) {
+            TimeRing(
+                progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
+                size = 230.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .semantics(mergeDescendants = true) { contentDescription = ringA11y }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (left != null && status == null) {
+                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, lineHeight = 76.sp), color = Color.White)
+                        Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = Sf.colors.secondary)
+                    } else {
+                        Text(
+                            status ?: "",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 36.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(21.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                StatTile(stringResource(R.string.child_used_label), formatMinutes(usage.totalMinutes), Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.child_limit_label),
+                    if (state.limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limit),
+                    Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(18.dp))
 
         val latest = state.requests.firstOrNull()
         val pending = latest?.status == RequestStatus.PENDING
@@ -87,36 +132,33 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     iconTint = when (latest.status) {
                         RequestStatus.APPROVED -> Sf.colors.ok
-                        else -> Sf.colors.secondary
+                        RequestStatus.PENDING -> SfPalette.AuroraBlue
+                        RequestStatus.DENIED -> Color.White
                     }
                 )
             }
         }
         if (!pending) {
-            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true })
-            Spacer(Modifier.height(Sf.groupGap))
+            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true }, icon = Icons.Outlined.Schedule, height = 64.dp)
+            Spacer(Modifier.height(18.dp))
         }
 
-        InsetGroup(header = stringResource(R.string.help_header), footer = stringResource(R.string.help_footer)) {
+        GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = PaddingValues(0.dp)) {
             GroupRow(
                 title = stringResource(R.string.help_line_title),
-                subtitle = stringResource(R.string.help_line_sub),
+                subtitle = stringResource(R.string.help_line_sub_short),
                 icon = Icons.Outlined.Call,
+                iconTint = SfPalette.Mint,
                 showChevron = true,
                 onClick = {
                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:116111")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             )
         }
+        Spacer(Modifier.height(18.dp))
 
-        InsetGroup {
-            GroupRow(
-                title = stringResource(R.string.parent_mode_title),
-                icon = Icons.Outlined.Lock,
-                showChevron = true,
-                onClick = onOpenParentMode
-            )
-        }
+        // Not in the Figma frame (it has no way back to the parent view): kept as a quiet link.
+        SecondaryButton(stringResource(R.string.parent_mode_title), onOpenParentMode, color = Sf.colors.secondary)
     }
 
     if (asking) {

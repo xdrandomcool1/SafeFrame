@@ -1,23 +1,22 @@
 package com.childsafety.engine.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import com.childsafety.engine.ui.components.FloatingTabBar
+import com.childsafety.engine.ui.components.TabItem
+import com.childsafety.engine.ui.theme.Aurora
+import com.childsafety.engine.ui.theme.AuroraBackground
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -43,12 +42,11 @@ import com.childsafety.engine.ui.parent.LimitsScreen
 import com.childsafety.engine.ui.parent.ParentUnlockScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
-import com.childsafety.engine.ui.theme.Sf
 
 private enum class Tab(val label: Int, val icon: ImageVector) {
-    TODAY(R.string.tab_today, Icons.Outlined.WbSunny),
+    TODAY(R.string.tab_today, Icons.Outlined.LightMode),
     LIMITS(R.string.tab_limits, Icons.Outlined.HourglassEmpty),
-    AGREEMENT(R.string.tab_agreement, Icons.Outlined.Handshake),
+    AGREEMENT(R.string.tab_agreement, Icons.Outlined.AssignmentTurnedIn),
     SETTINGS(R.string.tab_settings, Icons.Outlined.Settings),
     TRANSPARENCY(R.string.tab_transparency, Icons.Outlined.Visibility)
 }
@@ -60,7 +58,7 @@ private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
 fun AppRoot(actions: AppActions) {
     val state by FamilyStore.state.collectAsStateWithLifecycle()
     if (!state.onboarded) {
-        OnboardingFlow(actions)
+        AuroraBackground(Aurora.Parent) { OnboardingFlow(actions) }
         return
     }
 
@@ -78,7 +76,7 @@ fun AppRoot(actions: AppActions) {
 
     val parentView = state.role == DeviceRole.PARENT || parentUnlocked
     when {
-        unlocking -> {
+        unlocking -> AuroraBackground(Aurora.Parent) {
             BackHandler { unlocking = false }
             ParentUnlockScreen(
                 actions = actions,
@@ -115,40 +113,24 @@ private fun TabbedApp(
     if (selected !in tabs) selected = tabs.first()
     val isParent = tabs === ParentTabs
 
-    Scaffold(
-        containerColor = Sf.colors.background,
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
-        bottomBar = {
-            // Mirrors the iOS tab bar: icon over a short label, accent for the selected tab.
-            NavigationBar(containerColor = Sf.colors.surface, tonalElevation = androidx.compose.ui.unit.Dp(0f)) {
-                tabs.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selected == tab,
-                        onClick = { selected = tab },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Sf.colors.accent,
-                            selectedTextColor = Sf.colors.accent,
-                            indicatorColor = Sf.colors.accentSoft,
-                            unselectedIconColor = Sf.colors.secondary,
-                            unselectedTextColor = Sf.colors.secondary
-                        )
-                    )
-                }
+    AuroraBackground(if (isParent) Aurora.Parent else Aurora.Child) {
+        Column(Modifier.fillMaxSize()) {
+            when (selected) {
+                Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
+                Tab.LIMITS -> LimitsScreen(state, actions)
+                Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
+                Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
+                Tab.TRANSPARENCY -> TransparencyScreen(state)
             }
         }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.fillMaxSize()) {
-                when (selected) {
-                    Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
-                    Tab.LIMITS -> LimitsScreen(state, actions)
-                    Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
-                    Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
-                    Tab.TRANSPARENCY -> TransparencyScreen(state)
-                }
-            }
-        }
+        FloatingTabBar(
+            items = tabs.map { TabItem(stringResource(it.label), it.icon) },
+            selected = tabs.indexOf(selected),
+            onSelect = { selected = tabs[it] },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        )
     }
 }

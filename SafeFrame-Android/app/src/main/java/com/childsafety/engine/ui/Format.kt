@@ -8,7 +8,7 @@ import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material.icons.outlined.PersonPin
 import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +61,7 @@ fun signalLabel(category: SignalCategory): String = stringResource(
 fun signalIcon(category: SignalCategory): ImageVector = when (category) {
     SignalCategory.BULLYING -> Icons.Outlined.ChatBubbleOutline
     SignalCategory.GROOMING -> Icons.Outlined.PersonPin
-    SignalCategory.PERSONAL_DATA -> Icons.Outlined.VisibilityOff
+    SignalCategory.PERSONAL_DATA -> Icons.Outlined.Badge
     SignalCategory.SELF_HARM -> Icons.Outlined.SupportAgent
     SignalCategory.EXPLICIT_IMAGE -> Icons.Outlined.ImageNotSupported
     SignalCategory.LIMIT_REACHED -> Icons.Outlined.HourglassBottom

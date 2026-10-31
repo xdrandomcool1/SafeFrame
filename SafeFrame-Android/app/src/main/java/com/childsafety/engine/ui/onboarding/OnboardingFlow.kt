@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.onboarding
 
+import com.childsafety.engine.ui.theme.glass
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -233,7 +234,7 @@ fun OnboardingFlow(actions: AppActions) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Sf.colors.surface, Sf.groupShape)
+                    .glass(Sf.groupShape)
                     .padding(vertical = 24.dp)
             )
         }
@@ -251,7 +252,7 @@ private fun StepScaffold(
     onSecondary: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+    Column(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .weight(1f)
@@ -353,7 +354,7 @@ private fun SetPinStep(actions: AppActions, onSaved: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Sf.colors.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Spacer(Modifier.height(40.dp))
         Text(
             stringResource(R.string.onb_pin_title),
@@ -401,7 +402,7 @@ private fun RoleOption(icon: ImageVector, title: String, body: String, selected:
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Sf.colors.surface, Sf.groupShape)
+            .glass(Sf.groupShape)
             .border(if (selected) 2.dp else 1.dp, if (selected) Sf.colors.accent else Sf.colors.separator, Sf.groupShape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(Sf.rowPadding),

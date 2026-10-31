@@ -22,7 +22,10 @@ app-debug.apk
 .agents/
 
 # local emulator screenshots
-docs/screenshots/
+docs/screenshots/*
 
 # full-project backups (step 1 of rebuild)
 _backup/
+
+# side-by-side Figma vs app comparisons are kept
+!docs/screenshots/compare/

@@ -1,86 +1,115 @@
 package com.childsafety.engine.ui.parent
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
+import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.TimeRequest
+import com.childsafety.engine.ui.child.GlassSheet
+import com.childsafety.engine.ui.child.MinuteChips
 import com.childsafety.engine.ui.child.MinuteStepper
 import com.childsafety.engine.ui.child.reasonLabel
+import com.childsafety.engine.ui.components.Avatar
+import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.PrimaryButton
-import com.childsafety.engine.ui.components.SecondaryButton
+import com.childsafety.engine.ui.formatClock
+import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.formatSignalTime
 import com.childsafety.engine.ui.minutesPlural
 import com.childsafety.engine.ui.theme.Sf
+import com.childsafety.engine.ui.theme.SfPalette
 
-/** Parent answers a request: approve as asked, approve a different amount, or decline. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Parent answers a request (Figma iOS 7:170; Android has no frame yet, so this mirrors it):
+ * approve as asked, approve a different amount, or decline.
+ */
 @Composable
-fun ApproveRequestSheet(request: TimeRequest, childName: String, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: Int, state: FamilyState, onDismiss: () -> Unit) {
     var granted by rememberSaveable(request.id) { mutableIntStateOf(request.minutes) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = Sf.colors.surface, shape = Sf.sheetShape) {
-        Column(
+    GlassSheet(onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(childName.take(1).uppercase())
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(stringResource(R.string.approve_title, childName), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp), color = Color.White)
+                Text(
+                    listOfNotNull(formatSignalTime(request.requestedAt), request.reason?.let { reasonLabel(it) }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    color = Sf.colors.secondary
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        MinuteStepper(granted, prefix = "+", unit = stringResource(R.string.unit_minutes_today), round = true) { granted = it }
+        Spacer(Modifier.height(20.dp))
+        // The child's amount plus two neighbours, and a smaller "Csak 10" counter-offer.
+        val smaller = (request.minutes / 2 / TimeRequest.STEP_MINUTES * TimeRequest.STEP_MINUTES).coerceAtLeast(TimeRequest.MIN_MINUTES)
+        val options = listOf(request.minutes - 10, request.minutes, request.minutes + 5)
+            .filter { it in TimeRequest.MIN_MINUTES..TimeRequest.MAX_MINUTES && it != smaller }
+        MinuteChips(
+            selected = granted,
+            options = options + smaller,
+            labels = mapOf(smaller to stringResource(R.string.approve_only, smaller))
+        ) { granted = it }
+        Spacer(Modifier.height(16.dp))
+
+        val now = System.currentTimeMillis()
+        val limit = state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now)
+        val limitText = if (state.limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limit)
+        Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .heightIn(min = 44.dp)
+                .border(1.dp, Color.White.copy(alpha = 0.35f), Sf.buttonShape)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.approve_title, childName), style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
-            val reason = request.reason?.let { reasonLabel(it) }
+            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, tint = SfPalette.Mint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
-                listOfNotNull(formatSignalTime(request.requestedAt), reason, stringResource(R.string.approve_asked, minutesPlural(request.minutes)))
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
+                if (state.limits.downtime.enabled) stringResource(R.string.approve_context, formatMinutes(usedMinutes), limitText, formatClock(state.limits.downtime.startMinute))
+                else stringResource(R.string.approve_context_no_downtime, formatMinutes(usedMinutes), limitText),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                 color = Sf.colors.secondary
             )
-            MinuteStepper(granted, prefix = "+") { granted = it }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf(request.minutes, 10, 15, 30).distinct().sorted()).forEach { m ->
-                    FilterChip(
-                        selected = granted == m,
-                        onClick = { granted = m },
-                        label = { Text(minutesPlural(m)) },
-                        shape = Sf.buttonShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Sf.colors.accent,
-                            selectedLabelColor = Sf.colors.onAccent,
-                            labelColor = Sf.colors.ink
-                        )
-                    )
-                }
-            }
-            PrimaryButton(stringResource(R.string.approve_cta, minutesPlural(granted)), {
-                FamilyStore.answerRequest(request.id, approve = true, grantedMinutes = granted)
-                onDismiss()
-            })
-            SecondaryButton(stringResource(R.string.request_deny), {
-                FamilyStore.answerRequest(request.id, approve = false)
-                onDismiss()
-            }, color = Sf.colors.secondary)
         }
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(stringResource(R.string.approve_cta, minutesPlural(granted)), icon = Icons.Outlined.Check, onClick = {
+            FamilyStore.answerRequest(request.id, approve = true, grantedMinutes = granted)
+            onDismiss()
+        })
+        Spacer(Modifier.height(12.dp))
+        CapsuleButton(stringResource(R.string.request_deny), onClick = {
+            FamilyStore.answerRequest(request.id, approve = false)
+            onDismiss()
+        }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
     }
 }

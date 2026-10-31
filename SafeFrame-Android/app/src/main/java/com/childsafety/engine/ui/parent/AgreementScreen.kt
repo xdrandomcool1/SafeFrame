@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfPalette
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -144,7 +145,7 @@ private fun RuleEditor(
     var text by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Sf.colors.surface,
+        containerColor = SfPalette.Sheet,
         title = { Text(stringResource(if (canDelete) R.string.agreement_edit else R.string.agreement_add)) },
         text = {
             OutlinedTextField(

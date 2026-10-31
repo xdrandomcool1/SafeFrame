@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -166,7 +167,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
         var name by rememberSaveable { mutableStateOf(state.childName) }
         AlertDialog(
             onDismissRequest = { editName = false },
-            containerColor = Sf.colors.surface,
+            containerColor = SfPalette.Sheet,
             title = { Text(stringResource(R.string.settings_child_name)) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true) },
             confirmButton = {
@@ -183,7 +184,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
-            containerColor = Sf.colors.surface,
+            containerColor = SfPalette.Sheet,
             title = { Text(stringResource(R.string.wipe_title)) },
             text = { Text(stringResource(R.string.wipe_body)) },
             confirmButton = {

@@ -310,4 +310,23 @@
     <string name="kb_switch">Next keyboard</string>
     <string name="kb_symbols">Numbers and symbols</string>
     <string name="kb_letters">Letters</string>
+    <!-- v1.0 Liquid Glass "Ma" screens (Figma) -->
+    <string name="today_date_pattern" translatable="false">EEEE, MMM d</string>
+    <string name="today_left_short">%1$s left today</string>
+    <string name="chip_limit">Limit: %1$s</string>
+    <string name="chip_downtime">Downtime %1$s</string>
+    <string name="request_card_title">%1$s asks for +%2$d min</string>
+    <string name="request_now">now</string>
+    <string name="signals_title">Signals</string>
+    <string name="signals_all">All</string>
+    <string name="quick_pause_short">Pause</string>
+    <string name="child_minutes_left_unit">min left</string>
+    <string name="child_limit_label">Daily limit</string>
+    <string name="help_line_sub_short">If something is wrong · free</string>
+    <string name="ring_a11y">%1$s used, limit %2$s</string>
+    <string name="child_ring_a11y">%1$s left today</string>
+    <string name="approve_only">Only %1$d</string>
+    <string name="unit_minutes_today">min today</string>
+    <string name="approve_context">Today %1$s · limit %2$s · downtime %3$s</string>
+    <string name="approve_context_no_downtime">Today %1$s · limit %2$s</string>
 </resources>

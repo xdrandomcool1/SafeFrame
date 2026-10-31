@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -182,7 +183,7 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Sf.colors.accentSoft, contentColor = Sf.colors.accent),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White),
         modifier = Modifier.semantics { contentDescription = label }
     ) {
         Icon(icon, contentDescription = null)
