@@ -1,0 +1,196 @@
+package com.childsafety.engine.core.sync
+
+import com.childsafety.engine.core.crypto.WireCrypto
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlin.math.min
+import kotlin.random.Random
+
+/** Plaintext inside an envelope: `{"type":…,"body":…,"sentAt":…}` (docs/ARCHITECTURE.md). */
+data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long) {
+    fun encode(): ByteArray =
+        JSONObject().put("type", type).put("body", body).put("sentAt", sentAt).toString().toByteArray(Charsets.UTF_8)
+
+    companion object {
+        const val TIME_REQUEST = "time_request"
+        const val TIME_ANSWER = "time_answer"
+        const val SIGNAL = "signal"
+        const val LIMITS_UPDATE = "limits_update"
+        const val AGREEMENT_UPDATE = "agreement_update"
+        const val QUICK_ACTION = "quick_action"
+        const val HEARTBEAT = "heartbeat"
+
+        fun decode(bytes: ByteArray): WireMessage {
+            val o = JSONObject(String(bytes, Charsets.UTF_8))
+            return WireMessage(o.getString("type"), o.optJSONObject("body") ?: JSONObject(), o.optLong("sentAt"))
+        }
+    }
+}
+
+/** A message decrypted from a known family member. */
+data class Incoming(val id: String, val sender: String, val message: WireMessage)
+
+class FamilySecrets(val familyId: String, val familyKey: ByteArray)
+
+/** One queued envelope; it is already encrypted, so retries resend identical bytes and id. */
+data class OutboxItem(val envelope: WireCrypto.Envelope, val attempts: Int = 0, val nextAttemptAt: Long = 0)
+
+interface OutboxStore {
+    fun load(): List<OutboxItem>
+    fun save(items: List<OutboxItem>)
+}
+
+/** Sync state that must survive restarts: pull cursor and recently seen message ids. */
+interface SyncStateStore {
+    fun cursor(): Long
+    fun setCursor(cursor: Long)
+    fun seenIds(): Set<String>
+    fun setSeenIds(ids: Set<String>)
+}
+
+/** JSON file persistence (app-private dir on Android). Writes go through a temp file + rename. */
+class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore {
+    private val outboxFile = File(dir, "outbox.json")
+    private val stateFile = File(dir, "sync_state.json")
+
+    @Synchronized
+    override fun load(): List<OutboxItem> {
+        val a = read(outboxFile)?.optJSONArray("items") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map {
+            OutboxItem(envelopeFromJson(it.getJSONObject("envelope")), it.optInt("attempts"), it.optLong("nextAttemptAt"))
+        }
+    }
+
+    @Synchronized
+    override fun save(items: List<OutboxItem>) {
+        val a = JSONArray()
+        items.forEach {
+            a.put(JSONObject().put("envelope", it.envelope.toJson()).put("attempts", it.attempts).put("nextAttemptAt", it.nextAttemptAt))
+        }
+        write(outboxFile, JSONObject().put("items", a))
+    }
+
+    @Synchronized
+    override fun cursor(): Long = read(stateFile)?.optLong("cursor") ?: 0L
+
+    @Synchronized
+    override fun setCursor(cursor: Long) = write(stateFile, (read(stateFile) ?: JSONObject()).put("cursor", cursor))
+
+    @Synchronized
+    override fun seenIds(): Set<String> {
+        val a = read(stateFile)?.optJSONArray("seen") ?: return emptySet()
+        return (0 until a.length()).map(a::getString).toSet()
+    }
+
+    @Synchronized
+    override fun setSeenIds(ids: Set<String>) =
+        write(stateFile, (read(stateFile) ?: JSONObject()).put("seen", JSONArray(ids.toList())))
+
+    private fun read(f: File): JSONObject? =
+        if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
+
+    private fun write(f: File, o: JSONObject) {
+        dir.mkdirs()
+        val tmp = File(dir, f.name + ".tmp")
+        tmp.writeText(o.toString())
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
+    }
+}
+
+/**
+ * Offline-first sync for one family. `send` encrypts and queues; `flush` delivers with
+ * exponential backoff; `pull` fetches, decrypts, dedups by message id and acks.
+ */
+class SyncEngine(
+    private val api: RelayApi,
+    private val identity: DeviceIdentity,
+    private val secrets: () -> FamilySecrets?,
+    private val outbox: OutboxStore,
+    private val state: SyncStateStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val random: Random = Random.Default
+) {
+    /** Encrypts and queues; returns the message id, or null when the device is not paired. */
+    @Synchronized
+    fun send(type: String, body: JSONObject): String? {
+        val s = secrets() ?: return null
+        val now = clock()
+        val header = WireCrypto.Header(s.familyId, identity.deviceId, UUID.randomUUID().toString(), now)
+        val envelope = WireCrypto.seal(s.familyKey, header, WireMessage(type, body, now).encode())
+        outbox.save(outbox.load() + OutboxItem(envelope))
+        return header.id
+    }
+
+    /** Returns how many envelopes are still queued. */
+    @Synchronized
+    fun flush(): Int {
+        val now = clock()
+        val remaining = mutableListOf<OutboxItem>()
+        for (item in outbox.load()) {
+            if (item.nextAttemptAt > now) {
+                remaining += item
+                continue
+            }
+            val done = try {
+                api.postEnvelope(item.envelope) // 201, or 200 {duplicate} after a lost reply
+                true
+            } catch (e: RelayException) {
+                // Other 4xx can never succeed (left the family, malformed): drop instead of looping.
+                e.status in 400..499 && e.status != 401 && e.status != 429
+            } catch (e: IOException) {
+                false
+            }
+            if (!done) remaining += item.copy(attempts = item.attempts + 1, nextAttemptAt = now + backoffMs(item.attempts + 1))
+        }
+        outbox.save(remaining)
+        return remaining.size
+    }
+
+    /** 1 s, 2 s, 4 s … capped at 5 min, plus up to 25 % jitter. */
+    fun backoffMs(attempts: Int): Long {
+        val base = min(MAX_BACKOFF_MS, 1000L shl (attempts - 1).coerceIn(0, 20))
+        return base + random.nextLong(base / 4 + 1)
+    }
+
+    /** Pulls everything since the stored cursor; [handle] runs once per new message. */
+    @Synchronized
+    fun pull(handle: (Incoming) -> Unit): Int {
+        val s = secrets() ?: return 0
+        val membersJson = api.family(s.familyId).getJSONArray("members")
+        val members = (0 until membersJson.length()).map { membersJson.getJSONObject(it).getString("deviceId") }.toSet()
+        var cursor = state.cursor()
+        val seen = LinkedHashSet(state.seenIds())
+        var delivered = 0
+        while (true) {
+            val messages = api.fetch(s.familyId, cursor, PAGE).getJSONArray("messages")
+            for (i in 0 until messages.length()) {
+                val row = messages.getJSONObject(i)
+                cursor = maxOf(cursor, row.getLong("cursor"))
+                val env = envelopeFromJson(row.getJSONObject("envelope"))
+                if (env.id in seen || env.sender !in members || env.familyId != s.familyId) continue
+                val plain = runCatching { WireCrypto.open(s.familyKey, env) }.getOrNull() ?: continue
+                val message = runCatching { WireMessage.decode(plain) }.getOrNull() ?: continue
+                seen += env.id
+                handle(Incoming(env.id, env.sender, message))
+                delivered++
+            }
+            if (messages.length() < PAGE) break
+        }
+        state.setSeenIds(seen.toList().takeLast(MAX_SEEN).toSet())
+        state.setCursor(cursor)
+        if (cursor > 0) api.ack(s.familyId, cursor)
+        return delivered
+    }
+
+    companion object {
+        const val MAX_BACKOFF_MS = 5 * 60_000L
+        private const val PAGE = 100
+        private const val MAX_SEEN = 2000
+    }
+}

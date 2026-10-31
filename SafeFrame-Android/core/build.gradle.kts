@@ -17,6 +17,10 @@ dependencies {
     // Lightweight API only (X25519, Ed25519, ChaCha20-Poly1305, HKDF): identical behaviour on
     // every Android version from minSdk 29, unlike the platform providers.
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    // The only network client in the app (INTERNET is used by nothing else).
+    api("com.squareup.okhttp3:okhttp:4.12.0")
+    // Android ships org.json in the framework; the JVM tests need the real thing.
+    compileOnly("org.json:json:20231013")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
 }
