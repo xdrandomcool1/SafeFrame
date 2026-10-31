@@ -1,0 +1,187 @@
+<title>SafeFrame koncepció</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one calm reading column, Settings-style grouped panels; quiet like a built-in iOS app */
+:root {
+  --bg: #f4f4f1;
+  --panel: #ffffff;
+  --ink: #1c1f1d;
+  --muted: #5d625e;
+  --line: #e2e3de;
+  --accent: #3f6b55;      /* muted forest green */
+  --accent-soft: #e6eee9;
+  --warn: #9a6a17;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius: 18px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111312; --panel: #1b1e1c; --ink: #ecefec; --muted: #a2a8a3; --line: #2b2f2c;
+    --accent: #8fbfa6; --accent-soft: #223029; --warn: #d9a54c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111312; --panel: #1b1e1c; --ink: #ecefec; --muted: #a2a8a3; --line: #2b2f2c;
+  --accent: #8fbfa6; --accent-soft: #223029; --warn: #d9a54c; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--ink); font: 16px/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+.wrap {
+  max-width: 760px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 72px;
+  display: grid; gap: 40px;
+}
+header { display: grid; gap: 14px; }
+.eyebrow { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+h1 { font-family: var(--font-display); font-size: clamp(34px, 6vw, 48px); line-height: 1.08; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.lede { font-size: 19px; color: var(--muted); margin: 0; max-width: 62ch; }
+h2 { font-family: var(--font-display); font-size: 22px; letter-spacing: -.01em; margin: 0 0 12px; text-wrap: balance; }
+p { margin: 0; max-width: 65ch; }
+section { display: grid; gap: 12px; }
+.group { background: var(--panel); border-radius: var(--radius); overflow: hidden; }
+.row { padding: 16px 18px; display: grid; gap: 4px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row b { font-weight: 600; }
+.row span { color: var(--muted); font-size: 15px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent); justify-self: start; }
+.quote { background: var(--accent-soft); border-radius: var(--radius); padding: 18px 20px; display: grid; gap: 8px; }
+.quote .msg { font-size: 17px; }
+.quote small { color: var(--muted); font-size: 14px; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 65ch; }
+li::marker { color: var(--accent); }
+.table { overflow-x: auto; background: var(--panel); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 520px; }
+th, td { text-align: left; padding: 12px 16px; vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+tr + tr td { border-top: 1px solid var(--line); }
+td.no { color: var(--warn); }
+.steps { counter-reset: s; display: grid; gap: 0; }
+.steps .row { grid-template-columns: 28px 1fr; column-gap: 10px; }
+.steps .row::before { counter-increment: s; content: counter(s); grid-row: span 2; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; display: grid; place-items: center; margin-top: 2px; }
+footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+</style>
+
+<main class="wrap">
+  <header>
+    <div class="eyebrow">SafeFrame · termékkoncepció</div>
+    <h1>Szülői felügyelet, ami nem kémkedik</h1>
+    <p class="lede">A SafeFrame iOS-en és Androidon működő szülői felügyelet. A veszélyes helyzetekben a gyereket segíti, abban a pillanatban. A szülő jelzést kap, a tartalmat soha nem látja. Minden a telefonon fut, semmi nem kerül felhőbe.</p>
+  </header>
+
+  <section>
+    <h2>A probléma</h2>
+    <p>Rengeteg szülői felügyelet létezik, és szinte mind ugyanúgy működik: megfigyel és tilt. A gyerek ezt kémkedésnek éli meg, kijátssza, a szülő pedig fáradtan beállít valamit, amit aztán senki nem használ.</p>
+    <p>A valódi veszélyek közben a beszélgetésekben vannak: zaklatás, grooming, személyes adatok kiadása idegennek, önsértésre utaló jelek. Ezekhez a meglévő megoldások vagy nem férnek hozzá, vagy felhőbe küldik a gyerek üzeneteit.</p>
+  </section>
+
+  <section>
+    <h2>A megoldás</h2>
+    <div class="group">
+      <div class="row">
+        <span class="tag">Fő funkció · iOS és Android</span>
+        <b>SafeFrame billentyűzet</b>
+        <span>Egy telefonon futó magyar és angol szövegelemző felismeri a zaklatást, a grooming jeleit, a személyes adatok kiadását és az önsértésre utaló kifejezéseket. Küldés előtt szól a gyereknek, de nem tilt.</span>
+      </div>
+      <div class="row">
+        <span class="tag">Alap · iOS és Android</span>
+        <b>Időkorlát és app-tiltás</b>
+        <span>Napi keret, alvásidő, mindig engedélyezett appok. iOS-en a Képernyőidő (Screen Time) rendszerére épül, Androidon a használati statisztikákra.</span>
+      </div>
+      <div class="row">
+        <span class="tag">Átláthatóság</span>
+        <b>Digitális megállapodás</b>
+        <span>A szülő és a gyerek együtt állítja be a szabályokat, és mindketten jóváhagyják. A gyerek bármikor megnézheti, mit figyel az app és mit nem, és kérhet több időt.</span>
+      </div>
+      <div class="row">
+        <span class="tag">Bónusz · csak Android</span>
+        <b>Képernyővédelem</b>
+        <span>A már működő funkció: a telefonon futó képfelismerő valós időben kitakarja a felnőtt tartalmat bármelyik appban. iOS-en ezt a rendszer nem engedi, ott az app ezt őszintén el is mondja.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Így néz ki a gyakorlatban</h2>
+    <div class="quote">
+      <small>A gyerek ezt látja küldés előtt:</small>
+      <div class="msg">„Biztos elküldöd? Így hangzik annak, aki megkapja.”</div>
+      <small>Továbbra is elküldheti. A cél egy pillanatnyi megállás, nem büntetés.</small>
+    </div>
+    <div class="quote">
+      <small>A szülő ezt kapja:</small>
+      <div class="msg">Magas kockázatú beszélgetés · 21:40 · zaklatás</div>
+      <small>Az üzenet szövege nem tárolódik és nem jelenik meg sehol.</small>
+    </div>
+  </section>
+
+  <section>
+    <h2>Miért egyedi</h2>
+    <ul>
+      <li><b>Magyar nyelvű</b>, telefonon futó szövegelemzés. Ilyen gyakorlatilag nincs a piacon.</li>
+      <li><b>Nem kémkedik.</b> A külföldi versenytársak egy része felhőben olvassa a gyerek üzeneteit. A SafeFrame-nél semmi nem hagyja el a telefont.</li>
+      <li><b>A gyerekhez szól</b>, nem csak a szülőhöz. A tinédzserek így sokkal inkább elfogadják.</li>
+      <li><b>Átlátható:</b> a digitális megállapodás miatt a gyerek tudja, mi történik.</li>
+      <li><b>Nyugodt, Apple-szerű felület:</b> nincs riasztó dizájn és nincs „AI” felirat; úgy néz ki, mint egy beépített app.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Mit enged a két platform</h2>
+    <div class="table">
+      <table>
+        <thead><tr><th>Funkció</th><th>iOS</th><th>Android</th></tr></thead>
+        <tbody>
+          <tr><td>Biztonsági billentyűzet</td><td>Igen, billentyűzetbővítmény</td><td>Igen, saját billentyűzet</td></tr>
+          <tr><td>Időkorlát, app-tiltás</td><td>Igen, Screen Time API</td><td>Igen, használati statisztika</td></tr>
+          <tr><td>Digitális megállapodás</td><td>Igen</td><td>Igen</td></tr>
+          <tr><td>Képernyő kitakarása más appokban</td><td class="no">Nem, a rendszer nem engedi</td><td>Igen, a meglévő funkció</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Technikailag két natív app: Swift + SwiftUI iOS-re (Liquid Glass felülettel), Kotlin + Compose Androidra. Az iOS-buildet a Codemagic készíti el a felhőben, így Mac nélkül is megoldható.</p>
+  </section>
+
+  <section>
+    <h2>Adatvédelem</h2>
+    <ul>
+      <li>Képernyőkép, üzenet és begépelt szöveg soha nem hagyja el a telefont.</li>
+      <li>A billentyűzetnek nincs internet-hozzáférése.</li>
+      <li>A szülő csak kategóriát és időpontot lát.</li>
+      <li>Nincs analitika és nincs távoli naplózás.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Mit mutatunk be a versenyen</h2>
+    <div class="group steps">
+      <div class="row"><b>Bevezetés</b><span>Szülő vagy gyerek készülék, engedélyek egyenként, mindegyiknél egy mondat arról, hogy miért kell.</span></div>
+      <div class="row"><b>A billentyűzet működés közben</b><span>Egy veszélyes üzenet, a gyereknek szóló jelzés, és a szülőhöz érkező, tartalom nélküli értesítés.</span></div>
+      <div class="row"><b>Időkorlát és megállapodás</b><span>A szabályok közös beállítása, és a gyerek „több időt kérek” kérése.</span></div>
+      <div class="row"><b>Androidos bónusz</b><span>A valós idejű képernyővédelem élőben.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Kockázatok és a válaszunk</h2>
+    <div class="group">
+      <div class="row"><b>A gyerek lecserélheti a billentyűzetet</b><span>Ezért épül a koncepció együttműködésre és átláthatóságra. A megállapodásban szerepel, és a szülő látja, ha a billentyűzet nincs használatban.</span></div>
+      <div class="row"><b>Szűk memória az iOS-es billentyűzetben</b><span>Gyors, szabályalapú előszűrő és egy nagyon kicsi modell. Ezt egy korai prototípussal kimérjük.</span></div>
+      <div class="row"><b>Az Apple jóváhagyása a Screen Time-hoz</b><span>A Family Controls jogosultságot időben kérvényezzük. Addig az app enélkül is működik.</span></div>
+      <div class="row"><b>Téves riasztás hétköznapi mondatokra</b><span>Csak magas kockázatnál értesítjük a szülőt, és tesztkészlettel mérjük a hétköznapi mondatokat.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Amire már építhetünk</h2>
+    <p>A jelenlegi SafeFrame Android app már működik. Telefonon futó képfelismerő modellt használ, mért teljesítménnyel és hőkezeléssel; titkosított szülői PIN-tára és szabálymotorja van. Ezek a tapasztalatok és kódrészek közvetlenül átvihetők az új termékbe.</p>
+  </section>
+
+  <footer>SafeFrame · koncepcióvázlat a versenyre · 2026. október</footer>
+</main>
