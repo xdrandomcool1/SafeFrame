@@ -1,0 +1,70 @@
+import { bigint, bigserial, integer, pgTable, primaryKey, text, index } from 'drizzle-orm/pg-core';
+
+const ms = (name: string) => bigint(name, { mode: 'number' });
+
+export const devices = pgTable('devices', {
+  id: text('id').primaryKey(),
+  ed25519Public: text('ed25519_public').notNull(),
+  x25519Public: text('x25519_public').notNull(),
+  platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
+  pushToken: text('push_token'),
+  createdAt: ms('created_at').notNull(),
+});
+
+export const nonces = pgTable(
+  'nonces',
+  {
+    deviceId: text('device_id').notNull(),
+    nonce: text('nonce').notNull(),
+    expiresAt: ms('expires_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.deviceId, t.nonce] }), index('nonces_expires').on(t.expiresAt)],
+);
+
+export const families = pgTable('families', {
+  id: text('id').primaryKey(),
+  createdAt: ms('created_at').notNull(),
+});
+
+export const members = pgTable(
+  'members',
+  {
+    familyId: text('family_id').notNull().references(() => families.id, { onDelete: 'cascade' }),
+    deviceId: text('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['PARENT', 'CHILD'] }).notNull(),
+    ackCursor: ms('ack_cursor').notNull().default(0),
+    joinedAt: ms('joined_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.familyId, t.deviceId] }), index('members_device').on(t.deviceId)],
+);
+
+export const pairings = pgTable(
+  'pairings',
+  {
+    sid: text('sid').primaryKey(),
+    codeHash: text('code_hash').notNull(),
+    childDeviceId: text('child_device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
+    childFamilyId: text('child_family_id'),
+    parentDeviceId: text('parent_device_id').references(() => devices.id, { onDelete: 'cascade' }),
+    familyId: text('family_id'),
+    wrappedKeyFromParent: text('wrapped_key_from_parent'),
+    wrappedKeyFromChild: text('wrapped_key_from_child'),
+    attempts: integer('attempts').notNull().default(0),
+    status: text('status', { enum: ['open', 'claimed', 'confirmed'] }).notNull(),
+    expiresAt: ms('expires_at').notNull(),
+  },
+  (t) => [index('pairings_expires').on(t.expiresAt)],
+);
+
+export const messages = pgTable(
+  'messages',
+  {
+    cursor: bigserial('cursor', { mode: 'number' }).primaryKey(),
+    id: text('id').notNull().unique(),
+    familyId: text('family_id').notNull().references(() => families.id, { onDelete: 'cascade' }),
+    sender: text('sender').notNull(),
+    envelope: text('envelope').notNull(),
+    expiresAt: ms('expires_at').notNull(),
+  },
+  (t) => [index('messages_family_cursor').on(t.familyId, t.cursor), index('messages_expires').on(t.expiresAt)],
+);

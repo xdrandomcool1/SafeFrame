@@ -1,0 +1,120 @@
+import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import * as s from './schema.js';
+import type { DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
+
+export class PgStore implements Store {
+  private readonly client: postgres.Sql;
+  readonly db: PostgresJsDatabase<typeof s>;
+
+  constructor(url: string) {
+    this.client = postgres(url, { max: 10, onnotice: () => {} });
+    this.db = drizzle(this.client, { schema: s });
+  }
+
+  async getDevice(id: string) {
+    const [row] = await this.db.select().from(s.devices).where(eq(s.devices.id, id));
+    return (row as DeviceRow | undefined) ?? null;
+  }
+  async insertDevice(row: DeviceRow) {
+    await this.db.insert(s.devices).values(row).onConflictDoNothing();
+  }
+  async setPushToken(id: string, token: string | null) {
+    await this.db.update(s.devices).set({ pushToken: token }).where(eq(s.devices.id, id));
+  }
+  async deleteDevice(id: string) {
+    await this.db.transaction(async (tx) => {
+      const fams = await tx.select({ f: s.members.familyId }).from(s.members).where(eq(s.members.deviceId, id));
+      await tx.delete(s.nonces).where(eq(s.nonces.deviceId, id));
+      await tx.delete(s.devices).where(eq(s.devices.id, id)); // cascades members + pairings
+      for (const { f } of fams) await deleteFamilyIfEmpty(tx, f);
+    });
+  }
+
+  async useNonce(deviceId: string, nonce: string, expiresAt: number) {
+    const rows = await this.db
+      .insert(s.nonces)
+      .values({ deviceId, nonce, expiresAt })
+      .onConflictDoNothing()
+      .returning({ n: s.nonces.nonce });
+    return rows.length === 1;
+  }
+
+  async createFamily(id: string, now: number) {
+    await this.db.insert(s.families).values({ id, createdAt: now });
+  }
+  async familyOf(deviceId: string) {
+    const [row] = await this.db.select({ f: s.members.familyId }).from(s.members).where(eq(s.members.deviceId, deviceId));
+    return row?.f ?? null;
+  }
+  async members(familyId: string) {
+    return (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
+  }
+  async addMember(row: MemberRow) {
+    await this.db.insert(s.members).values(row).onConflictDoNothing();
+  }
+  async removeMember(familyId: string, deviceId: string) {
+    await this.db.transaction(async (tx) => {
+      await tx.delete(s.members).where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
+      await deleteFamilyIfEmpty(tx, familyId);
+    });
+  }
+  async setAckCursor(familyId: string, deviceId: string, cursor: number) {
+    await this.db
+      .update(s.members)
+      .set({ ackCursor: sql`GREATEST(${s.members.ackCursor}, ${cursor})` })
+      .where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
+  }
+
+  async insertPairing(row: PairingRow) {
+    await this.db.insert(s.pairings).values(row);
+  }
+  async getPairing(sid: string) {
+    const [row] = await this.db.select().from(s.pairings).where(eq(s.pairings.sid, sid));
+    return (row as PairingRow | undefined) ?? null;
+  }
+  async updatePairing(sid: string, patch: Partial<PairingRow>) {
+    await this.db.update(s.pairings).set(patch).where(eq(s.pairings.sid, sid));
+  }
+  async deletePairing(sid: string) {
+    await this.db.delete(s.pairings).where(eq(s.pairings.sid, sid));
+  }
+
+  async insertMessage(row: Omit<MessageRow, 'cursor'>) {
+    const rows = await this.db.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
+    return rows[0]?.cursor ?? null;
+  }
+  async messagesSince(familyId: string, excludeSender: string, since: number, limit: number) {
+    return (await this.db
+      .select()
+      .from(s.messages)
+      .where(and(eq(s.messages.familyId, familyId), ne(s.messages.sender, excludeSender), gt(s.messages.cursor, since)))
+      .orderBy(asc(s.messages.cursor))
+      .limit(limit)) as MessageRow[];
+  }
+
+  async purge(now: number) {
+    const p = await this.db.delete(s.pairings).where(lte(s.pairings.expiresAt, now)).returning({ x: s.pairings.sid });
+    const n = await this.db.delete(s.nonces).where(lte(s.nonces.expiresAt, now)).returning({ x: s.nonces.nonce });
+    const m = await this.db.execute<{ cursor: number }>(sql`
+      DELETE FROM messages m
+      WHERE m.expires_at <= ${now}
+         OR NOT EXISTS (
+           SELECT 1 FROM members r
+           WHERE r.family_id = m.family_id AND r.device_id <> m.sender AND r.ack_cursor < m.cursor)
+      RETURNING m.cursor`);
+    return { pairings: p.length, nonces: n.length, messages: m.length };
+  }
+
+  async close() {
+    await this.client.end({ timeout: 5 });
+  }
+}
+
+type Tx = Parameters<Parameters<PostgresJsDatabase<typeof s>['transaction']>[0]>[0];
+
+async function deleteFamilyIfEmpty(tx: Tx, familyId: string) {
+  const [left] = await tx.select({ c: sql<number>`count(*)::int` }).from(s.members).where(eq(s.members.familyId, familyId));
+  if ((left?.c ?? 0) === 0) await tx.delete(s.families).where(eq(s.families.id, familyId)); // cascades messages
+}

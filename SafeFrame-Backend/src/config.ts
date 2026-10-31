@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+/** Secrets may be passed inline or as a path (Docker secrets: `*_FILE`). */
+function secret(name: string): string | undefined {
+  const file = process.env[`${name}_FILE`];
+  if (file) return readFileSync(file, 'utf8').trim();
+  return process.env[name] || undefined;
+}
+
+const schema = z.object({
+  port: z.coerce.number().int().default(8080),
+  host: z.string().default('0.0.0.0'),
+  databaseUrl: z.string().optional(),
+  publicBaseUrl: z.string().url().optional(),
+  trustProxy: z.coerce.boolean().default(true),
+  apns: z
+    .object({
+      teamId: z.string(),
+      keyId: z.string(),
+      privateKeyP8: z.string(),
+      topic: z.string().default('com.childsafety.engine'),
+      production: z.coerce.boolean().default(false),
+    })
+    .optional(),
+  fcm: z.object({ serviceAccountJson: z.string() }).optional(),
+});
+
+export type Config = z.infer<typeof schema>;
+
+export function loadConfig(env = process.env): Config {
+  const apnsKey = secret('APNS_PRIVATE_KEY');
+  const fcmJson = secret('FCM_SERVICE_ACCOUNT_JSON');
+  return schema.parse({
+    port: env.PORT,
+    host: env.HOST,
+    databaseUrl: secret('DATABASE_URL'),
+    publicBaseUrl: env.SAFEFRAME_API_BASE_URL,
+    trustProxy: env.TRUST_PROXY,
+    apns:
+      apnsKey && env.APNS_TEAM_ID && env.APNS_KEY_ID
+        ? {
+            teamId: env.APNS_TEAM_ID,
+            keyId: env.APNS_KEY_ID,
+            privateKeyP8: apnsKey,
+            topic: env.APNS_TOPIC,
+            production: env.APNS_PRODUCTION === 'true',
+          }
+        : undefined,
+    fcm: fcmJson ? { serviceAccountJson: fcmJson } : undefined,
+  });
+}

@@ -1,0 +1,421 @@
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
+import { Counter, Registry, collectDefaultMetrics } from 'prom-client';
+import { z } from 'zod';
+import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
+import { pushPayloadFor, type PushSender } from './push.js';
+import type { DeviceRow, Role, Store } from './store/types.js';
+
+export const LIMITS = {
+  clockSkewMs: 5 * 60_000,
+  nonceTtlMs: 10 * 60_000,
+  pairingTtlMs: 10 * 60_000,
+  pairingMaxAttempts: 5,
+  messageTtlMs: 7 * 24 * 3600_000,
+  bodyBytes: 64 * 1024,
+  envelopeBytes: 16 * 1024,
+  fetchLimit: 200,
+};
+
+export interface AppDeps {
+  store: Store;
+  push: PushSender;
+  now?: () => number;
+  logger?: boolean;
+  trustProxy?: boolean;
+  /** Per-device/IP requests per minute. */
+  rateLimitPerMinute?: number;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    rawBody?: Buffer;
+    device?: DeviceRow;
+  }
+}
+
+const b64uKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/, '32-byte base64url key');
+const b64uBlob = z.string().regex(/^[A-Za-z0-9_-]+$/).max(4096);
+
+const envelopeSchema = z
+  .object({
+    v: z.literal(1),
+    id: z.string().uuid(),
+    familyId: z.string().min(1).max(64),
+    sender: z.string().length(22),
+    ts: z.number().int().nonnegative(),
+    nonce: z.string().regex(/^[A-Za-z0-9_-]{16}$/, '12-byte nonce'),
+    ct: z.string().regex(/^[A-Za-z0-9_-]+$/),
+  })
+  .strict();
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const r = schema.safeParse(value);
+  if (!r.success) throw new HttpError(400, 'invalid_request');
+  return r.data;
+}
+
+const codeHash = (sid: string, code: string) => sha256(`${sid}:${code}`).toString('hex');
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const { store, push } = deps;
+  const now = deps.now ?? Date.now;
+
+  const app = Fastify({
+    bodyLimit: LIMITS.bodyBytes,
+    trustProxy: deps.trustProxy ?? true,
+    // Structured logs without bodies, headers or push tokens.
+    logger: deps.logger
+      ? {
+          serializers: {
+            req: (req) => ({ method: req.method, route: req.routeOptions?.url }),
+            res: (res) => ({ statusCode: res.statusCode }),
+          },
+        }
+      : false,
+  });
+
+  // --- metrics ---
+  const registry = new Registry();
+  collectDefaultMetrics({ register: registry });
+  const requests = new Counter({
+    name: 'safeframe_http_requests_total',
+    help: 'HTTP requests by route and status',
+    labelNames: ['route', 'status'],
+    registers: [registry],
+  });
+  const pushes = new Counter({
+    name: 'safeframe_push_total',
+    help: 'Push attempts by platform and result',
+    labelNames: ['platform', 'result'],
+    registers: [registry],
+  });
+  const relayed = new Counter({ name: 'safeframe_messages_total', help: 'Envelopes accepted', registers: [registry] });
+  app.addHook('onResponse', async (req, reply) => {
+    requests.inc({ route: req.routeOptions?.url ?? 'unknown', status: reply.statusCode });
+  });
+
+  // Keep the raw bytes: the signature covers the body hash.
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body: Buffer, done) => {
+    req.rawBody = body;
+    if (body.length === 0) return done(null, {});
+    try {
+      done(null, JSON.parse(body.toString('utf8')));
+    } catch {
+      done(new HttpError(400, 'invalid_json'), undefined);
+    }
+  });
+
+  await app.register(rateLimit, {
+    max: deps.rateLimitPerMinute ?? 120,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => {
+      const device = req.headers['x-sf-device'];
+      return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
+    },
+  });
+
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, _req, reply) => {
+    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code });
+    const status = err.statusCode ?? 500;
+    if (status >= 500) app.log.error({ err: err.message }, 'unhandled');
+    return reply.status(status).send({ error: status === 429 ? 'rate_limited' : status === 413 ? 'too_large' : 'error' });
+  });
+
+  // --- signed-request auth ---
+  async function checkSignature(req: FastifyRequest, ed25519Public: string): Promise<string> {
+    const h = req.headers;
+    const deviceId = h['x-sf-device'];
+    const ts = h['x-sf-timestamp'];
+    const nonce = h['x-sf-nonce'];
+    const sig = h['x-sf-signature'];
+    if (typeof deviceId !== 'string' || typeof ts !== 'string' || typeof nonce !== 'string' || typeof sig !== 'string') {
+      throw new HttpError(401, 'unsigned');
+    }
+    const tsNum = Number(ts);
+    if (!/^\d{1,16}$/.test(ts) || Math.abs(now() - tsNum) > LIMITS.clockSkewMs) throw new HttpError(401, 'stale');
+    if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw new HttpError(401, 'bad_nonce');
+    const canonical = canonicalRequest(req.method, req.url, ts, nonce, req.rawBody ?? Buffer.alloc(0));
+    if (!verifyRequest(b64u.decode(ed25519Public), canonical, sig)) throw new HttpError(401, 'bad_signature');
+    // Only after the signature checks out, so strangers cannot burn a device's nonces.
+    if (!(await store.useNonce(deviceId, nonce, now() + LIMITS.nonceTtlMs))) throw new HttpError(401, 'replay');
+    return deviceId;
+  }
+
+  async function auth(req: FastifyRequest): Promise<DeviceRow> {
+    const id = req.headers['x-sf-device'];
+    const device = typeof id === 'string' ? await store.getDevice(id) : null;
+    if (!device) throw new HttpError(401, 'unknown_device');
+    await checkSignature(req, device.ed25519Public);
+    return device;
+  }
+
+  async function requireMember(familyId: string, deviceId: string) {
+    const members = await store.members(familyId);
+    const me = members.find((m) => m.deviceId === deviceId);
+    if (!me) throw new HttpError(403, 'not_member');
+    return { me, members };
+  }
+
+  // --- public ---
+  app.get('/health', async () => ({ ok: true, version: '1.0.0' }));
+  app.get('/metrics', { config: { rateLimit: false } }, async (_req, reply) =>
+    reply.type(registry.contentType).send(await registry.metrics()),
+  );
+
+  // --- devices ---
+  app.post('/devices', async (req, reply) => {
+    const body = parse(
+      z.object({
+        ed25519Public: b64uKey,
+        x25519Public: b64uKey,
+        platform: z.enum(['ios', 'android']),
+        pushToken: z.string().max(512).optional(),
+      }),
+      req.body,
+    );
+    const id = deviceIdFor(b64u.decode(body.ed25519Public));
+    if (req.headers['x-sf-device'] !== id) throw new HttpError(400, 'device_id_mismatch');
+    await checkSignature(req, body.ed25519Public); // proof of possession
+    const existing = await store.getDevice(id);
+    if (existing) {
+      if (existing.x25519Public !== body.x25519Public) throw new HttpError(409, 'key_mismatch');
+      if (body.pushToken !== undefined) await store.setPushToken(id, body.pushToken);
+      return reply.status(200).send({ deviceId: id });
+    }
+    await store.insertDevice({
+      id,
+      ed25519Public: body.ed25519Public,
+      x25519Public: body.x25519Public,
+      platform: body.platform,
+      pushToken: body.pushToken ?? null,
+      createdAt: now(),
+    });
+    return reply.status(201).send({ deviceId: id });
+  });
+
+  app.put<{ Params: { id: string } }>('/devices/:id/push-token', async (req, reply) => {
+    const device = await auth(req);
+    if (device.id !== req.params.id) throw new HttpError(403, 'forbidden');
+    const body = parse(z.object({ pushToken: z.string().max(512).nullable() }), req.body);
+    await store.setPushToken(device.id, body.pushToken);
+    return reply.status(204).send();
+  });
+
+  // GDPR erasure: the device row, push token, nonces, memberships, empty families.
+  app.delete<{ Params: { id: string } }>('/devices/:id', async (req, reply) => {
+    const device = await auth(req);
+    if (device.id !== req.params.id) throw new HttpError(403, 'forbidden');
+    await store.deleteDevice(device.id);
+    return reply.status(204).send();
+  });
+
+  // --- pairing ---
+  app.post('/pairing', async (req, reply) => {
+    const child = await auth(req);
+    const sid = b64u.encode(randomBytes(16));
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const expiresAt = now() + LIMITS.pairingTtlMs;
+    const childFamilyId = await store.familyOf(child.id);
+    await store.insertPairing({
+      sid,
+      codeHash: codeHash(sid, code),
+      childDeviceId: child.id,
+      childFamilyId,
+      parentDeviceId: null,
+      familyId: null,
+      wrappedKeyFromParent: null,
+      wrappedKeyFromChild: null,
+      attempts: 0,
+      status: 'open',
+      expiresAt,
+    });
+    return reply.status(201).send({ sid, code, expiresAt, childFamilyId });
+  });
+
+  async function livePairing(sid: string) {
+    const p = await store.getPairing(sid);
+    if (!p || p.expiresAt <= now()) throw new HttpError(404, 'pairing_not_found');
+    return p;
+  }
+
+  app.post<{ Params: { sid: string } }>('/pairing/:sid/claim', async (req, reply) => {
+    const parent = await auth(req);
+    const body = parse(z.object({ code: z.string().regex(/^\d{6}$/), wrappedFamilyKey: b64uBlob.optional() }), req.body);
+    const p = await livePairing(req.params.sid);
+    if (p.status !== 'open') throw new HttpError(409, 'already_claimed');
+    if (p.childDeviceId === parent.id) throw new HttpError(400, 'self_pairing');
+
+    const expected = Buffer.from(p.codeHash, 'hex');
+    const given = Buffer.from(codeHash(p.sid, body.code), 'hex');
+    if (!timingSafeEqual(expected, given)) {
+      const attempts = p.attempts + 1;
+      if (attempts >= LIMITS.pairingMaxAttempts) await store.deletePairing(p.sid);
+      else await store.updatePairing(p.sid, { attempts });
+      throw new HttpError(403, 'wrong_code');
+    }
+
+    const parentFamily = await store.familyOf(parent.id);
+    if (parentFamily) {
+      const role = (await store.members(parentFamily)).find((m) => m.deviceId === parent.id)?.role;
+      if (role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    }
+    let familyId: string;
+    if (parentFamily && p.childFamilyId && parentFamily !== p.childFamilyId) throw new HttpError(409, 'different_families');
+    if (parentFamily) {
+      if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+      familyId = parentFamily;
+    } else if (p.childFamilyId) {
+      if (body.wrappedFamilyKey) throw new HttpError(400, 'child_supplies_key');
+      familyId = p.childFamilyId;
+    } else {
+      if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+      familyId = `f_${b64u.encode(randomBytes(12))}`;
+      await store.createFamily(familyId, now());
+      await store.addMember({ familyId, deviceId: parent.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
+    }
+    await store.updatePairing(p.sid, {
+      status: 'claimed',
+      parentDeviceId: parent.id,
+      familyId,
+      wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
+    });
+    const child = await store.getDevice(p.childDeviceId);
+    return reply.send({
+      familyId,
+      childSuppliesKey: !body.wrappedFamilyKey,
+      child: { deviceId: p.childDeviceId, x25519Public: child?.x25519Public, ed25519Public: child?.ed25519Public },
+    });
+  });
+
+  app.get<{ Params: { sid: string } }>('/pairing/:sid', async (req) => {
+    const device = await auth(req);
+    const p = await livePairing(req.params.sid);
+    if (device.id !== p.childDeviceId && device.id !== p.parentDeviceId) throw new HttpError(404, 'pairing_not_found');
+    const parent = p.parentDeviceId ? await store.getDevice(p.parentDeviceId) : null;
+    return {
+      status: p.status,
+      familyId: p.familyId,
+      parent: parent
+        ? { deviceId: parent.id, x25519Public: parent.x25519Public, ed25519Public: parent.ed25519Public }
+        : null,
+      wrappedKeyFromParent: p.wrappedKeyFromParent,
+      wrappedKeyFromChild: p.wrappedKeyFromChild,
+      expiresAt: p.expiresAt,
+    };
+  });
+
+  // Called on the child's phone after the emoji match and the parent PIN.
+  app.post<{ Params: { sid: string } }>('/pairing/:sid/confirm', async (req, reply) => {
+    const child = await auth(req);
+    const body = parse(z.object({ wrappedFamilyKey: b64uBlob.optional() }), req.body ?? {});
+    const p = await livePairing(req.params.sid);
+    if (p.childDeviceId !== child.id) throw new HttpError(404, 'pairing_not_found');
+    if (p.status !== 'claimed' || !p.familyId || !p.parentDeviceId) throw new HttpError(409, 'not_claimed');
+    const childSupplies = p.wrappedKeyFromParent == null;
+    if (childSupplies && !body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+    const t = now();
+    await store.addMember({ familyId: p.familyId, deviceId: child.id, role: 'CHILD', ackCursor: 0, joinedAt: t });
+    await store.addMember({ familyId: p.familyId, deviceId: p.parentDeviceId, role: 'PARENT', ackCursor: 0, joinedAt: t });
+    // Single use: once confirmed it can never be claimed or confirmed again; the row only
+    // lingers (until its 10-minute TTL) so the parent can fetch a child-supplied key.
+    await store.updatePairing(p.sid, { status: 'confirmed', wrappedKeyFromChild: body.wrappedFamilyKey ?? null });
+    return reply.send({ familyId: p.familyId });
+  });
+
+  // --- families ---
+  app.get<{ Params: { id: string } }>('/families/:id', async (req) => {
+    const device = await auth(req);
+    const { members } = await requireMember(req.params.id, device.id);
+    const rows = await Promise.all(
+      members.map(async (m) => {
+        const d = await store.getDevice(m.deviceId);
+        return { deviceId: m.deviceId, role: m.role, x25519Public: d?.x25519Public, ed25519Public: d?.ed25519Public };
+      }),
+    );
+    return { familyId: req.params.id, members: rows };
+  });
+
+  app.delete<{ Params: { id: string; deviceId: string } }>('/families/:id/members/:deviceId', async (req, reply) => {
+    const device = await auth(req);
+    const { me, members } = await requireMember(req.params.id, device.id);
+    const target = members.find((m) => m.deviceId === req.params.deviceId);
+    if (!target) throw new HttpError(404, 'not_member');
+    if (target.deviceId !== me.deviceId && me.role !== ('PARENT' satisfies Role)) throw new HttpError(403, 'forbidden');
+    await store.removeMember(req.params.id, target.deviceId);
+    return reply.status(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/families/:id/messages', async (req, reply) => {
+    const device = await auth(req);
+    const { members } = await requireMember(req.params.id, device.id);
+    const env = parse(envelopeSchema, req.body);
+    if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
+    const envelopeJson = JSON.stringify(env);
+    if (envelopeJson.length > LIMITS.envelopeBytes) throw new HttpError(413, 'too_large');
+
+    const cursor = await store.insertMessage({
+      id: env.id,
+      familyId: env.familyId,
+      sender: device.id,
+      envelope: envelopeJson,
+      expiresAt: now() + LIMITS.messageTtlMs,
+    });
+    if (cursor == null) return reply.status(200).send({ duplicate: true });
+    relayed.inc();
+
+    const payload = pushPayloadFor(env.familyId, cursor, envelopeJson);
+    await Promise.all(
+      members
+        .filter((m) => m.deviceId !== device.id)
+        .map(async (m) => {
+          const target = await store.getDevice(m.deviceId);
+          if (!target) return;
+          const result = await push.send(target, payload);
+          pushes.inc({ platform: target.platform, result });
+          if (result === 'invalid_token') await store.setPushToken(target.id, null);
+        }),
+    );
+    return reply.status(201).send({ cursor });
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { since?: string; limit?: string } }>(
+    '/families/:id/messages',
+    async (req) => {
+      const device = await auth(req);
+      await requireMember(req.params.id, device.id);
+      const q = parse(
+        z.object({
+          since: z.coerce.number().int().nonnegative().default(0),
+          limit: z.coerce.number().int().min(1).max(LIMITS.fetchLimit).default(100),
+        }),
+        req.query,
+      );
+      const rows = await store.messagesSince(req.params.id, device.id, q.since, q.limit);
+      return {
+        messages: rows.map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
+        next: rows.at(-1)?.cursor ?? q.since,
+      };
+    },
+  );
+
+  app.post<{ Params: { id: string } }>('/families/:id/messages/ack', async (req, reply) => {
+    const device = await auth(req);
+    await requireMember(req.params.id, device.id);
+    const body = parse(z.object({ cursor: z.number().int().nonnegative() }), req.body);
+    await store.setAckCursor(req.params.id, device.id, body.cursor);
+    return reply.status(204).send();
+  });
+
+  return app;
+}

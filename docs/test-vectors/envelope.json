@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "description": "Cross-language wire fixtures (docs/PAIRING_PROTOCOL.md). Binary values are base64url without padding.",
+  "identity": {
+    "ed25519Seed": "cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo8",
+    "ed25519Public": "HOVqSMgv-ZFioUvFRGEmdOXWH7kxfmXUBVeA_by03DU",
+    "deviceId": "CrYn_MaOujrogLx19bgpYm"
+  },
+  "pairing": {
+    "sid": "c2lkLWZpeHR1cmUtMDAwMQ",
+    "childX25519Private": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+    "childX25519Public": "2J47rXlDfb7Z-ENBgwT0YP8Fx_6B_kqVd6gEy5Nn_2Y",
+    "parentX25519Private": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "parentX25519Public": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+    "sharedSecret": "C3SA2qt86JJqryCOMO-JyEA_fQCqPbBCj5FOrQXIXgk",
+    "pairKey": "-1jGcDHuCfIyi3ieJvOFxoi27SoCiE7sAR-osLaWm-s",
+    "sasIndices": [
+      53,
+      14,
+      41,
+      1
+    ],
+    "sasEmoji": "🍋🐵🌲🐱"
+  },
+  "envelope": {
+    "familyKey": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+    "nonce": "0NHS09TV1tfY2drb",
+    "header": {
+      "familyId": "f_fixture",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "6f1c0b2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      "ts": 1761900000000
+    },
+    "plaintext": "{\"type\":\"time_request\",\"body\":{\"id\":1761900000000,\"minutes\":25,\"reason\":\"HOMEWORK\"},\"sentAt\":1761900000000}",
+    "expected": {
+      "v": 1,
+      "familyId": "f_fixture",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "6f1c0b2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      "ts": 1761900000000,
+      "nonce": "0NHS09TV1tfY2drb",
+      "ct": "pcu-X_BP9LDowBTWYN9Y1BgD3Uvm0pLu4yMqjjSSaEbwnyy6cUm9smlTzB6w8d9jDWnY_AlNCbYekokXdeqY3ZWash-RI1hM_w_Ev526WqDzvG4V6t6Z5ex43Hknl1RFjQMxZjA_BZtEPXlouSxLROaOko8WpXC-I33C"
+    }
+  },
+  "wrappedFamilyKey": {
+    "pairKey": "-1jGcDHuCfIyi3ieJvOFxoi27SoCiE7sAR-osLaWm-s",
+    "nonce": "4OHi4-Tl5ufo6err",
+    "expected": {
+      "v": 1,
+      "familyId": "pairing",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "c2lkLWZpeHR1cmUtMDAwMQ",
+      "ts": 1761900000000,
+      "nonce": "4OHi4-Tl5ufo6err",
+      "ct": "H_bbbHjoZcXa_nCzRhm0jYuLKpcDW3l4DiihcwyQDW_orZcglOPnx-ol4nODRMBG"
+    }
+  },
+  "signedRequest": {
+    "method": "POST",
+    "path": "/families/f_fixture/messages",
+    "timestamp": "1761900000000",
+    "nonce": "bm9uY2UtZml4dHVyZS0wMQ",
+    "body": "{\"v\":1,\"familyId\":\"f_fixture\",\"sender\":\"CrYn_MaOujrogLx19bgpYm\",\"id\":\"6f1c0b2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b\",\"ts\":1761900000000,\"nonce\":\"0NHS09TV1tfY2drb\",\"ct\":\"pcu-X_BP9LDowBTWYN9Y1BgD3Uvm0pLu4yMqjjSSaEbwnyy6cUm9smlTzB6w8d9jDWnY_AlNCbYekokXdeqY3ZWash-RI1hM_w_Ev526WqDzvG4V6t6Z5ex43Hknl1RFjQMxZjA_BZtEPXlouSxLROaOko8WpXC-I33C\"}",
+    "canonical": "SF1\nPOST\n/families/f_fixture/messages\n1761900000000\nbm9uY2UtZml4dHVyZS0wMQ\n0947f857b93351e3f6abad98db6c65d500a4cfb13c5476de165e84df336b7d55",
+    "signature": "9GB_G7EPTqfNUCGczPeYVYDn67GsK1vIilIG0L6udwrmZo1LUJXKC1KGH8KHf-2DccPzxPGJ-Ayoy6ehE993Bw"
+  }
+}

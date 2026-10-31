@@ -1,0 +1,65 @@
+# Self-hosting on Proxmox behind a Cloudflare Tunnel. Secrets come from ./secrets (gitignored).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: safeframe
+      POSTGRES_DB: safeframe
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safeframe"]
+      interval: 5s
+      retries: 10
+    ports: ["127.0.0.1:5432:5432"]
+
+  api:
+    build: .
+    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.0.0}
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      APNS_PRIVATE_KEY_FILE: /run/secrets/apns_key
+      FCM_SERVICE_ACCOUNT_JSON_FILE: /run/secrets/fcm_service_account
+    secrets: [database_url, apns_key, fcm_service_account]
+    ports: ["127.0.0.1:8080:8080"]
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      PGPASSFILE: /run/secrets/pgpass
+    secrets: [pgpass]
+    volumes: [./backups:/backups]
+    # Nightly dump, keep 14 days.
+    entrypoint: >
+      sh -c 'while true; do
+        pg_dump -h db -U safeframe -Fc safeframe > /backups/safeframe-$$(date +%F).dump;
+        find /backups -name "*.dump" -mtime +14 -delete;
+        sleep 86400; done'
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.10.0
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/cloudflare_tunnel_token
+    secrets: [cloudflare_tunnel_token]
+    profiles: [tunnel]
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  database_url: { file: ./secrets/database_url }
+  pgpass: { file: ./secrets/pgpass }
+  apns_key: { file: ./secrets/apns_key.p8 }
+  fcm_service_account: { file: ./secrets/fcm_service_account.json }
+  cloudflare_tunnel_token: { file: ./secrets/cloudflare_tunnel_token }
+
+volumes:
+  pgdata:

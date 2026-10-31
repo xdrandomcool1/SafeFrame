@@ -1,0 +1,66 @@
+import { generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { b64u, canonicalRequest, deviceIdFor, seal, signRequest } from '../src/crypto.js';
+
+export interface TestDevice {
+  id: string;
+  edPublic: string;
+  xPublic: string;
+  privateKey: KeyObject;
+}
+
+export function newDevice(): TestDevice {
+  const ed = generateKeyPairSync('ed25519');
+  const x = generateKeyPairSync('x25519');
+  const edRaw = Buffer.from(ed.publicKey.export({ format: 'jwk' }).x!, 'base64url');
+  return {
+    id: deviceIdFor(edRaw),
+    edPublic: b64u.encode(edRaw),
+    xPublic: x.publicKey.export({ format: 'jwk' }).x!,
+    privateKey: ed.privateKey,
+  };
+}
+
+export function signedHeaders(d: TestDevice, method: string, url: string, body: string, ts = Date.now(), nonce = b64u.encode(randomBytes(16))) {
+  const canonical = canonicalRequest(method, url, String(ts), nonce, Buffer.from(body, 'utf8'));
+  return {
+    'content-type': 'application/json',
+    'x-sf-device': d.id,
+    'x-sf-timestamp': String(ts),
+    'x-sf-nonce': nonce,
+    'x-sf-signature': signRequest(d.privateKey, canonical),
+  };
+}
+
+export function client(app: FastifyInstance) {
+  return async function call(d: TestDevice, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) {
+    const body = payload === undefined ? '' : JSON.stringify(payload);
+    const headers = signedHeaders(d, method, url, body);
+    if (!body) delete (headers as Partial<typeof headers>)['content-type'];
+    const res = await app.inject({ method, url, headers, payload: body || undefined });
+    return { status: res.statusCode, json: res.body ? res.json() : undefined };
+  };
+}
+
+export async function register(app: FastifyInstance, d: TestDevice, platform: 'ios' | 'android', pushToken = `tok-${d.id}`) {
+  const res = await client(app)(d, 'POST', '/devices', { ed25519Public: d.edPublic, x25519Public: d.xPublic, platform, pushToken });
+  if (res.status !== 201) throw new Error(`register failed ${res.status} ${JSON.stringify(res.json)}`);
+}
+
+export function envelopeFor(familyId: string, sender: string, key = randomBytes(32)) {
+  return seal(key, randomBytes(12), { familyId, sender, id: randomUUID(), ts: Date.now() }, Buffer.from('{"type":"heartbeat","body":{},"sentAt":0}'));
+}
+
+/** Child creates a session, parent claims with the code, child confirms. Returns the family id. */
+export async function pair(app: FastifyInstance, child: TestDevice, parent: TestDevice) {
+  const call = client(app);
+  const session = await call(child, 'POST', '/pairing');
+  const claim = await call(parent, 'POST', `/pairing/${session.json.sid}/claim`, {
+    code: session.json.code,
+    ...(session.json.childFamilyId ? {} : { wrappedFamilyKey: 'd3JhcHBlZA' }),
+  });
+  if (claim.status !== 200) throw new Error(`claim ${claim.status} ${JSON.stringify(claim.json)}`);
+  const confirm = await call(child, 'POST', `/pairing/${session.json.sid}/confirm`, claim.json.childSuppliesKey ? { wrappedFamilyKey: 'd3JhcHBlZA' } : {});
+  if (confirm.status !== 200) throw new Error(`confirm ${confirm.status}`);
+  return confirm.json.familyId as string;
+}

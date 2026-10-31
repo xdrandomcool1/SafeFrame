@@ -56,8 +56,8 @@ child phone                          relay                              parent p
                                      verifies code (5 tries max), stores parent keys
 3. GET /pairing/:sid (poll / push) ─▶ {parent x25519, parent ed25519, wrappedFamilyKey}
    both sides: shared = X25519(own, peer)
-               pairKey = HKDF(shared, salt=sid bytes, info="safeframe/pair/v1", 32)
-               sas     = HKDF(shared, salt=sid bytes, info="safeframe/sas/v1", 3) → 4 emoji
+               pairKey = HKDF(shared, salt=UTF-8(sid), info="safeframe/pair/v1", 32)
+               sas     = HKDF(shared, salt=UTF-8(sid), info="safeframe/sas/v1", 3) → 4 emoji
 4. parent reads its 4 emoji aloud, child phone shows its 4 emoji → parent taps "Egyezik"
    on the child's phone, then enters the **parent PIN** there
 5. POST /pairing/:sid/confirm ──────▶ child joins family, session deleted (single use)

@@ -1,0 +1,198 @@
+// Behaviour suite shared by the unit run (MemoryStore) and the integration run (PgStore).
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp, LIMITS } from '../src/app.js';
+import { RecordingPushSender } from '../src/push.js';
+import type { Store } from '../src/store/types.js';
+import { client, envelopeFor, newDevice, pair, register, signedHeaders } from './helpers.js';
+
+export function apiSuite(name: string, makeStore: () => Promise<Store>) {
+  describe(name, () => {
+    let store: Store;
+    let push: RecordingPushSender;
+    let app: FastifyInstance;
+    let clock: number;
+    let call: ReturnType<typeof client>;
+
+    beforeEach(async () => {
+      store = await makeStore();
+      push = new RecordingPushSender();
+      clock = Date.now();
+      app = await buildApp({ store, push, now: () => clock, rateLimitPerMinute: 10_000 });
+      call = client(app);
+    });
+    afterEach(async () => {
+      await app.close();
+      await store.close();
+    });
+
+    it('serves health without auth', async () => {
+      const res = await app.inject({ method: 'GET', url: '/health' });
+      expect(res.json()).toEqual({ ok: true, version: '1.0.0' });
+    });
+
+    it('registers a device only with proof of possession', async () => {
+      const d = newDevice();
+      const other = newDevice();
+      const body = JSON.stringify({ ed25519Public: d.edPublic, x25519Public: d.xPublic, platform: 'ios' });
+      // Signed by a different key but claiming d's id.
+      const forged = await app.inject({
+        method: 'POST', url: '/devices', payload: body,
+        headers: { ...signedHeaders(other, 'POST', '/devices', body), 'x-sf-device': d.id },
+      });
+      expect(forged.statusCode).toBe(401);
+      await register(app, d, 'ios');
+      expect((await store.getDevice(d.id))?.platform).toBe('ios');
+    });
+
+    it('rejects replayed, stale and tampered requests', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      const headers = signedHeaders(d, 'POST', '/pairing', '', clock);
+      delete (headers as Partial<typeof headers>)['content-type'];
+      expect((await app.inject({ method: 'POST', url: '/pairing', headers })).statusCode).toBe(201);
+      const replay = await app.inject({ method: 'POST', url: '/pairing', headers });
+      expect(replay.statusCode).toBe(401);
+      expect(replay.json().error).toBe('replay');
+
+      const stale = signedHeaders(d, 'POST', '/pairing', '', clock - LIMITS.clockSkewMs - 1000);
+      delete (stale as Partial<typeof stale>)['content-type'];
+      expect((await app.inject({ method: 'POST', url: '/pairing', headers: stale })).json().error).toBe('stale');
+
+      const body = JSON.stringify({ pushToken: 'a' });
+      const tampered = signedHeaders(d, 'PUT', `/devices/${d.id}/push-token`, body);
+      const res = await app.inject({ method: 'PUT', url: `/devices/${d.id}/push-token`, headers: tampered, payload: JSON.stringify({ pushToken: 'b' }) });
+      expect(res.json().error).toBe('bad_signature');
+    });
+
+    it('pairs a child and a parent; the code is single use', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      await register(app, child, 'android');
+      await register(app, parent, 'ios');
+
+      const session = await call(child, 'POST', '/pairing');
+      expect(session.json.code).toMatch(/^\d{6}$/);
+      const claim = await call(parent, 'POST', `/pairing/${session.json.sid}/claim`, { code: session.json.code, wrappedFamilyKey: 'a2V5' });
+      expect(claim.status).toBe(200);
+      expect(claim.json.child.x25519Public).toBe(child.xPublic);
+
+      const state = await call(child, 'GET', `/pairing/${session.json.sid}`);
+      expect(state.json.parent.x25519Public).toBe(parent.xPublic);
+      expect(state.json.wrappedKeyFromParent).toBe('a2V5');
+
+      const confirm = await call(child, 'POST', `/pairing/${session.json.sid}/confirm`, {});
+      expect(confirm.json.familyId).toBe(claim.json.familyId);
+      const family = await call(parent, 'GET', `/families/${claim.json.familyId}`);
+      expect(family.json.members.map((m: { role: string }) => m.role).sort()).toEqual(['CHILD', 'PARENT']);
+
+      const again = await call(newDevice(), 'POST', `/pairing/${session.json.sid}/claim`, { code: session.json.code });
+      expect(again.status).toBe(401); // unregistered device
+      const intruder = newDevice();
+      await register(app, intruder, 'ios');
+      expect((await call(intruder, 'POST', `/pairing/${session.json.sid}/claim`, { code: session.json.code, wrappedFamilyKey: 'a2V5' })).status).toBe(409);
+      expect((await call(child, 'POST', `/pairing/${session.json.sid}/confirm`, {})).status).toBe(409);
+    });
+
+    it('kills a session after five wrong codes and after ten minutes', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      await register(app, child, 'android');
+      await register(app, parent, 'ios');
+      const s = await call(child, 'POST', '/pairing');
+      const wrong = s.json.code === '000000' ? '111111' : '000000';
+      for (let i = 0; i < LIMITS.pairingMaxAttempts; i++) {
+        expect((await call(parent, 'POST', `/pairing/${s.json.sid}/claim`, { code: wrong, wrappedFamilyKey: 'a2V5' })).status).toBe(403);
+      }
+      expect((await call(parent, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, wrappedFamilyKey: 'a2V5' })).status).toBe(404);
+
+      const s2 = await call(child, 'POST', '/pairing');
+      // Expire it in the store (moving the server clock would also stale the request signature).
+      await store.updatePairing(s2.json.sid, { expiresAt: clock - 1 });
+      expect((await call(parent, 'POST', `/pairing/${s2.json.sid}/claim`, { code: s2.json.code, wrappedFamilyKey: 'a2V5' })).status).toBe(404);
+    });
+
+    it('supports a second parent joining via the child (child supplies the key)', async () => {
+      const child = newDevice();
+      const mum = newDevice();
+      const dad = newDevice();
+      for (const [d, p] of [[child, 'android'], [mum, 'ios'], [dad, 'android']] as const) await register(app, d, p);
+      const familyId = await pair(app, child, mum);
+      const s = await call(child, 'POST', '/pairing');
+      expect(s.json.childFamilyId).toBe(familyId);
+      const claim = await call(dad, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code });
+      expect(claim.json.childSuppliesKey).toBe(true);
+      expect((await call(child, 'POST', `/pairing/${s.json.sid}/confirm`, {})).status).toBe(400);
+      expect((await call(child, 'POST', `/pairing/${s.json.sid}/confirm`, { wrappedFamilyKey: 'a2V5' })).status).toBe(200);
+      expect((await call(dad, 'GET', `/pairing/${s.json.sid}`)).json.wrappedKeyFromChild).toBe('a2V5');
+      expect((await store.members(familyId)).length).toBe(3);
+    });
+
+    it('relays envelopes with push, dedup, cursor fetch, ack and purge', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      await register(app, child, 'android');
+      await register(app, parent, 'ios');
+      const familyId = await pair(app, child, parent);
+
+      const env = envelopeFor(familyId, child.id);
+      const first = await call(child, 'POST', `/families/${familyId}/messages`, env);
+      expect(first.status).toBe(201);
+      const dup = await call(child, 'POST', `/families/${familyId}/messages`, env);
+      expect(dup.json).toEqual({ duplicate: true });
+
+      expect(push.sent).toHaveLength(1);
+      expect(push.sent[0]!.deviceId).toBe(parent.id);
+      expect(JSON.parse(push.sent[0]!.payload.env!)).toEqual(env); // ciphertext only, never plaintext
+
+      const fetched = await call(parent, 'GET', `/families/${familyId}/messages?since=0`);
+      expect(fetched.json.messages).toHaveLength(1);
+      expect(fetched.json.messages[0].envelope).toEqual(env);
+      expect((await call(child, 'GET', `/families/${familyId}/messages?since=0`)).json.messages).toHaveLength(0);
+
+      await call(parent, 'POST', `/families/${familyId}/messages/ack`, { cursor: fetched.json.next });
+      expect((await store.purge(clock)).messages).toBe(1);
+      expect((await call(parent, 'GET', `/families/${familyId}/messages?since=0`)).json.messages).toHaveLength(0);
+    });
+
+    it('drops unacked envelopes after the 7-day TTL', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      await register(app, child, 'android');
+      await register(app, parent, 'ios');
+      const familyId = await pair(app, child, parent);
+      await call(child, 'POST', `/families/${familyId}/messages`, envelopeFor(familyId, child.id));
+      expect((await store.purge(clock + LIMITS.messageTtlMs - 1)).messages).toBe(0);
+      expect((await store.purge(clock + LIMITS.messageTtlMs)).messages).toBe(1);
+    });
+
+    it('rejects envelopes from non-members or with a spoofed sender', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      const stranger = newDevice();
+      for (const [d, p] of [[child, 'android'], [parent, 'ios'], [stranger, 'ios']] as const) await register(app, d, p);
+      const familyId = await pair(app, child, parent);
+      expect((await call(stranger, 'POST', `/families/${familyId}/messages`, envelopeFor(familyId, stranger.id))).status).toBe(403);
+      expect((await call(parent, 'POST', `/families/${familyId}/messages`, envelopeFor(familyId, child.id))).status).toBe(400);
+      expect((await call(child, 'POST', `/families/${familyId}/messages`, { ...envelopeFor(familyId, child.id), extra: 'x' })).status).toBe(400);
+    });
+
+    it('unpairs a member and erases a device (GDPR)', async () => {
+      const child = newDevice();
+      const parent = newDevice();
+      await register(app, child, 'android');
+      await register(app, parent, 'ios');
+      const familyId = await pair(app, child, parent);
+      await call(child, 'POST', `/families/${familyId}/messages`, envelopeFor(familyId, child.id));
+
+      expect((await call(child, 'DELETE', `/families/${familyId}/members/${parent.id}`)).status).toBe(403);
+      expect((await call(parent, 'DELETE', `/families/${familyId}/members/${child.id}`)).status).toBe(204);
+      expect(await store.familyOf(child.id)).toBeNull();
+
+      expect((await call(parent, 'DELETE', `/devices/${parent.id}`)).status).toBe(204);
+      expect(await store.getDevice(parent.id)).toBeNull();
+      expect(await store.familyOf(parent.id)).toBeNull();
+      expect(await store.messagesSince(familyId, 'none', 0, 10)).toHaveLength(0);
+    });
+  });
+}
