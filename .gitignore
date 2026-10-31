@@ -23,3 +23,6 @@ app-debug.apk
 
 # local emulator screenshots
 docs/screenshots/
+
+# full-project backups (step 1 of rebuild)
+_backup/
