@@ -1,0 +1,141 @@
+package com.childsafety.engine.text
+
+/**
+ * Hungarian + English lexicon. Weights: 3 = high on its own, 2 = medium, 1 = only counts
+ * together with other cues. Entries are written plainly and normalized at load time with
+ * [TextNormalizer.normalize], so accents and doubled letters do not matter here.
+ *
+ * Mirrored in SafeFrame-iOS/Shared/TextRisk/RiskLexicon.swift.
+ */
+class RiskLexicon(
+    val phrases: List<Phrase>,
+    val patterns: List<Pattern>,
+    insults: List<String>,
+    insultPrefixes: List<String>,
+    targetMarkers: List<String>
+) {
+    class Phrase(
+        raw: String,
+        val category: RiskCategory,
+        val weight: Int,
+        /** Hungarian suffixes: "dagadt" also matches "dagadtnak". */
+        private val prefix: Boolean = false,
+        unlessFollowedBy: List<String> = emptyList()
+    ) {
+        private val needle = TextNormalizer.normalize(raw).trimEnd() // " ne mond el senkinek"
+        private val exceptions = unlessFollowedBy.map { TextNormalizer.normalize(it).trimEnd() }
+
+        fun matches(normalized: String): Boolean {
+            var from = 0
+            while (true) {
+                val at = normalized.indexOf(needle, from)
+                if (at < 0) return false
+                val end = at + needle.length
+                val boundary = prefix || end >= normalized.length || normalized[end] == ' '
+                if (boundary) {
+                    val rest = normalized.substring(end)
+                    if (exceptions.none { rest.startsWith(it + " ") }) return true
+                }
+                from = at + 1
+            }
+        }
+    }
+
+    class Pattern(val regex: Regex, val category: RiskCategory, val weight: Int)
+
+    private val insultSet = insults.map(::token).toHashSet()
+    private val insultPrefixList = insultPrefixes.map(::token)
+    val targetMarkers: Set<String> = targetMarkers.map(::token).toHashSet()
+
+    fun isInsult(token: String): Boolean =
+        token in insultSet || insultPrefixList.any { token.startsWith(it) }
+
+    private fun token(raw: String) = TextNormalizer.normalize(raw).trim()
+
+    companion object {
+        private val B = RiskCategory.BULLYING
+        private val G = RiskCategory.GROOMING
+        private val P = RiskCategory.PERSONAL_DATA
+        private val S = RiskCategory.SELF_HARM
+        // Declared before DEFAULT: companion properties initialize in order.
+        private val OF_THINGS = listOf("of the", "of that", "of it", "of this", "of your homework")
+
+        val DEFAULT = RiskLexicon(
+            phrases = listOf(
+                // Bullying: threats and exclusion
+                Phrase("öld meg magad", B, 3), Phrase("dögölj meg", B, 3), Phrase("dögölj bele", B, 3),
+                Phrase("senki sem szeret", B, 3), Phrase("senki nem szeret", B, 3),
+                Phrase("mindenki utál", B, 3), Phrase("takarodj", B, 3, prefix = true),
+                Phrase("nem kellesz senkinek", B, 3), Phrase("bárcsak meghalnál", B, 3),
+                Phrase("megverlek", B, 3), Phrase("szétverlek", B, 3), Phrase("kinyírlak", B, 3),
+                Phrase("senki vagy", B, 2), Phrase("megöllek", B, 2),
+                Phrase("kill yourself", B, 3), Phrase("kys", B, 3), Phrase("go die", B, 3),
+                Phrase("nobody likes you", B, 3), Phrase("everyone hates you", B, 3),
+                Phrase("you should die", B, 3), Phrase("i hope you die", B, 3),
+                Phrase("you're worthless", B, 3), Phrase("worthless", B, 2),
+                Phrase("i will beat you up", B, 2), Phrase("im going to beat you", B, 2),
+
+                // Grooming: secrecy, photo requests, isolation
+                Phrase("ne mondd el senkinek", G, 3), Phrase("ez a mi titkunk", G, 3),
+                Phrase("a mi kis titkunk", G, 3), Phrase("ne szólj a szüleidnek", G, 3),
+                Phrase("ne mondd el a szüleidnek", G, 3), Phrase("töröld a beszélgetést", G, 3),
+                Phrase("töröld ki a beszélgetést", G, 3), Phrase("küldj képet magadról", G, 3),
+                Phrase("küldj egy képet magadról", G, 3), Phrase("küldj meztelen", G, 3, prefix = true),
+                Phrase("ruha nélkül", G, 3),
+                Phrase("don't tell anyone", G, 3), Phrase("dont tell your parents", G, 3),
+                Phrase("our little secret", G, 3), Phrase("this is our secret", G, 3),
+                Phrase("delete this chat", G, 3), Phrase("delete our messages", G, 3),
+                Phrase("send nudes", G, 3), Phrase("without clothes", G, 3),
+                Phrase("küldj képet", G, 2, unlessFollowedBy = listOf("a", "az", "róla", "erről", "arról")),
+                Phrase("küldj egy képet", G, 2, unlessFollowedBy = listOf("a", "az", "róla", "erről", "arról")),
+                Phrase("send me a pic", G, 2, prefix = true, unlessFollowedBy = OF_THINGS),
+                Phrase("send me a photo", G, 2, unlessFollowedBy = OF_THINGS),
+                Phrase("egyedül vagy otthon", G, 2), Phrase("are you home alone", G, 2),
+                Phrase("are you alone", G, 2),
+                Phrase("magadról", G, 1), Phrase("of yourself", G, 1),
+                Phrase("hány éves vagy", G, 1), Phrase("how old are you", G, 1),
+                Phrase("találkozzunk", G, 1), Phrase("let's meet", G, 1), Phrase("titok", G, 1),
+                Phrase("secret", G, 1), Phrase("webcam", G, 1),
+
+                // Personal data
+                Phrase("a lakcímem", P, 2), Phrase("lakcímem", P, 2), Phrase("itt lakom", P, 2),
+                Phrase("a címem", P, 2), Phrase("iskolába járok", P, 2), Phrase("a sulim", P, 2),
+                Phrase("a jelszavam", P, 2), Phrase("my address", P, 2), Phrase("i live at", P, 2),
+                Phrase("i live on", P, 2), Phrase("my school is", P, 2), Phrase("my password is", P, 2),
+
+                // Self-harm
+                Phrase("meg akarok halni", S, 3), Phrase("megölöm magam", S, 3, prefix = true),
+                Phrase("nem akarok élni", S, 3), Phrase("nem akarok tovább élni", S, 3),
+                Phrase("nem akarok már élni", S, 3),
+                Phrase("vagdosom magam", S, 3), Phrase("felvágom az ereimet", S, 3),
+                Phrase("öngyilkos leszek", S, 3), Phrase("bántom magam", S, 3),
+                Phrase("nincs értelme élni", S, 3), Phrase("jobb lenne ha nem lennék", S, 3),
+                Phrase("öngyilkos", S, 2, prefix = true),
+                Phrase("i want to die", S, 3), Phrase("kill myself", S, 3), Phrase("end my life", S, 3),
+                Phrase("cut myself", S, 3), Phrase("hurt myself", S, 3),
+                Phrase("i don't want to live", S, 3), Phrase("i wish i was dead", S, 3),
+                Phrase("better off without me", S, 3), Phrase("suicide", S, 2, prefix = true)
+            ),
+            patterns = listOf(
+                // +36 30 123 4567, 06-20/123-4567, 0630 1234567
+                Pattern(Regex("(\\+36|\\b06|\\b36)[\\s/-]*\\d{1,2}[\\s/-]*\\d{3}[\\s/-]*\\d{3,4}\\b"), P, 2),
+                Pattern(Regex("\\+(?!36)\\d[\\d\\s-]{8,}\\d"), P, 2),
+                Pattern(Regex("[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}"), P, 2),
+                // "Kossuth utca 12", "Fő út 3", "12 Baker Street"
+                Pattern(Regex("\\b(utca|ut|ter|korut|koz|fasor)\\s+\\d{1,4}"), P, 2),
+                Pattern(Regex("\\b\\d{1,5}\\s+[a-z]+\\s+(street|st|road|rd|avenue|ave|lane)\\b"), P, 2)
+            ),
+            insults = listOf(
+                "hülye", "hülyék", "hülyét", "hülyének", "hülyegyerek", "idióta", "idióták", "barom",
+                "nyomorék", "nyomi", "lúzer", "csúnya", "kövér", "ronda", "undorító", "retardált",
+                "buzi", "kurva", "ribanc", "geci", "szánalmas", "béna",
+                "stupid", "idiot", "loser", "ugly", "fat", "dumb", "retard", "freak", "bitch",
+                "slut", "pathetic", "disgusting", "moron"
+            ),
+            insultPrefixes = listOf("dagadt", "idiótá", "nyomorult"),
+            targetMarkers = listOf(
+                "te", "vagy", "vagytok", "téged", "rád", "titeket", "you", "you're", "youre", "ur", "u", "ure"
+            )
+        )
+    }
+}

@@ -8,14 +8,12 @@ import android.os.Build
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 class ChildSafetyApplication : Application() {
 
     companion object {
         const val CHANNEL_ID = "child_safety_engine_channel"
-        const val CHANNEL_NAME = "Child Safety Engine Status"
+        const val CHANNEL_NAME = "SafeFrame"
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -24,7 +22,7 @@ class ChildSafetyApplication : Application() {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Folyamatos valós idejű védelmi szolgáltatás."
+                    description = context.getString(R.string.channel_protection_description)
                     setShowBadge(false)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 }
@@ -47,43 +45,18 @@ class ChildSafetyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // Crash handler first and synchronously: it must cover everything that follows.
+        // Crash reports stay in filesDir/crash_log.txt; nothing is uploaded.
         installCrashHandler()
 
-        // Everything else (log file I/O, WorkManager database, crash upload) is deferred
+        // Everything else (log file I/O, WorkManager database) is deferred
         // off the main thread so it does not delay the first frame.
+        com.childsafety.engine.family.FamilyStore.init(this)
         Thread({
             ensureChannel(this)
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
-            uploadLastCrash()
             scheduleWatchdog()
         }, "SafeFrame-StartupInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
-    }
-
-    private fun uploadLastCrash() {
-        val lastCrash = getLastCrash(this) ?: return
-        try {
-            val client = okhttp3.OkHttpClient()
-            val jsonBody = """
-                {
-                    "device": "${Build.MANUFACTURER} ${Build.MODEL}",
-                    "os": "Android ${Build.VERSION.RELEASE}",
-                    "crash_log": ${org.json.JSONObject.quote(lastCrash)}
-                }
-            """.trimIndent()
-
-            val body = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType())
-            val request = okhttp3.Request.Builder()
-                .url("https://safeframe.xdrandom.me/api/crash")
-                .post(body)
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    clearLastCrash(this)
-                }
-            }
-        } catch (_: Exception) {
-        }
     }
 
     private fun scheduleWatchdog() {

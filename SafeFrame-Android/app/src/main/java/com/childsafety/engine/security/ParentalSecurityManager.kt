@@ -76,6 +76,7 @@ class ParentalSecurityManager(context: Context) {
     }
 
     private fun getSecretKey(): SecretKey {
+        ensureKeystoreKey() // the key is gone after wipe()
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         return keyStore.getKey(KEYSTORE_ALIAS, null) as SecretKey
     }
@@ -242,6 +243,16 @@ class ParentalSecurityManager(context: Context) {
                 .apply()
         }
         return isMatch
+    }
+
+    /** Removes the PIN, recovery code and the Keystore key ("Adatok törlése"). */
+    @Synchronized
+    fun wipe() {
+        prefs.edit().clear().apply()
+        try {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(KEYSTORE_ALIAS)
+        } catch (_: Exception) {
+        }
     }
 
     private fun handleFailedAttempt() {

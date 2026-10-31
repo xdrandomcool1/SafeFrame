@@ -11,16 +11,17 @@ import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
 import com.childsafety.engine.capture.MediaProjectionService
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.limits.UsageGuardService
 import com.childsafety.engine.logging.AppLogger
 
 class WatchdogWorker(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        AppLogger.i("WatchdogWorker", "Checking if SafeFrame protection is running...")
-        
-        if (!MediaProjectionService.isServiceRunning) {
-            AppLogger.w("WatchdogWorker", "Protection is NOT running! Alerting user.")
-            
+        FamilyStore.init(context)
+        UsageGuardService.startIfNeeded(context)
+        // Only remind when the parent turned the optional screen protection on.
+        if (FamilyStore.state.value.screenProtectionEnabled && !MediaProjectionService.isServiceRunning) {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
@@ -32,17 +33,15 @@ class WatchdogWorker(private val context: Context, params: WorkerParameters) : C
             )
 
             val notification = NotificationCompat.Builder(context, ChildSafetyApplication.CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("⚠️ SafeFrame Szünetel!")
-                .setContentText("A védelem leállt. Kattints ide az újraindításhoz!")
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setFullScreenIntent(pendingIntent, true)
+                .setSmallIcon(R.drawable.ic_stat_safeframe)
+                .setContentTitle(context.getString(R.string.watchdog_title))
+                .setContentText(context.getString(R.string.watchdog_text))
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .build()
 
             try {
-                // Ignore permission check for now as we have POST_NOTIFICATIONS in manifest
                 val notificationManager = NotificationManagerCompat.from(context)
                 notificationManager.notify(9999, notification)
             } catch (e: Exception) {

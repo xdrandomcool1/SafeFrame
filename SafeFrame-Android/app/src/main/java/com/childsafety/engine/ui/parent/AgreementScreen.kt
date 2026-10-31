@@ -1,0 +1,170 @@
+package com.childsafety.engine.ui.parent
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.childsafety.engine.R
+import com.childsafety.engine.family.FamilyState
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.ui.components.GroupRow
+import com.childsafety.engine.ui.components.InsetGroup
+import com.childsafety.engine.ui.components.Page
+import com.childsafety.engine.ui.components.PrimaryButton
+import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.theme.Sf
+
+/**
+ * "Digitális megállapodás": the parent writes the rules, both confirm. Any edit clears both
+ * confirmations so nobody is held to rules they did not see.
+ */
+@Composable
+fun AgreementScreen(state: FamilyState, asParent: Boolean) {
+    val agreement = state.agreement
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) } // -1 = new rule
+    val context = LocalContext.current
+    fun dateOf(millis: Long) = DateUtils.formatDateTime(context, millis, DateUtils.FORMAT_SHOW_DATE)
+
+    Page(
+        title = stringResource(R.string.tab_agreement),
+        subtitle = stringResource(if (asParent) R.string.agreement_subtitle_parent else R.string.agreement_subtitle_child)
+    ) {
+        InsetGroup(
+            header = stringResource(R.string.agreement_rules_header),
+            footer = if (asParent) stringResource(R.string.agreement_rules_footer) else null
+        ) {
+            agreement.rules.forEachIndexed { i, rule ->
+                if (i > 0) RowDivider(inset = false)
+                GroupRow(
+                    title = "${i + 1}. $rule",
+                    onClick = if (asParent) ({ editing = i }) else null
+                )
+            }
+            if (asParent) {
+                if (agreement.rules.isNotEmpty()) RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.agreement_add),
+                    icon = Icons.Outlined.Add,
+                    titleColor = Sf.colors.accent,
+                    onClick = { editing = -1 }
+                )
+            }
+        }
+
+        InsetGroup(header = stringResource(R.string.agreement_status_header)) {
+            ConfirmRow(stringResource(R.string.agreement_parent), agreement.parentConfirmedAt?.let(::dateOf))
+            RowDivider()
+            ConfirmRow(stringResource(R.string.agreement_child), agreement.childConfirmedAt?.let(::dateOf))
+        }
+
+        val mine = if (asParent) agreement.parentConfirmedAt else agreement.childConfirmedAt
+        if (mine == null && agreement.rules.isNotEmpty()) {
+            PrimaryButton(
+                text = stringResource(if (asParent) R.string.agreement_confirm_parent else R.string.agreement_confirm_child),
+                onClick = {
+                    val now = System.currentTimeMillis()
+                    FamilyStore.update {
+                        it.copy(
+                            agreement = if (asParent) it.agreement.copy(parentConfirmedAt = now)
+                            else it.agreement.copy(childConfirmedAt = now)
+                        )
+                    }
+                }
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        if (agreement.isConfirmedByBoth) {
+            Text(
+                stringResource(R.string.agreement_both_done),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Sf.colors.secondary
+            )
+        }
+    }
+
+    editing?.let { index ->
+        RuleEditor(
+            initial = agreement.rules.getOrNull(index) ?: "",
+            canDelete = index >= 0,
+            onSave = { text ->
+                FamilyStore.update {
+                    val rules = it.agreement.rules.toMutableList()
+                    if (index >= 0) rules[index] = text else rules.add(text)
+                    it.copy(agreement = it.agreement.copy(rules = rules, parentConfirmedAt = null, childConfirmedAt = null))
+                }
+                editing = null
+            },
+            onDelete = {
+                FamilyStore.update {
+                    val rules = it.agreement.rules.toMutableList().apply { removeAt(index) }
+                    it.copy(agreement = it.agreement.copy(rules = rules, parentConfirmedAt = null, childConfirmedAt = null))
+                }
+                editing = null
+            },
+            onDismiss = { editing = null }
+        )
+    }
+}
+
+@Composable
+private fun ConfirmRow(who: String, date: String?) {
+    GroupRow(
+        title = who,
+        subtitle = if (date != null) stringResource(R.string.agreement_confirmed_on, date) else stringResource(R.string.agreement_not_yet),
+        icon = if (date != null) Icons.Outlined.CheckCircle else Icons.Outlined.Schedule,
+        iconTint = if (date != null) Sf.colors.ok else Sf.colors.secondary
+    )
+}
+
+@Composable
+private fun RuleEditor(
+    initial: String,
+    canDelete: Boolean,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Sf.colors.surface,
+        title = { Text(stringResource(if (canDelete) R.string.agreement_edit else R.string.agreement_add)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(140) },
+                placeholder = { Text(stringResource(R.string.agreement_placeholder)) },
+                minLines = 2
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text.trim()) }, enabled = text.isNotBlank()) {
+                Text(stringResource(R.string.action_save), color = Sf.colors.accent)
+            }
+        },
+        dismissButton = {
+            if (canDelete) {
+                TextButton(onClick = onDelete) { Text(stringResource(R.string.action_delete), color = Sf.colors.serious) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary) }
+            }
+        }
+    )
+}

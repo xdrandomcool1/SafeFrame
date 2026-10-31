@@ -1,0 +1,90 @@
+package com.childsafety.engine.text
+
+/**
+ * On-device text risk detection for the SafeFrame keyboard.
+ *
+ * The text never leaves the classifier: callers get a category and a level, nothing else is
+ * stored. `LexiconTextRiskClassifier` is the rule/lexicon baseline; a quantized model can be
+ * plugged in later behind the same interface. Mirrored in Swift
+ * (SafeFrame-iOS/Shared/TextRisk/TextRiskClassifier.swift) — keep both in sync.
+ */
+interface TextRiskClassifier {
+    fun classify(text: String): RiskAssessment
+}
+
+enum class RiskCategory { BULLYING, GROOMING, PERSONAL_DATA, SELF_HARM }
+
+enum class RiskLevel { NONE, LOW, MEDIUM, HIGH }
+
+data class RiskAssessment(
+    val level: RiskLevel,
+    val category: RiskCategory?,
+    val scores: Map<RiskCategory, Int> = emptyMap()
+) {
+    /** The child sees a nudge from MEDIUM up; LOW is never shown or recorded. */
+    val shouldNudge: Boolean get() = level >= RiskLevel.MEDIUM
+
+    companion object {
+        val NONE = RiskAssessment(RiskLevel.NONE, null)
+    }
+}
+
+class LexiconTextRiskClassifier(
+    private val lexicon: RiskLexicon = RiskLexicon.DEFAULT
+) : TextRiskClassifier {
+
+    override fun classify(text: String): RiskAssessment {
+        if (text.isBlank()) return RiskAssessment.NONE
+        // Only the tail matters while typing; also bounds the work per keystroke.
+        val tail = if (text.length > MAX_CHARS) text.substring(text.length - MAX_CHARS) else text
+        val normalized = TextNormalizer.normalize(tail)
+        val tokens = normalized.trim().split(' ').filter { it.isNotEmpty() }
+        val folded = TextNormalizer.foldForPatterns(tail)
+
+        val scores = HashMap<RiskCategory, Int>()
+        fun add(category: RiskCategory, weight: Int) {
+            scores[category] = (scores[category] ?: 0) + weight
+        }
+
+        for (term in lexicon.phrases) {
+            if (term.matches(normalized)) add(term.category, term.weight)
+        }
+        for (pattern in lexicon.patterns) {
+            if (pattern.regex.containsMatchIn(folded)) add(pattern.category, pattern.weight)
+        }
+        // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
+        tokens.forEachIndexed { i, token ->
+            if (lexicon.isInsult(token)) {
+                add(RiskCategory.BULLYING, 1)
+                val from = maxOf(0, i - TARGET_WINDOW)
+                val to = minOf(tokens.lastIndex, i + TARGET_WINDOW)
+                if ((from..to).any { it != i && tokens[it] in lexicon.targetMarkers }) {
+                    add(RiskCategory.BULLYING, 1)
+                }
+            }
+        }
+
+        if (scores.isEmpty()) return RiskAssessment.NONE
+        val top = scores.entries.maxWith(
+            compareBy<Map.Entry<RiskCategory, Int>> { it.value }.thenBy { PRIORITY.indexOf(it.key) }
+        )
+        return RiskAssessment(levelFor(top.value), top.key, scores)
+    }
+
+    companion object {
+        const val MAX_CHARS = 500
+        private const val TARGET_WINDOW = 3
+
+        /** Tie-break: the more serious category wins. */
+        private val PRIORITY = listOf(
+            RiskCategory.PERSONAL_DATA, RiskCategory.BULLYING, RiskCategory.GROOMING, RiskCategory.SELF_HARM
+        )
+
+        fun levelFor(score: Int): RiskLevel = when {
+            score >= 3 -> RiskLevel.HIGH
+            score == 2 -> RiskLevel.MEDIUM
+            score == 1 -> RiskLevel.LOW
+            else -> RiskLevel.NONE
+        }
+    }
+}

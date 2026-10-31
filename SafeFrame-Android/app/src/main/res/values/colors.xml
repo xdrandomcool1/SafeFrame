@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- IMPSBL/LAB tokens (mirrored in ui/theme/SafeFrameTheme.kt) -->
-    <color name="sf_bg">#05040B</color>
-    <color name="sf_bg_2">#0B0920</color>
-    <color name="sf_violet">#A855F7</color>
-    <color name="sf_violet_deep">#6D28D9</color>
-    <color name="sf_blue">#3B82F6</color>
-    <color name="sf_cyan">#22D3EE</color>
-    <color name="sf_white">#F5F3FF</color>
-    <color name="ic_launcher_background">#05040B</color>
+    <!-- Mirrors ui/theme/Theme.kt and docs/DESIGN_SYSTEM.md (light) -->
+    <color name="sf_background">#F4F4F1</color>
+    <color name="sf_accent">#3F6B55</color>
+    <color name="ic_launcher_background">#F4F4F1</color>
 </resources>

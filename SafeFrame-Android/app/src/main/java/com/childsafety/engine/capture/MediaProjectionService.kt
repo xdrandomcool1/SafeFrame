@@ -168,9 +168,9 @@ class MediaProjectionService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
-            .setContentTitle("🛡️ SafeFrame Aktív Védelem")
-            .setContentText("A képernyő valós időben védve van az on-device AI által.")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(getString(R.string.service_notification_title))
+            .setContentText(getString(R.string.service_notification_text))
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MAX)

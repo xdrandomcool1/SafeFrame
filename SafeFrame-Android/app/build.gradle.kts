@@ -13,10 +13,12 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 32
-        versionName = "0.4.0"
+        versionCode = 33
+        versionName = "0.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Hungarian first, English second; drops library translations we never show.
+        resourceConfigurations += listOf("hu", "en")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -144,9 +146,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
-    
-    // Networking
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
 }
 
 afterEvaluate {

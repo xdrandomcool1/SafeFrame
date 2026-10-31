@@ -1,5 +1,315 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hungarian (default). Tone: calm, plain, "te" form, no jargon, no "AI". See docs/DESIGN_SYSTEM.md §Copy. -->
 <resources>
     <string name="app_name">SafeFrame</string>
-    <string name="service_notification_title">SafeFrame védelem aktív</string>
-    <string name="service_notification_text">Helyi valós idejű tartalomszűrés fut</string>
+    <string name="keyboard_name">SafeFrame billentyűzet</string>
+    <string name="keyboard_subtype_hu">Magyar</string>
+    <string name="keyboard_subtype_en">Angol</string>
+
+    <!-- Common -->
+    <string name="action_continue">Tovább</string>
+    <string name="action_back">Vissza</string>
+    <string name="action_cancel">Mégse</string>
+    <string name="action_save">Mentés</string>
+    <string name="action_delete">Törlés</string>
+    <string name="state_on">Be</string>
+    <string name="state_off">Ki</string>
+    <string name="loading">Betöltés…</string>
+    <string name="a11y_decrease">Csökkentés 15 perccel</string>
+    <string name="a11y_increase">Növelés 15 perccel</string>
+    <string name="duration_m">%1$d perc</string>
+    <string name="duration_h">%1$d óra</string>
+    <string name="duration_hm">%1$d ó %2$d p</string>
+    <string name="time_yesterday">tegnap %1$s</string>
+    <plurals name="minutes">
+        <item quantity="one">%d perc</item>
+        <item quantity="other">%d perc</item>
+    </plurals>
+    <plurals name="apps">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d app</item>
+    </plurals>
+
+    <!-- Tabs -->
+    <string name="tab_today">Ma</string>
+    <string name="tab_limits">Korlátok</string>
+    <string name="tab_agreement">Megállapodás</string>
+    <string name="tab_settings">Beállítások</string>
+    <string name="tab_transparency">Mit lát?</string>
+    <string name="tab_transparency_long">Mit lát a SafeFrame?</string>
+
+    <!-- Onboarding -->
+    <string name="onb_welcome_title">Szülői felügyelet, ami nem kémkedik</string>
+    <string name="onb_welcome_body">A SafeFrame a gyerek telefonján, helyben dolgozik. Ott segít, ahol számít, és nem olvas bele semmibe.</string>
+    <string name="onb_welcome_cta">Kezdjük</string>
+    <string-array name="welcome_points">
+        <item>Minden a telefonon marad. Semmi nem megy fel az internetre.</item>
+        <item>A gyerek a pillanatban kap segítséget, nem utólag.</item>
+        <item>Te jelzést kapsz: témát és időpontot, soha nem tartalmat.</item>
+    </string-array>
+    <string name="onb_promise_title">Mit figyel, és mit nem</string>
+    <string name="onb_promise_cta">Értem</string>
+    <string name="onb_role_title">Kié ez a telefon?</string>
+    <string name="onb_role_body">A beállítás ehhez igazodik. Később módosíthatod.</string>
+    <string name="role_child_title">A gyerekem telefonja</string>
+    <string name="role_child_body">Itt működnek a korlátok, a billentyűzet és a megállapodás.</string>
+    <string name="role_parent_title">Az én telefonom</string>
+    <string name="role_parent_body">Szülői nézet. Az összekapcsolás a gyerek telefonjával később érkezik.</string>
+    <string name="role_child_short">Gyerek telefonja</string>
+    <string name="role_parent_short">Szülő telefonja</string>
+    <string name="onb_child_name">A gyerek neve</string>
+    <string name="onb_pin_title">Szülői PIN-kód</string>
+    <string name="onb_pin_body">Ezzel nyitod meg a szülői nézetet és módosítod a beállításokat. Ne a gyerek születésnapja legyen.</string>
+    <string name="onb_recovery_title">Helyreállító kód</string>
+    <string name="onb_recovery_body">Ha elfelejted a PIN-t, ezzel tudod visszaállítani. Írd fel, és tedd el a telefontól távol. Később nem látod újra.</string>
+    <string name="onb_recovery_cta">Felírtam</string>
+
+    <!-- Permissions -->
+    <string name="perm_allow">Engedélyezés</string>
+    <string name="perm_later">Most nem</string>
+    <string name="perm_granted">Engedélyezve</string>
+    <string name="perm_not_granted">Még nincs engedélyezve</string>
+    <string name="perm_change_later">Bármikor visszavonhatod a telefon Beállításaiban.</string>
+    <string name="perm_usage_title">Használati adatok</string>
+    <string name="perm_usage_why">Ebből látjuk, melyik app mennyi ideig volt nyitva. A képernyő tartalmát nem látjuk.</string>
+    <string name="perm_usage_short">Kapcsold be, hogy lásd a képernyőidőt és működjenek a korlátok.</string>
+    <string name="perm_notifications_title">Értesítések</string>
+    <string name="perm_notifications_why_child">Csendes értesítés jelzi, hogy a korlátok be vannak kapcsolva.</string>
+    <string name="perm_notifications_why_parent">Így szólunk, ha egy kérés vagy jelzés vár rád.</string>
+    <string name="perm_overlay_title">Megjelenítés más appok felett</string>
+    <string name="perm_overlay_why">Ez kell ahhoz, hogy lejárt időnél vagy pihenőidőben megjelenhessen a „Mára ennyi volt” képernyő.</string>
+    <string name="perm_keyboard_title">SafeFrame billentyűzet</string>
+    <string name="perm_keyboard_why">Írás közben, a telefonon belül felismeri a bántó, veszélyes vagy túl személyes üzeneteket, és küldés előtt finoman szól. Nem ment és nem küld el semmit, amit a gyerek ír. Kapcsold be a listában, majd válaszd ki.</string>
+
+    <!-- What it watches / never -->
+    <string name="watch_header">Amit a SafeFrame figyel</string>
+    <string-array name="watch_items">
+        <item>Mennyi ideig van nyitva egy app</item>
+        <item>Írás közben: bántás, titkolózás, személyes adatok, önbántás</item>
+        <item>Ha bekapcsolod: felnőtt tartalmú képek a képernyőn</item>
+    </string-array>
+    <string name="never_header">Amit soha nem lát és nem küld el</string>
+    <string-array name="never_items">
+        <item>Üzenetek és begépelt szöveg</item>
+        <item>Képernyőképek, fotók, videók</item>
+        <item>Jelszavak és jelszómezők</item>
+        <item>Hol jár a gyerek</item>
+    </string-array>
+    <string name="never_footer">A SafeFrame nem használ internetet. Minden a telefonon marad.</string>
+    <string name="parent_sees_header">Amit a szülő lát</string>
+    <string-array name="parent_sees_items">
+        <item>Képernyőidő appokra bontva</item>
+        <item>Jelzés: téma, időpont, súlyosság</item>
+        <item>A több időre vonatkozó kéréseid</item>
+    </string-array>
+    <string name="parent_sees_footer">Egy jelzés így néz ki: „Zaklatás · 21:40 · magas”. Hogy mi volt az üzenetben, azt senki nem látja.</string>
+    <string name="transparency_subtitle">Ezt mindig megnézheted. Ha valami nem tiszta, kérdezd meg a szüleidet.</string>
+    <string name="transparency_limits_header">A mostani beállítások</string>
+
+    <!-- Parent: Today -->
+    <string name="parent_device_title">Ezen a telefonon még nincsenek adatok</string>
+    <string name="parent_device_body">A gyerek telefonján, a Szülői módban látod a képernyőidőt és a jelzéseket.</string>
+    <string name="parent_device_footer">A két telefon összekapcsolása egy következő verzióban érkezik, végpontok közötti titkosítással, csak jelzésekkel.</string>
+    <string name="child_default_name">A gyerek</string>
+    <string name="today_usage_label">%1$s ma</string>
+    <string name="today_usage_off">A használati adatok ki vannak kapcsolva.</string>
+    <string name="today_no_limit">Ma nincs időkeret.</string>
+    <string name="today_limit_used">A mai időkeret elfogyott.</string>
+    <string name="today_left">Még %1$s van hátra.</string>
+    <string name="quick_plus15">+15 perc</string>
+    <string name="quick_pause">Szünet most</string>
+    <string name="quick_pause_end">Szünet vége</string>
+    <string name="quick_bedtime">Alvásidő</string>
+    <string name="quick_bedtime_end">Alvásidő vége</string>
+    <string name="requests_header">Kérések</string>
+    <string name="request_title">%1$s több időt kér: %2$s</string>
+    <string name="request_approve">Mehet</string>
+    <string name="request_deny">Most nem</string>
+    <string name="signals_header">Legutóbbi jelzések</string>
+    <string name="signals_footer">Csak a témát és az időpontot látod. A tartalom a gyerek telefonján marad, és ott sem mentődik.</string>
+    <string name="signals_empty_title">Nincs jelzés</string>
+    <string name="signals_empty_body">Ha a SafeFrame valami fontosat észlel, itt látod: témát, időpontot, súlyosságot.</string>
+    <string name="top_apps_header">Legtöbbet használt appok ma</string>
+    <string name="signal_bullying">Zaklatás</string>
+    <string name="signal_grooming">Gyanús közeledés</string>
+    <string name="signal_personal_data">Személyes adat megosztása</string>
+    <string name="signal_self_harm">Önbántás</string>
+    <string name="signal_explicit_image">Felnőtt tartalom a képernyőn</string>
+    <string name="signal_limit_reached">Elfogyott a napi idő</string>
+    <string name="severity_high">Magas kockázat</string>
+    <string name="severity_medium">Figyelmet érdemel</string>
+    <string name="severity_low">Tájékoztatás</string>
+
+    <!-- Parent: Limits -->
+    <string name="limits_needs_header">Ehhez még kell egy engedély</string>
+    <string name="limits_needs_footer">Engedély nélkül a korlátok nem tudnak működni.</string>
+    <string name="limits_daily_header">Napi időkeret</string>
+    <string name="limits_daily_title">Időkeret</string>
+    <string name="limits_daily_footer">Az összes app együtt, a mindig engedélyezettek nélkül. Éjfélkor újraindul.</string>
+    <string name="limits_none">Nincs</string>
+    <string name="limits_downtime_header">Pihenőidő</string>
+    <string name="limits_downtime_title">Pihenőidő</string>
+    <string name="limits_downtime_from">Kezdete</string>
+    <string name="limits_downtime_to">Vége</string>
+    <string name="limits_downtime_footer">Ilyenkor csak a mindig engedélyezett appok nyílnak meg, és a telefonhívás.</string>
+    <string name="limits_allowed_title">Mindig engedélyezett</string>
+    <string name="limits_allowed_footer">Ezek az appok időkeret és pihenőidő alatt is használhatók, például a Telefon vagy egy tanulós app.</string>
+    <string name="limits_categories_header">Letiltott kategóriák</string>
+    <string name="limits_categories_footer">Az Android az app saját besorolását használja. Nem minden app sorolja be magát, ezért ez nem teljes lista.</string>
+    <string name="appcat_game">Játékok</string>
+    <string name="appcat_social">Közösségi média</string>
+    <string name="appcat_video">Videó</string>
+    <string name="appcat_audio">Zene és hang</string>
+    <string name="appcat_news">Hírek</string>
+    <string name="appcat_image">Fotó</string>
+    <string name="appcat_productivity">Munka és tanulás</string>
+    <string name="appcat_maps">Térkép</string>
+
+    <!-- Agreement -->
+    <string name="agreement_subtitle_parent">Közösen írjátok meg, és mindketten elfogadjátok.</string>
+    <string name="agreement_subtitle_child">Ezekben egyeztetek meg. Ha valami nem tetszik, beszéljétek meg.</string>
+    <string name="agreement_rules_header">Szabályok</string>
+    <string name="agreement_rules_footer">Ha módosítasz egy szabályt, mindkettőtöknek újra el kell fogadnia.</string>
+    <string name="agreement_add">Szabály hozzáadása</string>
+    <string name="agreement_edit">Szabály módosítása</string>
+    <string name="agreement_placeholder">Például: Vacsoránál nincs telefon.</string>
+    <string name="agreement_status_header">Elfogadás</string>
+    <string name="agreement_parent">Szülő</string>
+    <string name="agreement_child">Gyerek</string>
+    <string name="agreement_confirmed_on">Elfogadta: %1$s</string>
+    <string name="agreement_not_yet">Még nem fogadta el</string>
+    <string name="agreement_confirm_parent">Elfogadom szülőként</string>
+    <string name="agreement_confirm_child">Elfogadom</string>
+    <string name="agreement_both_done">Mindketten elfogadtátok. Bármikor újra leülhettek módosítani.</string>
+    <string-array name="default_agreement_rules">
+        <item>Hétköznap legfeljebb 2 óra a telefonon.</item>
+        <item>Este 9 után a telefon a nappaliban alszik.</item>
+        <item>Ha valaki bánt vagy titkolózást kér, szólok egy felnőttnek.</item>
+        <item>Idegennek nem adom meg a címemet, a sulimat és a telefonszámomat.</item>
+    </string-array>
+
+    <!-- Settings -->
+    <string name="settings_child_name">A gyerek neve</string>
+    <string name="settings_device">Ez a telefon</string>
+    <string name="settings_protection_header">Védelem</string>
+    <string name="settings_keyboard">SafeFrame billentyűzet</string>
+    <string name="settings_keyboard_footer">A billentyűzet a telefonon belül dolgozik, és nem kér internetet. A gyerek mindig elküldheti az üzenetet.</string>
+    <string name="settings_nudges">Szólás küldés előtt</string>
+    <string name="settings_nudges_sub">Kockázatos üzenetnél egy rövid kérdés jelenik meg</string>
+    <string name="settings_screen_sub">Felnőtt tartalmú képek eltakarása</string>
+    <string name="settings_access_header">Szülői hozzáférés</string>
+    <string name="settings_access_footer">5 hibás próbálkozás után a PIN egy időre zárolódik.</string>
+    <string name="settings_privacy_header">Adatvédelem</string>
+    <string name="settings_wipe">Minden adat törlése</string>
+    <string name="settings_leave_parent">Kilépés a Szülői módból</string>
+    <string name="settings_version">SafeFrame %1$s (%2$d)</string>
+    <string name="change_pin_title">PIN-kód módosítása</string>
+    <string name="wipe_title">Minden adat törlése?</string>
+    <string name="wipe_body">Törlődik a PIN, a korlátok, a megállapodás és minden jelzés erről a telefonról. Ez nem vonható vissza.</string>
+    <string name="wipe_confirm">Törlés</string>
+    <string name="privacy_title">Adatvédelem</string>
+    <string name="privacy_subtitle">Röviden, érthetően.</string>
+    <string-array name="privacy_titles">
+        <item>Hol vannak az adatok?</item>
+        <item>Mit tárol a SafeFrame?</item>
+        <item>Mit nem tárol soha?</item>
+        <item>Hogyan törölhetem?</item>
+    </string-array>
+    <string-array name="privacy_bodies">
+        <item>Csak ezen a telefonon. Az appnak nincs internet-engedélye, így nem is tudna adatot küldeni.</item>
+        <item>A beállításokat, a megállapodást, a több időre vonatkozó kéréseket és a jelzéseket (téma, időpont, súlyosság). A PIN-t titkosítva, a telefon biztonsági tárolójában.</item>
+        <item>Üzeneteket, begépelt szöveget, képernyőképeket, helyadatot. A képernyővédelem a képeket csak a memóriában nézi meg, és azonnal eldobja.</item>
+        <item>Beállítások › Minden adat törlése. Ha törlöd az appot, minden adata vele együtt törlődik.</item>
+    </string-array>
+
+    <!-- PIN -->
+    <string name="parent_mode_title">Szülői mód</string>
+    <string name="pin_enter">Add meg a PIN-kódot</string>
+    <string name="pin_new">Új PIN-kód</string>
+    <string name="pin_confirm">Írd be még egyszer</string>
+    <string name="pin_mismatch">A két kód nem egyezik. Próbáld újra.</string>
+    <string name="pin_wrong">Hibás PIN-kód.</string>
+    <string name="pin_locked">Túl sok próbálkozás. Próbáld újra %1$d mp múlva.</string>
+    <string name="pin_forgot">Elfelejtettem a PIN-t</string>
+    <string name="pin_delete">Törlés</string>
+    <string name="pin_dots_a11y">%1$d / %2$d számjegy megadva</string>
+    <string name="recovery_title">Helyreállítás</string>
+    <string name="recovery_body">Írd be a helyreállító kódot, amelyet a beállításkor felírtál. Utána új PIN-t adhatsz meg.</string>
+    <string name="recovery_label">Helyreállító kód (XXXX-XXXX)</string>
+    <string name="recovery_wrong">Ez a kód nem jó.</string>
+
+    <!-- Child -->
+    <string name="child_greeting">Szia, %1$s!</string>
+    <string name="child_used_label">Ma eddig</string>
+    <string name="child_left">Még %1$s van mára.</string>
+    <string name="child_paused">Most szünet van.</string>
+    <string name="child_downtime">Pihenőidő van, %1$s-ig.</string>
+    <string name="child_ask_more">Több időt kérek</string>
+    <string name="child_ask_title">Mennyi időt kérsz?</string>
+    <string name="child_ask_body">A szülőd a Szülői módban látja a kérést, és eldönti.</string>
+    <string name="child_request_pending">Kérésed elküldve: %1$s</string>
+    <string name="child_request_pending_sub">A szülőd a Szülői módban hagyhatja jóvá.</string>
+    <string name="child_request_approved">Megkaptad: +%1$s</string>
+    <string name="child_request_denied">A szülőd most nem adott több időt.</string>
+    <string name="help_header">Ha baj van</string>
+    <string name="help_line_title">Kék Vonal · 116-111</string>
+    <string name="help_line_sub">Ingyenes, névtelen, éjjel-nappal hívható</string>
+    <string name="help_footer">Ide bármikor fordulhatsz. A hívásról a SafeFrame nem tud.</string>
+
+    <!-- Screen protection -->
+    <string name="screen_title">Képernyővédelem</string>
+    <string name="screen_subtitle">Felnőtt tartalmú képeket takar el, a telefonon belül.</string>
+    <string name="screen_status">Állapot</string>
+    <string name="screen_on_detail">A képernyőt csak a memóriában nézi meg, semmit nem ment el.</string>
+    <string name="screen_off_detail">Bekapcsoláskor az Android rákérdez a képernyőrögzítésre. Ez csak helyi elemzést jelent.</string>
+    <string name="screen_start">Bekapcsolás</string>
+    <string name="screen_stop">Kikapcsolás</string>
+    <string name="screen_overlay_why">A takarás más appok felett jelenik meg.</string>
+    <string name="screen_battery_title">Futás a háttérben</string>
+    <string name="screen_battery_why">Különben egyes telefonok leállítják a védelmet.</string>
+    <string name="screen_how_header">Hogyan működik</string>
+    <string name="screen_how_1">Másodpercenként néhányszor megnézi a képernyőt.</string>
+    <string name="screen_how_2">Ha felnőtt tartalmat lát, egy sima felülettel eltakarja.</string>
+    <string name="screen_how_3">Ha nem változik a kép, ritkábban néz, hogy kímélje az akkut.</string>
+    <string name="screen_how_footer">Ha a felismerés hibázik, inkább takar, mint hogy átengedjen.</string>
+    <string name="screen_perf_header">Teljesítmény</string>
+    <string name="screen_perf_model">Modell</string>
+    <string name="screen_perf_latency">Elemzési idő</string>
+    <string name="screen_perf_fps">Képkocka / mp</string>
+    <string name="screen_perf_temp">Akku hőmérséklete</string>
+    <string name="screen_perf_cpu">Processzor</string>
+    <string name="service_notification_title">Képernyővédelem bekapcsolva</string>
+    <string name="service_notification_text">A képernyőt a telefonon belül elemzi.</string>
+    <string name="channel_protection_description">A képernyővédelem állapota</string>
+    <string name="watchdog_title">A képernyővédelem leállt</string>
+    <string name="watchdog_text">Koppints ide a visszakapcsoláshoz.</string>
+
+    <!-- Limit guard and block screen -->
+    <string name="guard_channel">Időkorlát</string>
+    <string name="guard_notification_title">A korlátok be vannak kapcsolva</string>
+    <string name="guard_notification_text">A SafeFrame csak azt nézi, melyik app van nyitva.</string>
+    <string name="block_limit_title">Mára ennyi volt</string>
+    <string name="block_downtime_title">Pihenőidő van</string>
+    <string name="block_pause_title">Most szünet van</string>
+    <string name="block_category_title">Ez az app most nem érhető el</string>
+    <string name="block_body">Ha valami fontos, kérj több időt. A szülőd eldönti.</string>
+    <string name="block_category_body">Ezt a fajta appot a megállapodásotok szerint most nem használod.</string>
+    <string name="block_request_sent">Elküldted a kérést. A szülőd a Szülői módban látja.</string>
+    <string name="block_ask">Több időt kérek (%1$s)</string>
+    <string name="block_home">Vissza a kezdőképernyőre</string>
+
+    <!-- Keyboard -->
+    <string name="nudge_bullying">Biztos elküldöd? Így hangzik annak, aki megkapja.</string>
+    <string name="nudge_grooming">Ha valaki titkolózást vagy képet kér tőled, szólj egy felnőttnek, akiben megbízol.</string>
+    <string name="nudge_personal">Ezt csak olyannak add meg, akit a valóságban is ismersz.</string>
+    <string name="nudge_self_harm">Nem vagy egyedül. Ha most nehéz, a Kék Vonal ingyen hívható: 116-111.</string>
+    <string name="nudge_rewrite">Átírom</string>
+    <string name="nudge_send">Mégis elküldöm</string>
+    <string name="kb_space">szóköz</string>
+    <string name="kb_shift">Nagybetű</string>
+    <string name="kb_delete">Törlés</string>
+    <string name="kb_enter">Küldés vagy új sor</string>
+    <string name="kb_switch">Másik billentyűzet</string>
+    <string name="kb_symbols">Számok és jelek</string>
+    <string name="kb_letters">Betűk</string>
 </resources>

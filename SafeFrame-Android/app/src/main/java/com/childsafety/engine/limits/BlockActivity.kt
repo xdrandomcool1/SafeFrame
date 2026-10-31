@@ -1,0 +1,135 @@
+package com.childsafety.engine.limits
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.childsafety.engine.R
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.RequestStatus
+import com.childsafety.engine.ui.components.BottomActions
+import com.childsafety.engine.ui.components.PrimaryButton
+import com.childsafety.engine.ui.components.SecondaryButton
+import com.childsafety.engine.ui.minutesPlural
+import com.childsafety.engine.ui.theme.SafeFrameTheme
+import com.childsafety.engine.ui.theme.Sf
+
+/** Calm "time's up" screen shown over a blocked app. Back always goes to the home screen. */
+class BlockActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        FamilyStore.init(this)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = goHome()
+        })
+        val reason = runCatching {
+            LimitPolicy.Block.valueOf(intent.getStringExtra(EXTRA_REASON) ?: "")
+        }.getOrDefault(LimitPolicy.Block.DAILY_LIMIT)
+
+        setContent {
+            SafeFrameTheme {
+                val state by FamilyStore.state.collectAsStateWithLifecycle()
+                val pending = state.requests.any { it.status == RequestStatus.PENDING }
+                Column(Modifier.fillMaxSize().background(Sf.colors.background)) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .statusBarsPadding()
+                            .padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            when (reason) {
+                                LimitPolicy.Block.DOWNTIME -> Icons.Outlined.Bedtime
+                                LimitPolicy.Block.PAUSE -> Icons.Outlined.PauseCircle
+                                LimitPolicy.Block.CATEGORY -> Icons.Outlined.Block
+                                else -> Icons.Outlined.HourglassBottom
+                            },
+                            contentDescription = null,
+                            tint = Sf.colors.accent,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            stringResource(
+                                when (reason) {
+                                    LimitPolicy.Block.DOWNTIME -> R.string.block_downtime_title
+                                    LimitPolicy.Block.PAUSE -> R.string.block_pause_title
+                                    LimitPolicy.Block.CATEGORY -> R.string.block_category_title
+                                    else -> R.string.block_limit_title
+                                }
+                            ),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Sf.colors.ink,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            stringResource(
+                                when {
+                                    pending -> R.string.block_request_sent
+                                    reason == LimitPolicy.Block.CATEGORY -> R.string.block_category_body
+                                    else -> R.string.block_body
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Sf.colors.secondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    BottomActions {
+                        if (!pending && reason != LimitPolicy.Block.CATEGORY) {
+                            PrimaryButton(
+                                stringResource(R.string.block_ask, minutesPlural(15)),
+                                { FamilyStore.requestMoreTime(15) }
+                            )
+                        }
+                        SecondaryButton(stringResource(R.string.block_home), ::goHome)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun goHome() {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
+    companion object {
+        const val EXTRA_REASON = "reason"
+    }
+}

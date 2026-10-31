@@ -1,0 +1,102 @@
+package com.childsafety.engine.ui.parent
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryAlert
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.childsafety.engine.R
+import com.childsafety.engine.ui.AppActions
+import com.childsafety.engine.ui.components.GroupRow
+import com.childsafety.engine.ui.components.InsetGroup
+import com.childsafety.engine.ui.components.Page
+import com.childsafety.engine.ui.components.PrimaryButton
+import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.SecondaryButton
+import com.childsafety.engine.ui.components.SummaryCard
+import com.childsafety.engine.ui.theme.Sf
+
+/**
+ * Optional on-device screen masking (MediaProjection + NudeNet). The engine and its
+ * performance rules are unchanged (GEMINI.md §3); this is only its control surface.
+ */
+@Composable
+fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
+    val running by actions.screenProtectionRunning.collectAsStateWithLifecycle()
+    val permissions by actions.permissions.collectAsStateWithLifecycle()
+    val metrics by actions.metrics.collectAsStateWithLifecycle()
+
+    Page(
+        title = stringResource(R.string.screen_title),
+        subtitle = stringResource(R.string.screen_subtitle),
+        backLabel = stringResource(R.string.tab_settings),
+        onBack = onBack
+    ) {
+        SummaryCard(
+            label = stringResource(R.string.screen_status),
+            value = stringResource(if (running) R.string.state_on else R.string.state_off),
+            detail = stringResource(if (running) R.string.screen_on_detail else R.string.screen_off_detail)
+        )
+        Spacer(Modifier.height(16.dp))
+        if (running) {
+            SecondaryButton(stringResource(R.string.screen_stop), actions::stopScreenProtection, color = Sf.colors.serious)
+        } else {
+            PrimaryButton(stringResource(R.string.screen_start), actions::startScreenProtection, enabled = permissions.overlay)
+        }
+        Spacer(Modifier.height(Sf.groupGap))
+
+        if (!permissions.overlay || !permissions.batteryUnrestricted) {
+            InsetGroup(header = stringResource(R.string.limits_needs_header)) {
+                if (!permissions.overlay) {
+                    GroupRow(
+                        title = stringResource(R.string.perm_overlay_title),
+                        subtitle = stringResource(R.string.screen_overlay_why),
+                        icon = Icons.Outlined.Layers,
+                        iconTint = Sf.colors.attention,
+                        showChevron = true,
+                        onClick = actions::openOverlaySettings
+                    )
+                }
+                if (!permissions.overlay && !permissions.batteryUnrestricted) RowDivider()
+                if (!permissions.batteryUnrestricted) {
+                    GroupRow(
+                        title = stringResource(R.string.screen_battery_title),
+                        subtitle = stringResource(R.string.screen_battery_why),
+                        icon = Icons.Outlined.BatteryAlert,
+                        iconTint = Sf.colors.attention,
+                        showChevron = true,
+                        onClick = actions::requestBatteryExemption
+                    )
+                }
+            }
+        }
+
+        InsetGroup(header = stringResource(R.string.screen_how_header), footer = stringResource(R.string.screen_how_footer)) {
+            GroupRow(title = stringResource(R.string.screen_how_1))
+            RowDivider(inset = false)
+            GroupRow(title = stringResource(R.string.screen_how_2))
+            RowDivider(inset = false)
+            GroupRow(title = stringResource(R.string.screen_how_3))
+        }
+
+        if (running) {
+            InsetGroup(header = stringResource(R.string.screen_perf_header)) {
+                GroupRow(title = stringResource(R.string.screen_perf_model), value = metrics.activeModel.ifBlank { "—" })
+                RowDivider(inset = false)
+                GroupRow(title = stringResource(R.string.screen_perf_latency), value = "%.0f ms".format(metrics.avgInferenceLatencyMs))
+                RowDivider(inset = false)
+                GroupRow(title = stringResource(R.string.screen_perf_fps), value = "%.1f / %d".format(metrics.currentFps, metrics.targetFps))
+                RowDivider(inset = false)
+                GroupRow(title = stringResource(R.string.screen_perf_temp), value = "%.1f °C".format(metrics.batteryTempC))
+                RowDivider(inset = false)
+                GroupRow(title = stringResource(R.string.screen_perf_cpu), value = "%.0f %%".format(metrics.cpuUsagePercent))
+            }
+        }
+    }
+}

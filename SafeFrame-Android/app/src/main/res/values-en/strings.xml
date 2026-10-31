@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English. Same keys as values/strings.xml (Hungarian is the source language). -->
+<resources>
+    <string name="keyboard_name">SafeFrame Keyboard</string>
+    <string name="keyboard_subtype_hu">Hungarian</string>
+    <string name="keyboard_subtype_en">English</string>
+
+    <string name="action_continue">Continue</string>
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
+    <string name="loading">Loading…</string>
+    <string name="a11y_decrease">Decrease by 15 minutes</string>
+    <string name="a11y_increase">Increase by 15 minutes</string>
+    <string name="duration_m">%1$d min</string>
+    <string name="duration_h">%1$d h</string>
+    <string name="duration_hm">%1$d h %2$d min</string>
+    <string name="time_yesterday">yesterday %1$s</string>
+    <plurals name="minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="apps">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+
+    <string name="tab_today">Today</string>
+    <string name="tab_limits">Limits</string>
+    <string name="tab_agreement">Agreement</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_transparency">What it sees</string>
+    <string name="tab_transparency_long">What does SafeFrame see?</string>
+
+    <string name="onb_welcome_title">Parental control that doesn\'t spy</string>
+    <string name="onb_welcome_body">SafeFrame works on your child\'s phone, on the device itself. It helps when it matters and never reads along.</string>
+    <string name="onb_welcome_cta">Get started</string>
+    <string-array name="welcome_points">
+        <item>Everything stays on the phone. Nothing goes to the internet.</item>
+        <item>Your child gets help in the moment, not after the fact.</item>
+        <item>You get a signal: a topic and a time, never the content.</item>
+    </string-array>
+    <string name="onb_promise_title">What it watches, and what it doesn\'t</string>
+    <string name="onb_promise_cta">Got it</string>
+    <string name="onb_role_title">Whose phone is this?</string>
+    <string name="onb_role_body">Setup adapts to this. You can change it later.</string>
+    <string name="role_child_title">My child\'s phone</string>
+    <string name="role_child_body">Limits, the keyboard and the agreement work here.</string>
+    <string name="role_parent_title">My phone</string>
+    <string name="role_parent_body">Parent view. Linking to your child\'s phone comes later.</string>
+    <string name="role_child_short">Child\'s phone</string>
+    <string name="role_parent_short">Parent\'s phone</string>
+    <string name="onb_child_name">Child\'s name</string>
+    <string name="onb_pin_title">Parent PIN</string>
+    <string name="onb_pin_body">You\'ll use it to open the parent view and change settings. Don\'t use your child\'s birthday.</string>
+    <string name="onb_recovery_title">Recovery code</string>
+    <string name="onb_recovery_body">If you forget your PIN, this code resets it. Write it down and keep it away from the phone. You won\'t see it again.</string>
+    <string name="onb_recovery_cta">I wrote it down</string>
+
+    <string name="perm_allow">Allow</string>
+    <string name="perm_later">Not now</string>
+    <string name="perm_granted">Allowed</string>
+    <string name="perm_not_granted">Not allowed yet</string>
+    <string name="perm_change_later">You can turn this off any time in the phone\'s Settings.</string>
+    <string name="perm_usage_title">Usage access</string>
+    <string name="perm_usage_why">This shows which app was open and for how long. It never shows what\'s on the screen.</string>
+    <string name="perm_usage_short">Turn it on to see screen time and to make limits work.</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_why_child">A quiet notification shows that limits are on.</string>
+    <string name="perm_notifications_why_parent">So we can tell you when a request or signal is waiting.</string>
+    <string name="perm_overlay_title">Display over other apps</string>
+    <string name="perm_overlay_why">Needed so the \"That\'s it for today\" screen can appear when time is up or during downtime.</string>
+    <string name="perm_keyboard_title">SafeFrame Keyboard</string>
+    <string name="perm_keyboard_why">While typing, on the phone itself, it notices hurtful, risky or overly personal messages and gently asks before sending. It never saves or sends anything your child types. Turn it on in the list, then select it.</string>
+
+    <string name="watch_header">What SafeFrame watches</string>
+    <string-array name="watch_items">
+        <item>How long each app is open</item>
+        <item>While typing: bullying, secrecy, personal details, self-harm</item>
+        <item>If you turn it on: adult images on screen</item>
+    </string-array>
+    <string name="never_header">What it never sees or sends</string>
+    <string-array name="never_items">
+        <item>Messages and typed text</item>
+        <item>Screenshots, photos, videos</item>
+        <item>Passwords and password fields</item>
+        <item>Where your child is</item>
+    </string-array>
+    <string name="never_footer">SafeFrame doesn\'t use the internet. Everything stays on the phone.</string>
+    <string name="parent_sees_header">What the parent sees</string>
+    <string-array name="parent_sees_items">
+        <item>Screen time by app</item>
+        <item>Signals: topic, time, severity</item>
+        <item>Your requests for more time</item>
+    </string-array>
+    <string name="parent_sees_footer">A signal looks like this: \"Bullying · 21:40 · high\". Nobody sees what the message said.</string>
+    <string name="transparency_subtitle">You can always check this. If something isn\'t clear, ask your parents.</string>
+    <string name="transparency_limits_header">Current settings</string>
+
+    <string name="parent_device_title">No data on this phone yet</string>
+    <string name="parent_device_body">Open Parent mode on your child\'s phone to see screen time and signals.</string>
+    <string name="parent_device_footer">Linking the two phones comes in a later version, end-to-end encrypted and with signals only.</string>
+    <string name="child_default_name">Your child</string>
+    <string name="today_usage_label">%1$s today</string>
+    <string name="today_usage_off">Usage access is off.</string>
+    <string name="today_no_limit">No time limit today.</string>
+    <string name="today_limit_used">Today\'s time is used up.</string>
+    <string name="today_left">%1$s left.</string>
+    <string name="quick_plus15">+15 min</string>
+    <string name="quick_pause">Pause now</string>
+    <string name="quick_pause_end">End pause</string>
+    <string name="quick_bedtime">Bedtime</string>
+    <string name="quick_bedtime_end">End bedtime</string>
+    <string name="requests_header">Requests</string>
+    <string name="request_title">%1$s asks for more time: %2$s</string>
+    <string name="request_approve">Allow</string>
+    <string name="request_deny">Not now</string>
+    <string name="signals_header">Recent signals</string>
+    <string name="signals_footer">You only see the topic and the time. The content stays on your child\'s phone and isn\'t saved there either.</string>
+    <string name="signals_empty_title">No signals</string>
+    <string name="signals_empty_body">If SafeFrame notices something important, you\'ll see it here: topic, time, severity.</string>
+    <string name="top_apps_header">Most used apps today</string>
+    <string name="signal_bullying">Bullying</string>
+    <string name="signal_grooming">Suspicious contact</string>
+    <string name="signal_personal_data">Sharing personal details</string>
+    <string name="signal_self_harm">Self-harm</string>
+    <string name="signal_explicit_image">Adult content on screen</string>
+    <string name="signal_limit_reached">Daily time used up</string>
+    <string name="severity_high">High risk</string>
+    <string name="severity_medium">Worth a look</string>
+    <string name="severity_low">For your information</string>
+
+    <string name="limits_needs_header">One more permission needed</string>
+    <string name="limits_needs_footer">Limits can\'t work without it.</string>
+    <string name="limits_daily_header">Daily time</string>
+    <string name="limits_daily_title">Time limit</string>
+    <string name="limits_daily_footer">All apps together, except always-allowed ones. Resets at midnight.</string>
+    <string name="limits_none">None</string>
+    <string name="limits_downtime_header">Downtime</string>
+    <string name="limits_downtime_title">Downtime</string>
+    <string name="limits_downtime_from">Starts</string>
+    <string name="limits_downtime_to">Ends</string>
+    <string name="limits_downtime_footer">During downtime only always-allowed apps and phone calls open.</string>
+    <string name="limits_allowed_title">Always allowed</string>
+    <string name="limits_allowed_footer">These apps work during limits and downtime, such as Phone or a learning app.</string>
+    <string name="limits_categories_header">Blocked categories</string>
+    <string name="limits_categories_footer">Android uses each app\'s own category. Not every app declares one, so this list isn\'t complete.</string>
+    <string name="appcat_game">Games</string>
+    <string name="appcat_social">Social media</string>
+    <string name="appcat_video">Video</string>
+    <string name="appcat_audio">Music and audio</string>
+    <string name="appcat_news">News</string>
+    <string name="appcat_image">Photos</string>
+    <string name="appcat_productivity">Work and study</string>
+    <string name="appcat_maps">Maps</string>
+
+    <string name="agreement_subtitle_parent">Write it together, and both of you agree to it.</string>
+    <string name="agreement_subtitle_child">This is what you agreed on. If something feels wrong, talk it over.</string>
+    <string name="agreement_rules_header">Rules</string>
+    <string name="agreement_rules_footer">If you change a rule, both of you need to agree again.</string>
+    <string name="agreement_add">Add a rule</string>
+    <string name="agreement_edit">Edit rule</string>
+    <string name="agreement_placeholder">For example: No phones at dinner.</string>
+    <string name="agreement_status_header">Agreed</string>
+    <string name="agreement_parent">Parent</string>
+    <string name="agreement_child">Child</string>
+    <string name="agreement_confirmed_on">Agreed on %1$s</string>
+    <string name="agreement_not_yet">Not agreed yet</string>
+    <string name="agreement_confirm_parent">I agree as a parent</string>
+    <string name="agreement_confirm_child">I agree</string>
+    <string name="agreement_both_done">You both agreed. You can sit down and change it any time.</string>
+    <string-array name="default_agreement_rules">
+        <item>On school days, at most 2 hours on the phone.</item>
+        <item>After 9 pm the phone sleeps in the living room.</item>
+        <item>If someone hurts me or asks me to keep a secret, I tell an adult.</item>
+        <item>I don\'t give strangers my address, school or phone number.</item>
+    </string-array>
+
+    <string name="settings_child_name">Child\'s name</string>
+    <string name="settings_device">This phone</string>
+    <string name="settings_protection_header">Protection</string>
+    <string name="settings_keyboard">SafeFrame Keyboard</string>
+    <string name="settings_keyboard_footer">The keyboard works on the phone and never asks for internet. Your child can always send the message.</string>
+    <string name="settings_nudges">Ask before sending</string>
+    <string name="settings_nudges_sub">A short question appears for risky messages</string>
+    <string name="settings_screen_sub">Covers adult images</string>
+    <string name="settings_access_header">Parent access</string>
+    <string name="settings_access_footer">After 5 wrong tries the PIN locks for a while.</string>
+    <string name="settings_privacy_header">Privacy</string>
+    <string name="settings_wipe">Delete all data</string>
+    <string name="settings_leave_parent">Leave Parent mode</string>
+    <string name="settings_version">SafeFrame %1$s (%2$d)</string>
+    <string name="change_pin_title">Change PIN</string>
+    <string name="wipe_title">Delete all data?</string>
+    <string name="wipe_body">The PIN, limits, agreement and all signals are removed from this phone. This can\'t be undone.</string>
+    <string name="wipe_confirm">Delete</string>
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_subtitle">Short and plain.</string>
+    <string-array name="privacy_titles">
+        <item>Where is the data?</item>
+        <item>What does SafeFrame store?</item>
+        <item>What does it never store?</item>
+        <item>How do I delete it?</item>
+    </string-array>
+    <string-array name="privacy_bodies">
+        <item>Only on this phone. The app has no internet permission, so it couldn\'t send data even if it tried.</item>
+        <item>Settings, the agreement, requests for more time and signals (topic, time, severity). The PIN is encrypted in the phone\'s secure storage.</item>
+        <item>Messages, typed text, screenshots, location. Screen protection looks at images in memory only and drops them right away.</item>
+        <item>Settings › Delete all data. Uninstalling the app removes all of its data too.</item>
+    </string-array>
+
+    <string name="parent_mode_title">Parent mode</string>
+    <string name="pin_enter">Enter PIN</string>
+    <string name="pin_new">New PIN</string>
+    <string name="pin_confirm">Enter it again</string>
+    <string name="pin_mismatch">The PINs don\'t match. Try again.</string>
+    <string name="pin_wrong">Wrong PIN.</string>
+    <string name="pin_locked">Too many tries. Try again in %1$d s.</string>
+    <string name="pin_forgot">I forgot my PIN</string>
+    <string name="pin_delete">Delete</string>
+    <string name="pin_dots_a11y">%1$d of %2$d digits entered</string>
+    <string name="recovery_title">Recovery</string>
+    <string name="recovery_body">Enter the recovery code you wrote down during setup. Then you can set a new PIN.</string>
+    <string name="recovery_label">Recovery code (XXXX-XXXX)</string>
+    <string name="recovery_wrong">That code isn\'t right.</string>
+
+    <string name="child_greeting">Hi, %1$s!</string>
+    <string name="child_used_label">Used today</string>
+    <string name="child_left">%1$s left for today.</string>
+    <string name="child_paused">It\'s a break right now.</string>
+    <string name="child_downtime">Downtime until %1$s.</string>
+    <string name="child_ask_more">Ask for more time</string>
+    <string name="child_ask_title">How much time?</string>
+    <string name="child_ask_body">Your parent sees the request in Parent mode and decides.</string>
+    <string name="child_request_pending">Request sent: %1$s</string>
+    <string name="child_request_pending_sub">Your parent can approve it in Parent mode.</string>
+    <string name="child_request_approved">You got +%1$s</string>
+    <string name="child_request_denied">Your parent said not now.</string>
+    <string name="help_header">If something\'s wrong</string>
+    <string name="help_line_title">Kék Vonal · 116-111</string>
+    <string name="help_line_sub">Free, anonymous, day and night (Hungary)</string>
+    <string name="help_footer">You can call any time. SafeFrame doesn\'t know about the call.</string>
+
+    <string name="screen_title">Screen protection</string>
+    <string name="screen_subtitle">Covers adult images, on the phone itself.</string>
+    <string name="screen_status">Status</string>
+    <string name="screen_on_detail">It looks at the screen in memory only and saves nothing.</string>
+    <string name="screen_off_detail">When you turn it on, Android asks about screen capture. It\'s analysed on the phone only.</string>
+    <string name="screen_start">Turn on</string>
+    <string name="screen_stop">Turn off</string>
+    <string name="screen_overlay_why">The cover appears over other apps.</string>
+    <string name="screen_battery_title">Run in background</string>
+    <string name="screen_battery_why">Otherwise some phones stop protection.</string>
+    <string name="screen_how_header">How it works</string>
+    <string name="screen_how_1">It checks the screen a few times a second.</string>
+    <string name="screen_how_2">If it sees adult content, it covers it with a plain surface.</string>
+    <string name="screen_how_3">When the screen doesn\'t change, it checks less often to save battery.</string>
+    <string name="screen_how_footer">If detection fails, it covers rather than lets content through.</string>
+    <string name="screen_perf_header">Performance</string>
+    <string name="screen_perf_model">Model</string>
+    <string name="screen_perf_latency">Analysis time</string>
+    <string name="screen_perf_fps">Frames / s</string>
+    <string name="screen_perf_temp">Battery temperature</string>
+    <string name="screen_perf_cpu">CPU</string>
+    <string name="service_notification_title">Screen protection is on</string>
+    <string name="service_notification_text">The screen is analysed on the phone.</string>
+    <string name="channel_protection_description">Screen protection status</string>
+    <string name="watchdog_title">Screen protection stopped</string>
+    <string name="watchdog_text">Tap to turn it back on.</string>
+
+    <string name="guard_channel">Time limits</string>
+    <string name="guard_notification_title">Limits are on</string>
+    <string name="guard_notification_text">SafeFrame only checks which app is open.</string>
+    <string name="block_limit_title">That\'s it for today</string>
+    <string name="block_downtime_title">It\'s downtime</string>
+    <string name="block_pause_title">It\'s a break right now</string>
+    <string name="block_category_title">This app isn\'t available now</string>
+    <string name="block_body">If it\'s important, ask for more time. Your parent decides.</string>
+    <string name="block_category_body">Per your agreement, this kind of app is off for now.</string>
+    <string name="block_request_sent">Request sent. Your parent sees it in Parent mode.</string>
+    <string name="block_ask">Ask for more time (%1$s)</string>
+    <string name="block_home">Back to Home screen</string>
+
+    <string name="nudge_bullying">Send this? Think how it sounds to the person who gets it.</string>
+    <string name="nudge_grooming">If someone asks you to keep secrets or send pictures, tell an adult you trust.</string>
+    <string name="nudge_personal">Only share this with people you know in real life.</string>
+    <string name="nudge_self_harm">You\'re not alone. If things are hard right now, talk to someone you trust.</string>
+    <string name="nudge_rewrite">I\'ll rewrite it</string>
+    <string name="nudge_send">Send anyway</string>
+    <string name="kb_space">space</string>
+    <string name="kb_shift">Shift</string>
+    <string name="kb_delete">Delete</string>
+    <string name="kb_enter">Send or new line</string>
+    <string name="kb_switch">Next keyboard</string>
+    <string name="kb_symbols">Numbers and symbols</string>
+    <string name="kb_letters">Letters</string>
+</resources>
