@@ -1,0 +1,106 @@
+# SafeFrame 1.0 – Architecture
+
+> Promise: **Content never leaves the child's phone. Only end-to-end encrypted signals and
+> requests travel between family devices.**
+
+## Repository layout
+
+```
+SafeFrame/
+├── SafeFrame-Android/      :app (phone), :wear (Wear OS), :core (shared Kotlin: models, crypto, classifier, sync)
+├── SafeFrame-iOS/          XcodeGen project.yml; app, extensions, watchOS app, SafeFrameKit (Swift package)
+├── SafeFrame-Backend/      blind relay (TypeScript, Fastify, PostgreSQL)
+├── codemagic.yaml          ios-simulator, ios-testflight, android, backend
+└── docs/                   ARCHITECTURE, PRIVACY, DESIGN_SYSTEM, PAIRING_PROTOCOL, RUNBOOK, STORE_LISTING
+    └── test-vectors/       text-risk.json, envelope.json (shared by Kotlin, Swift and TS tests)
+```
+
+## Components
+
+| Component | Runs on | Knows plaintext? | Responsibility |
+| --- | --- | --- | --- |
+| Child app | child phone | yes (own data only) | Enforces limits locally, runs the keyboard classifier and optional screen protection, emits `signal` and `time_request` envelopes, applies `limits_update` / `time_answer` / `quick_action`. |
+| Parent app | parent phone | yes (family data) | Shows Ma / Korlátok / Megállapodás, answers requests, edits limits, sends quick actions. |
+| Watch apps | watch | yes, via phone | Mirror of the paired phone over WatchConnectivity / Wear Data Layer. Never talk to the backend. |
+| Widgets, Live Activities, tiles | phone | yes (local) | Read the App Group / DataStore snapshot written by the app. |
+| Notification Service Extension (iOS) / FCM service (Android) | phone | yes, after decrypting | Decrypts the push blob with the family key and renders the alert locally. |
+| Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
+
+## Shared domain model (Kotlin ⇄ Swift, same JSON)
+
+All wire JSON uses `camelCase` keys, enums as `SCREAMING_SNAKE_CASE` strings, times as Unix
+milliseconds (`Long` / `Int64`).
+
+| Type | Fields |
+| --- | --- |
+| `Family` | `id`, `members: [Device]` |
+| `Device` | `id`, `role: PARENT \| CHILD`, `displayName` (encrypted, never sent to the server in clear) |
+| `Limits` | `dailyLimitMinutes`, `downtime: Schedule`, `alwaysAllowed: [String]`, `blockedCategories: [AppCategory]` |
+| `Schedule` | `startMinute`, `endMinute`, `enabled` |
+| `Agreement` | `rules: [String]`, `parentConfirmedAt?`, `childConfirmedAt?` |
+| `TimeRequest` | `id`, `minutes` (5–120, step 5), `requestedAt`, `reason?: RequestReason`, `status: PENDING \| APPROVED \| DENIED`, `grantedMinutes?` |
+| `SafetySignal` | `category: SignalCategory`, `severity: LOW \| MEDIUM \| HIGH`, `atMillis` |
+| `RequestReason` | `HOMEWORK`, `FINISH_GAME`, `TALKING`, `MUSIC_SPORT` |
+| `SignalCategory` | `BULLYING`, `GROOMING`, `PERSONAL_DATA`, `SELF_HARM`, `EXPLICIT_IMAGE`, `LIMIT_REACHED` |
+
+`LimitPolicy`, `TextNormalizer`, `RiskLexicon` and `TextRiskClassifier` are ported 1:1 to Swift.
+Both suites load `docs/test-vectors/text-risk.json`.
+
+## Message flow
+
+```
+child phone                         relay                         parent phone / watch
+───────────                         ─────                         ────────────────────
+TimeRequest ─encrypt(familyKey)─▶ POST /families/:id/messages
+                                    store envelope (TTL 7 d)
+                                    push: data-only / mutable-content blob ─▶ NSE / FCM service
+                                                                              decrypt → "Bence +25 percet kér"
+                                                                              [Mehet] [+15] [Most nem]
+                                  ◀─ POST time_answer envelope ──────────────── action handler
+pull GET …/messages?since=cursor ◀─ push
+apply grant (idempotent by request id)
+```
+
+Parent changes (`limits_update`, `agreement_update`, `quick_action`) follow the same path in the
+other direction and are **enforced on the child's phone** by `UsageGuardService` (Android) or
+ManagedSettings / DeviceActivity (iOS).
+
+### Plaintext message (inside the envelope)
+
+```json
+{ "type": "time_request", "body": { … }, "sentAt": 1761900000000 }
+```
+
+Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_update`,
+`quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`.
+
+### Delivery rules
+
+- Every envelope has a client-generated UUIDv4 `id`. The server rejects duplicates (idempotent
+  POST); receivers keep a seen-set, so a retried `time_answer` never grants twice.
+- Each device persists an **outbox**; sends retry with exponential backoff (1 s → 5 min, jitter).
+- Receivers fetch with a per-device cursor (`since`) and `ack` it; the server drops an envelope
+  once every recipient has acked it, or after 7 days.
+- Ordering: by server cursor; `limits_update` / `agreement_update` carry a `revision` and the
+  highest revision wins (last-writer-wins per family).
+
+## Crypto summary
+
+Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
+
+- Device identity: X25519 (agreement) + Ed25519 (request signing), created on first launch, kept
+  in Keychain / Android Keystore-wrapped storage.
+- Family key: 32 random bytes, distributed during pairing, wrapped under the pairing key.
+- Envelope: ChaCha20-Poly1305 (IETF, 12-byte random nonce) with AAD binding family, sender, id
+  and timestamp.
+- API auth: Ed25519 signature over method, path, timestamp, nonce and body hash. No accounts.
+
+## Platform specifics
+
+- **Android** – Kotlin + Compose (Material 3 Expressive, Liquid Glass tokens), `minSdk 29`.
+  INTERNET is used only by the `:core` sync client. Screen-protection engine unchanged
+  (see AGENTS.md / GEMINI.md §3).
+- **iOS** – Swift 6, SwiftUI, iOS 17+ (iOS 26 SDK, native Liquid Glass with material fallback),
+  FamilyControls / ManagedSettings / DeviceActivity. Keyboard extension makes **no network
+  calls**. Built on Codemagic.
+- **Backend** – Node 22, Fastify, Zod, PostgreSQL 16, Docker Compose, Prometheus `/metrics`.
