@@ -1,0 +1,176 @@
+# SafeFrame CI/CD. Secrets live only in Codemagic environment groups (names below), never here.
+#
+# Environment groups:
+#   app_store_connect : APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER,
+#                       APP_STORE_CONNECT_PRIVATE_KEY, CERTIFICATE_PRIVATE_KEY, APP_STORE_APPLE_ID
+#   safeframe_ios     : SAFEFRAME_API_BASE_URL, DEVELOPMENT_TEAM, SF_FC ("" or "-FC" once Apple
+#                       approves the Family Controls distribution entitlement)
+#   android_signing   : SAFEFRAME_KEYSTORE_BASE64, SAFEFRAME_KEYSTORE_PASSWORD,
+#                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD
+#   backend_registry  : REGISTRY, REGISTRY_USER, REGISTRY_PASSWORD, IMAGE_NAME
+
+definitions:
+  ios_bundle_ids: &ios_bundle_ids >-
+    com.childsafety.engine
+    com.childsafety.engine.Keyboard
+    com.childsafety.engine.ActivityMonitor
+    com.childsafety.engine.ShieldConfiguration
+    com.childsafety.engine.ShieldAction
+    com.childsafety.engine.NotificationService
+    com.childsafety.engine.Widgets
+    com.childsafety.engine.watchkitapp
+    com.childsafety.engine.watchkitapp.widgets
+  scripts:
+    - &xcodegen
+      name: Generate Xcode project (XcodeGen)
+      script: |
+        brew install xcodegen
+        cd SafeFrame-iOS && xcodegen generate
+    - &keyboard_isolation
+      name: Keyboard has no network code
+      script: |
+        # The keyboard target compiles Keyboard/, Shared/Design, Shared/Model and links SafeFrameKit only.
+        if grep -rnE "URLSession|URLRequest|NWConnection|import Network|SafeFrameSync" \
+             SafeFrame-iOS/Keyboard SafeFrame-iOS/Shared/Design SafeFrame-iOS/Shared/Model; then
+          echo "Networking reachable from the keyboard extension"; exit 1
+        fi
+        python3 - <<'PY'
+        import sys
+        spec = open("SafeFrame-iOS/project.yml").read()
+        keyboard = spec.split("  SafeFrameKeyboard:")[1].split("\n  SafeFrame")[0]
+        sys.exit("SafeFrameSync is linked into the keyboard" if "product: SafeFrameSync" in keyboard else 0)
+        PY
+
+workflows:
+  ios-simulator:
+    name: iOS · simulator build + tests (no signing)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    triggering:
+      events: [push, pull_request]
+      branch_patterns:
+        - pattern: "*"
+    scripts:
+      - *xcodegen
+      - *keyboard_isolation
+      - name: SafeFrameKit tests (shared vectors, envelope contract)
+        script: cd SafeFrame-iOS/SafeFrameKit && swift test
+      - name: Build + test on the simulator
+        script: |
+          cd SafeFrame-iOS
+          set -o pipefail
+          xcodebuild test \
+            -project SafeFrame.xcodeproj -scheme SafeFrame \
+            -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=latest" \
+            -resultBundlePath build/SafeFrame.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty
+    artifacts:
+      - SafeFrame-iOS/build/*.xcresult
+
+  ios-testflight:
+    name: iOS · TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      xcode: latest
+      groups: [app_store_connect, safeframe_ios]
+      vars:
+        BUNDLE_IDS: *ios_bundle_ids
+    triggering:
+      events: [tag]
+      tag_patterns:
+        - pattern: "ios-v*"
+    scripts:
+      - *xcodegen
+      - *keyboard_isolation
+      - name: Signing (all targets, incl. extensions and the watch app)
+        script: |
+          keychain initialize
+          for id in $BUNDLE_IDS; do
+            app-store-connect fetch-signing-files "$id" --type IOS_APP_STORE --create
+          done
+          keychain add-certificates
+          cd SafeFrame-iOS && xcode-project use-profiles
+      - name: Build number from TestFlight
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          echo "BUILD_NUMBER=$((LATEST + 1))" >> $CM_ENV
+      - name: Archive + IPA
+        script: |
+          cd SafeFrame-iOS
+          xcode-project build-ipa \
+            --project SafeFrame.xcodeproj --scheme SafeFrame \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD_NUMBER DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM SAFEFRAME_API_BASE_URL=$SAFEFRAME_API_BASE_URL SF_FC=$SF_FC"
+    artifacts:
+      - SafeFrame-iOS/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  android:
+    name: Android · release APK + AAB + tests
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      java: 17
+      groups: [android_signing]
+    triggering:
+      events: [push, tag]
+      branch_patterns:
+        - pattern: "*"
+    scripts:
+      - name: Keystore from environment
+        script: |
+          echo "$SAFEFRAME_KEYSTORE_BASE64" | base64 --decode > /tmp/safeframe-release.jks
+          echo "SAFEFRAME_KEYSTORE_PATH=/tmp/safeframe-release.jks" >> $CM_ENV
+      - name: Build and test
+        script: |
+          cd SafeFrame-Android
+          chmod +x gradlew
+          ./gradlew :core:test testReleaseUnitTest assembleRelease bundleRelease --stacktrace
+    artifacts:
+      - SafeFrame-Android/app/build/outputs/apk/release/*.apk
+      - SafeFrame-Android/app/build/outputs/bundle/release/*.aab
+      - SafeFrame-Android/**/build/test-results/**/*.xml
+
+  backend:
+    name: Backend · lint, tests (Postgres), image
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      node: 22
+      groups: [backend_registry]
+    triggering:
+      events: [push, pull_request]
+      branch_patterns:
+        - pattern: "*"
+    scripts:
+      - name: Postgres 16
+        script: |
+          docker run -d --name pg -e POSTGRES_USER=sf -e POSTGRES_PASSWORD=sf -e POSTGRES_DB=sf -p 5432:5432 postgres:16-alpine
+          until docker exec pg pg_isready -U sf; do sleep 1; done
+          echo "DATABASE_URL=postgres://sf:sf@localhost:5432/sf" >> $CM_ENV
+      - name: Install, lint, test
+        script: |
+          cd SafeFrame-Backend
+          npm ci
+          npm run lint
+          npm test
+      - name: Migrations dry run
+        script: cd SafeFrame-Backend && npm run build && node dist/migrate.js --dry-run
+      - name: Docker image
+        script: |
+          cd SafeFrame-Backend
+          TAG="${CM_TAG:-${CM_COMMIT:0:8}}"
+          docker build -t "$REGISTRY/$IMAGE_NAME:$TAG" .
+          if [ -n "$REGISTRY_PASSWORD" ]; then
+            echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+            docker push "$REGISTRY/$IMAGE_NAME:$TAG"
+          fi

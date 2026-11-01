@@ -33,6 +33,10 @@ public struct Incoming: Sendable {
     public let id: String
     public let sender: String
     public let message: WireMessage
+
+    public init(id: String, sender: String, message: WireMessage) {
+        self.id = id; self.sender = sender; self.message = message
+    }
 }
 
 public struct FamilySecrets: Sendable, Codable {

@@ -1,0 +1,77 @@
+# SafeFrame – Adatvédelem / Privacy
+
+> **A tartalom soha nem hagyja el a gyerek telefonját. A családi telefonok között csak
+> végponttól végpontig titkosított jelzések és kérések mennek.**
+>
+> Content never leaves the child's phone. Only end-to-end encrypted signals and requests travel
+> between family devices.
+
+## What stays on the child's phone, always
+
+- Messages and everything typed (the keyboard classifier runs on the device and stores nothing
+  but a category, a severity and a time).
+- Screenshots, screen frames, photos and video (Android screen protection analyses frames in
+  memory and discards them).
+- Location (never collected).
+- Passwords (password fields are skipped by the keyboard).
+- App identifiers chosen in the iOS FamilyActivityPicker (opaque tokens, device-bound).
+
+## What travels between family devices (encrypted)
+
+| Message | Fields |
+| --- | --- |
+| `time_request` | request id, minutes, optional reason from a fixed list, time |
+| `time_answer` | request id, approved, granted minutes |
+| `signal` | category (bullying, grooming, personal data, self-harm, explicit image, limit reached), severity, time |
+| `limits_update` | daily limit, downtime window, category blocks |
+| `agreement_update` | the agreement rules and confirmation times |
+| `quick_action` | +15 / pause / bedtime, time |
+| `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name |
+
+Each message is sealed with ChaCha20-Poly1305 under a family key that only paired devices hold
+(created and exchanged during pairing with X25519 + HKDF, verified by a 4-emoji code and the
+parent PIN). See [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
+
+## What the server stores
+
+The relay ([SafeFrame-Backend](../SafeFrame-Backend)) is a blind mailbox:
+
+- device id (hash of a public key), public keys, platform, push token;
+- family membership (which device ids belong together, parent/child role);
+- pairing sessions (hashed 6-digit code, 10-minute lifetime, single use);
+- encrypted envelopes (ciphertext + family id, sender id, message id, time), deleted once every
+  recipient has fetched them, and at the latest after 7 days.
+
+It stores no names, no minutes, no categories, no text and no IP addresses in its database. Logs
+contain method, route and status only. There are no accounts, no passwords, no analytics, no
+ads and no third-party trackers.
+
+## Push notifications
+
+- iOS: APNs carries only the ciphertext (`mutable-content`); the Notification Service Extension
+  decrypts it on the phone and writes the visible text.
+- Android: FCM data-only messages with the ciphertext; the app decrypts and shows the
+  notification itself.
+- **Exception, opt-in only:** an ActivityKit Live Activity started by push (push-to-start)
+  cannot be end-to-end encrypted. SafeFrame does not use it by default; Live Activities are
+  started and updated locally on the phone. If push-to-start is ever enabled it may only carry
+  "Kérés vár · +N perc".
+
+## Keyboard "Full Access" (iOS)
+
+iOS calls it Full Access, but SafeFrame uses it for one thing: writing a category-only signal into
+SafeFrame's own App Group container so the app can forward it. The keyboard extension links no
+networking code (enforced by a unit test and a CI check).
+
+## Erasure
+
+"Minden adat törlése" (Settings) deletes the device and its family membership on the server
+(`DELETE /devices/:id`), then all local data, keys, the PIN and the pairing. Unpairing removes the
+membership on the server and the family key on the phone.
+
+## Store disclosures
+
+- **App Store privacy label:** Data Not Collected (no data is linked to the user or used for
+  tracking; the relay holds only ciphertext and technical identifiers needed to deliver it).
+- **Google Play Data safety:** no data collected or shared; data is encrypted in transit; users
+  can request deletion (in-app "Minden adat törlése"). See [STORE_LISTING.md](STORE_LISTING.md).

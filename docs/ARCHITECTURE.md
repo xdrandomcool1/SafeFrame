@@ -84,6 +84,34 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 - Ordering: by server cursor; `limits_update` / `agreement_update` carry a `revision` and the
   highest revision wins (last-writer-wins per family).
 
+### Message bodies
+
+| Type | Body (JSON) |
+| --- | --- |
+| `time_request` | `{"id": ms, "minutes": 5–120, "reason"?: "HOMEWORK", "requestedAt": ms}` |
+| `time_answer` | `{"requestId": ms, "approved": bool, "grantedMinutes": int}` |
+| `signal` | `{"category": "BULLYING", "severity": "HIGH", "atMillis": ms}` |
+| `limits_update` | `{"limits": Limits, "revision": ms}` |
+| `agreement_update` | `{"agreement": Agreement, "revision": ms}` |
+| `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}` |
+| `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName"}` |
+
+Receivers apply them idempotently: a request id is added once, an answer only changes a
+`PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by
+category + time. Parent-only types are ignored on a child phone and vice versa.
+
+## iOS targets
+
+| Target | Sources | Links |
+| --- | --- | --- |
+| SafeFrame (app) | `App/`, `Shared/` | SafeFrameKit, SafeFrameSync |
+| SafeFrameKeyboard | `Keyboard/`, `Shared/Design`, `Shared/Model` | SafeFrameKit only (no network code) |
+| SafeFrameActivityMonitor | `ActivityMonitor/`, `Shared/Model`, `Shared/ScreenTime` | SafeFrameKit |
+| SafeFrameShieldConfiguration / ShieldAction | `Shield/`, `ShieldAction/` | – |
+| SafeFrameNotificationService | `NotificationService/`, `Shared/Model`, `Security`, `Sync` | SafeFrameKit, SafeFrameSync |
+| SafeFrameWidgets (widgets, Live Activities, Controls) | `Widgets/`, `Shared/…` | SafeFrameKit, SafeFrameSync |
+| SafeFrameWatch / SafeFrameWatchWidgets | `Watch/`, `WatchWidgets/` | SafeFrameKit (data via WatchConnectivity) |
+
 ## Crypto summary
 
 Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
