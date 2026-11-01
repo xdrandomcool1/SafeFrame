@@ -29,3 +29,6 @@ _backup/
 
 # side-by-side Figma vs app comparisons are kept
 !docs/screenshots/compare/
+
+# Downloaded CI builds (IPAs)
+dist/
