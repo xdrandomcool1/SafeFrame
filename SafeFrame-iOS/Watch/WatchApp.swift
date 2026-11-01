@@ -50,7 +50,7 @@ struct WatchSnapshot: Codable, Equatable {
 
     static let fileName = "watch_snapshot.json"
     static var url: URL {
-        (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.childsafety.engine")
+        (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: (Bundle.main.object(forInfoDictionaryKey: "SFAppGroup") as? String) ?? "group.com.childsafety.parent")
             ?? FileManager.default.temporaryDirectory).appendingPathComponent(fileName)
     }
 

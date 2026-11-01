@@ -21,9 +21,12 @@ struct SafeFrameApp: App {
             switch phase {
             case .active:
                 model.becameActive()
+                model.startPolling()
             case .background:
                 // The parent view on the child's phone locks again when the app leaves the screen.
                 model.parentUnlocked = false
+                model.stopPolling()
+                BackgroundRefresh.schedule()
             default:
                 break
             }
@@ -37,7 +40,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.delegate = self
         center.setNotificationCategories(Notifications.categories)
         application.registerForRemoteNotifications()
-        WatchBridge.shared.activate()
+        BackgroundRefresh.register()
+        if AppFlavor.isParentApp { WatchBridge.shared.activate() }
         return true
     }
 

@@ -1,4 +1,9 @@
 # XcodeGen spec — `xcodegen generate` (Codemagic runs it; no .xcodeproj is committed).
+#
+# Two apps from one code base:
+#   SafeFrame        (com.childsafety.engine)  – the child's phone: limits, keyboard, Screen Time
+#   SafeFrame Szülő  (com.childsafety.parent)  – the parent's phone: requests, signals, watch
+# Info.plist keys SFAppRole / SFAppGroup / SFKeychainGroup tell the shared code which one it is.
 name: SafeFrame
 options:
   bundleIdPrefix: com.childsafety
@@ -22,13 +27,17 @@ settings:
     SWIFT_EMIT_LOC_STRINGS: YES
     SAFEFRAME_API_BASE_URL: ""            # e.g. https://api.example.com, set by CI
     SF_FC: ""                             # "-FC" once Apple approves the Family Controls distribution entitlement
-    SF_KEYCHAIN_GROUP: $(AppIdentifierPrefix)com.childsafety.engine.shared
+    CHILD_GROUP: group.com.childsafety.engine
+    PARENT_GROUP: group.com.childsafety.parent
+    CHILD_KEYCHAIN: $(AppIdentifierPrefix)com.childsafety.engine.shared
+    PARENT_KEYCHAIN: $(AppIdentifierPrefix)com.childsafety.parent.shared
 
 packages:
   SafeFrameKit:
     path: SafeFrameKit
 
 targets:
+  # ───────────────────────── Child app ─────────────────────────
   SafeFrame:
     type: application
     platform: iOS
@@ -47,7 +56,6 @@ targets:
       - target: SafeFrameShieldAction
       - target: SafeFrameNotificationService
       - target: SafeFrameWidgets
-      - target: SafeFrameWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine
@@ -56,7 +64,6 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Config/App$(SF_FC).entitlements
         TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
     info:
       path: Config/App-Info.plist
       properties:
@@ -69,7 +76,8 @@ targets:
           UIColorName: LaunchBackground
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [remote-notification]
+        UIBackgroundModes: [remote-notification, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.childsafety.refresh]
         NSSupportsLiveActivities: true
         NSCameraUsageDescription: A szülő telefonja ezzel olvassa be a párosító QR-kódot.
         CFBundleURLTypes:
@@ -77,7 +85,9 @@ targets:
             CFBundleURLSchemes: [safeframe]
         ITSAppUsesNonExemptEncryption: false
         SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
-        SFKeychainGroup: $(SF_KEYCHAIN_GROUP)
+        SFAppRole: CHILD
+        SFAppGroup: $(CHILD_GROUP)
+        SFKeychainGroup: $(CHILD_KEYCHAIN)
 
   SafeFrameKeyboard:
     type: app-extension
@@ -100,6 +110,8 @@ targets:
         CFBundleDisplayName: SafeFrame
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SFAppRole: CHILD
+        SFAppGroup: $(CHILD_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
@@ -129,6 +141,8 @@ targets:
         CFBundleDisplayName: SafeFrame
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SFAppRole: CHILD
+        SFAppGroup: $(CHILD_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ActivityMonitor
@@ -176,13 +190,13 @@ targets:
   SafeFrameNotificationService:
     type: app-extension
     platform: iOS
-    sources:
+    sources: &nse_sources
       - NotificationService
       - Shared/Model
       - Shared/Security
       - Shared/Sync
       - path: Resources/Localizable.xcstrings
-    dependencies:
+    dependencies: &sync_deps
       - package: SafeFrameKit
         product: SafeFrameKit
       - package: SafeFrameKit
@@ -198,7 +212,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
-        SFKeychainGroup: $(SF_KEYCHAIN_GROUP)
+        SFAppRole: CHILD
+        SFAppGroup: $(CHILD_GROUP)
+        SFKeychainGroup: $(CHILD_KEYCHAIN)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -206,7 +222,7 @@ targets:
   SafeFrameWidgets:
     type: app-extension
     platform: iOS
-    sources:
+    sources: &widget_sources
       - Widgets
       - Shared/Design
       - Shared/Model
@@ -215,11 +231,7 @@ targets:
       - Shared/Intents
       - Shared/Activity
       - path: Resources
-    dependencies:
-      - package: SafeFrameKit
-        product: SafeFrameKit
-      - package: SafeFrameKit
-        product: SafeFrameSync
+    dependencies: *sync_deps
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine.Widgets
@@ -231,7 +243,103 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
-        SFKeychainGroup: $(SF_KEYCHAIN_GROUP)
+        SFAppRole: CHILD
+        SFAppGroup: $(CHILD_GROUP)
+        SFKeychainGroup: $(CHILD_KEYCHAIN)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # ───────────────────────── Parent app ─────────────────────────
+  SafeFrameParent:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - path: Resources
+    dependencies:
+      - package: SafeFrameKit
+        product: SafeFrameKit
+      - package: SafeFrameKit
+        product: SafeFrameSync
+      - target: SafeFrameParentNotificationService
+      - target: SafeFrameParentWidgets
+      - target: SafeFrameWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent
+        PRODUCT_NAME: SafeFrameParent
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_ENTITLEMENTS: Config/Parent.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Config/Parent-Info.plist
+      properties:
+        CFBundleDisplayName: SafeFrame Szülő
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: hu
+        CFBundleLocalizations: [hu, en]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [remote-notification, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.childsafety.refresh]
+        NSSupportsLiveActivities: true
+        NSCameraUsageDescription: A párosító QR-kódot a gyerek telefonjáról olvasod be vele.
+        ITSAppUsesNonExemptEncryption: false
+        SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.childsafety.parent
+            CFBundleURLSchemes: [safeframe-parent]
+        SFAppRole: PARENT
+        SFAppGroup: $(PARENT_GROUP)
+        SFKeychainGroup: $(PARENT_KEYCHAIN)
+
+  SafeFrameParentNotificationService:
+    type: app-extension
+    platform: iOS
+    sources: *nse_sources
+    dependencies: *sync_deps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent.NotificationService
+        CODE_SIGN_ENTITLEMENTS: Config/ParentShared.entitlements
+    info:
+      path: Config/ParentNotificationService-Info.plist
+      properties:
+        CFBundleDisplayName: SafeFrame Szülő
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
+        SFAppRole: PARENT
+        SFAppGroup: $(PARENT_GROUP)
+        SFKeychainGroup: $(PARENT_KEYCHAIN)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+
+  SafeFrameParentWidgets:
+    type: app-extension
+    platform: iOS
+    sources: *widget_sources
+    dependencies: *sync_deps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent.Widgets
+        CODE_SIGN_ENTITLEMENTS: Config/ParentShared.entitlements
+    info:
+      path: Config/ParentWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: SafeFrame Szülő
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SFApiBaseURL: $(SAFEFRAME_API_BASE_URL)
+        SFAppRole: PARENT
+        SFAppGroup: $(PARENT_GROUP)
+        SFKeychainGroup: $(PARENT_KEYCHAIN)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
@@ -248,7 +356,7 @@ targets:
       - target: SafeFrameWatchWidgets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent.watchkitapp
         PRODUCT_NAME: SafeFrameWatch
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Config/Watch.entitlements
@@ -260,7 +368,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
-        WKCompanionAppBundleIdentifier: com.childsafety.engine
+        WKCompanionAppBundleIdentifier: com.childsafety.parent
+        SFAppGroup: $(PARENT_GROUP)
 
   SafeFrameWatchWidgets:
     type: app-extension
@@ -270,7 +379,7 @@ targets:
       - path: Resources/Localizable.xcstrings
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine.watchkitapp.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent.watchkitapp.widgets
         CODE_SIGN_ENTITLEMENTS: Config/Watch.entitlements
         SKIP_INSTALL: YES
     info:
@@ -279,9 +388,11 @@ targets:
         CFBundleDisplayName: SafeFrame
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SFAppGroup: $(PARENT_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
+  # ───────────────────────── Tests ─────────────────────────
   SafeFrameTests:
     type: bundle.unit-test
     platform: iOS
@@ -311,6 +422,14 @@ schemes:
         - SafeFrameTests
         - package: SafeFrameKit/SafeFrameKitTests
         - package: SafeFrameKit/SafeFrameSyncTests
+    run:
+      config: Debug
+    archive:
+      config: Release
+  SafeFrameParent:
+    build:
+      targets:
+        SafeFrameParent: all
     run:
       config: Debug
     archive:

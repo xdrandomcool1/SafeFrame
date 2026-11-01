@@ -289,5 +289,13 @@
   "Új sor": "New line",
   "Új szabály": "New rule",
   "Üzenetek és begépelt szöveg": "Messages and typed text",
-  "…": "…"
+  "…": "…",
+  "A szülő telefonján a SafeFrame Szülő appal olvassátok be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.": "Scan the QR code with the SafeFrame Parent app on the parent's phone. Both phones show the same four symbols.",
+  "Ez a szülői app. A kérések és jelzések ide érkeznek a gyerek telefonjáról, végponttól végpontig titkosítva.": "This is the parent app. Requests and signals from your child's phone arrive here, end-to-end encrypted.",
+  "Hogy hívják a gyereket?": "What's your child's name?",
+  "Később": "Later",
+  "Kösd össze a szülő telefonjával": "Connect to a parent's phone",
+  "Nyisd meg a gyerek telefonján a SafeFrame-et, és olvasd be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.": "Open SafeFrame on your child's phone and scan the QR code. Both phones show the same four symbols.",
+  "QR-kód mutatása": "Show QR code",
+  "Így szólítja meg az app, és így látod a szülői telefonon.": "The app uses this name, and you'll see it on the parent's phone."
 }

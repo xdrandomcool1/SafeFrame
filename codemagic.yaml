@@ -69,8 +69,76 @@ workflows:
             | xcpretty
           # Ad-hoc "Sign to Run Locally": no Apple account needed, but the entitlements (App Group,
           # Keychain group) are embedded, so the simulator behaves like a signed install.
+      - name: Build the parent app (SafeFrame Szülő)
+        script: |
+          cd SafeFrame-iOS
+          set -o pipefail
+          xcodebuild build \
+            -project SafeFrame.xcodeproj -scheme SafeFrameParent \
+            -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=latest" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+            | xcpretty
     artifacts:
       - SafeFrame-iOS/build/*.xcresult
+
+  ios-sideload:
+    name: iOS · two unsigned IPAs for Sideloadly / AltStore (free Apple ID)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      groups: [safeframe_ios]   # only SAFEFRAME_API_BASE_URL is needed here
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: "v1-production"
+    scripts:
+      - *xcodegen
+      - *keyboard_isolation
+      - name: Archive both apps for iPhone (unsigned)
+        script: |
+          cd SafeFrame-iOS
+          if [ -z "$SAFEFRAME_API_BASE_URL" ]; then
+            echo "WARNING: SAFEFRAME_API_BASE_URL is empty – the apps will run, but pairing needs a relay URL."
+          fi
+          for scheme in SafeFrame SafeFrameParent; do
+            xcodebuild archive \
+              -project SafeFrame.xcodeproj -scheme "$scheme" -configuration Release \
+              -destination "generic/platform=iOS" -archivePath "build/$scheme.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
+              | xcpretty
+          done
+      - name: Package IPAs (free-account friendly)
+        script: |
+          cd SafeFrame-iOS
+          mkdir -p build/ipa
+          package() {
+            scheme="$1"; app_name="$2"; group="$3"; out="$4"; shift 4
+            rm -rf build/Payload && mkdir -p build/Payload
+            cp -R "build/$scheme.xcarchive/Products/Applications/$app_name.app" build/Payload/
+            app="build/Payload/$app_name.app"
+            # Extensions that need paid capabilities (Family Controls, push) cannot run with a
+            # free Apple ID and would only use up its App ID quota: leave them out.
+            for appex in "$@"; do rm -rf "$app/PlugIns/$appex.appex"; done
+            rm -rf "$app/Watch"
+            /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+              -c "Add :com.apple.security.application-groups:0 string $group" build/ent.plist >/dev/null 2>&1 || true
+            # Ad-hoc signature carrying the App Group so the sideloading tool registers it.
+            for ext in "$app"/PlugIns/*.appex; do
+              [ -d "$ext" ] && codesign -f -s - --entitlements build/ent.plist "$ext"
+            done
+            codesign -f -s - --entitlements build/ent.plist "$app"
+            rm -f build/ent.plist
+            (cd build && zip -qry "ipa/$out" Payload)
+            echo "built build/ipa/$out"; ls -la "$app/PlugIns" || true
+          }
+          package SafeFrame SafeFrame group.com.childsafety.engine SafeFrame-Gyerek.ipa \
+            SafeFrameActivityMonitor SafeFrameShieldConfiguration SafeFrameShieldAction SafeFrameNotificationService
+          package SafeFrameParent SafeFrameParent group.com.childsafety.parent SafeFrame-Szulo.ipa \
+            SafeFrameParentNotificationService
+    artifacts:
+      - SafeFrame-iOS/build/ipa/*.ipa
 
   ios-testflight:
     name: iOS · TestFlight

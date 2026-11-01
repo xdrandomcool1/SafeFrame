@@ -23,7 +23,7 @@ struct WatchSnapshotLite: Codable {
     var requestMinutes: Int?
 
     static func load() -> WatchSnapshotLite {
-        let url = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.childsafety.engine")
+        let url = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: (Bundle.main.object(forInfoDictionaryKey: "SFAppGroup") as? String) ?? "group.com.childsafety.parent")
             ?? FileManager.default.temporaryDirectory).appendingPathComponent("watch_snapshot.json")
         return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(WatchSnapshotLite.self, from: $0) } ?? .init()
     }

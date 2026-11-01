@@ -16,6 +16,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var paired = SyncService.isPaired
     @Published var screenTime: ScreenTimeAuth.Status = .notDetermined
 
+    init() {
+        // Each app has a fixed role (SafeFrame = child, SafeFrame Szülő = parent).
+        if SharedStore.loadState().role != AppFlavor.role { SharedStore.update { $0.role = AppFlavor.role } }
+        reload()
+    }
+
     var isParentView: Bool { state.role == .parent || parentUnlocked }
     var childName: String { state.childName.isEmpty ? L("A gyerek") : state.childName }
     var now: Int64 { Date().millis }
@@ -43,15 +49,39 @@ final class AppModel: ObservableObject {
         Task { await refresh() }
     }
 
-    /// Delivers the outbox, pulls new envelopes, applies them and re-evaluates shields.
+    /// Delivers the outbox, pulls new envelopes, applies them, posts local alerts for what is new
+    /// (push-free notifications) and re-evaluates shields.
     func refresh() async {
+        let before = SharedStore.loadState()
+        await SyncService.shared.drainPending()
         await SyncService.shared.pull { incoming in FamilyActions.handle(incoming) }
+        LocalAlerts.notify(before: before, after: SharedStore.loadState(), usage: SharedStore.loadUsage())
         if state.role == .child {
             await FamilyActions.sendNewSignals()
             await FamilyActions.heartbeat()
         }
         reload()
         afterChange()
+    }
+
+    private var polling: Task<Void, Never>?
+
+    /// While the app is on screen it checks the relay every 15 s, so pairing, requests and
+    /// answers feel live even without push.
+    func startPolling() {
+        polling?.cancel()
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, SyncService.isPaired else { continue }
+                await self?.refresh()
+            }
+        }
+    }
+
+    func stopPolling() {
+        polling?.cancel()
+        polling = nil
     }
 
     private func afterChange() {
@@ -124,6 +154,9 @@ final class AppModel: ObservableObject {
         if role == .child { ActivitySchedules.start(limits: state.limits) }
     }
 
+    /// The app's own role (SafeFrame = child, SafeFrame Szülő = parent).
+    func completeOnboarding(childName: String) { completeOnboarding(role: AppFlavor.role, childName: childName) }
+
     func requestScreenTime() async {
         screenTime = await ScreenTimeAuth.request()
         if screenTime == .approved && state.role == .child { ActivitySchedules.start(limits: state.limits) }
@@ -131,6 +164,7 @@ final class AppModel: ObservableObject {
 
     func pairingCompleted(_ secrets: FamilySecrets) {
         SyncService.savePairing(secrets)
+        AppGroup.defaults.set(true, forKey: "paired")
         paired = true
         Task { await refresh() }
     }
@@ -142,6 +176,7 @@ final class AppModel: ObservableObject {
         ShieldPolicy.clear()
         ActivitySchedules.stop()
         LiveActivities.endAll()
+        AppGroup.defaults.removeObject(forKey: "paired")
         SharedStore.saveState(FamilyState())
         SharedStore.saveUsage(UsageSnapshot())
         parentUnlocked = false

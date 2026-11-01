@@ -1,66 +1,67 @@
 import SafeFrameKit
 import SwiftUI
 
-/// Welcome → whose phone → permissions → PIN (child's phone) → done.
+/// Child app (SafeFrame): welcome → name → permissions → keyboard → parent PIN → pairing.
+/// Parent app (SafeFrame Szülő): welcome → notifications → pairing (scan the child's QR).
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var step = Step.welcome
-    @State private var role: DeviceRole = .child
     @State private var name = ""
+    @State private var pairing = false
 
-    enum Step { case welcome, role, permissions, keyboard, pin }
+    enum Step { case welcome, name, permissions, keyboard, pin, pair }
 
     var body: some View {
         ZStack {
-            AuroraBackground(kind: step == .welcome ? .parent : .child)
+            AuroraBackground(kind: AppFlavor.isParentApp ? .parent : (step == .welcome ? .parent : .child))
             switch step {
             case .welcome: welcome
-            case .role: roleStep
+            case .name: nameStep
             case .permissions: permissions
             case .keyboard: keyboard
-            case .pin:
-                PinSetupView(mode: .onboarding) { model.completeOnboarding(role: role, childName: name) }
+            case .pin: PinSetupView(mode: .onboarding) { step = .pair }
+            case .pair: pairStep
             }
         }
         .animation(.smooth, value: step)
+        .fullScreenCover(isPresented: $pairing, onDismiss: finish) {
+            if AppFlavor.isParentApp { ParentPairingView() } else { ChildPairingView() }
+        }
     }
 
     private var welcome: some View {
         OnboardingPage(title: L("Szülői felügyelet, ami nem kémkedik"),
-                       body: L("A SafeFrame a gyerek telefonján, a telefonon belül dolgozik. Segít, amikor kell, és soha nem olvas bele semmibe."),
+                       body: AppFlavor.isParentApp
+                       ? L("Ez a szülői app. A kérések és jelzések ide érkeznek a gyerek telefonjáról, végponttól végpontig titkosítva.")
+                       : L("A SafeFrame a gyerek telefonján, a telefonon belül dolgozik. Segít, amikor kell, és soha nem olvas bele semmibe."),
                        button: L("Kezdjük")) {
             VStack(alignment: .leading, spacing: 14) {
                 bullet(L("A tartalom soha nem hagyja el a gyerek telefonját."))
                 bullet(L("Csak titkosított jelzések és kérések mennek a családi telefonok között."))
                 bullet(L("Te témát és időpontot látsz – soha a szöveget."))
             }
-        } next: { step = .role }
+        } next: { step = AppFlavor.isParentApp ? .permissions : .name }
     }
 
-    private var roleStep: some View {
-        OnboardingPage(title: L("Kié ez a telefon?"), body: L("A beállítás ehhez igazodik. Később módosíthatod."),
-                       button: L("Tovább"), enabled: role == .parent || !name.trimmingCharacters(in: .whitespaces).isEmpty) {
-            VStack(spacing: 12) {
-                RoleCard(title: L("A gyerekem telefonja"), subtitle: L("Itt működnek a korlátok, a billentyűzet és a megállapodás."),
-                         icon: "lock", selected: role == .child) { role = .child }
-                RoleCard(title: L("Az én telefonom"), subtitle: L("Szülői nézet: kérések, jelzések, korlátok a gyerek telefonjáról."),
-                         icon: "id", selected: role == .parent) { role = .parent }
-                TextField("", text: $name, prompt: Text(L("A gyerek neve")).foregroundStyle(SF.text60))
-                    .font(.system(size: 17)).foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 56)
-                    .sfCard(Capsule(), fill: 0.12, shadow: false)
-                    .textContentType(.givenName)
-            }
+    private var nameStep: some View {
+        OnboardingPage(title: L("Hogy hívják a gyereket?"), body: L("Így szólítja meg az app, és így látod a szülői telefonon."),
+                       button: L("Tovább"), enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
+            TextField("", text: $name, prompt: Text(L("A gyerek neve")).foregroundStyle(SF.text60))
+                .font(.system(size: 17)).foregroundStyle(.white)
+                .padding(.horizontal, 18).frame(height: 56)
+                .sfCard(Capsule(), fill: 0.12, shadow: false)
+                .textContentType(.givenName)
+                .submitLabel(.next)
         } next: { step = .permissions }
     }
 
     private var permissions: some View {
-        OnboardingPage(title: L("Engedélyek"), body: role == .child
-                       ? L("A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. Az értesítésekből tudod meg, ha döntöttek a kérésedről.")
-                       : L("Az értesítésekből tudod meg azonnal, ha a gyerek több időt kér, vagy jelzés érkezik."),
+        OnboardingPage(title: L("Engedélyek"), body: AppFlavor.isParentApp
+                       ? L("Az értesítésekből tudod meg azonnal, ha a gyerek több időt kér, vagy jelzés érkezik.")
+                       : L("A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. Az értesítésekből tudod meg, ha döntöttek a kérésedről."),
                        button: L("Tovább")) {
             VStack(spacing: 12) {
-                if role == .child {
+                if !AppFlavor.isParentApp {
                     PermissionRow(title: L("Képernyőidő"), done: model.screenTime == .approved,
                                   note: model.screenTime == .entitlementPending ? L("jóváhagyás folyamatban") : nil) {
                         Task { await model.requestScreenTime() }
@@ -70,10 +71,7 @@ struct OnboardingView: View {
                     Task { _ = await Notifications.requestPermission(); UIApplication.shared.registerForRemoteNotifications() }
                 }
             }
-        } next: {
-            // The parent phone needs no PIN: the parent PIN lives on the child's phone.
-            if role == .child { step = .keyboard } else { model.completeOnboarding(role: .parent, childName: name) }
-        }
+        } next: { step = AppFlavor.isParentApp ? .pair : .keyboard }
     }
 
     private var keyboard: some View {
@@ -89,6 +87,23 @@ struct OnboardingView: View {
                 }
             }
         } next: { step = .pin }
+    }
+
+    private var pairStep: some View {
+        OnboardingPage(title: AppFlavor.isParentApp ? L("Kösd össze a gyerek telefonjával") : L("Kösd össze a szülő telefonjával"),
+                       body: AppFlavor.isParentApp
+                       ? L("Nyisd meg a gyerek telefonján a SafeFrame-et, és olvasd be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.")
+                       : L("A szülő telefonján a SafeFrame Szülő appal olvassátok be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg."),
+                       button: AppFlavor.isParentApp ? L("QR-kód beolvasása") : L("QR-kód mutatása")) {
+            Button(L("Később")) { finish() }
+                .font(SFFont.body).foregroundStyle(SF.periwinkle)
+                .frame(maxWidth: .infinity)
+        } next: { pairing = true }
+    }
+
+    private func finish() {
+        guard !model.state.onboarded else { return }
+        model.completeOnboarding(childName: name)
     }
 
     private func bullet(_ text: String) -> some View {
@@ -130,35 +145,6 @@ private struct OnboardingPage<Content: View>: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
-    }
-}
-
-private struct RoleCard: View {
-    let title: String
-    let subtitle: String
-    let icon: String
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                IconTile(icon: icon, color: .white, size: 44, iconSize: 22, alpha: 0.18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(SFFont.headlineBold).foregroundStyle(.white)
-                    Text(subtitle).font(SFFont.footnote).foregroundStyle(SF.text75)
-                }
-                Spacer()
-                if selected { SFIcon(name: "check", size: 20).foregroundStyle(SF.periwinkle) }
-            }
-            .padding(16)
-            .sfCard(RoundedRectangle(cornerRadius: 28, style: .continuous), fill: selected ? 0.2 : 0.1)
-            .overlay {
-                if selected { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(SF.auroraBlue, lineWidth: 2) }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
 

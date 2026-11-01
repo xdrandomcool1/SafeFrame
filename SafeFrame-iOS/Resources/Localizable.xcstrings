@@ -427,23 +427,6 @@
         }
       }
     },
-    "A beállítás ehhez igazodik. Később módosíthatod.": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A beállítás ehhez igazodik. Később módosíthatod."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Setup adapts to this. You can change it later."
-          }
-        }
-      }
-    },
     "A billentyűzet a telefonon belül dolgozik, és nem kér internetet. A gyerek mindig elküldheti az üzenetet.": {
       "extractionState": "manual",
       "localizations": {
@@ -508,23 +491,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Child's name"
-          }
-        }
-      }
-    },
-    "A gyerekem telefonja": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A gyerekem telefonja"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My child's phone"
           }
         }
       }
@@ -746,6 +712,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "A parent enters the PIN on this phone."
+          }
+        }
+      }
+    },
+    "A szülő telefonján a SafeFrame Szülő appal olvassátok be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A szülő telefonján a SafeFrame Szülő appal olvassátok be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the QR code with the SafeFrame Parent app on the parent's phone. Both phones show the same four symbols."
           }
         }
       }
@@ -1052,23 +1035,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set the app lists on your child's phone in Parent mode: app identifiers never leave that phone."
-          }
-        }
-      }
-    },
-    "Az én telefonom": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Az én telefonom"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My phone"
           }
         }
       }
@@ -1566,6 +1532,23 @@
         }
       }
     },
+    "Ez a szülői app. A kérések és jelzések ide érkeznek a gyerek telefonjáról, végponttól végpontig titkosítva.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ez a szülői app. A kérések és jelzések ide érkeznek a gyerek telefonjáról, végponttól végpontig titkosítva."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is the parent app. Requests and signals from your child's phone arrive here, end-to-end encrypted."
+          }
+        }
+      }
+    },
     "Ez a telefon": {
       "extractionState": "manual",
       "localizations": {
@@ -1974,6 +1957,23 @@
         }
       }
     },
+    "Hogy hívják a gyereket?": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hogy hívják a gyereket?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's your child's name?"
+          }
+        }
+      }
+    },
     "Hol jársz": {
       "extractionState": "manual",
       "localizations": {
@@ -2072,23 +2072,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Daily limit"
-          }
-        }
-      }
-    },
-    "Itt működnek a korlátok, a billentyűzet és a megállapodás.": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Itt működnek a korlátok, a billentyűzet és a megállapodás."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Limits, the keyboard and the agreement work here."
           }
         }
       }
@@ -2293,23 +2276,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leave parent mode"
-          }
-        }
-      }
-    },
-    "Kié ez a telefon?": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kié ez a telefon?"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Whose phone is this?"
           }
         }
       }
@@ -2603,6 +2569,23 @@
         }
       }
     },
+    "Később": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Később"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        }
+      }
+    },
     "Kód: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2633,6 +2616,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connect to your child's phone"
+          }
+        }
+      }
+    },
+    "Kösd össze a szülő telefonjával": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kösd össze a szülő telefonjával"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to a parent's phone"
           }
         }
       }
@@ -3402,6 +3402,23 @@
         }
       }
     },
+    "Nyisd meg a gyerek telefonján a SafeFrame-et, és olvasd be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyisd meg a gyerek telefonján a SafeFrame-et, és olvasd be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open SafeFrame on your child's phone and scan the QR code. Both phones show the same four symbols."
+          }
+        }
+      }
+    },
     "Név": {
       "extractionState": "manual",
       "localizations": {
@@ -3687,6 +3704,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan QR code"
+          }
+        }
+      }
+    },
+    "QR-kód mutatása": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-kód mutatása"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show QR code"
           }
         }
       }
@@ -4027,23 +4061,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parent mode"
-          }
-        }
-      }
-    },
-    "Szülői nézet: kérések, jelzések, korlátok a gyerek telefonjáról.": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Szülői nézet: kérések, jelzések, korlátok a gyerek telefonjáról."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parent view: requests, signals and limits from your child's phone."
           }
         }
       }
@@ -4724,6 +4741,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notifications"
+          }
+        }
+      }
+    },
+    "Így szólítja meg az app, és így látod a szülői telefonon.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Így szólítja meg az app, és így látod a szülői telefonon."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app uses this name, and you'll see it on the parent's phone."
           }
         }
       }

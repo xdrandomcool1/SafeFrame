@@ -20,7 +20,7 @@ struct SettingsView: View {
                         chevron: true, action: { name = model.state.childName; renaming = true })
                 RowSeparator()
                 ListRow(title: L("Ez a telefon"), icon: "lock", iconColor: SF.lilac,
-                        value: model.state.role == .child ? L("Gyerek telefonja") : L("Szülő telefonja"))
+                        value: AppFlavor.isParentApp ? L("Szülő telefonja") : L("Gyerek telefonja"))
             }
 
             ListGroup {

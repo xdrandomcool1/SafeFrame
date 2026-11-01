@@ -8,7 +8,11 @@ import WidgetKit
 /// Extension, the DeviceActivity monitor and the keyboard. Everything here is local; nothing is
 /// sent anywhere from this file.
 enum AppGroup {
-    static let id = "group.com.childsafety.engine"
+    /// Per app: group.com.childsafety.engine (child app) or group.com.childsafety.parent (parent
+    /// app), from Info.plist `SFAppGroup` so every extension uses its own app's container.
+    static var id: String {
+        Bundle.main.object(forInfoDictionaryKey: "SFAppGroup") as? String ?? "group.com.childsafety.engine"
+    }
     /// "TEAMID.com.childsafety.engine.shared", injected through Info.plist (`SFKeychainGroup`).
     static var keychainGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "SFKeychainGroup") as? String

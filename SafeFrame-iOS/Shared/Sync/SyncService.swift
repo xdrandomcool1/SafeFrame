@@ -69,10 +69,34 @@ final class SyncService: @unchecked Sendable {
     }
 
     /// Queue an encrypted message and try to deliver it now; it stays in the outbox otherwise.
+    /// A widget or control that cannot read the family key (e.g. a sideloaded build without the
+    /// shared keychain group) leaves the plaintext body in the App Group for the app to send.
     func send(_ type: String, _ body: [String: Any]) async {
-        guard let engine else { return }
+        guard let engine, SyncService.family != nil else {
+            if AppGroup.defaults.bool(forKey: "paired") { Self.enqueuePending(type, body) }
+            return
+        }
         _ = try? await engine.send(type: type, body: body)
         _ = await engine.flush()
+    }
+
+    private static var pendingURL: URL { AppGroup.container.appendingPathComponent("pending_messages.json") }
+
+    private static func enqueuePending(_ type: String, _ body: [String: Any]) {
+        var items = (try? Data(contentsOf: pendingURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        items.append(["type": type, "body": body])
+        if let data = try? JSONSerialization.data(withJSONObject: items) { try? data.write(to: pendingURL, options: .atomic) }
+    }
+
+    /// Sends what widgets/controls queued while the app was closed.
+    func drainPending() async {
+        guard engine != nil, SyncService.family != nil,
+              let data = try? Data(contentsOf: Self.pendingURL),
+              let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !items.isEmpty else { return }
+        try? FileManager.default.removeItem(at: Self.pendingURL)
+        for item in items {
+            if let type = item["type"] as? String, let body = item["body"] as? [String: Any] { await send(type, body) }
+        }
     }
 
     func pull(_ handle: @escaping @Sendable (Incoming) async -> Void) async {
