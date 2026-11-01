@@ -18,6 +18,7 @@ import com.childsafety.engine.R
 import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.ui.theme.SfIcons
 import java.util.Date
 
 @Composable
@@ -58,13 +59,14 @@ fun signalLabel(category: SignalCategory): String = stringResource(
     }
 )
 
+@Composable
 fun signalIcon(category: SignalCategory): ImageVector = when (category) {
-    SignalCategory.BULLYING -> Icons.Outlined.ChatBubbleOutline
+    SignalCategory.BULLYING -> SfIcons.Chat
     SignalCategory.GROOMING -> Icons.Outlined.PersonPin
-    SignalCategory.PERSONAL_DATA -> Icons.Outlined.Badge
+    SignalCategory.PERSONAL_DATA -> SfIcons.Id
     SignalCategory.SELF_HARM -> Icons.Outlined.SupportAgent
     SignalCategory.EXPLICIT_IMAGE -> Icons.Outlined.ImageNotSupported
-    SignalCategory.LIMIT_REACHED -> Icons.Outlined.HourglassBottom
+    SignalCategory.LIMIT_REACHED -> SfIcons.Hourglass
 }
 
 @Composable

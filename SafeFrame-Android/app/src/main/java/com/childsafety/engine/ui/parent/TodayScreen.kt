@@ -76,6 +76,7 @@ import com.childsafety.engine.ui.signalLabel
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.SfIcons
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -131,7 +132,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         }
 
         QuickActions(state, now)
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(CardGap))
 
         if (!permissions.usageAccess) {
             InsetGroup {
@@ -193,15 +194,15 @@ private fun HeroCard(name: String, usedMinutes: Int, limitMinutes: Int, detail: 
                 modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = a11y }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, lineHeight = 36.sp), color = Color.White)
-                    Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = Sf.colors.secondary)
+                    Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp, lineHeight = 33.sp, letterSpacing = (-0.42).sp), color = Color.White)
+                    Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
                 }
             }
             Spacer(Modifier.width(18.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(name, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 30.sp), color = Color.White)
-                Text(detail, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary)
-                InfoChip(stringResource(R.string.chip_limit, limitText), Icons.Outlined.HourglassEmpty, SfPalette.Mint)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White)
+                Text(detail, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp), color = Sf.text75)
+                InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16, SfPalette.Mint)
                 if (downtime != null && LocalConfiguration.current.screenWidthDp >= 420) {
                     // iOS shows the downtime chip too; on the 412 dp Android frame Figma drops it.
                     InfoChip(stringResource(R.string.chip_downtime, downtime), Icons.Outlined.Bedtime, SfPalette.Lilac)
@@ -220,25 +221,26 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
         padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Outlined.Schedule, tint = Color.White, background = Color.White.copy(alpha = 0.22f))
+            IconTile(SfIcons.Clock, tint = Color.White, background = Color.White.copy(alpha = 0.22f))
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
                     stringResource(R.string.request_card_title, name, request.minutes),
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold),
                     color = Color.White
                 )
                 val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
                 else formatSignalTime(request.requestedAt)
+                Spacer(Modifier.height(2.dp))
                 Text(
                     listOfNotNull(request.reason?.let { reasonLabel(it) }, time).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                    color = Sf.colors.secondary
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 17.sp),
+                    color = Sf.text75
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CapsuleButton(
                 stringResource(R.string.request_deny),
                 onClick = { FamilyStore.answerRequest(request.id, approve = false) },
@@ -249,7 +251,7 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
                 onClick = { FamilyStore.answerRequest(request.id, approve = true) },
                 modifier = Modifier.weight(1f),
                 filled = true,
-                icon = Icons.Outlined.Check
+                icon = SfIcons.Check
             )
         }
     }
@@ -259,16 +261,16 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
 private fun QuickActions(state: FamilyState, now: Long) {
     val paused = state.pauseUntil > now
     val bedtime = state.bedtimeFrom > 0 && LimitPolicy.isDowntime(state, now)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         QuickTile(
-            icon = Icons.Outlined.Add,
+            icon = SfIcons.Plus,
             label = stringResource(R.string.quick_plus15),
             tint = SfPalette.Mint,
             modifier = Modifier.weight(1f),
             onClick = { FamilyStore.addBonusMinutes(15) }
         )
         QuickTile(
-            icon = if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+            icon = if (paused) Icons.Outlined.PlayArrow else SfIcons.Pause,
             label = stringResource(if (paused) R.string.quick_pause_end else R.string.quick_pause_short),
             tint = SfPalette.Sunset,
             modifier = Modifier.weight(1f),
@@ -278,7 +280,7 @@ private fun QuickActions(state: FamilyState, now: Long) {
             }
         )
         QuickTile(
-            icon = if (bedtime) Icons.Outlined.WbSunny else Icons.Outlined.Bedtime,
+            icon = if (bedtime) SfIcons.Sun else SfIcons.Moon,
             label = stringResource(if (bedtime) R.string.quick_bedtime_end else R.string.quick_bedtime),
             tint = SfPalette.Lilac,
             modifier = Modifier.weight(1f),

@@ -23,6 +23,7 @@ import com.childsafety.engine.ui.components.SecondaryButton
 import com.childsafety.engine.ui.components.StatTile
 import com.childsafety.engine.ui.components.TimeRing
 import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -70,7 +71,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val greeting = if (state.childName.isBlank()) stringResource(R.string.tab_today)
     else stringResource(R.string.child_greeting, state.childName)
 
-    Page(title = greeting, titleSize = 40) {
+    Page(title = greeting, titleSize = 40, headerGap = 18.dp) {
         val status = when {
             state.pauseUntil > now -> stringResource(R.string.child_paused)
             LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
@@ -79,7 +80,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             else -> null
         }
         val ringA11y = status ?: stringResource(R.string.child_ring_a11y, minutesPlural(left ?: 0))
-        GlassCard(shape = RoundedCornerShape(40.dp), fillAlpha = 0.10f, padding = PaddingValues(25.dp)) {
+        GlassCard(shape = RoundedCornerShape(40.dp), fillAlpha = 0.10f, padding = PaddingValues(24.dp)) {
             TimeRing(
                 progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
                 size = 230.dp,
@@ -89,8 +90,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (left != null && status == null) {
-                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, lineHeight = 76.sp), color = Color.White)
-                        Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = Sf.colors.secondary)
+                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, lineHeight = 84.sp, letterSpacing = (-1.08).sp), color = Color.White)
+                        Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Sf.colors.secondary)
                     } else {
                         Text(
                             status ?: "",
@@ -102,8 +103,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     }
                 }
             }
-            Spacer(Modifier.height(21.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile(stringResource(R.string.child_used_label), formatMinutes(usage.totalMinutes), Modifier.weight(1f))
                 StatTile(
                     stringResource(R.string.child_limit_label),
@@ -139,15 +140,15 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             }
         }
         if (!pending) {
-            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true }, icon = Icons.Outlined.Schedule, height = 64.dp)
+            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true }, icon = SfIcons.Clock, height = 64.dp)
             Spacer(Modifier.height(18.dp))
         }
 
-        GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = PaddingValues(0.dp)) {
+        GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = PaddingValues(vertical = 4.dp)) {
             GroupRow(
                 title = stringResource(R.string.help_line_title),
                 subtitle = stringResource(R.string.help_line_sub_short),
-                icon = Icons.Outlined.Call,
+                icon = SfIcons.Phone,
                 iconTint = SfPalette.Mint,
                 showChevron = true,
                 onClick = {

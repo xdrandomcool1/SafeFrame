@@ -41,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfBrush
+import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.ui.theme.glass
 
@@ -79,7 +82,9 @@ fun Page(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     eyebrow: String? = null,
-    titleSize: Int = 36,
+    titleSize: Int = 40,
+    /** Space between the header and the first item (Figma: 14 parent, 18 child). */
+    headerGap: Dp = 14.dp,
     trailing: (@Composable () -> Unit)? = null,
     /** Sub-pages show a back row ("‹ Beállítások") above the title. */
     backLabel: String? = null,
@@ -114,16 +119,17 @@ fun Page(
                     Text(backLabel ?: "", style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
                 }
             } else {
-                Spacer(Modifier.height(if (eyebrow != null) 8.dp else 20.dp))
+                Spacer(Modifier.height(16.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (eyebrow != null) {
-                        Text(eyebrow, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                        Text(eyebrow, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
+                        Spacer(Modifier.height(2.dp))
                     }
                     Text(
                         title,
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = titleSize.sp, lineHeight = (titleSize + 8).sp),
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = titleSize.sp, lineHeight = (titleSize * 1.17f).sp, letterSpacing = (-titleSize * 0.015f).sp),
                         color = Sf.colors.ink,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -134,7 +140,7 @@ fun Page(
                 Spacer(Modifier.height(4.dp))
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(headerGap))
             content()
         }
     }
@@ -146,12 +152,12 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, large: Boolean = 
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = if (large) 0.dp else 4.dp, bottom = if (large) 12.dp else 8.dp, top = 4.dp),
+            .padding(start = if (large) 0.dp else 4.dp, bottom = if (large) 14.dp else 8.dp, top = if (large) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text,
-            style = if (large) MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp)
+            style = if (large) MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 26.sp)
             else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = if (large) Sf.colors.ink else Sf.colors.secondary,
             modifier = Modifier
@@ -226,7 +232,7 @@ fun IconTile(
     background: Color = tint.copy(alpha = 0.22f),
     size: Dp = 40.dp,
     shape: androidx.compose.ui.graphics.Shape = Sf.iconTileShape,
-    iconSize: Dp = 22.dp
+    iconSize: Dp = 20.dp
 ) {
     Box(
         Modifier
@@ -262,12 +268,13 @@ fun GroupRow(
     ) {
         if (icon != null) {
             IconTile(icon, tint = iconTint ?: Sf.colors.ink, background = (iconTint ?: Color.White).copy(alpha = if (iconTint == null) 0.14f else 0.22f))
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = titleColor)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = titleColor)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = Sf.colors.secondary)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp), color = Sf.colors.secondary)
             }
         }
         if (value != null) {
@@ -283,10 +290,13 @@ fun GroupRow(
         trailing?.invoke()
         if (showChevron) {
             Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                SfIcons.Chevron,
                 contentDescription = null,
                 tint = Sf.colors.ink,
-                modifier = Modifier.padding(start = 4.dp)
+                modifier = Modifier
+                    .padding(start = 14.dp)
+                    .size(20.dp)
+                    .mirrorInRtl()
             )
         }
     }
@@ -311,11 +321,11 @@ fun ToggleRow(
     ) {
         if (icon != null) {
             IconTile(icon, background = Color.White.copy(alpha = 0.14f))
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp), color = Sf.colors.secondary)
         }
         Switch(
             checked = checked,
@@ -356,10 +366,10 @@ fun PrimaryButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(12.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = Color.White, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Color.White, textAlign = TextAlign.Center)
     }
 }
 
@@ -373,7 +383,7 @@ fun CapsuleButton(
     icon: ImageVector? = null,
     height: Dp = 48.dp
 ) {
-    val fg = if (filled) SfPalette.Midnight else Color.White
+    val fg = if (filled) Sf.onWhite else Color.White
     Row(
         modifier
             .heightIn(min = height)
@@ -383,15 +393,15 @@ fun CapsuleButton(
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.40f), Sf.buttonShape)
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(12.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = fg)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = fg)
     }
 }
 
@@ -421,7 +431,7 @@ fun GlassChip(
 ) {
     Row(
         modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 34.dp)
             .clip(Sf.chipShape)
             .then(
                 if (selected) Modifier.background(SfBrush.Primary)
@@ -429,15 +439,15 @@ fun GlassChip(
             )
             .clickable(role = Role.Checkbox, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val leading = if (selected) Icons.Outlined.Check else icon
+        val leading = if (selected) SfIcons.Check16 else icon
         if (leading != null) {
-            Icon(leading, contentDescription = null, tint = if (selected) Color.White else iconTint, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(leading, contentDescription = null, tint = if (selected) Color.White else iconTint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
+        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
     }
 }
 
@@ -446,14 +456,14 @@ fun GlassChip(
 fun InfoChip(text: String, icon: ImageVector, iconTint: Color, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 34.dp)
             .border(1.dp, Color.White.copy(alpha = 0.35f), Sf.chipShape)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
     }
 }
 
@@ -475,7 +485,7 @@ fun TimeRing(
             val inset = stroke / 2
             val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
             val topLeft = Offset(inset, inset)
-            drawArc(Color.White.copy(alpha = 0.14f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            drawArc(Color.White.copy(alpha = 0.12f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
             if (p > 0f) {
                 // The gradient runs left (mint) → right (blue) across the ring, as in Figma.
                 drawArc(SfBrush.Time, -90f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
@@ -497,18 +507,17 @@ fun QuickTile(
 ) {
     Column(
         modifier
-            .heightIn(min = 102.dp)
             .glass(Sf.tileShape, fillAlpha = if (active) 0.22f else 0.12f)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { if (active) stateDescription = "●" }
-            .padding(top = 16.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
+            .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IconTile(icon, tint = tint, background = tint.copy(alpha = 0.25f), size = 44.dp, shape = RoundedCornerShape(16.dp), iconSize = 24.dp)
+        IconTile(icon, tint = tint, background = tint.copy(alpha = 0.25f), size = 44.dp, shape = RoundedCornerShape(16.dp), iconSize = 22.dp)
         Text(
             label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
             color = Sf.colors.ink,
             textAlign = TextAlign.Center,
             maxLines = 2
@@ -522,11 +531,12 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier
             .glass(RoundedCornerShape(22.dp), fillAlpha = 0.10f)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {}
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = Sf.colors.secondary)
-        Text(value, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium), color = Sf.text60)
+        Spacer(Modifier.height(2.dp))
+        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 23.sp), color = Sf.colors.ink)
     }
 }
 
@@ -540,7 +550,7 @@ fun Avatar(initial: String, modifier: Modifier = Modifier) {
             .background(SfBrush.Avatar),
         contentAlignment = Alignment.Center
     ) {
-        Text(initial, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 23.sp), color = Color.White)
     }
 }
 
@@ -655,11 +665,11 @@ data class TabItem(val label: String, val icon: ImageVector)
 fun FloatingTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .heightIn(min = 68.dp)
-            .clip(RoundedCornerShape(34.dp))
+            .shadow(24.dp, RoundedCornerShape(36.dp), ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(36.dp))
             .background(SfPalette.Toolbar.copy(alpha = 0.82f))
-            .border(1.dp, SfBrush.Hairline, RoundedCornerShape(34.dp))
-            .padding(9.dp),
+            .border(1.dp, SfBrush.Hairline, RoundedCornerShape(36.dp))
+            .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -671,19 +681,23 @@ fun FloatingTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit,
 private fun RowScope.TabPill(item: TabItem, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .heightIn(min = 50.dp)
-            .widthIn(min = 50.dp)
-            .clip(RoundedCornerShape(25.dp))
+            .clip(RoundedCornerShape(28.dp))
             .then(if (selected) Modifier.background(SfBrush.Primary) else Modifier)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = if (selected) 18.dp else 14.dp),
+            .padding(horizontal = if (selected) 18.dp else 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(item.icon, contentDescription = item.label, tint = Color.White, modifier = Modifier.size(24.dp))
+        Icon(item.icon, contentDescription = item.label, tint = Color.White, modifier = Modifier.size(22.dp))
         if (selected) {
-            Spacer(Modifier.width(10.dp))
-            Text(item.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            Text(item.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1)
         }
     }
 }
+
+/** Mirrors a directional icon (chevron) in right-to-left layouts. */
+@Composable
+private fun Modifier.mirrorInRtl(): Modifier =
+    if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl)
+        this.then(Modifier.graphicsLayer { scaleX = -1f }) else this

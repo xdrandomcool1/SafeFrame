@@ -10,6 +10,7 @@ import com.childsafety.engine.ui.components.FloatingTabBar
 import com.childsafety.engine.ui.components.TabItem
 import com.childsafety.engine.ui.theme.Aurora
 import com.childsafety.engine.ui.theme.AuroraBackground
+import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -43,12 +44,19 @@ import com.childsafety.engine.ui.parent.ParentUnlockScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
 
-private enum class Tab(val label: Int, val icon: ImageVector) {
-    TODAY(R.string.tab_today, Icons.Outlined.LightMode),
-    LIMITS(R.string.tab_limits, Icons.Outlined.HourglassEmpty),
-    AGREEMENT(R.string.tab_agreement, Icons.Outlined.AssignmentTurnedIn),
-    SETTINGS(R.string.tab_settings, Icons.Outlined.Settings),
-    TRANSPARENCY(R.string.tab_transparency, Icons.Outlined.Visibility)
+private enum class Tab(val label: Int) {
+    TODAY(R.string.tab_today), LIMITS(R.string.tab_limits), AGREEMENT(R.string.tab_agreement),
+    SETTINGS(R.string.tab_settings), TRANSPARENCY(R.string.tab_transparency);
+
+    /** Figma toolbar glyphs: sun, hourglass, doc, gear, eye. */
+    val icon: ImageVector
+        @Composable get() = when (this) {
+            TODAY -> SfIcons.Sun
+            LIMITS -> SfIcons.Hourglass
+            AGREEMENT -> SfIcons.Doc
+            SETTINGS -> SfIcons.Gear
+            TRANSPARENCY -> SfIcons.Eye
+        }
 }
 
 private val ParentTabs = listOf(Tab.TODAY, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)

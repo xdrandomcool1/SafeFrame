@@ -76,6 +76,9 @@ import com.childsafety.engine.ui.minutesPlural
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.SfIcons
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.offset
 import kotlin.math.roundToInt
 
 private val QUICK_MINUTES = listOf(10, 15, 30, 45, 60)
@@ -91,26 +94,26 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
     var reason by rememberSaveable { mutableStateOf<RequestReason?>(null) }
 
     GlassSheet(onDismiss) {
-        Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, lineHeight = 32.sp), color = Color.White)
-        Spacer(Modifier.height(28.dp))
+        Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White)
+        Spacer(Modifier.height(SheetGap))
         MinuteStepper(minutes) { minutes = it }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(SheetGap))
         MinuteSlider(minutes) { minutes = it }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(SheetGap))
         MinuteChips(selected = minutes, options = QUICK_MINUTES) { minutes = it }
-        Spacer(Modifier.height(24.dp))
-        Text(stringResource(R.string.ask_reason_title), style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(SheetGap))
+        Text(stringResource(R.string.ask_reason_title), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Sf.text70)
+        Spacer(Modifier.height(SheetGap))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RequestReason.entries.forEach { r ->
                 val (icon, tint) = reasonIcon(r)
                 GlassChip(reasonLabel(r), selected = reason == r, onClick = { reason = if (reason == r) null else r }, icon = icon, iconTint = tint)
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(SheetGap))
         PrimaryButton(
             text = stringResource(R.string.ask_send, minutesPlural(minutes)),
-            icon = Icons.AutoMirrored.Outlined.Send,
+            icon = SfIcons.Send,
             onClick = {
                 FamilyStore.requestMoreTime(minutes, reason)
                 onDismiss()
@@ -119,7 +122,10 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** Bottom sheet from Figma: #1B1D2E, top radius 44, left-aligned grabber, 45 % scrim. */
+/** Figma 10:172: column gap between sheet items. */
+private val SheetGap = 20.dp
+
+/** Bottom sheet from Figma: #1A1C2C at 88 %, top radius 36, left-aligned grabber, 45 % scrim. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -127,11 +133,11 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SfPalette.Sheet,
+        containerColor = Color(0xFF1A1C2C).copy(alpha = 0.88f),
         scrimColor = Color.Black.copy(alpha = 0.45f),
-        shape = Sf.sheetShape,
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
         dragHandle = {
-            Box(Modifier.fillMaxWidth().padding(start = 25.dp, top = 15.dp, bottom = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(start = 24.dp, top = 14.dp)) {
                 Box(
                     Modifier
                         .size(32.dp, 4.dp)
@@ -147,8 +153,8 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 25.dp)
-                .padding(top = 16.dp, bottom = 24.dp),
+                .padding(horizontal = 24.dp)
+                .padding(top = 20.dp, bottom = 36.dp),
             content = content
         )
     }
@@ -156,10 +162,10 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
 
 @Composable
 private fun reasonIcon(reason: RequestReason): Pair<ImageVector, Color> = when (reason) {
-    RequestReason.HOMEWORK -> Icons.AutoMirrored.Outlined.MenuBook to Color(0xFF8FB0FF)
+    RequestReason.HOMEWORK -> SfIcons.Book16 to Color(0xFF8FB0FF)
     RequestReason.FINISH_GAME -> Icons.Outlined.SportsEsports to SfPalette.Lilac
-    RequestReason.TALKING -> Icons.Outlined.ChatBubbleOutline to SfPalette.Mint
-    RequestReason.MUSIC_SPORT -> Icons.Outlined.MusicNote to SfPalette.Sunset
+    RequestReason.TALKING -> SfIcons.Chat16 to SfPalette.Mint
+    RequestReason.MUSIC_SPORT -> SfIcons.Music16 to SfPalette.Sunset
 }
 
 /** Quick amounts as number chips; a custom amount appears selected in its sorted place, labelled ones ("Csak 10") last. */
@@ -186,7 +192,7 @@ fun MinuteStepper(minutes: Int, prefix: String = "", unit: String = stringResour
     val more = stringResource(R.string.a11y_more_minutes)
     val spoken = minutesPlural(minutes)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        StepButton(Icons.Outlined.Remove, less, minutes > TimeRequest.MIN_MINUTES, round) {
+        StepButton(SfIcons.Minus26, less, minutes > TimeRequest.MIN_MINUTES, round) {
             onChange((minutes - TimeRequest.STEP_MINUTES).coerceAtLeast(TimeRequest.MIN_MINUTES))
         }
         Column(
@@ -196,10 +202,10 @@ fun MinuteStepper(minutes: Int, prefix: String = "", unit: String = stringResour
                 liveRegion = LiveRegionMode.Polite
             }
         ) {
-            Text("$prefix$minutes", style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 92.sp), color = Color.White)
-            Text(unit, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary)
+            Text("$prefix$minutes", style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 103.sp, letterSpacing = (-1.32).sp), color = Color.White, modifier = Modifier.offset(y = 3.dp))
+            Text(unit, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
         }
-        StepButton(Icons.Outlined.Add, more, minutes < TimeRequest.MAX_MINUTES, round) {
+        StepButton(SfIcons.Plus26, more, minutes < TimeRequest.MAX_MINUTES, round) {
             onChange((minutes + TimeRequest.STEP_MINUTES).coerceAtMost(TimeRequest.MAX_MINUTES))
         }
     }
@@ -219,7 +225,7 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, round
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
     }
 }
 

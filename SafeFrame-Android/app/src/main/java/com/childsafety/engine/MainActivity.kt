@@ -21,6 +21,11 @@ import androidx.lifecycle.lifecycleScope
 import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.family.AppUsage
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.RequestReason
+import com.childsafety.engine.family.SafetySignal
+import com.childsafety.engine.family.Severity
+import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.family.TodayUsage
 import com.childsafety.engine.family.UsageRepository
 import com.childsafety.engine.limits.UsageGuardService
@@ -106,9 +111,34 @@ class MainActivity : ComponentActivity(), AppActions {
             keyboardEnabled = imm.enabledInputMethodList.any { it.packageName == packageName },
             batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
         )
+        demoUsage?.let {
+            usage.value = it
+            return
+        }
         lifecycleScope.launch {
             usage.value = withContext(Dispatchers.Default) { usageRepository.today() }
         }
+    }
+
+    /**
+     * Debug builds only: `adb shell am start -n com.childsafety.engine/.MainActivity --ez sf_demo true`
+     * shows the Figma sample state (Bence, 1 ó 24 p used, two signals, a +25 request) so the
+     * screens can be compared with docs/design/figma-export side by side.
+     */
+    private val demoUsage: TodayUsage? by lazy {
+        if (!BuildConfig.DEBUG || !intent.getBooleanExtra("sf_demo", false)) return@lazy null
+        val now = System.currentTimeMillis()
+        FamilyStore.update {
+            it.copy(
+                childName = "Bence",
+                signals = listOf(
+                    SafetySignal(SignalCategory.BULLYING, Severity.HIGH, now - 30 * 60_000L),
+                    SafetySignal(SignalCategory.PERSONAL_DATA, Severity.MEDIUM, now - 4 * 3_600_000L)
+                ),
+                requests = listOf(TimeRequest(now, 25, now, reason = RequestReason.FINISH_GAME))
+            )
+        }
+        TodayUsage(84, emptyList())
     }
 
     // --- PIN vault ---

@@ -60,7 +60,7 @@ val GlassSf = SfColors(
     background = SfPalette.Midnight,
     surface = Color.White.copy(alpha = 0.12f),
     ink = Color.White,
-    secondary = Color.White.copy(alpha = 0.66f),
+    secondary = Color.White.copy(alpha = 0.65f),
     separator = Color.White.copy(alpha = 0.12f),
     accent = SfPalette.AuroraBlue,
     accentSoft = SfPalette.AuroraBlue.copy(alpha = 0.22f),
@@ -74,6 +74,13 @@ val GlassSf = SfColors(
 val LocalSf = staticCompositionLocalOf { GlassSf }
 
 object Sf {
+    /** Figma's secondary text alphas: 65 % labels, 75 % body on cards, 70 % hints, 60 % stat labels. */
+    val text75 = Color.White.copy(alpha = 0.75f)
+    val text70 = Color.White.copy(alpha = 0.70f)
+    val text60 = Color.White.copy(alpha = 0.60f)
+    /** Text on the white "Mehet" button. */
+    val onWhite = Color(0xFF1B1640)
+
     val colors: SfColors @Composable get() = LocalSf.current
 
     // Spacing: 16 dp gutter as in every Figma frame.
