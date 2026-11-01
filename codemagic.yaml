@@ -3,7 +3,7 @@
 # Environment groups:
 #   app_store_connect : APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER,
 #                       APP_STORE_CONNECT_PRIVATE_KEY, CERTIFICATE_PRIVATE_KEY, APP_STORE_APPLE_ID
-#   safeframe_ios     : SAFEFRAME_API_BASE_URL, DEVELOPMENT_TEAM, SF_FC ("" or "-FC" once Apple
+#   safeframe_ios     : SAFEFRAME_API_BASE_URL (also used by the android workflow), DEVELOPMENT_TEAM, SF_FC ("" or "-FC" once Apple
 #                       approves the Family Controls distribution entitlement)
 #   android_signing   : SAFEFRAME_KEYSTORE_BASE64, SAFEFRAME_KEYSTORE_PASSWORD,
 #                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD
@@ -190,7 +190,7 @@ workflows:
     max_build_duration: 60
     environment:
       java: 17
-      groups: [android_signing]
+      groups: [android_signing, safeframe_ios]   # SAFEFRAME_API_BASE_URL is read by app/build.gradle.kts
     triggering:
       events: [push, tag]
       branch_patterns:

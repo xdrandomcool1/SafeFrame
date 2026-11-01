@@ -19,21 +19,25 @@ no content; devices re-register and re-pair.
 
 ## First deploy (Proxmox VM / LXC with Docker)
 
+1. Cloudflare Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Copy the token.
+   Public hostname: `api.<your-domain>` → service `HTTP`, URL `api:8080`.
+2. On the Docker host:
+
 ```bash
-git clone … && cd SafeFrame/SafeFrame-Backend
-cp .env.example .env            # fill APNS_* and SAFEFRAME_API_BASE_URL
-mkdir -p secrets backups && chmod 700 secrets
-openssl rand -base64 32 > secrets/db_password
-echo "postgres://safeframe:$(cat secrets/db_password)@db:5432/safeframe" > secrets/database_url
-echo "db:5432:safeframe:safeframe:$(cat secrets/db_password)" > secrets/pgpass && chmod 600 secrets/pgpass
-# copy apns_key.p8, fcm_service_account.json, cloudflare_tunnel_token into secrets/
-docker compose --profile tunnel up -d --build
-curl -s http://127.0.0.1:8080/health     # {"ok":true,"version":"1.0.0"}
+git clone -b v1-production https://github.com/xdrandomcool1/SafeFrame.git && cd SafeFrame/SafeFrame-Backend
+sh scripts/setup-server.sh https://api.<your-domain>   # asks for the tunnel token
 ```
 
-In Cloudflare Zero Trust, point the tunnel's public hostname at `http://api:8080`. Do **not**
-expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`, `/devices*`,
-`/pairing*`, `/families*`.
+The script creates `secrets/` (random DB password, empty push files), writes `.env`, starts
+`db`, `api`, `backup` and `tunnel`, and checks `/health` locally and publicly. Push is optional:
+empty `apns_key.p8` / `fcm_service_account.json` mean no push, and the apps poll instead. To enable
+it later, put the real files into `secrets/`, set `APNS_*` in `.env`, `docker compose up -d api`.
+
+3. Set the same URL as `SAFEFRAME_API_BASE_URL` in the Codemagic environment group
+   `safeframe_ios` (used by the iOS and Android workflows) and rebuild the apps.
+
+Do **not** expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`,
+`/devices*`, `/pairing*`, `/families*`.
 
 ## Upgrade
 
