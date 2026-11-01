@@ -31,6 +31,13 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       expect(res.json()).toEqual({ ok: true, version: '1.0.0' });
     });
 
+    it('serves metrics on the host only, not through Cloudflare', async () => {
+      const local = await app.inject({ method: 'GET', url: '/metrics' });
+      expect(local.statusCode).toBe(200);
+      const viaTunnel = await app.inject({ method: 'GET', url: '/metrics', headers: { 'cf-connecting-ip': '203.0.113.7' } });
+      expect(viaTunnel.statusCode).toBe(404);
+    });
+
     it('registers a device only with proof of possession', async () => {
       const d = newDevice();
       const other = newDevice();

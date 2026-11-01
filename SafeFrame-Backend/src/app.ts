@@ -169,9 +169,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // --- public ---
   app.get('/health', async () => ({ ok: true, version: '1.0.0' }));
-  app.get('/metrics', { config: { rateLimit: false } }, async (_req, reply) =>
-    reply.type(registry.contentType).send(await registry.metrics()),
-  );
+  // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
+  app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
+    if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    return reply.type(registry.contentType).send(await registry.metrics());
+  });
 
   // --- devices ---
   app.post('/devices', async (req, reply) => {
