@@ -106,7 +106,16 @@ final class SyncService: @unchecked Sendable {
     func pull(_ handle: @escaping @Sendable (Incoming) async -> Void) async {
         guard let engine else { return }
         _ = await engine.flush()
-        _ = try? await engine.pull(handle)
+        do {
+            _ = try await engine.pull(handle)
+        } catch let e as RelayError where (e.status == 403 && e.code == "not_member") || (e.status == 401 && e.code == "unknown_device") {
+            // The relay no longer has this phone in the family (erased, replaced, or a stale key
+            // from an old install): forget the pairing so the app shows the pairing screen again.
+            Keychain.delete(Keychain.Account.family)
+            AppGroup.defaults.removeObject(forKey: "paired")
+        } catch {
+            // Offline or a passing error: keep the pairing and try again on the next round.
+        }
     }
 
     /// "Minden adat törlése" / unpair: erase on the server, then locally.

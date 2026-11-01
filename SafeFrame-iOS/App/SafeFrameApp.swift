@@ -9,6 +9,11 @@ struct SafeFrameApp: App {
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Before anything reads the Keychain (AppModel, SyncService).
+        FreshInstall.clearLeftovers()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -16,7 +16,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.2.1"
     CURRENT_PROJECT_VERSION: "1"          # CI sets the build number
     DEVELOPMENT_TEAM: ""                  # CI sets it for signed builds
     CODE_SIGN_STYLE: Automatic

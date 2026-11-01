@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     @Published var screenTime: ScreenTimeAuth.Status = .notDetermined
 
     init() {
+        FreshInstall.clearLeftovers() // also covers a background launch that skips SafeFrameApp.init
         // Each app has a fixed role (SafeFrame = child, SafeFrame Szülő = parent).
         if SharedStore.loadState().role != AppFlavor.role { SharedStore.update { $0.role = AppFlavor.role } }
         reload()
