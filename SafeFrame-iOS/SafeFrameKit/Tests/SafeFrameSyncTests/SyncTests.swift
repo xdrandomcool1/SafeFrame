@@ -16,10 +16,11 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
 
     func send(method: String, url: URL, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         XCTAssertNotNil(headers["x-sf-signature"])
-        lock.lock(); defer { lock.unlock() }
-        if method == "POST", url.path.hasSuffix("/messages"), let body { posted.append(body) }
         let path = url.path + (url.query.map { "?" + $0 } ?? "")
-        return try handler(method, path, body)
+        return try lock.withLock {
+            if method == "POST", url.path.hasSuffix("/messages"), let body { posted.append(body) }
+            return try handler(method, path, body)
+        }
     }
 }
 
@@ -43,8 +44,8 @@ final class SyncEngineTests: XCTestCase {
             if fail { throw URLError(.notConnectedToInternet) }
             return HTTPResponse(status: 201, body: Data(#"{"cursor":1}"#.utf8))
         }
-        var now: Int64 = 1_000_000
-        let clock: @Sendable () -> Int64 = { now }
+        let time = TestClock(1_000_000)
+        let clock: @Sendable () -> Int64 = { time.now }
         let store = MemoryStore()
         let api = RelayClient(baseURL: URL(string: "https://relay.test")!, identity: .generate(), transport: transport, clock: clock)
         let s = secrets
@@ -56,12 +57,12 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(left, 1)
         let item = try XCTUnwrap(store.load().outbox.first)
         XCTAssertEqual(item.attempts, 1)
-        XCTAssertGreaterThanOrEqual(item.nextAttemptAt, now + 1000)
+        XCTAssertGreaterThanOrEqual(item.nextAttemptAt, time.now + 1000)
 
         fail = false
         let tooEarly = await engine.flush()
         XCTAssertEqual(tooEarly, 1, "must wait for the backoff")
-        now += SyncEngine.maxBackoffMs + 60_000
+        time.now += SyncEngine.maxBackoffMs + 60_000
         let afterBackoff = await engine.flush()
         XCTAssertEqual(afterBackoff, 0)
         // The retry resent the identical envelope (same id), so the server can dedup it.
@@ -131,6 +132,17 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(PairingInvite.parse(invite.uri), invite)
         XCTAssertNil(PairingInvite.parse("safeframe://pair?sid=x&k=y&c=12ab56"))
         XCTAssertNil(PairingInvite.parse("https://pair?sid=x&k=y&c=123456"))
+    }
+}
+
+/// Mutable test clock readable from @Sendable closures.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Int64
+    init(_ start: Int64) { value = start }
+    var now: Int64 {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 
