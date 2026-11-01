@@ -65,8 +65,10 @@ workflows:
             -project SafeFrame.xcodeproj -scheme SafeFrame \
             -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=latest" \
             -resultBundlePath build/SafeFrame.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
             | xcpretty
+          # Ad-hoc "Sign to Run Locally": no Apple account needed, but the entitlements (App Group,
+          # Keychain group) are embedded, so the simulator behaves like a signed install.
     artifacts:
       - SafeFrame-iOS/build/*.xcresult
 
