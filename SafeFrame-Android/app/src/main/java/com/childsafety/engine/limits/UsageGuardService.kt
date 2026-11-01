@@ -24,12 +24,21 @@ import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.family.UsageRepository
+import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.sync.SyncRunner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Enforces daily limits, downtime, pauses and blocked categories on the child's phone.
  * Works from UsageStatsManager only (which app is in front) — no accessibility service and no
  * screen content. When something is not allowed, it shows [BlockActivity] on top.
- * Polls every 4 s while the screen is on, and sleeps while it is off.
+ * Polls every 4 s while the screen is on, and sleeps while it is off. While the screen is on it
+ * also syncs once a minute, so a parent's answer or "Szünet" arrives quickly, and keeps the
+ * time left in its ongoing notification.
  */
 class UsageGuardService : Service() {
 
@@ -40,6 +49,9 @@ class UsageGuardService : Service() {
     private var usageCheckedAt = 0L
     private var limitSignalDay = 0L
     private var ignored: Set<String> = emptySet()
+    private var syncedAt = 0L
+    private var shownLeft: Int? = -1
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -67,6 +79,7 @@ class UsageGuardService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -87,6 +100,11 @@ class UsageGuardService : Service() {
         if (now - usageCheckedAt > USAGE_REFRESH_MS) {
             usedMinutes = repo.today(now).totalMinutes
             usageCheckedAt = now
+            showTimeLeft(LimitPolicy.minutesLeft(state, usedMinutes, now), state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now))
+        }
+        if (now - syncedAt > SYNC_MS && FamilySync.isPaired) {
+            syncedAt = now
+            scope.launch { SyncRunner.run(this@UsageGuardService) }
         }
         val pkg = repo.foregroundPackage(now) ?: return POLL_MS
         if (pkg in ignored) return POLL_MS
@@ -109,6 +127,37 @@ class UsageGuardService : Service() {
         return POLL_MS
     }
 
+    /** "Ma még 35 perc" with a bar: the counterpart of the iOS Live Activity, updated locally. */
+    private fun showTimeLeft(left: Int?, limit: Int) {
+        if (left == shownLeft) return
+        shownLeft = left
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(left, limit))
+        com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(this)
+    }
+
+    private fun buildNotification(left: Int?, limit: Int): Notification {
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
+            .setContentTitle(
+                when (left) {
+                    null -> getString(R.string.guard_notification_title)
+                    0 -> getString(R.string.guard_time_up)
+                    else -> resources.getQuantityString(R.plurals.guard_time_left, left, left)
+                }
+            )
+            .setContentText(getString(R.string.guard_notification_text))
+            .apply { if (left != null && limit > 0) setProgress(limit, (limit - left).coerceIn(0, limit), false) }
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+    }
+
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -116,17 +165,9 @@ class UsageGuardService : Service() {
                 setShowBadge(false)
             }
         )
-        val open = PendingIntent.getActivity(
-            this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_safeframe)
-            .setContentTitle(getString(R.string.guard_notification_title))
-            .setContentText(getString(R.string.guard_notification_text))
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .build()
+        shownLeft = -1
+        usageCheckedAt = 0L
+        val notification = buildNotification(null, 0)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -140,6 +181,7 @@ class UsageGuardService : Service() {
         private const val POLL_MS = 4_000L
         private const val IDLE_MS = 15_000L
         private const val USAGE_REFRESH_MS = 60_000L
+        private const val SYNC_MS = 60_000L
 
         /** Starts the guard on a set-up child phone; a no-op elsewhere. */
         fun startIfNeeded(context: Context) {

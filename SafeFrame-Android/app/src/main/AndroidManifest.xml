@@ -19,6 +19,13 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Child phone: position and speed for the parent's "Hol van?", end-to-end encrypted.
+         Asked for in onboarding / settings on the child's phone only; the child sees it in "Mit lát?". -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+
     <!-- Screen-time limits: which app is in front (no content), and its foreground guard -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -65,6 +72,59 @@
             android:name=".sync.RequestActionReceiver"
             android:exported="false" />
 
+        <!-- Parent phone: Quick Settings tiles (quick_action to the child's phone) -->
+        <service
+            android:name=".tiles.PauseTile"
+            android:exported="true"
+            android:icon="@drawable/sf_ic_pause"
+            android:label="@string/tile_pause"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.BedtimeTile"
+            android:exported="true"
+            android:icon="@drawable/sf_ic_moon"
+            android:label="@string/tile_bedtime"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.PlusFifteenTile"
+            android:exported="true"
+            android:icon="@drawable/sf_ic_plus"
+            android:label="@string/tile_plus15"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
+
+        <!-- Home-screen widget (Glance) -->
+        <receiver
+            android:name=".widget.SafeFrameWidgetReceiver"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_widget_info" />
+        </receiver>
+
+        <!-- Child phone: location updates (PendingIntent) for the parent's "Hol van?" -->
+        <receiver
+            android:name=".location.LocationReceiver"
+            android:exported="false" />
+
         <!-- Foreground Service running MediaProjection and AI Cascade -->
         <service
             android:name=".capture.MediaProjectionService"
@@ -89,7 +149,8 @@
             android:taskAffinity="com.childsafety.engine.block"
             android:theme="@style/Theme.ChildSafetyEngine" />
 
-        <!-- SafeFrame keyboard (InputMethodService). No network: the app has no INTERNET permission. -->
+        <!-- SafeFrame keyboard (InputMethodService). The keyboard itself never touches the network;
+             it only records category + severity signals locally (FamilyStore). -->
         <service
             android:name=".keyboard.SafeFrameKeyboardService"
             android:exported="true"

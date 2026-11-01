@@ -16,6 +16,9 @@ import com.childsafety.engine.core.sync.FamilySecrets
 import com.childsafety.engine.core.sync.FileSyncStore
 import com.childsafety.engine.core.sync.RelayApi
 import com.childsafety.engine.core.sync.SyncEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -38,6 +41,16 @@ object FamilySync {
         if (::app.isInitialized) return
         app = context.applicationContext
         vault = SecureVault(app)
+        connect()
+        _paired.value = family != null
+        schedulePeriodic()
+    }
+
+    private val _paired = MutableStateFlow(false)
+    /** Observable for the UI: without a pairing the app shows only the pairing screen. */
+    val paired: StateFlow<Boolean> = _paired.asStateFlow()
+
+    private fun connect() {
         identity = loadOrCreateIdentity()
         val base = BuildConfig.SAFEFRAME_API_BASE_URL
         if (base.startsWith("https://") || base.startsWith("http://")) {
@@ -46,7 +59,6 @@ object FamilySync {
             val store = FileSyncStore(File(app.noBackupFilesDir, "sync"))
             engine = SyncEngine(relay, identity, { family }, store, store)
         }
-        schedulePeriodic()
     }
 
     val isConfigured: Boolean get() = engine != null
@@ -63,6 +75,7 @@ object FamilySync {
 
     fun savePairing(secrets: FamilySecrets) {
         vault.put(FAMILY, JSONObject().put("familyId", secrets.familyId).put("key", WireCrypto.b64u(secrets.familyKey)).toString().toByteArray())
+        _paired.value = true
         syncNow()
     }
 
@@ -91,11 +104,14 @@ object FamilySync {
     }
 
     /** "Minden adat törlése": erase on the server, then locally. */
+    @Synchronized
     fun eraseEverywhere() {
         runCatching { api?.eraseDevice() }
         vault.remove(FAMILY)
         vault.remove(IDENTITY)
         File(app.noBackupFilesDir, "sync").deleteRecursively()
+        _paired.value = false
+        connect() // a fresh identity for a new start; the old one no longer exists on the relay
     }
 
     fun syncNow() {

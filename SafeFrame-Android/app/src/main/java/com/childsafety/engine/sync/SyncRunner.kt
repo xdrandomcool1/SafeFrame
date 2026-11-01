@@ -1,0 +1,55 @@
+package com.childsafety.engine.sync
+
+import android.content.Context
+import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.UsageRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+
+/**
+ * One sync round: deliver the outbox, pull new envelopes, apply them and post notifications. On
+ * the child's phone it also forwards new signals (category + time only) and a heartbeat with
+ * today's minutes. Shared by the SyncWorker (background), the open app (every few seconds) and
+ * the child's limit guard (once a minute while the screen is on); rounds never overlap.
+ */
+object SyncRunner {
+    private val lock = Mutex()
+
+    /** Returns false when the relay could not be reached (the worker then retries). */
+    suspend fun run(context: Context): Boolean {
+        if (!lock.tryLock()) return true // a round is already running
+        try {
+            return withContext(Dispatchers.IO) { round(context.applicationContext) }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun round(app: Context): Boolean {
+        FamilyStore.init(app)
+        FamilySync.init(app)
+        if (!FamilySync.isConfigured) return true
+        val prefs = app.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
+
+        if (FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.CHILD) {
+            val last = prefs.getLong("last_signal_sent_at", 0L)
+            prefs.edit().putLong("last_signal_sent_at", FamilyActions.sendNewSignals(last)).apply()
+            val usage = UsageRepository(app)
+            val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
+            FamilyActions.heartbeat(used, emptyList(), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L))?.let { (fp, at) ->
+                prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
+            }
+        }
+
+        var changed = false
+        val ok = FamilySync.runSync { incoming ->
+            val effect = FamilyActions.handle(incoming, usage = { used, _ -> ParentUsage.save(app, used) })
+            changed = true
+            SyncNotifications.show(app, effect)
+        }
+        if (changed) com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app)
+        return ok
+    }
+}

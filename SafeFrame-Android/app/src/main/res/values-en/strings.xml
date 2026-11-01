@@ -50,7 +50,7 @@
     <string name="role_child_title">My child\'s phone</string>
     <string name="role_child_body">Limits, the keyboard and the agreement work here.</string>
     <string name="role_parent_title">My phone</string>
-    <string name="role_parent_body">Parent view. Linking to your child\'s phone comes later.</string>
+    <string name="role_parent_body">Parent view. At the end you scan the QR code shown on your child\'s phone.</string>
     <string name="role_child_short">Child\'s phone</string>
     <string name="role_parent_short">Parent\'s phone</string>
     <string name="onb_child_name">Child\'s name</string>
@@ -87,7 +87,7 @@
         <item>Messages and typed text</item>
         <item>Screenshots, photos, videos</item>
         <item>Passwords and password fields</item>
-        <item>Where your child is</item>
+        <item>Where you have been: only the latest position is sent, never a history</item>
     </string-array>
     <string name="never_footer">Content stays on the phone. What travels between family phones is end-to-end encrypted: not even the server can read it.</string>
     <string name="parent_sees_header">What the parent sees</string>
@@ -95,6 +95,7 @@
         <item>Screen time by app</item>
         <item>Signals: topic, time, severity</item>
         <item>Your requests for more time</item>
+        <item>Where you are and how fast you are moving, if you allowed it</item>
     </string-array>
     <string name="parent_sees_footer">A signal looks like this: \"Bullying · 21:40 · high\". Nobody sees what the message said.</string>
     <string name="transparency_subtitle">You can always check this. If something isn\'t clear, ask your parents.</string>
@@ -369,4 +370,47 @@
     <string name="close">Close</string>
     <string name="done">Done</string>
     <string name="child_request_pending_paired">Your parents were notified. You\'ll see their decision here.</string>
+
+    <!-- 1.0: location, pairing fallbacks, tiles -->
+    <string name="tab_location">Where?</string>
+    <string name="location_empty_title">No location yet</string>
+    <string name="location_empty_body">On your child\'s phone, allow location for SafeFrame (\"Allow all the time\") and open the app once. Then you see here where they are and how fast they are moving.</string>
+    <string name="location_updated">Updated</string>
+    <string name="location_stale">Old data: the phone may be off or offline.</string>
+    <string name="location_accuracy">Accuracy</string>
+    <string name="location_coordinates">Coordinates</string>
+    <string name="location_open_maps">Open in Maps</string>
+    <string name="location_footer">The location arrives end-to-end encrypted from your child\'s phone; the server cannot see it. Your child sees in the app that it is shared.</string>
+    <string name="location_motion_still">Not moving</string>
+    <string name="location_motion_walking">Walking</string>
+    <string name="location_motion_cycling">Cycling or scooter</string>
+    <string name="location_motion_vehicle">In a vehicle</string>
+    <string name="location_motion_unknown">Movement unknown</string>
+    <string name="perm_location_title">Location</string>
+    <string name="perm_location_why">Your parent\'s phone sees where you are and how fast you are moving – encrypted, with no history. Choose \"Allow all the time\" so it works when the app is closed.</string>
+    <string name="settings_location">Share location</string>
+    <string name="settings_location_on">Always</string>
+    <string name="settings_location_foreground">Only while open</string>
+    <string name="guard_time_up">No time left today</string>
+    <string name="pairing_send_link">Send link</string>
+    <string name="pairing_paste_link">Paste link</string>
+    <string name="pairing_paste_hint">There is no pairing link on the clipboard. On the child\'s phone tap \"Send link\" and send it here.</string>
+    <string name="pairing_new_code">New code</string>
+    <string name="pairing_err_rate">Too many attempts. Wait a minute and try again.</string>
+    <string name="pairing_err_expired">The code has expired or is no longer valid. Get a new code on the child\'s phone.</string>
+    <string name="pairing_err_claimed">Another phone already scanned this code. Get a new code.</string>
+    <string name="pairing_err_self">A phone cannot pair with itself. Scan the code with the other phone.</string>
+    <string name="tile_pause">Pause now</string>
+    <string name="tile_bedtime">Bedtime</string>
+    <string name="tile_plus15">+15 min</string>
+    <string name="tile_unpaired">Not paired</string>
+    <plurals name="guard_time_left">
+        <item quantity="one">%d minute left today</item>
+        <item quantity="other">%d minutes left today</item>
+    </plurals>
+    <string name="widget_used_today">used today</string>
+    <string name="widget_left_today">left today</string>
+    <string name="widget_pause_end">End pause</string>
+    <string name="widget_request_pending">Request sent: +%d min</string>
+    <string name="widget_description">Time left and quick actions</string>
 </resources>

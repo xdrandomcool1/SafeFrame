@@ -33,4 +33,5 @@ object SfIcons {
     val Send: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.sf_ic_send)
     val Phone: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.sf_ic_phone)
     val Chevron: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.sf_ic_chev)
+    val Pin: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.sf_ic_pin)
 }

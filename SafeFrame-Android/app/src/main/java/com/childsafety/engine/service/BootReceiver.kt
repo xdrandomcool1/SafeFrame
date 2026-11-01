@@ -15,6 +15,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON") {
             FamilyStore.init(context)
             UsageGuardService.startIfNeeded(context)
+            com.childsafety.engine.sync.FamilySync.init(context)
+            com.childsafety.engine.location.LocationReporter.start(context) // updates end on reboot
         }
     }
 }

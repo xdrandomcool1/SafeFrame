@@ -28,7 +28,7 @@
 | `agreement_update` | the agreement rules and confirmation times |
 | `quick_action` | +15 / pause / bedtime, time |
 | `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name |
-| `location` | latitude, longitude, accuracy, speed, time – iOS child app, only after the child allowed location access; at most every 20–60 s. The child sees "A helyzeted meg van osztva" in the app and iOS shows the location indicator while it runs in the background |
+| `location` | latitude, longitude, accuracy, speed, time – child phone (iOS and Android), only after the child allowed location access; at most every 20–60 s (Android delivers background updates a few times an hour). The child sees it in "Mit lát?" and in Settings; iOS shows the location indicator while it runs in the background |
 
 Each message is sealed with ChaCha20-Poly1305 under a family key that only paired devices hold
 (created and exchanged during pairing with X25519 + HKDF, verified by a 4-emoji code and the

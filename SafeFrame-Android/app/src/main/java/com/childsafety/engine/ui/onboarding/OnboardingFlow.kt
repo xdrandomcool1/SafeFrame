@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
+import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.family.Agreement
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
@@ -75,7 +76,7 @@ import com.childsafety.engine.ui.components.SecondaryButton
 import com.childsafety.engine.ui.theme.Sf
 import kotlinx.coroutines.launch
 
-private enum class Step { WELCOME, PROMISE, ROLE, USAGE, NOTIFICATIONS, OVERLAY, KEYBOARD, PIN, RECOVERY }
+private enum class Step { WELCOME, PROMISE, ROLE, USAGE, LOCATION, NOTIFICATIONS, OVERLAY, KEYBOARD, PIN, RECOVERY }
 
 @Composable
 fun OnboardingFlow(actions: AppActions) {
@@ -88,7 +89,7 @@ fun OnboardingFlow(actions: AppActions) {
 
     val steps = buildList {
         add(Step.WELCOME); add(Step.PROMISE); add(Step.ROLE)
-        if (role == DeviceRole.CHILD) add(Step.USAGE)
+        if (role == DeviceRole.CHILD) { add(Step.USAGE); add(Step.LOCATION) }
         if (Build.VERSION.SDK_INT >= 33) add(Step.NOTIFICATIONS)
         if (role == DeviceRole.CHILD) { add(Step.OVERLAY); add(Step.KEYBOARD) }
         add(Step.PIN); add(Step.RECOVERY)
@@ -173,6 +174,15 @@ fun OnboardingFlow(actions: AppActions) {
             why = stringResource(R.string.perm_usage_why),
             granted = permissions.usageAccess,
             onGrant = actions::openUsageAccessSettings,
+            onNext = ::next
+        )
+
+        Step.LOCATION -> PermissionStep(
+            icon = SfIcons.Pin,
+            title = stringResource(R.string.perm_location_title),
+            why = stringResource(R.string.perm_location_why),
+            granted = permissions.locationAlways,
+            onGrant = actions::requestLocation,
             onNext = ::next
         )
 

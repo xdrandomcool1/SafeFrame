@@ -7,7 +7,7 @@
 
 ```
 SafeFrame/
-├── SafeFrame-Android/      :app (phone), :wear (Wear OS), :core (shared Kotlin: models, crypto, classifier, sync)
+├── SafeFrame-Android/      :app (phone), :core (shared Kotlin: models, crypto, classifier, sync); Wear OS app not built yet
 ├── SafeFrame-iOS/          XcodeGen project.yml; app, extensions, watchOS app, SafeFrameKit (Swift package)
 ├── SafeFrame-Backend/      blind relay (TypeScript, Fastify, PostgreSQL)
 ├── codemagic.yaml          ios-simulator, ios-testflight, android, backend
@@ -23,7 +23,8 @@ SafeFrame/
 | Parent app | parent phone | yes (family data) | Shows Ma / Korlátok / Megállapodás, answers requests, edits limits, sends quick actions. |
 | Watch apps | watch | yes, via phone | Mirror of the paired phone over WatchConnectivity / Wear Data Layer. Never talk to the backend. |
 | Widgets, Live Activities, tiles | phone | yes (local) | Read the App Group / DataStore snapshot written by the app. |
-| Notification Service Extension (iOS) / FCM service (Android) | phone | yes, after decrypting | Decrypts the push blob with the family key and renders the alert locally. |
+| Notification Service Extension (iOS) | phone | yes, after decrypting | Decrypts the push blob with the family key and renders the alert locally (only with APNs credentials; the sideloaded builds poll instead). |
+| Sync rounds (both platforms) | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min / iOS background refresh). Android has no FCM yet. |
 | Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
 
 ## Shared domain model (Kotlin ⇄ Swift, same JSON)
@@ -128,7 +129,10 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 
 - **Android** – Kotlin + Compose (Material 3 Expressive, Liquid Glass tokens), `minSdk 29`.
   INTERNET is used only by the `:core` sync client. Screen-protection engine unchanged
-  (see AGENTS.md / GEMINI.md §3).
+  (see AGENTS.md / GEMINI.md §3). Parent phone: "Hol van?" tab (opens the position in the
+  phone's maps app; no map SDK), Quick Settings tiles (Szünet / Alvásidő / +15) and a Glance
+  widget (2×2, 4×1, 4×2). Child phone: location via `LocationManager` PendingIntent updates,
+  time left in the limit guard's ongoing notification (the Live Activity counterpart).
 - **iOS** – Swift 6, SwiftUI, iOS 17+ (iOS 26 SDK, native Liquid Glass with material fallback),
   FamilyControls / ManagedSettings / DeviceActivity. Keyboard extension makes **no network
   calls**. Built on Codemagic.

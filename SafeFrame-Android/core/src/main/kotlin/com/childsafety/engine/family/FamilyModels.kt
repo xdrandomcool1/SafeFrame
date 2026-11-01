@@ -103,5 +103,35 @@ data class FamilyState(
     /** "Alvásidő" pressed early: downtime starts now and lasts until the schedule ends. */
     val bedtimeFrom: Long = 0,
     val keyboardNudges: Boolean = true,
-    val screenProtectionEnabled: Boolean = false
+    val screenProtectionEnabled: Boolean = false,
+    /** Parent phone only: the child's last shared position (never a history). */
+    val location: ChildLocation? = null
 )
+
+/** The child's position and speed, shared end-to-end encrypted with the parent phones. */
+data class ChildLocation(
+    val latitude: Double,
+    val longitude: Double,
+    /** Metres, 68 % confidence radius. */
+    val accuracy: Double,
+    /** Metres per second; negative = unknown. */
+    val speed: Double,
+    val atMillis: Long
+) {
+    enum class Motion { STILL, WALKING, CYCLING, VEHICLE, UNKNOWN }
+
+    val kmh: Int? get() = if (speed < 0) null else Math.round(speed * 3.6).toInt()
+
+    /** Same bands as the iOS app (SafeFrameKit ChildLocation.motion). */
+    val motion: Motion get() {
+        val k = kmh ?: return Motion.UNKNOWN
+        return when {
+            k < 2 -> Motion.STILL
+            k < 8 -> Motion.WALKING
+            k < 25 -> Motion.CYCLING
+            else -> Motion.VEHICLE
+        }
+    }
+
+    val isValid: Boolean get() = latitude in -90.0..90.0 && longitude in -180.0..180.0 && accuracy >= 0
+}

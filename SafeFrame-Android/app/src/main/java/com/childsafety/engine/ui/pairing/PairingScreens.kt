@@ -1,6 +1,7 @@
 package com.childsafety.engine.ui.pairing
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +60,7 @@ import com.childsafety.engine.core.sync.ChildPairing
 import com.childsafety.engine.core.sync.FamilySecrets
 import com.childsafety.engine.core.sync.PairingInvite
 import com.childsafety.engine.core.sync.ParentPairing
+import com.childsafety.engine.core.sync.RelayException
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
@@ -85,33 +88,57 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
+/** Why a pairing step failed, in words a parent can act on (same cases as the iOS app). */
+@Composable
+private fun failureMessage(e: Throwable?): String = stringResource(
+    when {
+        e is RelayException && e.code == "rate_limited" -> R.string.pairing_err_rate
+        e is RelayException && e.code == "already_claimed" -> R.string.pairing_err_claimed
+        e is RelayException && e.code == "self_pairing" -> R.string.pairing_err_self
+        e is RelayException && (e.status == 404 || e.status == 410 || e.code == "wrong_code" || e.code.startsWith("pairing_")) -> R.string.pairing_err_expired
+        e is RelayException -> R.string.pairing_parent_failed
+        e?.message?.contains("mismatch") == true -> R.string.pairing_qr_mismatch
+        else -> R.string.pairing_failed
+    }
+)
+
 /** Child's phone (Figma iOS 8:219): QR + code → four emoji → parent PIN → connected. */
 @Composable
-fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit) {
+fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boolean = true) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var attempt by remember { mutableIntStateOf(0) }
     var invite by remember { mutableStateOf<PairingInvite?>(null) }
     var emoji by remember { mutableStateOf<List<String>?>(null) }
     var step by remember { mutableStateOf(Step.QR) }
     var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val session = remember { FamilySync.api?.let { ChildPairing(it, FamilySync.identity, FamilySync.family) } }
-    val noServer = stringResource(R.string.pairing_no_server)
-    val failed = stringResource(R.string.pairing_failed)
+    var failure by remember { mutableStateOf<Throwable?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    val session = remember(attempt) { FamilySync.api?.let { ChildPairing(it, FamilySync.identity, FamilySync.family) } }
     val wrongPin = stringResource(R.string.pin_wrong)
+    val confirmFailed = stringResource(R.string.pairing_failed)
+    fun restart() { invite = null; emoji = null; failure = null; failed = false; pinError = null; step = Step.QR; attempt++ }
 
-    LaunchedEffect(session) {
-        if (session == null) { error = noServer; return@LaunchedEffect }
-        runCatching {
-            withContext(Dispatchers.IO) { FamilySync.register(); session.start() }
-        }.onSuccess { invite = it }.onFailure { error = failed; return@LaunchedEffect }
+    LaunchedEffect(attempt) {
+        val s = session ?: run { failed = true; return@LaunchedEffect }
+        runCatching { withContext(Dispatchers.IO) { FamilySync.register(); s.start() } }
+            .onSuccess { invite = it }
+            .onFailure { failure = it; failed = true; return@LaunchedEffect }
+        var misses = 0
         while (step == Step.QR) {
             delay(2000)
-            val e = withContext(Dispatchers.IO) { runCatching { session.poll() }.getOrNull() }
-            if (e != null) { emoji = e; step = Step.COMPARE }
+            val r = withContext(Dispatchers.IO) { runCatching { s.poll() } }
+            r.onSuccess { e -> misses = 0; if (e != null) { emoji = e; step = Step.COMPARE } }
+            r.onFailure {
+                // An expired code never comes back; a flaky network gets a few more tries.
+                val gone = it is RelayException && (it.status == 404 || it.status == 410)
+                if (gone || ++misses >= 5) { failure = it; failed = true; return@LaunchedEffect }
+            }
         }
     }
 
-    PairingFrame(onClose) {
+    PairingFrame(onClose, closable) {
         when (step) {
             Step.QR -> {
                 Body(stringResource(R.string.pairing_child_body))
@@ -127,7 +154,7 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit) {
                             Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(SfBrush.Primary), contentAlignment = Alignment.Center) {
                                 androidx.compose.material3.Icon(SfIcons.Id, null, tint = Color.White, modifier = Modifier.size(20.dp))
                             }
-                        } else {
+                        } else if (!failed) {
                             CircularProgressIndicator(color = Color.White)
                         }
                     }
@@ -140,6 +167,13 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit) {
                         )
                     }
                 }
+                invite?.takeIf { !failed }?.let { inv ->
+                    // Without a camera: send the link to the parent phone (any messenger) and paste it there.
+                    CapsuleButton(stringResource(R.string.pairing_send_link), onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inv.toUri())
+                        runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                    }, modifier = Modifier.fillMaxWidth(), icon = SfIcons.Send)
+                }
                 Body(stringResource(R.string.pairing_code_rules), small = true)
             }
             Step.COMPARE -> {
@@ -147,38 +181,42 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit) {
                 EmojiCode(emoji.orEmpty())
                 Body(stringResource(R.string.pairing_compare_body))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CapsuleButton(stringResource(R.string.pairing_no_match), onClick = onClose, modifier = Modifier.weight(1f))
+                    CapsuleButton(stringResource(R.string.pairing_no_match), onClick = { restart() }, modifier = Modifier.weight(1f))
                     CapsuleButton(stringResource(R.string.pairing_match), onClick = { step = Step.PIN }, modifier = Modifier.weight(1f), filled = true, icon = SfIcons.Check)
                 }
             }
             Step.PIN -> PinPad(
                 title = stringResource(R.string.pairing_pin_title),
                 entered = pin,
-                message = error,
-                messageIsError = error != null,
+                message = pinError,
+                messageIsError = pinError != null,
                 onChange = { value ->
                     pin = value
                     if (value.length == 4) {
                         pin = ""
                         scope.launch {
-                            if (actions.checkPin(value) != PinCheck.Ok) { error = wrongPin; return@launch }
+                            if (actions.checkPin(value) != PinCheck.Ok) { pinError = wrongPin; return@launch }
                             val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() }.getOrNull() }
-                            if (secrets == null) { error = failed; return@launch }
-                            FamilySync.savePairing(secrets)
+                            if (secrets == null) { pinError = confirmFailed; return@launch }
                             step = Step.DONE
+                            FamilySync.savePairing(secrets)
+                            com.childsafety.engine.location.LocationReporter.start(context)
                         }
                     }
                 }
             )
             Step.DONE -> Done(onClose)
         }
-        error?.takeIf { step != Step.PIN }?.let { Body(it, color = Sf.colors.attention) }
+        if (failed && step == Step.QR) {
+            Body(if (session == null) stringResource(R.string.pairing_no_server) else failureMessage(failure), color = Sf.colors.attention)
+            PrimaryButton(stringResource(R.string.pairing_new_code), onClick = { restart() })
+        }
     }
 }
 
-/** Parent phone: scan the QR, show the emoji, wait until the child's phone confirms. */
+/** Parent phone: scan the QR (or paste the link), show the emoji, wait until the child's phone confirms. */
 @Composable
-fun ParentPairingScreen(onClose: () -> Unit) {
+fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     val context = LocalContext.current
     var hasCamera by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -186,34 +224,48 @@ fun ParentPairingScreen(onClose: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCamera = it }
     var emoji by remember { mutableStateOf<List<String>?>(null) }
     var done by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<Throwable?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf<PairingInvite?>(null) }
-    val failed = stringResource(R.string.pairing_parent_failed)
-    val mismatch = stringResource(R.string.pairing_qr_mismatch)
+    // The scanner reports the same code many times a second: one claim per code, and a failed
+    // code is not tried again (that flood used to hit the relay's rate limit).
+    var rejected by remember { mutableStateOf(setOf<String>()) }
+    var pasteHint by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { if (!hasCamera) launcher.launch(Manifest.permission.CAMERA) }
     LaunchedEffect(scanned) {
         val invite = scanned ?: return@LaunchedEffect
         val api = FamilySync.api ?: return@LaunchedEffect
+        failed = false
         val session = ParentPairing(api, FamilySync.identity, FamilySync.family)
         val result = withContext(Dispatchers.IO) {
             runCatching { FamilySync.register(); session.claim(invite) }
         }
-        result.onFailure { error = if (it.message?.contains("mismatch") == true) mismatch else failed; scanned = null; return@LaunchedEffect }
+        result.onFailure {
+            failure = it; failed = true
+            rejected = rejected + invite.sid
+            scanned = null
+            return@LaunchedEffect
+        }
         emoji = result.getOrNull()
         while (true) {
             delay(2000)
             val secrets: FamilySecrets? = withContext(Dispatchers.IO) { runCatching { session.finish() }.getOrNull() }
             if (secrets != null) {
                 FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
-                FamilySync.savePairing(secrets)
                 done = true
+                FamilySync.savePairing(secrets)
                 return@LaunchedEffect
             }
         }
     }
+    fun accept(text: String): Boolean {
+        val invite = PairingInvite.parse(text.trim()) ?: return false
+        if (scanned == null && emoji == null && invite.sid !in rejected) scanned = invite
+        return true
+    }
 
-    PairingFrame(onClose) {
+    PairingFrame(onClose, closable) {
         when {
             done -> Done(onClose)
             emoji != null -> {
@@ -225,27 +277,36 @@ fun ParentPairingScreen(onClose: () -> Unit) {
             else -> {
                 Body(stringResource(R.string.pairing_scan_body))
                 if (hasCamera) {
-                    QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp))) { text ->
-                        if (scanned == null) PairingInvite.parse(text)?.let { scanned = it }
-                    }
+                    QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp))) { text -> accept(text) }
                 }
+                CapsuleButton(stringResource(R.string.pairing_paste_link), onClick = {
+                    val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    pasteHint = !accept(text)
+                }, modifier = Modifier.fillMaxWidth())
+                if (pasteHint) Body(stringResource(R.string.pairing_paste_hint), small = true)
+                if (scanned != null) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
-        error?.let { Body(it, color = Sf.colors.attention) }
+        if (failed) Body(failureMessage(failure), color = Sf.colors.attention)
     }
 }
 
 private enum class Step { QR, COMPARE, PIN, DONE }
 
 @Composable
-private fun PairingFrame(onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     AuroraBackground(Aurora.Child) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                CapsuleButton(stringResource(R.string.close), onClick = onClose, height = 40.dp)
+            if (closable) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    CapsuleButton(stringResource(R.string.close), onClick = onClose, height = 40.dp)
+                }
+            } else {
+                Spacer(Modifier.height(24.dp))
             }
             Text(
                 stringResource(R.string.pairing_title), color = Color.White, textAlign = TextAlign.Center,

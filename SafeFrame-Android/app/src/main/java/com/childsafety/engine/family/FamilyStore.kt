@@ -121,6 +121,9 @@ object FamilyStore {
         put("bedtimeFrom", s.bedtimeFrom)
         put("nudges", s.keyboardNudges)
         put("screen", s.screenProtectionEnabled)
+        s.location?.let {
+            put("loc", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy).put("spd", it.speed).put("t", it.atMillis))
+        }
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -161,7 +164,10 @@ object FamilyStore {
             pauseUntil = o.optLong("pauseUntil"),
             bedtimeFrom = o.optLong("bedtimeFrom"),
             keyboardNudges = o.optBoolean("nudges", true),
-            screenProtectionEnabled = o.optBoolean("screen")
+            screenProtectionEnabled = o.optBoolean("screen"),
+            location = o.optJSONObject("loc")?.let {
+                ChildLocation(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc"), it.optDouble("spd", -1.0), it.optLong("t"))
+            }
         )
     }
 

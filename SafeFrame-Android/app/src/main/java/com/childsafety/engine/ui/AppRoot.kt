@@ -39,14 +39,18 @@ import com.childsafety.engine.ui.child.ChildTodayScreen
 import com.childsafety.engine.ui.child.TransparencyScreen
 import com.childsafety.engine.ui.onboarding.OnboardingFlow
 import com.childsafety.engine.ui.parent.AgreementScreen
+import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.ui.pairing.ChildPairingScreen
+import com.childsafety.engine.ui.pairing.ParentPairingScreen
 import com.childsafety.engine.ui.parent.LimitsScreen
+import com.childsafety.engine.ui.parent.LocationScreen
 import com.childsafety.engine.ui.parent.ParentUnlockScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
 
 private enum class Tab(val label: Int) {
     TODAY(R.string.tab_today), LIMITS(R.string.tab_limits), AGREEMENT(R.string.tab_agreement),
-    SETTINGS(R.string.tab_settings), TRANSPARENCY(R.string.tab_transparency);
+    SETTINGS(R.string.tab_settings), TRANSPARENCY(R.string.tab_transparency), LOCATION(R.string.tab_location);
 
     /** Figma toolbar glyphs: sun, hourglass, doc, gear, eye. */
     val icon: ImageVector
@@ -56,10 +60,11 @@ private enum class Tab(val label: Int) {
             AGREEMENT -> SfIcons.Doc
             SETTINGS -> SfIcons.Gear
             TRANSPARENCY -> SfIcons.Eye
+            LOCATION -> SfIcons.Pin
         }
 }
 
-private val ParentTabs = listOf(Tab.TODAY, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)
+private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)
 private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
 
 @Composable
@@ -67,6 +72,14 @@ fun AppRoot(actions: AppActions) {
     val state by FamilyStore.state.collectAsStateWithLifecycle()
     if (!state.onboarded) {
         AuroraBackground(Aurora.Parent) { OnboardingFlow(actions) }
+        return
+    }
+
+    // Without a pairing there is nothing to show: the pairing screen cannot be skipped or closed.
+    val paired by FamilySync.paired.collectAsStateWithLifecycle()
+    if (FamilySync.isConfigured && !paired) {
+        if (state.role == DeviceRole.PARENT) ParentPairingScreen(onClose = {}, closable = false)
+        else ChildPairingScreen(actions, onClose = {}, closable = false)
         return
     }
 
@@ -129,6 +142,7 @@ private fun TabbedApp(
                 Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
                 Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
                 Tab.TRANSPARENCY -> TransparencyScreen(state)
+                Tab.LOCATION -> LocationScreen(state)
             }
         }
         FloatingTabBar(

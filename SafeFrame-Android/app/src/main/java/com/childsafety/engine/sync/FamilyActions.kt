@@ -4,6 +4,7 @@ import com.childsafety.engine.core.sync.Incoming
 import com.childsafety.engine.core.sync.WireMessage
 import com.childsafety.engine.family.Agreement
 import com.childsafety.engine.family.AppCategory
+import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
@@ -67,6 +68,15 @@ object FamilyActions {
     }
 
     private const val HEARTBEAT_KEEPALIVE_MS = 15 * 60_000L
+
+    /** Child phone: the latest position for the parent's "Hol van?". Nothing is kept locally. */
+    fun shareLocation(l: ChildLocation) {
+        if (FamilyStore.state.value.role != DeviceRole.CHILD || !l.isValid) return
+        FamilySync.send(
+            WireMessage.LOCATION,
+            JSONObject().put("lat", l.latitude).put("lon", l.longitude).put("accuracy", l.accuracy).put("speed", l.speed).put("at", l.atMillis)
+        )
+    }
 
     // --- parent (or the local parent mode on the child's phone) ---
 
@@ -135,6 +145,7 @@ object FamilyActions {
         data class NewSignal(val signal: SafetySignal) : Effect
         data class Answered(val approved: Boolean, val minutes: Int) : Effect
         data object LimitsChanged : Effect
+        data object LocationUpdated : Effect
         data object None : Effect
     }
 
@@ -185,6 +196,17 @@ object FamilyActions {
             WireMessage.QUICK_ACTION -> if (role == DeviceRole.CHILD) {
                 Quick.entries.firstOrNull { it.wire == b.optString("action") }?.let { q ->
                     FamilyStore.update { apply(q, it, b.optLong("at", now)) }
+                }
+            }
+            WireMessage.LOCATION -> if (role == DeviceRole.PARENT) {
+                val l = ChildLocation(
+                    b.optDouble("lat", Double.NaN), b.optDouble("lon", Double.NaN),
+                    b.optDouble("accuracy", 0.0), b.optDouble("speed", -1.0), b.optLong("at")
+                )
+                // Only the newest position counts; a late, older one never moves the pin back.
+                if (l.isValid && l.atMillis > (FamilyStore.state.value.location?.atMillis ?: 0L)) {
+                    FamilyStore.update { it.copy(location = l) }
+                    effect = Effect.LocationUpdated
                 }
             }
             WireMessage.HEARTBEAT -> if (role == DeviceRole.PARENT) {

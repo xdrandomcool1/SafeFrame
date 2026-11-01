@@ -20,3 +20,6 @@
 
 # Jetpack Compose ships its own consumer R8 rules; a blanket -keep here disabled
 # shrinking and optimization of the whole UI toolkit.
+
+# Glance creates widget action callbacks by class name (actionRunCallback<QuickActionCallback>).
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

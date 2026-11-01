@@ -17,9 +17,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.family.AppUsage
+import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.location.LocationReporter
+import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.sync.ParentUsage
+import com.childsafety.engine.sync.SyncRunner
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.SafetySignal
@@ -41,6 +48,7 @@ import com.childsafety.engine.ui.theme.SafeFrameTheme
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -80,6 +88,23 @@ class MainActivity : ComponentActivity(), AppActions {
         ActivityResultContracts.RequestPermission()
     ) { refresh() }
 
+    // Child phone: precise location first; "Allow all the time" is a separate step on Android 11+.
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        refresh()
+        if (granted.values.any { it }) {
+            LocationReporter.start(this)
+            if (Build.VERSION.SDK_INT >= 30 && !LocationReporter.hasBackground(this)) {
+                backgroundLocationLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+        }
+    }
+
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refresh(); LocationReporter.start(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -87,6 +112,19 @@ class MainActivity : ComponentActivity(), AppActions {
         )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
+        // While the app is open, sync every few seconds so requests and answers arrive at once
+        // (the background WorkManager round runs at most every 15 minutes).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    SyncRunner.run(this@MainActivity)
+                    if (FamilyStore.state.value.role == DeviceRole.PARENT) {
+                        usage.value = TodayUsage(ParentUsage.load(this@MainActivity), emptyList())
+                    }
+                    delay(if (FamilyStore.state.value.role == DeviceRole.PARENT) 5_000L else 10_000L)
+                }
+            }
+        }
         setContent {
             SafeFrameTheme {
                 AppRoot(this)
@@ -98,7 +136,12 @@ class MainActivity : ComponentActivity(), AppActions {
         super.onResume()
         refresh()
         UsageGuardService.startIfNeeded(this)
-        com.childsafety.engine.sync.FamilySync.syncNow()
+        LocationReporter.start(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(this)
     }
 
     override fun refresh() {
@@ -110,10 +153,17 @@ class MainActivity : ComponentActivity(), AppActions {
             notifications = Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
             keyboardEnabled = imm.enabledInputMethodList.any { it.packageName == packageName },
-            batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+            batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(packageName) ?: true,
+            location = LocationReporter.hasForeground(this),
+            locationAlways = LocationReporter.hasBackground(this)
         )
         demoUsage?.let {
             usage.value = it
+            return
+        }
+        // The parent's own phone use means nothing here: show the child's minutes (heartbeat).
+        if (FamilyStore.state.value.role == DeviceRole.PARENT) {
+            usage.value = TodayUsage(ParentUsage.load(this), emptyList())
             return
         }
         lifecycleScope.launch {
@@ -184,6 +234,17 @@ class MainActivity : ComponentActivity(), AppActions {
         if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    override fun requestLocation() {
+        when {
+            !LocationReporter.hasForeground(this) -> locationPermissionLauncher.launch(
+                arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+            Build.VERSION.SDK_INT >= 30 && !LocationReporter.hasBackground(this) ->
+                backgroundLocationLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            else -> openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")), Settings.ACTION_SETTINGS)
+        }
+    }
+
     override fun requestBatteryExemption() {
         openSettings(
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
@@ -218,7 +279,10 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun wipeAllData() {
         stopScreenProtection()
         stopService(Intent(this, UsageGuardService::class.java))
+        LocationReporter.stop(this)
         lifecycleScope.launch {
+            // "Minden adat törlése": the relay forgets this device, then everything local goes.
+            withContext(Dispatchers.IO) { FamilySync.eraseEverywhere() }
             withContext(Dispatchers.Default) { securityManager.await().wipe() }
             FamilyStore.wipe()
             ChildSafetyApplication.clearLastCrash(this@MainActivity)

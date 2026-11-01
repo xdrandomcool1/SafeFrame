@@ -54,7 +54,7 @@
     <string name="role_child_title">A gyerekem telefonja</string>
     <string name="role_child_body">Itt működnek a korlátok, a billentyűzet és a megállapodás.</string>
     <string name="role_parent_title">Az én telefonom</string>
-    <string name="role_parent_body">Szülői nézet. Az összekapcsolás a gyerek telefonjával később érkezik.</string>
+    <string name="role_parent_body">Szülői nézet. A beállítás végén beolvasod a gyerek telefonján megjelenő QR-kódot.</string>
     <string name="role_child_short">Gyerek telefonja</string>
     <string name="role_parent_short">Szülő telefonja</string>
     <string name="onb_child_name">A gyerek neve</string>
@@ -93,7 +93,7 @@
         <item>Üzenetek és begépelt szöveg</item>
         <item>Képernyőképek, fotók, videók</item>
         <item>Jelszavak és jelszómezők</item>
-        <item>Hol jár a gyerek</item>
+        <item>Merre jártál korábban: csak a legutolsó helyzet megy át, előzmény nincs</item>
     </string-array>
     <string name="never_footer">A tartalom a telefonon marad. Ami a családi telefonok között megy, végponttól végpontig titkosított: a szerver sem tudja elolvasni.</string>
     <string name="parent_sees_header">Amit a szülő lát</string>
@@ -101,6 +101,7 @@
         <item>Képernyőidő appokra bontva</item>
         <item>Jelzés: téma, időpont, súlyosság</item>
         <item>A több időre vonatkozó kéréseid</item>
+        <item>Hol vagy és milyen gyorsan haladsz, ha engedélyezted</item>
     </string-array>
     <string name="parent_sees_footer">Egy jelzés így néz ki: „Zaklatás · 21:40 · magas”. Hogy mi volt az üzenetben, azt senki nem látja.</string>
     <string name="transparency_subtitle">Ezt mindig megnézheted. Ha valami nem tiszta, kérdezd meg a szüleidet.</string>
@@ -384,4 +385,47 @@
     <string name="close">Bezárás</string>
     <string name="done">Kész</string>
     <string name="child_request_pending_paired">A szüleid értesítést kaptak. Ha döntöttek, itt látod.</string>
+
+    <!-- 1.0: location, pairing fallbacks, tiles -->
+    <string name="tab_location">Hol van?</string>
+    <string name="location_empty_title">Még nincs helyadat</string>
+    <string name="location_empty_body">A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad.</string>
+    <string name="location_updated">Frissítve</string>
+    <string name="location_stale">Régi adat: a telefon talán ki van kapcsolva vagy nincs neten.</string>
+    <string name="location_accuracy">Pontosság</string>
+    <string name="location_coordinates">Koordináták</string>
+    <string name="location_open_maps">Megnyitás térképen</string>
+    <string name="location_footer">A helyzet végponttól végpontig titkosítva érkezik a gyerek telefonjáról; a szerver nem látja. A gyerek az appban látja, hogy megosztja.</string>
+    <string name="location_motion_still">Áll</string>
+    <string name="location_motion_walking">Gyalog</string>
+    <string name="location_motion_cycling">Biciklin vagy rolleren</string>
+    <string name="location_motion_vehicle">Járműben</string>
+    <string name="location_motion_unknown">Mozgás: nem ismert</string>
+    <string name="perm_location_title">Helymeghatározás</string>
+    <string name="perm_location_why">A szülő telefonja így látja, hol vagy és milyen gyorsan haladsz – titkosítva, előzmények nélkül. Válaszd a „Mindig engedélyezés” lehetőséget, hogy akkor is működjön, ha az app nincs nyitva.</string>
+    <string name="settings_location">Helyzet megosztása</string>
+    <string name="settings_location_on">Mindig</string>
+    <string name="settings_location_foreground">Csak ha nyitva van</string>
+    <string name="guard_time_up">Mára elfogyott az idő</string>
+    <string name="pairing_send_link">Link küldése</string>
+    <string name="pairing_paste_link">Link beillesztése</string>
+    <string name="pairing_paste_hint">A vágólapon nincs párosító link. A gyerek telefonján koppints a „Link küldése” gombra, és küldd át ide.</string>
+    <string name="pairing_new_code">Új kód</string>
+    <string name="pairing_err_rate">Túl sok próbálkozás. Várj egy percet, és próbáld újra.</string>
+    <string name="pairing_err_expired">A kód lejárt vagy már nem érvényes. Kérj új kódot a gyerek telefonján.</string>
+    <string name="pairing_err_claimed">Ezt a kódot már beolvasta egy másik telefon. Kérj új kódot.</string>
+    <string name="pairing_err_self">Ez a telefon nem párosítható önmagával. A kódot a másik telefonnal olvasd be.</string>
+    <string name="tile_pause">Szünet most</string>
+    <string name="tile_bedtime">Alvásidő</string>
+    <string name="tile_plus15">+15 perc</string>
+    <string name="tile_unpaired">Nincs párosítva</string>
+    <plurals name="guard_time_left">
+        <item quantity="one">Ma még %d perc</item>
+        <item quantity="other">Ma még %d perc</item>
+    </plurals>
+    <string name="widget_used_today">ma használva</string>
+    <string name="widget_left_today">ma még</string>
+    <string name="widget_pause_end">Szünet vége</string>
+    <string name="widget_request_pending">Kérés elküldve: +%d perc</string>
+    <string name="widget_description">Hátralévő idő és gyors gombok</string>
 </resources>

@@ -127,6 +127,18 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     showChevron = true,
                     onClick = { page = SettingsPage.SCREEN }
                 )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.settings_location),
+                    value = when {
+                        permissions.locationAlways -> stringResource(R.string.settings_location_on)
+                        permissions.location -> stringResource(R.string.settings_location_foreground)
+                        else -> off
+                    },
+                    icon = SfIcons.Pin,
+                    showChevron = true,
+                    onClick = actions::requestLocation
+                )
             }
         }
 

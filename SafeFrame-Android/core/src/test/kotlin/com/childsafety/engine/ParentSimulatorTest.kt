@@ -16,7 +16,8 @@ import java.nio.file.Files
 /**
  * Manual end-to-end helper: plays the parent phone against a real child phone (emulator).
  * SAFEFRAME_TEST_RELAY = relay URL, SAFEFRAME_TEST_INVITE = the child's QR text. Prints the emoji,
- * waits for the child to confirm, then approves the first time request with 20 minutes.
+ * waits for the child to confirm, then approves the first time request with 20 minutes, and
+ * optionally keeps listening for SAFEFRAME_TEST_LISTEN_S seconds.
  */
 class ParentSimulatorTest {
 
@@ -55,5 +56,12 @@ class ParentSimulatorTest {
             }
         }
         assertTrue("a time request arrived and was answered", answered)
+
+        // SAFEFRAME_TEST_LISTEN_S: keep listening (e.g. for the child's "location" messages).
+        val listen = System.getenv("SAFEFRAME_TEST_LISTEN_S")?.toIntOrNull() ?: 0
+        repeat(listen / 2) {
+            Thread.sleep(2000)
+            sync.pull { incoming -> println("RECEIVED ${incoming.message.type} ${incoming.message.body}") }
+        }
     }
 }

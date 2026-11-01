@@ -17,7 +17,10 @@ data class Permissions(
     val overlay: Boolean = false,
     val notifications: Boolean = true,
     val keyboardEnabled: Boolean = false,
-    val batteryUnrestricted: Boolean = true
+    val batteryUnrestricted: Boolean = true,
+    /** Child phone: location shared with the parent ("Hol van?"). */
+    val location: Boolean = false,
+    val locationAlways: Boolean = false
 )
 
 /** Everything the screens need from the platform; MainActivity implements it, previews fake it. */
@@ -37,6 +40,7 @@ interface AppActions {
     fun openKeyboardSettings()
     fun requestNotifications()
     fun requestBatteryExemption()
+    fun requestLocation()
     fun startScreenProtection()
     fun stopScreenProtection()
     fun refresh()
@@ -65,6 +69,7 @@ class PreviewActions(
     override fun openKeyboardSettings() {}
     override fun requestNotifications() {}
     override fun requestBatteryExemption() {}
+    override fun requestLocation() {}
     override fun startScreenProtection() {}
     override fun stopScreenProtection() {}
     override fun refresh() {}

@@ -15,14 +15,20 @@
 | `FOREGROUND_SERVICE_MEDIA_PROJECTION` + MediaProjection | Optional screen protection: frames are analysed in memory on the device by a local model and discarded; adult images are covered. Never recorded, stored or sent. Off by default; the system asks every time. | Settings → Képernyővédelem (explanation before the system prompt). |
 | Input method (SafeFrame keyboard) | Optional on-device nudges before sending hurtful, risky or overly personal messages. Text is classified in memory and never stored or sent; only a category + time signal is kept. | Onboarding "SafeFrame billentyűzet" step. |
 | `CAMERA` | Parent phone only: scan the child's pairing QR code (ML Kit, on device). | Pairing screen. |
-| `INTERNET` | Only for the end-to-end encrypted family sync (requests, answers, limit changes, signals). | Privacy screen. |
+| `INTERNET` | Only for the end-to-end encrypted family sync (requests, answers, limit changes, signals, the child's latest position). | Privacy screen. |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Child phone only: the parent's "Hol van?" shows the child's latest position and speed, end-to-end encrypted. No history is kept anywhere. | Onboarding "Helymeghatározás" step, Settings → Helyzet megosztása, "Mit lát?". |
+| `ACCESS_BACKGROUND_LOCATION` | So "Hol van?" stays current when SafeFrame is closed (the core purpose of the feature for a parent). Requested as a separate step after foreground access, with the explanation first. Play requires the background-location declaration form and a video of the prominent disclosure. | Same steps; the system dialog "Mindig engedélyezés". |
+| Quick Settings tiles, home-screen widget | Parent phone: "Szünet most", "Alvásidő", "+15 perc" send an encrypted quick action; on a child phone they are unavailable. | System tile picker / widget picker. |
 
 Target SDK: the current Play requirement at release (bump `targetSdk` in
 `SafeFrame-Android/app/build.gradle.kts` before submitting).
 
 ## Google Play: Data safety form
 
-- **Does your app collect or share any of the required user data types?** No.
+- **Does your app collect or share any of the required user data types?** Declare **Location →
+  Precise location**: collected, not shared, optional, purpose "App functionality", encrypted in
+  transit. It is end-to-end encrypted so the developer cannot read it, but it does leave the child's
+  phone, so declaring it is the conservative answer. Nothing else.
   - Data processed only on the device (messages typed, screen frames, app usage durations) is not
     "collected" under Play's definition because it never leaves the device.
   - Family sync messages are end-to-end encrypted between the family's own devices; the developer
@@ -35,7 +41,8 @@ Target SDK: the current Play requirement at release (bump `targetSdk` in
 ## App Store: privacy nutrition label
 
 - **Data Not Collected.**
-- Reasoning: the relay stores ciphertext and technical identifiers (random device id, push token)
+- Reasoning: the child's location and all family messages are end-to-end encrypted; the
+  developer cannot access them, which Apple treats as not collected. The relay stores ciphertext and technical identifiers (random device id, push token)
   needed only to deliver messages between the family's own devices; nothing is linked to an
   identity, used for tracking, analytics or advertising.
 

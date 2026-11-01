@@ -22,6 +22,7 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val AGREEMENT_UPDATE = "agreement_update"
         const val QUICK_ACTION = "quick_action"
         const val HEARTBEAT = "heartbeat"
+        const val LOCATION = "location"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))

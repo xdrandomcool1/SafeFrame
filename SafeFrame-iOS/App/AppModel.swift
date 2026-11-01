@@ -66,13 +66,13 @@ final class AppModel: ObservableObject {
 
     private var polling: Task<Void, Never>?
 
-    /// While the app is on screen it checks the relay every 15 s, so pairing, requests and
-    /// answers feel live even without push.
+    /// While the app is on screen it checks the relay every 5 s (parent) / 10 s (child), so
+    /// pairing, requests and answers feel live even without push. Same pace as Android.
     func startPolling() {
         polling?.cancel()
         polling = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(AppFlavor.isParentApp ? 5 : 10))
                 guard !Task.isCancelled, SyncService.isPaired else { continue }
                 await self?.refresh()
             }
