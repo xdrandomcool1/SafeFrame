@@ -14,9 +14,13 @@ enum AppGroup {
         Bundle.main.object(forInfoDictionaryKey: "SFKeychainGroup") as? String
     }
 
+    /// The shared container; without the App Group entitlement (e.g. an unsigned build) a private
+    /// Application Support folder, created on first use so writes never fail silently.
     static var container: URL {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) { return url }
+        let fallback = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        return fallback
     }
 
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? .standard }
