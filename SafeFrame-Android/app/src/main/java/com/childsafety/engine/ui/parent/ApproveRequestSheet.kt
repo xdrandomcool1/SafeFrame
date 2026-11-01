@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -103,12 +104,12 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
         }
         Spacer(Modifier.height(16.dp))
         PrimaryButton(stringResource(R.string.approve_cta, minutesPlural(granted)), icon = Icons.Outlined.Check, onClick = {
-            FamilyStore.answerRequest(request.id, approve = true, grantedMinutes = granted)
+            FamilyActions.answer(request.id, approve = true, granted = granted)
             onDismiss()
         })
         Spacer(Modifier.height(12.dp))
         CapsuleButton(stringResource(R.string.request_deny), onClick = {
-            FamilyStore.answerRequest(request.id, approve = false)
+            FamilyActions.answer(request.id, approve = false)
             onDismiss()
         }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
     }

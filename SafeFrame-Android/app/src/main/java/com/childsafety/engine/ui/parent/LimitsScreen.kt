@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.sync.FamilyActions
 import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
@@ -107,11 +108,11 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                 trailing = {
                     Spacer(Modifier.width(8.dp))
                     StepButton(Icons.Outlined.Remove, decrease, enabled = limits.dailyLimitMinutes > 0) {
-                        FamilyStore.update { it.copy(limits = it.limits.copy(dailyLimitMinutes = (it.limits.dailyLimitMinutes - 15).coerceAtLeast(0))) }
+                        FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = (it.limits.dailyLimitMinutes - 15).coerceAtLeast(0))) }
                     }
                     Spacer(Modifier.width(6.dp))
                     StepButton(Icons.Outlined.Add, increase, enabled = limits.dailyLimitMinutes < 12 * 60) {
-                        FamilyStore.update { it.copy(limits = it.limits.copy(dailyLimitMinutes = it.limits.dailyLimitMinutes + 15)) }
+                        FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = it.limits.dailyLimitMinutes + 15)) }
                     }
                 }
             )
@@ -122,7 +123,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                 title = stringResource(R.string.limits_downtime_title),
                 icon = Icons.Outlined.Bedtime,
                 checked = limits.downtime.enabled,
-                onCheckedChange = { on -> FamilyStore.update { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(enabled = on))) } }
+                onCheckedChange = { on -> FamilyActions.edit { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(enabled = on))) } }
             )
             if (limits.downtime.enabled) {
                 RowDivider()
@@ -132,7 +133,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                     showChevron = true,
                     onClick = {
                         TimePickerDialog(context, { _, h, m ->
-                            FamilyStore.update { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(startMinute = h * 60 + m))) }
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(startMinute = h * 60 + m))) }
                         }, limits.downtime.startMinute / 60, limits.downtime.startMinute % 60, true).show()
                     }
                 )
@@ -143,7 +144,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                     showChevron = true,
                     onClick = {
                         TimePickerDialog(context, { _, h, m ->
-                            FamilyStore.update { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(endMinute = h * 60 + m))) }
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(downtime = it.limits.downtime.copy(endMinute = h * 60 + m))) }
                         }, limits.downtime.endMinute / 60, limits.downtime.endMinute % 60, true).show()
                     }
                 )
@@ -167,7 +168,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                     title = appCategoryLabel(category),
                     checked = category in limits.blockedCategories,
                     onCheckedChange = { on ->
-                        FamilyStore.update {
+                        FamilyActions.edit {
                             val set = if (on) it.limits.blockedCategories + category else it.limits.blockedCategories - category
                             it.copy(limits = it.limits.copy(blockedCategories = set))
                         }
@@ -212,7 +213,7 @@ private fun AlwaysAllowedPicker(state: FamilyState, actions: AppActions, onDone:
                     GroupRow(
                         title = app.label,
                         onClick = {
-                            FamilyStore.update {
+                            FamilyActions.edit {
                                 val set = if (checked) it.limits.alwaysAllowed - app.packageName else it.limits.alwaysAllowed + app.packageName
                                 it.copy(limits = it.limits.copy(alwaysAllowed = set))
                             }

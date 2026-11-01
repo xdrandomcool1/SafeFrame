@@ -39,7 +39,7 @@
     <string name="onb_welcome_body">SafeFrame works on your child\'s phone, on the device itself. It helps when it matters and never reads along.</string>
     <string name="onb_welcome_cta">Get started</string>
     <string-array name="welcome_points">
-        <item>Everything stays on the phone. Nothing goes to the internet.</item>
+        <item>Content never leaves the phone. Only encrypted signals and requests travel between family phones.</item>
         <item>Your child gets help in the moment, not after the fact.</item>
         <item>You get a signal: a topic and a time, never the content.</item>
     </string-array>
@@ -89,7 +89,7 @@
         <item>Passwords and password fields</item>
         <item>Where your child is</item>
     </string-array>
-    <string name="never_footer">SafeFrame doesn\'t use the internet. Everything stays on the phone.</string>
+    <string name="never_footer">Content stays on the phone. What travels between family phones is end-to-end encrypted: not even the server can read it.</string>
     <string name="parent_sees_header">What the parent sees</string>
     <string-array name="parent_sees_items">
         <item>Screen time by app</item>
@@ -206,7 +206,7 @@
         <item>How do I delete it?</item>
     </string-array>
     <string-array name="privacy_bodies">
-        <item>Only on this phone. The app has no internet permission, so it couldn\'t send data even if it tried.</item>
+        <item>Content only on this phone. The internet is used solely by the encrypted family sync: topic, time and minutes, never text.</item>
         <item>Settings, the agreement, requests for more time and signals (topic, time, severity). The PIN is encrypted in the phone\'s secure storage.</item>
         <item>Messages, typed text, screenshots, location. Screen protection looks at images in memory only and drops them right away.</item>
         <item>Settings › Delete all data. Uninstalling the app removes all of its data too.</item>
@@ -329,4 +329,44 @@
     <string name="unit_minutes_today">min today</string>
     <string name="approve_context">Today %1$s · limit %2$s · downtime %3$s</string>
     <string name="approve_context_no_downtime">Today %1$s · limit %2$s</string>
+    <!-- v1.0 sync & pairing -->
+    <string name="channel_requests">Requests</string>
+    <string name="channel_signals">Signals</string>
+    <string name="channel_system">System</string>
+    <string name="notif_request_title">%1$s asks for more time</string>
+    <string name="notif_request_body">+%1$d min</string>
+    <string name="notif_plus15">+15</string>
+    <string name="notif_signal_title">Signal: %1$s · %2$s</string>
+    <string name="notif_signal_body">You don\'t see the content, only the topic.</string>
+    <string name="notif_answer_yes">You got +%1$d min</string>
+    <string name="severity_short_high">high</string>
+    <string name="severity_short_medium">medium</string>
+    <string name="severity_short_low">low</string>
+    <string name="pairing_title">Connect the phones</string>
+    <string name="pairing_child_body">Scan it with Mum\'s or Dad\'s phone. Requests and signals then reach them too – encrypted, without content.</string>
+    <string name="pairing_qr_a11y">Pairing QR code</string>
+    <string name="pairing_code">Code: %1$s</string>
+    <string name="pairing_code_rules">The code is valid for 10 minutes and works only once.</string>
+    <string name="pairing_compare_child">Does the parent\'s phone show the same four symbols?</string>
+    <string name="pairing_compare_parent">Does your child\'s phone show the same four symbols?</string>
+    <string name="pairing_compare_body">If all four match, the connection is safe. If not, don\'t continue.</string>
+    <string name="pairing_match">They match</string>
+    <string name="pairing_no_match">They don\'t match</string>
+    <string name="pairing_pin_title">A parent enters the PIN on this phone.</string>
+    <string name="pairing_done">Connected</string>
+    <string name="pairing_scan_body">Scan the QR code from your child\'s phone.</string>
+    <string name="pairing_parent_wait">If they match, tap “They match” on your child\'s phone and enter your PIN there.</string>
+    <string name="pairing_no_server">No server is configured.</string>
+    <string name="pairing_failed">Couldn\'t connect. Check the internet connection and try again.</string>
+    <string name="pairing_parent_failed">Pairing failed. The code may have expired – get a new one on your child\'s phone.</string>
+    <string name="pairing_qr_mismatch">The QR code doesn\'t match the server\'s data. Don\'t continue; start again.</string>
+    <string name="pairing_row">Pairing</string>
+    <string name="pairing_row_on">Connected, encrypted</string>
+    <string name="pairing_row_off">Not connected yet</string>
+    <string name="pairing_connect_title">Connect to your child\'s phone</string>
+    <string name="pairing_connect_body">Scan the QR code on your child\'s phone (Settings → Pairing). Requests and signals then arrive here too, encrypted.</string>
+    <string name="pairing_scan">Scan QR code</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="child_request_pending_paired">Your parents were notified. You\'ll see their decision here.</string>
 </resources>

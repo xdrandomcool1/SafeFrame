@@ -125,7 +125,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                         RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.grantedMinutes ?: latest.minutes))
                         RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
                     },
-                    subtitle = if (pending) stringResource(R.string.child_request_pending_sub) else null,
+                    subtitle = if (pending) stringResource(
+                        if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
+                        else R.string.child_request_pending_sub
+                    ) else null,
                     icon = when (latest.status) {
                         RequestStatus.PENDING -> Icons.Outlined.Schedule
                         RequestStatus.APPROVED -> Icons.Outlined.CheckCircle

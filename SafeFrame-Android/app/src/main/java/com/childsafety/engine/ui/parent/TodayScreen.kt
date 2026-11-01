@@ -1,5 +1,8 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.pairing.ParentPairingScreen
+import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,6 +94,12 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
     val now = System.currentTimeMillis()
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     var answering by remember { mutableStateOf<TimeRequest?>(null) }
+    var pairing by remember { mutableStateOf(false) }
+    if (pairing) {
+        androidx.activity.compose.BackHandler { pairing = false }
+        ParentPairingScreen(onClose = { pairing = false })
+        return
+    }
     answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state) { answering = null } }
 
     Page(
@@ -98,14 +107,15 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         eyebrow = todayLabel(now),
         trailing = if (state.childName.isNotBlank()) ({ Avatar(state.childName.take(1).uppercase()) }) else null
     ) {
-        if (state.role == DeviceRole.PARENT) {
-            // A parent phone has no local child data until it is paired (sync, v1.0 pairing).
-            InsetGroup(footer = stringResource(R.string.parent_device_footer)) {
-                GroupRow(
-                    title = stringResource(R.string.parent_device_title),
-                    subtitle = stringResource(R.string.parent_device_body),
-                    icon = Icons.Outlined.Info
-                )
+        if (state.role == DeviceRole.PARENT && !FamilySync.isPaired) {
+            GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+                IconTile(SfIcons.Phone, tint = SfPalette.Mint, size = 44.dp, iconSize = 22.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(stringResource(R.string.pairing_connect_title), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.pairing_connect_body), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Sf.text75)
+                Spacer(Modifier.height(16.dp))
+                com.childsafety.engine.ui.components.PrimaryButton(stringResource(R.string.pairing_scan), onClick = { pairing = true })
             }
             return@Page
         }
@@ -243,12 +253,12 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CapsuleButton(
                 stringResource(R.string.request_deny),
-                onClick = { FamilyStore.answerRequest(request.id, approve = false) },
+                onClick = { FamilyActions.answer(request.id, approve = false) },
                 modifier = Modifier.weight(1f)
             )
             CapsuleButton(
                 stringResource(R.string.request_approve),
-                onClick = { FamilyStore.answerRequest(request.id, approve = true) },
+                onClick = { FamilyActions.answer(request.id, approve = true) },
                 modifier = Modifier.weight(1f),
                 filled = true,
                 icon = SfIcons.Check
@@ -267,7 +277,7 @@ private fun QuickActions(state: FamilyState, now: Long) {
             label = stringResource(R.string.quick_plus15),
             tint = SfPalette.Mint,
             modifier = Modifier.weight(1f),
-            onClick = { FamilyStore.addBonusMinutes(15) }
+            onClick = { FamilyActions.quick(FamilyActions.Quick.PLUS_15) }
         )
         QuickTile(
             icon = if (paused) Icons.Outlined.PlayArrow else SfIcons.Pause,
@@ -276,7 +286,7 @@ private fun QuickActions(state: FamilyState, now: Long) {
             modifier = Modifier.weight(1f),
             active = paused,
             onClick = {
-                FamilyStore.update { it.copy(pauseUntil = if (paused) 0 else System.currentTimeMillis() + 12 * 3_600_000L) }
+                FamilyActions.quick(if (paused) FamilyActions.Quick.PAUSE_END else FamilyActions.Quick.PAUSE_NOW)
             }
         )
         QuickTile(
@@ -285,7 +295,7 @@ private fun QuickActions(state: FamilyState, now: Long) {
             tint = SfPalette.Lilac,
             modifier = Modifier.weight(1f),
             active = bedtime,
-            onClick = { FamilyStore.update { it.copy(bedtimeFrom = if (bedtime) 0 else System.currentTimeMillis()) } }
+            onClick = { FamilyActions.quick(if (bedtime) FamilyActions.Quick.BEDTIME_END else FamilyActions.Quick.BEDTIME_NOW) }
         )
     }
 }

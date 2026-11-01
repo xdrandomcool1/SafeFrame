@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.ui.theme.SfPalette
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +82,7 @@ fun AgreementScreen(state: FamilyState, asParent: Boolean) {
                 text = stringResource(if (asParent) R.string.agreement_confirm_parent else R.string.agreement_confirm_child),
                 onClick = {
                     val now = System.currentTimeMillis()
-                    FamilyStore.update {
+                    FamilyActions.edit {
                         it.copy(
                             agreement = if (asParent) it.agreement.copy(parentConfirmedAt = now)
                             else it.agreement.copy(childConfirmedAt = now)
@@ -105,7 +106,7 @@ fun AgreementScreen(state: FamilyState, asParent: Boolean) {
             initial = agreement.rules.getOrNull(index) ?: "",
             canDelete = index >= 0,
             onSave = { text ->
-                FamilyStore.update {
+                FamilyActions.edit {
                     val rules = it.agreement.rules.toMutableList()
                     if (index >= 0) rules[index] = text else rules.add(text)
                     it.copy(agreement = it.agreement.copy(rules = rules, parentConfirmedAt = null, childConfirmedAt = null))
@@ -113,7 +114,7 @@ fun AgreementScreen(state: FamilyState, asParent: Boolean) {
                 editing = null
             },
             onDelete = {
-                FamilyStore.update {
+                FamilyActions.edit {
                     val rules = it.agreement.rules.toMutableList().apply { removeAt(index) }
                     it.copy(agreement = it.agreement.copy(rules = rules, parentConfirmedAt = null, childConfirmedAt = null))
                 }

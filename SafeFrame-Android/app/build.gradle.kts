@@ -13,10 +13,17 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 35
-        versionName = "0.10.0"
+        versionCode = 36
+        versionName = "0.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
+        val apiBase = System.getenv("SAFEFRAME_API_BASE_URL")
+            ?: Properties().apply {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) f.inputStream().use { load(it) }
+            }.getProperty("SAFEFRAME_API_BASE_URL", "")
+        buildConfigField("String", "SAFEFRAME_API_BASE_URL", "\"$apiBase\"")
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {
@@ -136,6 +143,13 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Pairing: QR generation (ZXing core) and scanning (CameraX + ML Kit, on-device model)
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")

@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.child
 
+import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,7 +116,7 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
             text = stringResource(R.string.ask_send, minutesPlural(minutes)),
             icon = SfIcons.Send,
             onClick = {
-                FamilyStore.requestMoreTime(minutes, reason)
+                FamilyActions.requestMoreTime(minutes, reason)
                 onDismiss()
             }
         )

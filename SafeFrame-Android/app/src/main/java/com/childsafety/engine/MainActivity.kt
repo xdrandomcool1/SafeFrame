@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity(), AppActions {
         super.onResume()
         refresh()
         UsageGuardService.startIfNeeded(this)
+        com.childsafety.engine.sync.FamilySync.syncNow()
     }
 
     override fun refresh() {

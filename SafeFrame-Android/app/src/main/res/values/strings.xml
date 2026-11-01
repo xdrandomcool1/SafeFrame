@@ -43,7 +43,7 @@
     <string name="onb_welcome_body">A SafeFrame a gyerek telefonján, helyben dolgozik. Ott segít, ahol számít, és nem olvas bele semmibe.</string>
     <string name="onb_welcome_cta">Kezdjük</string>
     <string-array name="welcome_points">
-        <item>Minden a telefonon marad. Semmi nem megy fel az internetre.</item>
+        <item>A tartalom soha nem hagyja el a telefont. A családi telefonok között csak titkosított jelzések és kérések mennek.</item>
         <item>A gyerek a pillanatban kap segítséget, nem utólag.</item>
         <item>Te jelzést kapsz: témát és időpontot, soha nem tartalmat.</item>
     </string-array>
@@ -95,7 +95,7 @@
         <item>Jelszavak és jelszómezők</item>
         <item>Hol jár a gyerek</item>
     </string-array>
-    <string name="never_footer">A SafeFrame nem használ internetet. Minden a telefonon marad.</string>
+    <string name="never_footer">A tartalom a telefonon marad. Ami a családi telefonok között megy, végponttól végpontig titkosított: a szerver sem tudja elolvasni.</string>
     <string name="parent_sees_header">Amit a szülő lát</string>
     <string-array name="parent_sees_items">
         <item>Képernyőidő appokra bontva</item>
@@ -216,7 +216,7 @@
         <item>Hogyan törölhetem?</item>
     </string-array>
     <string-array name="privacy_bodies">
-        <item>Csak ezen a telefonon. Az appnak nincs internet-engedélye, így nem is tudna adatot küldeni.</item>
+        <item>A tartalom csak ezen a telefonon. Az internetet kizárólag a titkosított családi szinkron használja: téma, időpont és percek, soha szöveg.</item>
         <item>A beállításokat, a megállapodást, a több időre vonatkozó kéréseket és a jelzéseket (téma, időpont, súlyosság). A PIN-t titkosítva, a telefon biztonsági tárolójában.</item>
         <item>Üzeneteket, begépelt szöveget, képernyőképeket, helyadatot. A képernyővédelem a képeket csak a memóriában nézi meg, és azonnal eldobja.</item>
         <item>Beállítások › Minden adat törlése. Ha törlöd az appot, minden adata vele együtt törlődik.</item>
@@ -344,4 +344,44 @@
     <string name="unit_minutes_today">perc ma</string>
     <string name="approve_context">Ma eddig %1$s · keret %2$s · pihenőidő %3$s</string>
     <string name="approve_context_no_downtime">Ma eddig %1$s · keret %2$s</string>
+    <!-- v1.0 sync & pairing -->
+    <string name="channel_requests">Kérések</string>
+    <string name="channel_signals">Jelzések</string>
+    <string name="channel_system">Rendszer</string>
+    <string name="notif_request_title">%1$s több időt kér</string>
+    <string name="notif_request_body">+%1$d perc</string>
+    <string name="notif_plus15">+15</string>
+    <string name="notif_signal_title">Jelzés: %1$s · %2$s</string>
+    <string name="notif_signal_body">A tartalmat nem látod, csak a témát.</string>
+    <string name="notif_answer_yes">Megkaptad: +%1$d perc</string>
+    <string name="severity_short_high">magas</string>
+    <string name="severity_short_medium">közepes</string>
+    <string name="severity_short_low">alacsony</string>
+    <string name="pairing_title">Kösd össze a telefonokat</string>
+    <string name="pairing_child_body">Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.</string>
+    <string name="pairing_qr_a11y">Párosító QR-kód</string>
+    <string name="pairing_code">Kód: %1$s</string>
+    <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható.</string>
+    <string name="pairing_compare_child">Ugyanez a négy jel látszik a szülő telefonján?</string>
+    <string name="pairing_compare_parent">Ugyanez a négy jel látszik a gyerek telefonján?</string>
+    <string name="pairing_compare_body">Ha mind a négy egyezik, a kapcsolat biztonságos. Ha nem, ne folytasd.</string>
+    <string name="pairing_match">Egyezik</string>
+    <string name="pairing_no_match">Nem egyezik</string>
+    <string name="pairing_pin_title">A szülő adja meg a PIN-kódot ezen a telefonon.</string>
+    <string name="pairing_done">Összekötve</string>
+    <string name="pairing_scan_body">Olvasd be a QR-kódot a gyerek telefonjáról.</string>
+    <string name="pairing_parent_wait">Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján, és add meg ott a PIN-kódodat.</string>
+    <string name="pairing_no_server">Nincs beállítva szerver.</string>
+    <string name="pairing_failed">Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra.</string>
+    <string name="pairing_parent_failed">Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján.</string>
+    <string name="pairing_qr_mismatch">A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra.</string>
+    <string name="pairing_row">Párosítás</string>
+    <string name="pairing_row_on">Összekötve, titkosítva</string>
+    <string name="pairing_row_off">Még nincs összekötve</string>
+    <string name="pairing_connect_title">Kösd össze a gyerek telefonjával</string>
+    <string name="pairing_connect_body">Olvasd be a QR-kódot a gyerek telefonján (Beállítások → Párosítás). Ezután a kérések és jelzések ide is megérkeznek, titkosítva.</string>
+    <string name="pairing_scan">QR-kód beolvasása</string>
+    <string name="close">Bezárás</string>
+    <string name="done">Kész</string>
+    <string name="child_request_pending_paired">A szüleid értesítést kaptak. Ha döntöttek, itt látod.</string>
 </resources>

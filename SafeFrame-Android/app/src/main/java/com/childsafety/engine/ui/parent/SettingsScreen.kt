@@ -1,5 +1,9 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfIcons
+import com.childsafety.engine.ui.pairing.ParentPairingScreen
+import com.childsafety.engine.ui.pairing.ChildPairingScreen
+import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.theme.SfPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
@@ -43,7 +47,7 @@ import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY }
+private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING }
 
 @Composable
 fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
@@ -56,6 +60,10 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
         SettingsPage.PIN -> { ChangePinScreen(actions, onDone = back, backLabel = settingsLabel); return }
         SettingsPage.PRIVACY -> { PrivacyScreen(onBack = back); return }
         SettingsPage.TRANSPARENCY -> { TransparencyScreen(state, backLabel = settingsLabel, onBack = back); return }
+        SettingsPage.PAIRING -> {
+            if (state.role == DeviceRole.CHILD) ChildPairingScreen(actions, onClose = back) else ParentPairingScreen(onClose = back)
+            return
+        }
         SettingsPage.MAIN -> Unit
     }
 
@@ -80,6 +88,17 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                 title = stringResource(R.string.settings_device),
                 value = stringResource(if (state.role == DeviceRole.CHILD) R.string.role_child_short else R.string.role_parent_short),
                 icon = Icons.Outlined.TipsAndUpdates
+            )
+        }
+
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.pairing_row),
+                subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),
+                icon = SfIcons.Phone,
+                iconTint = SfPalette.Mint,
+                showChevron = true,
+                onClick = { page = SettingsPage.PAIRING }
             )
         }
 
