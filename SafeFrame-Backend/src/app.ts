@@ -125,8 +125,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   });
 
-  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, _req, reply) => {
-    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code });
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, req, reply) => {
+    if (err instanceof HttpError) {
+      // The error code only (e.g. self_pairing): enough to diagnose a client, no request data.
+      req.log.info({ error: err.code }, 'request rejected');
+      return reply.status(err.status).send({ error: err.code });
+    }
     const status = err.statusCode ?? 500;
     if (status >= 500) app.log.error({ err: err.message }, 'unhandled');
     return reply.status(status).send({ error: status === 429 ? 'rate_limited' : status === 413 ? 'too_large' : 'error' });

@@ -42,13 +42,18 @@ enum Keychain {
     private static func base(_ account: String) -> [String: Any] {
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.childsafety.engine",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecUseDataProtectionKeychain as String: true
         ]
         if groupUsable, let group = AppGroup.keychainGroup { q[kSecAttrAccessGroup as String] = group }
         return q
     }
+
+    /// One namespace per app. A sideloading tool signs both apps with the same team-wide
+    /// keychain group, so the same service name would give the child and the parent app one
+    /// shared device identity (and the relay then refuses the pairing as self_pairing).
+    private static let service = AppFlavor.isParentApp ? "com.childsafety.parent" : "com.childsafety.engine"
 
     /// Unsigned simulator builds (CI tests) have no keychain-access-groups entitlement; there the
     /// items fall back to the app's default group instead of failing with -34018.

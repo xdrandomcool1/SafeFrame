@@ -43,6 +43,26 @@ final class FamilyActionsTests: XCTestCase {
         XCTAssertFalse(SharedStore.loadState().requests.contains { $0.id == 7 })
     }
 
+    func testParentKeepsOnlyTheNewestLocation() throws {
+        SharedStore.update { $0.role = .parent }
+        let now = Date().millis
+        FamilyActions.handle(try incoming(WireMessage.location, ["lat": 47.53, "lon": 19.28, "accuracy": 12.0, "speed": 5.0, "at": now]))
+        // An older position delivered late must not move the pin back.
+        FamilyActions.handle(try incoming(WireMessage.location, ["lat": 47.0, "lon": 19.0, "accuracy": 5.0, "speed": 0.0, "at": now - 60_000]))
+        let loc = try XCTUnwrap(SharedStore.loadState().location)
+        XCTAssertEqual(loc.latitude, 47.53, accuracy: 0.0001)
+        XCTAssertEqual(loc.kmh, 18)
+        XCTAssertEqual(loc.motion, .cycling)
+        // Out-of-range coordinates are dropped.
+        FamilyActions.handle(try incoming(WireMessage.location, ["lat": 123.0, "lon": 19.0, "accuracy": 5.0, "speed": 0.0, "at": now + 1]))
+        XCTAssertEqual(SharedStore.loadState().location?.atMillis, now)
+    }
+
+    func testChildIgnoresIncomingLocation() throws {
+        FamilyActions.handle(try incoming(WireMessage.location, ["lat": 47.5, "lon": 19.2, "accuracy": 5.0, "speed": 1.0, "at": Date().millis]))
+        XCTAssertNil(SharedStore.loadState().location)
+    }
+
     func testLimitsUpdateIsEnforcedLocally() throws {
         let limits = ["dailyLimitMinutes": 45, "downtime": ["startMinute": 1200, "endMinute": 420, "enabled": true],
                       "alwaysAllowed": [String](), "blockedCategories": [String]()] as [String: Any]

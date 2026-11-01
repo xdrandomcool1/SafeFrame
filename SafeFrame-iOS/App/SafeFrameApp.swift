@@ -22,6 +22,7 @@ struct SafeFrameApp: App {
             case .active:
                 model.becameActive()
                 model.startPolling()
+                if !AppFlavor.isParentApp && model.state.onboarded { LocationReporter.shared.start() }
             case .background:
                 // The parent view on the child's phone locks again when the app leaves the screen.
                 model.parentUnlocked = false
@@ -42,6 +43,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         application.registerForRemoteNotifications()
         BackgroundRefresh.register()
         if AppFlavor.isParentApp { WatchBridge.shared.activate() }
+        // Also runs when iOS relaunches the child app in the background for a location change.
+        else if AppModel.shared.state.onboarded { LocationReporter.shared.start() }
         return true
     }
 

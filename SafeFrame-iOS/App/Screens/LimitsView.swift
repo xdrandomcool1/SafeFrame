@@ -199,10 +199,10 @@ struct ScreenTimePendingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.screenTime == .entitlementPending ? L("Képernyőidő: jóváhagyás folyamatban") : L("Képernyőidő-hozzáférés kell"))
+            Text(model.screenTime == .entitlementPending ? L("Appzárolás: ebben a telepítésben nem érhető el") : L("Képernyőidő-hozzáférés kell"))
                 .font(SFFont.rowTitle).foregroundStyle(.white)
             Text(model.screenTime == .entitlementPending
-                 ? L("Az Apple még jóváhagyja a SafeFrame képernyőidő-jogosultságát. Addig a korlátok, kérések és jelzések működnek, az appok tiltása még nem.")
+                 ? L("Az appok zárolásához az Apple Family Controls jogosultsága kell, ami csak fizetős fejlesztői fiókkal érhető el. Ebben a változatban a korlátok, kérések, jelzések és a helyzet működnek, az appok zárolása nem.")
                  : L("Ezzel tudja a SafeFrame betartatni a korlátokat ezen a telefonon."))
                 .font(SFFont.footnote).foregroundStyle(SF.text62)
             if model.screenTime != .entitlementPending {

@@ -41,6 +41,13 @@ enum FamilyActions {
         await SyncService.shared.send(WireMessage.heartbeat, Wire.heartbeat(state: state, usage: SharedStore.loadUsage()))
     }
 
+    /// Child phone: the newest position, at most once a minute (LocationReporter throttles).
+    static func shareLocation(_ l: ChildLocation) async {
+        guard SharedStore.loadState().role == .child else { return }
+        SharedStore.update { $0.location = l }
+        await SyncService.shared.send(WireMessage.location, Wire.location(l))
+    }
+
     // MARK: Parent
 
     static func answer(requestId: Int64, approve: Bool, granted: Int? = nil, now: Date = Date()) async {
@@ -131,6 +138,12 @@ enum FamilyActions {
                 if let a = (body["action"] as? String).flatMap(Wire.QuickAction.init(rawValue:)) {
                     apply(a, to: &s, now: Date(millis: int64("at") ?? now.millis))
                 }
+
+            case WireMessage.location where s.role == .parent:
+                guard let lat = body["lat"] as? Double, let lon = body["lon"] as? Double, let at = int64("at"),
+                      abs(lat) <= 90, abs(lon) <= 180, at > (s.location?.atMillis ?? 0) else { return }
+                s.location = ChildLocation(latitude: lat, longitude: lon, accuracy: body["accuracy"] as? Double ?? 0,
+                                           speed: body["speed"] as? Double ?? -1, atMillis: at)
 
             case WireMessage.heartbeat where s.role == .parent:
                 if let name = body["childName"] as? String, !name.isEmpty { s.childName = name }

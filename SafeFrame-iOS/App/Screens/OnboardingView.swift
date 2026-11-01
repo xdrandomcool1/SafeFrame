@@ -3,11 +3,12 @@ import SwiftUI
 
 /// Child app (SafeFrame): welcome → name → permissions → keyboard → parent PIN → pairing.
 /// Parent app (SafeFrame Szülő): welcome → notifications → pairing (scan the child's QR).
+/// The last step hands over to RootView's pairing gate, which cannot be skipped.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var step = Step.welcome
     @State private var name = ""
-    @State private var pairing = false
+    @ObservedObject private var location = LocationReporter.shared
 
     enum Step { case welcome, name, permissions, keyboard, pin, pair }
 
@@ -24,9 +25,6 @@ struct OnboardingView: View {
             }
         }
         .animation(.smooth, value: step)
-        .fullScreenCover(isPresented: $pairing, onDismiss: finish) {
-            if AppFlavor.isParentApp { ParentPairingView() } else { ChildPairingView() }
-        }
     }
 
     private var welcome: some View {
@@ -58,13 +56,20 @@ struct OnboardingView: View {
     private var permissions: some View {
         OnboardingPage(title: L("Engedélyek"), body: AppFlavor.isParentApp
                        ? L("Az értesítésekből tudod meg azonnal, ha a gyerek több időt kér, vagy jelzés érkezik.")
-                       : L("A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. Az értesítésekből tudod meg, ha döntöttek a kérésedről."),
+                       : L("A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. A helyzeted és a sebességed a szüleid telefonjára megy, titkosítva. Az értesítésekből tudod meg, ha döntöttek a kérésedről."),
                        button: L("Tovább")) {
             VStack(spacing: 12) {
                 if !AppFlavor.isParentApp {
                     PermissionRow(title: L("Képernyőidő"), done: model.screenTime == .approved,
-                                  note: model.screenTime == .entitlementPending ? L("jóváhagyás folyamatban") : nil) {
+                                  note: model.screenTime == .entitlementPending ? L("ebben a telepítésben nem érhető el – az appzároláshoz fizetős Apple-fiók kell") : nil) {
                         Task { await model.requestScreenTime() }
+                    }
+                }
+                if !AppFlavor.isParentApp {
+                    PermissionRow(title: L("Helymeghatározás"), done: location.access == .always,
+                                  note: location.access == .whileUsing ? L("csak amíg az app nyitva van – válaszd a „Mindig” lehetőséget")
+                                      : location.access == .denied ? L("kikapcsolva – a Beállításokban engedélyezheted") : nil) {
+                        location.requestAccess()
                     }
                 }
                 PermissionRow(title: L("Értesítések"), done: false) {
@@ -95,15 +100,14 @@ struct OnboardingView: View {
                        ? L("Nyisd meg a gyerek telefonján a SafeFrame-et, és olvasd be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg.")
                        : L("A szülő telefonján a SafeFrame Szülő appal olvassátok be a QR-kódot. Mindkét telefonon ugyanaz a négy jel jelenik meg."),
                        button: AppFlavor.isParentApp ? L("QR-kód beolvasása") : L("QR-kód mutatása")) {
-            Button(L("Később")) { finish() }
-                .font(SFFont.body).foregroundStyle(SF.periwinkle)
-                .frame(maxWidth: .infinity)
-        } next: { pairing = true }
+            EmptyView()
+        } next: { finish() }
     }
 
     private func finish() {
         guard !model.state.onboarded else { return }
         model.completeOnboarding(childName: name)
+        if !AppFlavor.isParentApp { LocationReporter.shared.start() }
     }
 
     private func bullet(_ text: String) -> some View {

@@ -3,10 +3,33 @@ import CoreImage.CIFilterBuiltins
 import SafeFrameKit
 import SafeFrameSync
 import SwiftUI
+import UIKit
+
+/// What went wrong, in words a parent can act on (relay error codes: docs/PAIRING_PROTOCOL.md).
+enum PairingFailure {
+    static func message(_ error: Error) -> String {
+        if error is URLError { return L("Nincs internetkapcsolat. Ellenőrizd a Wi-Fit vagy a mobilnetet, és próbáld újra.") }
+        if case PairingError.qrKeyMismatch = error { return L("A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra.") }
+        guard let e = error as? RelayError else { return L("Váratlan hiba történt. Próbáld újra.") }
+        switch e.code {
+        case "rate_limited": return L("Túl sok próbálkozás. Várj egy percet, és próbáld újra.")
+        case "pairing_not_found", "pairing_expired": return L("A kód lejárt. Kérj újat a gyerek telefonján.")
+        case "already_claimed": return L("Ezt a kódot már beolvasták. Kérj újat a gyerek telefonján.")
+        case "wrong_code": return L("A kód nem egyezik. Olvasd be újra a QR-kódot.")
+        case "self_pairing": return L("A gyerek és a szülő app ugyanazt az azonosítót használja. Telepítsd újra a legújabb verziót mindkét appból.")
+        case "different_families", "not_parent": return L("Ez a telefon már egy másik családhoz tartozik. Előbb töröld az adatokat a Beállításokban.")
+        default:
+            if e.status == 0 { return L("Nincs internetkapcsolat. Ellenőrizd a Wi-Fit vagy a mobilnetet, és próbáld újra.") }
+            return LF("A szerver hibát jelzett (%@). Próbáld újra.", e.code.isEmpty ? String(e.status) : e.code)
+        }
+    }
+}
 
 /// Figma 8:219 "Kösd össze a telefonokat" on the child's phone: QR + code, then the four emoji,
-/// then the parent PIN (docs/PAIRING_PROTOCOL.md §3).
+/// then the parent PIN (docs/PAIRING_PROTOCOL.md §3). `closable: false` is the setup gate:
+/// nothing else in the app opens before the phones are paired.
 struct ChildPairingView: View {
+    var closable = true
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var invite: PairingInvite?
@@ -15,6 +38,8 @@ struct ChildPairingView: View {
     @State private var pin = ""
     @State private var error: String?
     @State private var session: ChildPairing?
+    @State private var attempt = 0
+    @State private var copied = false
 
     enum Step { case qr, compare, pin, done }
 
@@ -23,25 +48,29 @@ struct ChildPairingView: View {
             AuroraBackground(kind: .pairing)
             ScrollView {
                 VStack(spacing: 18) {
-                    HStack { Spacer(); CircleButton(icon: "x", size: 36, label: L("Bezárás")) { dismiss() } }
+                    if closable { HStack { Spacer(); CircleButton(icon: "x", size: 36, label: L("Bezárás")) { dismiss() } } }
                     Text(L("Kösd össze a telefonokat")).font(SFFont.largeTitle(30)).foregroundStyle(.white).multilineTextAlignment(.center)
+                        .padding(.top, closable ? 0 : 40)
                     switch step {
                     case .qr: qr
                     case .compare: compare
                     case .pin: pinEntry
                     case .done: done
                     }
-                    if let error { Text(error).font(SFFont.footnote).foregroundStyle(SF.sunset).multilineTextAlignment(.center) }
+                    if let error {
+                        Text(error).font(SFFont.footnote).foregroundStyle(SF.sunset).multilineTextAlignment(.center)
+                        if step == .qr { CapsuleButton(title: L("Új kód"), height: 46) { restart() } }
+                    }
                 }
                 .padding(20)
             }
         }
-        .task { await start() }
+        .task(id: attempt) { await start() }
     }
 
     private var qr: some View {
         VStack(spacing: 18) {
-            Text(L("Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül."))
+            Text(L("Olvasd be a SafeFrame Szülő appal anya vagy apa telefonján. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül."))
                 .font(SFFont.body).foregroundStyle(SF.text75).multilineTextAlignment(.center)
             VStack(spacing: 14) {
                 if let invite, let image = QRCode.image(invite.uri) {
@@ -55,12 +84,26 @@ struct ChildPairingView: View {
                     .frame(width: 220, height: 220)
                     .accessibilityLabel(L("Párosító QR-kód"))
                     Text(LF("Kód: %@", formatted(invite.code))).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                } else {
+                } else if error == nil {
                     ProgressView().tint(.white).frame(width: 220, height: 220)
                 }
             }
             .padding(24)
             .sfCard(RoundedRectangle(cornerRadius: 32, style: .continuous), fill: 0.12)
+            if let invite {
+                // Same phone or no camera at hand: the link carries exactly what the QR does.
+                HStack(spacing: 10) {
+                    ShareLink(item: invite.uri) {
+                        Label(L("Küldés"), systemImage: "square.and.arrow.up").font(SFFont.body).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity).frame(height: 46)
+                            .sfCard(Capsule(), fill: 0.14, shadow: false)
+                    }
+                    CapsuleButton(title: copied ? L("Kimásolva") : L("Link másolása"), height: 46) {
+                        UIPasteboard.general.string = invite.uri
+                        copied = true
+                    }
+                }
+            }
             Text(L("A kód 10 percig érvényes, és csak egyszer használható."))
                 .font(SFFont.footnote).foregroundStyle(SF.text60)
         }
@@ -73,7 +116,7 @@ struct ChildPairingView: View {
             Text(L("Ha mind a négy egyezik, a kapcsolat biztonságos. Ha nem, ne folytasd.")).font(SFFont.body).foregroundStyle(SF.text75)
                 .multilineTextAlignment(.center)
             HStack(spacing: 10) {
-                CapsuleButton(title: L("Nem egyezik"), height: 50) { dismiss() }
+                CapsuleButton(title: L("Nem egyezik"), height: 50) { restart() }
                 CapsuleButton(title: L("Egyezik"), icon: "check", filled: true, height: 50) { step = .pin }
             }
         }
@@ -85,6 +128,7 @@ struct ChildPairingView: View {
             PinPad(pin: $pin) { entered in
                 pin = ""
                 guard PinVault.check(entered) == .ok else { error = L("Ez nem a jó PIN-kód."); return }
+                error = nil
                 Task { await confirm() }
             }
         }
@@ -97,11 +141,16 @@ struct ChildPairingView: View {
             ListGroup {
                 ListRow(title: L("Szülő telefonja"), icon: "phone", iconColor: SF.mint, value: L("Összekötve"))
             }
-            PrimaryButton(title: L("Kész")) { dismiss() }
+            if closable { PrimaryButton(title: L("Kész")) { dismiss() } }
         }
     }
 
     private func formatted(_ code: String) -> String { String(code.prefix(3)) + "-" + String(code.suffix(3)) }
+
+    private func restart() {
+        invite = nil; emoji = nil; error = nil; copied = false; step = .qr
+        attempt += 1
+    }
 
     private func start() async {
         guard let api = SyncService.shared.api else { error = L("Nincs beállítva szerver."); return }
@@ -110,13 +159,26 @@ struct ChildPairingView: View {
         do {
             try await api.register()
             invite = try await s.start()
-            while step == .qr {
-                try await Task.sleep(for: .seconds(2))
-                if let e = try await s.poll() { emoji = e; step = .compare }
-            }
         } catch is CancellationError {
+            return
         } catch {
-            self.error = L("Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra.")
+            self.error = PairingFailure.message(error)
+            return
+        }
+        // Polls every 2 s; a dropped request is retried, a dead session asks for a new code.
+        var failures = 0
+        while step == .qr, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            do {
+                if let e = try await s.poll() { emoji = e; step = .compare }
+                failures = 0
+            } catch let e as RelayError where e.status == 404 || e.status == 410 {
+                self.error = L("A kód lejárt. Kérj új kódot.")
+                return
+            } catch {
+                failures += 1
+                if failures >= 5 { self.error = PairingFailure.message(error); return }
+            }
         }
     }
 
@@ -124,32 +186,36 @@ struct ChildPairingView: View {
         guard let session else { return }
         do {
             let secrets = try await session.confirm()
-            model.pairingCompleted(secrets)
             step = .done
+            model.pairingCompleted(secrets)
         } catch {
-            self.error = L("A párosítás nem fejeződött be. Kezdjétek újra.")
+            self.error = PairingFailure.message(error)
         }
     }
 }
 
-/// Parent phone: scan the child's QR, show the emoji, wait for the child's phone to confirm.
+/// Parent phone: scan the child's QR (or paste its link), show the emoji, wait for the child's
+/// phone to confirm.
 struct ParentPairingView: View {
+    var closable = true
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var emoji: [String]?
     @State private var finished = false
+    @State private var claiming = false
     @State private var error: String?
 
     var body: some View {
         ZStack {
             AuroraBackground(kind: .pairing)
             VStack(spacing: 18) {
-                HStack { Spacer(); CircleButton(icon: "x", size: 36, label: L("Bezárás")) { dismiss() } }
+                if closable { HStack { Spacer(); CircleButton(icon: "x", size: 36, label: L("Bezárás")) { dismiss() } } }
                 Text(L("Kösd össze a telefonokat")).font(SFFont.largeTitle(30)).foregroundStyle(.white).multilineTextAlignment(.center)
+                    .padding(.top, closable ? 0 : 40)
                 if finished {
                     SFIcon(name: "check", size: 44).foregroundStyle(.white).frame(width: 120, height: 120).background(SF.time, in: Circle())
                     Text(L("Összekötve. A kérések és jelzések ide érkeznek.")).font(SFFont.body).foregroundStyle(SF.text75)
-                    PrimaryButton(title: L("Kész")) { dismiss() }
+                    if closable { PrimaryButton(title: L("Kész")) { dismiss() } }
                 } else if let emoji {
                     Text(L("Ugyanez a négy jel látszik a gyerek telefonján?")).font(SFFont.title2).foregroundStyle(.white).multilineTextAlignment(.center)
                     EmojiCode(emoji: emoji)
@@ -158,10 +224,23 @@ struct ParentPairingView: View {
                     ProgressView().tint(.white)
                 } else {
                     Text(L("Olvasd be a QR-kódot a gyerek telefonjáról.")).font(SFFont.body).foregroundStyle(SF.text75)
-                    QRScanner { code in Task { await claim(code) } }
-                        .frame(height: 320)
-                        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(SF.hairline, lineWidth: 1) }
+                    ZStack {
+                        QRScanner { code in claim(code) }
+                        if claiming {
+                            Color.black.opacity(0.45)
+                            ProgressView().tint(.white)
+                        }
+                    }
+                    .frame(height: 320)
+                    .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(SF.hairline, lineWidth: 1) }
+                    CapsuleButton(title: L("Link beillesztése"), height: 46) {
+                        if let text = UIPasteboard.general.string, PairingInvite.parse(text) != nil {
+                            claim(text)
+                        } else {
+                            error = L("A vágólapon nincs SafeFrame párosító link. A gyerek telefonján koppints a „Link másolása” gombra.")
+                        }
+                    }
                 }
                 if let error { Text(error).font(SFFont.footnote).foregroundStyle(SF.sunset).multilineTextAlignment(.center) }
                 Spacer()
@@ -170,26 +249,42 @@ struct ParentPairingView: View {
         }
     }
 
-    private func claim(_ text: String) async {
-        guard emoji == nil, let invite = PairingInvite.parse(text) else { return }
-        guard let api = SyncService.shared.api else { error = L("Nincs beállítva szerver."); return }
-        let session = ParentPairing(api: api, existing: SyncService.family)
-        do {
-            try await api.register()
-            emoji = try await session.claim(invite)
-            while true {
-                try await Task.sleep(for: .seconds(2))
-                if let secrets = try await session.finish() {
-                    SharedStore.update { $0.role = .parent }
-                    model.pairingCompleted(secrets)
-                    finished = true
-                    return
+    /// The camera reports the same QR on every frame: only one claim may run at a time.
+    private func claim(_ text: String) {
+        guard emoji == nil, !claiming, let invite = PairingInvite.parse(text) else { return }
+        claiming = true
+        error = nil
+        Task {
+            defer { claiming = false }
+            guard let api = SyncService.shared.api else { error = L("Nincs beállítva szerver."); return }
+            let session = ParentPairing(api: api, existing: SyncService.family)
+            do {
+                try await api.register()
+                emoji = try await session.claim(invite)
+            } catch {
+                self.error = PairingFailure.message(error)
+                return
+            }
+            var failures = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                do {
+                    if let secrets = try await session.finish() {
+                        SharedStore.update { $0.role = .parent }
+                        model.pairingCompleted(secrets)
+                        finished = true
+                        return
+                    }
+                    failures = 0
+                } catch {
+                    failures += 1
+                    if failures >= 5 || (error as? RelayError)?.status == 404 {
+                        self.error = PairingFailure.message(error)
+                        emoji = nil
+                        return
+                    }
                 }
             }
-        } catch PairingError.qrKeyMismatch {
-            error = L("A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra.")
-        } catch {
-            self.error = L("Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján.")
         }
     }
 }

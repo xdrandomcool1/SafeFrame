@@ -72,7 +72,7 @@ ManagedSettings / DeviceActivity (iOS).
 ```
 
 Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_update`,
-`quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`.
+`quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`, `location`.
 
 ### Delivery rules
 
@@ -95,6 +95,7 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `agreement_update` | `{"agreement": Agreement, "revision": ms}` |
 | `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}` |
 | `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName"}` |
+| `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |
 
 Receivers apply them idempotently: a request id is added once, an answer only changes a
 `PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by

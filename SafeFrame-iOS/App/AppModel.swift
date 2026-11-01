@@ -176,6 +176,7 @@ final class AppModel: ObservableObject {
         ShieldPolicy.clear()
         ActivitySchedules.stop()
         LiveActivities.endAll()
+        LocationReporter.shared.stop()
         AppGroup.defaults.removeObject(forKey: "paired")
         SharedStore.saveState(FamilyState())
         SharedStore.saveUsage(UsageSnapshot())

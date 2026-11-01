@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var pairing = false
     @State private var showProtection = false
     @State private var showTransparency = false
+    @ObservedObject private var location = LocationReporter.shared
 
     var body: some View {
         Page(aurora: .parent) {
@@ -38,6 +39,9 @@ struct SettingsView: View {
                     RowSeparator()
                     ListRow(title: L("SafeFrame billentyűzet"), subtitle: L("Beállítások → Általános → Billentyűzet"),
                             icon: "doc", iconColor: SF.lilac, chevron: true, action: openSettings)
+                    RowSeparator()
+                    ListRow(title: L("Helyzet megosztása"), subtitle: locationSubtitle, icon: "pin", iconColor: SF.mint,
+                            chevron: true, action: { LocationReporter.shared.requestAccess() })
                     RowSeparator()
                     ListRow(title: L("Képernyővédelem"), subtitle: L("Felnőtt tartalmú képek eltakarása"),
                             icon: "eye", iconColor: SF.sunset, value: L("Androidon"), chevron: true, action: { showProtection = true })
@@ -81,6 +85,15 @@ struct SettingsView: View {
         .sheet(isPresented: $showTransparency) { NavigationStack { TransparencyView() } }
     }
 
+    private var locationSubtitle: String {
+        switch location.access {
+        case .always: L("Bekapcsolva – a szüleid látják, hol vagy")
+        case .whileUsing: L("Csak amíg az app nyitva van")
+        case .denied: L("Kikapcsolva")
+        case .notDetermined: L("Még nincs engedélyezve")
+        }
+    }
+
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
@@ -104,11 +117,19 @@ struct ScreenProtectionInfoView: View {
 
 /// "Mit lát a SafeFrame?" — always open to the child.
 struct TransparencyView: View {
+    @ObservedObject private var location = LocationReporter.shared
+
     var body: some View {
         Page(aurora: .child) {
             LargeTitle(title: L("Mit lát a SafeFrame?"))
             Text(L("Röviden és őszintén: mit figyel, mit nem, és mit kapnak meg a szüleid."))
                 .font(SFFont.body).foregroundStyle(SF.text75)
+            if AppFlavor.role == .child, location.access == .always || location.access == .whileUsing {
+                ListGroup {
+                    ListRow(title: L("A helyzeted meg van osztva a szüleiddel"), subtitle: L("Csak a legutolsó helyzet és a sebesség, titkosítva"),
+                            icon: "pin", iconColor: SF.mint)
+                }
+            }
             section(L("Amit figyel"), icon: "check", color: SF.mint, items: [
                 L("Mennyi ideig van nyitva egy app"),
                 L("Írás közben: bántás, titkolózás, személyes adatok, önbántás – csak a telefonon belül")
@@ -116,13 +137,14 @@ struct TransparencyView: View {
             section(L("Amit a szüleid megkapnak"), icon: "eye", color: SF.periwinkle, items: [
                 L("Témát, időpontot és súlyosságot – soha a szöveget"),
                 L("A kéréseidet: hány percet és miért"),
-                L("A mai használt időt")
+                L("A mai használt időt"),
+                L("Hol vagy és milyen gyorsan haladsz – ha engedélyezted a helymeghatározást")
             ])
             section(L("Amit soha nem lát és nem küld el"), icon: "x", color: .white, items: [
                 L("Üzenetek és begépelt szöveg"),
                 L("Képernyőképek, fotók, videók"),
                 L("Jelszavak"),
-                L("Hol jársz")
+                L("Merre jártál korábban: csak a legutolsó helyzet látszik, előzmény nincs")
             ])
             Text(L("Ami a telefonok között megy, végponttól végpontig titkosítva megy: a szerver sem tudja elolvasni."))
                 .font(SFFont.footnote).foregroundStyle(SF.text60).padding(.horizontal, 4)

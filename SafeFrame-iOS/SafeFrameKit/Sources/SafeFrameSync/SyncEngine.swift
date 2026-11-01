@@ -5,7 +5,7 @@ import SafeFrameKit
 public struct WireMessage: Sendable {
     public static let timeRequest = "time_request", timeAnswer = "time_answer", signal = "signal"
     public static let limitsUpdate = "limits_update", agreementUpdate = "agreement_update"
-    public static let quickAction = "quick_action", heartbeat = "heartbeat"
+    public static let quickAction = "quick_action", heartbeat = "heartbeat", location = "location"
 
     public let type: String
     /// JSON object bytes.

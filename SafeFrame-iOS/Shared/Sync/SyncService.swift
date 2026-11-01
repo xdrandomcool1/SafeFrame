@@ -28,6 +28,10 @@ enum Wire {
         return [key: obj, "revision": revision]
     }
 
+    static func location(_ l: ChildLocation) -> [String: Any] {
+        ["lat": l.latitude, "lon": l.longitude, "accuracy": l.accuracy, "speed": l.speed, "at": l.atMillis]
+    }
+
     static func heartbeat(state: FamilyState, usage: UsageSnapshot) -> [String: Any] {
         ["usedMinutes": usage.usedMinutes, "dayKey": usage.dayKey, "week": usage.week,
          "limitMinutes": state.limits.dailyLimitMinutes, "bonusMinutes": state.bonusMinutes,

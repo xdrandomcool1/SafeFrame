@@ -142,8 +142,40 @@ public struct FamilyState: Codable, Hashable, Sendable {
     /// "Alvásidő" pressed early: downtime starts now and lasts until the schedule ends.
     public var bedtimeFrom: Int64 = 0
     public var keyboardNudges = true
+    /// Parent phone: the child's last shared position (child phone: what it last sent).
+    public var location: ChildLocation?
 
     public init() {}
+}
+
+/// One position from the child's phone. Shared only after the child allowed location access,
+/// end-to-end encrypted like every other message.
+public struct ChildLocation: Codable, Hashable, Sendable {
+    public var latitude: Double
+    public var longitude: Double
+    /// Horizontal accuracy in metres.
+    public var accuracy: Double
+    /// Metres per second; negative when the phone could not tell.
+    public var speed: Double
+    public var atMillis: Int64
+
+    public init(latitude: Double, longitude: Double, accuracy: Double, speed: Double, atMillis: Int64) {
+        self.latitude = latitude; self.longitude = longitude; self.accuracy = accuracy; self.speed = speed; self.atMillis = atMillis
+    }
+
+    public var kmh: Int? { speed < 0 ? nil : Int((speed * 3.6).rounded()) }
+
+    public enum Motion: Sendable { case still, walking, cycling, vehicle, unknown }
+
+    public var motion: Motion {
+        guard let kmh else { return .unknown }
+        switch kmh {
+        case ..<2: return .still
+        case ..<8: return .walking
+        case ..<25: return .cycling
+        default: return .vehicle
+        }
+    }
 }
 
 public extension Date {

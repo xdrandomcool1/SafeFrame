@@ -76,10 +76,12 @@ targets:
           UIColorName: LaunchBackground
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [remote-notification, fetch]
+        UIBackgroundModes: [remote-notification, fetch, location]
         BGTaskSchedulerPermittedIdentifiers: [com.childsafety.refresh]
         NSSupportsLiveActivities: true
         NSCameraUsageDescription: A szülő telefonja ezzel olvassa be a párosító QR-kódot.
+        NSLocationWhenInUseUsageDescription: A szüleid látják, hol vagy és milyen gyorsan haladsz. Titkosítva megy, csak a párosított szülői telefon látja.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Így akkor is látják a szüleid, hol vagy, amikor az app nincs megnyitva. A kék jelzés mutatja, amikor megy.
         CFBundleURLTypes:
           - CFBundleURLName: com.childsafety.engine
             CFBundleURLSchemes: [safeframe]

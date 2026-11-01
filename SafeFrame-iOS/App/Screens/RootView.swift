@@ -8,22 +8,27 @@ struct RootView: View {
         Group {
             if !model.state.onboarded {
                 OnboardingView()
+            } else if !model.paired {
+                // Nothing to show, change or request before the two phones are paired.
+                if AppFlavor.isParentApp { ParentPairingView(closable: false) } else { ChildPairingView(closable: false) }
             } else if model.isParentView {
-                MainTabs(tabs: [.today, .limits, .agreement, .settings])
+                MainTabs(tabs: [.today, .location, .limits, .agreement, .settings])
             } else {
                 MainTabs(tabs: [.today, .agreement, .transparency])
             }
         }
         .animation(.smooth(duration: 0.25), value: model.isParentView)
+        .animation(.smooth(duration: 0.25), value: model.paired)
     }
 }
 
 enum AppTab: Hashable {
-    case today, limits, agreement, settings, transparency
+    case today, location, limits, agreement, settings, transparency
 
     var title: String {
         switch self {
         case .today: L("Ma")
+        case .location: L("Hol van?")
         case .limits: L("Korlátok")
         case .agreement: L("Megállapodás")
         case .settings: L("Beállítások")
@@ -34,6 +39,7 @@ enum AppTab: Hashable {
     var icon: String {
         switch self {
         case .today: "sun"
+        case .location: "pin"
         case .limits: "hourglass"
         case .agreement: "doc"
         case .settings: "gear"
@@ -76,6 +82,7 @@ struct MainTabs: View {
     private func screen(_ tab: AppTab) -> some View {
         switch tab {
         case .today: if model.isParentView { ParentTodayView() } else { ChildTodayView() }
+        case .location: LocationView()
         case .limits: LimitsView()
         case .agreement: AgreementView()
         case .settings: SettingsView()

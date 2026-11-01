@@ -155,6 +155,23 @@
         }
       }
     },
+    "%d km/h": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d km/h"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d km/h"
+          }
+        }
+      }
+    },
     "%d perc": {
       "extractionState": "manual",
       "localizations": {
@@ -376,19 +393,19 @@
         }
       }
     },
-    "A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. Az értesítésekből tudod meg, ha döntöttek a kérésedről.": {
+    "A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. A helyzeted és a sebességed a szüleid telefonjára megy, titkosítva. Az értesítésekből tudod meg, ha döntöttek a kérésedről.": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. Az értesítésekből tudod meg, ha döntöttek a kérésedről."
+            "value": "A Képernyőidő-hozzáféréssel tudja a SafeFrame betartatni a korlátokat. A helyzeted és a sebességed a szüleid telefonjára megy, titkosítva. Az értesítésekből tudod meg, ha döntöttek a kérésedről."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Screen Time access lets SafeFrame keep the limits. Notifications tell you when your request has been decided."
+            "value": "Screen Time access lets SafeFrame enforce the limits. Your location and speed go to your parents' phone, encrypted. Notifications tell you when they answer your request."
           }
         }
       }
@@ -495,6 +512,74 @@
         }
       }
     },
+    "A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your child's phone, allow SafeFrame to use location (\"Always\") and open the app once. Then you'll see here where they are and how fast they're moving."
+          }
+        }
+      }
+    },
+    "A gyerek és a szülő app ugyanazt az azonosítót használja. Telepítsd újra a legújabb verziót mindkét appból.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gyerek és a szülő app ugyanazt az azonosítót használja. Telepítsd újra a legújabb verziót mindkét appból."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The child and parent apps are using the same identity. Reinstall the latest version of both apps."
+          }
+        }
+      }
+    },
+    "A helyzet végponttól végpontig titkosítva érkezik a gyerek telefonjáról; a szerver nem látja. A gyerek az appban látja, hogy megosztja.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A helyzet végponttól végpontig titkosítva érkezik a gyerek telefonjáról; a szerver nem látja. A gyerek az appban látja, hogy megosztja."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The location arrives end-to-end encrypted from your child's phone; the server can't see it. Your child sees in the app that it's being shared."
+          }
+        }
+      }
+    },
+    "A helyzeted meg van osztva a szüleiddel": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A helyzeted meg van osztva a szüleiddel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your location is shared with your parents"
+          }
+        }
+      }
+    },
     "A kéréseidet: hány percet és miért": {
       "extractionState": "manual",
       "localizations": {
@@ -542,6 +627,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "The code is valid for 10 minutes and works only once."
+          }
+        }
+      }
+    },
+    "A kód lejárt. Kérj új kódot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kód lejárt. Kérj új kódot."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code has expired. Get a new code."
+          }
+        }
+      }
+    },
+    "A kód lejárt. Kérj újat a gyerek telefonján.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kód lejárt. Kérj újat a gyerek telefonján."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code has expired. Get a new one on your child's phone."
+          }
+        }
+      }
+    },
+    "A kód nem egyezik. Olvasd be újra a QR-kódot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A kód nem egyezik. Olvasd be újra a QR-kódot."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code doesn't match. Scan the QR code again."
           }
         }
       }
@@ -597,19 +733,19 @@
         }
       }
     },
-    "A párosítás nem fejeződött be. Kezdjétek újra.": {
+    "A szerver hibát jelzett (%@). Próbáld újra.": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A párosítás nem fejeződött be. Kezdjétek újra."
+            "value": "A szerver hibát jelzett (%@). Próbáld újra."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pairing didn't finish. Start again."
+            "value": "The server reported an error (%@). Try again."
           }
         }
       }
@@ -763,6 +899,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Content never leaves your child's phone."
+          }
+        }
+      }
+    },
+    "A vágólapon nincs SafeFrame párosító link. A gyerek telefonján koppints a „Link másolása” gombra.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A vágólapon nincs SafeFrame párosító link. A gyerek telefonján koppints a „Link másolása” gombra."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There's no SafeFrame pairing link on the clipboard. Tap \"Copy link\" on your child's phone."
           }
         }
       }
@@ -988,19 +1141,19 @@
         }
       }
     },
-    "Az Apple még jóváhagyja a SafeFrame képernyőidő-jogosultságát. Addig a korlátok, kérések és jelzések működnek, az appok tiltása még nem.": {
+    "Appzárolás: ebben a telepítésben nem érhető el": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Az Apple még jóváhagyja a SafeFrame képernyőidő-jogosultságát. Addig a korlátok, kérések és jelzések működnek, az appok tiltása még nem."
+            "value": "Appzárolás: ebben a telepítésben nem érhető el"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apple is still approving SafeFrame's Screen Time entitlement. Until then limits, requests and signals work, but blocking apps doesn't yet."
+            "value": "App blocking: not available in this install"
           }
         }
       }
@@ -1035,6 +1188,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set the app lists on your child's phone in Parent mode: app identifiers never leave that phone."
+          }
+        }
+      }
+    },
+    "Az appok zárolásához az Apple Family Controls jogosultsága kell, ami csak fizetős fejlesztői fiókkal érhető el. Ebben a változatban a korlátok, kérések, jelzések és a helyzet működnek, az appok zárolása nem.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az appok zárolásához az Apple Family Controls jogosultsága kell, ami csak fizetős fejlesztői fiókkal érhető el. Ebben a változatban a korlátok, kérések, jelzések és a helyzet működnek, az appok zárolása nem."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocking apps needs Apple's Family Controls entitlement, which requires a paid developer account. In this version limits, requests, alerts and location work; app blocking doesn't."
           }
         }
       }
@@ -1086,6 +1256,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finishing a game"
+          }
+        }
+      }
+    },
+    "Bekapcsolva – a szüleid látják, hol vagy": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekapcsolva – a szüleid látják, hol vagy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On – your parents can see where you are"
           }
         }
       }
@@ -1192,6 +1379,23 @@
         }
       }
     },
+    "Biciklin vagy rolleren": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biciklin vagy rolleren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On a bike or scooter"
+          }
+        }
+      }
+    },
     "Biztos elküldöd? Így hangzik annak, aki megkapja.": {
       "extractionState": "manual",
       "localizations": {
@@ -1226,6 +1430,23 @@
         }
       }
     },
+    "Csak a legutolsó helyzet és a sebesség, titkosítva": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csak a legutolsó helyzet és a sebesség, titkosítva"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only your latest location and speed, encrypted"
+          }
+        }
+      }
+    },
     "Csak a témát és az időpontot látod. A tartalom a gyerek telefonján marad, és ott sem mentődik.": {
       "extractionState": "manual",
       "localizations": {
@@ -1239,6 +1460,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "You only see the topic and the time. The content stays on your child's phone and isn't saved there either."
+          }
+        }
+      }
+    },
+    "Csak amíg az app nyitva van": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Csak amíg az app nyitva van"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only while the app is open"
           }
         }
       }
@@ -1566,6 +1804,23 @@
         }
       }
     },
+    "Ez a telefon már egy másik családhoz tartozik. Előbb töröld az adatokat a Beállításokban.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ez a telefon már egy másik családhoz tartozik. Előbb töröld az adatokat a Beállításokban."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone already belongs to another family. Erase its data in Settings first."
+          }
+        }
+      }
+    },
     "Ez nem a jó PIN-kód.": {
       "extractionState": "manual",
       "localizations": {
@@ -1630,6 +1885,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "On this phone and on the server"
+          }
+        }
+      }
+    },
+    "Ezt a kódot már beolvasták. Kérj újat a gyerek telefonján.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ezt a kódot már beolvasták. Kérj újat a gyerek telefonján."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This code has already been scanned. Get a new one on your child's phone."
           }
         }
       }
@@ -1753,6 +2025,23 @@
         }
       }
     },
+    "Frissítve": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frissítve"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated"
+          }
+        }
+      }
+    },
     "Frissült a családi állapot.": {
       "extractionState": "manual",
       "localizations": {
@@ -1766,6 +2055,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Family status updated."
+          }
+        }
+      }
+    },
+    "Gyalog": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gyalog"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walking"
           }
         }
       }
@@ -1940,6 +2246,23 @@
         }
       }
     },
+    "Helymeghatározás": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helymeghatározás"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        }
+      }
+    },
     "Helyreállító kód": {
       "extractionState": "manual",
       "localizations": {
@@ -1953,6 +2276,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recovery code"
+          }
+        }
+      }
+    },
+    "Helyzet megosztása": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helyzet megosztása"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share location"
           }
         }
       }
@@ -1974,19 +2314,36 @@
         }
       }
     },
-    "Hol jársz": {
+    "Hol vagy és milyen gyorsan haladsz – ha engedélyezted a helymeghatározást": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hol jársz"
+            "value": "Hol vagy és milyen gyorsan haladsz – ha engedélyezted a helymeghatározást"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Where you are"
+            "value": "Where you are and how fast you're moving – if you allowed location"
+          }
+        }
+      }
+    },
+    "Hol van?": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hol van?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where?"
           }
         }
       }
@@ -2144,6 +2501,23 @@
         }
       }
     },
+    "Járműben": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Járműben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In a vehicle"
+          }
+        }
+      }
+    },
     "Jóváhagyom · +%@": {
       "extractionState": "manual",
       "localizations": {
@@ -2263,6 +2637,23 @@
         }
       }
     },
+    "Kikapcsolva": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kikapcsolva"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
     "Kilépés a szülői módból": {
       "extractionState": "manual",
       "localizations": {
@@ -2276,6 +2667,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leave parent mode"
+          }
+        }
+      }
+    },
+    "Kimásolva": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kimásolva"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
           }
         }
       }
@@ -2395,23 +2803,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Screen Time access needed"
-          }
-        }
-      }
-    },
-    "Képernyőidő: jóváhagyás folyamatban": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Képernyőidő: jóváhagyás folyamatban"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Screen Time: approval pending"
           }
         }
       }
@@ -2569,23 +2960,6 @@
         }
       }
     },
-    "Később": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Később"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Later"
-          }
-        }
-      }
-    },
     "Kód: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2718,6 +3092,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Blocked categories"
+          }
+        }
+      }
+    },
+    "Link beillesztése": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link beillesztése"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste link"
+          }
+        }
+      }
+    },
+    "Link másolása": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link másolása"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy link"
           }
         }
       }
@@ -2875,6 +3283,23 @@
         }
       }
     },
+    "Megnyitás a Térképben": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Megnyitás a Térképben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Maps"
+          }
+        }
+      }
+    },
     "Megállapodás": {
       "extractionState": "manual",
       "localizations": {
@@ -3007,6 +3432,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save"
+          }
+        }
+      }
+    },
+    "Merre jártál korábban: csak a legutolsó helyzet látszik, előzmény nincs": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merre jártál korábban: csak a legutolsó helyzet látszik, előzmény nincs"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where you've been: only the latest location is visible, there's no history"
           }
         }
       }
@@ -3164,6 +3606,23 @@
         }
       }
     },
+    "Mozgás": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mozgás"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movement"
+          }
+        }
+      }
+    },
     "Mára ennyi volt": {
       "extractionState": "manual",
       "localizations": {
@@ -3228,6 +3687,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hasn't agreed yet"
+          }
+        }
+      }
+    },
+    "Még nincs engedélyezve": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Még nincs engedélyezve"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not allowed yet"
+          }
+        }
+      }
+    },
+    "Még nincs helyadat": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Még nincs helyadat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No location yet"
           }
         }
       }
@@ -3317,40 +3810,6 @@
         }
       }
     },
-    "Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján.": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pairing failed. The code may have expired – get a new one on your child's phone."
-          }
-        }
-      }
-    },
-    "Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra.": {
-      "extractionState": "manual",
-      "localizations": {
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't connect. Check the internet connection and try again."
-          }
-        }
-      }
-    },
     "Nincs": {
       "extractionState": "manual",
       "localizations": {
@@ -3381,6 +3840,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "No server is configured."
+          }
+        }
+      }
+    },
+    "Nincs internetkapcsolat. Ellenőrizd a Wi-Fit vagy a mobilnetet, és próbáld újra.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs internetkapcsolat. Ellenőrizd a Wi-Fit vagy a mobilnetet, és próbáld újra."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No internet connection. Check Wi-Fi or mobile data and try again."
           }
         }
       }
@@ -3470,19 +3946,19 @@
         }
       }
     },
-    "Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.": {
+    "Olvasd be a SafeFrame Szülő appal anya vagy apa telefonján. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül."
+            "value": "Olvasd be a SafeFrame Szülő appal anya vagy apa telefonján. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan it with Mum's or Dad's phone. Requests and signals then reach them too – encrypted, without content."
+            "value": "Scan it with the SafeFrame Parent app on mum's or dad's phone. Then requests and alerts reach them too – encrypted, without content."
           }
         }
       }
@@ -3640,6 +4116,23 @@
         }
       }
     },
+    "Pontosság": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pontosság"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accuracy"
+          }
+        }
+      }
+    },
     "Párosítás": {
       "extractionState": "manual",
       "localizations": {
@@ -3738,6 +4231,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "Régi adat: a telefon talán ki van kapcsolva vagy nincs neten.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Régi adat: a telefon talán ki van kapcsolva vagy nincs neten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old data: the phone may be off or offline."
           }
         }
       }
@@ -3857,6 +4367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "SafeFrame · Lock Screen"
+          }
+        }
+      }
+    },
+    "Sebesség": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sebesség"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed"
           }
         }
       }
@@ -4303,6 +4830,23 @@
         }
       }
     },
+    "Túl sok próbálkozás. Várj egy percet, és próbáld újra.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Túl sok próbálkozás. Várj egy percet, és próbáld újra."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many attempts. Wait a minute and try again."
+          }
+        }
+      }
+    },
     "Ugyanez a négy jel látszik a gyerek telefonján?": {
       "extractionState": "manual",
       "localizations": {
@@ -4367,6 +4911,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waiting…"
+          }
+        }
+      }
+    },
+    "Váratlan hiba történt. Próbáld újra.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Váratlan hiba történt. Próbáld újra."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something went wrong. Try again."
           }
         }
       }
@@ -4439,19 +5000,36 @@
         }
       }
     },
-    "jóváhagyás folyamatban": {
+    "csak amíg az app nyitva van – válaszd a „Mindig” lehetőséget": {
       "extractionState": "manual",
       "localizations": {
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "jóváhagyás folyamatban"
+            "value": "csak amíg az app nyitva van – válaszd a „Mindig” lehetőséget"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "approval pending"
+            "value": "only while the app is open – choose \"Always\""
+          }
+        }
+      }
+    },
+    "ebben a telepítésben nem érhető el – az appzároláshoz fizetős Apple-fiók kell": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ebben a telepítésben nem érhető el – az appzároláshoz fizetős Apple-fiók kell"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not available in this install – app blocking needs a paid Apple account"
           }
         }
       }
@@ -4469,6 +5047,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "limit %@"
+          }
+        }
+      }
+    },
+    "kikapcsolva – a Beállításokban engedélyezheted": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kikapcsolva – a Beállításokban engedélyezheted"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "off – you can turn it on in Settings"
           }
         }
       }
@@ -4554,6 +5149,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "now"
+          }
+        }
+      }
+    },
+    "nem ismert": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nem ismert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unknown"
           }
         }
       }
@@ -4690,6 +5302,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "waiting…"
+          }
+        }
+      }
+    },
+    "±%d m": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "±%d m"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "±%d m"
+          }
+        }
+      }
+    },
+    "Áll": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áll"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
           }
         }
       }
@@ -4911,6 +5557,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "It seems hard right now. If you'd like, the child helpline (116-111) will listen for free and anonymously."
+          }
+        }
+      }
+    },
+    "Új kód": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Új kód"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New code"
           }
         }
       }
