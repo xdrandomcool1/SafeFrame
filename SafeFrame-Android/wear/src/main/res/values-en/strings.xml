@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today">Today</string>
+    <string name="minutes_left">min left</string>
+    <string name="used_today">used today</string>
+    <string name="no_limit">No daily limit</string>
+    <string name="request_more">Ask for more time</string>
+    <string name="how_much">How much time?</string>
+    <string name="minutes">min</string>
+    <string name="minutes_value">%1$d min</string>
+    <string name="send">Send</string>
+    <string name="sent">Sent</string>
+    <string name="request_pending">Request sent: +%1$d min</string>
+    <string name="asks">%1$s asks for +%2$d min</string>
+    <string name="approve">OK</string>
+    <string name="plus15">+15 min</string>
+    <string name="deny">Not now</string>
+    <string name="pause">Pause now</string>
+    <string name="pause_end">End pause</string>
+    <string name="bedtime">Bedtime</string>
+    <string name="bedtime_end">End bedtime</string>
+    <string name="not_paired">Open SafeFrame on the phone and pair it.</string>
+    <string name="no_phone">Can\'t reach the phone. Keep it close with Bluetooth on.</string>
+    <string name="waiting">Getting data from the phone…</string>
+    <string name="tile_label">SafeFrame: today\'s time</string>
+    <string name="complication_label">SafeFrame: time left</string>
+    <string name="decrease">Less</string>
+    <string name="increase">More</string>
+</resources>

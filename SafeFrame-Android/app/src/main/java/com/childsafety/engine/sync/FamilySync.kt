@@ -76,6 +76,7 @@ object FamilySync {
     fun savePairing(secrets: FamilySecrets) {
         vault.put(FAMILY, JSONObject().put("familyId", secrets.familyId).put("key", WireCrypto.b64u(secrets.familyKey)).toString().toByteArray())
         _paired.value = true
+        Push.init(app) // re-sends the push token for this (possibly new) device identity
         syncNow()
     }
 

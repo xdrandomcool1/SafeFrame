@@ -7,7 +7,7 @@
 
 ```
 SafeFrame/
-├── SafeFrame-Android/      :app (phone), :core (shared Kotlin: models, crypto, classifier, sync); Wear OS app not built yet
+├── SafeFrame-Android/      :app (phone), :wear (Wear OS 3+), :core (shared Kotlin: models, crypto, classifier, sync, watch contract)
 ├── SafeFrame-iOS/          XcodeGen project.yml; app, extensions, watchOS app, SafeFrameKit (Swift package)
 ├── SafeFrame-Backend/      blind relay (TypeScript, Fastify, PostgreSQL)
 ├── codemagic.yaml          ios-simulator, ios-testflight, android, backend
@@ -24,7 +24,7 @@ SafeFrame/
 | Watch apps | watch | yes, via phone | Mirror of the paired phone over WatchConnectivity / Wear Data Layer. Never talk to the backend. |
 | Widgets, Live Activities, tiles | phone | yes (local) | Read the App Group / DataStore snapshot written by the app. |
 | Notification Service Extension (iOS) | phone | yes, after decrypting | Decrypts the push blob with the family key and renders the alert locally (only with APNs credentials; the sideloaded builds poll instead). |
-| Sync rounds (both platforms) | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min / iOS background refresh). Android has no FCM yet. |
+| Sync rounds (both platforms) | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min / iOS background refresh). Android adds FCM wake-ups when the build has a Firebase project (sync/Push.kt). |
 | Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
 
 ## Shared domain model (Kotlin ⇄ Swift, same JSON)
@@ -133,6 +133,11 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
   phone's maps app; no map SDK), Quick Settings tiles (Szünet / Alvásidő / +15) and a Glance
   widget (2×2, 4×1, 4×2). Child phone: location via `LocationManager` PendingIntent updates,
   time left in the limit guard's ongoing notification (the Live Activity counterpart).
+- **Wear OS** (`:wear`, same applicationId and key as the phone) – child: time ring and a
+  rotary-crown minute picker; parent: Ma, the pending request with Mehet / +15 / Most nem, quick
+  actions; a tile and a complication (SHORT_TEXT, RANGED_VALUE). State comes from the phone as one
+  Data Layer item (`/safeframe/state`, `core/watch/WatchContract.kt`), actions go back as messages
+  (`/safeframe/action`). No INTERNET permission.
 - **iOS** – Swift 6, SwiftUI, iOS 17+ (iOS 26 SDK, native Liquid Glass with material fallback),
   FamilyControls / ManagedSettings / DeviceActivity. Keyboard extension makes **no network
   calls**. Built on Codemagic.

@@ -204,10 +204,12 @@ workflows:
         script: |
           cd SafeFrame-Android
           chmod +x gradlew
-          ./gradlew :core:test testReleaseUnitTest assembleRelease bundleRelease --stacktrace
+          ./gradlew :core:test testReleaseUnitTest assembleRelease bundleRelease --stacktrace   # :app and :wear
     artifacts:
       - SafeFrame-Android/app/build/outputs/apk/release/*.apk
       - SafeFrame-Android/app/build/outputs/bundle/release/*.aab
+      - SafeFrame-Android/wear/build/outputs/apk/release/*.apk
+      - SafeFrame-Android/wear/build/outputs/bundle/release/*.aab
       - SafeFrame-Android/**/build/test-results/**/*.xml
 
   backend:

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SafeFrame</string>
+    <string name="today">Ma</string>
+    <string name="minutes_left">perc maradt</string>
+    <string name="used_today">ma használva</string>
+    <string name="no_limit">Nincs napi keret</string>
+    <string name="request_more">Több időt kérek</string>
+    <string name="how_much">Mennyi idő?</string>
+    <string name="minutes">perc</string>
+    <string name="minutes_value">%1$d perc</string>
+    <string name="send">Küldés</string>
+    <string name="sent">Elküldve</string>
+    <string name="request_pending">Kérés elküldve: +%1$d perc</string>
+    <string name="asks">%1$s +%2$d percet kér</string>
+    <string name="approve">Mehet</string>
+    <string name="plus15">+15 perc</string>
+    <string name="deny">Most nem</string>
+    <string name="pause">Szünet most</string>
+    <string name="pause_end">Szünet vége</string>
+    <string name="bedtime">Alvásidő</string>
+    <string name="bedtime_end">Alvásidő vége</string>
+    <string name="not_paired">Nyisd meg a SafeFrame-et a telefonon, és párosítsd.</string>
+    <string name="no_phone">Nem érem el a telefont. Legyen a közelben, Bluetooth bekapcsolva.</string>
+    <string name="waiting">Adatok a telefonról…</string>
+    <string name="tile_label">SafeFrame: mai idő</string>
+    <string name="complication_label">SafeFrame: hátralévő idő</string>
+    <string name="decrease">Kevesebb</string>
+    <string name="increase">Több</string>
+</resources>

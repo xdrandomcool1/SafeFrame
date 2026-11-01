@@ -52,8 +52,18 @@ ads and no third-party trackers.
 
 - iOS: APNs carries only the ciphertext (`mutable-content`); the Notification Service Extension
   decrypts it on the phone and writes the visible text.
-- Android: FCM data-only messages with the ciphertext; the app decrypts and shows the
-  notification itself.
+- Android (optional, only when the build has a Firebase project): FCM data-only wake-ups with the
+  family id, a cursor and the ciphertext; the app syncs, decrypts and shows the notification
+  itself. Firebase is started by the app only in that case; Analytics is not included and delivery
+  metrics export is off. Google sees the push token and the timing of wake-ups, never content.
+- Without push the apps poll the relay; nothing goes to Google or Apple.
+
+## Watches
+
+The Apple Watch and Wear OS apps have no network access of their own. The paired phone sends them
+what its own screen shows (minutes, the pending request, the latest signal title) over
+WatchConnectivity / the Wear Data Layer, and executes their buttons with the same rules as the
+phone (a child's watch can only ask for time).
 - **Exception, opt-in only:** an ActivityKit Live Activity started by push (push-to-start)
   cannot be end-to-end encrypted. SafeFrame does not use it by default; Live Activities are
   started and updated locally on the phone. If push-to-start is ever enabled it may only carry

@@ -13,8 +13,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 38
-        versionName = "1.0.0"
+        versionCode = 39
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -24,6 +24,15 @@ android {
                 if (f.exists()) f.inputStream().use { load(it) }
             }.getProperty("SAFEFRAME_API_BASE_URL", "")
         buildConfigField("String", "SAFEFRAME_API_BASE_URL", "\"$apiBase\"")
+        // Optional FCM (instant notifications). Firebase project values, not secrets; empty = polling only.
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        listOf("FCM_PROJECT_ID", "FCM_APP_ID", "FCM_API_KEY", "FCM_SENDER_ID").forEach { key ->
+            val value = System.getenv(key) ?: localProps.getProperty(key, "")
+            buildConfigField("String", key, "\"$value\"")
+        }
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {
@@ -135,6 +144,11 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     // Home-screen widgets (Glance, Figma 13:3)
     implementation("androidx.glance:glance-appwidget:1.1.0")
+    // Wear OS watch app: state to the watch and actions back (Data Layer, no network on the watch)
+    implementation("com.google.android.gms:play-services-wearable:18.1.0")
+    // Optional instant push (data-only wake-ups); initialised only when configured, see sync/Push.kt
+    implementation(platform("com.google.firebase:firebase-bom:32.8.1"))
+    implementation("com.google.firebase:firebase-messaging")
 
     // Jetpack Compose
     val composeBom = platform("androidx.compose:compose-bom:2024.04.01")

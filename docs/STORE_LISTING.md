@@ -18,6 +18,7 @@
 | `INTERNET` | Only for the end-to-end encrypted family sync (requests, answers, limit changes, signals, the child's latest position). | Privacy screen. |
 | `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Child phone only: the parent's "Hol van?" shows the child's latest position and speed, end-to-end encrypted. No history is kept anywhere. | Onboarding "Helymeghatározás" step, Settings → Helyzet megosztása, "Mit lát?". |
 | `ACCESS_BACKGROUND_LOCATION` | So "Hol van?" stays current when SafeFrame is closed (the core purpose of the feature for a parent). Requested as a separate step after foreground access, with the explanation first. Play requires the background-location declaration form and a video of the prominent disclosure. | Same steps; the system dialog "Mindig engedélyezés". |
+| Wear OS app | Mirrors the phone over the Data Layer; no network permission. Uploaded as a Wear OS release of the same app (own versionCode 1000+). | Watch app, tile, complication. |
 | Quick Settings tiles, home-screen widget | Parent phone: "Szünet most", "Alvásidő", "+15 perc" send an encrypted quick action; on a child phone they are unavailable. | System tile picker / widget picker. |
 
 Target SDK: the current Play requirement at release (bump `targetSdk` in

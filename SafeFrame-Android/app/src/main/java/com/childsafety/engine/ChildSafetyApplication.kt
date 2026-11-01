@@ -45,6 +45,7 @@ class ChildSafetyApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         com.childsafety.engine.sync.FamilySync.init(this)
+        com.childsafety.engine.sync.Push.init(this)
         com.childsafety.engine.sync.SyncNotifications.createChannels(this)
         // Crash handler first and synchronously: it must cover everything that follows.
         // Crash reports stay in filesDir/crash_log.txt; nothing is uploaded.

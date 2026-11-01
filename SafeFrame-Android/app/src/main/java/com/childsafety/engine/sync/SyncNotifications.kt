@@ -117,7 +117,7 @@ object SyncNotifications {
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
     }
 
-    private fun severityRes(s: Severity) = when (s) {
+    fun severityRes(s: Severity) = when (s) {
         Severity.HIGH -> R.string.severity_short_high
         Severity.MEDIUM -> R.string.severity_short_medium
         Severity.LOW -> R.string.severity_short_low

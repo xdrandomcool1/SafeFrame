@@ -198,13 +198,15 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var pending: Job? = null
 
-        /** Coalesces bursts (a sync applying several messages) into one redraw. */
+        /** Coalesces bursts (a sync applying several messages) into one redraw of the widget and the watch. */
         fun requestUpdate(context: Context) {
             val app = context.applicationContext
             pending?.cancel()
             pending = scope.launch {
                 delay(800)
                 runCatching { SafeFrameWidget().updateAll(app) }
+                // The watch shows the same numbers; one debounce covers both.
+                com.childsafety.engine.wear.WatchBridge.push(app)
             }
         }
     }

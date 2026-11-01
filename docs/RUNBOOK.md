@@ -39,6 +39,24 @@ it later, put the real files into `secrets/`, set `APNS_*` in `.env`, `docker co
 Do **not** expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`,
 `/devices*`, `/pairing*`, `/families*`.
 
+## Enable Android push (FCM, optional)
+
+Without it the Android apps poll (every few seconds while open, every 15 minutes in the
+background). With it the relay sends a data-only wake-up and the phone syncs at once.
+
+1. <https://console.firebase.google.com> → Add project (Analytics off) → Add app → Android,
+   package `com.childsafety.engine`. Skip downloading `google-services.json`; the app does not use
+   the Gradle plugin.
+2. Project settings → General → the Android app: copy **App ID**, **Project ID**, **Web API key**
+   and (Cloud Messaging tab) **Sender ID** into `SafeFrame-Android/local.properties`:
+   `FCM_APP_ID=…`, `FCM_PROJECT_ID=…`, `FCM_API_KEY=…`, `FCM_SENDER_ID=…` (or the same names in
+   the Codemagic `android_signing` group). These identify the project; they are not secrets, but
+   keep them out of git anyway. Rebuild the APK.
+3. Project settings → Service accounts → Generate new private key. Copy the JSON to the relay:
+   `secrets/fcm_service_account.json` (owner `1000:1000`), then `docker compose up -d api`.
+4. Check: after a time request, `safeframe_push_total{platform="android",result="sent"}` grows on
+   `/metrics` (from inside the LAN).
+
 ## Upgrade
 
 ```bash
