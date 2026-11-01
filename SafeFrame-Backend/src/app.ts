@@ -4,6 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import { Counter, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
 import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
+import type { GoogleVerifier } from './google.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
@@ -26,6 +27,8 @@ export interface AppDeps {
   trustProxy?: boolean;
   /** Per-device/IP requests per minute. */
   rateLimitPerMinute?: number;
+  /** Verifies Google ID tokens; absent = sign-in is off (`/accounts/*` answer 404). */
+  google?: GoogleVerifier;
 }
 
 declare module 'fastify' {
@@ -172,7 +175,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // --- public ---
-  app.get('/health', async () => ({ ok: true, version: '1.0.0' }));
+  app.get('/health', async () => ({ ok: true, version: '1.1.0' }));
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
@@ -420,6 +423,82 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await requireMember(req.params.id, device.id);
     const body = parse(z.object({ cursor: z.number().int().nonnegative() }), req.body);
     await store.setAckCursor(req.params.id, device.id, body.cursor);
+    return reply.status(204).send();
+  });
+
+  // --- optional parent account: Google sign-in + code-locked family backup ---
+  // The relay stores a hash of the Google subject, the device link and an opaque blob per family.
+  // Restoring needs the proof key from inside the blob, so a Google account alone is not enough.
+  const accountIdFor = (sub: string) => `a_${sha256(`google:${sub}`).toString('base64url').slice(0, 22)}`;
+
+  async function requireAccount(deviceId: string) {
+    const accountId = await store.accountOf(deviceId);
+    if (!accountId) throw new HttpError(403, 'no_account');
+    return accountId;
+  }
+
+  app.post('/accounts/google', async (req, reply) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const body = parse(z.object({ idToken: z.string().min(20).max(4096) }), req.body);
+    let sub: string;
+    try {
+      sub = (await deps.google(body.idToken)).sub;
+    } catch {
+      throw new HttpError(401, 'bad_id_token');
+    }
+    const accountId = accountIdFor(sub);
+    await store.linkAccount(accountId, device.id, now());
+    const backups = await store.backups(accountId);
+    return reply.send({ accountId, backups: backups.map((b) => ({ familyId: b.familyId, updatedAt: b.updatedAt })) });
+  });
+
+  app.get('/accounts/backups', async (req) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const accountId = await requireAccount(device.id);
+    const rows = await store.backups(accountId);
+    return { backups: rows.map((b) => ({ familyId: b.familyId, blob: b.blob, updatedAt: b.updatedAt })) };
+  });
+
+  app.put<{ Params: { familyId: string } }>('/accounts/backups/:familyId', async (req, reply) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const accountId = await requireAccount(device.id);
+    const { me } = await requireMember(req.params.familyId, device.id);
+    if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    const body = parse(z.object({ blob: b64uBlob, verifier: b64uKey }), req.body);
+    await store.putBackup({ accountId, familyId: req.params.familyId, blob: body.blob, verifier: body.verifier, updatedAt: now() });
+    return reply.status(204).send();
+  });
+
+  app.post('/accounts/restore', async (req, reply) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const accountId = await requireAccount(device.id);
+    const body = parse(z.object({ familyId: z.string().min(1).max(64), proof: b64uKey }), req.body);
+    const backup = (await store.backups(accountId)).find((b) => b.familyId === body.familyId);
+    if (!backup) throw new HttpError(404, 'no_backup');
+    const expected = Buffer.from(backup.verifier, 'base64url');
+    const given = sha256(Buffer.from(body.proof, 'base64url'));
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw new HttpError(403, 'wrong_proof');
+    const current = await store.familyOf(device.id);
+    if (current && current !== body.familyId) throw new HttpError(409, 'different_families');
+    // The new phone replaces this account's old phone(s) in the family: a lost phone loses access.
+    const members = await store.members(body.familyId);
+    const mine = new Set(await store.accountDevices(accountId));
+    for (const m of members) {
+      if (m.deviceId !== device.id && m.role === 'PARENT' && mine.has(m.deviceId)) await store.removeMember(body.familyId, m.deviceId);
+    }
+    await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
+    return reply.send({ familyId: body.familyId });
+  });
+
+  app.delete('/accounts/me', async (req, reply) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const accountId = await store.accountOf(device.id);
+    if (accountId) await store.deleteAccount(accountId);
     return reply.status(204).send();
   });
 

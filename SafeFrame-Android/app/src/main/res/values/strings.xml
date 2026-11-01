@@ -479,4 +479,26 @@
     <string name="onb2_why_protect">Amíg be van kapcsolva, az app nem törölhető. Ha valaki kikapcsolja, a szülő jelzést kap.</string>
     <string name="settings_protect_sub">Kikapcsolva a SafeFrame törölhető erről a telefonról.</string>
     <string name="onb2_perm_go">Bekapcsolás</string>
+
+    <!-- Google sign-in, family backup and restore -->
+    <string name="account_header">Fiók és mentés</string>
+    <string name="account_footer">Új telefonon a Google-fiókkal és a visszaállító kóddal visszakapod a családot, újrapárosítás nélkül. A szerver csak titkosított mentést lát; a kódot nem ismeri.</string>
+    <string name="account_sign_in">Belépés Google-lel</string>
+    <string name="account_sign_in_sub">A család visszaállításához új telefonon</string>
+    <string name="account_backup_on">Mentés bekapcsolva</string>
+    <string name="account_new_code">Új visszaállító kód</string>
+    <string name="account_sign_out">Kilépés és mentés törlése</string>
+    <string name="account_code_title">Visszaállító kód</string>
+    <string name="account_code_body">Új telefonon a Google-belépés után ezt kell megadnod. Írd fel, és tedd el biztos helyre. Mi nem tudjuk visszaadni.</string>
+    <string name="account_err_no_google">Nincs Google-fiók ezen a telefonon. Add hozzá a telefon Beállításaiban.</string>
+    <string name="account_err_code">Ez a kód nem nyitja a mentést. Nézd meg még egyszer.</string>
+    <string name="account_err_disabled">A szerveren nincs bekapcsolva a Google-belépés.</string>
+    <string name="account_err_google">A Google-belépés nem sikerült. Próbáld újra.</string>
+    <string name="restore_entry">Visszaállítás Google-fiókból</string>
+    <string name="restore_title">Visszaállítás</string>
+    <string name="restore_body">Lépj be ugyanazzal a Google-fiókkal, amivel a régi telefonon a mentést bekapcsoltad.</string>
+    <string name="restore_none">Ehhez a Google-fiókhoz nincs mentés. Állítsd be a telefont újként, és párosítsd a gyerek telefonjával.</string>
+    <string name="restore_code_body">Megvan a mentés. Add meg a 12 karakteres visszaállító kódot.</string>
+    <string name="restore_cta">Visszaállítás</string>
+    <string name="restore_cancel">Mégsem, új beállítás</string>
 </resources>

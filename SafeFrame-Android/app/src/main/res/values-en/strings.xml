@@ -464,4 +464,26 @@
     <string name="onb2_why_protect">While on, the app cannot be uninstalled. If someone turns it off, the parent gets a signal.</string>
     <string name="settings_protect_sub">When off, SafeFrame can be uninstalled from this phone.</string>
     <string name="onb2_perm_go">Turn on</string>
+
+    <!-- Google sign-in, family backup and restore -->
+    <string name="account_header">Account and backup</string>
+    <string name="account_footer">On a new phone, your Google account and the restore code bring the family back without pairing again. The server only sees an encrypted backup; it never learns the code.</string>
+    <string name="account_sign_in">Sign in with Google</string>
+    <string name="account_sign_in_sub">To restore the family on a new phone</string>
+    <string name="account_backup_on">Backup is on</string>
+    <string name="account_new_code">New restore code</string>
+    <string name="account_sign_out">Sign out and delete backup</string>
+    <string name="account_code_title">Restore code</string>
+    <string name="account_code_body">You\'ll need this on a new phone after signing in with Google. Write it down and keep it safe. We cannot give it back.</string>
+    <string name="account_err_no_google">There is no Google account on this phone. Add one in the phone\'s Settings.</string>
+    <string name="account_err_code">This code does not open the backup. Check it again.</string>
+    <string name="account_err_disabled">Google sign-in is not turned on on the server.</string>
+    <string name="account_err_google">Google sign-in failed. Try again.</string>
+    <string name="restore_entry">Restore from Google account</string>
+    <string name="restore_title">Restore</string>
+    <string name="restore_body">Sign in with the Google account you turned the backup on with on your old phone.</string>
+    <string name="restore_none">There is no backup for this Google account. Set this phone up as new and pair it with your child\'s phone.</string>
+    <string name="restore_code_body">Backup found. Enter the 12-character restore code.</string>
+    <string name="restore_cta">Restore</string>
+    <string name="restore_cancel">Cancel, set up as new</string>
 </resources>

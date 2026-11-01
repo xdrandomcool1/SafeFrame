@@ -125,3 +125,23 @@ SAS emoji list (index 0–63):
   family key.
 - `DELETE /devices/:id` (the device itself) erases the device row, push token, nonces, its
   membership, its unacked mailbox rows and, if it was the last member, the family.
+
+## Restore with Google (optional)
+
+A parent phone can keep a code-locked copy of the family key on the relay
+(`core/crypto/FamilyBackup.kt`, `SafeFrameSync/FamilyBackup.swift`, vectors in
+`docs/test-vectors/backup.json`):
+
+1. `POST /accounts/google {idToken}` (signed device request). The relay verifies the Google ID
+   token (RS256, `aud` in `GOOGLE_CLIENT_IDS`) and links the device to account
+   `a_` + base64url(SHA-256("google:" + sub))[0..22).
+2. Backup: code = 12 Crockford base32 characters (60 bits), shown as `XXXX-XXXX-XXXX`.
+   key = PBKDF2-HMAC-SHA256(normalized code, 16-byte salt, 600 000) →
+   ChaCha20-Poly1305(nonce 12, AAD `safeframe-backup-v1|<familyId>`) over
+   `{"familyId","key"}`. blob = base64url(JSON `{v, iter, salt, nonce, ct}`).
+   proof = HKDF-SHA256(familyKey, salt = empty, info `safeframe/restore-proof/v1`, 32);
+   `PUT /accounts/backups/:familyId {blob, verifier = base64url(SHA-256(proof))}` (parent members only).
+3. Restore on a new phone: sign in, `GET /accounts/backups`, open the newest blob with the code,
+   `POST /accounts/restore {familyId, proof}`. The relay checks SHA-256(proof) against the
+   verifier, removes the account's other parent devices from the family and adds this one.
+

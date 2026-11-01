@@ -12,6 +12,7 @@ struct OnboardingView: View {
     @State private var step = Step.welcome
     @State private var forward = true
     @State private var name = ""
+    @State private var restoring = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Step: Hashable { case welcome, name, promise, permissions, pin, ready }
@@ -32,7 +33,8 @@ struct OnboardingView: View {
                 }
                 ZStack {
                     switch step {
-                    case .welcome: WelcomeStep(next: next)
+                    case .welcome:
+                        WelcomeStep(next: next, restore: AppFlavor.isParentApp && ParentAccount.isConfigured ? { restoring = true } : nil)
                     case .name: NameStep(name: $name, next: next)
                     case .promise: PromiseStep(next: next)
                     case .permissions: PermissionsStep(next: next)
@@ -48,6 +50,14 @@ struct OnboardingView: View {
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.35), value: step)
         .sensoryFeedback(.selection, trigger: step)
+        .fullScreenCover(isPresented: $restoring) {
+            // New parent phone with a Google backup: the family is back without pairing again.
+            RestoreView(restored: { secrets in
+                model.pairingCompleted(secrets)
+                restoring = false
+                finish()
+            }, cancel: { restoring = false })
+        }
     }
 
     private func next() {
@@ -155,6 +165,7 @@ extension StepPage where Top == EmptyView {
 
 private struct WelcomeStep: View {
     let next: () -> Void
+    var restore: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -185,7 +196,11 @@ private struct WelcomeStep: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 10) {
                 PrimaryButton(title: L("Kezdjük"), action: next)
-                Text(L("Nincs fiók, nincs reklám, nincs követés.")).font(SFFont.footnote).foregroundStyle(SF.text60)
+                if let restore {
+                    CapsuleButton(title: L("Visszaállítás Google-fiókból"), height: 50, action: restore)
+                } else {
+                    Text(L("Nincs fiók, nincs reklám, nincs követés.")).font(SFFont.footnote).foregroundStyle(SF.text60)
+                }
             }
             .padding(.horizontal, 20).padding(.bottom, 12)
         }

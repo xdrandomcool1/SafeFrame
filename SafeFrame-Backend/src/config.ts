@@ -24,6 +24,8 @@ const schema = z.object({
     })
     .optional(),
   fcm: z.object({ serviceAccountJson: z.string() }).optional(),
+  /** OAuth client ids whose Google ID tokens are accepted (web + iOS). Empty = no sign-in. */
+  googleClientIds: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -48,5 +50,6 @@ export function loadConfig(env = process.env): Config {
           }
         : undefined,
     fcm: fcmJson ? { serviceAccountJson: fcmJson } : undefined,
+    googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

@@ -106,7 +106,8 @@ object WireCrypto {
     fun open(key: ByteArray, envelope: Envelope): ByteArray =
         aead(false, key, unb64u(envelope.nonce), envelope.header.aad(), unb64u(envelope.ct))
 
-    private fun aead(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray {
+    /** ChaCha20-Poly1305 (IETF); ciphertext with the 16-byte tag appended. Throws on a bad tag. */
+    internal fun aead(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray {
         val cipher = ChaCha20Poly1305()
         cipher.init(encrypt, AEADParameters(KeyParameter(key), 128, nonce, aad))
         val out = ByteArray(cipher.getOutputSize(input.size))

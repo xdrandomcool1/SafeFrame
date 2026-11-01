@@ -56,6 +56,32 @@ export const pairings = pgTable(
   (t) => [index('pairings_expires').on(t.expiresAt)],
 );
 
+export const accounts = pgTable('accounts', {
+  id: text('id').primaryKey(),
+  createdAt: ms('created_at').notNull(),
+});
+
+export const accountDevices = pgTable(
+  'account_devices',
+  {
+    deviceId: text('device_id').primaryKey().references(() => devices.id, { onDelete: 'cascade' }),
+    accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  },
+  (t) => [index('account_devices_account').on(t.accountId)],
+);
+
+export const accountBackups = pgTable(
+  'account_backups',
+  {
+    accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    familyId: text('family_id').notNull().references(() => families.id, { onDelete: 'cascade' }),
+    blob: text('blob').notNull(),
+    verifier: text('verifier').notNull(),
+    updatedAt: ms('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.familyId] })],
+);
+
 export const messages = pgTable(
   'messages',
   {

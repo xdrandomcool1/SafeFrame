@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Code-locked family backup (docs/PAIRING_PROTOCOL.md \"Restore with Google\"). PBKDF2-HMAC-SHA256 over the normalized code, ChaCha20-Poly1305 with AAD \"safeframe-backup-v1|<familyId>\". Production uses 600000 iterations; the fixture uses 1000.",
+  "codeAsTyped": "k7qm 2xra-9dpv",
+  "codeDisplay": "K7QM-2XRA-9DPV",
+  "codeNormalized": "K7QM2XRA9DPV",
+  "salt": "EBESExQVFhcYGRobHB0eHw",
+  "nonce": "MDEyMzQ1Njc4OTo7",
+  "iterations": 1000,
+  "familyId": "f_fixture",
+  "familyKey": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+  "derivedKey": "wlI81AeSrCSuKavik6euNwtLGuUF64ATC972TlPkAy8",
+  "plaintext": "{\"familyId\":\"f_fixture\",\"key\":\"oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8\"}",
+  "ct": "_jvJU4YauBgHonM7UBIaRgtn_Z9KAsBczqI4rNgNwsTYtQvHmgwDUSpFraYfYae4oWbE0PwUBJ6CrdQNQ4p1KMXjlf8KIT4x3-pk5IdXqAanxWsIFOwHovBVETs",
+  "blob": "eyJ2IjoxLCJpdGVyIjoxMDAwLCJzYWx0IjoiRUJFU0V4UVZGaGNZR1JvYkhCMGVIdyIsIm5vbmNlIjoiTURFeU16UTFOamM0T1RvNyIsImN0IjoiX2p2SlU0WWF1QmdIb25NN1VCSWFSZ3RuX1o5S0FzQmN6cUk0ck5nTndzVFl0UXZIbWd3RFVTcEZyYVlmWWFlNG9XYkUwUHdVQko2Q3JkUU5RNHAxS01YamxmOEtJVDR4My1wazVJZFhxQWFueFdzSUZPd0hvdkJWRVRzIn0",
+  "proof": "PXIaU61ga1JlBfW03-tBxlnrnabTJ0e2tpNRqmln28M",
+  "verifier": "zmUAc7CIYt7W6aghopSuMywUlKzb3iaeL41BRzaBJCg"
+}

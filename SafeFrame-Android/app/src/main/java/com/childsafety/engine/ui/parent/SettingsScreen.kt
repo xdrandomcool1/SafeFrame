@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,11 +48,12 @@ import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING }
+private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE }
 
 @Composable
 fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    var restoreCode by remember { mutableStateOf("") } // never into saved state
     val back = { page = SettingsPage.MAIN }
     val settingsLabel = stringResource(R.string.tab_settings)
     if (page != SettingsPage.MAIN) BackHandler(onBack = back)
@@ -64,6 +66,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             if (state.role == DeviceRole.CHILD) ChildPairingScreen(actions, onClose = back) else ParentPairingScreen(onClose = back)
             return
         }
+        SettingsPage.CODE -> { BackupCodeScreen(restoreCode, onDone = { restoreCode = ""; back() }); return }
         SettingsPage.MAIN -> Unit
     }
 
@@ -149,6 +152,8 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                 )
             }
         }
+
+        if (state.role == DeviceRole.PARENT) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
 
         InsetGroup(header = stringResource(R.string.settings_access_header), footer = stringResource(R.string.settings_access_footer)) {
             GroupRow(

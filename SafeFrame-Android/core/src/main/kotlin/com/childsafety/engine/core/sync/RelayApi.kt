@@ -109,6 +109,16 @@ class RelayApi(
     fun postEnvelope(envelope: WireCrypto.Envelope) = call("POST", "/families/${envelope.familyId}/messages", envelope.toJson())
     fun fetch(familyId: String, since: Long, limit: Int = 100) = call("GET", "/families/$familyId/messages?since=$since&limit=$limit")
     fun ack(familyId: String, cursor: Long) = call("POST", "/families/$familyId/messages/ack", JSONObject().put("cursor", cursor))
+
+    // --- parent account (optional Google sign-in, code-locked backup) ---
+    /** Links this device to the Google account; returns {accountId, backups: [{familyId, updatedAt}]}. */
+    fun signInWithGoogle(idToken: String) = call("POST", "/accounts/google", JSONObject().put("idToken", idToken))
+    fun backups() = call("GET", "/accounts/backups")
+    fun putBackup(familyId: String, blob: String, verifier: String) =
+        call("PUT", "/accounts/backups/$familyId", JSONObject().put("blob", blob).put("verifier", verifier))
+    fun restore(familyId: String, proof: String) =
+        call("POST", "/accounts/restore", JSONObject().put("familyId", familyId).put("proof", proof))
+    fun deleteAccount() = call("DELETE", "/accounts/me")
 }
 
 fun WireCrypto.Envelope.toJson(): JSONObject = JSONObject()

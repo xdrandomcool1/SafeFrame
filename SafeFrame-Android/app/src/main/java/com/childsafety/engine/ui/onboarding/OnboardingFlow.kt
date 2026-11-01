@@ -127,7 +127,7 @@ import kotlinx.coroutines.launch
  * recovery code → ready. A progress bar and a back button sit on top of every step; the app icon
  * switches to the chosen role's icon at the end, and the pairing screen follows.
  */
-private enum class Step { WELCOME, ROLE, NAME, PROMISE, PERMISSIONS, PIN, RECOVERY, READY }
+private enum class Step { WELCOME, ROLE, NAME, PROMISE, PERMISSIONS, PIN, RECOVERY, READY, RESTORE }
 
 @Composable
 fun OnboardingFlow(actions: AppActions) {
@@ -149,12 +149,13 @@ fun OnboardingFlow(actions: AppActions) {
     fun next() = go(steps.getOrElse(steps.indexOf(step) + 1) { Step.READY })
     fun back() { steps.getOrNull(steps.indexOf(step) - 1)?.let(::go) }
     // The PIN is saved once set: after it there is no way back, only forward.
-    val canGoBack = step != Step.WELCOME && step != Step.RECOVERY && step != Step.READY
+    val canGoBack = step != Step.WELCOME && step != Step.RECOVERY && step != Step.READY && step != Step.RESTORE
     BackHandler(enabled = canGoBack) { back() }
+    BackHandler(enabled = step == Step.RESTORE) { go(Step.ROLE) }
 
     val reduceMotion = rememberReduceMotion()
     Column(Modifier.fillMaxSize()) {
-        if (step != Step.WELCOME) {
+        if (step != Step.WELCOME && step != Step.RESTORE) {
             TopProgress(
                 index = steps.indexOf(step), // WELCOME is step 0, so the bar starts at 1
                 count = steps.size - 1,
@@ -176,7 +177,23 @@ fun OnboardingFlow(actions: AppActions) {
         ) { current ->
             when (current) {
                 Step.WELCOME -> WelcomeStep(reduceMotion, onStart = ::next)
-                Step.ROLE -> RoleStep(role, onSelect = { haptics.tick(); role = it }, onNext = ::next)
+                Step.ROLE -> RoleStep(role, onSelect = { haptics.tick(); role = it }, onNext = ::next, onRestore = { forward = true; step = Step.RESTORE })
+                Step.RESTORE -> androidx.compose.foundation.layout.Box(Modifier.statusBarsPadding()) {
+                    com.childsafety.engine.ui.parent.RestoreScreen(
+                        onRestored = {
+                            // The relay re-admitted this phone and the family key is stored: done.
+                            FamilyStore.update {
+                                it.copy(
+                                    onboarded = true,
+                                    role = DeviceRole.PARENT,
+                                    agreement = if (it.agreement.rules.isEmpty()) Agreement(defaultRules) else it.agreement
+                                )
+                            }
+                            actions.refresh()
+                        },
+                        onCancel = { go(Step.ROLE) }
+                    )
+                }
                 Step.NAME -> NameStep(childName, onChange = { childName = it.take(30) }, onNext = ::next)
                 Step.PROMISE -> PromiseStep(onNext = ::next)
                 Step.PERMISSIONS -> PermissionsStep(role ?: DeviceRole.CHILD, permissions, actions, onNext = ::next)
@@ -383,7 +400,7 @@ fun AppIconBadge(role: DeviceRole, size: Dp) {
 }
 
 @Composable
-private fun RoleStep(role: DeviceRole?, onSelect: (DeviceRole) -> Unit, onNext: () -> Unit) {
+private fun RoleStep(role: DeviceRole?, onSelect: (DeviceRole) -> Unit, onNext: () -> Unit, onRestore: () -> Unit) {
     StepPage(
         title = stringResource(R.string.onb_role_title),
         body = stringResource(R.string.onb2_role_body),
@@ -395,6 +412,13 @@ private fun RoleStep(role: DeviceRole?, onSelect: (DeviceRole) -> Unit, onNext: 
         RoleCard(DeviceRole.CHILD, R.string.role_child_title, R.string.role_child_body, R.string.app_name, role == DeviceRole.CHILD) { onSelect(DeviceRole.CHILD) }
         Spacer(Modifier.height(14.dp))
         RoleCard(DeviceRole.PARENT, R.string.role_parent_title, R.string.role_parent_body, R.string.app_name_parent, role == DeviceRole.PARENT) { onSelect(DeviceRole.PARENT) }
+        // New phone for a parent who backed up with Google: no setup, no pairing again.
+        if (role == DeviceRole.PARENT && com.childsafety.engine.sync.ParentAccount.isConfigured) {
+            Spacer(Modifier.height(14.dp))
+            com.childsafety.engine.ui.components.CapsuleButton(
+                stringResource(R.string.restore_entry), onClick = onRestore, modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

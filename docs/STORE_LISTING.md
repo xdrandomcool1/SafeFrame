@@ -41,7 +41,8 @@ Target SDK: the current Play requirement at release (bump `targetSdk` in
 
 ## App Store: privacy nutrition label
 
-- **Data Not Collected.**
+- **Data Not Collected**, plus, once Google sign-in is enabled for the parent app: **User ID**
+  (a hash of the Google account id), linked to the user, used for App Functionality only.
 - Reasoning: the child's location and all family messages are end-to-end encrypted; the
   developer cannot access them, which Apple treats as not collected. The relay stores ciphertext and technical identifiers (random device id, push token)
   needed only to deliver messages between the family's own devices; nothing is linked to an

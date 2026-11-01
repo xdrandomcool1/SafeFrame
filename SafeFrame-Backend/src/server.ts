@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
+import { googleVerifier } from './google.js';
 import { createPushSender } from './push.js';
 import { MemoryStore } from './store/memory.js';
 import { PgStore } from './store/pg.js';
@@ -12,7 +13,8 @@ if (!cfg.databaseUrl && process.env.NODE_ENV === 'production') {
 }
 const store = cfg.databaseUrl ? new PgStore(cfg.databaseUrl) : new MemoryStore();
 const push = createPushSender(cfg);
-const app = await buildApp({ store, push, logger: true, trustProxy: cfg.trustProxy });
+const google = cfg.googleClientIds.length ? googleVerifier(cfg.googleClientIds) : undefined;
+const app = await buildApp({ store, push, google, logger: true, trustProxy: cfg.trustProxy });
 
 const purge = setInterval(() => {
   store.purge(Date.now()).then(

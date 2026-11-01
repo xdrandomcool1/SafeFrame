@@ -13,8 +13,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 40
-        versionName = "1.2.0"
+        versionCode = 41
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -29,7 +29,8 @@ android {
             val f = rootProject.file("local.properties")
             if (f.exists()) f.inputStream().use { load(it) }
         }
-        listOf("FCM_PROJECT_ID", "FCM_APP_ID", "FCM_API_KEY", "FCM_SENDER_ID").forEach { key ->
+        // Optional "Belépés Google-lel" (family restore): the OAuth Web client id; empty = hidden.
+        listOf("FCM_PROJECT_ID", "FCM_APP_ID", "FCM_API_KEY", "FCM_SENDER_ID", "GOOGLE_WEB_CLIENT_ID").forEach { key ->
             val value = System.getenv(key) ?: localProps.getProperty(key, "")
             buildConfigField("String", key, "\"$value\"")
         }
@@ -149,6 +150,10 @@ dependencies {
     // Optional instant push (data-only wake-ups); initialised only when configured, see sync/Push.kt
     implementation(platform("com.google.firebase:firebase-bom:32.8.1"))
     implementation("com.google.firebase:firebase-messaging")
+    // Optional Google sign-in for restoring a family on a new parent phone (sync/ParentAccount.kt)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Jetpack Compose
     val composeBom = platform("androidx.compose:compose-bom:2024.04.01")

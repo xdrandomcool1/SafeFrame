@@ -136,4 +136,18 @@ public struct RelayClient: Sendable {
     public func ack(familyId: String, cursor: Int64) async throws {
         try await call("POST", "/families/\(familyId)/messages/ack", body: ["cursor": cursor])
     }
+
+    // MARK: Parent account (optional Google sign-in, code-locked backup)
+    /// Links this device to the Google account; returns `{accountId, backups: [{familyId, updatedAt}]}`.
+    public func signInWithGoogle(idToken: String) async throws -> JSONObject {
+        try await call("POST", "/accounts/google", body: ["idToken": idToken])
+    }
+    public func backups() async throws -> JSONObject { try await call("GET", "/accounts/backups") }
+    public func putBackup(familyId: String, blob: String, verifier: String) async throws {
+        try await call("PUT", "/accounts/backups/\(familyId)", body: ["blob": blob, "verifier": verifier])
+    }
+    public func restore(familyId: String, proof: String) async throws -> JSONObject {
+        try await call("POST", "/accounts/restore", body: ["familyId": familyId, "proof": proof])
+    }
+    public func deleteAccount() async throws { try await call("DELETE", "/accounts/me") }
 }

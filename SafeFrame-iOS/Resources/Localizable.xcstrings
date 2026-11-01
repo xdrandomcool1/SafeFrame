@@ -427,6 +427,23 @@
         }
       }
     },
+    "A Google-belépés nem sikerült. Próbáld újra.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Google-belépés nem sikerült. Próbáld újra."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google sign-in failed. Try again."
+          }
+        }
+      }
+    },
     "A Képernyőidővel letiltható az appok törlése.": {
       "extractionState": "manual",
       "localizations": {
@@ -508,6 +525,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "The keyboard never uses the internet and never saves anything your child types."
+          }
+        }
+      }
+    },
+    "A család visszaállításához új telefonon": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A család visszaállításához új telefonon"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To restore the family on a new phone"
           }
         }
       }
@@ -797,6 +831,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "The server reported an error (%@). Try again."
+          }
+        }
+      }
+    },
+    "A szerveren nincs bekapcsolva a Google-belépés.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A szerveren nincs bekapcsolva a Google-belépés."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google sign-in is not turned on on the server."
           }
         }
       }
@@ -1362,6 +1413,23 @@
         }
       }
     },
+    "Belépés Google-lel": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belépés Google-lel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Google"
+          }
+        }
+      }
+    },
     "Beszélgetek": {
       "extractionState": "manual",
       "localizations": {
@@ -1702,6 +1770,23 @@
         }
       }
     },
+    "Ehhez a Google-fiókhoz nincs mentés. Állítsd be a telefont újként, és párosítsd a gyerek telefonjával.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ehhez a Google-fiókhoz nincs mentés. Állítsd be a telefont újként, és párosítsd a gyerek telefonjával."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no backup for this Google account. Set this phone up as new and pair it with your child's phone."
+          }
+        }
+      }
+    },
     "Elfelejtettem a PIN-kódot": {
       "extractionState": "manual",
       "localizations": {
@@ -1885,6 +1970,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "That code doesn't match."
+          }
+        }
+      }
+    },
+    "Ez a kód nem nyitja a mentést. Nézd meg még egyszer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ez a kód nem nyitja a mentést. Nézd meg még egyszer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This code does not open the backup. Check it again."
           }
         }
       }
@@ -2161,6 +2263,23 @@
         }
       }
     },
+    "Felírtam, és eltettem": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Felírtam, és eltettem"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I wrote it down and put it away"
+          }
+        }
+      }
+    },
     "Figyelmet érdemel": {
       "extractionState": "manual",
       "localizations": {
@@ -2174,6 +2293,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Worth a look"
+          }
+        }
+      }
+    },
+    "Fiók és mentés": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fiók és mentés"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account and backup"
           }
         }
       }
@@ -2943,6 +3079,23 @@
         }
       }
     },
+    "Kilépés és mentés törlése": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilépés és mentés törlése"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out and delete backup"
+          }
+        }
+      }
+    },
     "Kimásolva": {
       "extractionState": "manual",
       "localizations": {
@@ -3453,6 +3606,23 @@
         }
       }
     },
+    "Lépj be ugyanazzal a Google-fiókkal, amivel a régi telefonon a mentést bekapcsoltad.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lépj be ugyanazzal a Google-fiókkal, amivel a régi telefonon a mentést bekapcsoltad."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with the Google account you turned the backup on with on your old phone."
+          }
+        }
+      }
+    },
     "Ma": {
       "extractionState": "manual",
       "localizations": {
@@ -3657,6 +3827,23 @@
         }
       }
     },
+    "Megvan a mentés. Add meg a 12 karakteres visszaállító kódot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Megvan a mentés. Add meg a 12 karakteres visszaállító kódot."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup found. Enter the 12-character restore code."
+          }
+        }
+      }
+    },
     "Megállapodás": {
       "extractionState": "manual",
       "localizations": {
@@ -3789,6 +3976,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save"
+          }
+        }
+      }
+    },
+    "Mentés bekapcsolva": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentés bekapcsolva"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup is on"
           }
         }
       }
@@ -4163,6 +4367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancel"
+          }
+        }
+      }
+    },
+    "Mégsem, új beállítás": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mégsem, új beállítás"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel, set up as new"
           }
         }
       }
@@ -5442,6 +5663,57 @@
         }
       }
     },
+    "Visszaállítás": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visszaállítás"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        }
+      }
+    },
+    "Visszaállítás Google-fiókból": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visszaállítás Google-fiókból"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore from Google account"
+          }
+        }
+      }
+    },
+    "Visszaállító kód": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visszaállító kód"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore code"
+          }
+        }
+      }
+    },
     "Változott a megállapodás. Nézd meg, és fogadd el.": {
       "extractionState": "manual",
       "localizations": {
@@ -6271,6 +6543,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "New rule"
+          }
+        }
+      }
+    },
+    "Új telefonon a Google-belépés után ezt kell megadnod. Írd fel, és tedd el biztos helyre. Mi nem tudjuk visszaadni.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Új telefonon a Google-belépés után ezt kell megadnod. Írd fel, és tedd el biztos helyre. Mi nem tudjuk visszaadni."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You'll need this on a new phone after signing in with Google. Write it down and keep it safe. We cannot give it back."
+          }
+        }
+      }
+    },
+    "Új telefonon a Google-fiókkal és a visszaállító kóddal visszakapod a családot, újrapárosítás nélkül. A szerver csak titkosított mentést lát; a kódot nem ismeri.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Új telefonon a Google-fiókkal és a visszaállító kóddal visszakapod a családot, újrapárosítás nélkül. A szerver csak titkosított mentést lát; a kódot nem ismeri."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On a new phone, your Google account and the restore code bring the family back without pairing again. The server only sees an encrypted backup; it never learns the code."
+          }
+        }
+      }
+    },
+    "Új visszaállító kód": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Új visszaállító kód"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New restore code"
           }
         }
       }

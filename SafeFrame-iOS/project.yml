@@ -16,7 +16,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.1.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"          # CI sets the build number
     DEVELOPMENT_TEAM: ""                  # CI sets it for signed builds
     CODE_SIGN_STYLE: Automatic
@@ -26,6 +26,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     SWIFT_EMIT_LOC_STRINGS: YES
     SAFEFRAME_API_BASE_URL: ""            # e.g. https://api.example.com, set by CI
+    SF_GOOGLE_IOS_CLIENT_ID: ""           # iOS OAuth client id; empty = no Google sign-in (set by CI)
+    SF_GOOGLE_IOS_URL_SCHEME: "safeframe-google-off"   # the reversed client id (com.googleusercontent.apps.…)
     SF_FC: ""                             # "-FC" once Apple approves the Family Controls distribution entitlement
     CHILD_GROUP: group.com.childsafety.engine
     PARENT_GROUP: group.com.childsafety.parent
@@ -35,6 +37,10 @@ settings:
 packages:
   SafeFrameKit:
     path: SafeFrameKit
+  # Optional "Belépés Google-lel" in the parent app (family restore). Linked by SafeFrameParent only.
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 8.0.0
 
 targets:
   # ───────────────────────── Child app ─────────────────────────
@@ -267,6 +273,8 @@ targets:
       - target: SafeFrameParentNotificationService
       - target: SafeFrameParentWidgets
       - target: SafeFrameWatch
+      - package: GoogleSignIn
+        product: GoogleSignIn
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent
@@ -296,6 +304,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.childsafety.parent
             CFBundleURLSchemes: [safeframe-parent]
+          - CFBundleURLName: google-sign-in
+            CFBundleURLSchemes: [$(SF_GOOGLE_IOS_URL_SCHEME)]
+        GIDClientID: $(SF_GOOGLE_IOS_CLIENT_ID)
         SFAppRole: PARENT
         SFAppGroup: $(PARENT_GROUP)
         SFKeychainGroup: $(PARENT_KEYCHAIN)

@@ -107,6 +107,7 @@ workflows:
               -destination "generic/platform=iOS" -archivePath "build/$scheme.xcarchive" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
               CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
+              SF_GOOGLE_IOS_CLIENT_ID="${SF_GOOGLE_IOS_CLIENT_ID:-}" SF_GOOGLE_IOS_URL_SCHEME="${SF_GOOGLE_IOS_URL_SCHEME:-safeframe-google-off}" \
               | xcpretty
           done
       - name: Package IPAs (free-account friendly)

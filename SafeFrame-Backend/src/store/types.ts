@@ -47,6 +47,20 @@ export interface MessageRow {
   expiresAt: number;
 }
 
+/**
+ * Optional parent account (Google sign-in) for restoring a family on a new phone. The id is a
+ * hash of the Google subject; no e-mail or name is stored. `blob` is the family key sealed under
+ * a key derived from the parent's 12-character restore code, which the relay never sees.
+ */
+export interface BackupRow {
+  accountId: string;
+  familyId: string;
+  blob: string;
+  /** SHA-256 of a proof key derived from the family key; restoring must present the proof. */
+  verifier: string;
+  updatedAt: number;
+}
+
 export interface Store {
   getDevice(id: string): Promise<DeviceRow | null>;
   insertDevice(row: DeviceRow): Promise<void>;
@@ -73,6 +87,15 @@ export interface Store {
   /** Returns the new cursor, or null when the id already exists (idempotent retry). */
   insertMessage(row: Omit<MessageRow, 'cursor'>): Promise<number | null>;
   messagesSince(familyId: string, excludeSender: string, since: number, limit: number): Promise<MessageRow[]>;
+
+  /** Creates the account if needed and links the device to it (a device has one account). */
+  linkAccount(accountId: string, deviceId: string, now: number): Promise<void>;
+  accountOf(deviceId: string): Promise<string | null>;
+  accountDevices(accountId: string): Promise<string[]>;
+  putBackup(row: BackupRow): Promise<void>;
+  backups(accountId: string): Promise<BackupRow[]>;
+  /** Removes the account, its device links and backups. */
+  deleteAccount(accountId: string): Promise<void>;
 
   /** TTL purge: expired pairings, nonces, messages, and messages every recipient acked. */
   purge(now: number): Promise<{ pairings: number; nonces: number; messages: number }>;

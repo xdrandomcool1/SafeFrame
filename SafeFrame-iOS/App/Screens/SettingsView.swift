@@ -31,6 +31,8 @@ struct SettingsView: View {
                         icon: "scan", iconColor: SF.mint, chevron: true, action: { pairing = true })
             }
 
+            if AppFlavor.isParentApp && ParentAccount.isConfigured { AccountSection() }
+
             if model.state.role == .child {
                 ListGroup {
                     ListRow(title: L("Szólás küldés előtt"), subtitle: L("Kockázatos üzenetnél egy rövid kérdés jelenik meg"),

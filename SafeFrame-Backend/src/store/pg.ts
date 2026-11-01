@@ -2,7 +2,7 @@ import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './schema.js';
-import type { DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
 
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
@@ -92,6 +92,39 @@ export class PgStore implements Store {
       .where(and(eq(s.messages.familyId, familyId), ne(s.messages.sender, excludeSender), gt(s.messages.cursor, since)))
       .orderBy(asc(s.messages.cursor))
       .limit(limit)) as MessageRow[];
+  }
+
+  async linkAccount(accountId: string, deviceId: string, now: number) {
+    await this.db.transaction(async (tx) => {
+      await tx.insert(s.accounts).values({ id: accountId, createdAt: now }).onConflictDoNothing();
+      await tx
+        .insert(s.accountDevices)
+        .values({ deviceId, accountId })
+        .onConflictDoUpdate({ target: s.accountDevices.deviceId, set: { accountId } });
+    });
+  }
+  async accountOf(deviceId: string) {
+    const [row] = await this.db.select().from(s.accountDevices).where(eq(s.accountDevices.deviceId, deviceId));
+    return row?.accountId ?? null;
+  }
+  async accountDevices(accountId: string) {
+    const rows = await this.db.select().from(s.accountDevices).where(eq(s.accountDevices.accountId, accountId));
+    return rows.map((r) => r.deviceId);
+  }
+  async putBackup(row: BackupRow) {
+    await this.db
+      .insert(s.accountBackups)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [s.accountBackups.accountId, s.accountBackups.familyId],
+        set: { blob: row.blob, verifier: row.verifier, updatedAt: row.updatedAt },
+      });
+  }
+  async backups(accountId: string) {
+    return (await this.db.select().from(s.accountBackups).where(eq(s.accountBackups.accountId, accountId))) as BackupRow[];
+  }
+  async deleteAccount(accountId: string) {
+    await this.db.delete(s.accounts).where(eq(s.accounts.id, accountId)); // cascades links + backups
   }
 
   async purge(now: number) {

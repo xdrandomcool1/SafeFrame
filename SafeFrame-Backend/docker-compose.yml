@@ -17,7 +17,7 @@ services:
 
   api:
     build: .
-    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.0.0}
+    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.1.0}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }

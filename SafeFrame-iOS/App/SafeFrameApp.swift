@@ -15,7 +15,7 @@ struct SafeFrameApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .tint(SF.auroraBlue)
-                .onOpenURL { model.open($0) }
+                .onOpenURL { url in if !ParentAccount.handle(url) { model.open(url) } }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

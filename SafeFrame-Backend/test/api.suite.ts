@@ -1,10 +1,11 @@
 // Behaviour suite shared by the unit run (MemoryStore) and the integration run (PgStore).
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp, LIMITS } from '../src/app.js';
 import { RecordingPushSender } from '../src/push.js';
 import type { Store } from '../src/store/types.js';
-import { client, envelopeFor, newDevice, pair, register, signedHeaders } from './helpers.js';
+import { client, envelopeFor, newDevice, pair, register, signedHeaders, type TestDevice } from './helpers.js';
 
 export function apiSuite(name: string, makeStore: () => Promise<Store>) {
   describe(name, () => {
@@ -18,7 +19,12 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       store = await makeStore();
       push = new RecordingPushSender();
       clock = Date.now();
-      app = await buildApp({ store, push, now: () => clock, rateLimitPerMinute: 10_000 });
+      // Fake Google: "google-token:<sub>" verifies as <sub>; anything else is rejected.
+      const google = async (t: string) => {
+        if (!t.startsWith('google-token:')) throw new Error('bad');
+        return { sub: t.slice('google-token:'.length) };
+      };
+      app = await buildApp({ store, push, google, now: () => clock, rateLimitPerMinute: 10_000 });
       call = client(app);
     });
     afterEach(async () => {
@@ -28,7 +34,7 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
 
     it('serves health without auth', async () => {
       const res = await app.inject({ method: 'GET', url: '/health' });
-      expect(res.json()).toEqual({ ok: true, version: '1.0.0' });
+      expect(res.json()).toEqual({ ok: true, version: '1.1.0' });
     });
 
     it('serves metrics on the host only, not through Cloudflare', async () => {
@@ -200,6 +206,77 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       expect(await store.getDevice(parent.id)).toBeNull();
       expect(await store.familyOf(parent.id)).toBeNull();
       expect(await store.messagesSince(familyId, 'none', 0, 10)).toHaveLength(0);
+    });
+
+    describe('parent account (Google) and code-locked backup', () => {
+      const proof = 'cHJvb2YtcHJvb2YtcHJvb2YtcHJvb2YtcHJvb2YtMDE'; // 32 bytes, base64url
+      const verifier = createHash('sha256').update(Buffer.from(proof, 'base64url')).digest('base64url');
+      const signIn = (d: TestDevice, sub = 'alice-1234567890') => call(d, 'POST', '/accounts/google', { idToken: `google-token:${sub}` });
+
+      async function backedUpFamily() {
+        const child = newDevice();
+        const parent = newDevice();
+        await register(app, child, 'ios');
+        await register(app, parent, 'android');
+        const familyId = await pair(app, child, parent);
+        expect((await signIn(parent)).status).toBe(200);
+        const put = await call(parent, 'PUT', `/accounts/backups/${familyId}`, { blob: 'c2VhbGVk', verifier });
+        expect(put.status).toBe(204);
+        return { child, parent, familyId };
+      }
+
+      it('rejects a bad ID token and stores no e-mail, only a hashed account id', async () => {
+        const d = newDevice();
+        await register(app, d, 'android');
+        expect((await call(d, 'POST', '/accounts/google', { idToken: 'not-a-google-token-at-all' })).status).toBe(401);
+        const ok = await signIn(d);
+        expect(ok.json.accountId).toMatch(/^a_[A-Za-z0-9_-]{22}$/);
+        expect(ok.json.accountId).not.toContain('alice');
+      });
+
+      it('restores the family on a new phone only with the proof, and drops the old phone', async () => {
+        const { child, parent, familyId } = await backedUpFamily();
+        const fresh = newDevice();
+        await register(app, fresh, 'ios');
+        const login = await signIn(fresh);
+        expect(login.json.backups).toEqual([{ familyId, updatedAt: clock }]);
+        const list = await call(fresh, 'GET', '/accounts/backups');
+        expect(list.json.backups[0]).toMatchObject({ familyId, blob: 'c2VhbGVk' });
+
+        const wrong = await call(fresh, 'POST', '/accounts/restore', { familyId, proof: 'd3JvbmctcHJvb2Ytd3JvbmctcHJvb2Ytd3JvbmctMDE' });
+        expect(wrong.status).toBe(403);
+        expect(await store.familyOf(fresh.id)).toBeNull();
+
+        const ok = await call(fresh, 'POST', '/accounts/restore', { familyId, proof });
+        expect(ok.status).toBe(200);
+        const members = await store.members(familyId);
+        expect(members.map((m) => m.deviceId).sort()).toEqual([child.id, fresh.id].sort());
+        expect(members.find((m) => m.deviceId === fresh.id)?.role).toBe('PARENT');
+        expect(members.some((m) => m.deviceId === parent.id)).toBe(false);
+      });
+
+      it('another Google account sees no backup and cannot restore', async () => {
+        const { familyId } = await backedUpFamily();
+        const stranger = newDevice();
+        await register(app, stranger, 'ios');
+        expect((await signIn(stranger, 'mallory-0987654321')).json.backups).toEqual([]);
+        expect((await call(stranger, 'POST', '/accounts/restore', { familyId, proof })).status).toBe(404);
+      });
+
+      it('only a parent member with an account can back up', async () => {
+        const { child, familyId } = await backedUpFamily();
+        expect((await call(child, 'PUT', `/accounts/backups/${familyId}`, { blob: 'eA', verifier })).status).toBe(403);
+        await signIn(child, 'kid-1111111111111');
+        expect((await call(child, 'PUT', `/accounts/backups/${familyId}`, { blob: 'eA', verifier })).status).toBe(403);
+      });
+
+      it('deleting the account removes its backups', async () => {
+        const { parent } = await backedUpFamily();
+        expect((await call(parent, 'DELETE', '/accounts/me')).status).toBe(204);
+        const again = newDevice();
+        await register(app, again, 'android');
+        expect((await signIn(again)).json.backups).toEqual([]);
+      });
     });
   });
 }

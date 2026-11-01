@@ -1,4 +1,4 @@
-import type { DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
 
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {
@@ -9,6 +9,9 @@ export class MemoryStore implements Store {
   private pairings = new Map<string, PairingRow>();
   private messages: MessageRow[] = [];
   private nextCursor = 1;
+  private accounts = new Set<string>();
+  private accountOfDevice = new Map<string, string>();
+  private backupRows: BackupRow[] = [];
 
   async getDevice(id: string) {
     return this.devices.get(id) ?? null;
@@ -25,6 +28,7 @@ export class MemoryStore implements Store {
     for (const key of [...this.nonces.keys()]) if (key.startsWith(`${id}|`)) this.nonces.delete(key);
     for (const [sid, p] of this.pairings) if (p.childDeviceId === id || p.parentDeviceId === id) this.pairings.delete(sid);
     this.devices.delete(id);
+    this.accountOfDevice.delete(id);
   }
 
   async useNonce(deviceId: string, nonce: string, expiresAt: number) {
@@ -53,6 +57,7 @@ export class MemoryStore implements Store {
     if (!this.memberRows.some((m) => m.familyId === familyId)) {
       this.families.delete(familyId);
       this.messages = this.messages.filter((m) => m.familyId !== familyId);
+      this.backupRows = this.backupRows.filter((b) => b.familyId !== familyId);
     }
   }
   async setAckCursor(familyId: string, deviceId: string, cursor: number) {
@@ -86,6 +91,29 @@ export class MemoryStore implements Store {
       .filter((m) => m.familyId === familyId && m.sender !== excludeSender && m.cursor > since)
       .slice(0, limit)
       .map((m) => ({ ...m }));
+  }
+
+  async linkAccount(accountId: string, deviceId: string) {
+    this.accounts.add(accountId);
+    this.accountOfDevice.set(deviceId, accountId);
+  }
+  async accountOf(deviceId: string) {
+    return this.accountOfDevice.get(deviceId) ?? null;
+  }
+  async accountDevices(accountId: string) {
+    return [...this.accountOfDevice].filter(([, a]) => a === accountId).map(([d]) => d);
+  }
+  async putBackup(row: BackupRow) {
+    this.backupRows = this.backupRows.filter((b) => !(b.accountId === row.accountId && b.familyId === row.familyId));
+    this.backupRows.push({ ...row });
+  }
+  async backups(accountId: string) {
+    return this.backupRows.filter((b) => b.accountId === accountId).map((b) => ({ ...b }));
+  }
+  async deleteAccount(accountId: string) {
+    this.accounts.delete(accountId);
+    for (const [d, a] of [...this.accountOfDevice]) if (a === accountId) this.accountOfDevice.delete(d);
+    this.backupRows = this.backupRows.filter((b) => b.accountId !== accountId);
   }
 
   async purge(now: number) {

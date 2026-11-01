@@ -48,6 +48,20 @@ It stores no names, no minutes, no categories, no text and no IP addresses in it
 contain method, route and status only. There are no accounts, no passwords, no analytics, no
 ads and no third-party trackers.
 
+## Optional parent account (Google sign-in)
+
+Off unless the parent turns it on in Settings → Fiók és mentés (parent phone only; children never
+sign in). It exists for one thing: getting the family back on a new parent phone.
+
+- The relay stores a hash of the Google account's subject id, the link to the device, and one
+  backup per family: the family key sealed with ChaCha20-Poly1305 under a key derived (PBKDF2,
+  600 000 rounds) from a 12-character restore code. The code is shown once on the phone and never
+  leaves it; the relay cannot open the backup. No e-mail, name or photo is stored.
+- Restoring needs both the Google account and the code: the phone proves it opened the backup
+  (a key derived from the family key), and only then does the relay admit it, replacing the
+  account's old phone in the family.
+- "Kilépés és mentés törlése" and "Minden adat törlése" delete the account link and the backups.
+
 ## Push notifications
 
 - iOS: APNs carries only the ciphertext (`mutable-content`); the Notification Service Extension
