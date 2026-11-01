@@ -45,6 +45,13 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
+/// A decoded relay response. JSONSerialization output is immutable property-list data, so it is
+/// safe to pass between actors.
+public struct JSONObject: @unchecked Sendable {
+    public let raw: [String: Any]
+    public subscript(key: String) -> Any? { raw[key] }
+}
+
 public struct RelayError: Error, Sendable, Equatable {
     public let status: Int
     public let code: String
@@ -64,12 +71,12 @@ public struct RelayClient: Sendable {
     }
 
     @discardableResult
-    public func call(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
+    public func call(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> JSONObject {
         let bytes = try body.map { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
         return try await call(method, path, raw: bytes)
     }
 
-    public func call(_ method: String, _ path: String, raw bytes: Data?) async throws -> [String: Any] {
+    public func call(_ method: String, _ path: String, raw bytes: Data?) async throws -> JSONObject {
         let ts = String(clock())
         let nonce = Base64URL.encode(WireCrypto.randomBytes(16))
         let canonical = WireCrypto.canonicalRequest(method: method, pathAndQuery: path, timestamp: ts, nonce: nonce, body: bytes ?? Data())
@@ -85,7 +92,7 @@ public struct RelayClient: Sendable {
         let res = try await transport.send(method: method, url: url, headers: headers, body: bytes)
         let json = (try? JSONSerialization.jsonObject(with: res.body)) as? [String: Any] ?? [:]
         guard res.ok else { throw RelayError(status: res.status, code: json["error"] as? String ?? "") }
-        return json
+        return JSONObject(raw: json)
     }
 
     // MARK: Devices
@@ -103,26 +110,26 @@ public struct RelayClient: Sendable {
     public func eraseDevice() async throws { try await call("DELETE", "/devices/\(identity.deviceId)") }
 
     // MARK: Pairing
-    public func createPairing() async throws -> [String: Any] { try await call("POST", "/pairing") }
-    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?) async throws -> [String: Any] {
+    public func createPairing() async throws -> JSONObject { try await call("POST", "/pairing") }
+    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?) async throws -> JSONObject {
         var body: [String: Any] = ["code": code]
         if let wrappedFamilyKey { body["wrappedFamilyKey"] = wrappedFamilyKey }
         return try await call("POST", "/pairing/\(sid)/claim", body: body)
     }
-    public func pairingState(sid: String) async throws -> [String: Any] { try await call("GET", "/pairing/\(sid)") }
-    public func confirmPairing(sid: String, wrappedFamilyKey: String?) async throws -> [String: Any] {
+    public func pairingState(sid: String) async throws -> JSONObject { try await call("GET", "/pairing/\(sid)") }
+    public func confirmPairing(sid: String, wrappedFamilyKey: String?) async throws -> JSONObject {
         try await call("POST", "/pairing/\(sid)/confirm", body: wrappedFamilyKey.map { ["wrappedFamilyKey": $0] } ?? [:])
     }
 
     // MARK: Families
-    public func family(_ familyId: String) async throws -> [String: Any] { try await call("GET", "/families/\(familyId)") }
+    public func family(_ familyId: String) async throws -> JSONObject { try await call("GET", "/families/\(familyId)") }
     public func removeMember(familyId: String, deviceId: String) async throws {
         try await call("DELETE", "/families/\(familyId)/members/\(deviceId)")
     }
     public func post(_ envelope: WireCrypto.Envelope) async throws {
         try await call("POST", "/families/\(envelope.familyId)/messages", raw: try JSONEncoder().encode(envelope))
     }
-    public func fetch(familyId: String, since: Int64, limit: Int = 100) async throws -> [String: Any] {
+    public func fetch(familyId: String, since: Int64, limit: Int = 100) async throws -> JSONObject {
         try await call("GET", "/families/\(familyId)/messages?since=\(since)&limit=\(limit)")
     }
     public func ack(familyId: String, cursor: Int64) async throws {

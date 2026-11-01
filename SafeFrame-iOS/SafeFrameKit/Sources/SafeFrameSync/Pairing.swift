@@ -118,7 +118,7 @@ public actor ParentPairing {
     public func claim(_ invite: PairingInvite, now: Int64 = Date().millis) async throws -> [String] {
         let sec = try Pairing.secrets(own: api.identity.agreement, peerX25519: invite.childX25519, sid: invite.sid)
         let key = existing?.familyKey ?? WireCrypto.randomBytes(32)
-        var r: [String: Any]
+        var r: JSONObject
         do {
             r = try await api.claimPairing(sid: invite.sid, code: invite.code,
                                            wrappedFamilyKey: try Pairing.wrap(pairKey: sec.pairKey, familyKey: key, sid: invite.sid, sender: api.identity.deviceId, now: now))
