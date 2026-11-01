@@ -155,6 +155,8 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
 
         if (state.role == DeviceRole.PARENT) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
 
+        DiagnosticsSection(state)
+
         InsetGroup(header = stringResource(R.string.settings_access_header), footer = stringResource(R.string.settings_access_footer)) {
             GroupRow(
                 title = stringResource(R.string.change_pin_title),

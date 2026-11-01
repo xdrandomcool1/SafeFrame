@@ -19,6 +19,7 @@ final class KeyboardViewController: UIInputViewController {
         model.deleteBackward = { [weak self] in self?.textDocumentProxy.deleteBackward() }
         model.nextKeyboard = { [weak self] in self?.advanceToNextInputMode() }
         model.contextBefore = { [weak self] in self?.textDocumentProxy.documentContextBeforeInput ?? "" }
+        model.contextAfter = { [weak self] in self?.textDocumentProxy.documentContextAfterInput ?? "" }
         model.autocapitalization = { [weak self] in self?.textDocumentProxy.autocapitalizationType ?? .sentences }
         model.haptics = hasFullAccess // feedback generators only work with Full Access
         model.needsGlobe = needsInputModeSwitchKey
@@ -77,6 +78,11 @@ final class KeyboardModel: ObservableObject {
     var deleteBackward: () -> Void = {}
     var nextKeyboard: () -> Void = {}
     var contextBefore: () -> String = { "" }
+    var contextAfter: () -> String = { "" }
+    /// What was typed with these keys. Many apps (Messenger, WhatsApp, Instagram…) hand the
+    /// keyboard little or none of the field's text, so the classifier also reads this.
+    /// Memory only, never stored; cleared when the field empties (message sent).
+    private var typed = ""
     var autocapitalization: () -> UITextAutocapitalizationType = { .sentences }
 
     private let classifier = LexiconTextRiskClassifier()
@@ -84,6 +90,7 @@ final class KeyboardModel: ObservableObject {
     private var pending: DispatchWorkItem?
     /// The child already answered for this text: don't ask again until it changes.
     private var acknowledgedHash: Int?
+    private var acknowledgedTexts: Set<Int> = []
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
     private let tap = UIImpactFeedbackGenerator(style: .light)
@@ -93,7 +100,9 @@ final class KeyboardModel: ObservableObject {
 
     func type(_ s: String) {
         feedback()
-        insert(upper ? s.uppercased() : s)
+        let text = upper ? s.uppercased() : s
+        insert(text)
+        remember(text)
         if shifted && !capsLock { shifted = false }
         textChanged()
     }
@@ -105,8 +114,10 @@ final class KeyboardModel: ObservableObject {
         if Date().timeIntervalSince(lastSpaceTap) < 0.4, before.hasSuffix(" "), let prev = before.dropLast().last, prev.isLetter || prev.isNumber {
             deleteBackward()
             insert(". ")
+            remember(". ")
         } else {
             insert(" ")
+            remember(" ")
         }
         lastSpaceTap = Date()
         if layer != .letters { layer = .letters }
@@ -116,12 +127,14 @@ final class KeyboardModel: ObservableObject {
     func newline() {
         feedback()
         insert("\n")
+        remember("\n")
         textChanged()
     }
 
     func backspace() {
         feedback()
         deleteBackward()
+        if !typed.isEmpty { typed.removeLast() }
         textChanged()
     }
 
@@ -147,13 +160,26 @@ final class KeyboardModel: ObservableObject {
         layer = layer == .letters ? .digits : .letters
     }
 
+    private func remember(_ s: String) {
+        typed += s
+        if typed.count > 400 { typed = String(typed.suffix(300)) }
+    }
+
     func textChanged() {
         autoShift()
         pending?.cancel()
-        let text = contextBefore()
+        let context = contextBefore()
+        // The field emptied (sent, or another chat): start the buffer over.
+        if context.isEmpty && contextAfter().isEmpty { typed = "" }
+        let buffer = typed
         let work = DispatchWorkItem { [classifier, weak self] in
-            let result = classifier.classify(text)
-            DispatchQueue.main.async { self?.assessed(result, hash: text.hashValue) }
+            // Whichever view of the text is more worrying: the app's context or what was typed here.
+            let a = classifier.classify(context)
+            let b = buffer.isEmpty ? RiskAssessment.none : classifier.classify(buffer)
+            let useBuffer = b.level > a.level
+            let result = useBuffer ? b : a
+            let key = (useBuffer ? buffer : context).hashValue
+            DispatchQueue.main.async { self?.assessed(result, hash: key) }
         }
         pending = work
         queue.asyncAfter(deadline: .now() + 0.3, execute: work)
@@ -181,7 +207,7 @@ final class KeyboardModel: ObservableObject {
     }
 
     private func assessed(_ r: RiskAssessment, hash: Int) {
-        guard nudgesOn, r.shouldNudge, let c = r.category, hash != acknowledgedHash else {
+        guard nudgesOn, r.shouldNudge, let c = r.category, hash != acknowledgedHash, !acknowledgedTexts.contains(hash) else {
             if !r.shouldNudge { nudge = nil }
             return
         }
@@ -195,6 +221,7 @@ final class KeyboardModel: ObservableObject {
     /// "Átírom": just let the child edit; "Mégis elküldöm": hide the card. Both stop asking for this text.
     func acknowledge() {
         acknowledgedHash = contextBefore().hashValue
+        acknowledgedTexts = [contextBefore().hashValue, typed.hashValue]
         nudge = nil
     }
 

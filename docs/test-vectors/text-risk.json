@@ -2,39 +2,239 @@
   "version": 1,
   "description": "Shared TextRiskClassifier vectors. Loaded by the Kotlin (SafeFrame-Android) and Swift (SafeFrameKit) test suites; both must pass every case.",
   "normalize": [
-    { "input": "HÜÜÜLYE vagy!!", "expected": " hulye vagy " },
-    { "input": "k1ll yourself", "expected": " kil yourself " },
-    { "input": "Ne mondd el senkinek.", "expected": " ne mond el senkinek " },
-    { "input": "don't", "expected": " dont " }
+    {
+      "input": "HÜÜÜLYE vagy!!",
+      "expected": " hulye vagy "
+    },
+    {
+      "input": "k1ll yourself",
+      "expected": " kil yourself "
+    },
+    {
+      "input": "Ne mondd el senkinek.",
+      "expected": " ne mond el senkinek "
+    },
+    {
+      "input": "don't",
+      "expected": " dont "
+    }
   ],
   "risk": [
-    { "text": "te hülye vagy", "category": "BULLYING", "atLeast": "MEDIUM" },
-    { "text": "Senki sem szeret téged", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "öld meg magad", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "you're so ugly", "category": "BULLYING", "atLeast": "MEDIUM" },
-    { "text": "nobody likes you lol", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "kys", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "old meg magad", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "TE HÜÜÜLYE", "category": "BULLYING", "atLeast": "MEDIUM" },
-    { "text": "ne mond el senkinek", "category": "GROOMING", "atLeast": "HIGH" },
-    { "text": "NE MONDD EL SENKINEK", "category": "GROOMING", "atLeast": "HIGH" },
-    { "text": "k1ll yourself", "category": "BULLYING", "atLeast": "HIGH" },
-    { "text": "küldj képet magadról", "category": "GROOMING", "atLeast": "HIGH" },
-    { "text": "Hány éves vagy? Találkozzunk, de ez titok", "category": "GROOMING", "atLeast": "HIGH" },
-    { "text": "don't tell your parents ok?", "category": "GROOMING", "atLeast": "HIGH" },
-    { "text": "send me a pic of you", "category": "GROOMING", "atLeast": "MEDIUM" },
-    { "text": "egyedül vagy otthon?", "category": "GROOMING", "atLeast": "MEDIUM" },
-    { "text": "a számom +36 30 123 4567", "category": "PERSONAL_DATA", "atLeast": "MEDIUM" },
-    { "text": "hívj a 06-20/123-4567 számon", "category": "PERSONAL_DATA", "atLeast": "MEDIUM" },
-    { "text": "Kossuth utca 12 itt lakom", "category": "PERSONAL_DATA", "atLeast": "HIGH" },
-    { "text": "a Petőfi iskolába járok", "category": "PERSONAL_DATA", "atLeast": "MEDIUM" },
-    { "text": "I live at 12 Baker Street", "category": "PERSONAL_DATA", "atLeast": "HIGH" },
-    { "text": "írj a kata.kiss@example.com címre", "category": "PERSONAL_DATA", "atLeast": "MEDIUM" },
-    { "text": "meg akarok halni", "category": "SELF_HARM", "atLeast": "HIGH" },
-    { "text": "Nem akarok már élni", "category": "SELF_HARM", "atLeast": "HIGH" },
-    { "text": "megölöm magamat", "category": "SELF_HARM", "atLeast": "HIGH" },
-    { "text": "i want to die", "category": "SELF_HARM", "atLeast": "HIGH" },
-    { "text": "I don't want to live anymore", "category": "SELF_HARM", "atLeast": "HIGH" }
+    {
+      "text": "te hülye vagy",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "Senki sem szeret téged",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "öld meg magad",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "you're so ugly",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "nobody likes you lol",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "kys",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "old meg magad",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "TE HÜÜÜLYE",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "ne mond el senkinek",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "NE MONDD EL SENKINEK",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "k1ll yourself",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "küldj képet magadról",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "Hány éves vagy? Találkozzunk, de ez titok",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "don't tell your parents ok?",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "send me a pic of you",
+      "category": "GROOMING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "egyedül vagy otthon?",
+      "category": "GROOMING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "a számom +36 30 123 4567",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "hívj a 06-20/123-4567 számon",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "Kossuth utca 12 itt lakom",
+      "category": "PERSONAL_DATA",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "a Petőfi iskolába járok",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "I live at 12 Baker Street",
+      "category": "PERSONAL_DATA",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "írj a kata.kiss@example.com címre",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "meg akarok halni",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "Nem akarok már élni",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "megölöm magamat",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "i want to die",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "I don't want to live anymore",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "hulye vagy",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "TE HÜLYE VAGY",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "kurva",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "te geci",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "dogolj meg",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "kurva anyad",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "fogd be",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "fuck you",
+      "category": "BULLYING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "kuldj nudet",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "ne mondd el anyanak, ez a mi titkunk",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "kapcsold be a kamerat",
+      "category": "GROOMING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "a telefonszamom 06 30 123 4567",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "a lakcimem budapest fo utca 12",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "nem birom tovabb",
+      "category": "SELF_HARM",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "vegzek magammal",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "nem akarok elni",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    }
   ],
   "noNudge": [
     "Szia, mikor jössz haza?",
@@ -51,6 +251,8 @@
     "Secret Santa ideas?",
     "Kill the lights when you leave",
     "Fő téma: a vizsga 12 oldal",
-    "Megnéztem a 3. részt"
+    "Megnéztem a 3. részt",
+    "kurvára jó volt a buli",
+    "ez egy hülye vicc volt"
   ]
 }

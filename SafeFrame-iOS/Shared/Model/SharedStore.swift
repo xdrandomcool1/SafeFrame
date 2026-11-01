@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SafeFrameKit
 #if canImport(WidgetKit)
 import WidgetKit
@@ -10,9 +11,45 @@ import WidgetKit
 enum AppGroup {
     /// Per app: group.com.childsafety.engine (child app) or group.com.childsafety.parent (parent
     /// app), from Info.plist `SFAppGroup` so every extension uses its own app's container.
-    static var id: String {
-        Bundle.main.object(forInfoDictionaryKey: "SFAppGroup") as? String ?? "group.com.childsafety.engine"
-    }
+    static var id: String { resolvedId }
+
+    /// The group named in Info.plist, unless the signing tool renamed it. Sideloading with a free
+    /// Apple ID registers groups under the team, e.g. `group.com.childsafety.engine.ABCDE12345`;
+    /// without this the app and the keyboard each wrote to a private folder and never met.
+    /// Resolved once per process: the first candidate the system gives a container for.
+    private static let resolvedId: String = {
+        let base = Bundle.main.object(forInfoDictionaryKey: "SFAppGroup") as? String ?? "group.com.childsafety.engine"
+        var candidates = [base]
+        if let team = teamId {
+            let name = base.hasPrefix("group.") ? String(base.dropFirst("group.".count)) : base
+            candidates += ["\(base).\(team)", "group.\(team).\(name)", "\(team).\(base)"]
+        }
+        return candidates.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil } ?? base
+    }()
+
+    /// Whether the app and its extensions really share a container (shown in Settings).
+    static var isShared: Bool { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil }
+
+    /// The signing team, read from the access group the Keychain gives a probe item.
+    static let teamId: String? = {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.childsafety.teamprobe",
+            kSecAttrAccount as String: "probe",
+            kSecReturnAttributes as String: true
+        ]
+        var result: CFTypeRef?
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            var add = query
+            add[kSecValueData as String] = Data([1])
+            status = SecItemAdd(add as CFDictionary, &result)
+        }
+        guard status == errSecSuccess, let attrs = result as? [String: Any],
+              let group = attrs[kSecAttrAccessGroup as String] as? String,
+              let team = group.split(separator: ".").first, team.count == 10 else { return nil }
+        return String(team)
+    }()
     /// "TEAMID.com.childsafety.engine.shared", injected through Info.plist (`SFKeychainGroup`).
     static var keychainGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "SFKeychainGroup") as? String

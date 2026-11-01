@@ -1311,6 +1311,23 @@
         }
       }
     },
+    "Az app és a billentyűzet látja egymást": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az app és a billentyűzet látja egymást"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app and the keyboard see each other"
+          }
+        }
+      }
+    },
     "Az appok listáját a gyerek telefonján, Szülői módban állíthatod be: az appok azonosítói nem hagyják el azt a telefont.": {
       "extractionState": "manual",
       "localizations": {
@@ -1498,6 +1515,23 @@
         }
       }
     },
+    "Beállítva: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beállítva: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set: %@"
+          }
+        }
+      }
+    },
     "Beállítások": {
       "extractionState": "manual",
       "localizations": {
@@ -1545,6 +1579,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings → General → Keyboard"
+          }
+        }
+      }
+    },
+    "Beállítások → Általános → Billentyűzet → Billentyűzetek": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beállítások → Általános → Billentyűzet → Billentyűzetek"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings → General → Keyboard → Keyboards"
           }
         }
       }
@@ -1902,6 +1953,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sent!"
+          }
+        }
+      }
+    },
+    "Ellenőrzés": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ellenőrzés"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check"
           }
         }
       }
@@ -2688,6 +2756,23 @@
         }
       }
     },
+    "Hozzáadva. A Teljes hozzáférés is kell.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozzáadva. A Teljes hozzáférés is kell."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added. Full Access is needed too."
+          }
+        }
+      }
+    },
     "Hozzáadás": {
       "extractionState": "manual",
       "localizations": {
@@ -2922,6 +3007,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Approve · +%@"
+          }
+        }
+      }
+    },
+    "Kapcsolat a szerverrel": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapcsolat a szerverrel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection to the server"
           }
         }
       }
@@ -3504,6 +3606,40 @@
         }
       }
     },
+    "Közös PIN-kód": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Közös PIN-kód"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared PIN"
+          }
+        }
+      }
+    },
+    "Közös tároló": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Közös tároló"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared storage"
+          }
+        }
+      }
+    },
     "Közösen írjátok meg, és mindketten elfogadjátok.": {
       "extractionState": "manual",
       "localizations": {
@@ -3551,6 +3687,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Speaks up gently before sending something hurtful or too personal."
+          }
+        }
+      }
+    },
+    "Küldés…": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Küldés…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
           }
         }
       }
@@ -4065,6 +4218,23 @@
         }
       }
     },
+    "Minden küldése most": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minden küldése most"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send everything now"
+          }
+        }
+      }
+    },
     "Mindig engedélyezett": {
       "extractionState": "manual",
       "localizations": {
@@ -4286,6 +4456,57 @@
         }
       }
     },
+    "Még nem ment el helyzet": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Még nem ment el helyzet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No position sent yet"
+          }
+        }
+      }
+    },
+    "Még nem volt": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Még nem volt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None yet"
+          }
+        }
+      }
+    },
+    "Még nem volt sikeres": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Még nem volt sikeres"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No success yet"
+          }
+        }
+      }
+    },
     "Még nincs engedélyezve": {
       "extractionState": "manual",
       "localizations": {
@@ -4422,6 +4643,23 @@
         }
       }
     },
+    "Nem működik: a billentyűzet jelzései nem érnek át": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem működik: a billentyűzet jelzései nem érnek át"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not working: keyboard signals do not reach the app"
+          }
+        }
+      }
+    },
     "Nincs": {
       "extractionState": "manual",
       "localizations": {
@@ -4435,6 +4673,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "None"
+          }
+        }
+      }
+    },
+    "Nincs PIN ezen a telefonon": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs PIN ezen a telefonon"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No PIN on this phone"
           }
         }
       }
@@ -5642,6 +5897,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Does the parent's phone show the same four symbols?"
+          }
+        }
+      }
+    },
+    "Utoljára elküldve: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utoljára elküldve: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last sent: %@"
+          }
+        }
+      }
+    },
+    "Utoljára: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utoljára: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last: %@"
+          }
+        }
+      }
+    },
+    "Utolsó jelzés": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utolsó jelzés"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest signal"
           }
         }
       }

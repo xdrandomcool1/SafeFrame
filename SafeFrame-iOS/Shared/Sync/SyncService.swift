@@ -108,6 +108,7 @@ final class SyncService: @unchecked Sendable {
         _ = await engine.flush()
         do {
             _ = try await engine.pull(handle)
+            AppGroup.defaults.set(Int64(Date().timeIntervalSince1970 * 1000), forKey: "last_sync_ok")
         } catch let e as RelayError where (e.status == 403 && e.code == "not_member") || (e.status == 401 && e.code == "unknown_device") {
             // The relay no longer has this phone in the family (erased, replaced, or a stale key
             // from an old install): forget the pairing so the app shows the pairing screen again.

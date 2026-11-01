@@ -501,4 +501,15 @@
     <string name="restore_code_body">Megvan a mentés. Add meg a 12 karakteres visszaállító kódot.</string>
     <string name="restore_cta">Visszaállítás</string>
     <string name="restore_cancel">Mégsem, új beállítás</string>
+    <string name="diag_header">Ellenőrzés</string>
+    <string name="diag_server">Kapcsolat a szerverrel</string>
+    <string name="diag_last">Utoljára: %1$s</string>
+    <string name="diag_never">Még nem volt sikeres</string>
+    <string name="diag_pin">Közös PIN-kód</string>
+    <string name="diag_pin_set">Beállítva: %1$s</string>
+    <string name="diag_pin_none">Még nem szinkronizált</string>
+    <string name="diag_location">A gyerek helyzete</string>
+    <string name="diag_location_none">Még nem érkezett helyzet</string>
+    <string name="diag_sync_now">Szinkron most</string>
+    <string name="diag_sending">Küldés…</string>
 </resources>

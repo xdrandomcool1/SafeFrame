@@ -55,9 +55,10 @@ public struct LexiconTextRiskClassifier: TextRiskClassifier {
 
         for term in lexicon.phrases where term.matches(normalizedBytes) { add(term.category, term.weight) }
         for pattern in lexicon.patterns where pattern.matches(folded) { add(pattern.category, pattern.weight) }
-        // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
-        for (i, token) in tokens.enumerated() where lexicon.isInsult(token) {
-            add(.bullying, 1)
+        // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM;
+        // a strong slur ("kurva", "geci") is MEDIUM on its own.
+        for (i, token) in tokens.enumerated() where lexicon.isInsult(token) || lexicon.isStrongInsult(token) {
+            add(.bullying, lexicon.isStrongInsult(token) ? 2 : 1)
             let from = max(0, i - Self.targetWindow)
             let to = min(tokens.count - 1, i + Self.targetWindow)
             if (from...to).contains(where: { $0 != i && lexicon.targetMarkers.contains(tokens[$0]) }) {

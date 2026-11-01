@@ -486,4 +486,15 @@
     <string name="restore_code_body">Backup found. Enter the 12-character restore code.</string>
     <string name="restore_cta">Restore</string>
     <string name="restore_cancel">Cancel, set up as new</string>
+    <string name="diag_header">Check</string>
+    <string name="diag_server">Connection to the server</string>
+    <string name="diag_last">Last: %1$s</string>
+    <string name="diag_never">No success yet</string>
+    <string name="diag_pin">Shared PIN</string>
+    <string name="diag_pin_set">Set: %1$s</string>
+    <string name="diag_pin_none">Not synced yet</string>
+    <string name="diag_location">Child\'s position</string>
+    <string name="diag_location_none">No position has arrived yet</string>
+    <string name="diag_sync_now">Sync now</string>
+    <string name="diag_sending">Sending…</string>
 </resources>

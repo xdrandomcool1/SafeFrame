@@ -54,8 +54,8 @@ class LexiconTextRiskClassifier(
         }
         // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
         tokens.forEachIndexed { i, token ->
-            if (lexicon.isInsult(token)) {
-                add(RiskCategory.BULLYING, 1)
+            if (lexicon.isInsult(token) || lexicon.isStrongInsult(token)) {
+                add(RiskCategory.BULLYING, if (lexicon.isStrongInsult(token)) 2 else 1)
                 val from = maxOf(0, i - TARGET_WINDOW)
                 val to = minOf(tokens.lastIndex, i + TARGET_WINDOW)
                 if ((from..to).any { it != i && tokens[it] in lexicon.targetMarkers }) {

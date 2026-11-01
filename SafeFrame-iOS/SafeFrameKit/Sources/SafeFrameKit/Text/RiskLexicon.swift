@@ -70,13 +70,19 @@ public final class RiskLexicon: Sendable {
     private let insultPrefixes: [String]
     let targetMarkers: Set<String>
 
-    init(phrases: [Phrase], patterns: [Pattern], insults: [String], insultPrefixes: [String], targetMarkers: [String]) {
+    private let strongSet: Set<String>
+
+    init(phrases: [Phrase], patterns: [Pattern], insults: [String], strongInsults: [String] = [], insultPrefixes: [String], targetMarkers: [String]) {
         self.phrases = phrases
         self.patterns = patterns
         insultSet = Set(insults.map(Self.token))
+        strongSet = Set(strongInsults.map(Self.token))
         self.insultPrefixes = insultPrefixes.map(Self.token)
         self.targetMarkers = Set(targetMarkers.map(Self.token))
     }
+
+    /// A slur that is a nudge on its own, not only when aimed at someone.
+    func isStrongInsult(_ token: String) -> Bool { strongSet.contains(token) }
 
     func isInsult(_ token: String) -> Bool {
         insultSet.contains(token) || insultPrefixes.contains { token.hasPrefix($0) }
@@ -144,7 +150,56 @@ public final class RiskLexicon: Sendable {
                 Phrase("i want to die", S, 3), Phrase("kill myself", S, 3), Phrase("end my life", S, 3),
                 Phrase("cut myself", S, 3), Phrase("hurt myself", S, 3),
                 Phrase("i don't want to live", S, 3), Phrase("i wish i was dead", S, 3),
-                Phrase("better off without me", S, 3), Phrase("suicide", S, 2, prefix: true)
+                Phrase("better off without me", S, 3), Phrase("suicide", S, 2, prefix: true),
+
+                // 1.5: slang, swearing and more ways to say it (accents and case do not matter)
+                Phrase("kurva anyád", B, 3),
+                Phrase("kurva anyádat", B, 3),
+                Phrase("baszd meg", B, 2),
+                Phrase("bazd meg", B, 2),
+                Phrase("fogd be", B, 2),
+                Phrase("pofa be", B, 2),
+                Phrase("kuss", B, 2),
+                Phrase("kussolj", B, 2),
+                Phrase("tűnj el", B, 2),
+                Phrase("húzz el", B, 2),
+                Phrase("szétverem a fejed", B, 3),
+                Phrase("senkit nem érdekelsz", B, 3),
+                Phrase("senki nem bír", B, 3),
+                Phrase("mindenki utál téged", B, 3),
+                Phrase("nem kellesz", B, 2),
+                Phrase("fuck you", B, 2),
+                Phrase("fuck off", B, 2),
+                Phrase("shut up", B, 1),
+                Phrase("go kill yourself", B, 3),
+                Phrase("nobody cares about you", B, 3),
+                Phrase("küldj nudet", G, 3, prefix: true),
+                Phrase("küldj egy nudet", G, 3, prefix: true),
+                Phrase("küldj pucér", G, 3, prefix: true),
+                Phrase("mutasd magad", G, 2),
+                Phrase("kapcsold be a kamerát", G, 2),
+                Phrase("ne mondd el anyának", G, 3),
+                Phrase("ne mondd el apának", G, 3),
+                Phrase("ne szólj senkinek", G, 3),
+                Phrase("ne mondd el anyukádnak", G, 3),
+                Phrase("ne mondd el apukádnak", G, 3),
+                Phrase("titokban tartjuk", G, 3),
+                Phrase("send me nudes", G, 3),
+                Phrase("show me your body", G, 3),
+                Phrase("turn on your camera", G, 2),
+                Phrase("a telefonszámom", P, 2),
+                Phrase("telefonszámom", P, 2),
+                Phrase("ide járok suliba", P, 2),
+                Phrase("ide járok iskolába", P, 2),
+                Phrase("my phone number is", P, 2),
+                Phrase("nem bírom tovább", S, 2),
+                Phrase("végzek magammal", S, 3),
+                Phrase("le akarok ugrani", S, 3),
+                Phrase("senkinek se hiányoznék", S, 3),
+                Phrase("senkinek sem hiányoznék", S, 3),
+                Phrase("bárcsak meghalnék", S, 3),
+                Phrase("i can't go on", S, 2),
+                Phrase("i want to disappear", S, 2)
             ],
             patterns: [
                 // +36 30 123 4567, 06-20/123-4567, 0630 1234567
@@ -160,8 +215,10 @@ public final class RiskLexicon: Sendable {
                 "nyomorék", "nyomi", "lúzer", "csúnya", "kövér", "ronda", "undorító", "retardált",
                 "buzi", "kurva", "ribanc", "geci", "szánalmas", "béna",
                 "stupid", "idiot", "loser", "ugly", "fat", "dumb", "retard", "freak", "bitch",
-                "slut", "pathetic", "disgusting", "moron"
+                "slut", "pathetic", "disgusting", "moron",
+                "faszfej", "fasz", "köcsög", "balfasz", "seggfej", "pöcs", "debil", "agyhalott", "gyökér", "bunkó", "patkány", "dagadék", "mocskos", "majom", "hülyegyerek", "nyomorult", "asshole", "dick", "jerk", "cunt", "whore", "bastard"
             ],
+            strongInsults: ["kurva", "geci", "buzi", "ribanc", "faszfej", "köcsög", "balfasz", "retardált", "bitch", "slut", "whore", "cunt", "retard"],
             insultPrefixes: ["dagadt", "idiótá", "nyomorult"],
             targetMarkers: ["te", "vagy", "vagytok", "téged", "rád", "titeket", "you", "you're", "youre", "ur", "u", "ure"]
         )

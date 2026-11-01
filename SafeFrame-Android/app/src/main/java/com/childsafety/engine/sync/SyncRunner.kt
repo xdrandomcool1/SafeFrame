@@ -51,6 +51,7 @@ object SyncRunner {
             SyncNotifications.show(app, effect)
         }
         if (changed) com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app)
+        if (ok && FamilySync.isPaired) prefs.edit().putLong("last_sync_ok", System.currentTimeMillis()).apply()
         return ok
     }
 }

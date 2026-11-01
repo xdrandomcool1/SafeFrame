@@ -250,6 +250,9 @@ class ParentalSecurityManager(context: Context) {
     /** The PIN record other family phones receive (never the PIN itself). */
     data class PinRecord(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long)
 
+    /** When the current PIN was set (here or on another family phone); 0 = no PIN / before sync. */
+    fun pinSetAt(): Long = prefs.getLong(KEY_SET_AT, 0L)
+
     /** Makes this phone's PIN the newest (pairing: the child's PIN becomes the family's). */
     @Synchronized
     fun restamp() {
