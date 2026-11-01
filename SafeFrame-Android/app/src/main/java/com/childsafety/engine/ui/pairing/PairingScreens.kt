@@ -210,6 +210,8 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                             step = Step.DONE
                             FamilySync.savePairing(secrets)
                             com.childsafety.engine.location.LocationReporter.start(context)
+                            // The parent's phone takes over this phone's parent PIN.
+                            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = true) }
                         }
                     }
                 }

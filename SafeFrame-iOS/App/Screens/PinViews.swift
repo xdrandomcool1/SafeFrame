@@ -159,6 +159,7 @@ struct PinSetupView: View {
                             }
                         } else if entered == first {
                             recoveryCode = PinVault.set(pin: entered)
+                            Task { await FamilyActions.sendPin() } // same PIN on every family phone
                         } else {
                             message = L("A két PIN-kód nem egyezik. Kezdjük újra.")
                             first = ""

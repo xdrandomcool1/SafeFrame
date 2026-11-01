@@ -146,6 +146,8 @@ object FamilyActions {
         data class Answered(val approved: Boolean, val minutes: Int) : Effect
         data object LimitsChanged : Effect
         data object LocationUpdated : Effect
+        /** Applied by SyncRunner, which has a Context for the PIN vault. */
+        data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
         data object None : Effect
     }
 
@@ -197,6 +199,13 @@ object FamilyActions {
                 Quick.entries.firstOrNull { it.wire == b.optString("action") }?.let { q ->
                     FamilyStore.update { apply(q, it, b.optLong("at", now)) }
                 }
+            }
+            WireMessage.PIN_UPDATE -> runCatching { // either direction; the vault keeps the newest
+                effect = Effect.PinUpdate(
+                    com.childsafety.engine.core.crypto.WireCrypto.unb64u(b.getString("salt")),
+                    com.childsafety.engine.core.crypto.WireCrypto.unb64u(b.getString("hash")),
+                    b.getInt("iter"), b.getLong("at")
+                )
             }
             WireMessage.LOCATION -> if (role == DeviceRole.PARENT) {
                 val l = ChildLocation(

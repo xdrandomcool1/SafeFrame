@@ -97,6 +97,7 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}` |
 | `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName"}` |
 | `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |
+| `pin_update` | `{"salt", "hash", "iter", "at"}` – the parent PIN's PBKDF2-HMAC-SHA256 record (base64url, 32-byte hash), never the PIN; both directions, newest `at` wins; sent after setting/changing the PIN and by the child right after pairing (restamped, so the child's PIN becomes the family's) |
 
 Receivers apply them idempotently: a request id is added once, an answer only changes a
 `PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by

@@ -42,6 +42,16 @@ enum FamilyActions {
     }
 
     /// Child phone: the newest position, at most once a minute (LocationReporter throttles).
+    /// Sends this phone's PIN record so every family phone opens the parent view with the same PIN.
+    /// `newest` (pairing): this phone's PIN becomes the family's even if the other set one later.
+    static func sendPin(newest: Bool = false) async {
+        if newest { PinVault.restamp() }
+        guard let r = PinVault.record else { return }
+        await SyncService.shared.send(WireMessage.pinUpdate, [
+            "salt": Base64URL.encode(r.salt), "hash": Base64URL.encode(r.hash), "iter": Int(r.rounds), "at": r.setAt
+        ])
+    }
+
     static func shareLocation(_ l: ChildLocation) async {
         guard SharedStore.loadState().role == .child else { return }
         SharedStore.update { $0.location = l }
@@ -100,6 +110,15 @@ enum FamilyActions {
         let body = (try? JSONSerialization.jsonObject(with: incoming.message.body)) as? [String: Any] ?? [:]
         func int64(_ k: String) -> Int64? { (body[k] as? NSNumber)?.int64Value }
         func int(_ k: String) -> Int? { (body[k] as? NSNumber)?.intValue }
+
+        if incoming.message.type == WireMessage.pinUpdate {
+            // Either direction, newest wins (PinVault.adopt checks the time).
+            if let salt = (body["salt"] as? String).flatMap(Base64URL.decode), let hash = (body["hash"] as? String).flatMap(Base64URL.decode),
+               let iter = int("iter"), let at = int64("at") {
+                PinVault.adopt(.init(salt: salt, hash: hash, rounds: UInt32(clamping: iter), setAt: at))
+            }
+            return
+        }
 
         SharedStore.update { s in
             switch incoming.message.type {

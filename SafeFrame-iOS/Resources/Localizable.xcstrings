@@ -5051,6 +5051,23 @@
         }
       }
     },
+    "Shift": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift"
+          }
+        }
+      }
+    },
     "Szabály hozzáadása": {
       "extractionState": "manual",
       "localizations": {
@@ -5132,6 +5149,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hi, %@!"
+          }
+        }
+      }
+    },
+    "Szimbólumok": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szimbólumok"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symbols"
           }
         }
       }

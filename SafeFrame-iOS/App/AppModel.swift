@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
         await SyncService.shared.pull { incoming in FamilyActions.handle(incoming) }
         LocalAlerts.notify(before: before, after: SharedStore.loadState(), usage: SharedStore.loadUsage())
         if state.role == .child {
+            LocationReporter.shared.keepAlive()
             await FamilyActions.sendNewSignals()
             await FamilyActions.heartbeat()
         }
@@ -167,7 +168,15 @@ final class AppModel: ObservableObject {
         SyncService.savePairing(secrets)
         AppGroup.defaults.set(true, forKey: "paired")
         paired = true
-        Task { await refresh() }
+        Task {
+            // The child's phone shares its parent PIN, so the parent's phone opens with the same one,
+            // and its position goes out at once instead of after the next movement.
+            if AppFlavor.role == .child {
+                await FamilyActions.sendPin(newest: true)
+                LocationReporter.shared.sendNow()
+            }
+            await refresh()
+        }
     }
 
     /// "Minden adat törlése": server erasure first, then everything on this phone.

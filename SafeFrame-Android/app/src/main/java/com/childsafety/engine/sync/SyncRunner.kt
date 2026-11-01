@@ -46,6 +46,7 @@ object SyncRunner {
         var changed = false
         val ok = FamilySync.runSync { incoming ->
             val effect = FamilyActions.handle(incoming, usage = { used, _ -> ParentUsage.save(app, used) })
+            if (effect is FamilyActions.Effect.PinUpdate) PinSync.receive(app, effect)
             changed = true
             SyncNotifications.show(app, effect)
         }

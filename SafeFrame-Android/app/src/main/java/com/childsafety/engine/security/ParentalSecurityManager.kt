@@ -28,6 +28,9 @@ import javax.crypto.spec.PBEKeySpec
  *    - 7 failed attempts: 10m lockout
  *    - 8+ failed attempts: 1h lockout
  * 5. Emergency Parent Recovery Code (8-character cryptographic token).
+ * 6. One PIN for the family: the PBKDF2 record (salt, hash, iterations, time; never the PIN)
+ *    travels E2E-encrypted as `pin_update` and the newest wins, so an iOS record (210 000
+ *    iterations) verifies here too. The recovery code stays on the phone that made it.
  */
 class ParentalSecurityManager(context: Context) {
 
@@ -45,6 +48,8 @@ class ParentalSecurityManager(context: Context) {
         private const val KEY_FAILED_ATTEMPTS = "vault_failed_attempts"
         private const val KEY_LOCKOUT_UNTIL_MS = "vault_lockout_until_ms"
         private const val KEY_IS_INITIALIZED = "vault_initialized"
+        private const val KEY_ITERATIONS = "vault_iterations"
+        private const val KEY_SET_AT = "vault_set_at"
 
         private const val PBKDF2_ITERATIONS = 100_000
         private const val PBKDF2_KEY_LENGTH = 256
@@ -158,6 +163,8 @@ class ParentalSecurityManager(context: Context) {
                 .putBoolean(KEY_IS_INITIALIZED, true)
                 .putInt(KEY_FAILED_ATTEMPTS, 0)
                 .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+                .putInt(KEY_ITERATIONS, PBKDF2_ITERATIONS)
+                .putLong(KEY_SET_AT, System.currentTimeMillis())
                 .apply()
 
             return recoveryCode
@@ -180,14 +187,8 @@ class ParentalSecurityManager(context: Context) {
         val saltB64 = prefs.getString(KEY_SALT_BASE64, null)
         val ivB64 = prefs.getString(KEY_GCM_IV_BASE64, null)
 
-        // Fresh install fallback
-        if (encPinB64 == null || saltB64 == null || ivB64 == null) {
-            val isDefault = enteredPin == "1234"
-            if (isDefault) {
-                setPin("1234")
-            }
-            return isDefault
-        }
+        // No PIN yet: nothing opens (there used to be a "1234" default here).
+        if (encPinB64 == null || saltB64 == null || ivB64 == null) return false
 
         try {
             val saltBytes = Base64.decode(saltB64, Base64.NO_WRAP)
@@ -201,7 +202,8 @@ class ParentalSecurityManager(context: Context) {
             val storedDerivedBytes = cipher.doFinal(encBytes)
 
             // 2. Compute candidate PBKDF2 hash
-            val pbeSpec = PBEKeySpec(enteredPin.toCharArray(), saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
+            val iterations = prefs.getInt(KEY_ITERATIONS, PBKDF2_ITERATIONS)
+            val pbeSpec = PBEKeySpec(enteredPin.toCharArray(), saltBytes, iterations, PBKDF2_KEY_LENGTH)
             val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
             val candidateBytes = skf.generateSecret(pbeSpec).encoded
             pbeSpec.clearPassword()
@@ -243,6 +245,60 @@ class ParentalSecurityManager(context: Context) {
                 .apply()
         }
         return isMatch
+    }
+
+    /** The PIN record other family phones receive (never the PIN itself). */
+    data class PinRecord(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long)
+
+    /** Makes this phone's PIN the newest (pairing: the child's PIN becomes the family's). */
+    @Synchronized
+    fun restamp() {
+        if (prefs.getString(KEY_ENCRYPTED_PIN, null) != null) prefs.edit().putLong(KEY_SET_AT, System.currentTimeMillis()).apply()
+    }
+
+    @Synchronized
+    fun exportRecord(): PinRecord? {
+        if (prefs.getLong(KEY_SET_AT, 0L) == 0L) restamp() // records from before PIN sync
+        val enc = prefs.getString(KEY_ENCRYPTED_PIN, null) ?: return null
+        val salt = prefs.getString(KEY_SALT_BASE64, null) ?: return null
+        val iv = prefs.getString(KEY_GCM_IV_BASE64, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), GCMParameterSpec(GCM_TAG_LENGTH, Base64.decode(iv, Base64.NO_WRAP)))
+            PinRecord(
+                Base64.decode(salt, Base64.NO_WRAP), cipher.doFinal(Base64.decode(enc, Base64.NO_WRAP)),
+                prefs.getInt(KEY_ITERATIONS, PBKDF2_ITERATIONS), prefs.getLong(KEY_SET_AT, 0L)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** A PIN set on another family phone; ignored when older than the one here. */
+    @Synchronized
+    fun adopt(r: PinRecord): Boolean {
+        if (r.salt.size < 16 || r.hash.size != 32 || r.iterations !in 10_000..2_000_000) return false
+        if (r.setAt <= prefs.getLong(KEY_SET_AT, 0L)) return false
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+            val encrypted = cipher.doFinal(r.hash)
+            val editor = prefs.edit()
+                .putString(KEY_ENCRYPTED_PIN, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(KEY_SALT_BASE64, Base64.encodeToString(r.salt, Base64.NO_WRAP))
+                .putString(KEY_GCM_IV_BASE64, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putInt(KEY_ITERATIONS, r.iterations)
+                .putLong(KEY_SET_AT, r.setAt)
+                .putBoolean(KEY_IS_INITIALIZED, true)
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+            // Without a local recovery code yet, an unguessable one: recovery stays on the phone that set it.
+            if (prefs.getString(KEY_RECOVERY_CODE_HASH, null) == null) editor.putString(KEY_RECOVERY_CODE_HASH, hashRecoveryCode(generateRecoveryCode() + System.nanoTime()))
+            editor.apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Removes the PIN, recovery code and the Keystore key ("Adatok törlése"). */

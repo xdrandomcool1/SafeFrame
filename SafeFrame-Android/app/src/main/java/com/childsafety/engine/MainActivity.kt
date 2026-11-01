@@ -205,8 +205,12 @@ class MainActivity : ComponentActivity(), AppActions {
 
     // --- PIN vault ---
 
-    override suspend fun setPin(pin: String): String? =
-        withContext(Dispatchers.Default) { securityManager.await().setPin(pin) }
+    override suspend fun setPin(pin: String): String? = withContext(Dispatchers.Default) {
+        securityManager.await().setPin(pin)?.also {
+            // Same PIN on every family phone (sent once paired; pairing sends it as well).
+            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(this@MainActivity) }
+        }
+    }
 
     override suspend fun checkPin(pin: String): PinCheck = withContext(Dispatchers.Default) {
         val manager = securityManager.await()

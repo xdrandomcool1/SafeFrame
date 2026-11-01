@@ -23,6 +23,8 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val QUICK_ACTION = "quick_action"
         const val HEARTBEAT = "heartbeat"
         const val LOCATION = "location"
+        /** The parent PIN's PBKDF2 record (never the PIN): every family phone uses the same PIN. */
+        const val PIN_UPDATE = "pin_update"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))

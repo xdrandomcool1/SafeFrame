@@ -28,6 +28,7 @@
 | `agreement_update` | the agreement rules and confirmation times |
 | `quick_action` | +15 / pause / bedtime, time |
 | `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name |
+| `pin_update` | the parent PIN's salted PBKDF2 hash and time (never the PIN), so every family phone opens the parent view with the same PIN |
 | `location` | latitude, longitude, accuracy, speed, time – child phone (iOS and Android), only after the child allowed location access; at most every 20–60 s (Android delivers background updates a few times an hour). The child sees it in "Mit lát?" and in Settings; iOS shows the location indicator while it runs in the background |
 
 Each message is sealed with ChaCha20-Poly1305 under a family key that only paired devices hold
