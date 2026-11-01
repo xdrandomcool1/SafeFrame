@@ -92,13 +92,11 @@ public enum FamilyBackup {
     /// on Linux CI. 600 000 rounds take about a second on a phone; callers run it off the main actor.
     static func derive(_ normalizedCode: String, salt: Data, iterations: Int) -> Data {
         let key = SymmetricKey(data: Data(normalizedCode.utf8))
-        var u = Data(HMAC<SHA256>.authenticationCode(for: salt + Data([0, 0, 0, 1]), using: key))
-        var t = [UInt8](u)
+        var u = [UInt8](HMAC<SHA256>.authenticationCode(for: salt + Data([0, 0, 0, 1]), using: key))
+        var t = u
         for _ in 1..<iterations {
-            u = Data(HMAC<SHA256>.authenticationCode(for: u, using: key))
-            u.withUnsafeBytes { bytes in
-                for i in 0..<32 { t[i] ^= bytes[i] }
-            }
+            u = [UInt8](HMAC<SHA256>.authenticationCode(for: u, using: key))
+            for i in 0..<32 { t[i] ^= u[i] }
         }
         return Data(t)
     }
