@@ -66,6 +66,9 @@ struct ChildPairingView: View {
             }
         }
         .task(id: attempt) { await start() }
+        .sensoryFeedback(.selection, trigger: step) { _, new in new == .compare }
+        .sensoryFeedback(.success, trigger: step) { _, new in new == .done }
+        .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
     }
 
     private var qr: some View {
@@ -247,6 +250,9 @@ struct ParentPairingView: View {
             }
             .padding(20)
         }
+        .sensoryFeedback(.selection, trigger: emoji) { _, new in new != nil }
+        .sensoryFeedback(.success, trigger: finished) { _, new in new }
+        .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
     }
 
     /// The camera reports the same QR on every frame: only one claim may run at a time.

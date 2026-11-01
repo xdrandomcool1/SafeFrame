@@ -10,6 +10,8 @@ public enum DeviceRole: String, Codable, Sendable { case parent = "PARENT", chil
 public enum SignalCategory: String, Codable, Sendable, CaseIterable {
     case bullying = "BULLYING", grooming = "GROOMING", personalData = "PERSONAL_DATA"
     case selfHarm = "SELF_HARM", explicitImage = "EXPLICIT_IMAGE", limitReached = "LIMIT_REACHED"
+    /// Android child phone: uninstall protection was switched off outside SafeFrame.
+    case protectionOff = "PROTECTION_OFF"
 
     public init(_ risk: RiskCategory) {
         switch risk {

@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var pairing = false
     @State private var showProtection = false
     @State private var showTransparency = false
+    @State private var showDeleteLock = false
+    @AppStorage("delete_lock_confirmed", store: AppGroup.defaults) private var deleteLock = false
     @ObservedObject private var location = LocationReporter.shared
 
     var body: some View {
@@ -42,6 +44,9 @@ struct SettingsView: View {
                     RowSeparator()
                     ListRow(title: L("Helyzet megosztása"), subtitle: locationSubtitle, icon: "pin", iconColor: SF.mint,
                             chevron: true, action: { LocationReporter.shared.requestAccess() })
+                    RowSeparator()
+                    ListRow(title: L("Törlés elleni védelem"), subtitle: L("Képernyőidővel letiltható az appok törlése"), icon: "lock",
+                            iconColor: SF.rose, value: deleteLock ? L("Be") : nil, chevron: true, action: { showDeleteLock = true })
                     RowSeparator()
                     ListRow(title: L("Képernyővédelem"), subtitle: L("Felnőtt tartalmú képek eltakarása"),
                             icon: "eye", iconColor: SF.sunset, value: L("Androidon"), chevron: true, action: { showProtection = true })
@@ -81,6 +86,7 @@ struct SettingsView: View {
         .sheet(isPresented: $pairing) {
             if model.state.role == .child { ChildPairingView() } else { ParentPairingView() }
         }
+        .sheet(isPresented: $showDeleteLock) { DeleteLockGuide() }
         .sheet(isPresented: $showProtection) { ScreenProtectionInfoView() }
         .sheet(isPresented: $showTransparency) { NavigationStack { TransparencyView() } }
     }

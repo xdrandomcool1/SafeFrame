@@ -7,7 +7,9 @@ enum class DeviceRole { PARENT, CHILD }
 
 /** What a parent can ever see: a category, a time and a severity. Never content. */
 enum class SignalCategory {
-    BULLYING, GROOMING, PERSONAL_DATA, SELF_HARM, EXPLICIT_IMAGE, LIMIT_REACHED;
+    BULLYING, GROOMING, PERSONAL_DATA, SELF_HARM, EXPLICIT_IMAGE, LIMIT_REACHED,
+    /** Uninstall protection was switched off on the child's phone outside SafeFrame. */
+    PROTECTION_OFF;
 
     companion object {
         fun from(risk: RiskCategory): SignalCategory = when (risk) {

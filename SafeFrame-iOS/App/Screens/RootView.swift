@@ -75,6 +75,7 @@ struct MainTabs: View {
             }
         }
         .onChange(of: tabs) { _, new in if !new.contains(selection) { selection = .today } }
+        .sensoryFeedback(.selection, trigger: selection)
         .sheet(isPresented: $model.showRequestSheet) { RequestTimeSheet() }
     }
 

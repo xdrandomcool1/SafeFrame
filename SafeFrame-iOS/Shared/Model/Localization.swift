@@ -48,6 +48,7 @@ extension SignalCategory {
         case .selfHarm: L("Önbántás")
         case .explicitImage: L("Felnőtt tartalmú kép")
         case .limitReached: L("Elfogyott a napi idő")
+        case .protectionOff: L("Törlésvédelem kikapcsolva")
         }
     }
 
@@ -58,6 +59,7 @@ extension SignalCategory {
         case .selfHarm: "heart"
         case .explicitImage: "eye"
         case .limitReached: "hourglass"
+        case .protectionOff: "lock"
         }
     }
 }

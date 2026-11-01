@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.components
 
+import com.childsafety.engine.ui.rememberHaptics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -311,11 +312,15 @@ fun ToggleRow(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
+    val haptics = rememberHaptics()
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = Sf.rowHeight)
-            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
+            .clickable(enabled = enabled, role = Role.Switch) {
+                if (checked) haptics.tick() else haptics.confirm()
+                onCheckedChange(!checked)
+            }
             .padding(horizontal = Sf.rowPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -353,6 +358,7 @@ fun PrimaryButton(
     icon: ImageVector? = null,
     height: Dp = 60.dp
 ) {
+    val haptics = rememberHaptics()
     Row(
         modifier
             .fillMaxWidth()
@@ -360,7 +366,7 @@ fun PrimaryButton(
             .alpha(if (enabled) 1f else 0.45f)
             .clip(Sf.buttonShape)
             .background(SfBrush.Primary)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button) { haptics.tap(); onClick() }
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -384,6 +390,7 @@ fun CapsuleButton(
     height: Dp = 48.dp
 ) {
     val fg = if (filled) Sf.onWhite else Color.White
+    val haptics = rememberHaptics()
     Row(
         modifier
             .heightIn(min = height)
@@ -392,7 +399,7 @@ fun CapsuleButton(
                 if (filled) Modifier.background(Color.White)
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.40f), Sf.buttonShape)
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) { haptics.tap(); onClick() }
             .padding(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -407,12 +414,13 @@ fun CapsuleButton(
 
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Sf.colors.ink) {
+    val haptics = rememberHaptics()
     Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = Sf.minTouch)
             .clip(Sf.buttonShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = color, textAlign = TextAlign.Center)
@@ -429,6 +437,7 @@ fun GlassChip(
     icon: ImageVector? = null,
     iconTint: Color = Color.White
 ) {
+    val haptics = rememberHaptics()
     Row(
         modifier
             .heightIn(min = 34.dp)
@@ -437,7 +446,7 @@ fun GlassChip(
                 if (selected) Modifier.background(SfBrush.Primary)
                 else Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), Sf.chipShape)
             )
-            .clickable(role = Role.Checkbox, onClick = onClick)
+            .clickable(role = Role.Checkbox) { haptics.tick(); onClick() }
             .semantics { this.selected = selected }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -505,10 +514,11 @@ fun QuickTile(
     modifier: Modifier = Modifier,
     active: Boolean = false
 ) {
+    val haptics = rememberHaptics()
     Column(
         modifier
             .glass(Sf.tileShape, fillAlpha = if (active) 0.22f else 0.12f)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) { haptics.confirm(); onClick() }
             .semantics { if (active) stateDescription = "●" }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -679,11 +689,12 @@ fun FloatingTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit,
 
 @Composable
 private fun RowScope.TabPill(item: TabItem, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberHaptics()
     Row(
         Modifier
             .clip(RoundedCornerShape(28.dp))
             .then(if (selected) Modifier.background(SfBrush.Primary) else Modifier)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(role = Role.Tab) { if (!selected) haptics.tick(); onClick() }
             .semantics { this.selected = selected }
             .padding(horizontal = if (selected) 18.dp else 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically

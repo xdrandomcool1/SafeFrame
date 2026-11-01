@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Source: docs/design/icons. Parent app (SafeFrame Szülő): shield with a heart. Scaled to 80 % so it stays inside the adaptive safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:pivotX="512" android:pivotY="529" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" />
+        <path android:pathData="M512 700 C430 640 372 590 372 520 C372 474 406 440 450 440 C478 440 500 454 512 476 C524 454 546 440 574 440 C618 440 652 474 652 520 C652 590 594 640 512 700 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="372" android:startY="440" android:endX="652" android:endY="700">
+                    <item android:offset="0" android:color="#FF4A7DFF" />
+                    <item android:offset="1" android:color="#FF9B5CFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

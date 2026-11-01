@@ -34,6 +34,11 @@ struct ChildTodayView: View {
         }
         .fullScreenCover(isPresented: $unlocking) { ParentUnlockView() }
         .refreshable { await model.refresh() }
+        // The parent's answer arriving while the child watches.
+        .sensoryFeedback(trigger: model.state.requests.first?.status) { old, new in
+            guard old == .pending else { return nil }
+            return new == .approved ? .success : new == .denied ? .warning : nil
+        }
     }
 
     /// "PÉNTEK · PIHENŐIDŐ 21:00-KOR"

@@ -16,7 +16,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"          # CI sets the build number
     DEVELOPMENT_TEAM: ""                  # CI sets it for signed builds
     CODE_SIGN_STYLE: Automatic
@@ -60,7 +60,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine
         PRODUCT_NAME: SafeFrame
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # mint → blue shield with a smile (docs/design/icons)
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Config/App$(SF_FC).entitlements
         TARGETED_DEVICE_FAMILY: "1"
@@ -271,7 +271,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.parent
         PRODUCT_NAME: SafeFrameParent
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconParent   # blue → violet shield with a heart (docs/design/icons)
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Config/Parent.entitlements
         TARGETED_DEVICE_FAMILY: "1"

@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
+import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.Sf
 
 const val PIN_LENGTH = 4
@@ -50,6 +52,9 @@ fun PinPad(
     messageIsError: Boolean = false,
     enabled: Boolean = true
 ) {
+    val haptics = rememberHaptics()
+    // A wrong or mismatched PIN is felt as well as read.
+    LaunchedEffect(message, messageIsError) { if (message != null && messageIsError) haptics.reject() }
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -95,6 +100,7 @@ fun PinPad(
                                 .size(72.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = enabled && entered.isNotEmpty(), role = Role.Button) {
+                                    haptics.tick()
                                     onChange(entered.dropLast(1))
                                 },
                             contentAlignment = Alignment.Center
@@ -107,6 +113,7 @@ fun PinPad(
                                 .clip(CircleShape)
                                 .background(Sf.colors.surface)
                                 .clickable(enabled = enabled && entered.length < PIN_LENGTH, role = Role.Button) {
+                                    haptics.tick()
                                     onChange(entered + key)
                                 },
                             contentAlignment = Alignment.Center

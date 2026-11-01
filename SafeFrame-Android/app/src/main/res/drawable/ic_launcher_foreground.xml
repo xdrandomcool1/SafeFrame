@@ -1,18 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SafeFrame mark: a quiet frame around a shield. Source: docs/design/icon.svg -->
+<!-- Neutral SafeFrame mark (splash screen, watch app): the white shield of the app icons
+     without the child's smile or the parent's heart. Source: docs/design/icons. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#3F6B55"
-        android:strokeWidth="3.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M34,44 L34,38 C34,35.8 35.8,34 38,34 L44,34 M64,34 L70,34 C72.2,34 74,35.8 74,38 L74,44 M74,64 L74,70 C74,72.2 72.2,74 70,74 L64,74 M44,74 L38,74 C35.8,74 34,72.2 34,70 L34,64" />
-    <path
-        android:fillColor="#3F6B55"
-        android:pathData="M54,41 L65,45.2 C65,55.6 60.6,62.4 54,66.5 C47.4,62.4 43,55.6 43,45.2 Z" />
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group android:pivotX="512" android:pivotY="529" android:scaleX="0.8" android:scaleY="0.8">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" />
+    </group>
 </vector>

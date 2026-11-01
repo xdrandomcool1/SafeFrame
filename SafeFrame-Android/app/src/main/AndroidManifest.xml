@@ -33,6 +33,8 @@
 
     <!-- Background persistence and anti-kill permissions -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Short haptic patterns (ui/Haptics.kt) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -60,17 +62,55 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.ChildSafetyEngine">
+            android:theme="@style/Theme.ChildSafetyEngine" />
+
+        <!-- Two launcher entries, one enabled at a time by role (ui/LauncherIcon.kt): the child's
+             icon (mint, smile) until set up as a parent phone, then "SafeFrame Szülő" (violet, heart). -->
+        <activity-alias
+            android:name=".LauncherChild"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_child"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_child_round"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherParent"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_parent"
+            android:label="@string/app_name_parent"
+            android:roundIcon="@mipmap/ic_launcher_parent_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- "Mehet" / "+15" / "Most nem" from a request notification (lock screen, watch) -->
         <receiver
             android:name=".sync.RequestActionReceiver"
             android:exported="false" />
+
+        <!-- Child phone: uninstall protection (device admin with no policies; security/UninstallProtection.kt) -->
+        <receiver
+            android:name=".security.AdminReceiver"
+            android:exported="true"
+            android:label="@string/protect_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Parent phone: Quick Settings tiles (quick_action to the child's phone) -->
         <service

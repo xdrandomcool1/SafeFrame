@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- SafeFrame child app: mint → blue, shield with a smile -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2EE6B8"/>
+      <stop offset="1" stop-color="#4A7DFF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1FC7A6"/>
+      <stop offset="1" stop-color="#3D6BF0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" fill="#FFFFFF"/>
+  <circle cx="420" cy="480" r="40" fill="url(#ink)"/>
+  <circle cx="604" cy="480" r="40" fill="url(#ink)"/>
+  <path d="M396 600 Q512 712 628 600" fill="none" stroke="url(#ink)" stroke-width="46" stroke-linecap="round"/>
+</svg>

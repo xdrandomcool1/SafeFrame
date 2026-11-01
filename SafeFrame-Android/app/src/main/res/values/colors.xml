@@ -3,5 +3,4 @@
     <!-- Mirrors ui/theme/Theme.kt (Liquid Glass, dark only) -->
     <color name="sf_background">#FF0A0B16</color>
     <color name="sf_accent">#FF4A7DFF</color>
-    <color name="ic_launcher_background">#F4F4F1</color>
 </resources>

@@ -50,6 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,6 +114,14 @@ class MainActivity : ComponentActivity(), AppActions {
         )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
+        // Parent or child launcher icon, following the role (set in onboarding or by pairing).
+        lifecycleScope.launch {
+            FamilyStore.state.map { it.onboarded && it.role == DeviceRole.PARENT }.distinctUntilChanged().collect { parent ->
+                withContext(Dispatchers.Default) {
+                    com.childsafety.engine.ui.LauncherIcon.apply(this@MainActivity, if (parent) DeviceRole.PARENT else DeviceRole.CHILD)
+                }
+            }
+        }
         // While the app is open, sync every few seconds so requests and answers arrive at once
         // (the background WorkManager round runs at most every 15 minutes).
         lifecycleScope.launch {
@@ -155,7 +165,8 @@ class MainActivity : ComponentActivity(), AppActions {
             keyboardEnabled = imm.enabledInputMethodList.any { it.packageName == packageName },
             batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(packageName) ?: true,
             location = LocationReporter.hasForeground(this),
-            locationAlways = LocationReporter.hasBackground(this)
+            locationAlways = LocationReporter.hasBackground(this),
+            uninstallProtection = com.childsafety.engine.security.UninstallProtection.isActive(this)
         )
         demoUsage?.let {
             usage.value = it
@@ -245,6 +256,15 @@ class MainActivity : ComponentActivity(), AppActions {
         }
     }
 
+    override fun requestUninstallProtection() {
+        runCatching { startActivity(com.childsafety.engine.security.UninstallProtection.activationIntent(this)) }
+    }
+
+    override fun disableUninstallProtection() {
+        com.childsafety.engine.security.UninstallProtection.deactivate(this)
+        refresh()
+    }
+
     override fun requestBatteryExemption() {
         openSettings(
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
@@ -280,6 +300,8 @@ class MainActivity : ComponentActivity(), AppActions {
         stopScreenProtection()
         stopService(Intent(this, UsageGuardService::class.java))
         LocationReporter.stop(this)
+        // Erasing everything also lets SafeFrame be uninstalled again.
+        com.childsafety.engine.security.UninstallProtection.deactivate(this)
         lifecycleScope.launch {
             // "Minden adat törlése": the relay forgets this device, then everything local goes.
             withContext(Dispatchers.IO) { FamilySync.eraseEverywhere() }

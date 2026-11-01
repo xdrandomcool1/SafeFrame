@@ -54,6 +54,7 @@ import com.childsafety.engine.ui.theme.SfPalette
 @Composable
 fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: Int, state: FamilyState, onDismiss: () -> Unit) {
     var granted by rememberSaveable(request.id) { mutableIntStateOf(request.minutes) }
+    val haptics = com.childsafety.engine.ui.rememberHaptics()
 
     GlassSheet(onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,11 +106,13 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
         Spacer(Modifier.height(16.dp))
         PrimaryButton(stringResource(R.string.approve_cta, minutesPlural(granted)), icon = Icons.Outlined.Check, onClick = {
             FamilyActions.answer(request.id, approve = true, granted = granted)
+            haptics.success()
             onDismiss()
         })
         Spacer(Modifier.height(12.dp))
         CapsuleButton(stringResource(R.string.request_deny), onClick = {
             FamilyActions.answer(request.id, approve = false)
+            haptics.reject()
             onDismiss()
         }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
     }

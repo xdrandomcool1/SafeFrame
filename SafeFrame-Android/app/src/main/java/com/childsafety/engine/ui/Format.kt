@@ -7,6 +7,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material.icons.outlined.PersonPin
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ fun signalLabel(category: SignalCategory): String = stringResource(
         SignalCategory.SELF_HARM -> R.string.signal_self_harm
         SignalCategory.EXPLICIT_IMAGE -> R.string.signal_explicit_image
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
+        SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
     }
 )
 
@@ -67,6 +69,7 @@ fun signalIcon(category: SignalCategory): ImageVector = when (category) {
     SignalCategory.SELF_HARM -> Icons.Outlined.SupportAgent
     SignalCategory.EXPLICIT_IMAGE -> Icons.Outlined.ImageNotSupported
     SignalCategory.LIMIT_REACHED -> SfIcons.Hourglass
+    SignalCategory.PROTECTION_OFF -> Icons.Outlined.Shield
 }
 
 @Composable

@@ -73,6 +73,7 @@ struct ParentUnlockView: View {
                 Spacer()
                 Text(L("Szülői mód")).font(SFFont.largeTitle()).foregroundStyle(.white)
                 Text(message.isEmpty ? L("Add meg a szülői PIN-kódot.") : message)
+                    .sensoryFeedback(.error, trigger: message) { _, new in !new.isEmpty }
                     .font(SFFont.body).foregroundStyle(message.isEmpty ? SF.text75 : SF.sunset)
                 PinPad(pin: $pin) { entered in
                     switch PinVault.check(entered) {
@@ -147,6 +148,7 @@ struct PinSetupView: View {
                          ? (first.isEmpty ? L("Ezzel nyitod meg a szülői nézetet. Ne a gyerek születésnapja legyen.") : L("Írd be még egyszer."))
                          : message)
                         .font(SFFont.body).foregroundStyle(message.isEmpty ? SF.text75 : SF.sunset).multilineTextAlignment(.center)
+                        .sensoryFeedback(.error, trigger: message) { _, new in !new.isEmpty }
                     PinPad(pin: $pin) { entered in
                         if first.isEmpty {
                             if isWeak(entered) {

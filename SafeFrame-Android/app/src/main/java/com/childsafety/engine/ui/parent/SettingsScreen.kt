@@ -139,6 +139,14 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     showChevron = true,
                     onClick = actions::requestLocation
                 )
+                RowDivider(inset = false)
+                // Only reachable in the parent view (PIN), so turning it off here is allowed.
+                ToggleRow(
+                    title = stringResource(R.string.protect_title),
+                    subtitle = stringResource(R.string.settings_protect_sub),
+                    checked = permissions.uninstallProtection,
+                    onCheckedChange = { on -> if (on) actions.requestUninstallProtection() else actions.disableUninstallProtection() }
+                )
             }
         }
 

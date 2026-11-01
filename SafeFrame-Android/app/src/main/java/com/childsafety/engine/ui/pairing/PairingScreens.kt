@@ -119,6 +119,15 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
     val wrongPin = stringResource(R.string.pin_wrong)
     val confirmFailed = stringResource(R.string.pairing_failed)
     fun restart() { invite = null; emoji = null; failure = null; failed = false; pinError = null; step = Step.QR; attempt++ }
+    val haptics = com.childsafety.engine.ui.rememberHaptics()
+    LaunchedEffect(step) {
+        when (step) {
+            Step.COMPARE -> haptics.tick()
+            Step.DONE -> haptics.success()
+            else -> Unit
+        }
+    }
+    LaunchedEffect(failed) { if (failed) haptics.reject() }
 
     LaunchedEffect(attempt) {
         val s = session ?: run { failed = true; return@LaunchedEffect }
@@ -259,6 +268,10 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             }
         }
     }
+    val haptics = com.childsafety.engine.ui.rememberHaptics()
+    LaunchedEffect(emoji != null) { if (emoji != null) haptics.tick() }
+    LaunchedEffect(done) { if (done) haptics.success() }
+    LaunchedEffect(failed) { if (failed) haptics.reject() }
     fun accept(text: String): Boolean {
         val invite = PairingInvite.parse(text.trim()) ?: return false
         if (scanned == null && emoji == null && invite.sid !in rejected) scanned = invite

@@ -102,6 +102,7 @@
         <item>Jelzés: téma, időpont, súlyosság</item>
         <item>A több időre vonatkozó kéréseid</item>
         <item>Hol vagy és milyen gyorsan haladsz, ha engedélyezted</item>
+        <item>Ha kikapcsolod a törlés elleni védelmet</item>
     </string-array>
     <string name="parent_sees_footer">Egy jelzés így néz ki: „Zaklatás · 21:40 · magas”. Hogy mi volt az üzenetben, azt senki nem látja.</string>
     <string name="transparency_subtitle">Ezt mindig megnézheted. Ha valami nem tiszta, kérdezd meg a szüleidet.</string>
@@ -428,4 +429,54 @@
     <string name="widget_pause_end">Szünet vége</string>
     <string name="widget_request_pending">Kérés elküldve: +%d perc</string>
     <string name="widget_description">Hátralévő idő és gyors gombok</string>
+    <string name="app_name_parent">SafeFrame Szülő</string>
+
+    <!-- Setup flow (1.2) -->
+    <string name="onb2_back">Vissza</string>
+    <string name="onb2_step_of">%1$d. lépés a %2$d-ből</string>
+    <string name="onb2_welcome_body">Időkeret, kérések és jelzések úgy, hogy a gyerek üzenetei, képei és begépelt szövegei a telefonján maradnak.</string>
+    <string name="onb2_point1">Időkeret és „több időt kérek”</string>
+    <string name="onb2_point1_sub">A gyerek kér, te egy érintéssel válaszolsz.</string>
+    <string name="onb2_point2">Jelzések, tartalom nélkül</string>
+    <string name="onb2_point2_sub">Téma, időpont, súlyosság. Az üzenetet senki nem látja.</string>
+    <string name="onb2_point3">Titkosítva a családon belül</string>
+    <string name="onb2_point3_sub">Csak a ti telefonjaitok tudják elolvasni.</string>
+    <string name="onb2_welcome_footer">Nincs fiók, nincs reklám, nincs követés.</string>
+    <string name="onb2_role_body">Mindkét telefonra a SafeFrame kerül, és itt döntöd el, melyik melyik.</string>
+    <string name="onb2_role_icon_hint">Az app ikonja és neve is ehhez igazodik.</string>
+    <string name="onb2_name_title">Hogy hívják a gyereket?</string>
+    <string name="onb2_name_body">Ezzel a névvel jelenik meg a szülő telefonján. Elég a becenév is.</string>
+    <string name="onb2_name_hint">Keresztnév vagy becenév</string>
+    <string name="onb2_promise_body">Ezt a gyerek is bármikor megnézheti a „Mit lát?” fülön.</string>
+    <string name="onb2_perms_title">Engedélyek</string>
+    <string name="onb2_perms_body_child">Koppints a sorokra egyenként. Mindegyiknél leírjuk, mire kell.</string>
+    <string name="onb2_perms_body_parent">Csak az értesítés kell, hogy azonnal szóljunk, ha a gyerek kér valamit.</string>
+    <string name="onb2_perms_done">%1$d / %2$d kész</string>
+    <string name="onb2_perms_skip_hint">Ami kimarad, a Beállításokban bármikor megadható.</string>
+    <string name="onb2_perm_ok">Kész</string>
+    <string name="onb2_why_usage">Melyik app mennyi ideig volt nyitva, tartalom nélkül.</string>
+    <string name="onb2_why_location">Hol van és milyen gyorsan halad. Titkosítva, előzmény nélkül.</string>
+    <string name="onb2_why_overlay">Ehhez jelenhet meg a „Mára ennyi volt” képernyő.</string>
+    <string name="onb2_why_keyboard">Küldés előtt szól, ha valami bántó vagy túl személyes. Kapcsold be, majd válaszd ki.</string>
+    <string name="onb2_battery_title">Futás a háttérben</string>
+    <string name="onb2_why_battery">Hogy az Android ne állítsa le a korlátokat.</string>
+    <string name="onb2_pin_body_child">Ezt a szülő adja meg. Ezzel nyílik a szülői nézet ezen a telefonon, és ez kell a párosításhoz is. Ne a gyerek születésnapja legyen.</string>
+    <string name="onb2_pin_body_parent">Ezzel véded a SafeFrame beállításait ezen a telefonon.</string>
+    <string name="onb2_recovery_check">Felírtam, és eltettem</string>
+    <string name="onb2_ready_title">Majdnem kész!</string>
+    <string name="onb2_ready_title_child">Majdnem kész, %1$s!</string>
+    <string name="onb2_ready_body_child">Utolsó lépés a párosítás: itt megjelenik egy QR-kód, amit a szülő telefonja a SafeFrame Szülő appal beolvas.</string>
+    <string name="onb2_ready_body_parent">Utolsó lépés a párosítás: olvasd be a QR-kódot, ami a gyerek telefonján a beállítás végén megjelenik.</string>
+    <string name="onb2_ready_cta">Párosítás indítása</string>
+    <string name="onb2_sum_role">Ez a telefon</string>
+    <string name="onb2_sum_pin_ok">Beállítva</string>
+    <string name="onb2_sum_next">Következik</string>
+    <string name="protect_title">Törlés elleni védelem</string>
+    <string name="protect_admin_label">SafeFrame törlésvédelem</string>
+    <string name="protect_admin_explanation">Amíg ez be van kapcsolva, a SafeFrame nem törölhető erről a telefonról. Más rendszergazdai jogot nem használ: nem zárolja és nem törli a telefont. A szülő a szülői nézetben kapcsolhatja ki.</string>
+    <string name="protect_disable_warning">Ha kikapcsolod, a SafeFrame törölhetővé válik, és a szülő telefonja jelzést kap.</string>
+    <string name="signal_protection_off">Törlésvédelem kikapcsolva</string>
+    <string name="onb2_why_protect">Amíg be van kapcsolva, az app nem törölhető. Ha valaki kikapcsolja, a szülő jelzést kap.</string>
+    <string name="settings_protect_sub">Kikapcsolva a SafeFrame törölhető erről a telefonról.</string>
+    <string name="onb2_perm_go">Bekapcsolás</string>
 </resources>

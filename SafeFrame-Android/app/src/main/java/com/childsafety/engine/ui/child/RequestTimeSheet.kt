@@ -1,5 +1,7 @@
 package com.childsafety.engine.ui.child
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -92,6 +94,10 @@ private val QUICK_MINUTES = listOf(10, 15, 30, 45, 60)
 @Composable
 fun RequestTimeSheet(onDismiss: () -> Unit) {
     var minutes by rememberSaveable { mutableIntStateOf(15) }
+    // Every 5-minute step is felt, whichever control moved it (stepper, slider, chips).
+    val haptics = com.childsafety.engine.ui.rememberHaptics()
+    var lastFelt by remember { mutableIntStateOf(minutes) }
+    LaunchedEffect(minutes) { if (minutes != lastFelt) { lastFelt = minutes; haptics.tick() } }
     var reason by rememberSaveable { mutableStateOf<RequestReason?>(null) }
 
     GlassSheet(onDismiss) {

@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.child
 
+import androidx.compose.runtime.remember
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -117,6 +118,17 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
 
         val latest = state.requests.firstOrNull()
         val pending = latest?.status == RequestStatus.PENDING
+        // The answer arriving while the child watches: a success buzz for "yes", a soft one for "no".
+        val haptics = com.childsafety.engine.ui.rememberHaptics()
+        var seen by remember { mutableStateOf(latest?.id to latest?.status) }
+        LaunchedEffect(latest?.id, latest?.status) {
+            val (id, status) = seen
+            if (latest != null && id == latest.id && status == RequestStatus.PENDING) {
+                if (latest.status == RequestStatus.APPROVED) haptics.success()
+                if (latest.status == RequestStatus.DENIED) haptics.reject()
+            }
+            seen = latest?.id to latest?.status
+        }
         if (latest != null && now - latest.requestedAt < 24 * 3_600_000L) {
             InsetGroup {
                 GroupRow(

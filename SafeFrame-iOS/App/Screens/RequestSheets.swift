@@ -135,10 +135,12 @@ struct ApproveRequestSheet: View {
             .sfCard(RoundedRectangle(cornerRadius: 22, style: .continuous), fill: 0.1, shadow: false)
             PrimaryButton(title: LF("Jóváhagyom · +%@", Fmt.minutes(granted)), icon: "check", height: 58) {
                 model.answer(request, approve: true, granted: granted)
+                UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet closes at once, so not .sensoryFeedback
                 dismiss()
             }
             CapsuleButton(title: L("Most nem"), height: 50) {
                 model.answer(request, approve: false)
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
                 dismiss()
             }
         }
@@ -222,6 +224,8 @@ struct MinuteStepper: View {
             CircleButton(icon: "plus", size: buttonSize, label: L("Több perc"), enabled: minutes < TimeRequest.maxMinutes) {
                 minutes = min(TimeRequest.maxMinutes, minutes + TimeRequest.stepMinutes)
             }
+            // Every 5-minute step is felt, whichever control moved it (stepper, slider, chips).
+            .sensoryFeedback(.selection, trigger: minutes)
         }
         .animation(.snappy, value: minutes)
     }

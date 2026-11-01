@@ -20,7 +20,9 @@ data class Permissions(
     val batteryUnrestricted: Boolean = true,
     /** Child phone: location shared with the parent ("Hol van?"). */
     val location: Boolean = false,
-    val locationAlways: Boolean = false
+    val locationAlways: Boolean = false,
+    /** Child phone: SafeFrame cannot be uninstalled (device admin, see UninstallProtection). */
+    val uninstallProtection: Boolean = false
 )
 
 /** Everything the screens need from the platform; MainActivity implements it, previews fake it. */
@@ -41,6 +43,9 @@ interface AppActions {
     fun requestNotifications()
     fun requestBatteryExemption()
     fun requestLocation()
+    fun requestUninstallProtection()
+    /** Parent view only (behind the PIN). */
+    fun disableUninstallProtection()
     fun startScreenProtection()
     fun stopScreenProtection()
     fun refresh()
@@ -70,6 +75,8 @@ class PreviewActions(
     override fun requestNotifications() {}
     override fun requestBatteryExemption() {}
     override fun requestLocation() {}
+    override fun requestUninstallProtection() {}
+    override fun disableUninstallProtection() {}
     override fun startScreenProtection() {}
     override fun stopScreenProtection() {}
     override fun refresh() {}

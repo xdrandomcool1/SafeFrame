@@ -96,6 +96,7 @@
         <item>Signals: topic, time, severity</item>
         <item>Your requests for more time</item>
         <item>Where you are and how fast you are moving, if you allowed it</item>
+        <item>If you turn off uninstall protection</item>
     </string-array>
     <string name="parent_sees_footer">A signal looks like this: \"Bullying · 21:40 · high\". Nobody sees what the message said.</string>
     <string name="transparency_subtitle">You can always check this. If something isn\'t clear, ask your parents.</string>
@@ -413,4 +414,54 @@
     <string name="widget_pause_end">End pause</string>
     <string name="widget_request_pending">Request sent: +%d min</string>
     <string name="widget_description">Time left and quick actions</string>
+    <string name="app_name_parent">SafeFrame Parent</string>
+
+    <!-- Setup flow (1.2) -->
+    <string name="onb2_back">Back</string>
+    <string name="onb2_step_of">Step %1$d of %2$d</string>
+    <string name="onb2_welcome_body">Screen time, requests and safety signals, while your child\'s messages, photos and typing stay on their phone.</string>
+    <string name="onb2_point1">Limits and \"more time, please\"</string>
+    <string name="onb2_point1_sub">Your child asks, you answer with one tap.</string>
+    <string name="onb2_point2">Signals without content</string>
+    <string name="onb2_point2_sub">Topic, time, severity. Nobody sees the message.</string>
+    <string name="onb2_point3">Encrypted within the family</string>
+    <string name="onb2_point3_sub">Only your own phones can read it.</string>
+    <string name="onb2_welcome_footer">No account, no ads, no tracking.</string>
+    <string name="onb2_role_body">Both phones get SafeFrame; here you decide which one this is.</string>
+    <string name="onb2_role_icon_hint">The app icon and name follow this choice.</string>
+    <string name="onb2_name_title">What\'s your child\'s name?</string>
+    <string name="onb2_name_body">This is how they appear on the parent\'s phone. A nickname is fine.</string>
+    <string name="onb2_name_hint">First name or nickname</string>
+    <string name="onb2_promise_body">Your child can check this any time in \"What it sees\".</string>
+    <string name="onb2_perms_title">Permissions</string>
+    <string name="onb2_perms_body_child">Tap the rows one by one. Each says what it is for.</string>
+    <string name="onb2_perms_body_parent">Only notifications, so we can tell you at once when your child asks for something.</string>
+    <string name="onb2_perms_done">%1$d / %2$d done</string>
+    <string name="onb2_perms_skip_hint">Anything skipped can be granted later in Settings.</string>
+    <string name="onb2_perm_ok">Done</string>
+    <string name="onb2_why_usage">Which app was open for how long, without content.</string>
+    <string name="onb2_why_location">Where they are and how fast they move. Encrypted, no history.</string>
+    <string name="onb2_why_overlay">Lets the \"That\'s it for today\" screen appear.</string>
+    <string name="onb2_why_keyboard">Speaks up before sending something hurtful or too personal. Turn it on, then pick it.</string>
+    <string name="onb2_battery_title">Run in the background</string>
+    <string name="onb2_why_battery">So Android does not stop the limits.</string>
+    <string name="onb2_pin_body_child">A parent sets this. It opens the parent view on this phone and is needed for pairing. Not your child\'s birthday.</string>
+    <string name="onb2_pin_body_parent">It protects SafeFrame\'s settings on this phone.</string>
+    <string name="onb2_recovery_check">I wrote it down and put it away</string>
+    <string name="onb2_ready_title">Almost done!</string>
+    <string name="onb2_ready_title_child">Almost done, %1$s!</string>
+    <string name="onb2_ready_body_child">Last step is pairing: a QR code appears here, and the parent\'s phone scans it with SafeFrame Parent.</string>
+    <string name="onb2_ready_body_parent">Last step is pairing: scan the QR code that appears on your child\'s phone at the end of its setup.</string>
+    <string name="onb2_ready_cta">Start pairing</string>
+    <string name="onb2_sum_role">This phone</string>
+    <string name="onb2_sum_pin_ok">Set</string>
+    <string name="onb2_sum_next">Next</string>
+    <string name="protect_title">Uninstall protection</string>
+    <string name="protect_admin_label">SafeFrame uninstall protection</string>
+    <string name="protect_admin_explanation">While this is on, SafeFrame cannot be uninstalled from this phone. It uses no other admin power: it never locks or wipes the phone. A parent can turn it off in the parent view.</string>
+    <string name="protect_disable_warning">If you turn this off, SafeFrame can be uninstalled and the parent\'s phone gets a signal.</string>
+    <string name="signal_protection_off">Uninstall protection turned off</string>
+    <string name="onb2_why_protect">While on, the app cannot be uninstalled. If someone turns it off, the parent gets a signal.</string>
+    <string name="settings_protect_sub">When off, SafeFrame can be uninstalled from this phone.</string>
+    <string name="onb2_perm_go">Turn on</string>
 </resources>
