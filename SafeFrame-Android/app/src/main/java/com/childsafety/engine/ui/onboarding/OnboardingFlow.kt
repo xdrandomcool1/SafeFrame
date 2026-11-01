@@ -141,7 +141,7 @@ fun OnboardingFlow(actions: AppActions) {
 
     val steps = buildList {
         add(Step.WELCOME); add(Step.ROLE)
-        if (role != DeviceRole.PARENT) add(Step.NAME)
+        add(Step.NAME) // the parent names the child too; the name goes to the child's phone
         add(Step.PROMISE); add(Step.PERMISSIONS); add(Step.PIN); add(Step.RECOVERY); add(Step.READY)
     }
     var forward by remember { mutableStateOf(true) }

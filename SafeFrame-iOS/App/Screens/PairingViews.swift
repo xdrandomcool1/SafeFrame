@@ -118,7 +118,10 @@ struct ChildPairingView: View {
                 .multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 CapsuleButton(title: L("Nem egyezik"), height: 50) { restart() }
-                CapsuleButton(title: L("Egyezik"), icon: "check", filled: true, height: 50) { step = .pin }
+                CapsuleButton(title: L("Egyezik"), icon: "check", filled: true, height: 50) {
+                    // A fresh child phone has no PIN yet (it comes from the parent's phone after pairing).
+                    if PinVault.isSet { step = .pin } else { Task { await confirm() } }
+                }
             }
         }
     }

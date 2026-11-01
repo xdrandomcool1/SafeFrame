@@ -190,7 +190,11 @@ object FamilyActions {
                 }
             }
             WireMessage.LIMITS_UPDATE -> if (role == DeviceRole.CHILD) {
-                b.optJSONObject("limits")?.let { l -> FamilyStore.update { it.copy(limits = parseLimits(l)) }; effect = Effect.LimitsChanged }
+                b.optJSONObject("limits")?.let { l ->
+                    val name = l.optString("childName").ifBlank { b.optString("childName") }
+                    FamilyStore.update { it.copy(limits = parseLimits(l), childName = name.ifBlank { it.childName }) }
+                    effect = Effect.LimitsChanged
+                }
             }
             WireMessage.AGREEMENT_UPDATE -> b.optJSONObject("agreement")?.let { a ->
                 FamilyStore.update { it.copy(agreement = parseAgreement(a)) }
@@ -239,6 +243,11 @@ object FamilyActions {
     // --- JSON in the iOS (Codable) shape ---
 
     fun limitsJson(l: Limits): JSONObject = JSONObject()
+        .apply {
+            // The parent names the child; the child's phone shows that name.
+            val s = FamilyStore.state.value
+            if (s.role == DeviceRole.PARENT && s.childName.isNotBlank()) put("childName", s.childName)
+        }
         .put("dailyLimitMinutes", l.dailyLimitMinutes)
         .put("downtime", JSONObject().put("startMinute", l.downtime.startMinute).put("endMinute", l.downtime.endMinute).put("enabled", l.downtime.enabled))
         .put("alwaysAllowed", JSONArray(l.alwaysAllowed.toList()))

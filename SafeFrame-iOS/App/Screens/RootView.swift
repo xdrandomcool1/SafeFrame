@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage("child_setup_done") private var childSetupDone = false
 
     var body: some View {
         Group {
@@ -10,7 +11,9 @@ struct RootView: View {
                 OnboardingView()
             } else if !model.paired {
                 // Nothing to show, change or request before the two phones are paired.
-                if AppFlavor.isParentApp { ParentPairingView(closable: false) } else { ChildPairingView(closable: false) }
+                if model.state.role == .parent { ParentPairingView(closable: false) } else { ChildPairingView(closable: false) }
+            } else if model.state.role == .child && !childSetupDone {
+                ChildSetupView()
             } else if model.isParentView {
                 MainTabs(tabs: [.today, .location, .limits, .agreement, .settings])
             } else {

@@ -102,7 +102,7 @@ workflows:
             echo "WARNING: SAFEFRAME_API_BASE_URL is empty – the apps will run, but pairing needs a relay URL."
           fi
           # SF_SCHEMES (set when triggering) limits the build, e.g. "SafeFrame" for the child app only.
-          for scheme in ${SF_SCHEMES:-SafeFrame SafeFrameParent}; do
+          for scheme in ${SF_SCHEMES:-SafeFrame}; do   # one app for both roles; add SafeFrameParent for the old parent build
             xcodebuild archive \
               -project SafeFrame.xcodeproj -scheme "$scheme" -configuration Release \
               -destination "generic/platform=iOS" -archivePath "build/$scheme.xcarchive" \
@@ -135,7 +135,7 @@ workflows:
             (cd build && zip -qry "ipa/$out" Payload)
             echo "built build/ipa/$out"; ls -la "$app/PlugIns" || true
           }
-          package SafeFrame SafeFrame group.com.childsafety.engine SafeFrame-Gyerek.ipa \
+          package SafeFrame SafeFrame group.com.childsafety.engine SafeFrame.ipa \
             SafeFrameActivityMonitor SafeFrameShieldConfiguration SafeFrameShieldAction SafeFrameNotificationService
           if [ -d build/SafeFrameParent.xcarchive ]; then
             package SafeFrameParent SafeFrameParent group.com.childsafety.parent SafeFrame-Szulo.ipa \

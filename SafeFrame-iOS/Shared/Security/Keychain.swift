@@ -53,7 +53,8 @@ enum Keychain {
     /// One namespace per app. A sideloading tool signs both apps with the same team-wide
     /// keychain group, so the same service name would give the child and the parent app one
     /// shared device identity (and the relay then refuses the pairing as self_pairing).
-    private static let service = AppFlavor.isParentApp ? "com.childsafety.parent" : "com.childsafety.engine"
+    private static let service = (Bundle.main.bundleIdentifier ?? "").hasPrefix("com.childsafety.parent")
+        ? "com.childsafety.parent" : "com.childsafety.engine"
 
     /// Unsigned simulator builds (CI tests) have no keychain-access-groups entitlement; there the
     /// items fall back to the app's default group instead of failing with -34018.

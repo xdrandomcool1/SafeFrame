@@ -597,6 +597,23 @@
         }
       }
     },
+    "A gyerek telefonja": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gyerek telefonja"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My child's phone"
+          }
+        }
+      }
+    },
     "A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad.": {
       "extractionState": "manual",
       "localizations": {
@@ -954,6 +971,23 @@
         }
       }
     },
+    "A szülő telefonja": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A szülő telefonja"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The parent's phone"
+          }
+        }
+      }
+    },
     "A tartalmat nem látod, csak a témát.": {
       "extractionState": "manual",
       "localizations": {
@@ -1001,6 +1035,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Content never leaves your child's phone."
+          }
+        }
+      }
+    },
+    "A telefon most nem talál helyzetet": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A telefon most nem talál helyzetet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The phone cannot find its position right now"
           }
         }
       }
@@ -1800,6 +1851,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Counts towards the limit"
+          }
+        }
+      }
+    },
+    "Egyből megkapod a párosító QR-kódot. Minden mást a szülő telefonján állítasz be.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Egyből megkapod a párosító QR-kódot. Minden mást a szülő telefonján állítasz be."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You get the pairing QR code right away. Everything else is set on the parent's phone."
           }
         }
       }
@@ -2875,6 +2943,23 @@
         }
       }
     },
+    "Itt adod meg a gyerek nevét, a PIN-kódot és a korlátokat, és innen olvasod be a QR-kódot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itt adod meg a gyerek nevét, a PIN-kódot és a korlátokat, és innen olvasod be a QR-kódot."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here you set the child's name, the PIN and the limits, and scan the QR code from here."
+          }
+        }
+      }
+    },
     "Jelszavak": {
       "extractionState": "manual",
       "localizations": {
@@ -3211,6 +3296,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copied"
+          }
+        }
+      }
+    },
+    "Kié ez a telefon?": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kié ez a telefon?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whose phone is this?"
           }
         }
       }
@@ -4252,6 +4354,23 @@
         }
       }
     },
+    "Mindkét telefonra a SafeFrame kerül. Itt döntöd el, melyik melyik.": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindkét telefonra a SafeFrame kerül. Itt döntöd el, melyik melyik."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both phones get SafeFrame. Here you decide which one this is."
+          }
+        }
+      }
+    },
     "Mire kell? (nem kötelező)": {
       "extractionState": "manual",
       "localizations": {
@@ -4707,6 +4826,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "No server is configured."
+          }
+        }
+      }
+    },
+    "Nincs engedély a helymeghatározásra": {
+      "extractionState": "manual",
+      "localizations": {
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nincs engedély a helymeghatározásra"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No permission for location"
           }
         }
       }

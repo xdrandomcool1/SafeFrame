@@ -211,7 +211,8 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                             FamilySync.savePairing(secrets)
                             com.childsafety.engine.location.LocationReporter.start(context)
                             // The parent's phone takes over this phone's parent PIN.
-                            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = true) }
+                            // Shares this phone's PIN only if the parent's phone has none yet: the parent's PIN wins.
+                            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
                         }
                     }
                 }
@@ -266,6 +267,9 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
                 done = true
                 FamilySync.savePairing(secrets)
+                // Everything is set on the parent's phone: its PIN and the child's name go across.
+                withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = true) }
+                com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)
                 return@LaunchedEffect
             }
         }

@@ -28,7 +28,8 @@ struct DiagnosticsSection: View {
                         detail: keyboardAdded ? L("Hozzáadva. A Teljes hozzáférés is kell.") : L("Beállítások → Általános → Billentyűzet → Billentyűzetek"))
                     RowSeparator()
                     row(L("Helyzet megosztása"), ok: location.access == .always || location.access == .whileUsing,
-                        detail: model.state.location.map { LF("Utoljára elküldve: %@", Date(millis: $0.atMillis).formatted(.relative(presentation: .named))) }
+                        detail: location.lastError
+                            ?? model.state.location.map { LF("Utoljára elküldve: %@", Date(millis: $0.atMillis).formatted(.relative(presentation: .named))) }
                             ?? L("Még nem ment el helyzet"))
                     RowSeparator()
                     row(L("Utolsó jelzés"), ok: model.state.signals.first != nil,

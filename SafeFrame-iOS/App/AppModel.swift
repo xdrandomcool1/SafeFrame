@@ -137,7 +137,11 @@ final class AppModel: ObservableObject {
         setAgreement(a)
     }
 
-    func setChildName(_ name: String) { local { $0.childName = name.trimmingCharacters(in: .whitespaces) } }
+    func setChildName(_ name: String) {
+        local { $0.childName = name.trimmingCharacters(in: .whitespaces) }
+        // Set on the parent's phone, shown on the child's: it rides along with the limits.
+        if state.role == .parent { perform { await FamilyActions.updateLimits(SharedStore.loadState().limits) } }
+    }
     func setKeyboardNudges(_ on: Bool) { local { $0.keyboardNudges = on } }
 
     private func local(_ change: (inout FamilyState) -> Void) {
@@ -171,8 +175,11 @@ final class AppModel: ObservableObject {
         Task {
             // The child's phone shares its parent PIN, so the parent's phone opens with the same one,
             // and its position goes out at once instead of after the next movement.
-            if AppFlavor.role == .child {
+            if SharedStore.loadState().role == .parent {
+                // Everything is set on the parent's phone: its PIN and the child's name go across.
                 await FamilyActions.sendPin(newest: true)
+                await FamilyActions.updateLimits(SharedStore.loadState().limits)
+            } else {
                 LocationReporter.shared.sendNow()
             }
             await refresh()
@@ -188,6 +195,9 @@ final class AppModel: ObservableObject {
         LiveActivities.endAll()
         LocationReporter.shared.stop()
         AppGroup.defaults.removeObject(forKey: "paired")
+        AppFlavor.reset() // back to "Kié ez a telefon?"
+        UserDefaults.standard.removeObject(forKey: "child_setup_done")
+        AppIcon.apply(parent: false)
         SharedStore.saveState(FamilyState())
         SharedStore.saveUsage(UsageSnapshot())
         parentUnlocked = false

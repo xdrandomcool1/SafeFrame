@@ -13,6 +13,10 @@ final class LocationReporter: NSObject, ObservableObject {
     enum Access { case notDetermined, whileUsing, always, denied }
 
     @Published private(set) var access: Access = .notDetermined
+    /// Why the last attempt failed, for Settings → Ellenőrzés (nil when fine).
+    @Published private(set) var lastError: String?
+    /// The next fix is sent even if coarse (indoors, Wi-Fi only): someone asked for it.
+    private var forceNext = false
     private let manager = CLLocationManager()
     private var lastSent: ChildLocation?
 
@@ -66,9 +70,17 @@ final class LocationReporter: NSObject, ObservableObject {
 
     /// One fresh position now (after pairing, or as a keep-alive), whatever the throttle says.
     func sendNow() {
-        guard AppFlavor.role == .child, access == .always || access == .whileUsing else { return }
+        access = Self.map(manager.authorizationStatus)
+        guard AppFlavor.role == .child else { return }
+        guard access == .always || access == .whileUsing else {
+            lastError = L("Nincs engedély a helymeghatározásra")
+            return
+        }
         lastSent = nil
+        forceNext = true
+        lastError = nil
         manager.requestLocation()
+        manager.startUpdatingLocation() // requestLocation alone can give up indoors
     }
 
     /// While the app runs: a position at least every 5 minutes even if the child does not move,
@@ -90,7 +102,10 @@ final class LocationReporter: NSObject, ObservableObject {
 
     fileprivate func received(_ l: ChildLocation) {
         // Before pairing there is nobody to send to: don't let that fix throttle the first real one.
-        guard SyncService.isPaired, l.accuracy >= 0, l.accuracy <= 200, shouldSend(l) else { return }
+        guard SyncService.isPaired else { return }
+        guard l.accuracy >= 0, l.accuracy <= (forceNext ? 3000 : 200), shouldSend(l) else { return }
+        forceNext = false
+        lastError = nil
         lastSent = l
         Task { await FamilyActions.shareLocation(l) }
     }
@@ -124,5 +139,8 @@ extension LocationReporter: CLLocationManagerDelegate {
         Task { @MainActor in LocationReporter.shared.authorizationChanged(status) }
     }
 
-    nonisolated func locationManager(_: CLLocationManager, didFailWithError _: Error) {}
+    nonisolated func locationManager(_: CLLocationManager, didFailWithError error: Error) {
+        let message = (error as? CLError)?.code == .denied ? L("Nincs engedély a helymeghatározásra") : L("A telefon most nem talál helyzetet")
+        Task { @MainActor in LocationReporter.shared.lastError = message }
+    }
 }

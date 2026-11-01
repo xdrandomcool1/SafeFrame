@@ -16,7 +16,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.4.0"
+    MARKETING_VERSION: "1.5.0"
     CURRENT_PROJECT_VERSION: "1"          # CI sets the build number
     DEVELOPMENT_TEAM: ""                  # CI sets it for signed builds
     CODE_SIGN_STYLE: Automatic
@@ -67,6 +67,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine
         PRODUCT_NAME: SafeFrame
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # mint → blue shield with a smile (docs/design/icons)
+        # One app for both roles: the parent's icon is an alternate icon (AppIcon.apply).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconParent
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Config/App$(SF_FC).entitlements
         TARGETED_DEVICE_FAMILY: "1"

@@ -79,7 +79,10 @@ enum FamilyActions {
 
     static func updateLimits(_ limits: Limits, now: Date = Date()) async {
         SharedStore.update { $0.limits = limits }
-        await SyncService.shared.send(WireMessage.limitsUpdate, Wire.encodable("limits", limits, revision: now.millis))
+        var body = Wire.encodable("limits", limits, revision: now.millis)
+        let name = SharedStore.loadState().childName
+        if !name.isEmpty { body["childName"] = name } // the parent names the child
+        await SyncService.shared.send(WireMessage.limitsUpdate, body)
     }
 
     static func updateAgreement(_ agreement: Agreement, now: Date = Date()) async {
@@ -148,6 +151,7 @@ enum FamilyActions {
             case WireMessage.limitsUpdate where s.role == .child:
                 if let raw = body["limits"], let data = try? JSONSerialization.data(withJSONObject: raw),
                    let limits = try? JSONDecoder().decode(Limits.self, from: data) { s.limits = limits }
+                if let name = body["childName"] as? String, !name.isEmpty { s.childName = name }
 
             case WireMessage.agreementUpdate:
                 if let raw = body["agreement"], let data = try? JSONSerialization.data(withJSONObject: raw),

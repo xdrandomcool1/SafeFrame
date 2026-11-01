@@ -2,39 +2,46 @@ import SafeFrameKit
 import SwiftUI
 import UserNotifications
 
-/// First-run setup, the same flow as the Android app:
-/// Child app (SafeFrame): welcome → name → promise → permissions → parent PIN (+ recovery code) → ready.
-/// Parent app (SafeFrame Szülő): welcome → promise → permissions → ready.
-/// A progress bar and a back button sit on top; "ready" hands over to RootView's pairing gate,
-/// which cannot be skipped.
+/// First-run setup. One app for both phones:
+/// - "Kié ez a telefon?" first. The child's phone goes straight to the pairing QR code; everything
+///   else (name, PIN, limits) is set on the parent's phone and arrives after pairing. A short
+///   permission checklist follows the pairing (ChildSetupView).
+/// - Parent: name → promise → permissions → PIN (+ recovery code) → ready → scan the child's QR.
+/// A progress bar and a back button sit on top; the pairing gate in RootView cannot be skipped.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var step = Step.welcome
+    @State private var step = AppFlavor.canChooseRole ? Step.role : Step.welcome
     @State private var forward = true
     @State private var name = ""
     @State private var restoring = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Step: Hashable { case welcome, name, promise, permissions, pin, ready }
+    enum Step: Hashable { case role, welcome, name, promise, permissions, pin, ready }
 
     private var steps: [Step] {
-        AppFlavor.isParentApp ? [.welcome, .promise, .permissions, .ready] : [.welcome, .name, .promise, .permissions, .pin, .ready]
+        AppFlavor.canChooseRole ? [.role, .name, .promise, .permissions, .pin, .ready]
+            : [.welcome, .name, .promise, .permissions, .pin, .ready]
     }
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
     /// The PIN is saved once set: after it there is only forward.
-    private var canGoBack: Bool { step != .welcome && step != .ready && step != .pin }
+    private var canGoBack: Bool { step != steps.first && step != .ready && step != .pin }
 
     var body: some View {
         ZStack {
-            AuroraBackground(kind: AppFlavor.isParentApp ? .parent : (step == .welcome ? .parent : .child))
+            AuroraBackground(kind: .parent)
             VStack(spacing: 0) {
-                if step != .welcome {
+                if step != steps.first {
                     OnboardingProgress(index: index, count: steps.count - 1, onBack: canGoBack ? back : nil)
                 }
                 ZStack {
                     switch step {
+                    case .role:
+                        RoleChoiceStep(child: startChild, parent: {
+                            AppFlavor.choose(.parent)
+                            next()
+                        }, restore: ParentAccount.isConfigured ? { AppFlavor.choose(.parent); restoring = true } : nil)
                     case .welcome:
-                        WelcomeStep(next: next, restore: AppFlavor.isParentApp && ParentAccount.isConfigured ? { restoring = true } : nil)
+                        WelcomeStep(next: next, restore: ParentAccount.isConfigured ? { restoring = true } : nil)
                     case .name: NameStep(name: $name, next: next)
                     case .promise: PromiseStep(next: next)
                     case .permissions: PermissionsStep(next: next)
@@ -70,10 +77,117 @@ struct OnboardingView: View {
         if let i = steps.firstIndex(of: step), i > 0 { step = steps[i - 1] }
     }
 
+    /// The child's phone: nothing to fill in here. The pairing QR comes next (RootView's gate).
+    private func startChild() {
+        AppFlavor.choose(.child)
+        AppIcon.apply(parent: false)
+        model.completeOnboarding(role: .child, childName: "")
+    }
+
     private func finish() {
         guard !model.state.onboarded else { return }
-        model.completeOnboarding(childName: name)
-        if !AppFlavor.isParentApp { LocationReporter.shared.start() }
+        AppFlavor.choose(.parent)
+        AppIcon.apply(parent: true)
+        model.completeOnboarding(role: .parent, childName: name)
+    }
+}
+
+/// The home-screen icon follows the role: mint with a smile (child) or violet with a heart (parent).
+enum AppIcon {
+    static func apply(parent: Bool) {
+        let wanted: String? = parent ? "AppIconParent" : nil
+        guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != wanted else { return }
+        UIApplication.shared.setAlternateIconName(wanted) { _ in }
+    }
+}
+
+/// First screen: whose phone is this? The two cards show the icon the app will get.
+private struct RoleChoiceStep: View {
+    let child: () -> Void
+    let parent: () -> Void
+    let restore: (() -> Void)?
+    @State private var choice: DeviceRole?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    HeroEmblem().padding(.top, 20)
+                    Text(L("Kié ez a telefon?"))
+                        .font(SFFont.largeTitle(34)).tracking(-0.85).foregroundStyle(.white)
+                        .multilineTextAlignment(.center).padding(.top, 18)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(L("Mindkét telefonra a SafeFrame kerül. Itt döntöd el, melyik melyik."))
+                        .font(.system(size: 17)).foregroundStyle(SF.text75).multilineTextAlignment(.center).padding(.top, 10)
+                    VStack(spacing: 14) {
+                        card(.child, title: L("A gyerek telefonja"),
+                             body: L("Egyből megkapod a párosító QR-kódot. Minden mást a szülő telefonján állítasz be."))
+                        card(.parent, title: L("A szülő telefonja"),
+                             body: L("Itt adod meg a gyerek nevét, a PIN-kódot és a korlátokat, és innen olvasod be a QR-kódot."))
+                    }
+                    .padding(.top, 24)
+                }
+                .padding(.horizontal, 20).padding(.bottom, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: 10) {
+                PrimaryButton(title: L("Tovább")) {
+                    if choice == .child { child() } else if choice == .parent { parent() }
+                }
+                .disabled(choice == nil).opacity(choice == nil ? 0.45 : 1)
+                if let restore, choice == .parent {
+                    CapsuleButton(title: L("Visszaállítás Google-fiókból"), height: 50, action: restore)
+                } else {
+                    Text(L("Nincs fiók, nincs reklám, nincs követés.")).font(SFFont.footnote).foregroundStyle(SF.text60)
+                }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 12)
+        }
+        .sensoryFeedback(.selection, trigger: choice)
+    }
+
+    private func card(_ role: DeviceRole, title: String, body: String) -> some View {
+        let selected = choice == role
+        return Button { choice = role } label: {
+            HStack(spacing: 16) {
+                AppIconBadge(parent: role == .parent, size: 60)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                    Text(body).font(.system(size: 14)).foregroundStyle(SF.text75).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ZStack {
+                    Circle().strokeBorder(Color.white.opacity(selected ? 0 : 0.35), lineWidth: 2)
+                    if selected { Circle().fill(SF.primary); SFIcon(name: "check", size: 14).foregroundStyle(.white) }
+                }
+                .frame(width: 26, height: 26)
+            }
+            .padding(16)
+            .sfCard(RoundedRectangle(cornerRadius: 28, style: .continuous), fill: selected ? 0.18 : 0.08)
+            .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(selected ? SF.primary : LinearGradient(colors: [.clear], startPoint: .top, endPoint: .bottom), lineWidth: 2) }
+            .scaleEffect(selected ? 1 : 0.98)
+            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: selected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// The child's phone right after pairing: the few permissions only this phone can give.
+struct ChildSetupView: View {
+    @AppStorage("child_setup_done") private var done = false
+
+    var body: some View {
+        ZStack {
+            AuroraBackground(kind: .child)
+            PermissionsStep(next: {
+                done = true
+                LocationReporter.shared.start()
+                LocationReporter.shared.sendNow()
+            })
+            .padding(.top, 8)
+        }
     }
 }
 
@@ -293,7 +407,7 @@ private struct PromiseStep: View {
 }
 
 /// One checklist for every permission, like Android. Rows turn mint when granted.
-private struct PermissionsStep: View {
+struct PermissionsStep: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var location = LocationReporter.shared
     @Environment(\.scenePhase) private var scenePhase
