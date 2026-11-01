@@ -66,9 +66,7 @@ struct ChildPairingView: View {
             }
         }
         .task(id: attempt) { await start() }
-        .sensoryFeedback(.selection, trigger: step) { _, new in new == .compare }
-        .sensoryFeedback(.success, trigger: step) { _, new in new == .done }
-        .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
+        .modifier(PairingHaptics(matchShown: step == .compare, paired: step == .done, failed: error != nil))
     }
 
     private var qr: some View {
@@ -250,9 +248,7 @@ struct ParentPairingView: View {
             }
             .padding(20)
         }
-        .sensoryFeedback(.selection, trigger: emoji) { _, new in new != nil }
-        .sensoryFeedback(.success, trigger: finished) { _, new in new }
-        .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
+        .modifier(PairingHaptics(matchShown: emoji != nil, paired: finished, failed: error != nil))
     }
 
     /// The camera reports the same QR on every frame: only one claim may run at a time.
@@ -292,6 +288,21 @@ struct ParentPairingView: View {
                 }
             }
         }
+    }
+}
+
+/// Pairing felt in the hand: a tick when the four emoji appear, success when paired, an error buzz.
+/// A separate modifier keeps the screens' bodies simple enough for the type checker.
+private struct PairingHaptics: ViewModifier {
+    let matchShown: Bool
+    let paired: Bool
+    let failed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.selection, trigger: matchShown) { _, new in new }
+            .sensoryFeedback(.success, trigger: paired) { _, new in new }
+            .sensoryFeedback(.error, trigger: failed) { _, new in new }
     }
 }
 
