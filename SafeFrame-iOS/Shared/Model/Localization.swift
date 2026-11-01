@@ -62,6 +62,9 @@ extension SignalCategory {
     }
 }
 
+/// Severity without the SafeFrameKit type, for colour lookups (SF.severity) in every target.
+enum SeverityLevel { case low, medium, high }
+
 extension Severity {
     var title: String {
         switch self {

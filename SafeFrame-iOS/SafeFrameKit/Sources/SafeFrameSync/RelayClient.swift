@@ -76,6 +76,7 @@ public struct RelayClient: Sendable {
         return try await call(method, path, raw: bytes)
     }
 
+    @discardableResult
     public func call(_ method: String, _ path: String, raw bytes: Data?) async throws -> JSONObject {
         let ts = String(clock())
         let nonce = Base64URL.encode(WireCrypto.randomBytes(16))

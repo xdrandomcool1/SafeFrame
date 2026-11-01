@@ -288,6 +288,10 @@ targets:
     sources: [Tests]
     dependencies:
       - target: SafeFrame
+      - package: SafeFrameKit
+        product: SafeFrameKit
+      - package: SafeFrameKit
+        product: SafeFrameSync
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.childsafety.engine.tests

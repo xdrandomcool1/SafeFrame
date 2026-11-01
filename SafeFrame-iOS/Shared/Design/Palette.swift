@@ -54,9 +54,6 @@ enum SF {
     }
 }
 
-/// Mirror of SafeFrameKit.Severity for targets (keyboard) that only need the colour.
-enum SeverityLevel { case low, medium, high }
-
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {
         self.init(.sRGB,
