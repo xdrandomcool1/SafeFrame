@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SafeFrame Szülő">
+  <title>SafeFrame Szülő</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><span>SafeFrame <small>Szülő</small></span></div>
+    <button id="logoutBtn" class="ghost" hidden>Kijelentkezés</button>
+  </header>
+
+  <main>
+    <!-- Login / register -->
+    <section id="authView" class="card narrow" hidden>
+      <h1 id="authTitle">Bejelentkezés</h1>
+      <form id="authForm" autocomplete="on">
+        <label>E-mail cím<input type="email" name="email" required autocomplete="username"></label>
+        <label>Jelszó<input type="password" name="password" required minlength="8" autocomplete="current-password"></label>
+        <p class="error" id="authError" role="alert"></p>
+        <button type="submit" class="primary" id="authSubmit">Belépés</button>
+      </form>
+      <p class="muted center"><a href="#" id="authToggle">Nincs még fiókod? Regisztráció</a></p>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="appView" hidden>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="alerts" class="active">Riasztások <span id="unreadBadge" class="badge" hidden></span></button>
+        <button role="tab" data-tab="devices">Eszközök</button>
+        <button role="tab" data-tab="settings">Értesítések</button>
+      </nav>
+
+      <div id="tab-alerts" class="tab">
+        <div class="row between">
+          <label class="check"><input type="checkbox" id="onlyUnread"> Csak az olvasatlanok</label>
+          <button class="ghost" id="ackAllBtn">Mind olvasott</button>
+        </div>
+        <div id="alertList" class="list"></div>
+        <button class="ghost wide" id="moreBtn" hidden>Régebbiek betöltése</button>
+      </div>
+
+      <div id="tab-devices" class="tab" hidden>
+        <div id="deviceList" class="list"></div>
+        <div class="card">
+          <h2>Új eszköz párosítása</h2>
+          <form id="pairForm" class="row">
+            <input name="child_name" placeholder="Gyermek neve (pl. Bence)" required maxlength="60">
+            <button class="primary" type="submit">Kód kérése</button>
+          </form>
+          <div id="pairResult" hidden>
+            <p>A gyermek telefonján: <b>SafeFrame → Szülői felület → Párosítás</b>. Add meg:</p>
+            <div class="kv"><span>Szerver</span><code id="pairServer"></code></div>
+            <div class="kv"><span>Kód</span><code class="code" id="pairCode"></code></div>
+            <p class="muted" id="pairExpiry"></p>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-settings" class="tab" hidden>
+        <div class="card">
+          <h2>Push értesítés (ntfy)</h2>
+          <ol class="steps">
+            <li>Telepítsd az <b>ntfy</b> appot (Android: Google Play / F-Droid, iPhone: App Store).</li>
+            <li>Az appban: <b>+</b> → Subscribe to topic → add meg az alábbi témát és szervert.</li>
+          </ol>
+          <div class="kv"><span>Szerver</span><code id="ntfyServer"></code></div>
+          <div class="kv"><span>Téma</span><code id="ntfyTopic"></code></div>
+          <p class="muted">A téma neve a titkos kulcs: ne oszd meg. Az értesítés csak a kategóriát tartalmazza, a részletek itt látszanak.</p>
+          <button class="ghost" id="regenTopicBtn">Új téma generálása</button>
+        </div>
+        <div class="card">
+          <h2>E-mail</h2>
+          <label class="check"><input type="checkbox" id="notifyEmail"> E-mail küldése minden riasztásról (képernyőképpel)</label>
+          <p class="muted" id="emailUnavailable" hidden>A szerveren nincs SMTP beállítva, e-mail nem küldhető.</p>
+        </div>
+        <div class="card">
+          <h2>Mikor szóljunk?</h2>
+          <select id="minSeverity">
+            <option value="1">Mindenről (trágárság is)</option>
+            <option value="2">Közepes és súlyos esetekről</option>
+            <option value="3">Csak súlyos esetekről</option>
+          </select>
+          <p class="muted">A riasztások mindig mentődnek; ez csak a push/e-mail értesítésre vonatkozik. Kikapcsolt védelemről és offline eszközről mindig szólunk.</p>
+          <button class="primary" id="testBtn">Teszt értesítés küldése</button>
+          <p class="muted" id="testResult"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="shotDialog"><img id="shotImg" alt="Képernyőkép"><button class="ghost" id="shotClose">Bezárás</button></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

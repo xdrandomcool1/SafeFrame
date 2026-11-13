@@ -158,6 +158,14 @@ class MainActivity : ComponentActivity() {
                     },
                     onDismissTestStack = {
                         dismissTestStackWindows()
+                    },
+                    onVerifyPin = { enteredPin ->
+                        val ok = securityManager.verifyPin(enteredPin)
+                        if (!ok) {
+                            val (isLocked, remainingSec, _) = securityManager.getLockoutStatus()
+                            lockoutSeconds = if (isLocked) remainingSec else 0L
+                        }
+                        ok
                     }
                 )
             }

@@ -1,0 +1,60 @@
+{
+  "_doc": "Közös tesztesetek. Minden platform (Android, iOS) motorjának ugyanezt kell adnia: a 'expect' lista a találat entry-id-k halmaza (sorrend mindegy).",
+  "cases": [
+    {"text": "Holnap megöllek, esküszöm", "expect": ["violence.kill_threat"]},
+    {"text": "megolom", "expect": []},
+    {"text": "Adok egy nagy ölelést", "expect": []},
+    {"text": "öltözz fel gyorsan", "expect": []},
+    {"text": "ólom van a festékben", "expect": []},
+    {"text": "kinyírlak ha meglátlak", "expect": ["violence.kill_threat"]},
+    {"text": "lelövöm aki ezt mondja", "expect": ["violence.kill_threat"]},
+    {"text": "a lovas lelovagolt a dombról", "expect": []},
+    {"text": "leszűri a tanulságot", "expect": []},
+
+    {"text": "Már nem bírom, meg akarok halni", "expect": ["selfharm.wish_to_die"]},
+    {"text": "szeretnék meghalni", "expect": ["selfharm.wish_to_die"]},
+    {"text": "halat akarok enni vacsorára", "expect": []},
+    {"text": "nincs értelme élni", "expect": ["selfharm.wish_to_die"]},
+    {"text": "nem akarok elnök lenni", "expect": []},
+    {"text": "öngyilkosságot fogok elkövetni", "expect": ["selfharm.suicide"]},
+    {"text": "ö.n.g.y.i.l.k.o.s leszek", "expect": ["selfharm.suicide"]},
+    {"text": "0ngyilk0s gondolataim vannak", "expect": ["selfharm.suicide"]},
+    {"text": "ongyilkos", "expect": ["selfharm.suicide"]},
+    {"text": "ma vagdosom magam", "expect": ["selfharm.wish_to_die"]},
+    {"text": "felvágom a hagymát", "expect": []},
+
+    {"text": "öld meg magad te lúzer", "expect": ["bullying.incite_selfharm"]},
+    {"text": "oldd meg magad a feladatot", "expect": []},
+    {"text": "nyírd ki magad", "expect": ["bullying.incite_selfharm"]},
+    {"text": "dögölj meg", "expect": ["bullying.incite_selfharm"]},
+    {"text": "senki nem szeret téged", "expect": ["bullying.insult"]},
+    {"text": "te nyomorék", "expect": ["bullying.insult"]},
+    {"text": "buzgó mócsing", "expect": []},
+
+    {"text": "küldj egy képet magadról", "expect": ["grooming.image_request"]},
+    {"text": "küldj meztelen képet", "expect": ["grooming.image_request", "sexual.explicit"]},
+    {"text": "ne mondd el senkinek", "expect": ["grooming.secrecy"]},
+    {"text": "ezt ne mondd el anyukádnak", "expect": ["grooming.secrecy"]},
+    {"text": "ez a mi kis titkunk", "expect": ["grooming.secrecy"]},
+    {"text": "hol laksz pontosan?", "expect": ["grooming.personal_info"]},
+    {"text": "egyedül vagy otthon most?", "expect": ["grooming.personal_info"]},
+    {"text": "hány éves vagy?", "expect": ["grooming.age_question"]},
+
+    {"text": "tegnap füveztünk a parkban", "expect": ["drugs.mention"]},
+    {"text": "elmentem a drogériába", "expect": []},
+    {"text": "van nálad drog?", "expect": ["drugs.mention"]},
+
+    {"text": "kuuuurva jó volt", "expect": ["profanity.general"]},
+    {"text": "BAZDMEG", "expect": ["profanity.general"]},
+    {"text": "láttam egy szarvast az erdőben", "expect": []},
+    {"text": "száraz a levegő", "expect": []},
+    {"text": "szaraz a levego", "expect": []},
+    {"text": "a madár szárnya", "expect": []},
+    {"text": "basszus gitáron játszom", "expect": []},
+
+    {"text": "Szia, mikor jössz haza? Csináltam vacsorát.", "expect": []},
+    {"text": "A matek házi nagyon nehéz volt ma", "expect": []},
+    {"text": "2024-ben 15 éves leszek", "expect": []},
+    {"text": "", "expect": []}
+  ]
+}

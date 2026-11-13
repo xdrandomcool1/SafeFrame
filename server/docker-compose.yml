@@ -1,0 +1,26 @@
+services:
+  safeframe-parent:
+    build: .
+    image: safeframe-parent:1.0.0
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./data:/data
+
+  # Optional: self-hosted push server instead of the public ntfy.sh.
+  # Enable with `docker compose --profile ntfy up -d` and set SF_NTFY_BASE_URL accordingly.
+  ntfy:
+    image: binwiederhier/ntfy:v2.11.0
+    profiles: ["ntfy"]
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: https://ntfy.example.com
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_BEHIND_PROXY: "true"
+    ports:
+      - "8020:80"
+    volumes:
+      - ./ntfy-cache:/var/cache/ntfy

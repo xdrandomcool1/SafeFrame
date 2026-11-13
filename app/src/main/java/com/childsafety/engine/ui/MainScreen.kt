@@ -37,6 +37,7 @@ import com.childsafety.engine.metrics.EngineMetricsSnapshot
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.ui.components.CategoryControlCard
 import com.childsafety.engine.ui.components.GlassStatusHero
+import com.childsafety.engine.ui.components.ParentLinkCard
 import com.childsafety.engine.ui.components.ParentVaultCard
 import com.childsafety.engine.ui.components.PinDialogMode
 import com.childsafety.engine.ui.components.PinPadDialog
@@ -69,7 +70,8 @@ fun MainScreen(
     onVerifyRecoveryAndStop: (String, (Boolean) -> Unit) -> Unit,
     onSaveNewPin: (String) -> Unit,
     onTriggerTestStack: () -> Unit = {},
-    onDismissTestStack: () -> Unit = {}
+    onDismissTestStack: () -> Unit = {},
+    onVerifyPin: (String) -> Boolean = { false }
 ) {
     var selectedTab by remember { mutableStateOf(AppNavTab.PROTECTION) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -373,6 +375,8 @@ fun MainScreen(
                     }
 
                     AppNavTab.VAULT -> {
+                        ParentLinkCard(verifyPin = onVerifyPin)
+
                         ParentVaultCard(
                             isPinConfigured = isPinSet,
                             lockoutSeconds = lockoutSeconds,
@@ -387,7 +391,7 @@ fun MainScreen(
                 }
 
                 Text(
-                    text = "SafeFrame $appVersionTag • 100% on-device AI • Zéró adatgyűjtés",
+                    text = "SafeFrame $appVersionTag • Képfelismerés 100% a telefonon • Riasztás csak a párosított szülőnek",
                     fontSize = 11.sp,
                     color = Color(0xFF475569),
                     textAlign = TextAlign.Center,

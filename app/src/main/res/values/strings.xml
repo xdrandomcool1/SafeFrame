@@ -2,4 +2,9 @@
     <string name="app_name">SafeFrame</string>
     <string name="service_notification_title">SafeFrame védelem aktív</string>
     <string name="service_notification_text">Helyi valós idejű tartalomszűrés fut</string>
+    <string name="keyboard_name">SafeFrame billentyűzet</string>
+    <string name="keyboard_subtype_hu">Magyar (SafeFrame)</string>
+    <string name="accessibility_name">SafeFrame szülői felügyelet</string>
+    <string name="accessibility_summary">Képernyőképet készít a szülőnek küldött riasztásokhoz, és más billentyűzet használatakor is figyeli a veszélyes kifejezéseket.</string>
+    <string name="accessibility_description">A SafeFrame szülői felügyelet része. Jelszómezőket soha nem olvas. Csak akkor készít képernyőképet és küld riasztást a párosított szülőnek, ha a gyermek veszélyes kifejezést (önsértés, zaklatás, grooming, erőszak, drog) ír be. A riasztás a beírt szöveg rövid részletét, az alkalmazás nevét és egy képernyőképet tartalmaz.</string>
 </resources>

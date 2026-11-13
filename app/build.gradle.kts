@@ -11,10 +11,13 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.1.13"
+        versionCode = 31
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Default parent server (can be changed on the pairing screen).
+        buildConfigField("String", "PARENT_SERVER_URL", "\"https://szulo.xdrandom.me\"")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -83,7 +86,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all { test ->
+            // Optional live contract test against a running parent server (see server/README.md).
+            System.getenv("SF_CONTRACT_SERVER")?.let { url -> test.systemProperty("sf.contract.server", url) }
+        }
     }
+
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/lexiconAssets"))
 
     androidResources {
         noCompress += "tflite"
@@ -127,12 +136,21 @@ dependencies {
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     
     // Networking
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
+
+// The Hungarian lexicon lives in shared/lexicon so the iOS keyboard and the tests use the same file.
+val copyLexicon by tasks.registering(Copy::class) {
+    from(rootProject.file("shared/lexicon")) { include("flagwords_*.json") }
+    into(layout.buildDirectory.dir("generated/lexiconAssets"))
+}
+tasks.named("preBuild") { dependsOn(copyLexicon) }
 
 afterEvaluate {
     tasks.named("assembleDebug") {
@@ -142,8 +160,10 @@ afterEvaluate {
                 include("SafeFrame-*.apk")
                 into(rootDir)
             }
-            val zApksDir = file("Z:/APKs")
-            if (zApksDir.exists() && zApksDir.isDirectory) {
+            // Z:\APKs is the project's Windows drop folder; skipped on Linux/macOS build hosts.
+            val isWindows = System.getProperty("os.name").lowercase().contains("windows")
+            val zApksDir = File("Z:/APKs")
+            if (isWindows && zApksDir.exists() && zApksDir.isDirectory) {
                 copy {
                     from(layout.buildDirectory.dir("outputs/apk/debug"))
                     include("SafeFrame-*.apk")

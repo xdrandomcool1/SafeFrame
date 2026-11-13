@@ -92,6 +92,9 @@ class ChildSafetyApplication : Application() {
             watchdogRequest
         )
 
+        // 3. Parent alerts: heartbeat schedule, queued-alert flush, keyboard/accessibility tamper watch
+        com.childsafety.engine.parent.ParentMonitoring.start(this)
+
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             // Suppress known Android Compose framework hover exit bug on Samsung pointer/touch events

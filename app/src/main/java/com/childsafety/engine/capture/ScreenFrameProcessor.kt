@@ -6,10 +6,13 @@ import android.graphics.PixelFormat
 import android.media.Image
 import android.media.ImageReader
 import android.os.SystemClock
+import com.childsafety.engine.accessibility.SafeFrameAccessibilityService
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
+import com.childsafety.engine.parent.AlertReporter
+import com.childsafety.engine.parent.FrameSnapshotBus
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +73,18 @@ class ScreenFrameProcessor(
         if (isPaused || released) {
             try { image.close() } catch (e: Exception) {}
             return
+        }
+
+        // Parent-alert screenshot request (keyboard flagged a word): serve it before any throttling.
+        if (FrameSnapshotBus.hasPending) {
+            try {
+                val snapshot = Bitmap.createBitmap(captureWidth, captureHeight, Bitmap.Config.ARGB_8888)
+                copyImageToBitmap(image, snapshot)
+                FrameSnapshotBus.deliver(snapshot)
+                snapshot.recycle()
+            } catch (e: Exception) {
+                AppLogger.w("ScreenFrameProcessor", "snapshot copy failed: ${e.message}")
+            }
         }
 
         // Drop immediately if cascade is already processing a frame to avoid queue buildup
@@ -193,6 +208,10 @@ class ScreenFrameProcessor(
 
         if (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked) {
             AppLogger.i("Policy", "Mask decision: ${policyDecision.regionsToMask.size} regions masked, fullBlock=${policyDecision.isFullScreenBlocked}, trigger=${policyDecision.triggerCategory?.displayName}")
+            // Tell the parent (text only, throttled; the masked picture is never sent).
+            policyDecision.triggerCategory?.let { category ->
+                AlertReporter.reportVisual(context, category, SafeFrameAccessibilityService.foregroundPackage)
+            }
         }
 
         // Log Metrics for benchmarking

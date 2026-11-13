@@ -13,3 +13,5 @@ See [GEMINI.md](file:///c:/Users/3arne/Desktop/OTIO/SafeFrame/GEMINI.md) for ful
 5. **Logging:** Only log `[METRIC] [PerfMetrics]` lines, suppress all other logs.
 6. **Versioning Authority:** The AI assistant decides and increments the version numbers (`SemVer` `MAJOR.MINOR.PATCH` and incrementing `versionCode` integer) for the project.
 7. **Release Keystore:** All APKs are signed with `keystore/safeframe-release.jks` (alias `safeframe`, pass `safeframe2026`) with v1, v2, v3, v4 schemes.
+8. **Parent alerts (v0.2.0+):** Hungarian keyboard (`keyboard/`), text engine (`textguard/`), alert queue/upload (`parent/`), accessibility fallback (`accessibility/`). The lexicon lives ONLY in `shared/lexicon/flagwords_hu.json`; every lexicon change needs positive + negative cases in `shared/lexicon/testcases_hu.json` (run `FlagEngineTest`).
+9. **Parent server:** `server/` (FastAPI + SQLite + PWA, `pytest -q`). Device API is platform-neutral (`platform: android|ios`) so the future iOS keyboard extension reuses it. Never send screenshots for visual nudity alerts; never analyze password fields.

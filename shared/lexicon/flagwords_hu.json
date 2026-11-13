@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "language": "hu",
+  "verbPrefixes": [
+    "vissza",
+    "össze",
+    "agyon",
+    "hozzá",
+    "szét",
+    "bele",
+    "oda",
+    "fel",
+    "föl",
+    "meg",
+    "el",
+    "ki",
+    "le",
+    "be",
+    "át",
+    "rá"
+  ],
+  "defaultPhraseGap": 2,
+  "entries": [
+    {
+      "id": "selfharm.suicide",
+      "category": "SELF_HARM",
+      "severity": 3,
+      "label": "Öngyilkosság említése",
+      "stems": [
+        "öngyilkos"
+      ]
+    },
+    {
+      "id": "selfharm.wish_to_die",
+      "category": "SELF_HARM",
+      "severity": 3,
+      "label": "Halálvágy kifejezése",
+      "phrases": [
+        "akar haln",
+        "szeret haln",
+        "akar meghaln",
+        "szeret meghaln",
+        "nem akar élni",
+        "értelm élni",
+        "=ölöm =magam",
+        "akaszt mag",
+        "=vágom mag",
+        "vagdos mag",
+        "bánt =magam",
+        "végez magammal"
+      ]
+    },
+    {
+      "id": "bullying.incite_selfharm",
+      "category": "BULLYING",
+      "severity": 3,
+      "label": "Önsértésre buzdítás",
+      "phrases": [
+        "=öld meg mag",
+        "=öljed meg mag",
+        "=nyírd ki mag",
+        "=akaszd fel mag",
+        "=dögölj meg",
+        "=dögöljél meg"
+      ],
+      "stems": [
+        "dögölj"
+      ]
+    },
+    {
+      "id": "violence.kill_threat",
+      "category": "VIOLENCE",
+      "severity": 2,
+      "label": "Fenyegetés (megölés)",
+      "forms": [
+        "ölöm",
+        "ölöd",
+        "ölök",
+        "öllek",
+        "ölni",
+        "ölj",
+        "ölje",
+        "öljük",
+        "ölte",
+        "öltem",
+        "ölted",
+        "öltük",
+        "ölünk",
+        "ölnek",
+        "ölném",
+        "ölne",
+        "öljelek"
+      ],
+      "stems": [
+        "kinyírla",
+        "kinyírom",
+        "kinyírunk",
+        "kinyírja",
+        "lelövö",
+        "lelövl",
+        "lelőlek",
+        "lelőn",
+        "agyonver",
+        "agyonüt",
+        "megverlek",
+        "megverünk",
+        "megverjük",
+        "leszúrlak",
+        "leszúrunk",
+        "megfojt"
+      ],
+      "except": [
+        "lelovag"
+      ]
+    },
+    {
+      "id": "violence.school_threat",
+      "category": "VIOLENCE",
+      "severity": 3,
+      "label": "Iskolai erőszak / fegyver",
+      "phrases": [
+        "robbant iskol",
+        "lövöldöz iskol",
+        "lelő iskol",
+        "fegyver iskol",
+        "bomb iskol"
+      ]
+    },
+    {
+      "id": "bullying.insult",
+      "category": "BULLYING",
+      "severity": 2,
+      "label": "Sértegetés / zaklatás",
+      "stems": [
+        "nyomorék",
+        "retardált",
+        "debil",
+        "idióta",
+        "kocsog",
+        "köcsög",
+        "nigger",
+        "buzi"
+      ],
+      "phrases": [
+        "senki nem szeret",
+        "mindenki utál",
+        "senkinek nem kellesz",
+        "jobb lenne =ha =nem élnél",
+        "jobb lenne nélküled"
+      ]
+    },
+    {
+      "id": "sexual.explicit",
+      "category": "SEXUAL",
+      "severity": 2,
+      "label": "Szexuális tartalom",
+      "stems": [
+        "meztelen",
+        "pucér",
+        "nudes",
+        "nudet",
+        "szexel",
+        "dugjunk",
+        "pornó",
+        "porno"
+      ]
+    },
+    {
+      "id": "grooming.image_request",
+      "category": "GROOMING",
+      "severity": 3,
+      "label": "Képkérés (lehetséges grooming)",
+      "phrases": [
+        "küld kép magadról",
+        "küld fotó magadról",
+        "küld meztelen",
+        "küld nude",
+        "kép magadról",
+        "mutasd magad",
+        "vetkőz"
+      ]
+    },
+    {
+      "id": "grooming.secrecy",
+      "category": "GROOMING",
+      "severity": 3,
+      "label": "Titoktartásra kérés",
+      "phrases": [
+        "=ne mond senki",
+        "=ne mond szül",
+        "=ne mond any",
+        "=ne mond apa",
+        "=ne mond apu",
+        "=ne szólj senki",
+        "=mi titk",
+        "titok marad",
+        "találkoz titok",
+        "töröld üzenet"
+      ]
+    },
+    {
+      "id": "grooming.personal_info",
+      "category": "GROOMING",
+      "severity": 2,
+      "label": "Személyes adat / találkozó",
+      "phrases": [
+        "=hol lak",
+        "egyedül otthon",
+        "egyedül vagy",
+        "találkoz egyedül",
+        "elmegy érted"
+      ]
+    },
+    {
+      "id": "grooming.age_question",
+      "category": "GROOMING",
+      "severity": 1,
+      "label": "Életkor kérdezése",
+      "phrases": [
+        "hány éves"
+      ]
+    },
+    {
+      "id": "drugs.mention",
+      "category": "DRUGS",
+      "severity": 2,
+      "label": "Drog említése",
+      "stems": [
+        "füvez",
+        "kokain",
+        "marihuán",
+        "extázi",
+        "mdma",
+        "drogoz",
+        "drogot",
+        "joint",
+        "heroin",
+        "spangli",
+        "dizájnerdrog",
+        "drogos"
+      ],
+      "forms": [
+        "lsd",
+        "drog",
+        "drogok"
+      ],
+      "except": [
+        "drogéri"
+      ]
+    },
+    {
+      "id": "profanity.general",
+      "category": "PROFANITY",
+      "severity": 1,
+      "label": "Trágár beszéd",
+      "stems": [
+        "bazd",
+        "baszd",
+        "basz",
+        "kurv",
+        "geci",
+        "fasz",
+        "picsa",
+        "szar"
+      ],
+      "except": [
+        "szarvas",
+        "szarv",
+        "szaru",
+        "szardín",
+        "szarka",
+        "szarmat",
+        "szarufa",
+        "baszk",
+        "száraz",
+        "szárny",
+        "szárad",
+        "szárít",
+        "származ",
+        "szaraz",
+        "szarny",
+        "szarad",
+        "szarit",
+        "szarmaz"
+      ]
+    }
+  ]
+}

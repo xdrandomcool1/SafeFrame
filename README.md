@@ -3,7 +3,7 @@
 Helyben futó, valós idejű tartalomszűrő és szülői felügyelet Androidra.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20(API%2029--34)-green.svg?style=flat)](https://developer.android.com)
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.1.8-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.1.8)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-v0.2.0-blue.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v0.2.0)
 [![Nyelv](https://img.shields.io/badge/Nyelv-Kotlin%20%7C%20Jetpack%20Compose-purple.svg?style=flat)](https://kotlinlang.org)
 [![AI](https://img.shields.io/badge/AI%20Motor-ONNX%20Runtime%20(YOLOv8)-orange.svg?style=flat)](https://onnxruntime.ai)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-100%25%20Offline-blue.svg?style=flat)](#adatvédelem)
@@ -35,9 +35,9 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 - Ha valaki 3-szor rossz kódot ír be, 30 másodpercre zárol a felület.
 - Elfelejtett kód esetére biztonsági kérdéssel lehet feloldani a zárolást.
 
-### 5. Teljesen offline és biztonságos
-- Egyetlen képkocka sem mentődik a telefon háttértárára.
-- Semmilyen adat nem megy ki az internetre; nincs benne analitika, szerverkapcsolat vagy adatgyűjtés. Minden csak a telefon memóriájában él arra a pár ezredmásodpercre, amíg a modell átfut rajta.
+### 5. A képfelismerés teljesen a telefonon fut
+- Egyetlen képkocka sem mentődik a telefon háttértárára, és a képszűrő semmilyen képet nem küld ki.
+- Az internetre csak a párosított szülőnek szóló riasztások (lásd 10. pont), valamint a diagnosztikai naplók és crash-jelentések mennek.
 
 ### 6. Nagy sebességű görgetéskövetés és anizotróp maszkolás (v0.0.9)
 - **10 FPS aktív görgetés:** Mozgás és görgetés közben a feldolgozás azonnal 10 FPS-re ugrik (100 ms-os képintervallum), ami 2,5-szer gyorsabb reakciót ad a korábbi változathoz képest.
@@ -56,6 +56,19 @@ A kezelőfelület matt üveg stílusú (glassmorphic), beépített számbillenty
 ### 9. Rögzített INT8 AI Modell & Rezgésmentes Stabilitás Megőrzése (v0.1.8)
 - **Hivatalos INT8 Modellrögzítés:** A rendszer garantáltan a 3.2 MB-os `nudenet_320n_int8.onnx` modellt futtatja optimális többmagos szálkezeléssel, amely a telemetria felületen és a fejlesztői naplókban is transzparensen nyomon követhető.
 - **Érintetlen, Stabil Detektálás:** A v0.1.7-ben bizonyított és megkedvelt 24 px-es mozgásholtsáv, az IoU téglalap-követés, a determinisztikus maszkrendezés és az 5 FPS alapjárat 100%-ban megőrizve, nulla ugrálással vagy rángatózással.
+
+---
+
+### 10. Szülői riasztások és magyar billentyűzet (v0.2.0)
+- **SafeFrame billentyűzet:** saját magyar QWERTZ billentyűzet (`ö ü ó ő ú é á ű í`). Minden befejezett szónál (szóköz, írásjel, Enter, mező elhagyása) egy magyar szövegelemző megnézi az utolsó szavakat.
+- **Magyar ragozás kezelése:** szótő-illesztés (`öngyilkos` → `öngyilkosságot`), igekötő-leválasztás (`megöllek`), kifejezések szóközökkel (`meg akarok halni`, `ne mondd el senkinek`), kivétellisták (`szar` ≠ `szarvas`, `öl` ≠ `ölel`), és az álcázás kezelése (`0ngyilk0s`, `h.ü.l.y.e`, `kuuuurva`). A szótár és a tesztesetek: `shared/lexicon/`.
+- **Kategóriák:** önsértés, zaklatás, erőszak/fenyegetés, grooming (képkérés, titoktartás, lakcím), szexuális tartalom, drog, trágárság. Súlyosság 1–3; a szülő dönti el, melyik szinttől kér értesítést.
+- **Riasztás képernyőképpel:** találatkor képernyőkép készül (akadálymentesítési szolgáltatással, vagy a futó képernyővédelemből), és a riasztás a jelölt szöveggel, a környezetével és az app nevével együtt a szülőhöz kerül.
+- **Biztos kézbesítés:** a riasztás előbb a telefonon tárolódik, és addig próbálkozik, amíg a szerver nem nyugtázza (offline, újraindítás és kilőtt app után is). A szerver push értesítést (ntfy, Android + iOS) és e-mailt küld, ezeket is újrapróbálja.
+- **Kijátszás elleni védelem:** ha a gyerek másik billentyűzetre vált, az akadálymentesítési szolgáltatás tovább figyeli a beírt szöveget, és a szülő azonnal riasztást kap a váltásról. Ha a telefon 60 percig nem jelentkezik, a szerver erről is szól.
+- **A képszűrő is jelez:** ha a képfelismerés meztelen tartalmat takart ki, a szülő szöveges riasztást kap (képet ilyenkor szándékosan nem küldünk).
+- **Szülői felület:** webapp (PWA) a riasztásokkal, képernyőképekkel, eszközállapottal és párosítással; telefonon a kezdőképernyőre tehető. Leírás: `server/README.md`.
+- **Jelszómezőket soha nem elemez**, és csak a találat körüli kb. 200 karakter kerül a szülőhöz, nem a teljes beírt szöveg.
 
 ---
 
@@ -79,7 +92,13 @@ SafeFrame/
 │   │       ├── policy/                      # Szülői szabályok (korcsoportos profilok)
 │   │       ├── security/                    # SHA-256 PIN-kód titkosítás és biztonsági kérdés
 │   │       ├── metrics/                     # Teljesítmény- és késleltetésmérő
+│   │       ├── keyboard/                    # SafeFrame magyar billentyűzet (InputMethodService)
+│   │       ├── textguard/                   # Magyar szövegnormalizáló és veszélyfelismerő motor
+│   │       ├── accessibility/               # Képernyőkép + tartalék szövegfigyelés
+│   │       ├── parent/                      # Párosítás, riasztási sor, feltöltés, heartbeat
 │   │       └── ui/                          # Jetpack Compose kezelőfelület
+├── shared/lexicon/                          # Közös magyar szótár + tesztesetek (Android, iOS)
+├── server/                                  # Szülői szerver (FastAPI) + szülői webapp (PWA)
 ├── models/                                  # Modellképző és konvertáló szkriptek
 ├── build.gradle.kts                         # Projekt szintű Gradle konfiguráció
 ├── settings.gradle.kts                      # Gradle modulok
@@ -98,6 +117,9 @@ SafeFrame/
   1. *Megjelenítés más alkalmazások felett* (a kitakaráshoz szükséges).
   2. *Képernyőfelvétel engedélyezése* (MediaProjection rendszerüzenet indításkor).
   3. *Értesítések engedélyezése* (hogy a rendszer ne lője le a háttérszolgáltatást).
+  4. *SafeFrame billentyűzet* engedélyezése és kiválasztása (szülői riasztásokhoz).
+  5. *Akadálymentesítés → SafeFrame szülői felügyelet* (képernyőkép a riasztásokhoz; Android 13+ esetén előbb: Alkalmazásinfó → ⋮ → „Korlátozott beállítások engedélyezése”).
+- **Szülői szerver:** a `server/` mappa (Docker vagy Python 3.10+), lásd `server/README.md`.
 
 ---
 
@@ -132,10 +154,19 @@ A SafeFrame közvetlenül a telefon processzorán futtatja a neurális hálót, 
 3. **Védelem leállítása:**
    - Nyisd meg az appot és nyomj a leállításra. A felugró számbillentyűzeten írd be a szülői PIN-kódot. Enélkül a felügyelet aktív marad.
 
+4. **Szülői riasztások beállítása:**
+   - Szülő: a szülői webappban regisztrál, majd *Eszközök → Új eszköz párosítása* → kap egy 8 jegyű kódot.
+   - Gyermek telefonján: SafeFrame → lakat fül → *Szülői értesítések* → szervercím + kód → **Párosítás**.
+   - Ugyanitt a lista végigvezet: billentyűzet engedélyezése és kiválasztása, akadálymentesítés bekapcsolása.
+   - Szülő: *Értesítések* fül → ntfy app feliratkozás és/vagy e-mail, majd **Teszt értesítés küldése**.
+   - A leválasztáshoz szülői PIN kell.
+
 ---
 
 ## Adatvédelem
 
-- **Nincs internetforgalom:** Az alkalmazás semmilyen hálózati hívást nem indít, nem küld telemetriát vagy adatokat sehova.
-- **Csak RAM:** A rögzített képkockák csak addig léteznek a telefon memóriájában, amíg a modell átnézi őket, utána azonnal törlődnek.
+- **Szülői riasztások:** csak párosítás után, és csak a szülő saját szerverére mennek: a jelölt kifejezés, kb. 200 karakteres környezete, az app neve és egy képernyőkép. Jelszómezőket a billentyűzet és az akadálymentesítési szolgáltatás sem olvas. A push értesítés csak a kategóriát tartalmazza; a részletek bejelentkezés után láthatók, és 30 nap után törlődnek.
+- **Képszűrő:** a rögzített képkockák csak addig léteznek a telefon memóriájában, amíg a modell átnézi őket. Meztelen tartalomról a szülő csak szöveges jelzést kap, képet nem.
+- **Diagnosztika:** a `[METRIC]` naplósorok és a crash-jelentések a fejlesztői naplószerverre (`safeframe.xdrandom.me`) kerülnek.
+- **Átláthatóság:** a billentyűzet felső sávja mindig jelzi, hogy SafeFrame védett billentyűzet fut.
 - **Biztonságos PIN:** A szülői PIN-kód nem szövegként, hanem sózott SHA-256 hash formájában van eltárolva az Android védett tárolójában.
