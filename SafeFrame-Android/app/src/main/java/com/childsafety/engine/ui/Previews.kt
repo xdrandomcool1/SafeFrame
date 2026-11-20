@@ -17,8 +17,7 @@ import com.childsafety.engine.ui.parent.AgreementScreen
 import com.childsafety.engine.ui.parent.LimitsScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
-import com.childsafety.engine.ui.theme.Aurora
-import com.childsafety.engine.ui.theme.AuroraBackground
+import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.SafeFrameTheme
 
 private val now = System.currentTimeMillis()
@@ -46,7 +45,7 @@ private val sample = FamilyState(
 @Composable
 @Suppress("UNUSED_PARAMETER")
 private fun Themed(dark: Boolean, content: @Composable () -> Unit) = SafeFrameTheme {
-    AuroraBackground(Aurora.Parent) { content() }
+    ScreenBackground { content() }
 }
 
 @Preview(name = "Ma (szülő)", showSystemUi = true, locale = "hu")

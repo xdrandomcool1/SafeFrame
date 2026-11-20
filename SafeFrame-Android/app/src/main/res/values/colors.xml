@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mirrors ui/theme/Theme.kt (Liquid Glass, dark only) -->
-    <color name="sf_background">#FF0A0B16</color>
-    <color name="sf_accent">#FF4A7DFF</color>
+    <!-- Mirrors ui/theme/Theme.kt (warm graphite ramp, lamp accent, dark only) -->
+    <color name="sf_background">#FF161513</color>
+    <color name="sf_accent">#FFE8A44A</color>
+    <!-- Launcher icons: flat, one colour each (parent dark, child lamp) -->
+    <color name="ic_launcher_parent_bg">#FF1C1A18</color>
+    <color name="ic_launcher_child_bg">#FFE8A44A</color>
 </resources>

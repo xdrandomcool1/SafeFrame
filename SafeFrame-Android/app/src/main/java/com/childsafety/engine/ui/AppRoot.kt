@@ -6,10 +6,9 @@ import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
-import com.childsafety.engine.ui.components.FloatingTabBar
+import com.childsafety.engine.ui.components.TabBar
 import com.childsafety.engine.ui.components.TabItem
-import com.childsafety.engine.ui.theme.Aurora
-import com.childsafety.engine.ui.theme.AuroraBackground
+import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,7 +70,7 @@ private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
 fun AppRoot(actions: AppActions) {
     val state by FamilyStore.state.collectAsStateWithLifecycle()
     if (!state.onboarded) {
-        AuroraBackground(Aurora.Parent) { OnboardingFlow(actions) }
+        ScreenBackground { OnboardingFlow(actions) }
         return
     }
 
@@ -97,7 +96,7 @@ fun AppRoot(actions: AppActions) {
 
     val parentView = state.role == DeviceRole.PARENT || parentUnlocked
     when {
-        unlocking -> AuroraBackground(Aurora.Parent) {
+        unlocking -> ScreenBackground {
             BackHandler { unlocking = false }
             ParentUnlockScreen(
                 actions = actions,
@@ -134,25 +133,23 @@ private fun TabbedApp(
     if (selected !in tabs) selected = tabs.first()
     val isParent = tabs === ParentTabs
 
-    AuroraBackground(if (isParent) Aurora.Parent else Aurora.Child) {
+    ScreenBackground {
         Column(Modifier.fillMaxSize()) {
-            when (selected) {
-                Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
-                Tab.LIMITS -> LimitsScreen(state, actions)
-                Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
-                Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
-                Tab.TRANSPARENCY -> TransparencyScreen(state)
-                Tab.LOCATION -> LocationScreen(state)
+            Column(Modifier.weight(1f)) {
+                when (selected) {
+                    Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
+                    Tab.LIMITS -> LimitsScreen(state, actions)
+                    Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
+                    Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
+                    Tab.TRANSPARENCY -> TransparencyScreen(state)
+                    Tab.LOCATION -> LocationScreen(state)
+                }
             }
+            TabBar(
+                items = tabs.map { TabItem(stringResource(it.label), it.icon) },
+                selected = tabs.indexOf(selected),
+                onSelect = { selected = tabs[it] }
+            )
         }
-        FloatingTabBar(
-            items = tabs.map { TabItem(stringResource(it.label), it.icon) },
-            selected = tabs.indexOf(selected),
-            onSelect = { selected = tabs[it] },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
-        )
     }
 }

@@ -113,12 +113,7 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 ---
 
-## 7. UI Design System (IMPSBL/LAB, v0.4.0)
-- **Tokens:** `ui/theme/SafeFrameTheme.kt` — `SafeFrameColors` (bg `#05040B`, violet `#A855F7`, blue `#3B82F6`, cyan `#22D3EE`, white `#F5F3FF`, muted 58%), `SafeFrameBrushes.Signature`, `SafeFrameTypography` (Unbounded / Instrument Serif italic / Space Mono, bundled in `res/font`, OFL licenses in `assets/licenses`), `SafeFrameShapes`, `SafeFrameSpacing`, `SafeFrameMotion.EaseOutExpo`.
-- **Components:** `ui/theme/LabComponents.kt` (`LabSectionHeader`, `GlassPanel`, `GlowBorderCard`, `SlideButton`, `MagneticToggle`, `PillDock`, `HudLabel`, `GradientAccentText`, `LabGrid`, `EqualizerBars`…), `AmbientBackground.kt`, previews in `LabPreviews.kt`.
-- **Motion rules (must not regress the pipeline):**
-  - One `rememberDecorClock()` per screen, max 30 fps, read only inside draw/`graphicsLayer` lambdas (never recomposition). Only the home tab animates; Metrics/Vault/Logs and the PIN dialog freeze it.
-  - Gated by `LocalDecorMotion`: off when not RESUMED, when `ANIMATOR_DURATION_SCALE == 0`, or in battery saver.
-  - No `blur`/`RenderEffect`. Glows = radial gradients / stacked strokes. Static background (grid, floor columns, vignette, grain) is one cached offscreen layer; orbs are small offscreen textures moved by layer properties.
-  - Every animated element draws in its own `graphicsLayer` so ticks never re-record content.
-- **Known:** while SafeFrame itself is in the foreground its animated home screen keeps the change detector busy (~19% CPU on emulator); in the background decor is paused.
+## 7. UI Design System (Evening at home, v2.0.0)
+- Tokens in `ui/theme/Theme.kt` (warm graphite ramp, one lamp-amber accent `#E8A44A`, black plate as the signature), surfaces in `ui/theme/Surfaces.kt`, components in `ui/components/`. Full spec: `docs/DESIGN_SYSTEM.md`.
+- Fonts: Figtree + JetBrains Mono (OFL, `res/font`, licences in `assets/licenses`).
+- No gradients, glows, blur or looping decoration; the page background is one flat colour, so the UI never feeds the change detector with animation.

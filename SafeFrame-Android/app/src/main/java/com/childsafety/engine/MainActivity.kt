@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity(), AppActions {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     SyncRunner.run(this@MainActivity)
-                    if (FamilyStore.state.value.role == DeviceRole.PARENT) {
+                    if (FamilyStore.state.value.role == DeviceRole.PARENT && !com.childsafety.engine.ui.DemoMode.active) {
                         usage.value = TodayUsage(ParentUsage.load(this@MainActivity), emptyList())
                     }
                     delay(if (FamilyStore.state.value.role == DeviceRole.PARENT) 5_000L else 10_000L)
@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity(), AppActions {
     private val demoUsage: TodayUsage? by lazy {
         if (!BuildConfig.DEBUG || !intent.getBooleanExtra("sf_demo", false)) return@lazy null
         val now = System.currentTimeMillis()
+        com.childsafety.engine.ui.DemoMode.active = true
         FamilyStore.update {
             it.copy(
                 childName = "Bence",
@@ -233,7 +234,20 @@ class MainActivity : ComponentActivity(), AppActions {
                     SafetySignal(SignalCategory.BULLYING, Severity.HIGH, now - 30 * 60_000L),
                     SafetySignal(SignalCategory.PERSONAL_DATA, Severity.MEDIUM, now - 4 * 3_600_000L)
                 ),
-                requests = listOf(TimeRequest(now, 25, now, reason = RequestReason.FINISH_GAME))
+                requests = listOf(TimeRequest(now, 25, now, reason = RequestReason.FINISH_GAME)),
+                protection = com.childsafety.engine.family.ScreenProtection(
+                    enabled = true,
+                    allApps = false,
+                    watchedApps = setOf("com.zhiliaoapp.musically", "com.google.android.youtube", "com.instagram.android"),
+                    frequency = com.childsafety.engine.family.ScanFrequency.BALANCED
+                ),
+                childApps = listOf(
+                    "com.android.chrome" to "Chrome", "com.discord" to "Discord", "com.duolingo" to "Duolingo",
+                    "com.instagram.android" to "Instagram", "com.mojang.minecraftpe" to "Minecraft",
+                    "com.roblox.client" to "Roblox", "com.snapchat.android" to "Snapchat", "com.spotify.music" to "Spotify",
+                    "com.zhiliaoapp.musically" to "TikTok", "com.whatsapp" to "WhatsApp", "com.google.android.youtube" to "YouTube"
+                ).map { (p, l) -> com.childsafety.engine.family.ChildApp(p, l) },
+                childProtectionRunning = true
             )
         }
         TodayUsage(84, emptyList())

@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfPalette
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -91,6 +92,6 @@ fun ChildMap(loc: ChildLocation, name: String, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(300.dp)
             .clip(RoundedCornerShape(28.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp))
+            .border(1.dp, SfPalette.Ink.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
     )
 }

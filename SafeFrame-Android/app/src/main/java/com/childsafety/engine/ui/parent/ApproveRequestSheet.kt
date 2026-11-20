@@ -61,7 +61,7 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
             Avatar(childName.take(1).uppercase())
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(stringResource(R.string.approve_title, childName), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp), color = Color.White)
+                Text(stringResource(R.string.approve_title, childName), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp), color = Sf.colors.ink)
                 Text(
                     listOfNotNull(formatSignalTime(request.requestedAt), request.reason?.let { reasonLabel(it) }).joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
@@ -90,11 +90,11 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .border(1.dp, Color.White.copy(alpha = 0.35f), Sf.buttonShape)
+                .border(1.dp, SfPalette.Ink.copy(alpha = 0.16f), Sf.buttonShape)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, tint = SfPalette.Mint, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, tint = Sf.colors.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 if (state.limits.downtime.enabled) stringResource(R.string.approve_context, formatMinutes(usedMinutes), limitText, formatClock(state.limits.downtime.startMinute))

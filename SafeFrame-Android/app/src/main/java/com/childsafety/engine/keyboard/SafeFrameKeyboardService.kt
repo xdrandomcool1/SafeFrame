@@ -26,7 +26,7 @@ import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskAssessment
 import com.childsafety.engine.text.RiskCategory
 import com.childsafety.engine.text.TextRiskClassifier
-import com.childsafety.engine.ui.theme.GlassSf
+import com.childsafety.engine.ui.theme.HomeSf
 import java.util.concurrent.Executors
 
 /**
@@ -53,7 +53,7 @@ class SafeFrameKeyboardService : InputMethodService() {
     private lateinit var nudge: LinearLayout
     private lateinit var nudgeText: TextView
     private lateinit var keys: LinearLayout
-    private val colors get() = GlassSf
+    private val colors get() = HomeSf
 
     private val classifyRunnable = Runnable { classifyNow() }
 

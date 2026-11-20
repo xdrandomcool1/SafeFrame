@@ -96,7 +96,7 @@ class SafeFrameWidget : GlanceAppWidget() {
         val name = d.state.childName.ifBlank { context.getString(R.string.child_default_name) }
         val isParent = d.state.role == DeviceRole.PARENT
         Column(
-            GlanceModifier.fillMaxSize().background(Midnight).cornerRadius(28.dp).padding(16.dp)
+            GlanceModifier.fillMaxSize().background(Midnight).cornerRadius(20.dp).padding(16.dp)
                 .clickable(actionStartActivity<MainActivity>()),
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
@@ -117,7 +117,7 @@ class SafeFrameWidget : GlanceAppWidget() {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(if (isParent) name else caption, style = TextStyle(color = Secondary, fontSize = 13.sp))
-                        Text(big, style = TextStyle(color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold))
+                        Text(big, style = TextStyle(color = White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
                     }
                     if (isParent) QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
                 }
@@ -125,7 +125,7 @@ class SafeFrameWidget : GlanceAppWidget() {
                 return@Column
             }
             Text(if (isParent) name else context.getString(R.string.app_name), style = TextStyle(color = Secondary, fontSize = 13.sp))
-            Text(big, style = TextStyle(color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold))
+            Text(big, style = TextStyle(color = White, fontSize = 30.sp, fontWeight = FontWeight.Medium))
             Text(caption, style = TextStyle(color = Mint, fontSize = 13.sp))
             Spacer(GlanceModifier.height(8.dp))
             Bar(d)
@@ -164,7 +164,7 @@ class SafeFrameWidget : GlanceAppWidget() {
     @Composable
     private fun QuickButton(text: String, action: FamilyActions.Quick) {
         Box(
-            GlanceModifier.background(Glass).cornerRadius(18.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+            GlanceModifier.background(Glass).cornerRadius(12.dp).padding(horizontal = 12.dp, vertical = 8.dp)
                 .clickable(actionRunCallback<QuickActionCallback>(actionParametersOf(QuickActionCallback.KEY to action.name)))
         ) {
             Text(text, style = TextStyle(color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium))
@@ -187,13 +187,14 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val MEDIUM = DpSize(250.dp, 110.dp)
 
         private fun c(v: Long) = ColorProvider(Color(v), Color(v))
-        private val Midnight = c(0xF2070914)
-        private val Glass = c(0x33FFFFFF)
-        private val Track = c(0x26FFFFFF)
-        private val White = c(0xFFFFFFFF)
-        private val Secondary = c(0xB3FFFFFF)
-        private val Mint = c(0xFF2EE6B8)
-        private val Sunset = c(0xFFFF8A5C)
+        // Same ramp as ui/theme/Theme.kt: graphite page, raised wells, ink text, the lamp accent.
+        private val Midnight = c(0xFF161513)
+        private val Glass = c(0xFF262421)
+        private val Track = c(0xFF262421)
+        private val White = c(0xFFEFE9DE)
+        private val Secondary = c(0xFFAAA398)
+        private val Mint = c(0xFFE8A44A)
+        private val Sunset = c(0xFFE8A44A)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var pending: Job? = null

@@ -99,7 +99,6 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                 title = stringResource(R.string.pairing_row),
                 subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),
                 icon = SfIcons.Phone,
-                iconTint = SfPalette.Mint,
                 showChevron = true,
                 onClick = { page = SettingsPage.PAIRING }
             )

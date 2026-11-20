@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.child
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.remember
 import android.content.Intent
 import android.net.Uri
@@ -19,7 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import com.childsafety.engine.ui.components.GlassCard
+import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.SecondaryButton
 import com.childsafety.engine.ui.components.StatTile
 import com.childsafety.engine.ui.components.TimeRing
@@ -70,10 +71,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val now = System.currentTimeMillis()
     val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
     val limit = state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now)
-    val greeting = if (state.childName.isBlank()) stringResource(R.string.tab_today)
-    else stringResource(R.string.child_greeting, state.childName)
 
-    Page(title = greeting, titleSize = 40, headerGap = 18.dp) {
+    Page(title = stringResource(R.string.tab_today), eyebrow = state.childName.ifBlank { null }) {
         val status = when {
             state.pauseUntil > now -> stringResource(R.string.child_paused)
             LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
@@ -82,7 +81,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             else -> null
         }
         val ringA11y = status ?: stringResource(R.string.child_ring_a11y, minutesPlural(left ?: 0))
-        GlassCard(shape = RoundedCornerShape(40.dp), fillAlpha = 0.10f, padding = PaddingValues(24.dp)) {
+        SurfaceCard(padding = PaddingValues(24.dp)) {
             TimeRing(
                 progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
                 size = 230.dp,
@@ -92,13 +91,13 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (left != null && status == null) {
-                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 72.sp, lineHeight = 84.sp, letterSpacing = (-1.08).sp), color = Color.White)
+                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp), color = Sf.colors.ink)
                         Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Sf.colors.secondary)
                     } else {
                         Text(
                             status ?: "",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
+                            color = Sf.colors.ink,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 36.dp)
                         )
@@ -149,8 +148,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     iconTint = when (latest.status) {
                         RequestStatus.APPROVED -> Sf.colors.ok
-                        RequestStatus.PENDING -> SfPalette.AuroraBlue
-                        RequestStatus.DENIED -> Color.White
+                        RequestStatus.PENDING -> Sf.colors.secondary
+                        RequestStatus.DENIED -> Sf.colors.secondary
                     }
                 )
             }
@@ -166,20 +165,18 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 GroupRow(
                     title = stringResource(R.string.child_protection_title),
                     subtitle = stringResource(R.string.child_protection_sub),
-                    icon = Icons.Outlined.Shield,
-                    iconTint = SfPalette.AuroraBlue,
+                    leading = { com.childsafety.engine.ui.components.PlateMark() },
                     showChevron = true,
                     onClick = actions::startScreenProtection
                 )
             }
         }
 
-        GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = PaddingValues(vertical = 4.dp)) {
+        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
             GroupRow(
                 title = stringResource(R.string.help_line_title),
                 subtitle = stringResource(R.string.help_line_sub_short),
                 icon = SfIcons.Phone,
-                iconTint = SfPalette.Mint,
                 showChevron = true,
                 onClick = {
                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:116111")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

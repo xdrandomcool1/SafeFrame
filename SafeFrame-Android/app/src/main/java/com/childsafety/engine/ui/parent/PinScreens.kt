@@ -1,6 +1,6 @@
 package com.childsafety.engine.ui.parent
 
-import com.childsafety.engine.ui.theme.glass
+import com.childsafety.engine.ui.theme.surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -157,7 +157,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
                     letterSpacing = 4.sp,
                     color = Sf.colors.ink,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().glass(Sf.groupShape).padding(vertical = 24.dp)
+                    modifier = Modifier.fillMaxWidth().surface(Sf.groupShape).padding(vertical = 24.dp)
                 )
             }
             BottomActions { PrimaryButton(stringResource(R.string.onb_recovery_cta), onDone) }

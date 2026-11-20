@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.pairing
 
+import com.childsafety.engine.ui.theme.SfPalette
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,13 +70,11 @@ import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.PinCheck
 import com.childsafety.engine.ui.components.CapsuleButton
-import com.childsafety.engine.ui.components.GlassCard
+import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
-import com.childsafety.engine.ui.theme.Aurora
-import com.childsafety.engine.ui.theme.AuroraBackground
+import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfIcons
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -160,7 +160,7 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
         when (step) {
             Step.QR -> {
                 Body(stringResource(R.string.pairing_child_body))
-                GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp)) {
+                SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp)) {
                     val qr = remember(invite) { invite?.let { qrBitmap(it.toUri()) } }
                     Box(Modifier.align(Alignment.CenterHorizontally).size(220.dp), contentAlignment = Alignment.Center) {
                         if (qr != null) {
@@ -169,18 +169,18 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                                 filterQuality = FilterQuality.None,
                                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(14.dp)
                             )
-                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(SfBrush.Primary), contentAlignment = Alignment.Center) {
-                                androidx.compose.material3.Icon(SfIcons.Id, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(SfPalette.Page), contentAlignment = Alignment.Center) {
+                                androidx.compose.material3.Icon(SfIcons.Id, null, tint = SfPalette.Lamp, modifier = Modifier.size(20.dp))
                             }
                         } else if (!failed) {
-                            CircularProgressIndicator(color = Color.White)
+                            CircularProgressIndicator(color = SfPalette.Lamp)
                         }
                     }
                     invite?.let {
                         Spacer(Modifier.height(14.dp))
                         Text(
                             stringResource(R.string.pairing_code, it.code.take(3) + "-" + it.code.takeLast(3)),
-                            style = MaterialTheme.typography.titleMedium, color = Color.White,
+                            style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink,
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         )
                     }
@@ -305,7 +305,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
                 Body(stringResource(R.string.pairing_parent_wait))
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             else -> {
                 Body(stringResource(R.string.pairing_scan_body))
@@ -318,7 +318,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                     pasteHint = !accept(text)
                 }, modifier = Modifier.fillMaxWidth())
                 if (pasteHint) Body(stringResource(R.string.pairing_paste_hint), small = true)
-                if (scanned != null) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (scanned != null) CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
         if (failed) Body(failureMessage(failure), color = Sf.colors.attention)
@@ -329,7 +329,7 @@ private enum class Step { QR, COMPARE, PIN, DONE }
 
 @Composable
 private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    AuroraBackground(Aurora.Child) {
+    ScreenBackground {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -342,7 +342,7 @@ private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Compo
                 Spacer(Modifier.height(24.dp))
             }
             Text(
-                stringResource(R.string.pairing_title), color = Color.White, textAlign = TextAlign.Center,
+                stringResource(R.string.pairing_title), color = Sf.colors.ink, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 36.sp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -353,7 +353,7 @@ private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Compo
 
 @Composable
 private fun Title(text: String) = Text(
-    text, style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+    text, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
 )
 
 @Composable
@@ -370,7 +370,7 @@ private fun EmojiCode(emoji: List<String>) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
     ) {
         emoji.forEach {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(SfPalette.Raised), contentAlignment = Alignment.Center) {
                 Text(it, fontSize = 36.sp)
             }
         }
@@ -380,8 +380,8 @@ private fun EmojiCode(emoji: List<String>) {
 @Composable
 private fun Done(onClose: () -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(120.dp).clip(RoundedCornerShape(60.dp)).background(SfBrush.Time), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Icon(SfIcons.Check, null, tint = Color.White, modifier = Modifier.size(44.dp))
+        Box(Modifier.size(96.dp).clip(RoundedCornerShape(48.dp)).background(SfPalette.Raised).border(1.dp, SfPalette.Hairline, RoundedCornerShape(48.dp)), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Icon(SfIcons.Check, null, tint = SfPalette.Positive, modifier = Modifier.size(40.dp))
         }
     }
     Title(stringResource(R.string.pairing_done))

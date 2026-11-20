@@ -1,8 +1,10 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfPalette
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.ScanFrequency
@@ -37,7 +40,6 @@ import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
 import com.childsafety.engine.ui.components.RowDivider
-import com.childsafety.engine.ui.components.SummaryCard
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
@@ -58,22 +60,61 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
         backLabel = backLabel,
         onBack = onBack
     ) {
-        SummaryCard(
-            label = stringResource(R.string.ai_status_label, name),
-            value = stringResource(
-                when {
-                    !p.enabled -> R.string.state_off
-                    state.childProtectionRunning == true -> R.string.ai_status_running
-                    state.childProtectionRunning == false -> R.string.ai_status_waiting
-                    else -> R.string.ai_status_unknown
+        // The moment: what the protection does on the child's phone, next to whether it runs.
+        val running = p.enabled && state.childProtectionRunning == true
+        com.childsafety.engine.ui.components.SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                com.childsafety.engine.ui.components.ProtectionPreview(
+                    label = stringResource(R.string.preview_covered),
+                    description = stringResource(R.string.preview_a11y),
+                    width = 132.dp
+                )
+                Spacer(Modifier.width(20.dp))
+                androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ai_status_label, name), style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        com.childsafety.engine.ui.components.StatusDot(
+                            when {
+                                running -> Sf.colors.ok
+                                p.enabled -> Sf.colors.attention
+                                else -> Sf.colors.muted
+                            }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(
+                                when {
+                                    !p.enabled -> R.string.state_off
+                                    state.childProtectionRunning == true -> R.string.ai_status_running
+                                    state.childProtectionRunning == false -> R.string.ai_status_waiting
+                                    else -> R.string.ai_status_unknown
+                                }
+                            ),
+                            style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                            color = Sf.colors.ink
+                        )
+                    }
+                    Text(
+                        when {
+                            !p.enabled -> stringResource(R.string.ai_status_off_detail)
+                            running -> stringResource(R.string.ai_status_running_detail)
+                            else -> stringResource(R.string.ai_status_waiting_detail, name)
+                        },
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                        color = Sf.colors.secondary
+                    )
+                    if (p.enabled) {
+                        Text(
+                            stringResource(frequencyTitle(p.frequency)) + " · " +
+                                if (p.allApps) stringResource(R.string.ai_apps_all)
+                                else pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size),
+                            style = Sf.figure.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = Sf.colors.muted
+                        )
+                    }
                 }
-            ),
-            detail = when {
-                !p.enabled -> stringResource(R.string.ai_status_off_detail)
-                state.childProtectionRunning == true -> stringResource(R.string.ai_status_running_detail)
-                else -> stringResource(R.string.ai_status_waiting_detail, name)
             }
-        )
+        }
         Spacer(Modifier.height(Sf.groupGap))
 
         InsetGroup(footer = stringResource(R.string.ai_toggle_footer)) {
@@ -156,10 +197,10 @@ private fun AppsSection(state: FamilyState, p: ScreenProtection, change: ((Scree
                 focusedTextColor = Sf.colors.ink,
                 unfocusedTextColor = Sf.colors.ink,
                 focusedBorderColor = Sf.colors.accent,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
                 cursorColor = Sf.colors.accent,
-                focusedContainerColor = Color.White.copy(alpha = 0.06f),
-                unfocusedContainerColor = Color.White.copy(alpha = 0.06f)
+                focusedContainerColor = SfPalette.Card,
+                unfocusedContainerColor = SfPalette.Card
             ),
             modifier = Modifier.fillMaxWidth().padding(bottom = Sf.groupGap)
         )

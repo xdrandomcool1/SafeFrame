@@ -64,10 +64,10 @@
     <string name="perm_later">Not now</string>
     <string name="perm_granted">Allowed</string>
     <string name="perm_not_granted">Not allowed yet</string>
-    <string name="perm_change_later">You can turn this off any time in the phone\'s Settings.</string>
+    <string name="perm_change_later">You can turn this off any time in the phone\'s Settings</string>
     <string name="perm_usage_title">Usage access</string>
     <string name="perm_usage_why">This shows which app was open and for how long. It never shows what\'s on the screen.</string>
-    <string name="perm_usage_short">Turn it on to see screen time and to make limits work.</string>
+    <string name="perm_usage_short">Turn it on to see screen time and to make limits work</string>
     <string name="perm_notifications_title">Notifications</string>
     <string name="perm_notifications_why_child">A quiet notification shows that limits are on.</string>
     <string name="perm_notifications_why_parent">So we can tell you when a request or signal is waiting.</string>
@@ -109,10 +109,10 @@
     <string name="parent_device_footer">Linking the two phones comes in a later version, end-to-end encrypted and with signals only.</string>
     <string name="child_default_name">Your child</string>
     <string name="today_usage_label">%1$s today</string>
-    <string name="today_usage_off">Usage access is off.</string>
-    <string name="today_no_limit">No time limit today.</string>
-    <string name="today_limit_used">Today\'s time is used up.</string>
-    <string name="today_left">%1$s left.</string>
+    <string name="today_usage_off">Usage access is off</string>
+    <string name="today_no_limit">No time limit today</string>
+    <string name="today_limit_used">Today\'s time is used up</string>
+    <string name="today_left">%1$s left</string>
     <string name="quick_plus15">+15 min</string>
     <string name="quick_pause">Pause now</string>
     <string name="quick_pause_end">End pause</string>
@@ -161,13 +161,13 @@
     <string name="appcat_productivity">Work and study</string>
     <string name="appcat_maps">Maps</string>
 
-    <string name="agreement_subtitle_parent">Write it together, and both of you agree to it.</string>
+    <string name="agreement_subtitle_parent">Write it together, and both of you agree to it</string>
     <string name="agreement_subtitle_child">This is what you agreed on. If something feels wrong, talk it over.</string>
     <string name="agreement_rules_header">Rules</string>
     <string name="agreement_rules_footer">If you change a rule, both of you need to agree again.</string>
     <string name="agreement_add">Add a rule</string>
     <string name="agreement_edit">Edit rule</string>
-    <string name="agreement_placeholder">For example: No phones at dinner.</string>
+    <string name="agreement_placeholder">For example: No phones at dinner</string>
     <string name="agreement_status_header">Agreed</string>
     <string name="agreement_parent">Parent</string>
     <string name="agreement_child">Child</string>
@@ -221,7 +221,7 @@
     <string name="pin_new">New PIN</string>
     <string name="pin_confirm">Enter it again</string>
     <string name="pin_mismatch">The PINs don\'t match. Try again.</string>
-    <string name="pin_wrong">Wrong PIN.</string>
+    <string name="pin_wrong">Wrong PIN</string>
     <string name="pin_locked">Too many tries. Try again in %1$d s.</string>
     <string name="pin_forgot">I forgot my PIN</string>
     <string name="pin_delete">Delete</string>
@@ -229,20 +229,20 @@
     <string name="recovery_title">Recovery</string>
     <string name="recovery_body">Enter the recovery code you wrote down during setup. Then you can set a new PIN.</string>
     <string name="recovery_label">Recovery code (XXXX-XXXX)</string>
-    <string name="recovery_wrong">That code isn\'t right.</string>
+    <string name="recovery_wrong">That code isn\'t right</string>
 
-    <string name="child_greeting">Hi, %1$s!</string>
+    <string name="child_greeting">%1$s</string>
     <string name="child_used_label">Used today</string>
-    <string name="child_left">%1$s left for today.</string>
-    <string name="child_paused">It\'s a break right now.</string>
-    <string name="child_downtime">Downtime until %1$s.</string>
+    <string name="child_left">%1$s left for today</string>
+    <string name="child_paused">It\'s a break right now</string>
+    <string name="child_downtime">Downtime until %1$s</string>
     <string name="child_ask_more">Ask for more time</string>
     <string name="child_ask_title">How much time?</string>
     <string name="child_ask_body">Your parent sees the request in Parent mode and decides.</string>
     <string name="child_request_pending">Request sent: %1$s</string>
-    <string name="child_request_pending_sub">Your parent can approve it in Parent mode.</string>
+    <string name="child_request_pending_sub">Your parent can approve it in Parent mode</string>
     <string name="child_request_approved">You got +%1$s</string>
-    <string name="child_request_denied">Your parent said not now.</string>
+    <string name="child_request_denied">Your parent said not now</string>
     <string name="ask_reason_title">What\'s it for? (optional)</string>
     <string name="ask_send">Send request · %1$s</string>
     <string name="unit_minutes">minutes</string>
@@ -262,7 +262,7 @@
     <string name="help_footer">You can call any time. SafeFrame doesn\'t know about the call.</string>
 
     <string name="screen_title">Screen protection</string>
-    <string name="screen_subtitle">Covers adult images, on the phone itself.</string>
+    <string name="screen_subtitle">Covers adult images, on the phone itself</string>
     <string name="screen_status">Status</string>
     <string name="screen_on_detail">It looks at the screen in memory only and saves nothing.</string>
     <string name="screen_off_detail">When you turn it on, Android asks about screen capture. It\'s analysed on the phone only.</string>
@@ -272,9 +272,9 @@
     <string name="screen_battery_title">Run in background</string>
     <string name="screen_battery_why">Otherwise some phones stop protection.</string>
     <string name="screen_how_header">How it works</string>
-    <string name="screen_how_1">It checks the screen in the apps your parent chose, as often as they chose.</string>
-    <string name="screen_how_2">If it sees adult content, it covers it with a plain surface.</string>
-    <string name="screen_how_3">When the screen doesn\'t change, it checks less often to save battery.</string>
+    <string name="screen_how_1">It checks the screen in the apps your parent chose, as often as they chose</string>
+    <string name="screen_how_2">If it sees adult content, it covers it with a plain surface</string>
+    <string name="screen_how_3">When the screen doesn\'t change, it checks less often to save battery</string>
     <string name="screen_how_footer">If detection fails, it covers rather than lets content through.</string>
     <string name="screen_perf_header">Performance</string>
     <string name="screen_perf_model">Model</string>
@@ -300,8 +300,8 @@
     <string name="block_home">Back to Home screen</string>
 
     <string name="nudge_bullying">Send this? Think how it sounds to the person who gets it.</string>
-    <string name="nudge_grooming">If someone asks you to keep secrets or send pictures, tell an adult you trust.</string>
-    <string name="nudge_personal">Only share this with people you know in real life.</string>
+    <string name="nudge_grooming">If someone asks you to keep secrets or send pictures, tell an adult you trust</string>
+    <string name="nudge_personal">Only share this with people you know in real life</string>
     <string name="nudge_self_harm">You\'re not alone. If things are hard right now, talk to someone you trust.</string>
     <string name="nudge_rewrite">I\'ll rewrite it</string>
     <string name="nudge_send">Send anyway</string>
@@ -348,17 +348,17 @@
     <string name="pairing_child_body">Scan it with Mum\'s or Dad\'s phone. Requests and signals then reach them too – encrypted, without content.</string>
     <string name="pairing_qr_a11y">Pairing QR code</string>
     <string name="pairing_code">Code: %1$s</string>
-    <string name="pairing_code_rules">The code is valid for 10 minutes and works only once.</string>
+    <string name="pairing_code_rules">The code is valid for 10 minutes and works only once</string>
     <string name="pairing_compare_child">Does the parent\'s phone show the same four symbols?</string>
     <string name="pairing_compare_parent">Does your child\'s phone show the same four symbols?</string>
     <string name="pairing_compare_body">If all four match, the connection is safe. If not, don\'t continue.</string>
     <string name="pairing_match">They match</string>
     <string name="pairing_no_match">They don\'t match</string>
-    <string name="pairing_pin_title">A parent enters the PIN on this phone.</string>
+    <string name="pairing_pin_title">A parent enters the PIN on this phone</string>
     <string name="pairing_done">Connected</string>
     <string name="pairing_scan_body">Scan the QR code from your child\'s phone.</string>
-    <string name="pairing_parent_wait">If they match, tap “They match” on your child\'s phone and enter your PIN there.</string>
-    <string name="pairing_no_server">No server is configured.</string>
+    <string name="pairing_parent_wait">If they match, tap “They match” on your child\'s phone and enter your PIN there</string>
+    <string name="pairing_no_server">No server is configured</string>
     <string name="pairing_failed">Couldn\'t connect. Check the internet connection and try again.</string>
     <string name="pairing_parent_failed">Pairing failed. The code may have expired – get a new one on your child\'s phone.</string>
     <string name="pairing_qr_mismatch">The QR code doesn\'t match the server\'s data. Don\'t continue; start again.</string>
@@ -377,7 +377,7 @@
     <string name="location_empty_title">No location yet</string>
     <string name="location_empty_body">On your child\'s phone, allow location for SafeFrame (\"Allow all the time\") and open the app once. Then you see here where they are and how fast they are moving.</string>
     <string name="location_updated">Updated</string>
-    <string name="location_stale">Old data: the phone may be off or offline.</string>
+    <string name="location_stale">Old data: the phone may be off or offline</string>
     <string name="location_accuracy">Accuracy</string>
     <string name="location_coordinates">Coordinates</string>
     <string name="location_open_maps">Open in Maps</string>
@@ -421,14 +421,14 @@
     <string name="onb2_step_of">Step %1$d of %2$d</string>
     <string name="onb2_welcome_body">Screen time, requests and safety signals, while your child\'s messages, photos and typing stay on their phone.</string>
     <string name="onb2_point1">Limits and \"more time, please\"</string>
-    <string name="onb2_point1_sub">Your child asks, you answer with one tap.</string>
+    <string name="onb2_point1_sub">Your child asks, you answer with one tap</string>
     <string name="onb2_point2">Signals without content</string>
     <string name="onb2_point2_sub">Topic, time, severity. Nobody sees the message.</string>
     <string name="onb2_point3">Encrypted within the family</string>
-    <string name="onb2_point3_sub">Only your own phones can read it.</string>
+    <string name="onb2_point3_sub">Only your own phones can read it</string>
     <string name="onb2_welcome_footer">No account, no ads, no tracking.</string>
     <string name="onb2_role_body">Both phones get SafeFrame; here you decide which one this is.</string>
-    <string name="onb2_role_icon_hint">The app icon and name follow this choice.</string>
+    <string name="onb2_role_icon_hint">The app icon and name follow this choice</string>
     <string name="onb2_name_title">What\'s your child\'s name?</string>
     <string name="onb2_name_body">This is how they appear on the parent\'s phone. A nickname is fine.</string>
     <string name="onb2_name_hint">First name or nickname</string>
@@ -437,7 +437,7 @@
     <string name="onb2_perms_body_child">Tap the rows one by one. Each says what it is for.</string>
     <string name="onb2_perms_body_parent">Only notifications, so we can tell you at once when your child asks for something.</string>
     <string name="onb2_perms_done">%1$d / %2$d done</string>
-    <string name="onb2_perms_skip_hint">Anything skipped can be granted later in Settings.</string>
+    <string name="onb2_perms_skip_hint">Anything skipped can be granted later in Settings</string>
     <string name="onb2_perm_ok">Done</string>
     <string name="onb2_why_usage">Which app was open for how long, without content.</string>
     <string name="onb2_why_location">Where they are and how fast they move. Encrypted, no history.</string>
@@ -448,8 +448,8 @@
     <string name="onb2_pin_body_child">A parent sets this. It opens the parent view on this phone and is needed for pairing. Not your child\'s birthday.</string>
     <string name="onb2_pin_body_parent">It protects SafeFrame\'s settings on this phone.</string>
     <string name="onb2_recovery_check">I wrote it down and put it away</string>
-    <string name="onb2_ready_title">Almost done!</string>
-    <string name="onb2_ready_title_child">Almost done, %1$s!</string>
+    <string name="onb2_ready_title">Only pairing is left</string>
+    <string name="onb2_ready_title_child">%1$s\'s phone is almost ready</string>
     <string name="onb2_ready_body_child">Last step is pairing: a QR code appears here, and the parent\'s phone scans it with SafeFrame Parent.</string>
     <string name="onb2_ready_body_parent">Last step is pairing: scan the QR code that appears on your child\'s phone at the end of its setup.</string>
     <string name="onb2_ready_cta">Start pairing</string>
@@ -459,10 +459,10 @@
     <string name="protect_title">Uninstall protection</string>
     <string name="protect_admin_label">SafeFrame uninstall protection</string>
     <string name="protect_admin_explanation">While this is on, SafeFrame cannot be uninstalled from this phone. It uses no other admin power: it never locks or wipes the phone. A parent can turn it off in the parent view.</string>
-    <string name="protect_disable_warning">If you turn this off, SafeFrame can be uninstalled and the parent\'s phone gets a signal.</string>
+    <string name="protect_disable_warning">If you turn this off, SafeFrame can be uninstalled and the parent\'s phone gets a signal</string>
     <string name="signal_protection_off">Uninstall protection turned off</string>
     <string name="onb2_why_protect">While on, the app cannot be uninstalled. If someone turns it off, the parent gets a signal.</string>
-    <string name="settings_protect_sub">When off, SafeFrame can be uninstalled from this phone.</string>
+    <string name="settings_protect_sub">When off, SafeFrame can be uninstalled from this phone</string>
     <string name="onb2_perm_go">Turn on</string>
 
     <!-- Google sign-in, family backup and restore -->
@@ -477,7 +477,7 @@
     <string name="account_code_body">You\'ll need this on a new phone after signing in with Google. Write it down and keep it safe. We cannot give it back.</string>
     <string name="account_err_no_google">There is no Google account on this phone. Add one in the phone\'s Settings.</string>
     <string name="account_err_code">This code does not open the backup. Check it again.</string>
-    <string name="account_err_disabled">Google sign-in is not turned on on the server.</string>
+    <string name="account_err_disabled">Google sign-in is not turned on on the server</string>
     <string name="account_err_google">Google sign-in failed. Try again.</string>
     <string name="restore_entry">Restore from Google account</string>
     <string name="restore_title">Restore</string>
@@ -500,7 +500,7 @@
 
     <!-- AI screen protection (parent picker, child reminder) -->
     <string name="ai_title">AI screen protection</string>
-    <string name="ai_subtitle">An AI model on the child\'s phone covers adult content in black, on top of other apps.</string>
+    <string name="ai_subtitle">An AI model on the child\'s phone covers adult content in black, on top of other apps</string>
     <string name="ai_status_label">On %1$s\'s phone</string>
     <string name="ai_status_running">Running</string>
     <string name="ai_status_waiting">Waiting for permission</string>
@@ -544,4 +544,9 @@
     <string name="screen_parent_setting">Parent\'s setting</string>
     <string name="screen_parent_off">Not turned on by the parent</string>
     <string name="screen_parent_footer">Which apps it watches and how often is set on the parent\'s phone.</string>
+    <string name="preview_covered">Covered</string>
+    <string name="preview_a11y">A feed on the child\'s phone: two pictures are visible, the third is covered by a black box</string>
+    <string name="block_overlay_title">The screen is covered</string>
+    <string name="block_overlay_subtitle">It showed adult content</string>
+    <string name="block_overlay_home">Back to the home screen</string>
 </resources>

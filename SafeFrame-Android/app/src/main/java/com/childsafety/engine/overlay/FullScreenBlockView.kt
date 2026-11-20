@@ -6,69 +6,51 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
+import androidx.core.content.res.ResourcesCompat
+import com.childsafety.engine.R
 
 /**
- * 100% Solid Fullscreen Block View for High-Danger Content.
+ * Full-screen block for high-danger content: the whole screen becomes the plate (opaque black,
+ * the same as [MaskPlateView]), with one short line and one way out to the home screen.
+ * Sizes are in dp so the text reads the same on every density.
  */
 class FullScreenBlockView(context: Context) : View(context) {
 
     var onDismissRequested: (() -> Unit)? = null
 
-    private val bgPaint = Paint().apply {
-        color = Color.rgb(8, 10, 14)
-        style = Paint.Style.FILL
-    }
+    private val dp = resources.displayMetrics.density
+    private val sans: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.figtree) }.getOrNull() ?: Typeface.DEFAULT
 
-    private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(24, 27, 34)
-        style = Paint.Style.FILL
-    }
+    private val ink = Color.rgb(0xEF, 0xE9, 0xDE)
+    private val ink2 = Color.rgb(0xAA, 0xA3, 0x98)
 
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(239, 68, 68)
-        style = Paint.Style.STROKE
-        strokeWidth = 5f
+    private val bgPaint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
+    private val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x24, 0xEF, 0xE9, 0xDE); style = Paint.Style.STROKE; strokeWidth = 1 * dp
     }
-
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 42f
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
+        color = ink; textSize = 22 * dp; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(sans, 500, false)
     }
-
     private val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(209, 213, 219)
-        textSize = 26f
-        textAlign = Paint.Align.CENTER
+        color = ink2; textSize = 15 * dp; textAlign = Paint.Align.CENTER; typeface = sans
     }
-
-    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(156, 163, 175)
-        textSize = 22f
-        textAlign = Paint.Align.CENTER
-    }
-
-    private val buttonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(79, 70, 229) // Indigo-600
-        style = Paint.Style.FILL
-    }
-
+    private val buttonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 26f
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
+        color = Color.rgb(0x16, 0x15, 0x13); textSize = 16 * dp; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(sans, 500, false)
     }
 
-    private var titleText = "🛡️ Képernyő Zárolva"
-    private var subTitleText = "Gyermekvédelem által letiltott tartalom"
-    private var instructionText = "A folytatáshoz lépj vissza a biztonságos oldalra"
+    private var titleText = context.getString(R.string.block_overlay_title)
+    private var subTitleText = context.getString(R.string.block_overlay_subtitle)
+    private var instructionText = ""
+    private val buttonText = context.getString(R.string.block_overlay_home)
 
     private val buttonBounds = RectF()
-    private val cardRect = RectF()
+    private val markRect = RectF()
 
     fun setMessage(title: String, subtitle: String, instruction: String = "") {
         titleText = title
@@ -79,50 +61,40 @@ class FullScreenBlockView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // 100% solid pitch-black screen
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
         val cx = width / 2f
         val cy = height / 2f
 
-        val cardW = minOf(width - 60f, 820f)
-        val cardH = 440f
-        cardRect.set(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f)
-        canvas.drawRoundRect(cardRect, 32f, 32f, badgePaint)
-        canvas.drawRoundRect(cardRect, 32f, 32f, borderPaint)
+        // A small outlined plate above the text: the signature, not decoration.
+        val mw = 56 * dp; val mh = 40 * dp
+        markRect.set(cx - mw / 2, cy - 120 * dp, cx + mw / 2, cy - 120 * dp + mh)
+        canvas.drawRoundRect(markRect, 6 * dp, 6 * dp, hairlinePaint)
 
-        canvas.drawText(titleText, cx, cy - 120f, titlePaint)
-        canvas.drawText(subTitleText, cx, cy - 65f, subTitlePaint)
-        if (instructionText.isNotEmpty()) {
-            canvas.drawText(instructionText, cx, cy - 15f, hintPaint)
-        }
+        canvas.drawText(titleText, cx, cy - 32 * dp, titlePaint)
+        canvas.drawText(subTitleText, cx, cy - 4 * dp, subTitlePaint)
+        if (instructionText.isNotEmpty()) canvas.drawText(instructionText, cx, cy + 20 * dp, subTitlePaint)
 
-        // Draw Action Button
-        val btnW = minOf(cardW - 80f, 520f)
-        val btnH = 80f
-        val btnTop = cy + 55f
+        val btnW = minOf(width - 48 * dp, 320 * dp)
+        val btnH = 52 * dp
+        val btnTop = cy + 48 * dp
         buttonBounds.set(cx - btnW / 2f, btnTop, cx + btnW / 2f, btnTop + btnH)
-
-        canvas.drawRoundRect(buttonBounds, 24f, 24f, buttonBgPaint)
-        canvas.drawText("🏠 Vissza a kezdőképernyőre", cx, btnTop + 50f, buttonTextPaint)
+        canvas.drawRoundRect(buttonBounds, 12 * dp, 12 * dp, buttonBgPaint)
+        val fm = buttonTextPaint.fontMetrics
+        canvas.drawText(buttonText, cx, buttonBounds.centerY() - (fm.ascent + fm.descent) / 2, buttonTextPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            if (buttonBounds.contains(event.x, event.y)) {
-                try {
-                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_HOME)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    context.startActivity(homeIntent)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-                onDismissRequested?.invoke()
-                return true
+        if (event.action == MotionEvent.ACTION_UP && buttonBounds.contains(event.x, event.y)) {
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
             }
+            onDismissRequested?.invoke()
+            return true
         }
-        return true // Prevent interaction with underlying blocked app
+        return true // the content underneath stays untouchable
     }
 }

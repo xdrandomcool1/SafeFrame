@@ -1,7 +1,6 @@
 package com.childsafety.engine.limits
 
-import com.childsafety.engine.ui.theme.aurora
-import com.childsafety.engine.ui.theme.Aurora
+import com.childsafety.engine.ui.theme.screenBackground
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -72,7 +71,7 @@ class BlockActivity : ComponentActivity() {
                 val pending = state.requests.any { it.status == RequestStatus.PENDING }
                 var asking by remember { mutableStateOf(false) }
                 if (asking) RequestTimeSheet(onDismiss = { asking = false })
-                Column(Modifier.fillMaxSize().aurora(Aurora.Child)) {
+                Column(Modifier.fillMaxSize().screenBackground()) {
                     Column(
                         Modifier
                             .weight(1f)

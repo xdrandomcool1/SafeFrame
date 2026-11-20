@@ -69,10 +69,10 @@
     <string name="perm_later">Most nem</string>
     <string name="perm_granted">Engedélyezve</string>
     <string name="perm_not_granted">Még nincs engedélyezve</string>
-    <string name="perm_change_later">Bármikor visszavonhatod a telefon Beállításaiban.</string>
+    <string name="perm_change_later">Bármikor visszavonhatod a telefon Beállításaiban</string>
     <string name="perm_usage_title">Használati adatok</string>
     <string name="perm_usage_why">Ebből látjuk, melyik app mennyi ideig volt nyitva. A képernyő tartalmát nem látjuk.</string>
-    <string name="perm_usage_short">Kapcsold be, hogy lásd a képernyőidőt és működjenek a korlátok.</string>
+    <string name="perm_usage_short">Kapcsold be, hogy lásd a képernyőidőt és működjenek a korlátok</string>
     <string name="perm_notifications_title">Értesítések</string>
     <string name="perm_notifications_why_child">Csendes értesítés jelzi, hogy a korlátok be vannak kapcsolva.</string>
     <string name="perm_notifications_why_parent">Így szólunk, ha egy kérés vagy jelzés vár rád.</string>
@@ -116,10 +116,10 @@
     <string name="parent_device_footer">A két telefon összekapcsolása egy következő verzióban érkezik, végpontok közötti titkosítással, csak jelzésekkel.</string>
     <string name="child_default_name">A gyerek</string>
     <string name="today_usage_label">%1$s ma</string>
-    <string name="today_usage_off">A használati adatok ki vannak kapcsolva.</string>
-    <string name="today_no_limit">Ma nincs időkeret.</string>
-    <string name="today_limit_used">A mai időkeret elfogyott.</string>
-    <string name="today_left">Még %1$s van hátra.</string>
+    <string name="today_usage_off">A használati adatok ki vannak kapcsolva</string>
+    <string name="today_no_limit">Ma nincs időkeret</string>
+    <string name="today_limit_used">A mai időkeret elfogyott</string>
+    <string name="today_left">Még %1$s van hátra</string>
     <string name="quick_plus15">+15 perc</string>
     <string name="quick_pause">Szünet most</string>
     <string name="quick_pause_end">Szünet vége</string>
@@ -170,13 +170,13 @@
     <string name="appcat_maps">Térkép</string>
 
     <!-- Agreement -->
-    <string name="agreement_subtitle_parent">Közösen írjátok meg, és mindketten elfogadjátok.</string>
+    <string name="agreement_subtitle_parent">Közösen írjátok meg, és mindketten elfogadjátok</string>
     <string name="agreement_subtitle_child">Ezekben egyeztetek meg. Ha valami nem tetszik, beszéljétek meg.</string>
     <string name="agreement_rules_header">Szabályok</string>
     <string name="agreement_rules_footer">Ha módosítasz egy szabályt, mindkettőtöknek újra el kell fogadnia.</string>
     <string name="agreement_add">Szabály hozzáadása</string>
     <string name="agreement_edit">Szabály módosítása</string>
-    <string name="agreement_placeholder">Például: Vacsoránál nincs telefon.</string>
+    <string name="agreement_placeholder">Például: Vacsoránál nincs telefon</string>
     <string name="agreement_status_header">Elfogadás</string>
     <string name="agreement_parent">Szülő</string>
     <string name="agreement_child">Gyerek</string>
@@ -232,7 +232,7 @@
     <string name="pin_new">Új PIN-kód</string>
     <string name="pin_confirm">Írd be még egyszer</string>
     <string name="pin_mismatch">A két kód nem egyezik. Próbáld újra.</string>
-    <string name="pin_wrong">Hibás PIN-kód.</string>
+    <string name="pin_wrong">Hibás PIN-kód</string>
     <string name="pin_locked">Túl sok próbálkozás. Próbáld újra %1$d mp múlva.</string>
     <string name="pin_forgot">Elfelejtettem a PIN-t</string>
     <string name="pin_delete">Törlés</string>
@@ -240,21 +240,21 @@
     <string name="recovery_title">Helyreállítás</string>
     <string name="recovery_body">Írd be a helyreállító kódot, amelyet a beállításkor felírtál. Utána új PIN-t adhatsz meg.</string>
     <string name="recovery_label">Helyreállító kód (XXXX-XXXX)</string>
-    <string name="recovery_wrong">Ez a kód nem jó.</string>
+    <string name="recovery_wrong">Ez a kód nem jó</string>
 
     <!-- Child -->
-    <string name="child_greeting">Szia, %1$s!</string>
+    <string name="child_greeting">%1$s</string>
     <string name="child_used_label">Ma eddig</string>
-    <string name="child_left">Még %1$s van mára.</string>
-    <string name="child_paused">Most szünet van.</string>
-    <string name="child_downtime">Pihenőidő van, %1$s-ig.</string>
+    <string name="child_left">Még %1$s van mára</string>
+    <string name="child_paused">Most szünet van</string>
+    <string name="child_downtime">Pihenőidő van, %1$s-ig</string>
     <string name="child_ask_more">Több időt kérek</string>
     <string name="child_ask_title">Mennyi időt kérsz?</string>
     <string name="child_ask_body">A szülőd a Szülői módban látja a kérést, és eldönti.</string>
     <string name="child_request_pending">Kérésed elküldve: %1$s</string>
-    <string name="child_request_pending_sub">A szülőd a Szülői módban hagyhatja jóvá.</string>
+    <string name="child_request_pending_sub">A szülőd a Szülői módban hagyhatja jóvá</string>
     <string name="child_request_approved">Megkaptad: +%1$s</string>
-    <string name="child_request_denied">A szülőd most nem adott több időt.</string>
+    <string name="child_request_denied">A szülőd most nem adott több időt</string>
     <string name="ask_reason_title">Mire kell? (nem kötelező)</string>
     <string name="ask_send">Kérés küldése · %1$s</string>
     <string name="unit_minutes">perc</string>
@@ -275,7 +275,7 @@
 
     <!-- Screen protection -->
     <string name="screen_title">Képernyővédelem</string>
-    <string name="screen_subtitle">Felnőtt tartalmú képeket takar el, a telefonon belül.</string>
+    <string name="screen_subtitle">Felnőtt tartalmú képeket takar el, a telefonon belül</string>
     <string name="screen_status">Állapot</string>
     <string name="screen_on_detail">A képernyőt csak a memóriában nézi meg, semmit nem ment el.</string>
     <string name="screen_off_detail">Bekapcsoláskor az Android rákérdez a képernyőrögzítésre. Ez csak helyi elemzést jelent.</string>
@@ -285,9 +285,9 @@
     <string name="screen_battery_title">Futás a háttérben</string>
     <string name="screen_battery_why">Különben egyes telefonok leállítják a védelmet.</string>
     <string name="screen_how_header">Hogyan működik</string>
-    <string name="screen_how_1">A szülő által választott appokban, a választott gyakorisággal nézi a képernyőt.</string>
-    <string name="screen_how_2">Ha felnőtt tartalmat lát, egy sima felülettel eltakarja.</string>
-    <string name="screen_how_3">Ha nem változik a kép, ritkábban néz, hogy kímélje az akkut.</string>
+    <string name="screen_how_1">A szülő által választott appokban, a választott gyakorisággal nézi a képernyőt</string>
+    <string name="screen_how_2">Ha felnőtt tartalmat lát, egy sima felülettel eltakarja</string>
+    <string name="screen_how_3">Ha nem változik a kép, ritkábban néz, hogy kímélje az akkut</string>
     <string name="screen_how_footer">Ha a felismerés hibázik, inkább takar, mint hogy átengedjen.</string>
     <string name="screen_perf_header">Teljesítmény</string>
     <string name="screen_perf_model">Modell</string>
@@ -315,8 +315,8 @@
 
     <!-- Keyboard -->
     <string name="nudge_bullying">Biztos elküldöd? Így hangzik annak, aki megkapja.</string>
-    <string name="nudge_grooming">Ha valaki titkolózást vagy képet kér tőled, szólj egy felnőttnek, akiben megbízol.</string>
-    <string name="nudge_personal">Ezt csak olyannak add meg, akit a valóságban is ismersz.</string>
+    <string name="nudge_grooming">Ha valaki titkolózást vagy képet kér tőled, szólj egy felnőttnek, akiben megbízol</string>
+    <string name="nudge_personal">Ezt csak olyannak add meg, akit a valóságban is ismersz</string>
     <string name="nudge_self_harm">Nem vagy egyedül. Ha most nehéz, a Kék Vonal ingyen hívható: 116-111.</string>
     <string name="nudge_rewrite">Átírom</string>
     <string name="nudge_send">Mégis elküldöm</string>
@@ -363,17 +363,17 @@
     <string name="pairing_child_body">Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.</string>
     <string name="pairing_qr_a11y">Párosító QR-kód</string>
     <string name="pairing_code">Kód: %1$s</string>
-    <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható.</string>
+    <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható</string>
     <string name="pairing_compare_child">Ugyanez a négy jel látszik a szülő telefonján?</string>
     <string name="pairing_compare_parent">Ugyanez a négy jel látszik a gyerek telefonján?</string>
     <string name="pairing_compare_body">Ha mind a négy egyezik, a kapcsolat biztonságos. Ha nem, ne folytasd.</string>
     <string name="pairing_match">Egyezik</string>
     <string name="pairing_no_match">Nem egyezik</string>
-    <string name="pairing_pin_title">A szülő adja meg a PIN-kódot ezen a telefonon.</string>
+    <string name="pairing_pin_title">A szülő adja meg a PIN-kódot ezen a telefonon</string>
     <string name="pairing_done">Összekötve</string>
     <string name="pairing_scan_body">Olvasd be a QR-kódot a gyerek telefonjáról.</string>
     <string name="pairing_parent_wait">Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján, és add meg ott a PIN-kódodat.</string>
-    <string name="pairing_no_server">Nincs beállítva szerver.</string>
+    <string name="pairing_no_server">Nincs beállítva szerver</string>
     <string name="pairing_failed">Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra.</string>
     <string name="pairing_parent_failed">Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján.</string>
     <string name="pairing_qr_mismatch">A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra.</string>
@@ -392,7 +392,7 @@
     <string name="location_empty_title">Még nincs helyadat</string>
     <string name="location_empty_body">A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad.</string>
     <string name="location_updated">Frissítve</string>
-    <string name="location_stale">Régi adat: a telefon talán ki van kapcsolva vagy nincs neten.</string>
+    <string name="location_stale">Régi adat: a telefon talán ki van kapcsolva vagy nincs neten</string>
     <string name="location_accuracy">Pontosság</string>
     <string name="location_coordinates">Koordináták</string>
     <string name="location_open_maps">Megnyitás térképen</string>
@@ -436,14 +436,14 @@
     <string name="onb2_step_of">%1$d. lépés a %2$d-ből</string>
     <string name="onb2_welcome_body">Időkeret, kérések és jelzések úgy, hogy a gyerek üzenetei, képei és begépelt szövegei a telefonján maradnak.</string>
     <string name="onb2_point1">Időkeret és „több időt kérek”</string>
-    <string name="onb2_point1_sub">A gyerek kér, te egy érintéssel válaszolsz.</string>
+    <string name="onb2_point1_sub">A gyerek kér, te egy érintéssel válaszolsz</string>
     <string name="onb2_point2">Jelzések, tartalom nélkül</string>
     <string name="onb2_point2_sub">Téma, időpont, súlyosság. Az üzenetet senki nem látja.</string>
     <string name="onb2_point3">Titkosítva a családon belül</string>
-    <string name="onb2_point3_sub">Csak a ti telefonjaitok tudják elolvasni.</string>
+    <string name="onb2_point3_sub">Csak a ti telefonjaitok tudják elolvasni</string>
     <string name="onb2_welcome_footer">Nincs fiók, nincs reklám, nincs követés.</string>
     <string name="onb2_role_body">Mindkét telefonra a SafeFrame kerül, és itt döntöd el, melyik melyik.</string>
-    <string name="onb2_role_icon_hint">Az app ikonja és neve is ehhez igazodik.</string>
+    <string name="onb2_role_icon_hint">Az app ikonja és neve is ehhez igazodik</string>
     <string name="onb2_name_title">Hogy hívják a gyereket?</string>
     <string name="onb2_name_body">Ezzel a névvel jelenik meg a szülő telefonján. Elég a becenév is.</string>
     <string name="onb2_name_hint">Keresztnév vagy becenév</string>
@@ -452,7 +452,7 @@
     <string name="onb2_perms_body_child">Koppints a sorokra egyenként. Mindegyiknél leírjuk, mire kell.</string>
     <string name="onb2_perms_body_parent">Csak az értesítés kell, hogy azonnal szóljunk, ha a gyerek kér valamit.</string>
     <string name="onb2_perms_done">%1$d / %2$d kész</string>
-    <string name="onb2_perms_skip_hint">Ami kimarad, a Beállításokban bármikor megadható.</string>
+    <string name="onb2_perms_skip_hint">Ami kimarad, a Beállításokban bármikor megadható</string>
     <string name="onb2_perm_ok">Kész</string>
     <string name="onb2_why_usage">Melyik app mennyi ideig volt nyitva, tartalom nélkül.</string>
     <string name="onb2_why_location">Hol van és milyen gyorsan halad. Titkosítva, előzmény nélkül.</string>
@@ -463,8 +463,8 @@
     <string name="onb2_pin_body_child">Ezt a szülő adja meg. Ezzel nyílik a szülői nézet ezen a telefonon, és ez kell a párosításhoz is. Ne a gyerek születésnapja legyen.</string>
     <string name="onb2_pin_body_parent">Ezzel véded a SafeFrame beállításait ezen a telefonon.</string>
     <string name="onb2_recovery_check">Felírtam, és eltettem</string>
-    <string name="onb2_ready_title">Majdnem kész!</string>
-    <string name="onb2_ready_title_child">Majdnem kész, %1$s!</string>
+    <string name="onb2_ready_title">Még a párosítás van hátra</string>
+    <string name="onb2_ready_title_child">%1$s telefonja majdnem kész</string>
     <string name="onb2_ready_body_child">Utolsó lépés a párosítás: itt megjelenik egy QR-kód, amit a szülő telefonja a SafeFrame Szülő appal beolvas.</string>
     <string name="onb2_ready_body_parent">Utolsó lépés a párosítás: olvasd be a QR-kódot, ami a gyerek telefonján a beállítás végén megjelenik.</string>
     <string name="onb2_ready_cta">Párosítás indítása</string>
@@ -474,10 +474,10 @@
     <string name="protect_title">Törlés elleni védelem</string>
     <string name="protect_admin_label">SafeFrame törlésvédelem</string>
     <string name="protect_admin_explanation">Amíg ez be van kapcsolva, a SafeFrame nem törölhető erről a telefonról. Más rendszergazdai jogot nem használ: nem zárolja és nem törli a telefont. A szülő a szülői nézetben kapcsolhatja ki.</string>
-    <string name="protect_disable_warning">Ha kikapcsolod, a SafeFrame törölhetővé válik, és a szülő telefonja jelzést kap.</string>
+    <string name="protect_disable_warning">Ha kikapcsolod, a SafeFrame törölhetővé válik, és a szülő telefonja jelzést kap</string>
     <string name="signal_protection_off">Törlésvédelem kikapcsolva</string>
     <string name="onb2_why_protect">Amíg be van kapcsolva, az app nem törölhető. Ha valaki kikapcsolja, a szülő jelzést kap.</string>
-    <string name="settings_protect_sub">Kikapcsolva a SafeFrame törölhető erről a telefonról.</string>
+    <string name="settings_protect_sub">Kikapcsolva a SafeFrame törölhető erről a telefonról</string>
     <string name="onb2_perm_go">Bekapcsolás</string>
 
     <!-- Google sign-in, family backup and restore -->
@@ -492,7 +492,7 @@
     <string name="account_code_body">Új telefonon a Google-belépés után ezt kell megadnod. Írd fel, és tedd el biztos helyre. Mi nem tudjuk visszaadni.</string>
     <string name="account_err_no_google">Nincs Google-fiók ezen a telefonon. Add hozzá a telefon Beállításaiban.</string>
     <string name="account_err_code">Ez a kód nem nyitja a mentést. Nézd meg még egyszer.</string>
-    <string name="account_err_disabled">A szerveren nincs bekapcsolva a Google-belépés.</string>
+    <string name="account_err_disabled">A szerveren nincs bekapcsolva a Google-belépés</string>
     <string name="account_err_google">A Google-belépés nem sikerült. Próbáld újra.</string>
     <string name="restore_entry">Visszaállítás Google-fiókból</string>
     <string name="restore_title">Visszaállítás</string>
@@ -559,4 +559,9 @@
     <string name="screen_parent_setting">A szülő beállítása</string>
     <string name="screen_parent_off">A szülő nem kapcsolta be</string>
     <string name="screen_parent_footer">Hogy mely appokat és milyen gyakran nézze, azt a szülő telefonján lehet beállítani.</string>
+    <string name="preview_covered">Takarva</string>
+    <string name="preview_a11y">Egy hírfolyam a gyerek telefonján: két kép látszik, a harmadikat fekete négyzet takarja</string>
+    <string name="block_overlay_title">A képernyő le van takarva</string>
+    <string name="block_overlay_subtitle">Felnőtt tartalom volt rajta</string>
+    <string name="block_overlay_home">Vissza a kezdőképernyőre</string>
 </resources>

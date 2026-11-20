@@ -61,12 +61,10 @@ import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.rememberHaptics
-import com.childsafety.engine.ui.theme.Aurora
-import com.childsafety.engine.ui.theme.AuroraBackground
+import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfPalette
-import com.childsafety.engine.ui.theme.glass
+import com.childsafety.engine.ui.theme.surface
 import kotlinx.coroutines.launch
 
 private fun Context.activity(): Activity? = when (this) {
@@ -109,7 +107,7 @@ fun AccountSection(onShowCode: (String) -> Unit) {
             GroupRow(
                 title = stringResource(R.string.account_sign_in),
                 subtitle = stringResource(R.string.account_sign_in_sub),
-                icon = Icons.Outlined.Person, iconTint = SfPalette.AuroraBlue, showChevron = !busy,
+                icon = Icons.Outlined.Person, showChevron = !busy,
                 onClick = if (busy) null else ({
                     run {
                         val activity = requireNotNull(context.activity())
@@ -117,23 +115,23 @@ fun AccountSection(onShowCode: (String) -> Unit) {
                         onShowCode(ParentAccount.enableBackup(context))
                     }
                 }),
-                trailing = { if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).height(20.dp)) }
+                trailing = { if (busy) CircularProgressIndicator(color = SfPalette.Lamp, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).height(20.dp)) }
             )
         } else {
             GroupRow(
                 title = stringResource(R.string.account_backup_on),
                 subtitle = if (status.backupAt > 0) DateUtils.getRelativeTimeSpanString(status.backupAt).toString() else null,
-                icon = Icons.Outlined.CloudDone, iconTint = SfPalette.Mint
+                icon = Icons.Outlined.CloudDone
             )
             RowDivider()
             GroupRow(
-                title = stringResource(R.string.account_new_code), icon = Icons.Outlined.Key, iconTint = SfPalette.Lilac, showChevron = true,
+                title = stringResource(R.string.account_new_code), icon = Icons.Outlined.Key, showChevron = true,
                 onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
             )
             RowDivider()
             GroupRow(
-                title = stringResource(R.string.account_sign_out), icon = Icons.Outlined.Logout, iconTint = SfPalette.Rose,
-                titleColor = SfPalette.Rose,
+                title = stringResource(R.string.account_sign_out), icon = Icons.Outlined.Logout, iconTint = Sf.colors.serious,
+                titleColor = Sf.colors.serious,
                 onClick = if (busy) null else ({ run { ParentAccount.signOut(context) } })
             )
         }
@@ -149,22 +147,22 @@ fun BackupCodeScreen(code: String, onDone: () -> Unit) {
     var saved by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     LaunchedEffect(Unit) { haptics.success() }
-    AuroraBackground(Aurora.Parent) {
+    ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Spacer(Modifier.height(24.dp))
-            Text(stringResource(R.string.account_code_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+            Text(stringResource(R.string.account_code_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.account_code_body), style = MaterialTheme.typography.bodyLarge, color = Sf.text75)
             Spacer(Modifier.height(24.dp))
             Text(
-                code, fontSize = 30.sp, letterSpacing = 3.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
-                color = Color.White, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().glass(Sf.groupShape, fillAlpha = 0.14f).border(1.dp, SfBrush.Primary, Sf.groupShape).padding(vertical = 26.dp)
+                code, fontSize = 30.sp, letterSpacing = 3.sp, fontFamily = com.childsafety.engine.ui.theme.SfMono, fontWeight = FontWeight.Medium,
+                color = Sf.colors.ink, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().surface(Sf.groupShape).border(1.dp, SfPalette.Lamp, Sf.groupShape).padding(vertical = 26.dp)
             )
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(saved, onCheckedChange = { saved = it; if (it) haptics.confirm() }, colors = CheckboxDefaults.colors(checkedColor = SfPalette.AuroraBlue))
-                Text(stringResource(R.string.onb2_recovery_check), style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                Checkbox(saved, onCheckedChange = { saved = it; if (it) haptics.confirm() }, colors = CheckboxDefaults.colors(checkedColor = SfPalette.Lamp, checkmarkColor = SfPalette.OnLamp))
+                Text(stringResource(R.string.onb2_recovery_check), style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
             }
             Spacer(Modifier.height(24.dp))
             PrimaryButton(stringResource(R.string.done), onClick = onDone, enabled = saved)
@@ -195,7 +193,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(24.dp))
-        Text(stringResource(R.string.restore_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+        Text(stringResource(R.string.restore_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
         val list = backups
         when {
             list == null -> {
@@ -216,14 +214,14 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.take(16) },
-                    placeholder = { Text("XXXX-XXXX-XXXX", color = Sf.colors.secondary, fontFamily = FontFamily.Monospace) },
+                    placeholder = { Text("XXXX-XXXX-XXXX", color = Sf.colors.secondary, fontFamily = com.childsafety.engine.ui.theme.SfMono) },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(color = Sf.colors.ink, fontFamily = com.childsafety.engine.ui.theme.SfMono, textAlign = TextAlign.Center),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     shape = Sf.buttonShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SfPalette.AuroraBlue, unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedContainerColor = Color.White.copy(alpha = 0.10f), unfocusedContainerColor = Color.White.copy(alpha = 0.08f), cursorColor = Color.White
+                        focusedBorderColor = SfPalette.Lamp, unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
+                        focusedContainerColor = SfPalette.Card, unfocusedContainerColor = SfPalette.Card, cursorColor = Sf.colors.ink
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -237,7 +235,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                 })
             }
         }
-        if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (busy) CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
         accountError(error)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.attention) }
         CapsuleButton(stringResource(R.string.restore_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))

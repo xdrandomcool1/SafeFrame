@@ -77,7 +77,6 @@ import com.childsafety.engine.ui.components.GlassChip
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.minutesPlural
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.ui.text.font.FontWeight
@@ -101,7 +100,7 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
     var reason by rememberSaveable { mutableStateOf<RequestReason?>(null) }
 
     GlassSheet(onDismiss) {
-        Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White)
+        Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Sf.colors.ink)
         Spacer(Modifier.height(SheetGap))
         MinuteStepper(minutes) { minutes = it }
         Spacer(Modifier.height(SheetGap))
@@ -113,8 +112,7 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
         Spacer(Modifier.height(SheetGap))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RequestReason.entries.forEach { r ->
-                val (icon, tint) = reasonIcon(r)
-                GlassChip(reasonLabel(r), selected = reason == r, onClick = { reason = if (reason == r) null else r }, icon = icon, iconTint = tint)
+                GlassChip(reasonLabel(r), selected = reason == r, onClick = { reason = if (reason == r) null else r }, icon = reasonIcon(r))
             }
         }
         Spacer(Modifier.height(SheetGap))
@@ -140,7 +138,7 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1A1C2C).copy(alpha = 0.88f),
+        containerColor = SfPalette.Sheet,
         scrimColor = Color.Black.copy(alpha = 0.45f),
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
         dragHandle = {
@@ -149,7 +147,7 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
                     Modifier
                         .size(32.dp, 4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.4f))
+                        .background(SfPalette.Ink.copy(alpha = 0.16f))
                 )
             }
         },
@@ -168,11 +166,11 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-private fun reasonIcon(reason: RequestReason): Pair<ImageVector, Color> = when (reason) {
-    RequestReason.HOMEWORK -> SfIcons.Book16 to Color(0xFF8FB0FF)
-    RequestReason.FINISH_GAME -> Icons.Outlined.SportsEsports to SfPalette.Lilac
-    RequestReason.TALKING -> SfIcons.Chat16 to SfPalette.Mint
-    RequestReason.MUSIC_SPORT -> SfIcons.Music16 to SfPalette.Sunset
+private fun reasonIcon(reason: RequestReason): ImageVector = when (reason) {
+    RequestReason.HOMEWORK -> SfIcons.Book16
+    RequestReason.FINISH_GAME -> Icons.Outlined.SportsEsports
+    RequestReason.TALKING -> SfIcons.Chat16
+    RequestReason.MUSIC_SPORT -> SfIcons.Music16
 }
 
 /** Quick amounts as number chips; a custom amount appears selected in its sorted place, labelled ones ("Csak 10") last. */
@@ -209,7 +207,7 @@ fun MinuteStepper(minutes: Int, prefix: String = "", unit: String = stringResour
                 liveRegion = LiveRegionMode.Polite
             }
         ) {
-            Text("$prefix$minutes", style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 103.sp, letterSpacing = (-1.32).sp), color = Color.White, modifier = Modifier.offset(y = 3.dp))
+            Text("$prefix$minutes", style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp), color = Sf.colors.ink, modifier = Modifier.offset(y = 3.dp))
             Text(unit, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
         }
         StepButton(SfIcons.Plus26, more, minutes < TimeRequest.MAX_MINUTES, round) {
@@ -226,13 +224,13 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, round
             .size(64.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .then(if (round) Modifier.border(1.dp, SfBrush.Hairline, shape) else Modifier)
+            .background(SfPalette.Raised)
+            .then(if (round) Modifier.border(1.dp, SfPalette.Hairline, shape) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Icon(icon, contentDescription = null, tint = Sf.colors.ink, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -275,13 +273,11 @@ fun MinuteSlider(minutes: Int, onChange: (Int) -> Unit) {
         val rightStart = (x + thumbW / 2 + gap).coerceAtMost(size.width)
         val (filledFrom, filledTo, restFrom, restTo) =
             if (rtl) listOf(rightStart, size.width, 0f, leftEnd) else listOf(0f, leftEnd, rightStart, size.width)
-        if (restTo - restFrom > 0f) drawRoundRect(Color.White.copy(alpha = 0.14f), Offset(restFrom, top), Size(restTo - restFrom, track), r)
+        if (restTo - restFrom > 0f) drawRoundRect(SfPalette.Raised, Offset(restFrom, top), Size(restTo - restFrom, track), r)
         if (filledTo - filledFrom > 0f) {
-            // Mint→Blue spans the filled part only, as in Figma.
-            val brush = Brush.horizontalGradient(listOf(SfPalette.Mint, SfPalette.AuroraBlue), startX = filledFrom, endX = filledTo)
-            drawRoundRect(brush, Offset(filledFrom, top), Size(filledTo - filledFrom, track), r)
+            drawRoundRect(SfPalette.Lamp, Offset(filledFrom, top), Size(filledTo - filledFrom, track), r)
         }
-        drawRoundRect(Color.White, Offset(x - thumbW / 2, 0f), Size(thumbW, size.height), CornerRadius(thumbW / 2))
+        drawRoundRect(SfPalette.Ink, Offset(x - thumbW / 2, 0f), Size(thumbW, size.height), CornerRadius(thumbW / 2))
     }
 }
 

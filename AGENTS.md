@@ -14,5 +14,5 @@ See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS 
 4. **Sensitivity Tuning:** Per-class thresholds as in code: explicit 0.30, exposed breast/buttocks 0.32, covered genitalia 0.35, covered breast/buttocks 0.38, male chest 0.50, belly 0.55. Do not change without the owner.
 5. **Logging:** Only log `[METRIC] [PerfMetrics]` lines, suppress all other logs.
 6. **Versioning Authority:** The AI assistant decides and increments the version numbers (`SemVer` `MAJOR.MINOR.PATCH` and incrementing `versionCode` integer) for the project.
-8. **UI design system (v0.4.0):** IMPSBL/LAB tokens and components live in `ui/theme/`. Decorative animation only via the shared `DecorClock` in draw/graphicsLayer lambdas, no blur, paused when not resumed / reduced motion / battery saver. See GEMINI.md §7.
+8. **UI design system (v2.0.0, "Evening at home"):** tokens in `ui/theme/Theme.kt`, components in `ui/components/`. Warm graphite surfaces, one lamp-amber accent, no gradients/glows/looping animation. See docs/DESIGN_SYSTEM.md and GEMINI.md §7.
 7. **Release Keystore:** All APKs are signed with `keystore/safeframe-release.jks` (alias `safeframe`, pass `safeframe2026`) with v1, v2, v3, v4 schemes.

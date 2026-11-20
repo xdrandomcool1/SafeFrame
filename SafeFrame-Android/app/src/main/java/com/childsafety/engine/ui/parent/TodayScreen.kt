@@ -57,7 +57,7 @@ import com.childsafety.engine.ui.child.reasonLabel
 import com.childsafety.engine.ui.components.Avatar
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.EmptyState
-import com.childsafety.engine.ui.components.GlassCard
+import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.IconTile
 import com.childsafety.engine.ui.components.InfoChip
@@ -77,7 +77,6 @@ import com.childsafety.engine.ui.severityLabel
 import com.childsafety.engine.ui.signalIcon
 import com.childsafety.engine.ui.signalLabel
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.ui.theme.SfIcons
 import java.text.SimpleDateFormat
@@ -107,13 +106,13 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         eyebrow = todayLabel(now),
         trailing = if (state.childName.isNotBlank()) ({ Avatar(state.childName.take(1).uppercase()) }) else null
     ) {
-        if (state.role == DeviceRole.PARENT && !FamilySync.isPaired) {
-            GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
-                IconTile(SfIcons.Phone, tint = SfPalette.Mint, size = 44.dp, iconSize = 22.dp)
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.pairing_connect_title), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        if (state.role == DeviceRole.PARENT && !FamilySync.isPaired && !com.childsafety.engine.ui.DemoMode.active) {
+            SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+                IconTile(SfIcons.Phone, size = 40.dp, iconSize = 20.dp)
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.pairing_connect_title), style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.pairing_connect_body), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Sf.text75)
+                Text(stringResource(R.string.pairing_connect_body), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
                 Spacer(Modifier.height(16.dp))
                 com.childsafety.engine.ui.components.PrimaryButton(stringResource(R.string.pairing_scan), onClick = { pairing = true })
             }
@@ -127,7 +126,8 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             usedMinutes = usage.totalMinutes,
             limitMinutes = limit,
             detail = when {
-                !permissions.usageAccess -> stringResource(R.string.today_usage_off)
+                // The parent phone shows the child's minutes (heartbeat); only the child phone needs usage access.
+                state.role == DeviceRole.CHILD && !permissions.usageAccess -> stringResource(R.string.today_usage_off)
                 left == null -> stringResource(R.string.today_no_limit)
                 left == 0 -> stringResource(R.string.today_limit_used)
                 else -> stringResource(R.string.today_left_short, minutesPlural(left))
@@ -144,7 +144,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         QuickActions(state, now)
         Spacer(Modifier.height(CardGap))
 
-        if (!permissions.usageAccess) {
+        if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
             InsetGroup {
                 GroupRow(
                     title = stringResource(R.string.perm_usage_title),
@@ -158,7 +158,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         }
 
         SectionHeader(stringResource(R.string.signals_title), large = true)
-        GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+        SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
             val recent = state.signals.take(5)
             if (recent.isEmpty()) {
                 EmptyState(
@@ -170,7 +170,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
                 recent.forEach { SignalRow(it) }
             }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(Sf.groupGap))
 
         if (usage.apps.isNotEmpty()) {
             InsetGroup(header = stringResource(R.string.top_apps_header)) {
@@ -196,26 +196,25 @@ private fun HeroCard(name: String, usedMinutes: Int, limitMinutes: Int, detail: 
     val used = formatMinutes(usedMinutes)
     val limitText = if (limitMinutes > 0) formatMinutes(limitMinutes) else stringResource(R.string.limits_none)
     val a11y = stringResource(R.string.ring_a11y, used, limitText)
-    GlassCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeRing(
                 progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,
-                size = 120.dp,
+                size = 136.dp,
                 modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = a11y }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp, lineHeight = 33.sp, letterSpacing = (-0.42).sp), color = Color.White)
-                    Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
+                    Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp, lineHeight = 32.sp), color = Sf.colors.ink)
+                    Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodySmall, color = Sf.colors.muted)
                 }
             }
-            Spacer(Modifier.width(18.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White)
-                Text(detail, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp), color = Sf.text75)
-                InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16, SfPalette.Mint)
+            Spacer(Modifier.width(20.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16)
                 if (downtime != null && LocalConfiguration.current.screenWidthDp >= 420) {
-                    // iOS shows the downtime chip too; on the 412 dp Android frame Figma drops it.
-                    InfoChip(stringResource(R.string.chip_downtime, downtime), Icons.Outlined.Bedtime, SfPalette.Lilac)
+                    InfoChip(stringResource(R.string.chip_downtime, downtime), Icons.Outlined.Bedtime)
                 }
             }
         }
@@ -224,33 +223,32 @@ private fun HeroCard(name: String, usedMinutes: Int, limitMinutes: Int, detail: 
 
 @Composable
 private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) {
-    GlassCard(
+    SurfaceCard(
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
-        shape = Sf.groupShape,
-        tint = SfBrush.Request,
+        raised = true,
         padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(SfIcons.Clock, tint = Color.White, background = Color.White.copy(alpha = 0.22f))
+            IconTile(SfIcons.Clock, tint = SfPalette.Lamp)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
                     stringResource(R.string.request_card_title, name, request.minutes),
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Sf.colors.ink
                 )
                 val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
                 else formatSignalTime(request.requestedAt)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     listOfNotNull(request.reason?.let { reasonLabel(it) }, time).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 17.sp),
-                    color = Sf.text75
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Sf.colors.secondary
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CapsuleButton(
                 stringResource(R.string.request_deny),
                 onClick = { FamilyActions.answer(request.id, approve = false) },
@@ -271,18 +269,16 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
 private fun QuickActions(state: FamilyState, now: Long) {
     val paused = state.pauseUntil > now
     val bedtime = state.bedtimeFrom > 0 && LimitPolicy.isDowntime(state, now)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         QuickTile(
             icon = SfIcons.Plus,
             label = stringResource(R.string.quick_plus15),
-            tint = SfPalette.Mint,
             modifier = Modifier.weight(1f),
             onClick = { FamilyActions.quick(FamilyActions.Quick.PLUS_15) }
         )
         QuickTile(
             icon = if (paused) Icons.Outlined.PlayArrow else SfIcons.Pause,
             label = stringResource(if (paused) R.string.quick_pause_end else R.string.quick_pause_short),
-            tint = SfPalette.Sunset,
             modifier = Modifier.weight(1f),
             active = paused,
             onClick = {
@@ -292,7 +288,6 @@ private fun QuickActions(state: FamilyState, now: Long) {
         QuickTile(
             icon = if (bedtime) SfIcons.Sun else SfIcons.Moon,
             label = stringResource(if (bedtime) R.string.quick_bedtime_end else R.string.quick_bedtime),
-            tint = SfPalette.Lilac,
             modifier = Modifier.weight(1f),
             active = bedtime,
             onClick = { FamilyActions.quick(if (bedtime) FamilyActions.Quick.BEDTIME_END else FamilyActions.Quick.BEDTIME_NOW) }
@@ -307,7 +302,8 @@ fun SignalRow(signal: SafetySignal) {
         title = signalLabel(signal.category),
         subtitle = "${severityLabel(signal.severity)} · ${formatSignalTime(signal.atMillis)}",
         icon = signalIcon(signal.category),
-        iconTint = color,
+        // A covered image is shown as what it is: the black plate.
+        leading = if (signal.category == com.childsafety.engine.family.SignalCategory.EXPLICIT_IMAGE) ({ com.childsafety.engine.ui.components.PlateMark() }) else null,
         trailing = { StatusDot(color, Modifier.padding(start = 8.dp)) }
     )
 }

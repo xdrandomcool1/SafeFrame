@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.sync.FamilyActions
 import android.app.TimePickerDialog
 import androidx.activity.compose.BackHandler
@@ -115,8 +116,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                         else pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size)
                     ).joinToString(" · "),
                     value = stringResource(if (p.enabled) R.string.state_on else R.string.state_off),
-                    icon = Icons.Outlined.Shield,
-                    iconTint = if (p.enabled) Sf.colors.ok else null,
+                    leading = { com.childsafety.engine.ui.components.PlateMark() },
                     showChevron = true,
                     onClick = { aiOpen = true }
                 )
@@ -210,7 +210,7 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = SfPalette.Raised, contentColor = Sf.colors.ink),
         modifier = Modifier.semantics { contentDescription = label }
     ) {
         Icon(icon, contentDescription = null)

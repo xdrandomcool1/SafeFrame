@@ -42,13 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,13 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfBrush
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
-import com.childsafety.engine.ui.theme.glass
+import com.childsafety.engine.ui.theme.surface
 
-/** Room the floating toolbar needs at the bottom of a scrolling page. */
-val FloatingBarClearance = 120.dp
+/** Room at the end of a scrolling page (the tab bar is docked below the page, not over it). */
+val FloatingBarClearance = 32.dp
 
 /**
  * Scrollable page with a large title on the aurora (drawn by AppRoot behind everything).
@@ -83,9 +79,9 @@ fun Page(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     eyebrow: String? = null,
-    titleSize: Int = 40,
-    /** Space between the header and the first item (Figma: 14 parent, 18 child). */
-    headerGap: Dp = 14.dp,
+    titleSize: Int = 32,
+    /** Space between the header and the first item. */
+    headerGap: Dp = 20.dp,
     trailing: (@Composable () -> Unit)? = null,
     /** Sub-pages show a back row ("‹ Beállítások") above the title. */
     backLabel: String? = null,
@@ -120,17 +116,17 @@ fun Page(
                     Text(backLabel ?: "", style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
                 }
             } else {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(24.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (eyebrow != null) {
-                        Text(eyebrow, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium), color = Sf.colors.secondary)
-                        Spacer(Modifier.height(2.dp))
+                        Text(eyebrow, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                        Spacer(Modifier.height(4.dp))
                     }
                     Text(
                         title,
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = titleSize.sp, lineHeight = (titleSize * 1.17f).sp, letterSpacing = (-titleSize * 0.015f).sp),
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = titleSize.sp, lineHeight = (titleSize * 1.2f).sp, letterSpacing = (-titleSize * 0.01f).sp),
                         color = Sf.colors.ink,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -138,8 +134,8 @@ fun Page(
                 trailing?.invoke()
             }
             if (subtitle != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                Spacer(Modifier.height(8.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary)
             }
             Spacer(Modifier.height(headerGap))
             content()
@@ -153,13 +149,12 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, large: Boolean = 
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = if (large) 0.dp else 4.dp, bottom = if (large) 14.dp else 8.dp, top = if (large) 0.dp else 4.dp),
+            .padding(start = 4.dp, end = 4.dp, bottom = if (large) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text,
-            style = if (large) MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 26.sp)
-            else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = if (large) Sf.colors.ink else Sf.colors.secondary,
             modifier = Modifier
                 .weight(1f)
@@ -169,26 +164,25 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, large: Boolean = 
     }
 }
 
-/** Glass card (radius 32 by default) with the gradient hairline. */
+/** A card from the ramp with a hairline (radius 16). [raised] = one surface step up. */
 @Composable
-fun GlassCard(
+fun SurfaceCard(
     modifier: Modifier = Modifier,
     shape: androidx.compose.ui.graphics.Shape = Sf.cardShape,
-    fillAlpha: Float = 0.12f,
-    tint: Brush? = null,
-    padding: PaddingValues = PaddingValues(16.dp),
+    raised: Boolean = false,
+    padding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier
             .fillMaxWidth()
-            .glass(shape, fillAlpha, tint)
+            .surface(shape, raised)
             .padding(padding),
         content = content
     )
 }
 
-/** Grouped list on glass (radius 28): rows separated by hairlines. */
+/** Grouped list on one card: rows separated by hairlines, header 8 above, footer 8 below. */
 @Composable
 fun InsetGroup(
     modifier: Modifier = Modifier,
@@ -201,45 +195,47 @@ fun InsetGroup(
         Column(
             Modifier
                 .fillMaxWidth()
-                .glass(Sf.groupShape, fillAlpha = 0.10f),
+                .surface(Sf.groupShape),
             content = content
         )
         if (footer != null) {
             Text(
                 footer,
                 style = MaterialTheme.typography.bodySmall,
-                color = Sf.colors.secondary,
+                color = Sf.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp)
             )
         }
-        Spacer(Modifier.height(Sf.groupGap + 8.dp))
+        Spacer(Modifier.height(Sf.groupGap))
     }
 }
 
 @Composable
 fun RowDivider(inset: Boolean = true) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = if (inset) 72.dp else Sf.rowPadding, end = Sf.rowPadding),
+        modifier = Modifier.padding(start = if (inset) 64.dp else Sf.rowPadding),
         thickness = 1.dp,
         color = Sf.colors.separator
     )
 }
 
-/** Rounded icon tile: the glyph in the semantic colour on a 22 % wash of it (Figma 40 dp, r14). */
+/**
+ * Icon well: the glyph in a text colour on the raised surface (32 dp, r10). [tint] colours the
+ * glyph only, and only for meaning (attention, the lamp, an error); the well always stays neutral.
+ */
 @Composable
 fun IconTile(
     icon: ImageVector,
-    tint: Color = Sf.colors.ink,
-    background: Color = tint.copy(alpha = 0.22f),
-    size: Dp = 40.dp,
+    tint: Color = Sf.colors.secondary,
+    size: Dp = 32.dp,
     shape: androidx.compose.ui.graphics.Shape = Sf.iconTileShape,
-    iconSize: Dp = 20.dp
+    iconSize: Dp = 18.dp
 ) {
     Box(
         Modifier
             .size(size)
             .clip(shape)
-            .background(background),
+            .background(SfPalette.Raised),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
@@ -257,6 +253,8 @@ fun GroupRow(
     showChevron: Boolean = false,
     titleColor: Color = Sf.colors.ink,
     onClick: (() -> Unit)? = null,
+    /** Replaces the icon well, e.g. with [PlateMark]. */
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
@@ -267,15 +265,18 @@ fun GroupRow(
             .padding(horizontal = Sf.rowPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
-            IconTile(icon, tint = iconTint ?: Sf.colors.ink, background = (iconTint ?: Color.White).copy(alpha = if (iconTint == null) 0.14f else 0.22f))
-            Spacer(Modifier.width(14.dp))
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(16.dp))
+        } else if (icon != null) {
+            IconTile(icon, tint = iconTint ?: Sf.colors.secondary)
+            Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = titleColor)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = titleColor)
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp), color = Sf.colors.secondary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
             }
         }
         if (value != null) {
@@ -293,10 +294,10 @@ fun GroupRow(
             Icon(
                 SfIcons.Chevron,
                 contentDescription = null,
-                tint = Sf.colors.ink,
+                tint = Sf.colors.muted,
                 modifier = Modifier
-                    .padding(start = 14.dp)
-                    .size(20.dp)
+                    .padding(start = 8.dp)
+                    .size(18.dp)
                     .mirrorInRtl()
             )
         }
@@ -325,30 +326,34 @@ fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            IconTile(icon, background = Color.White.copy(alpha = 0.14f))
-            Spacer(Modifier.width(14.dp))
+            IconTile(icon)
+            Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 17.sp), color = Sf.colors.secondary)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = Sf.colors.ink)
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+            }
         }
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = null, // the whole row is the touch target
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedTrackColor = SfPalette.Mint,
-                checkedThumbColor = Color.White,
+                checkedTrackColor = SfPalette.Lamp,
+                checkedThumbColor = SfPalette.OnLamp,
                 checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.35f),
-                uncheckedThumbColor = Color.White.copy(alpha = 0.8f)
+                uncheckedTrackColor = SfPalette.Raised,
+                uncheckedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
+                uncheckedThumbColor = SfPalette.Ink2
             )
         )
     }
 }
 
-/** Blue→violet capsule: the one primary action of a screen. */
+/** The one primary action of a screen: lamp fill, dark text, control radius. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -356,30 +361,30 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    height: Dp = 60.dp
+    height: Dp = 52.dp
 ) {
     val haptics = rememberHaptics()
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = height)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(Sf.buttonShape)
-            .background(SfBrush.Primary)
+            .background(SfPalette.Lamp)
             .clickable(enabled = enabled, role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = SfPalette.OnLamp, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = Color.White, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = SfPalette.OnLamp, textAlign = TextAlign.Center)
     }
 }
 
-/** Secondary capsule: outlined glass ("Most nem") or solid white ("Mehet"). */
+/** Secondary button: raised surface with a hairline ("Most nem"), or off-white fill ("Mehet"). */
 @Composable
 fun CapsuleButton(
     text: String,
@@ -389,26 +394,26 @@ fun CapsuleButton(
     icon: ImageVector? = null,
     height: Dp = 48.dp
 ) {
-    val fg = if (filled) Sf.onWhite else Color.White
+    val fg = if (filled) SfPalette.Page else SfPalette.Ink
     val haptics = rememberHaptics()
     Row(
         modifier
             .heightIn(min = height)
             .clip(Sf.buttonShape)
             .then(
-                if (filled) Modifier.background(Color.White)
-                else Modifier.border(1.dp, Color.White.copy(alpha = 0.40f), Sf.buttonShape)
+                if (filled) Modifier.background(SfPalette.Ink)
+                else Modifier.background(SfPalette.Raised).border(1.dp, SfPalette.Hairline, Sf.buttonShape)
             )
             .clickable(role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium), color = fg)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
     }
 }
 
@@ -423,62 +428,63 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
             .clickable(role = Role.Button) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = color, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
     }
 }
 
-/** Filter chip from Figma: 36 dp, r12, white 35 % outline; selected = gradient fill + check. */
+/** Choice chip: hairline outline; selected = raised surface, lamp hairline and a check. */
 @Composable
 fun GlassChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    iconTint: Color = Color.White
+    icon: ImageVector? = null
 ) {
     val haptics = rememberHaptics()
     Row(
         modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = 36.dp)
             .clip(Sf.chipShape)
             .then(
-                if (selected) Modifier.background(SfBrush.Primary)
-                else Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), Sf.chipShape)
+                if (selected) Modifier.background(SfPalette.Raised).border(1.dp, SfPalette.Lamp, Sf.chipShape)
+                else Modifier.border(1.dp, SfPalette.Ink.copy(alpha = 0.16f), Sf.chipShape)
             )
             .clickable(role = Role.Checkbox) { haptics.tick(); onClick() }
             .semantics { this.selected = selected }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val leading = if (selected) SfIcons.Check16 else icon
         if (leading != null) {
-            Icon(leading, contentDescription = null, tint = if (selected) Color.White else iconTint, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
+            Icon(leading, contentDescription = null, tint = if (selected) SfPalette.Lamp else Sf.colors.secondary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = Sf.colors.ink)
     }
 }
 
-/** Info chip inside a card ("⌛ Keret: 2 óra"): outline only, not interactive. */
+/** Quiet fact inside a card ("Keret: 2 óra"): raised surface, not interactive. */
 @Composable
-fun InfoChip(text: String, icon: ImageVector, iconTint: Color, modifier: Modifier = Modifier) {
+fun InfoChip(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .heightIn(min = 34.dp)
-            .border(1.dp, Color.White.copy(alpha = 0.35f), Sf.chipShape)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .heightIn(min = 32.dp)
+            .clip(Sf.chipShape)
+            .background(SfPalette.Raised)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium), color = Color.White)
+        Icon(icon, contentDescription = null, tint = Sf.colors.secondary, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.ink)
     }
 }
 
 /**
- * The time ring: track white 14 %, used part as a Mint→Blue arc from 12 o'clock clockwise,
- * stroke 9 % of the diameter, butt ends (Figma). [progress] is used / limit.
+ * The day ring, the parent's and the child's one rich moment: a dial of 48 quarter-hour ticks,
+ * a hairline track and the used time as a lamp arc from 12 o'clock with a round end. Over the
+ * limit the arc turns red. [progress] is used / limit.
  */
 @Composable
 fun TimeRing(
@@ -487,29 +493,48 @@ fun TimeRing(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val over = progress >= 1f
     val p = progress.coerceIn(0f, 1f)
+    val arcColor = if (over) SfPalette.Negative else SfPalette.Lamp
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
-            val stroke = this.size.minDimension * 0.09f
-            val inset = stroke / 2
-            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-            val topLeft = Offset(inset, inset)
-            drawArc(Color.White.copy(alpha = 0.12f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            val d = this.size.minDimension
+            val stroke = d * 0.055f
+            val tickOuter = d / 2
+            val tickZone = d * 0.05f
+            val ringRadius = tickOuter - tickZone - stroke
+            val c = center
+            // Dial: 48 ticks, every 4th (hours of a 12-hour face) a little longer and brighter.
+            for (i in 0 until 48) {
+                val major = i % 4 == 0
+                val a = Math.toRadians(i * 7.5 - 90.0)
+                val len = if (major) tickZone else tickZone * 0.55f
+                val cos = kotlin.math.cos(a).toFloat()
+                val sin = kotlin.math.sin(a).toFloat()
+                drawLine(
+                    color = SfPalette.Ink.copy(alpha = if (major) 0.28f else 0.12f),
+                    start = Offset(c.x + cos * (tickOuter - len), c.y + sin * (tickOuter - len)),
+                    end = Offset(c.x + cos * tickOuter, c.y + sin * tickOuter),
+                    strokeWidth = d * 0.008f,
+                    cap = StrokeCap.Round
+                )
+            }
+            val topLeft = Offset(c.x - ringRadius, c.y - ringRadius)
+            val arcSize = Size(ringRadius * 2, ringRadius * 2)
+            drawArc(SfPalette.Raised, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
             if (p > 0f) {
-                // The gradient runs left (mint) → right (blue) across the ring, as in Figma.
-                drawArc(SfBrush.Time, -90f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
+                drawArc(arcColor, -90f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
         content()
     }
 }
 
-/** Quick-action tile ("+15 perc"): glass r28, a 44 dp tinted icon square, label below. */
+/** Quick action ("+15 perc"): a card with an icon well and a label; active = raised + lamp icon. */
 @Composable
 fun QuickTile(
     icon: ImageVector,
     label: String,
-    tint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false
@@ -517,17 +542,17 @@ fun QuickTile(
     val haptics = rememberHaptics()
     Column(
         modifier
-            .glass(Sf.tileShape, fillAlpha = if (active) 0.22f else 0.12f)
+            .surface(Sf.tileShape, raised = active)
             .clickable(role = Role.Button) { haptics.confirm(); onClick() }
             .semantics { if (active) stateDescription = "●" }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IconTile(icon, tint = tint, background = tint.copy(alpha = 0.25f), size = 44.dp, shape = RoundedCornerShape(16.dp), iconSize = 22.dp)
+        IconTile(icon, tint = if (active) SfPalette.Lamp else Sf.colors.ink, size = 40.dp, shape = RoundedCornerShape(12.dp), iconSize = 20.dp)
         Text(
             label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = Sf.colors.ink,
             textAlign = TextAlign.Center,
             maxLines = 2
@@ -535,32 +560,56 @@ fun QuickTile(
     }
 }
 
-/** Small glass stat ("Ma eddig / 1 ó 24 p"), r22. */
+/** Small stat ("Ma eddig / 1 ó 24 p"): a label and a figure, nothing else. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .glass(RoundedCornerShape(22.dp), fillAlpha = 0.10f)
+            .surface(Sf.cardShape, raised = true)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {}
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium), color = Sf.text60)
-        Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 23.sp), color = Sf.colors.ink)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
     }
 }
 
-/** Gradient avatar square with the child's initial (48 dp, r16). */
+/** The child's initial on the raised surface (44 dp, r12). */
 @Composable
 fun Avatar(initial: String, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SfBrush.Avatar),
+            .size(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SfPalette.Raised)
+            .border(1.dp, SfPalette.Hairline, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp, lineHeight = 23.sp), color = Color.White)
+        Text(initial, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink)
+    }
+}
+
+/**
+ * The signature: the opaque black plate the screen protection puts over content, drawn small
+ * wherever SafeFrame talks about covering something (signals, the protection card).
+ */
+@Composable
+fun PlateMark(size: Dp = 32.dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .clip(Sf.iconTileShape)
+            .background(SfPalette.Raised),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(width = size * 0.56f, height = size * 0.40f)
+                .clip(RoundedCornerShape(3.dp))
+                .background(SfPalette.Plate)
+                .border(1.dp, SfPalette.Ink.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
+        )
     }
 }
 
@@ -576,7 +625,7 @@ fun severityColor(severity: Severity): Color = when (severity) {
 fun StatusDot(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(10.dp)
+            .size(8.dp)
             .clip(CircleShape)
             .background(color)
     )
@@ -587,17 +636,17 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = Sf.colors.secondary, modifier = Modifier.size(32.dp))
+        Icon(icon, contentDescription = null, tint = Sf.colors.muted, modifier = Modifier.size(24.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary, textAlign = TextAlign.Center)
     }
 }
 
-/** A glass card for a key number with an optional progress bar. */
+/** A card for a key number with an optional progress bar. */
 @Composable
 fun SummaryCard(
     label: String,
@@ -607,12 +656,11 @@ fun SummaryCard(
     progress: Float? = null,
     stateText: String? = null
 ) {
-    GlassCard(
-        modifier.semantics(mergeDescendants = true) { if (stateText != null) stateDescription = stateText },
-        padding = PaddingValues(20.dp)
+    SurfaceCard(
+        modifier.semantics(mergeDescendants = true) { if (stateText != null) stateDescription = stateText }
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         Text(value, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
         if (progress != null) {
             Spacer(Modifier.height(12.dp))
@@ -625,28 +673,24 @@ fun SummaryCard(
     }
 }
 
-/** Mint→Blue bar on a white 14 % track; turns Sunset/Rose near and at the limit. */
+/** Lamp bar on the raised track; red at the limit. */
 @Composable
-fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 8.dp) {
+fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
     val p = progress.coerceIn(0f, 1f)
-    val brush: Brush = when {
-        p >= 1f -> SolidColor(Sf.colors.serious)
-        p >= 0.85f -> SolidColor(Sf.colors.attention)
-        else -> SfBrush.Time
-    }
+    val color = if (p >= 1f) SfPalette.Negative else SfPalette.Lamp
     Box(
         modifier
             .fillMaxWidth()
             .height(height)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(SfPalette.Raised)
     ) {
         Box(
             Modifier
                 .fillMaxWidth(p)
                 .height(height)
                 .clip(CircleShape)
-                .background(brush)
+                .background(color)
         )
     }
 }
@@ -664,46 +708,53 @@ fun BottomActions(modifier: Modifier = Modifier, content: @Composable ColumnScop
     )
 }
 
-/** Toolbar item for [FloatingTabBar]. */
+/** Item for [TabBar]. */
 data class TabItem(val label: String, val icon: ImageVector)
 
 /**
- * Material 3 Expressive floating toolbar from Figma: #1C1E2E at 82 % with the hairline, r34,
- * selected item = blue→violet pill with icon + label, others icon only (labels for TalkBack).
+ * Docked tab bar on the deepest surface with a hairline on top. Every item shows its icon and
+ * label; the selected one gets a raised well behind the icon and primary text, the rest are muted.
  */
 @Composable
-fun FloatingTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .shadow(24.dp, RoundedCornerShape(36.dp), ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
-            .clip(RoundedCornerShape(36.dp))
-            .background(SfPalette.Toolbar.copy(alpha = 0.82f))
-            .border(1.dp, SfBrush.Hairline, RoundedCornerShape(36.dp))
-            .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items.forEachIndexed { i, item -> TabPill(item, i == selected) { onSelect(i) } }
+fun TabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().background(SfPalette.Deep)) {
+        HorizontalDivider(thickness = 1.dp, color = SfPalette.Hairline)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { i, item -> TabCell(item, i == selected) { onSelect(i) } }
+        }
     }
 }
 
 @Composable
-private fun RowScope.TabPill(item: TabItem, selected: Boolean, onClick: () -> Unit) {
+private fun RowScope.TabCell(item: TabItem, selected: Boolean, onClick: () -> Unit) {
     val haptics = rememberHaptics()
-    Row(
+    val fg = if (selected) SfPalette.Ink else SfPalette.Muted
+    Column(
         Modifier
-            .clip(RoundedCornerShape(28.dp))
-            .then(if (selected) Modifier.background(SfBrush.Primary) else Modifier)
+            .weight(1f)
+            .clip(Sf.buttonShape)
             .clickable(role = Role.Tab) { if (!selected) haptics.tick(); onClick() }
             .semantics { this.selected = selected }
-            .padding(horizontal = if (selected) 18.dp else 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(item.icon, contentDescription = item.label, tint = Color.White, modifier = Modifier.size(22.dp))
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Text(item.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium), color = Color.White, maxLines = 1)
+        Box(
+            Modifier
+                .size(width = 56.dp, height = 32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (selected) Modifier.background(SfPalette.Raised) else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(item.icon, contentDescription = null, tint = if (selected) SfPalette.Lamp else fg, modifier = Modifier.size(20.dp))
         }
+        Text(item.label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

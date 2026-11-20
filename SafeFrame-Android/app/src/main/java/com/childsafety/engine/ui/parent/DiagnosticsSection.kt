@@ -31,6 +31,7 @@ import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.rememberHaptics
+import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,6 +103,6 @@ private fun Row(title: String, ok: Boolean, detail: String) {
     GroupRow(
         title = title, subtitle = detail,
         icon = if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-        iconTint = if (ok) SfPalette.Mint else SfPalette.Sunset
+        iconTint = if (ok) Sf.colors.ok else Sf.colors.attention
     )
 }
