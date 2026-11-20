@@ -482,6 +482,22 @@ class SafetyOverlayManager(private val context: Context) {
         }
     }
 
+    /** How long a plate stays after its content was last seen (longer for slower scan rates). */
+    fun setPersistenceMs(ms: Long) {
+        debounceFilter.setPersistenceMs(ms)
+    }
+
+    /**
+     * Removes every plate and forgets tracked regions at once, e.g. when the child leaves a
+     * watched app: the debounce persistence would otherwise keep plates over the next app.
+     */
+    fun clearAll() {
+        debounceFilter.clear()
+        lastKnownMasks = emptyList()
+        if (!hasActivePlates && !hasFullScreenBlock) return
+        dismissAllOverlays()
+    }
+
     fun dismissAllOverlays() {
         mainHandler.post {
             removeAllPlates()

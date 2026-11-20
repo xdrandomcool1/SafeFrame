@@ -9,7 +9,9 @@ enum class DeviceRole { PARENT, CHILD }
 enum class SignalCategory {
     BULLYING, GROOMING, PERSONAL_DATA, SELF_HARM, EXPLICIT_IMAGE, LIMIT_REACHED,
     /** Uninstall protection was switched off on the child's phone outside SafeFrame. */
-    PROTECTION_OFF;
+    PROTECTION_OFF,
+    /** The AI screen protection the parent turned on stopped running on the child's phone. */
+    SCREEN_PROTECTION_OFF;
 
     companion object {
         fun from(risk: RiskCategory): SignalCategory = when (risk) {
@@ -59,6 +61,46 @@ data class Limits(
     val blockedCategories: Set<AppCategory> = emptySet()
 )
 
+/**
+ * How often the AI looks at the screen. [minIntervalMs] is a floor on the engine's own adaptive
+ * rate (5 FPS, 8 FPS motion boost when cool, 2 FPS when still; GEMINI.md §3C): REALTIME keeps
+ * that policy as it is, the others only ever look less often.
+ */
+enum class ScanFrequency(val minIntervalMs: Long) {
+    REALTIME(0L),
+    BALANCED(500L),
+    SAVER(1_000L),
+    LOW(2_000L);
+
+    companion object {
+        fun from(name: String?): ScanFrequency = entries.firstOrNull { it.name == name } ?: REALTIME
+    }
+}
+
+/**
+ * The parent's AI screen protection settings for the child's phone. Chosen on the parent phone
+ * only; the child's phone applies them. [watchedApps] are Android package names from the child's
+ * own app list ([ChildApp]); with [allApps] every app is watched.
+ */
+data class ScreenProtection(
+    val enabled: Boolean = false,
+    val allApps: Boolean = true,
+    val watchedApps: Set<String> = emptySet(),
+    val frequency: ScanFrequency = ScanFrequency.REALTIME,
+    /** Parent's edit time; the child keeps the newest one only. */
+    val revision: Long = 0L
+) {
+    /**
+     * Whether the app in front gets scanned. An unknown foreground app (no usage access yet)
+     * counts as watched: the protection fails closed rather than open.
+     */
+    fun watches(packageName: String?): Boolean =
+        allApps || packageName == null || packageName in watchedApps
+}
+
+/** One app on the child's phone, as the parent's picker shows it. Name only, never usage. */
+data class ChildApp(val packageName: String, val label: String)
+
 data class Agreement(
     val rules: List<String>,
     val parentConfirmedAt: Long? = null,
@@ -105,7 +147,14 @@ data class FamilyState(
     /** "Alvásidő" pressed early: downtime starts now and lasts until the schedule ends. */
     val bedtimeFrom: Long = 0,
     val keyboardNudges: Boolean = true,
+    /** This phone: the screen capture was started here (and should be running). */
     val screenProtectionEnabled: Boolean = false,
+    /** Parent's AI screen protection settings (set on the parent phone, applied on the child's). */
+    val protection: ScreenProtection = ScreenProtection(),
+    /** Parent phone only: the child's launcher apps, for the protection app picker. */
+    val childApps: List<ChildApp> = emptyList(),
+    /** Parent phone only: whether the AI protection runs on the child's phone (from the heartbeat). */
+    val childProtectionRunning: Boolean? = null,
     /** Parent phone only: the child's last shared position (never a history). */
     val location: ChildLocation? = null
 )

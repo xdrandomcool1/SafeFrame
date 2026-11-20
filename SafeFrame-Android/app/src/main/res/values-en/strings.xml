@@ -80,7 +80,7 @@
     <string-array name="watch_items">
         <item>How long each app is open</item>
         <item>While typing: bullying, secrecy, personal details, self-harm</item>
-        <item>If you turn it on: adult images on screen</item>
+        <item>If your parent turns it on: adult images in the chosen apps. The AI runs on the phone; nobody sees the image.</item>
     </string-array>
     <string name="never_header">What it never sees or sends</string>
     <string-array name="never_items">
@@ -97,6 +97,8 @@
         <item>Your requests for more time</item>
         <item>Where you are and how fast you are moving, if you allowed it</item>
         <item>If you turn off uninstall protection</item>
+        <item>The names of your apps, to choose what screen protection watches</item>
+        <item>When screen protection covered something or stopped, with the time</item>
     </string-array>
     <string name="parent_sees_footer">A signal looks like this: \"Bullying · 21:40 · high\". Nobody sees what the message said.</string>
     <string name="transparency_subtitle">You can always check this. If something isn\'t clear, ask your parents.</string>
@@ -208,7 +210,7 @@
         <item>How do I delete it?</item>
     </string-array>
     <string-array name="privacy_bodies">
-        <item>Content only on this phone. The internet is used solely by the encrypted family sync: topic, time and minutes, never text.</item>
+        <item>Content only on this phone. The internet is used solely by the encrypted family sync: topic, time, minutes, the screen protection settings and app names, never text or images.</item>
         <item>Settings, the agreement, requests for more time and signals (topic, time, severity). The PIN is encrypted in the phone\'s secure storage.</item>
         <item>Messages, typed text, screenshots, location. Screen protection looks at images in memory only and drops them right away.</item>
         <item>Settings › Delete all data. Uninstalling the app removes all of its data too.</item>
@@ -270,7 +272,7 @@
     <string name="screen_battery_title">Run in background</string>
     <string name="screen_battery_why">Otherwise some phones stop protection.</string>
     <string name="screen_how_header">How it works</string>
-    <string name="screen_how_1">It checks the screen a few times a second.</string>
+    <string name="screen_how_1">It checks the screen in the apps your parent chose, as often as they chose.</string>
     <string name="screen_how_2">If it sees adult content, it covers it with a plain surface.</string>
     <string name="screen_how_3">When the screen doesn\'t change, it checks less often to save battery.</string>
     <string name="screen_how_footer">If detection fails, it covers rather than lets content through.</string>
@@ -283,8 +285,6 @@
     <string name="service_notification_title">Screen protection is on</string>
     <string name="service_notification_text">The screen is analysed on the phone.</string>
     <string name="channel_protection_description">Screen protection status</string>
-    <string name="watchdog_title">Screen protection stopped</string>
-    <string name="watchdog_text">Tap to turn it back on.</string>
 
     <string name="guard_channel">Time limits</string>
     <string name="guard_notification_title">Limits are on</string>
@@ -497,4 +497,51 @@
     <string name="diag_location_none">No position has arrived yet</string>
     <string name="diag_sync_now">Sync now</string>
     <string name="diag_sending">Sending…</string>
+
+    <!-- AI screen protection (parent picker, child reminder) -->
+    <string name="ai_title">AI screen protection</string>
+    <string name="ai_subtitle">An AI model on the child\'s phone covers adult content in black, on top of other apps.</string>
+    <string name="ai_status_label">On %1$s\'s phone</string>
+    <string name="ai_status_running">Running</string>
+    <string name="ai_status_waiting">Waiting for permission</string>
+    <string name="ai_status_unknown">No answer yet</string>
+    <string name="ai_status_off_detail">Turn it on and choose which apps it watches and how often.</string>
+    <string name="ai_status_running_detail">The model runs on the phone. No image ever leaves it.</string>
+    <string name="ai_status_waiting_detail">A notification appeared on %1$s\'s phone: screen analysis has to be allowed there once.</string>
+    <string name="ai_toggle">On</string>
+    <string name="ai_toggle_sub">Adult content is covered by a black box</string>
+    <string name="ai_toggle_footer">Android asks for permission to analyse the screen on the child\'s phone, and again after a restart. If the protection stops during use, you get a signal.</string>
+    <string name="ai_freq_header">How often should it look?</string>
+    <string name="ai_freq_footer">Checking less often uses less battery, but covers new images more slowly.</string>
+    <string name="ai_freq_realtime">Continuous</string>
+    <string name="ai_freq_realtime_sub">2–8 times a second, depending on motion</string>
+    <string name="ai_freq_balanced">Balanced</string>
+    <string name="ai_freq_balanced_sub">At most twice a second</string>
+    <string name="ai_freq_saver">Battery saver</string>
+    <string name="ai_freq_saver_sub">Once a second</string>
+    <string name="ai_freq_low">Occasional</string>
+    <string name="ai_freq_low_sub">Every 2 seconds</string>
+    <string name="ai_apps_header">Which apps should it watch?</string>
+    <string name="ai_apps_footer">In apps that are not chosen, the AI looks at nothing.</string>
+    <string name="ai_apps_all">All apps</string>
+    <string name="ai_apps_all_sub">Except SafeFrame\'s own screens</string>
+    <string name="ai_apps_selected">Selected</string>
+    <string name="ai_apps_none_title">No app selected</string>
+    <string name="ai_apps_none_sub">This way the protection watches no app. Tick at least one.</string>
+    <string name="ai_apps_search">Search apps</string>
+    <string name="ai_apps_list_footer">Only app names come from the child\'s phone, never what happens in them.</string>
+    <string name="ai_apps_empty">No app list yet</string>
+    <string name="ai_apps_empty_sub">The child\'s phone sends it at the next sync. Tap refresh.</string>
+    <string name="ai_apps_no_match">No app with that name</string>
+    <string name="ai_apps_refresh">Refresh list</string>
+    <string name="ai_limits_header">Screen protection</string>
+    <string name="ai_limits_footer">Which apps the AI watches on the child\'s screen, and how often.</string>
+    <string name="signal_screen_protection_off">Screen protection stopped</string>
+    <string name="protection_remind_title">Turn on screen protection</string>
+    <string name="protection_remind_text">Your parent turned it on. Tap here and choose \"Start now\" in the Android dialog.</string>
+    <string name="child_protection_title">Screen protection</string>
+    <string name="child_protection_sub">Your parent turned it on. Tap, and Android asks.</string>
+    <string name="screen_parent_setting">Parent\'s setting</string>
+    <string name="screen_parent_off">Not turned on by the parent</string>
+    <string name="screen_parent_footer">Which apps it watches and how often is set on the parent\'s phone.</string>
 </resources>

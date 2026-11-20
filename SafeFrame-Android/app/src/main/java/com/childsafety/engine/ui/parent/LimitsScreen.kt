@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Checkbox
@@ -60,6 +61,12 @@ import com.childsafety.engine.ui.theme.Sf
 @Composable
 fun LimitsScreen(state: FamilyState, actions: AppActions) {
     var pickingApps by rememberSaveable { mutableStateOf(false) }
+    var aiOpen by rememberSaveable { mutableStateOf(false) }
+    if (aiOpen && state.role == DeviceRole.PARENT) {
+        BackHandler { aiOpen = false }
+        AiProtectionScreen(state, backLabel = stringResource(R.string.tab_limits), onBack = { aiOpen = false })
+        return
+    }
     if (pickingApps) {
         BackHandler { pickingApps = false }
         AlwaysAllowedPicker(state, actions, onDone = { pickingApps = false })
@@ -94,6 +101,25 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                         onClick = actions::openOverlaySettings
                     )
                 }
+            }
+        }
+
+        if (state.role == DeviceRole.PARENT) {
+            val p = state.protection
+            InsetGroup(header = stringResource(R.string.ai_limits_header), footer = stringResource(R.string.ai_limits_footer)) {
+                GroupRow(
+                    title = stringResource(R.string.ai_title),
+                    subtitle = if (!p.enabled) null else listOf(
+                        stringResource(frequencyTitle(p.frequency)),
+                        if (p.allApps) stringResource(R.string.ai_apps_all)
+                        else pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size)
+                    ).joinToString(" · "),
+                    value = stringResource(if (p.enabled) R.string.state_on else R.string.state_off),
+                    icon = Icons.Outlined.Shield,
+                    iconTint = if (p.enabled) Sf.colors.ok else null,
+                    showChevron = true,
+                    onClick = { aiOpen = true }
+                )
             }
         }
 

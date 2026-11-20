@@ -72,6 +72,12 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Settling (4-10 static frames):** 5 FPS.
 - **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8); a forced full rescan still runs every 2 s.
 
+### D. Parent-chosen apps & scan frequency (v2.0.0)
+- The parent phone sends `protection_update` (`ScreenProtection` in `:core` `FamilyModels.kt`): on/off, all apps or a package list, and a `ScanFrequency`.
+- `ScreenFrameProcessor` reads it from `FamilyStore` per frame (no allocation). Outside the watched apps (foreground app from `capture/ForegroundAppTracker.kt`, UsageStatsManager polled at most every 500 ms) no inference runs and plates are cleared at once. Unknown foreground app = watched (fail closed). SafeFrame's own screens are never scanned.
+- `ScanFrequency.minIntervalMs` is a **floor** on the §3C policy: `REALTIME` 0 ms (policy unchanged, default), `BALANCED` 500 ms, `SAVER` 1 s, `LOW` 2 s. It never raises the rate. Plate persistence scales with it (max(1 s, 1.5 × interval)) so content cannot flash through between scans.
+- A covered frame records an `EXPLICIT_IMAGE` signal (category + time only) at most every 10 min.
+
 ---
 
 ## 4. False Positive Prevention & Threshold Tuning

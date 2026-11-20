@@ -116,6 +116,7 @@ object SyncNotifications {
         SignalCategory.EXPLICIT_IMAGE -> R.string.signal_explicit_image
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
         SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
+        SignalCategory.SCREEN_PROTECTION_OFF -> R.string.signal_screen_protection_off
     }
 
     fun severityRes(s: Severity) = when (s) {

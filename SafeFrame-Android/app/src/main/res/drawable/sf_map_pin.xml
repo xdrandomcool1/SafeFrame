@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Map marker for "Hol van?": a blue → violet pin with a white dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="40dp"
+    android:height="48dp"
+    android:viewportWidth="40"
+    android:viewportHeight="48">
+    <path android:pathData="M20 46 C20 46 36 30 36 18 A16 16 0 1 0 4 18 C4 30 20 46 20 46 Z"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="2.5">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="2" android:endX="36" android:endY="34">
+                <item android:offset="0" android:color="#FF4A7DFF" />
+                <item android:offset="1" android:color="#FF9B5CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14 18a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z" />
+</vector>

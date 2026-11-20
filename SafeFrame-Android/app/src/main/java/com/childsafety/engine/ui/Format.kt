@@ -58,6 +58,7 @@ fun signalLabel(category: SignalCategory): String = stringResource(
         SignalCategory.EXPLICIT_IMAGE -> R.string.signal_explicit_image
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
         SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
+        SignalCategory.SCREEN_PROTECTION_OFF -> R.string.signal_screen_protection_off
     }
 )
 
@@ -70,6 +71,7 @@ fun signalIcon(category: SignalCategory): ImageVector = when (category) {
     SignalCategory.EXPLICIT_IMAGE -> Icons.Outlined.ImageNotSupported
     SignalCategory.LIMIT_REACHED -> SfIcons.Hourglass
     SignalCategory.PROTECTION_OFF -> Icons.Outlined.Shield
+    SignalCategory.SCREEN_PROTECTION_OFF -> Icons.Outlined.Shield
 }
 
 @Composable

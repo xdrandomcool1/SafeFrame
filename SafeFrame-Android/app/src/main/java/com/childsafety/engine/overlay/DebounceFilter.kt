@@ -17,6 +17,7 @@ class DebounceFilter(
 
     private val activeEntries = mutableListOf<ActiveMaskEntry>()
 
+    @Synchronized
     fun setPersistenceMs(ms: Long) {
         this.persistenceMs = ms
     }
@@ -101,6 +102,7 @@ class DebounceFilter(
         return activeEntries.map { it.region }
     }
 
+    @Synchronized
     fun clear() {
         activeEntries.clear()
     }

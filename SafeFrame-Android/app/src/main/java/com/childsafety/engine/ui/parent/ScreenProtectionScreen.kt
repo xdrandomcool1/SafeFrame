@@ -28,6 +28,8 @@ import com.childsafety.engine.ui.theme.Sf
  */
 @Composable
 fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
+    val family by com.childsafety.engine.family.FamilyStore.state.collectAsStateWithLifecycle()
+    val parent = family.protection
     val running by actions.screenProtectionRunning.collectAsStateWithLifecycle()
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     val metrics by actions.metrics.collectAsStateWithLifecycle()
@@ -74,6 +76,23 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
                         onClick = actions::requestBatteryExemption
                     )
                 }
+            }
+        }
+
+        InsetGroup(header = stringResource(R.string.screen_parent_setting), footer = stringResource(R.string.screen_parent_footer)) {
+            if (!parent.enabled) {
+                GroupRow(title = stringResource(R.string.screen_parent_off))
+            } else {
+                GroupRow(
+                    title = stringResource(R.string.ai_freq_header),
+                    value = stringResource(frequencyTitle(parent.frequency))
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.ai_apps_header),
+                    value = if (parent.allApps) stringResource(R.string.ai_apps_all)
+                    else androidx.compose.ui.res.pluralStringResource(R.plurals.apps, parent.watchedApps.size, parent.watchedApps.size)
+                )
             }
         }
 

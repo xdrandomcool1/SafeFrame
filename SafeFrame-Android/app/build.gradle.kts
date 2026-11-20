@@ -13,8 +13,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 44
-        versionName = "1.6.0"
+        versionCode = 46
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -147,6 +147,8 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.0")
     // Wear OS watch app: state to the watch and actions back (Data Layer, no network on the watch)
     implementation("com.google.android.gms:play-services-wearable:18.1.0")
+    // In-app map for "Hol van?" (OpenStreetMap tiles, no API key)
+    implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Optional instant push (data-only wake-ups); initialised only when configured, see sync/Push.kt
     implementation(platform("com.google.firebase:firebase-bom:32.8.1"))
     implementation("com.google.firebase:firebase-messaging")
@@ -186,21 +188,25 @@ dependencies {
 
 }
 
+// Every debug and release APK also goes to the repository root and Z:\APKs (AGENTS.md).
 afterEvaluate {
-    tasks.named("assembleDebug") {
-        doLast {
-            copy {
-                from(layout.buildDirectory.dir("outputs/apk/debug"))
-                include("SafeFrame-*.apk")
-                // Repository root (one level above this Gradle project)
-                into(rootDir.parentFile)
-            }
-            val zApksDir = file("Z:/APKs")
-            if (zApksDir.exists() && zApksDir.isDirectory) {
+    listOf("debug", "release").forEach { variant ->
+        tasks.named("assemble${variant.replaceFirstChar { it.uppercase() }}") {
+            doLast {
+                val outputs = layout.buildDirectory.dir("outputs/apk/$variant")
                 copy {
-                    from(layout.buildDirectory.dir("outputs/apk/debug"))
+                    from(outputs)
                     include("SafeFrame-*.apk")
-                    into(zApksDir)
+                    // Repository root (one level above this Gradle project)
+                    into(rootDir.parentFile)
+                }
+                val zApksDir = file("Z:/APKs")
+                if (zApksDir.exists() && zApksDir.isDirectory) {
+                    copy {
+                        from(outputs)
+                        include("SafeFrame-*.apk")
+                        into(zApksDir)
+                    }
                 }
             }
         }

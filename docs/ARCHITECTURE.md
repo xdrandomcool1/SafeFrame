@@ -8,26 +8,24 @@
 ```
 SafeFrame/
 ├── SafeFrame-Android/      :app (phone), :wear (Wear OS 3+), :core (shared Kotlin: models, crypto, classifier, sync, watch contract)
-├── SafeFrame-iOS/          XcodeGen project.yml; app, extensions, watchOS app, SafeFrameKit (Swift package)
 ├── SafeFrame-Backend/      blind relay (TypeScript, Fastify, PostgreSQL)
-├── codemagic.yaml          ios-simulator, ios-testflight, android, backend
+├── codemagic.yaml          android, backend
 └── docs/                   ARCHITECTURE, PRIVACY, DESIGN_SYSTEM, PAIRING_PROTOCOL, RUNBOOK, STORE_LISTING
-    └── test-vectors/       text-risk.json, envelope.json (shared by Kotlin, Swift and TS tests)
+    └── test-vectors/       text-risk.json, envelope.json (shared by the Kotlin and TS tests)
 ```
 
 ## Components
 
 | Component | Runs on | Knows plaintext? | Responsibility |
 | --- | --- | --- | --- |
-| Child app | child phone | yes (own data only) | Enforces limits locally, runs the keyboard classifier and optional screen protection, emits `signal` and `time_request` envelopes, applies `limits_update` / `time_answer` / `quick_action`. |
-| Parent app | parent phone | yes (family data) | Shows Ma / Korlátok / Megállapodás, answers requests, edits limits, sends quick actions. |
-| Watch apps | watch | yes, via phone | Mirror of the paired phone over WatchConnectivity / Wear Data Layer. Never talk to the backend. |
-| Widgets, Live Activities, tiles | phone | yes (local) | Read the App Group / DataStore snapshot written by the app. |
-| Notification Service Extension (iOS) | phone | yes, after decrypting | Decrypts the push blob with the family key and renders the alert locally (only with APNs credentials; the sideloaded builds poll instead). |
-| Sync rounds (both platforms) | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min / iOS background refresh). Android adds FCM wake-ups when the build has a Firebase project (sync/Push.kt). |
+| Child app | child phone | yes (own data only) | Enforces limits locally, runs the keyboard classifier and the AI screen protection (NudeNet on-device, black plates over other apps), emits `signal`, `time_request`, `heartbeat` and `app_list` envelopes, applies `limits_update` / `time_answer` / `quick_action` / `protection_update`. |
+| Parent app | parent phone | yes (family data) | Shows Ma / Hol van? / Korlátok / Megállapodás, answers requests, edits limits, chooses which of the child's apps the AI screen protection watches and how often, sends quick actions. |
+| Watch app | watch | yes, via phone | Mirror of the paired phone over the Wear Data Layer. Never talks to the backend. |
+| Widgets, tiles | phone | yes (local) | Read the local family state written by the app. |
+| Sync rounds | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min). Android adds FCM wake-ups when the build has a Firebase project (sync/Push.kt). |
 | Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
 
-## Shared domain model (Kotlin ⇄ Swift, same JSON)
+## Shared domain model (`:core`, wire JSON)
 
 All wire JSON uses `camelCase` keys, enums as `SCREAMING_SNAKE_CASE` strings, times as Unix
 milliseconds (`Long` / `Int64`).
@@ -42,10 +40,11 @@ milliseconds (`Long` / `Int64`).
 | `TimeRequest` | `id`, `minutes` (5–120, step 5), `requestedAt`, `reason?: RequestReason`, `status: PENDING \| APPROVED \| DENIED`, `grantedMinutes?` |
 | `SafetySignal` | `category: SignalCategory`, `severity: LOW \| MEDIUM \| HIGH`, `atMillis` |
 | `RequestReason` | `HOMEWORK`, `FINISH_GAME`, `TALKING`, `MUSIC_SPORT` |
-| `SignalCategory` | `BULLYING`, `GROOMING`, `PERSONAL_DATA`, `SELF_HARM`, `EXPLICIT_IMAGE`, `LIMIT_REACHED` |
+| `SignalCategory` | `BULLYING`, `GROOMING`, `PERSONAL_DATA`, `SELF_HARM`, `EXPLICIT_IMAGE`, `LIMIT_REACHED`, `PROTECTION_OFF`, `SCREEN_PROTECTION_OFF` |
+| `ScreenProtection` | `enabled`, `allApps`, `apps: [String]` (package names), `frequency: REALTIME \| BALANCED \| SAVER \| LOW`, `revision` |
+| `ChildApp` | `p` (package name), `l` (app name) |
 
-`LimitPolicy`, `TextNormalizer`, `RiskLexicon` and `TextRiskClassifier` are ported 1:1 to Swift.
-Both suites load `docs/test-vectors/text-risk.json`.
+`TextRiskClassifier` tests load `docs/test-vectors/text-risk.json`.
 
 ## Message flow
 
@@ -54,7 +53,7 @@ child phone                         relay                         parent phone /
 ───────────                         ─────                         ────────────────────
 TimeRequest ─encrypt(familyKey)─▶ POST /families/:id/messages
                                     store envelope (TTL 7 d)
-                                    push: data-only / mutable-content blob ─▶ NSE / FCM service
+                                    push: data-only blob ──────────────▶ FCM service
                                                                               decrypt → "Bence +25 percet kér"
                                                                               [Mehet] [+15] [Most nem]
                                   ◀─ POST time_answer envelope ──────────────── action handler
@@ -63,8 +62,8 @@ apply grant (idempotent by request id)
 ```
 
 Parent changes (`limits_update`, `agreement_update`, `quick_action`) follow the same path in the
-other direction and are **enforced on the child's phone** by `UsageGuardService` (Android) or
-ManagedSettings / DeviceActivity (iOS).
+other direction and are **enforced on the child's phone** by `UsageGuardService`; `protection_update` by
+`ScreenFrameProcessor` (which apps, how often) and `ProtectionController` (on/off).
 
 ### Plaintext message (inside the envelope)
 
@@ -73,7 +72,8 @@ ManagedSettings / DeviceActivity (iOS).
 ```
 
 Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_update`,
-`quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`, `location`.
+`quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`, `location`, `pin_update`,
+`protection_update`, `app_list`, `app_list_request`.
 
 ### Delivery rules
 
@@ -82,8 +82,8 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 - Each device persists an **outbox**; sends retry with exponential backoff (1 s → 5 min, jitter).
 - Receivers fetch with a per-device cursor (`since`) and `ack` it; the server drops an envelope
   once every recipient has acked it, or after 7 days.
-- Ordering: by server cursor; `limits_update` / `agreement_update` carry a `revision` and the
-  highest revision wins (last-writer-wins per family).
+- Ordering: by server cursor; `limits_update` / `agreement_update` / `protection_update` carry a
+  `revision` and the highest revision wins (last-writer-wins per family).
 
 ### Message bodies
 
@@ -95,7 +95,10 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `limits_update` | `{"limits": Limits, "revision": ms}` |
 | `agreement_update` | `{"agreement": Agreement, "revision": ms}` |
 | `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}` |
-| `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName"}` |
+| `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName", "screenProtection": bool}` |
+| `protection_update` | `{"protection": {"enabled", "allApps", "apps": [package], "frequency", "revision": ms}}` – parent → child; an older `revision` is ignored |
+| `app_list` | `{"apps": [{"p": package, "l": name}], "at": ms}` – child → parent, at most 400 launcher apps, sent when the list changed (checked every 10 min) or on request |
+| `app_list_request` | `{"at": ms}` – parent → child |
 | `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |
 | `pin_update` | `{"salt", "hash", "iter", "at"}` – the parent PIN's PBKDF2-HMAC-SHA256 record (base64url, 32-byte hash), never the PIN; both directions, newest `at` wins; sent after setting/changing the PIN and by the child right after pairing (restamped, so the child's PIN becomes the family's) |
 
@@ -103,24 +106,13 @@ Receivers apply them idempotently: a request id is added once, an answer only ch
 `PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by
 category + time. Parent-only types are ignored on a child phone and vice versa.
 
-## iOS targets
-
-| Target | Sources | Links |
-| --- | --- | --- |
-| SafeFrame (app) | `App/`, `Shared/` | SafeFrameKit, SafeFrameSync |
-| SafeFrameKeyboard | `Keyboard/`, `Shared/Design`, `Shared/Model` | SafeFrameKit only (no network code) |
-| SafeFrameActivityMonitor | `ActivityMonitor/`, `Shared/Model`, `Shared/ScreenTime` | SafeFrameKit |
-| SafeFrameShieldConfiguration / ShieldAction | `Shield/`, `ShieldAction/` | – |
-| SafeFrameNotificationService | `NotificationService/`, `Shared/Model`, `Security`, `Sync` | SafeFrameKit, SafeFrameSync |
-| SafeFrameWidgets (widgets, Live Activities, Controls) | `Widgets/`, `Shared/…` | SafeFrameKit, SafeFrameSync |
-| SafeFrameWatch / SafeFrameWatchWidgets | `Watch/`, `WatchWidgets/` | SafeFrameKit (data via WatchConnectivity) |
 
 ## Crypto summary
 
 Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 
 - Device identity: X25519 (agreement) + Ed25519 (request signing), created on first launch, kept
-  in Keychain / Android Keystore-wrapped storage.
+  in Android Keystore-wrapped storage.
 - Family key: 32 random bytes, distributed during pairing, wrapped under the pairing key.
 - Envelope: ChaCha20-Poly1305 (IETF, 12-byte random nonce) with AAD binding family, sender, id
   and timestamp.
@@ -129,9 +121,16 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 ## Platform specifics
 
 - **Android** – Kotlin + Compose (Material 3 Expressive, Liquid Glass tokens), `minSdk 29`.
-  INTERNET is used only by the `:core` sync client. Screen-protection engine unchanged
-  (see AGENTS.md / GEMINI.md §3). Parent phone: "Hol van?" tab (opens the position in the
-  phone's maps app; no map SDK), Quick Settings tiles (Szünet / Alvásidő / +15) and a Glance
+  INTERNET is used only by the `:core` sync client. AI screen protection: MediaProjection +
+  NudeNet 320n (INT8 first, FP32 fallback) + opaque black `MaskPlateView` plates in
+  `TYPE_APPLICATION_OVERLAY` windows (GEMINI.md §3). The parent's `protection_update` chooses
+  the watched apps (foreground app from UsageStatsManager, `capture/ForegroundAppTracker.kt`;
+  unknown app = watched, fail closed) and a scan-frequency floor on the adaptive 2/5/8 FPS policy
+  (`ScanFrequency`: REALTIME 0 ms, BALANCED 500 ms, SAVER 1 s, LOW 2 s). Android only lets the
+  child's phone grant screen capture, so a parent's "on" posts a reminder that opens the system
+  dialog (`capture/ProtectionController.kt`); a capture the system ends while the phone is in use
+  sends a `SCREEN_PROTECTION_OFF` signal. Parent phone: "Hol van?" tab (OpenStreetMap map in the app,
+  "open in maps" hands the point to the maps app), Quick Settings tiles (Szünet / Alvásidő / +15) and a Glance
   widget (2×2, 4×1, 4×2). Child phone: location via `LocationManager` PendingIntent updates,
   time left in the limit guard's ongoing notification (the Live Activity counterpart).
 - **Wear OS** (`:wear`, same applicationId and key as the phone) – child: time ring and a
@@ -139,7 +138,4 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
   actions; a tile and a complication (SHORT_TEXT, RANGED_VALUE). State comes from the phone as one
   Data Layer item (`/safeframe/state`, `core/watch/WatchContract.kt`), actions go back as messages
   (`/safeframe/action`). No INTERNET permission.
-- **iOS** – Swift 6, SwiftUI, iOS 17+ (iOS 26 SDK, native Liquid Glass with material fallback),
-  FamilyControls / ManagedSettings / DeviceActivity. Keyboard extension makes **no network
-  calls**. Built on Codemagic.
 - **Backend** – Node 22, Fastify, Zod, PostgreSQL 16, Docker Compose, Prometheus `/metrics`.

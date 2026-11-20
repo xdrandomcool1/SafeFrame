@@ -62,7 +62,16 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.ChildSafetyEngine" />
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.ChildSafetyEngine">
+            <!-- "safeframe://pair?…" links sent from the child's phone open pairing here -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="safeframe" android:host="pair" />
+            </intent-filter>
+        </activity>
 
         <!-- Two launcher entries, one enabled at a time by role (ui/LauncherIcon.kt): the child's
              icon (mint, smile) until set up as a parent phone, then "SafeFrame Szülő" (violet, heart). -->

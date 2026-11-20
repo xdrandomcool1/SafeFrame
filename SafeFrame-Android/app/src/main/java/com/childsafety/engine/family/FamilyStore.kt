@@ -121,6 +121,9 @@ object FamilyStore {
         put("bedtimeFrom", s.bedtimeFrom)
         put("nudges", s.keyboardNudges)
         put("screen", s.screenProtectionEnabled)
+        put("protection", com.childsafety.engine.sync.FamilyActions.protectionJson(s.protection))
+        put("childApps", JSONArray().apply { s.childApps.forEach { put(JSONObject().put("p", it.packageName).put("l", it.label)) } })
+        s.childProtectionRunning?.let { put("childScreen", it) }
         s.location?.let {
             put("loc", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy).put("spd", it.speed).put("t", it.atMillis))
         }
@@ -165,6 +168,9 @@ object FamilyStore {
             bedtimeFrom = o.optLong("bedtimeFrom"),
             keyboardNudges = o.optBoolean("nudges", true),
             screenProtectionEnabled = o.optBoolean("screen"),
+            protection = o.optJSONObject("protection")?.let { com.childsafety.engine.sync.FamilyActions.parseProtection(it) } ?: ScreenProtection(),
+            childApps = o.optJSONArray("childApps").objects().map { ChildApp(it.optString("p"), it.optString("l")) }.filter { it.packageName.isNotBlank() },
+            childProtectionRunning = if (o.has("childScreen")) o.optBoolean("childScreen") else null,
             location = o.optJSONObject("loc")?.let {
                 ChildLocation(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc"), it.optDouble("spd", -1.0), it.optLong("t"))
             }

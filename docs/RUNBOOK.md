@@ -34,7 +34,7 @@ empty `apns_key.p8` / `fcm_service_account.json` mean no push, and the apps poll
 it later, put the real files into `secrets/`, set `APNS_*` in `.env`, `docker compose up -d api`.
 
 3. Set the same URL as `SAFEFRAME_API_BASE_URL` in the Codemagic environment group
-   `safeframe_ios` (used by the iOS and Android workflows) and rebuild the apps.
+   `safeframe_ios` (historic name; read by the Android workflow) and rebuild the app.
 
 Do **not** expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`,
 `/devices*`, `/pairing*`, `/families*`.
@@ -65,17 +65,13 @@ code, without pairing again. Without these ids the button is simply not shown.
 1. <https://console.cloud.google.com> → the project (the Firebase one is fine) → **Google Auth
    Platform / OAuth consent screen**: External, app name "SafeFrame", your e-mail; no extra
    scopes (only the subject id is used). Add yourself as a test user while it is in testing.
-2. **Clients → Create client**, three times:
+2. **Clients → Create client**, twice:
    - **Web application** "SafeFrame relay" → its client id is `GOOGLE_WEB_CLIENT_ID`.
    - **Android**, package `com.childsafety.engine`, SHA-1 of the release key
      `90:9E:02:5F:18:93:C0:21:08:F5:B9:70:A0:F3:D6:D7:86:78:94:05`
      (`apksigner verify --print-certs SafeFrame-v*.apk`). Nothing to copy from it.
-   - **iOS**, bundle id `com.childsafety.parent` → its client id is `SF_GOOGLE_IOS_CLIENT_ID`, and
-     the "iOS URL scheme" (`com.googleusercontent.apps.…`) is `SF_GOOGLE_IOS_URL_SCHEME`.
 3. Android: `GOOGLE_WEB_CLIENT_ID=…` in `SafeFrame-Android/local.properties`, rebuild.
-4. iOS: `SF_GOOGLE_IOS_CLIENT_ID` and `SF_GOOGLE_IOS_URL_SCHEME` in the Codemagic group
-   `safeframe_ios`, rebuild the IPAs.
-5. Relay: `GOOGLE_CLIENT_IDS=<web id>,<ios id>` in `.env`, then `docker compose up -d api`.
+4. Relay: `GOOGLE_CLIENT_IDS=<web id>` in `.env`, then `docker compose up -d api`.
    `POST /accounts/google` answers 404 `accounts_disabled` until this is set.
 
 ## Upgrade

@@ -44,7 +44,8 @@ import java.util.Locale
 
 /**
  * "Hol van?": the child's last shared position and speed (counterpart of the iOS LocationView).
- * No map SDK and no tile server: the position opens in the phone's own maps app.
+ * The map is OpenStreetMap inside the app (ChildMap); "Megnyitás térképen" hands the point to the
+ * phone's own maps app.
  */
 @Composable
 fun LocationScreen(state: FamilyState) {
@@ -65,6 +66,8 @@ fun LocationScreen(state: FamilyState) {
             }
         } else {
             val stale = now - loc.atMillis > 15 * 60_000L
+            ChildMap(loc, name)
+            Spacer(Modifier.height(Sf.groupGap + 8.dp))
             GlassCard(padding = PaddingValues(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(SfIcons.Pin, tint = SfPalette.Mint, size = 44.dp, iconSize = 22.dp)

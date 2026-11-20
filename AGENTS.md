@@ -1,6 +1,6 @@
 # SafeFrame — Agents & Model Context
 
-See [GEMINI.md](file:///c:/Users/3arne/Desktop/OTIO/SafeFrame/GEMINI.md) for full architecture details.
+See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS app was removed in 2.0.0).
 
 ## Quick Summary for AI Assistants:
 1. **App Name:** `SafeFrame` (configured in `app/src/main/res/values/strings.xml`).
@@ -9,6 +9,7 @@ See [GEMINI.md](file:///c:/Users/3arne/Desktop/OTIO/SafeFrame/GEMINI.md) for ful
    - Always load INT8 model `models/nudenet_320n_int8.onnx` first (FP32 fallback if INT8 fails or its warm-up median > 80 ms; the faster session wins).
    - Use fixed `320x320` letterboxing (never dynamic 288x640) and `setIntraOpNumThreads(2)` to keep inference ~35-50ms and battery temp cool (~32-35°C, eliminating 42°C overheating).
    - Frame rate: **5 FPS** default/motion (`200ms`), 8 FPS motion boost only at battery <= 35 °C, **2 FPS** when still. See GEMINI.md §3C.
+   - The parent's scan frequency (`ScanFrequency`) and watched apps only ever lower that rate or skip frames (GEMINI.md §3D).
    - The capture/inference hot path must not allocate per frame (reused direct tensors, primitive-array NMS).
 4. **Sensitivity Tuning:** Per-class thresholds as in code: explicit 0.30, exposed breast/buttocks 0.32, covered genitalia 0.35, covered breast/buttocks 0.38, male chest 0.50, belly 0.55. Do not change without the owner.
 5. **Logging:** Only log `[METRIC] [PerfMetrics]` lines, suppress all other logs.

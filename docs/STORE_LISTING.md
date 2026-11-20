@@ -39,22 +39,3 @@ Target SDK: the current Play requirement at release (bump `targetSdk` in
   "Beállítások → Minden adat törlése" (deletes on the device and the relay).
 - Independent security review: not yet.
 
-## App Store: privacy nutrition label
-
-- **Data Not Collected**, plus, once Google sign-in is enabled for the parent app: **User ID**
-  (a hash of the Google account id), linked to the user, used for App Functionality only.
-- Reasoning: the child's location and all family messages are end-to-end encrypted; the
-  developer cannot access them, which Apple treats as not collected. The relay stores ciphertext and technical identifiers (random device id, push token)
-  needed only to deliver messages between the family's own devices; nothing is linked to an
-  identity, used for tracking, analytics or advertising.
-
-## App Store review notes
-
-- Family Controls (Screen Time API) is used for limits and shields. Until the distribution
-  entitlement is approved the app runs without it and shows "jóváhagyás folyamatban".
-- The keyboard requests Full Access only to write a category-only signal to the app's App Group
-  container; the keyboard extension has no network code (enforced in CI).
-- Screen protection does not exist on iOS; the app explains this and points to Apple's
-  Communication Safety.
-- Demo: create a child phone in onboarding, set PIN 4071 in the review build notes, pair a second
-  device with the QR code in Settings → Párosítás.

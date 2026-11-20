@@ -16,8 +16,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 42
-        versionName = "1.4.0"
+        versionCode = 1000 + 46
+        versionName = "2.0.0"
         resourceConfigurations += listOf("hu", "en")
     }
 
@@ -91,4 +91,28 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     implementation("com.google.guava:guava:33.0.0-android") // ListenableFuture for the tile service
+}
+
+// Debug and release APKs also go to the repository root and Z:\APKs, like the phone app.
+afterEvaluate {
+    listOf("debug", "release").forEach { variant ->
+        tasks.named("assemble${variant.replaceFirstChar { it.uppercase() }}") {
+            doLast {
+                val outputs = layout.buildDirectory.dir("outputs/apk/$variant")
+                copy {
+                    from(outputs)
+                    include("SafeFrame-Wear-*.apk")
+                    into(rootDir.parentFile)
+                }
+                val zApksDir = file("Z:/APKs")
+                if (zApksDir.exists() && zApksDir.isDirectory) {
+                    copy {
+                        from(outputs)
+                        include("SafeFrame-Wear-*.apk")
+                        into(zApksDir)
+                    }
+                }
+            }
+        }
+    }
 }

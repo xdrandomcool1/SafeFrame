@@ -8,7 +8,7 @@ import com.childsafety.engine.limits.UsageGuardService
 
 /**
  * After a reboot: restart the limit guard on a child phone. Screen protection needs the user to
- * grant screen capture again, so WatchdogWorker posts a reminder instead of opening the app.
+ * grant screen capture again, so a reminder notification opens that dialog instead.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,6 +17,8 @@ class BootReceiver : BroadcastReceiver() {
             UsageGuardService.startIfNeeded(context)
             com.childsafety.engine.sync.FamilySync.init(context)
             com.childsafety.engine.location.LocationReporter.start(context) // updates end on reboot
+            // Screen capture needs the child's phone to allow it again after every restart.
+            com.childsafety.engine.capture.ProtectionController.remindIfNeeded(context)
         }
     }
 }

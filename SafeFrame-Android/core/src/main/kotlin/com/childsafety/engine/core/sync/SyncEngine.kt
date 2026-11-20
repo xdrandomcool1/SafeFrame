@@ -25,6 +25,12 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val LOCATION = "location"
         /** The parent PIN's PBKDF2 record (never the PIN): every family phone uses the same PIN. */
         const val PIN_UPDATE = "pin_update"
+        /** Parent to child: AI screen protection on/off, which apps, how often. */
+        const val PROTECTION_UPDATE = "protection_update"
+        /** Child to parent: the launcher apps (package + name) for the protection app picker. */
+        const val APP_LIST = "app_list"
+        /** Parent to child: send the app list again now. */
+        const val APP_LIST_REQUEST = "app_list_request"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))

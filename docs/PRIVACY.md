@@ -10,12 +10,12 @@
 
 - Messages and everything typed (the keyboard classifier runs on the device and stores nothing
   but a category, a severity and a time).
-- Screenshots, screen frames, photos and video (Android screen protection analyses frames in
-  memory and discards them).
+- Screenshots, screen frames, photos and video (the AI screen protection analyses frames in
+  memory on the phone and discards them; nothing is saved or sent).
 - Location history (only the latest position is sent, see `location` below; nothing is kept on
   the server, and the parent phone keeps only the newest one).
 - Passwords (password fields are skipped by the keyboard).
-- App identifiers chosen in the iOS FamilyActivityPicker (opaque tokens, device-bound).
+- Which app is open and for how long, per app (only today's total minutes go to the parent).
 
 ## What travels between family devices (encrypted)
 
@@ -23,13 +23,16 @@
 | --- | --- |
 | `time_request` | request id, minutes, optional reason from a fixed list, time |
 | `time_answer` | request id, approved, granted minutes |
-| `signal` | category (bullying, grooming, personal data, self-harm, explicit image, limit reached), severity, time |
+| `signal` | category (bullying, grooming, personal data, self-harm, explicit image covered, limit reached, uninstall protection off, screen protection stopped), severity, time |
 | `limits_update` | daily limit, downtime window, category blocks |
 | `agreement_update` | the agreement rules and confirmation times |
 | `quick_action` | +15 / pause / bedtime, time |
-| `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name |
+| `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name, whether the AI screen protection is running |
+| `protection_update` | parent to child: AI screen protection on/off, all apps or a list of package names, scan frequency, edit time |
+| `app_list` | child to parent: the launcher apps' package names and names (no usage, no content), so the parent can choose what the screen protection watches; sent when the list changes |
+| `app_list_request` | parent to child: send the app list again |
 | `pin_update` | the parent PIN's salted PBKDF2 hash and time (never the PIN), so every family phone opens the parent view with the same PIN |
-| `location` | latitude, longitude, accuracy, speed, time – child phone (iOS and Android), only after the child allowed location access; at most every 20–60 s (Android delivers background updates a few times an hour). The child sees it in "Mit lát?" and in Settings; iOS shows the location indicator while it runs in the background |
+| `location` | latitude, longitude, accuracy, speed, time – child phone, only after the child allowed location access; at most every 20–60 s (Android delivers background updates a few times an hour). The child sees it in "Mit lát?" and in Settings |
 
 Each message is sealed with ChaCha20-Poly1305 under a family key that only paired devices hold
 (created and exchanged during pairing with X25519 + HKDF, verified by a 4-emoji code and the
@@ -49,6 +52,12 @@ It stores no names, no minutes, no categories, no text and no IP addresses in it
 contain method, route and status only. There are no accounts, no passwords, no analytics, no
 ads and no third-party trackers.
 
+## Map tiles (parent's Android phone)
+
+"Hol van?" on Android shows an OpenStreetMap map inside the app. To draw it, the parent's phone
+downloads map tiles from tile.openstreetmap.org for the area around the child's position (that
+server sees which area is viewed, not who or why). The child's phone never loads map tiles.
+
 ## Optional parent account (Google sign-in)
 
 Off unless the parent turns it on in Settings → Fiók és mentés (parent phone only; children never
@@ -65,8 +74,6 @@ sign in). It exists for one thing: getting the family back on a new parent phone
 
 ## Push notifications
 
-- iOS: APNs carries only the ciphertext (`mutable-content`); the Notification Service Extension
-  decrypts it on the phone and writes the visible text.
 - Android (optional, only when the build has a Firebase project): FCM data-only wake-ups with the
   family id, a cursor and the ciphertext; the app syncs, decrypts and shows the notification
   itself. Firebase is started by the app only in that case; Analytics is not included and delivery
@@ -84,11 +91,6 @@ phone (a child's watch can only ask for time).
   started and updated locally on the phone. If push-to-start is ever enabled it may only carry
   "Kérés vár · +N perc".
 
-## Keyboard "Full Access" (iOS)
-
-iOS calls it Full Access, but SafeFrame uses it for one thing: writing a category-only signal into
-SafeFrame's own App Group container so the app can forward it. The keyboard extension links no
-networking code (enforced by a unit test and a CI check).
 
 ## Erasure
 

@@ -83,8 +83,12 @@ class MainActivity : ComponentActivity(), AppActions {
             }
             ContextCompat.startForegroundService(this, startIntent)
             FamilyStore.update { it.copy(screenProtectionEnabled = true) }
+            com.childsafety.engine.capture.ProtectionController.cancelReminder(this)
         }
     }
+
+    // Set by the "turn on screen protection" notification; acted on once the activity is resumed.
+    private var pendingProtectionStart = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -114,14 +118,9 @@ class MainActivity : ComponentActivity(), AppActions {
         )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
-        // Parent or child launcher icon, following the role (set in onboarding or by pairing).
-        lifecycleScope.launch {
-            FamilyStore.state.map { it.onboarded && it.role == DeviceRole.PARENT }.distinctUntilChanged().collect { parent ->
-                withContext(Dispatchers.Default) {
-                    com.childsafety.engine.ui.LauncherIcon.apply(this@MainActivity, if (parent) DeviceRole.PARENT else DeviceRole.CHILD)
-                }
-            }
-        }
+        // A pairing link tapped in a message ("Link küldése" on the child's phone) opens pairing.
+        takeInvite(intent)
+        takeProtectionStart(intent)
         // While the app is open, sync every few seconds so requests and answers arrive at once
         // (the background WorkManager round runs at most every 15 minutes).
         lifecycleScope.launch {
@@ -145,6 +144,12 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun onResume() {
         super.onResume()
         refresh()
+        if (pendingProtectionStart) {
+            pendingProtectionStart = false
+            if (com.childsafety.engine.capture.ProtectionController.wanted() && !MediaProjectionService.isServiceRunning) {
+                startScreenProtection()
+            }
+        }
         UsageGuardService.startIfNeeded(this)
         LocationReporter.start(this)
     }
@@ -152,6 +157,37 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun onPause() {
         super.onPause()
         com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeInvite(intent)
+        takeProtectionStart(intent)
+    }
+
+    private fun takeProtectionStart(intent: Intent?) {
+        if (intent?.getBooleanExtra(com.childsafety.engine.capture.ProtectionController.EXTRA_START_PROTECTION, false) == true) {
+            intent.removeExtra(com.childsafety.engine.capture.ProtectionController.EXTRA_START_PROTECTION)
+            pendingProtectionStart = true
+        }
+    }
+
+    private fun takeInvite(intent: Intent?) {
+        val uri = intent?.data?.toString() ?: return
+        com.childsafety.engine.core.sync.PairingInvite.parse(uri)?.let { com.childsafety.engine.ui.pairing.PendingInvite.value = it }
+    }
+
+    /**
+     * The launcher icon follows the role, but only once the app has left the screen: switching the
+     * enabled launcher alias while the app is in front makes several launchers (Samsung One UI and
+     * others) close the app right away, which looked like a crash after pairing or "Minden adat törlése".
+     */
+    override fun onStop() {
+        super.onStop()
+        val s = FamilyStore.state.value
+        val role = if (s.onboarded && s.role == DeviceRole.PARENT) DeviceRole.PARENT else DeviceRole.CHILD
+        val app = applicationContext
+        Thread { com.childsafety.engine.ui.LauncherIcon.apply(app, role) }.start()
     }
 
     override fun refresh() {
@@ -292,12 +328,21 @@ class MainActivity : ComponentActivity(), AppActions {
             return
         }
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        // Android 14+ offers "a single app" in the dialog; the protection needs the whole screen.
+        val captureIntent = if (Build.VERSION.SDK_INT >= 34) {
+            projectionManager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            projectionManager.createScreenCaptureIntent()
+        }
+        try {
+            mediaProjectionLauncher.launch(captureIntent)
+        } catch (_: Exception) {
+            // No system dialog available (very rare OEM builds): nothing to start.
+        }
     }
 
     override fun stopScreenProtection() {
-        startService(Intent(this, MediaProjectionService::class.java).apply { action = MediaProjectionService.ACTION_STOP })
-        FamilyStore.update { it.copy(screenProtectionEnabled = false) }
+        com.childsafety.engine.capture.ProtectionController.stop(this)
     }
 
     override fun wipeAllData() {

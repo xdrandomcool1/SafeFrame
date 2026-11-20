@@ -7,6 +7,10 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.SystemClock
 import com.childsafety.engine.ai.SafetyCascadeEngine
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.ScanFrequency
+import com.childsafety.engine.family.Severity
+import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
@@ -54,6 +58,18 @@ class ScreenFrameProcessor(
 
     @Volatile
     var isPaused: Boolean = false
+        set(value) {
+            field = value
+            if (!value) foregroundApps.invalidate()
+        }
+
+    private val foregroundApps = ForegroundAppTracker(context)
+    private val ownPackage = context.packageName
+    // Capture-thread only: whether the last frame was outside the watched apps.
+    private var gatedOut = false
+    private var appliedFrequency: ScanFrequency? = null
+    // Worker-lane only: last time an "explicit image" signal was recorded for the parent.
+    private var signalRecordedAt = 0L
 
     @Volatile
     private var released = false
@@ -89,9 +105,31 @@ class ScreenFrameProcessor(
             return
         }
 
-        val recommendedFps = cascadeEngine.computeRecommendedFps()
-        val minFrameIntervalMs = 1000L / recommendedFps
         val now = System.currentTimeMillis()
+
+        // The parent's choice of apps: outside them nothing is analysed and nothing is covered.
+        foregroundApps.poll(now)
+        val protection = FamilyStore.state.value.protection
+        val foreground = foregroundApps.current
+        val watched = foreground != ownPackage && protection.watches(foreground)
+        if (!watched) {
+            try { image.close() } catch (e: Exception) {}
+            if (!gatedOut) {
+                gatedOut = true
+                overlayManager.clearAll()
+            }
+            return
+        }
+        gatedOut = false
+
+        // The parent's scan frequency is a floor on the engine's adaptive rate (GEMINI.md §3C).
+        val recommendedFps = cascadeEngine.computeRecommendedFps()
+        val minFrameIntervalMs = maxOf(1000L / recommendedFps, protection.frequency.minIntervalMs)
+        if (protection.frequency != appliedFrequency) {
+            appliedFrequency = protection.frequency
+            // A slower scan keeps a plate up until the next look, so content cannot flash through.
+            overlayManager.setPersistenceMs(maxOf(1000L, protection.frequency.minIntervalMs * 3 / 2))
+        }
 
         if (now - lastProcessTimestamp < minFrameIntervalMs) {
             // Drop frame to enforce smooth adaptive FPS
@@ -194,6 +232,22 @@ class ScreenFrameProcessor(
             isFullScreenBlocked = policyDecision.isFullScreenBlocked
         )
 
+        // The parent gets "Felnőtt tartalom a képernyőn · időpont" (never the image), at most
+        // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well.
+        if (!cascadeResult.frameSkippedDueToNoChange &&
+            (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked)
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - signalRecordedAt > SIGNAL_INTERVAL_MS) {
+                signalRecordedAt = now
+                FamilyStore.recordSignal(
+                    SignalCategory.EXPLICIT_IMAGE,
+                    if (policyDecision.isFullScreenBlocked) Severity.HIGH else Severity.MEDIUM,
+                    now
+                )
+            }
+        }
+
         // Log Metrics for benchmarking
         PerformanceMonitor.recordFrame(
             latencyMs = cascadeResult.totalLatencyMs,
@@ -234,5 +288,6 @@ class ScreenFrameProcessor(
         // A full cascade inference is ~160ms even on mid-range hardware; 2s is a generous
         // ceiling that still keeps the service's stop path well under ANR thresholds.
         private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
+        private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
     }
 }

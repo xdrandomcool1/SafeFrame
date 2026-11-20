@@ -23,3 +23,7 @@
 
 # Glance creates widget action callbacks by class name (actionRunCallback<QuickActionCallback>).
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# osmdroid (in-app map): tile providers and overlays are found reflectively.
+-keep class org.osmdroid.** { *; }
+-dontwarn org.osmdroid.**

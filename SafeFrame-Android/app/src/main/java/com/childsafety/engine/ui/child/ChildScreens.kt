@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -157,6 +158,20 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         if (!pending) {
             PrimaryButton(stringResource(R.string.child_ask_more), { asking = true }, icon = SfIcons.Clock, height = 64.dp)
             Spacer(Modifier.height(18.dp))
+        }
+
+        val protectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
+        if (state.protection.enabled && !protectionRunning) {
+            InsetGroup {
+                GroupRow(
+                    title = stringResource(R.string.child_protection_title),
+                    subtitle = stringResource(R.string.child_protection_sub),
+                    icon = Icons.Outlined.Shield,
+                    iconTint = SfPalette.AuroraBlue,
+                    showChevron = true,
+                    onClick = actions::startScreenProtection
+                )
+            }
         }
 
         GlassCard(shape = Sf.groupShape, fillAlpha = 0.10f, padding = PaddingValues(vertical = 4.dp)) {

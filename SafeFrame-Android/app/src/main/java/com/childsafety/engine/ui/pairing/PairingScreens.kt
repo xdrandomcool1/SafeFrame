@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
+
+/** A pairing link opened from a message, waiting for the parent's pairing screen. */
+object PendingInvite {
+    val flow = kotlinx.coroutines.flow.MutableStateFlow<PairingInvite?>(null)
+    var value: PairingInvite?
+        get() = flow.value
+        set(v) { flow.value = v }
+}
 
 /** Why a pairing step failed, in words a parent can act on (same cases as the iOS app). */
 @Composable
@@ -245,6 +254,11 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     var pasteHint by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { if (!hasCamera) launcher.launch(Manifest.permission.CAMERA) }
+    // A tapped pairing link counts like a scanned QR code.
+    val linked by PendingInvite.flow.collectAsState()
+    LaunchedEffect(linked) {
+        linked?.let { PendingInvite.value = null; if (scanned == null && emoji == null && it.sid !in rejected) scanned = it }
+    }
     LaunchedEffect(scanned) {
         val invite = scanned ?: return@LaunchedEffect
         val api = FamilySync.api ?: return@LaunchedEffect
@@ -388,12 +402,25 @@ private fun QrScanner(modifier: Modifier, onCode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
+    val bound = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    val latestOnCode by androidx.compose.runtime.rememberUpdatedState(onCode)
+    // The scanner leaves the screen as soon as a code is accepted. The camera is bound to the
+    // activity's lifecycle, so it must be unbound here first: shutting the analysis executor down
+    // while the camera still delivered frames threw RejectedExecutionException (the crash after
+    // scanning the child's QR code).
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { bound[0]?.unbindAll() }
+            executor.shutdown()
+        }
+    }
     AndroidView(modifier = modifier, factory = { ctx ->
         val view = PreviewView(ctx)
         val providerFuture = ProcessCameraProvider.getInstance(ctx)
         providerFuture.addListener({
+            if (executor.isShutdown) return@addListener // already left the screen
             val provider = providerFuture.get()
+            bound[0] = provider
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
             val scanner = BarcodeScanning.getClient(
                 com.google.mlkit.vision.barcode.BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
@@ -403,11 +430,13 @@ private fun QrScanner(modifier: Modifier, onCode: (String) -> Unit) {
                 val media = proxy.image
                 if (media == null) { proxy.close(); return@setAnalyzer }
                 scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
-                    .addOnSuccessListener { codes -> codes.firstNotNullOfOrNull { it.rawValue }?.let(onCode) }
+                    .addOnSuccessListener { codes -> codes.firstNotNullOfOrNull { it.rawValue }?.let { latestOnCode(it) } }
                     .addOnCompleteListener { proxy.close() }
             }
-            provider.unbindAll()
-            provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            runCatching {
+                provider.unbindAll()
+                provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            }
         }, ContextCompat.getMainExecutor(context))
         view
     })

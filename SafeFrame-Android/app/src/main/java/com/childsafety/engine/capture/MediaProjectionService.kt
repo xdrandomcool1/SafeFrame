@@ -85,6 +85,7 @@ class MediaProjectionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        com.childsafety.engine.family.FamilyStore.init(this)
         overlayManager = SafetyOverlayManager(this)
         policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
@@ -111,6 +112,8 @@ class MediaProjectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                stopRequested = false
+                ProtectionController.cancelReminder(this)
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -142,6 +145,7 @@ class MediaProjectionService : Service() {
                 }
             }
             ACTION_STOP -> {
+                stopRequested = true
                 AppLogger.i("MediaProjectionService", "Stopping protection service")
                 stopCapture()
                 stopSelf()
@@ -152,8 +156,15 @@ class MediaProjectionService : Service() {
             ACTION_DISMISS_TEST_STACK -> {
                 overlayManager.dismissAllOverlays()
             }
+            else -> if (!isServiceRunning) {
+                // A restart without the user's screen-capture grant cannot capture anything:
+                // ask the child's phone to allow it again instead of running an empty service.
+                ProtectionController.remindIfNeeded(this)
+                stopSelf()
+            }
         }
-        return START_STICKY
+        // The capture grant is single-use, so a system restart could not resume capturing.
+        return START_NOT_STICKY
     }
 
     private fun startForegroundWithNotification() {
@@ -209,8 +220,11 @@ class MediaProjectionService : Service() {
         // Must register MediaProjection.Callback BEFORE calling createVirtualDisplay()
         val callback = object : MediaProjection.Callback() {
             override fun onStop() {
-                // Do not stopSelf() here: prevents premature service shutdown when the phone screen turns off.
-                // The service remains active in foreground until explicitly stopped via parental PIN.
+                // The system ended the capture ("Stop sharing", another app took the projection,
+                // or the OS revoked it). The virtual display is dead, so tear down instead of
+                // pretending to protect, tell the parent, and ask the child to allow it again.
+                if (stopRequested) return
+                mainHandler.post { onCaptureEndedBySystem() }
             }
         }
         projectionCallback = callback
@@ -255,6 +269,33 @@ class MediaProjectionService : Service() {
             null,
             handler
         )
+    }
+
+    private val mainHandler = Handler(android.os.Looper.getMainLooper())
+
+    // Set when SafeFrame itself stops capture (parent's "off", PIN-protected stop, wipe).
+    @Volatile
+    private var stopRequested = false
+
+    private fun onCaptureEndedBySystem() {
+        if (stopRequested || !isServiceRunning) return
+        AppLogger.i("MediaProjectionService", "Capture ended by the system")
+        stopCapture()
+        val interactive = (getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
+        if (ProtectionController.wanted()) {
+            // Only a stop while the phone is in use is news for the parent (not a screen lock).
+            if (interactive) {
+                com.childsafety.engine.family.FamilyStore.recordSignal(
+                    com.childsafety.engine.family.SignalCategory.SCREEN_PROTECTION_OFF,
+                    com.childsafety.engine.family.Severity.HIGH
+                )
+            }
+            ProtectionController.remind(this)
+            // The signal and "not running" reach the parent now, not at the next 15-minute round.
+            com.childsafety.engine.sync.FamilySync.syncNow()
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun stopCapture() {

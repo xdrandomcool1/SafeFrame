@@ -1,0 +1,219 @@
+package com.childsafety.engine.ui.parent
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.childsafety.engine.R
+import com.childsafety.engine.family.FamilyState
+import com.childsafety.engine.family.ScanFrequency
+import com.childsafety.engine.family.ScreenProtection
+import com.childsafety.engine.sync.FamilyActions
+import com.childsafety.engine.ui.components.GroupRow
+import com.childsafety.engine.ui.components.InsetGroup
+import com.childsafety.engine.ui.components.Page
+import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.SummaryCard
+import com.childsafety.engine.ui.components.ToggleRow
+import com.childsafety.engine.ui.theme.Sf
+
+/**
+ * Parent phone: the AI screen protection on the child's phone. On/off, how often the model looks
+ * at the screen, and which of the child's apps it watches. Every change goes to the child's phone
+ * end-to-end encrypted (FamilyActions.updateProtection); the child's phone applies it.
+ */
+@Composable
+fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit) {
+    val p = state.protection
+    fun change(transform: (ScreenProtection) -> ScreenProtection) = FamilyActions.updateProtection(transform(state.protection))
+    val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
+
+    Page(
+        title = stringResource(R.string.ai_title),
+        subtitle = stringResource(R.string.ai_subtitle),
+        backLabel = backLabel,
+        onBack = onBack
+    ) {
+        SummaryCard(
+            label = stringResource(R.string.ai_status_label, name),
+            value = stringResource(
+                when {
+                    !p.enabled -> R.string.state_off
+                    state.childProtectionRunning == true -> R.string.ai_status_running
+                    state.childProtectionRunning == false -> R.string.ai_status_waiting
+                    else -> R.string.ai_status_unknown
+                }
+            ),
+            detail = when {
+                !p.enabled -> stringResource(R.string.ai_status_off_detail)
+                state.childProtectionRunning == true -> stringResource(R.string.ai_status_running_detail)
+                else -> stringResource(R.string.ai_status_waiting_detail, name)
+            }
+        )
+        Spacer(Modifier.height(Sf.groupGap))
+
+        InsetGroup(footer = stringResource(R.string.ai_toggle_footer)) {
+            ToggleRow(
+                title = stringResource(R.string.ai_toggle),
+                subtitle = stringResource(R.string.ai_toggle_sub),
+                icon = Icons.Outlined.Shield,
+                checked = p.enabled,
+                onCheckedChange = { on -> change { it.copy(enabled = on) } }
+            )
+        }
+
+        if (p.enabled) {
+            InsetGroup(header = stringResource(R.string.ai_freq_header), footer = stringResource(R.string.ai_freq_footer)) {
+                ScanFrequency.entries.forEachIndexed { i, f ->
+                    if (i > 0) RowDivider(inset = false)
+                    GroupRow(
+                        title = stringResource(frequencyTitle(f)),
+                        subtitle = stringResource(frequencySubtitle(f)),
+                        onClick = { if (p.frequency != f) change { it.copy(frequency = f) } },
+                        trailing = {
+                            RadioButton(
+                                selected = p.frequency == f,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = Sf.colors.accent, unselectedColor = Sf.colors.secondary)
+                            )
+                        }
+                    )
+                }
+            }
+
+            AppsSection(state, p, ::change)
+        }
+    }
+}
+
+@Composable
+private fun AppsSection(state: FamilyState, p: ScreenProtection, change: ((ScreenProtection) -> ScreenProtection) -> Unit) {
+    InsetGroup(header = stringResource(R.string.ai_apps_header), footer = stringResource(R.string.ai_apps_footer)) {
+        ToggleRow(
+            title = stringResource(R.string.ai_apps_all),
+            subtitle = stringResource(R.string.ai_apps_all_sub),
+            icon = Icons.Outlined.Apps,
+            checked = p.allApps,
+            onCheckedChange = { on -> change { it.copy(allApps = on) } }
+        )
+        if (!p.allApps) {
+            RowDivider(inset = false)
+            GroupRow(
+                title = stringResource(R.string.ai_apps_selected),
+                value = pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size)
+            )
+        }
+    }
+
+    if (p.allApps) return
+
+    if (p.watchedApps.isEmpty()) {
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.ai_apps_none_title),
+                subtitle = stringResource(R.string.ai_apps_none_sub),
+                icon = Icons.Outlined.WarningAmber,
+                iconTint = Sf.colors.attention
+            )
+        }
+    }
+
+    val apps = state.childApps
+    var query by rememberSaveable { mutableStateOf("") }
+    if (apps.size > 8) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(40) },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = Sf.colors.secondary) },
+            placeholder = { Text(stringResource(R.string.ai_apps_search), color = Sf.colors.secondary) },
+            shape = Sf.groupShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Sf.colors.ink,
+                unfocusedTextColor = Sf.colors.ink,
+                focusedBorderColor = Sf.colors.accent,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                cursorColor = Sf.colors.accent,
+                focusedContainerColor = Color.White.copy(alpha = 0.06f),
+                unfocusedContainerColor = Color.White.copy(alpha = 0.06f)
+            ),
+            modifier = Modifier.fillMaxWidth().padding(bottom = Sf.groupGap)
+        )
+    }
+
+    InsetGroup(footer = stringResource(R.string.ai_apps_list_footer)) {
+        if (apps.isEmpty()) {
+            GroupRow(title = stringResource(R.string.ai_apps_empty), subtitle = stringResource(R.string.ai_apps_empty_sub))
+        } else {
+            val q = query.trim().lowercase()
+            // Chosen apps first, so the parent sees the selection without scrolling.
+            val shown = apps.filter { q.isEmpty() || it.label.lowercase().contains(q) }
+                .sortedWith(compareBy({ it.packageName !in p.watchedApps }, { it.label.lowercase() }))
+            if (shown.isEmpty()) GroupRow(title = stringResource(R.string.ai_apps_no_match))
+            shown.forEachIndexed { i, app ->
+                if (i > 0) RowDivider(inset = false)
+                val checked = app.packageName in p.watchedApps
+                GroupRow(
+                    title = app.label,
+                    onClick = {
+                        change {
+                            val set = if (app.packageName in it.watchedApps) it.watchedApps - app.packageName else it.watchedApps + app.packageName
+                            it.copy(watchedApps = set)
+                        }
+                    },
+                    trailing = {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(checkedColor = Sf.colors.accent, checkmarkColor = Sf.colors.onAccent)
+                        )
+                    }
+                )
+            }
+        }
+        RowDivider(inset = false)
+        GroupRow(
+            title = stringResource(R.string.ai_apps_refresh),
+            icon = Icons.Outlined.Refresh,
+            onClick = FamilyActions::requestAppList
+        )
+    }
+}
+
+fun frequencyTitle(f: ScanFrequency): Int = when (f) {
+    ScanFrequency.REALTIME -> R.string.ai_freq_realtime
+    ScanFrequency.BALANCED -> R.string.ai_freq_balanced
+    ScanFrequency.SAVER -> R.string.ai_freq_saver
+    ScanFrequency.LOW -> R.string.ai_freq_low
+}
+
+fun frequencySubtitle(f: ScanFrequency): Int = when (f) {
+    ScanFrequency.REALTIME -> R.string.ai_freq_realtime_sub
+    ScanFrequency.BALANCED -> R.string.ai_freq_balanced_sub
+    ScanFrequency.SAVER -> R.string.ai_freq_saver_sub
+    ScanFrequency.LOW -> R.string.ai_freq_low_sub
+}

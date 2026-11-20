@@ -4,6 +4,7 @@ import com.childsafety.engine.core.sync.Incoming
 import com.childsafety.engine.core.sync.WireMessage
 import com.childsafety.engine.family.Agreement
 import com.childsafety.engine.family.AppCategory
+import com.childsafety.engine.family.ChildApp
 import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
@@ -12,6 +13,8 @@ import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Limits
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.RequestStatus
+import com.childsafety.engine.family.ScanFrequency
+import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.Schedule
 import com.childsafety.engine.family.Severity
@@ -55,12 +58,16 @@ object FamilyActions {
      * Today's minutes for the parent's "Ma". Sent only when something changed, or at most every
      * 15 minutes as a keep-alive; returns the fingerprint to remember.
      */
-    fun heartbeat(usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long, now: Long = System.currentTimeMillis()): Pair<String, Long>? {
+    fun heartbeat(
+        usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
+        now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false
+    ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
         val body = JSONObject().put("usedMinutes", usedMinutes).put("dayKey", LimitPolicy.dayKey(now)).put("week", JSONArray(week))
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
+            .put("screenProtection", protectionRunning)
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
         FamilySync.send(WireMessage.HEARTBEAT, body, deliverNow = false)
@@ -78,7 +85,37 @@ object FamilyActions {
         )
     }
 
+    /**
+     * Child phone: the launcher apps for the parent's protection picker (package + name only).
+     * Sent when the list changed or the parent asked for it; returns the new fingerprint, or null
+     * when nothing was sent.
+     */
+    fun sendAppList(apps: List<ChildApp>, lastFingerprint: String?): String? {
+        if (FamilyStore.state.value.role != DeviceRole.CHILD) return null
+        val sorted = apps.distinctBy { it.packageName }.sortedBy { it.packageName }.take(MAX_APPS)
+        val fingerprint = sorted.joinToString("|") { it.packageName + "=" + it.label }
+        if (fingerprint == lastFingerprint) return null
+        val list = JSONArray()
+        sorted.forEach { list.put(JSONObject().put("p", it.packageName).put("l", it.label.take(60))) }
+        FamilySync.send(WireMessage.APP_LIST, JSONObject().put("apps", list).put("at", System.currentTimeMillis()), deliverNow = false)
+        return fingerprint
+    }
+
+    private const val MAX_APPS = 400
+
     // --- parent (or the local parent mode on the child's phone) ---
+
+    /** Parent phone: AI screen protection on/off, which apps and how often, to the child's phone. */
+    fun updateProtection(protection: ScreenProtection, now: Long = System.currentTimeMillis()) {
+        val p = protection.copy(revision = now)
+        FamilyStore.update { it.copy(protection = p) }
+        FamilySync.send(WireMessage.PROTECTION_UPDATE, JSONObject().put("protection", protectionJson(p)))
+    }
+
+    /** Parent phone: ask the child's phone for its app list again (refresh in the picker). */
+    fun requestAppList() {
+        FamilySync.send(WireMessage.APP_LIST_REQUEST, JSONObject().put("at", System.currentTimeMillis()))
+    }
 
     fun answer(requestId: Long, approve: Boolean, granted: Int? = null) {
         val request = FamilyStore.state.value.requests.firstOrNull { it.id == requestId } ?: return
@@ -146,6 +183,10 @@ object FamilyActions {
         data class Answered(val approved: Boolean, val minutes: Int) : Effect
         data object LimitsChanged : Effect
         data object LocationUpdated : Effect
+        /** Child phone: the parent changed the AI screen protection. */
+        data class ProtectionChanged(val protection: ScreenProtection) : Effect
+        /** Child phone: the parent wants the app list again. */
+        data object AppListRequested : Effect
         /** Applied by SyncRunner, which has a Context for the PIN vault. */
         data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
         data object None : Effect
@@ -222,9 +263,32 @@ object FamilyActions {
                     effect = Effect.LocationUpdated
                 }
             }
+            WireMessage.PROTECTION_UPDATE -> if (role == DeviceRole.CHILD) {
+                b.optJSONObject("protection")?.let { o ->
+                    val p = parseProtection(o)
+                    // A late, older edit never overrides a newer one.
+                    if (p.revision >= FamilyStore.state.value.protection.revision) {
+                        FamilyStore.update { it.copy(protection = p) }
+                        effect = Effect.ProtectionChanged(p)
+                    }
+                }
+            }
+            WireMessage.APP_LIST -> if (role == DeviceRole.PARENT) {
+                val a = b.optJSONArray("apps") ?: JSONArray()
+                val apps = (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    val pkg = o.optString("p")
+                    if (pkg.isBlank()) null else ChildApp(pkg, o.optString("l").ifBlank { pkg })
+                }.sortedBy { it.label.lowercase() }
+                FamilyStore.update { it.copy(childApps = apps) }
+            }
+            WireMessage.APP_LIST_REQUEST -> if (role == DeviceRole.CHILD) {
+                effect = Effect.AppListRequested
+            }
             WireMessage.HEARTBEAT -> if (role == DeviceRole.PARENT) {
                 FamilyStore.update { s ->
                     s.copy(
+                        childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
                         childName = b.optString("childName").ifBlank { s.childName },
                         limits = s.limits.copy(dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)),
                         bonusMinutes = b.optInt("bonusMinutes", s.bonusMinutes),
@@ -263,6 +327,24 @@ object FamilyActions {
             blockedCategories = (o.optJSONArray("blockedCategories") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
             }
+        )
+    }
+
+    fun protectionJson(p: ScreenProtection): JSONObject = JSONObject()
+        .put("enabled", p.enabled)
+        .put("allApps", p.allApps)
+        .put("apps", JSONArray(p.watchedApps.sorted()))
+        .put("frequency", p.frequency.name)
+        .put("revision", p.revision)
+
+    fun parseProtection(o: JSONObject): ScreenProtection {
+        val apps = o.optJSONArray("apps") ?: JSONArray()
+        return ScreenProtection(
+            enabled = o.optBoolean("enabled"),
+            allApps = o.optBoolean("allApps", true),
+            watchedApps = (0 until apps.length()).map { apps.optString(it) }.filter { it.isNotBlank() }.toSet(),
+            frequency = ScanFrequency.from(o.optString("frequency")),
+            revision = o.optLong("revision")
         )
     }
 

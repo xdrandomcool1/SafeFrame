@@ -86,7 +86,7 @@
     <string-array name="watch_items">
         <item>Mennyi ideig van nyitva egy app</item>
         <item>Írás közben: bántás, titkolózás, személyes adatok, önbántás</item>
-        <item>Ha bekapcsolod: felnőtt tartalmú képek a képernyőn</item>
+        <item>Ha a szülő bekapcsolja: felnőtt tartalmú képek a kiválasztott appokban. Az AI a telefonon fut, a képet senki nem látja.</item>
     </string-array>
     <string name="never_header">Amit soha nem lát és nem küld el</string>
     <string-array name="never_items">
@@ -103,6 +103,8 @@
         <item>A több időre vonatkozó kéréseid</item>
         <item>Hol vagy és milyen gyorsan haladsz, ha engedélyezted</item>
         <item>Ha kikapcsolod a törlés elleni védelmet</item>
+        <item>Az appjaid neve, hogy kiválaszthassa, mit nézzen a képernyővédelem</item>
+        <item>Ha a képernyővédelem eltakart valamit vagy leállt, időponttal</item>
     </string-array>
     <string name="parent_sees_footer">Egy jelzés így néz ki: „Zaklatás · 21:40 · magas”. Hogy mi volt az üzenetben, azt senki nem látja.</string>
     <string name="transparency_subtitle">Ezt mindig megnézheted. Ha valami nem tiszta, kérdezd meg a szüleidet.</string>
@@ -218,7 +220,7 @@
         <item>Hogyan törölhetem?</item>
     </string-array>
     <string-array name="privacy_bodies">
-        <item>A tartalom csak ezen a telefonon. Az internetet kizárólag a titkosított családi szinkron használja: téma, időpont és percek, soha szöveg.</item>
+        <item>A tartalom csak ezen a telefonon. Az internetet kizárólag a titkosított családi szinkron használja: téma, időpont, percek, a képernyővédelem beállítása és az appok neve, soha szöveg vagy kép.</item>
         <item>A beállításokat, a megállapodást, a több időre vonatkozó kéréseket és a jelzéseket (téma, időpont, súlyosság). A PIN-t titkosítva, a telefon biztonsági tárolójában.</item>
         <item>Üzeneteket, begépelt szöveget, képernyőképeket, helyadatot. A képernyővédelem a képeket csak a memóriában nézi meg, és azonnal eldobja.</item>
         <item>Beállítások › Minden adat törlése. Ha törlöd az appot, minden adata vele együtt törlődik.</item>
@@ -283,7 +285,7 @@
     <string name="screen_battery_title">Futás a háttérben</string>
     <string name="screen_battery_why">Különben egyes telefonok leállítják a védelmet.</string>
     <string name="screen_how_header">Hogyan működik</string>
-    <string name="screen_how_1">Másodpercenként néhányszor megnézi a képernyőt.</string>
+    <string name="screen_how_1">A szülő által választott appokban, a választott gyakorisággal nézi a képernyőt.</string>
     <string name="screen_how_2">Ha felnőtt tartalmat lát, egy sima felülettel eltakarja.</string>
     <string name="screen_how_3">Ha nem változik a kép, ritkábban néz, hogy kímélje az akkut.</string>
     <string name="screen_how_footer">Ha a felismerés hibázik, inkább takar, mint hogy átengedjen.</string>
@@ -296,8 +298,6 @@
     <string name="service_notification_title">Képernyővédelem bekapcsolva</string>
     <string name="service_notification_text">A képernyőt a telefonon belül elemzi.</string>
     <string name="channel_protection_description">A képernyővédelem állapota</string>
-    <string name="watchdog_title">A képernyővédelem leállt</string>
-    <string name="watchdog_text">Koppints ide a visszakapcsoláshoz.</string>
 
     <!-- Limit guard and block screen -->
     <string name="guard_channel">Időkorlát</string>
@@ -512,4 +512,51 @@
     <string name="diag_location_none">Még nem érkezett helyzet</string>
     <string name="diag_sync_now">Szinkron most</string>
     <string name="diag_sending">Küldés…</string>
+
+    <!-- AI screen protection (parent picker, child reminder) -->
+    <string name="ai_title">AI képernyővédelem</string>
+    <string name="ai_subtitle">A gyerek telefonján egy AI modell fekete takarással eltakarja a felnőtt tartalmat, más appok felett is.</string>
+    <string name="ai_status_label">%1$s telefonján</string>
+    <string name="ai_status_running">Fut</string>
+    <string name="ai_status_waiting">Engedélyre vár</string>
+    <string name="ai_status_unknown">Még nincs válasz</string>
+    <string name="ai_status_off_detail">Kapcsold be, és válaszd ki, mely appokat és milyen gyakran nézze.</string>
+    <string name="ai_status_running_detail">A modell a telefonon fut. Kép soha nem hagyja el a telefont.</string>
+    <string name="ai_status_waiting_detail">%1$s telefonján értesítés jelent meg: a képernyő elemzését ott kell egyszer engedélyezni.</string>
+    <string name="ai_toggle">Bekapcsolva</string>
+    <string name="ai_toggle_sub">A felnőtt tartalmat fekete négyzet takarja</string>
+    <string name="ai_toggle_footer">Az Android a gyerek telefonján kér engedélyt a képernyő elemzéséhez, újraindítás után újra. Ha a védelem használat közben leáll, jelzést kapsz.</string>
+    <string name="ai_freq_header">Milyen gyakran nézze?</string>
+    <string name="ai_freq_footer">A ritkább ellenőrzés kevesebb akkut fogyaszt, de lassabban takar, amikor új kép jelenik meg.</string>
+    <string name="ai_freq_realtime">Folyamatos</string>
+    <string name="ai_freq_realtime_sub">Másodpercenként 2–8-szor, a mozgástól függően</string>
+    <string name="ai_freq_balanced">Kiegyensúlyozott</string>
+    <string name="ai_freq_balanced_sub">Legfeljebb másodpercenként kétszer</string>
+    <string name="ai_freq_saver">Takarékos</string>
+    <string name="ai_freq_saver_sub">Másodpercenként egyszer</string>
+    <string name="ai_freq_low">Ritka</string>
+    <string name="ai_freq_low_sub">Kétmásodpercenként</string>
+    <string name="ai_apps_header">Mely appokat nézze?</string>
+    <string name="ai_apps_footer">Amelyik app nincs kiválasztva, abban az AI semmit nem néz.</string>
+    <string name="ai_apps_all">Minden app</string>
+    <string name="ai_apps_all_sub">A SafeFrame saját képernyőit kivéve</string>
+    <string name="ai_apps_selected">Kiválasztva</string>
+    <string name="ai_apps_none_title">Nincs kiválasztott app</string>
+    <string name="ai_apps_none_sub">Így a védelem egyik appban sem néz. Jelölj be legalább egyet.</string>
+    <string name="ai_apps_search">Keresés az appok között</string>
+    <string name="ai_apps_list_footer">A gyerek telefonjáról csak az appok neve jön át, az nem, mit csinál bennük.</string>
+    <string name="ai_apps_empty">Még nincs applista</string>
+    <string name="ai_apps_empty_sub">A gyerek telefonja a következő szinkronnál küldi el. Koppints a frissítésre.</string>
+    <string name="ai_apps_no_match">Nincs ilyen nevű app</string>
+    <string name="ai_apps_refresh">Lista frissítése</string>
+    <string name="ai_limits_header">Képernyővédelem</string>
+    <string name="ai_limits_footer">Melyik appokban és milyen gyakran nézze az AI a gyerek képernyőjét.</string>
+    <string name="signal_screen_protection_off">Leállt a képernyővédelem</string>
+    <string name="protection_remind_title">Kapcsold be a képernyővédelmet</string>
+    <string name="protection_remind_text">A szülőd bekapcsolta. Koppints ide, és az Android ablakában válaszd az „Indítás most” gombot.</string>
+    <string name="child_protection_title">Képernyővédelem</string>
+    <string name="child_protection_sub">A szülőd bekapcsolta. Koppints, és az Android rákérdez.</string>
+    <string name="screen_parent_setting">A szülő beállítása</string>
+    <string name="screen_parent_off">A szülő nem kapcsolta be</string>
+    <string name="screen_parent_footer">Hogy mely appokat és milyen gyakran nézze, azt a szülő telefonján lehet beállítani.</string>
 </resources>
