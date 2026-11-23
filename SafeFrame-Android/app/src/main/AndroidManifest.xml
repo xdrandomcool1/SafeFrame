@@ -38,6 +38,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Self-update from our own relay (update/AppUpdater.kt): only SafeFrame itself, checked
+         against the published SHA-256 and the installed app's signing key. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Package visibility: list launcher apps for "always allowed" and read app categories -->
     <queries>
         <intent>
@@ -239,6 +243,11 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- PackageInstaller result of a self-update -->
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".service.BootReceiver"
             android:enabled="true"
@@ -246,6 +255,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <!-- After a self-update the old process is gone: restart the same things -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

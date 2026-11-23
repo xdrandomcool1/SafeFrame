@@ -40,12 +40,16 @@ class ChangeDetector(
 
     private var consecutiveStaticFrames = 0
 
+    /** Score of the last [hasChanged] call (most-changed block's average luma delta). */
+    var lastScore: Float = 0f
+        private set
+
     /**
      * Inspects a downscaled preview bitmap.
      * Returns true if visual content changed significantly compared to previous frame.
      */
     @Synchronized
-    fun hasChanged(scaledBitmap: Bitmap): Pair<Boolean, Float> {
+    fun hasChanged(scaledBitmap: Bitmap): Boolean {
         if (scaledBitmap.width != lowResWidth || scaledBitmap.height != lowResHeight) {
             lowResCanvas.drawBitmap(scaledBitmap, null, dstRect, lowResPaint)
             lowResBitmap.getPixels(pixelIntBuffer, 0, lowResWidth, 0, 0, lowResWidth, lowResHeight)
@@ -59,7 +63,7 @@ class ChangeDetector(
      * Scores one low-res ARGB frame ([lowResWidth] x [lowResHeight]) against the previous one.
      */
     @Synchronized
-    internal fun evaluatePixels(pixels: IntArray): Pair<Boolean, Float> {
+    internal fun evaluatePixels(pixels: IntArray): Boolean {
         val prev = previousLumaBuffer
         java.util.Arrays.fill(blockSums, 0L)
 
@@ -86,7 +90,8 @@ class ChangeDetector(
             // First frame: initialize buffer
             previousLumaBuffer = currentLumaBuffer.clone()
             consecutiveStaticFrames = 0
-            return Pair(true, 100f)
+            lastScore = 100f
+            return true
         }
 
         // Max of per-block average deltas: any single region changing is enough to trigger
@@ -103,7 +108,8 @@ class ChangeDetector(
             consecutiveStaticFrames++
         }
 
-        return Pair(changed, averageDelta)
+        lastScore = averageDelta
+        return changed
     }
 
     fun getConsecutiveStaticFrames(): Int = consecutiveStaticFrames

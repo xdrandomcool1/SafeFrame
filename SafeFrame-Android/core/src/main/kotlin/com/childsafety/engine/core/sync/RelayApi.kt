@@ -62,9 +62,34 @@ class RelayApi(
 ) {
     private val base = baseUrl.trimEnd('/')
 
+    /**
+     * Server time minus this phone's clock, learnt from a "stale" answer. A phone whose clock is
+     * off (or was changed on purpose) would otherwise fail every signed call.
+     */
+    @Volatile
+    var clockOffsetMs: Long = 0L
+        private set
+
     fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
         val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
-        val ts = clock().toString()
+        val res = send(method, path, bytes)
+        if (res.status == 401) {
+            val err = runCatching { res.json() }.getOrNull()
+            val serverTime = err?.optLong("serverTime", 0L) ?: 0L
+            if (err?.optString("error") == "stale" && serverTime > 0L) {
+                clockOffsetMs = serverTime - clock()
+                // A fresh nonce and timestamp: the rejected request never used its nonce.
+                val retry = send(method, path, bytes)
+                if (!retry.ok) throw RelayException(retry.status, runCatching { retry.json().optString("error") }.getOrDefault(""))
+                return retry.json()
+            }
+        }
+        if (!res.ok) throw RelayException(res.status, runCatching { res.json().optString("error") }.getOrDefault(""))
+        return res.json()
+    }
+
+    private fun send(method: String, path: String, bytes: ByteArray?): HttpResponse {
+        val ts = (clock() + clockOffsetMs).toString()
         val nonce = WireCrypto.b64u(WireCrypto.randomBytes(16))
         val canonical = WireCrypto.canonicalRequest(method, path, ts, nonce, bytes ?: ByteArray(0))
         val headers = mapOf(
@@ -73,9 +98,7 @@ class RelayApi(
             "x-sf-nonce" to nonce,
             "x-sf-signature" to WireCrypto.b64u(identity.signing.sign(canonical.toByteArray(Charsets.UTF_8)))
         )
-        val res = transport.execute(method, base + path, headers, bytes)
-        if (!res.ok) throw RelayException(res.status, runCatching { res.json().optString("error") }.getOrDefault(""))
-        return res.json()
+        return transport.execute(method, base + path, headers, bytes)
     }
 
     // --- devices ---

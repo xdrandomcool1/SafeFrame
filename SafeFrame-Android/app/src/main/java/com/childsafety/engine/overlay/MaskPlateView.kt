@@ -1,10 +1,14 @@
 package com.childsafety.engine.overlay
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.policy.ResolvedMaskRegion
 
 /**
@@ -40,8 +44,37 @@ class MaskPlateView(context: Context) : View(context) {
      */
     override fun isOpaque(): Boolean = true
 
+    // Debug label (OverlayDebug): category and model confidence, drawn only while switched on.
+    private val density = resources.displayMetrics.density
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 13f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+    }
+    private var label: String? = null
+
     fun setRegion(region: ResolvedMaskRegion) {
         this.currentRegion = region
+        val newLabel = if (OverlayDebug.showConfidence(context)) debugLabel(region) else null
+        if (newLabel != label) {
+            label = newLabel
+            setWillNotDraw(newLabel == null)
+            invalidate()
+        }
+    }
+
+    /** e.g. "BREAST_COVERED 41% (≥38%)": the class, the model's score and the class threshold. */
+    private fun debugLabel(region: ResolvedMaskRegion): String {
+        val pct = (region.confidence * 100).toInt()
+        val cls = region.classId
+        if (cls !in PreciseSpatialDetector.CLASS_LABELS.indices) return "${region.category.name} $pct%"
+        val threshold = (PreciseSpatialDetector.getPerClassThreshold(cls) * 100).toInt()
+        return "${PreciseSpatialDetector.CLASS_LABELS[cls]} $pct% (≥$threshold%)"
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val text = label ?: return
+        canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion

@@ -115,7 +115,7 @@ fun AccountSection(onShowCode: (String) -> Unit) {
                         onShowCode(ParentAccount.enableBackup(context))
                     }
                 }),
-                trailing = { if (busy) CircularProgressIndicator(color = SfPalette.Lamp, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).height(20.dp)) }
+                trailing = { if (busy) CircularProgressIndicator(color = SfPalette.Primary, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).height(20.dp)) }
             )
         } else {
             GroupRow(
@@ -155,13 +155,13 @@ fun BackupCodeScreen(code: String, onDone: () -> Unit) {
             Text(stringResource(R.string.account_code_body), style = MaterialTheme.typography.bodyLarge, color = Sf.text75)
             Spacer(Modifier.height(24.dp))
             Text(
-                code, fontSize = 30.sp, letterSpacing = 3.sp, fontFamily = com.childsafety.engine.ui.theme.SfMono, fontWeight = FontWeight.Medium,
+                code, fontSize = 30.sp, letterSpacing = 3.sp, fontFamily = com.childsafety.engine.ui.theme.SfSans, fontWeight = FontWeight.Medium,
                 color = Sf.colors.ink, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().surface(Sf.groupShape).border(1.dp, SfPalette.Lamp, Sf.groupShape).padding(vertical = 26.dp)
+                modifier = Modifier.fillMaxWidth().surface(Sf.groupShape).border(1.dp, SfPalette.Primary, Sf.groupShape).padding(vertical = 26.dp)
             )
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(saved, onCheckedChange = { saved = it; if (it) haptics.confirm() }, colors = CheckboxDefaults.colors(checkedColor = SfPalette.Lamp, checkmarkColor = SfPalette.OnLamp))
+                Checkbox(saved, onCheckedChange = { saved = it; if (it) haptics.confirm() }, colors = CheckboxDefaults.colors(checkedColor = SfPalette.Primary, checkmarkColor = SfPalette.OnPrimary))
                 Text(stringResource(R.string.onb2_recovery_check), style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
             }
             Spacer(Modifier.height(24.dp))
@@ -214,13 +214,13 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.take(16) },
-                    placeholder = { Text("XXXX-XXXX-XXXX", color = Sf.colors.secondary, fontFamily = com.childsafety.engine.ui.theme.SfMono) },
+                    placeholder = { Text("XXXX-XXXX-XXXX", color = Sf.colors.secondary, fontFamily = com.childsafety.engine.ui.theme.SfSans) },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleLarge.copy(color = Sf.colors.ink, fontFamily = com.childsafety.engine.ui.theme.SfMono, textAlign = TextAlign.Center),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(color = Sf.colors.ink, fontFamily = com.childsafety.engine.ui.theme.SfSans, textAlign = TextAlign.Center),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     shape = Sf.buttonShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = SfPalette.Lamp, unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
+                        focusedBorderColor = SfPalette.Primary, unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
                         focusedContainerColor = SfPalette.Card, unfocusedContainerColor = SfPalette.Card, cursorColor = Sf.colors.ink
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -235,7 +235,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                 })
             }
         }
-        if (busy) CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (busy) CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
         accountError(error)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.attention) }
         CapsuleButton(stringResource(R.string.restore_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))

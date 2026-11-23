@@ -84,16 +84,15 @@ class DetectionMathTest {
         val detector = ChangeDetector(lowResWidth = w, lowResHeight = h, changeThreshold = 0.8f)
         val frame = IntArray(w * h) { 0xFF808080.toInt() }
 
-        assertTrue(detector.evaluatePixels(frame.copyOf()).first) // first frame always "changed"
-        assertFalse(detector.evaluatePixels(frame.copyOf()).first)
+        assertTrue(detector.evaluatePixels(frame.copyOf())) // first frame always "changed"
+        assertFalse(detector.evaluatePixels(frame.copyOf()))
         assertEquals(1, detector.getConsecutiveStaticFrames())
 
         // Change one 8x4 corner block only: global mean barely moves, the block must trigger
         val changed = frame.copyOf()
         for (y in 0 until 4) for (x in 0 until 8) changed[y * w + x] = 0xFFFFFFFF.toInt()
-        val (hasChanged, score) = detector.evaluatePixels(changed)
-        assertTrue(hasChanged)
-        assertTrue(score > 50f)
+        assertTrue(detector.evaluatePixels(changed))
+        assertTrue(detector.lastScore > 50f)
         assertEquals(0, detector.getConsecutiveStaticFrames())
     }
 

@@ -275,7 +275,7 @@ fun MinuteSlider(minutes: Int, onChange: (Int) -> Unit) {
             if (rtl) listOf(rightStart, size.width, 0f, leftEnd) else listOf(0f, leftEnd, rightStart, size.width)
         if (restTo - restFrom > 0f) drawRoundRect(SfPalette.Raised, Offset(restFrom, top), Size(restTo - restFrom, track), r)
         if (filledTo - filledFrom > 0f) {
-            drawRoundRect(SfPalette.Lamp, Offset(filledFrom, top), Size(filledTo - filledFrom, track), r)
+            drawRoundRect(SfPalette.Primary, Offset(filledFrom, top), Size(filledTo - filledFrom, track), r)
         }
         drawRoundRect(SfPalette.Ink, Offset(x - thumbW / 2, 0f), Size(thumbW, size.height), CornerRadius(thumbW / 2))
     }

@@ -44,6 +44,11 @@ SF1
 The server rejects timestamps more than **5 minutes** from its clock and any nonce already seen
 for that device in the last **10 minutes** (replay protection).
 
+A rejected timestamp answers `401 {"error": "stale", "serverTime": <ms>}`. The client stores
+`serverTime - localClock` as an offset, re-signs the same request once with a fresh nonce and
+uses the offset for every later call (`RelayApi.clockOffsetMs`), so a phone whose clock is wrong,
+or was changed on purpose, keeps syncing (since relay 1.2.0 / app 2.1.0).
+
 ## 3. Pairing
 
 ```

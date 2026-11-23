@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
 import type { GoogleVerifier } from './google.js';
 import { pushPayloadFor, type PushSender } from './push.js';
+import type { ReleaseSource } from './releases.js';
+import { detectionBatchSchema, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
 export const LIMITS = {
@@ -29,6 +31,10 @@ export interface AppDeps {
   rateLimitPerMinute?: number;
   /** Verifies Google ID tokens; absent = sign-in is off (`/accounts/*` answer 404). */
   google?: GoogleVerifier;
+  /** Android self-update files; absent = `/app/android/*` answer 404 (no_release). */
+  releases?: ReleaseSource;
+  /** Detection log for threshold tuning; absent = `/debug/detections*` answer 404. */
+  detections?: DetectionLog;
 }
 
 declare module 'fastify' {
@@ -57,6 +63,8 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** Extra fields for the error body (e.g. serverTime on a stale signature). */
+    readonly extra?: Record<string, unknown>,
   ) {
     super(code);
   }
@@ -132,12 +140,42 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (err instanceof HttpError) {
       // The error code only (e.g. self_pairing): enough to diagnose a client, no request data.
       req.log.info({ error: err.code }, 'request rejected');
-      return reply.status(err.status).send({ error: err.code });
+      return reply.status(err.status).send({ error: err.code, ...err.extra });
     }
     const status = err.statusCode ?? 500;
     if (status >= 500) app.log.error({ err: err.message }, 'unhandled');
     return reply.status(status).send({ error: status === 429 ? 'rate_limited' : status === 413 ? 'too_large' : 'error' });
   });
+
+  // --- Android self-update (public: the APK is no secret, and phones that are not paired yet update too) ---
+  app.get('/app/android/latest', async (req, reply) => {
+    const release = await deps.releases?.latest();
+    if (!release) throw new HttpError(404, 'no_release');
+    return reply.header('cache-control', 'no-cache').send({
+      versionCode: release.versionCode,
+      versionName: release.versionName,
+      sha256: release.sha256,
+      size: release.size,
+      notes: release.notes ?? '',
+      path: `/app/android/apk/${release.versionCode}`,
+    });
+  });
+
+  app.get<{ Params: { versionCode: string } }>(
+    '/app/android/apk/:versionCode',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const release = await deps.releases?.latest();
+      if (!release || String(release.versionCode) !== req.params.versionCode) throw new HttpError(404, 'no_release');
+      return reply
+        .header('content-type', 'application/vnd.android.package-archive')
+        .header('content-length', release.size)
+        .header('content-disposition', `attachment; filename="${release.file}"`)
+        // One URL per version: the bytes behind it never change.
+        .header('cache-control', 'public, max-age=31536000, immutable')
+        .send(deps.releases!.open(release));
+    },
+  );
 
   // --- signed-request auth ---
   async function checkSignature(req: FastifyRequest, ed25519Public: string): Promise<string> {
@@ -150,7 +188,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       throw new HttpError(401, 'unsigned');
     }
     const tsNum = Number(ts);
-    if (!/^\d{1,16}$/.test(ts) || Math.abs(now() - tsNum) > LIMITS.clockSkewMs) throw new HttpError(401, 'stale');
+    // A phone whose clock is off gets the server time back and re-signs with that offset, so a
+    // wrong (or deliberately changed) clock cannot cut the family's sync.
+    if (!/^\d{1,16}$/.test(ts) || Math.abs(now() - tsNum) > LIMITS.clockSkewMs) {
+      throw new HttpError(401, 'stale', { serverTime: now() });
+    }
     if (!/^[A-Za-z0-9_-]{22}$/.test(nonce)) throw new HttpError(401, 'bad_nonce');
     const canonical = canonicalRequest(req.method, req.url, ts, nonce, req.rawBody ?? Buffer.alloc(0));
     if (!verifyRequest(b64u.decode(ed25519Public), canonical, sig)) throw new HttpError(401, 'bad_signature');
@@ -175,12 +217,40 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // --- public ---
-  app.get('/health', async () => ({ ok: true, version: '1.1.0' }));
+  app.get('/health', async () => ({ ok: true, version: '1.4.1' }));
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
     return reply.type(registry.contentType).send(await registry.metrics());
   });
+
+  // --- detection log (threshold tuning; numbers only, never pixels) ---
+  app.post('/debug/detections', { bodyLimit: 512 * 1024 }, async (req, reply) => {
+    if (!deps.detections) throw new HttpError(404, 'detections_disabled');
+    const device = await auth(req);
+    const batch = parse(detectionBatchSchema, req.body);
+    await deps.detections.append(device.id, batch, now());
+    return reply.status(204).send();
+  });
+
+  // Read on the server only (like /metrics): nothing that came through Cloudflare.
+  app.get<{ Querystring: { days?: string; app?: string; format?: string } }>(
+    '/debug/detections/summary',
+    async (req, reply) => {
+      if (!deps.detections || req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+      const q = parse(
+        z.object({
+          days: z.coerce.number().int().min(1).max(30).default(7),
+          app: z.string().max(128).optional(),
+          format: z.enum(['json', 'text']).default('json'),
+        }),
+        req.query,
+      );
+      const summary = await deps.detections.summary(q.days, q.app, now());
+      if (q.format === 'text') return reply.type('text/plain; charset=utf-8').send(summaryText(summary));
+      return summary;
+    },
+  );
 
   // --- devices ---
   app.post('/devices', async (req, reply) => {
@@ -383,18 +453,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (cursor == null) return reply.status(200).send({ duplicate: true });
     relayed.inc();
 
+    // Push after answering: a slow or failing FCM call must not hold up the sender's sync round.
     const payload = pushPayloadFor(env.familyId, cursor, envelopeJson);
-    await Promise.all(
-      members
-        .filter((m) => m.deviceId !== device.id)
-        .map(async (m) => {
-          const target = await store.getDevice(m.deviceId);
-          if (!target) return;
-          const result = await push.send(target, payload);
-          pushes.inc({ platform: target.platform, result });
-          if (result === 'invalid_token') await store.setPushToken(target.id, null);
-        }),
-    );
+    const recipients = members.filter((m) => m.deviceId !== device.id);
+    void Promise.all(
+      recipients.map(async (m) => {
+        const target = await store.getDevice(m.deviceId);
+        if (!target) return;
+        const result = await push.send(target, payload);
+        pushes.inc({ platform: target.platform, result });
+        if (result === 'invalid_token') await store.setPushToken(target.id, null);
+      }),
+    ).catch((e: Error) => app.log.error({ err: e.message }, 'push failed'));
     return reply.status(201).send({ cursor });
   });
 

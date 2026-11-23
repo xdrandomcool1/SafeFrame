@@ -186,15 +186,15 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val STRIP = DpSize(250.dp, 50.dp)
         private val MEDIUM = DpSize(250.dp, 110.dp)
 
-        private fun c(v: Long) = ColorProvider(Color(v), Color(v))
-        // Same ramp as ui/theme/Theme.kt: graphite page, raised wells, ink text, the lamp accent.
-        private val Midnight = c(0xFF161513)
-        private val Glass = c(0xFF262421)
-        private val Track = c(0xFF262421)
-        private val White = c(0xFFEFE9DE)
-        private val Secondary = c(0xFFAAA398)
-        private val Mint = c(0xFFE8A44A)
-        private val Sunset = c(0xFFE8A44A)
+        private fun c(day: Long, night: Long) = ColorProvider(Color(day), Color(night))
+        // Same tokens as ui/theme/Theme.kt, light by day and dark by night.
+        private val Midnight = c(0xFFF8FAFC, 0xFF0F172A)
+        private val Glass = c(0xFFF1F5F9, 0xFF334155)
+        private val Track = c(0xFFE2E8F0, 0xFF334155)
+        private val White = c(0xFF0F172A, 0xFFF1F5F9)
+        private val Secondary = c(0xFF475569, 0xFFCBD5E1)
+        private val Mint = c(0xFF059669, 0xFF34D399)
+        private val Sunset = c(0xFFB45309, 0xFFFBBF24)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var pending: Job? = null

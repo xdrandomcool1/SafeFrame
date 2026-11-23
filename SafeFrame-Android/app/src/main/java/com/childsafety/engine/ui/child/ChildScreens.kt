@@ -238,6 +238,16 @@ fun TransparencyScreen(state: FamilyState, backLabel: String? = null, onBack: ((
                 title = stringResource(R.string.settings_nudges),
                 value = stringResource(if (state.keyboardNudges) R.string.state_on else R.string.state_off)
             )
+            RowDivider(inset = false)
+            // Honest about the debug detection log: the child sees when it is on.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            GroupRow(
+                title = stringResource(R.string.transparency_detection_log),
+                subtitle = stringResource(R.string.transparency_detection_log_sub),
+                value = stringResource(
+                    if (com.childsafety.engine.telemetry.DetectionLog.isEnabled(context)) R.string.state_on else R.string.state_off
+                )
+            )
         }
     }
 }

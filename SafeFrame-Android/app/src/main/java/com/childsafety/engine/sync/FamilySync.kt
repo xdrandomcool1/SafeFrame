@@ -28,53 +28,96 @@ import java.util.concurrent.TimeUnit
  * outbox/inbox to the relay. Envelopes are sealed with the family key before they are queued.
  */
 object FamilySync {
+    // First: isConfigured below is initialised from it.
+    private val BASE_URL = BuildConfig.SAFEFRAME_API_BASE_URL
     private lateinit var app: Context
     private lateinit var vault: SecureVault
-    lateinit var identity: DeviceIdentity
-        private set
-    var api: RelayApi? = null
-        private set
+
+    // Identity, relay client and engine need the Keystore (hundreds of ms on a cold start), so
+    // they are built once on first use, normally by the background thread init() starts. The
+    // main thread only ever touches the in-memory state below.
+    private var ready = false
+    private var _identity: DeviceIdentity? = null
+    private var _api: RelayApi? = null
     private var engine: SyncEngine? = null
 
+    // The decrypted family secrets, cached: every send, sync round and UI check used to
+    // decrypt them through the Keystore again.
+    @Volatile private var familyLoaded = false
+    @Volatile private var familyCache: FamilySecrets? = null
+
+    val identity: DeviceIdentity
+        get() { ensureReady(); return _identity!! }
+
+    val api: RelayApi?
+        get() { ensureReady(); return _api }
+
+    /** Cheap: set up only the app reference and the pairing flag; the Keystore work runs on a worker. */
     @Synchronized
     fun init(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
         vault = SecureVault(app)
-        connect()
-        _paired.value = family != null
-        schedulePeriodic()
+        // Whether a family is stored is known without decrypting it.
+        _paired.value = vault.contains(FAMILY)
+        Thread({
+            ensureReady()
+            _paired.value = family != null
+            schedulePeriodic()
+        }, "SafeFrame-SyncInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
 
     private val _paired = MutableStateFlow(false)
     /** Observable for the UI: without a pairing the app shows only the pairing screen. */
     val paired: StateFlow<Boolean> = _paired.asStateFlow()
 
+    @Synchronized
+    private fun ensureReady() {
+        if (ready) return
+        connect()
+        ready = true
+    }
+
     private fun connect() {
-        identity = loadOrCreateIdentity()
-        val base = BuildConfig.SAFEFRAME_API_BASE_URL
-        if (base.startsWith("https://") || base.startsWith("http://")) {
-            val relay = RelayApi(base, identity)
-            api = relay
+        val id = loadOrCreateIdentity()
+        _identity = id
+        _api = null
+        engine = null
+        if (isConfigured) {
+            val relay = RelayApi(BASE_URL, id)
+            _api = relay
             val store = FileSyncStore(File(app.noBackupFilesDir, "sync"))
-            engine = SyncEngine(relay, identity, { family }, store, store)
+            engine = SyncEngine(relay, id, { family }, store, store)
         }
     }
 
-    val isConfigured: Boolean get() = engine != null
+    /** Whether this build has a relay at all (empty base URL = offline build). */
+    val isConfigured: Boolean = BASE_URL.startsWith("https://") || BASE_URL.startsWith("http://")
 
     val family: FamilySecrets?
-        get() = vault.get(FAMILY)?.let { raw ->
-            runCatching {
-                val o = JSONObject(String(raw))
-                FamilySecrets(o.getString("familyId"), WireCrypto.unb64u(o.getString("key")))
-            }.getOrNull()
+        get() {
+            if (familyLoaded) return familyCache
+            synchronized(this) {
+                if (!familyLoaded) {
+                    familyCache = vault.get(FAMILY)?.let { raw ->
+                        runCatching {
+                            val o = JSONObject(String(raw))
+                            FamilySecrets(o.getString("familyId"), WireCrypto.unb64u(o.getString("key")))
+                        }.getOrNull()
+                    }
+                    familyLoaded = true
+                }
+                return familyCache
+            }
         }
 
-    val isPaired: Boolean get() = family != null
+    /** In-memory: safe to read from composition and per-minute loops. */
+    val isPaired: Boolean get() = _paired.value
 
     fun savePairing(secrets: FamilySecrets) {
         vault.put(FAMILY, JSONObject().put("familyId", secrets.familyId).put("key", WireCrypto.b64u(secrets.familyKey)).toString().toByteArray())
+        familyCache = secrets
+        familyLoaded = true
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
         syncNow()
@@ -86,6 +129,7 @@ object FamilySync {
      * inside the worker would loop).
      */
     fun send(type: String, body: JSONObject, deliverNow: Boolean = true) {
+        ensureReady()
         val e = engine ?: return
         if (family == null) return
         runCatching { e.send(type, body) }
@@ -94,6 +138,7 @@ object FamilySync {
 
     /** Called from SyncWorker on a background thread. */
     fun runSync(handle: (com.childsafety.engine.core.sync.Incoming) -> Unit): Boolean {
+        ensureReady()
         val e = engine ?: return true
         e.flush()
         if (family == null) return true
@@ -110,9 +155,12 @@ object FamilySync {
         runCatching { api?.eraseDevice() }
         vault.remove(FAMILY)
         vault.remove(IDENTITY)
+        familyCache = null
+        familyLoaded = true
         File(app.noBackupFilesDir, "sync").deleteRecursively()
         _paired.value = false
-        connect() // a fresh identity for a new start; the old one no longer exists on the relay
+        connect()
+        ready = true // a fresh identity for a new start; the old one no longer exists on the relay
     }
 
     fun syncNow() {

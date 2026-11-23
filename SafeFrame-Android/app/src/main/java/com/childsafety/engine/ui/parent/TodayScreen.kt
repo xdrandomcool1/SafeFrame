@@ -158,7 +158,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         }
 
         SectionHeader(stringResource(R.string.signals_title), large = true)
-        SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+        SurfaceCard(paper = true, padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
             val recent = state.signals.take(5)
             if (recent.isEmpty()) {
                 EmptyState(
@@ -225,11 +225,11 @@ private fun HeroCard(name: String, usedMinutes: Int, limitMinutes: Int, detail: 
 private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) {
     SurfaceCard(
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
-        raised = true,
+        paper = true,
         padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(SfIcons.Clock, tint = SfPalette.Lamp)
+            IconTile(SfIcons.Clock, tint = Sf.colors.accent)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(

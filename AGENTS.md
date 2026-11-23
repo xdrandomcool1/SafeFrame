@@ -11,8 +11,8 @@ See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS 
    - Frame rate: **5 FPS** default/motion (`200ms`), 8 FPS motion boost only at battery <= 35 °C, **2 FPS** when still. See GEMINI.md §3C.
    - The parent's scan frequency (`ScanFrequency`) and watched apps only ever lower that rate or skip frames (GEMINI.md §3D).
    - The capture/inference hot path must not allocate per frame (reused direct tensors, primitive-array NMS).
-4. **Sensitivity Tuning:** Per-class thresholds as in code: explicit 0.30, exposed breast/buttocks 0.32, covered genitalia 0.35, covered breast/buttocks 0.38, male chest 0.50, belly 0.55. Do not change without the owner.
+4. **Sensitivity Tuning:** Per-class thresholds as in code: explicit 0.30, exposed breast/buttocks 0.32, covered genitalia 0.35, covered breast/buttocks 0.38, male chest 0.50, belly 0.55. Do not change without the owner. (2.2.1 tried 0.95 for all: on real phones no score reached it, nothing was masked; reverted in 2.3.1. Tune with the detection log, docs/RUNBOOK.md.)
 5. **Logging:** Only log `[METRIC] [PerfMetrics]` lines, suppress all other logs.
 6. **Versioning Authority:** The AI assistant decides and increments the version numbers (`SemVer` `MAJOR.MINOR.PATCH` and incrementing `versionCode` integer) for the project.
-8. **UI design system (v2.0.0, "Evening at home"):** tokens in `ui/theme/Theme.kt`, components in `ui/components/`. Warm graphite surfaces, one lamp-amber accent, no gradients/glows/looping animation. See docs/DESIGN_SYSTEM.md and GEMINI.md §7.
+8. **UI design system (v2.0.0, burner style):** night navy, static light curtain, glass frames, Instrument Serif + JetBrains Mono, white pills, coral accent; tokens in `ui/theme/`, components in `ui/components/`. No animated decoration. See docs/DESIGN_SYSTEM.md and GEMINI.md §7.
 7. **Release Keystore:** All APKs are signed with `keystore/safeframe-release.jks` (alias `safeframe`, pass `safeframe2026`) with v1, v2, v3, v4 schemes.

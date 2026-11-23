@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -13,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 46
-        versionName = "2.0.0"
+        versionCode = 51
+        versionName = "2.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -210,5 +211,35 @@ afterEvaluate {
                 }
             }
         }
+    }
+}
+
+// Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
+// the signed release APK and writes it with latest.json to <repo>/dist/update/, ready to copy into
+// the relay's releases/ directory.
+tasks.register("publishUpdate") {
+    dependsOn("assembleRelease")
+    doLast {
+        val name = "SafeFrame-v${android.defaultConfig.versionName}.apk"
+        val apk = layout.buildDirectory.file("outputs/apk/release/$name").get().asFile
+        check(apk.exists()) { "missing $apk" }
+        val outDir = rootDir.parentFile.resolve("dist/update").apply { deleteRecursively(); mkdirs() }
+        val copy = apk.copyTo(outDir.resolve(name), overwrite = true)
+        val digest = MessageDigest.getInstance("SHA-256")
+        copy.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) { val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n) }
+        }
+        val sha = digest.digest().joinToString("") { "%02x".format(it) }
+        val manifest = linkedMapOf(
+            "versionCode" to android.defaultConfig.versionCode,
+            "versionName" to android.defaultConfig.versionName,
+            "file" to name,
+            "sha256" to sha,
+            "size" to copy.length(),
+            "notes" to (findProperty("updateNotes") as String?).orEmpty().take(500)
+        )
+        outDir.resolve("latest.json").writeText(groovy.json.JsonOutput.toJson(manifest) + System.lineSeparator())
+        println("Update ready in $outDir")
     }
 }

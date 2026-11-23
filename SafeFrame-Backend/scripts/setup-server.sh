@@ -11,7 +11,7 @@ case "$URL" in
   *) echo "usage: $0 https://api.your-domain"; exit 1 ;;
 esac
 
-mkdir -p secrets backups
+mkdir -p secrets backups releases detections
 chmod 700 secrets
 
 if [ ! -s secrets/db_password ]; then
@@ -41,6 +41,7 @@ sed -i "s#^SAFEFRAME_API_BASE_URL=.*#SAFEFRAME_API_BASE_URL=$URL#" .env
 
 # Compose bind-mounts file secrets with their host owner: hand each to the container user that
 # reads it (api runs as node = 1000, cloudflared as nonroot = 65532; postgres reads as root).
+chown 1000:1000 detections
 chown 1000:1000 secrets/database_url secrets/apns_key.p8 secrets/fcm_service_account.json
 chown 65532:65532 secrets/cloudflare_tunnel_token
 

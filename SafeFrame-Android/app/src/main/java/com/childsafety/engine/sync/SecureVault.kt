@@ -36,7 +36,16 @@ class SecureVault(context: Context) {
 
     fun remove(name: String) = prefs.edit().remove(name).apply()
 
-    private fun key(): SecretKey {
+    /** Whether [name] is stored, without touching the Keystore. */
+    fun contains(name: String): Boolean = prefs.contains(name)
+
+    // Loading the AndroidKeyStore costs a binder round trip per call: keep the handle.
+    @Volatile private var cachedKey: SecretKey? = null
+
+    @Synchronized
+    private fun key(): SecretKey = cachedKey ?: loadKey().also { cachedKey = it }
+
+    private fun loadKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.childsafety.engine.ui.components.TabBar
 import com.childsafety.engine.ui.components.TabItem
 import com.childsafety.engine.ui.theme.ScreenBackground
+import com.childsafety.engine.ui.theme.edgeFade
 import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,7 +77,7 @@ fun AppRoot(actions: AppActions) {
 
     // Without a pairing there is nothing to show: the pairing screen cannot be skipped or closed.
     val paired by FamilySync.paired.collectAsStateWithLifecycle()
-    if (FamilySync.isConfigured && !paired) {
+    if (FamilySync.isConfigured && !paired && !DemoMode.active) {
         if (state.role == DeviceRole.PARENT) ParentPairingScreen(onClose = {}, closable = false)
         else ChildPairingScreen(actions, onClose = {}, closable = false)
         return
@@ -133,9 +134,9 @@ private fun TabbedApp(
     if (selected !in tabs) selected = tabs.first()
     val isParent = tabs === ParentTabs
 
-    ScreenBackground {
+    ScreenBackground(fadeTop = false) {
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).edgeFade(top = true, bottom = 24.dp)) {
                 when (selected) {
                     Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
                     Tab.LIMITS -> LimitsScreen(state, actions)

@@ -1,59 +1,46 @@
-# SafeFrame design system: Evening at home (v2.0)
+# SafeFrame design system: burner style (v2.0)
 
 Code: `SafeFrame-Android/app/src/main/java/com/childsafety/engine/ui/theme/` (`Theme.kt`,
-`Surfaces.kt`) and `ui/components/` (`Components.kt`, `ProtectionPreview.kt`). Dark only, no
-dynamic colour. Replaces the 1.x "Liquid Glass" aurora look (blue→violet gradients, glass cards).
+`Surfaces.kt`) and `ui/components/` (`Components.kt`, `ProtectionPreview.kt`). Dark only.
 
-## Direction
-
-- **Product:** parental control for Android where an on-device AI covers adult content on the
-  child's phone and the parent sets time limits and apps, without ever seeing content.
-- **Character:** calm, exact, a little warm.
-- **World:** an evening at home, a lamp over the kitchen table. Warm graphite surfaces, one
-  lamp-amber accent.
-- **Moments:** the day ring on "Ma" (parent and child), and the small phone with a feed where one
-  picture is covered (AI screen protection page, welcome screen).
-- **Signature:** the black plate itself (`PlateMark`), only where covering is the subject: the
-  protection row, "Felnőtt tartalom a képernyőn" signals, the full-screen block.
+The look follows burner.njszg.com (BurnerMail): night navy with a blue light curtain and a warm
+glow at the bottom, glass frames around cards, Instrument Serif for big words and numbers, mono
+for labels, white pill buttons and one coral accent. Values are taken from its stylesheet.
 
 ## Colour
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Deep | `#12110F` | Tab bar, phone frame in the preview |
-| Page | `#161513` | Background |
-| Card | `#1C1A18` | Cards, grouped lists |
-| Sheet | `#211F1C` | Sheets, dialogs |
-| Raised | `#262421` | Icon wells, inputs, selected states, secondary buttons |
-| Hairline | Ink at 8 % | Borders and dividers |
-| Ink / Ink2 / Muted | `#EFE9DE` / `#AAA398` / `#8A847A` | Primary, secondary, meta text |
-| Lamp | `#E8A44A` (text on it `#161513`, 9:1) | Primary action, selection, the used-time arc |
-| Positive / Negative | `#4CC38A` / `#E5484D` | OK, errors, over the limit |
+| Page | `#03050F` | Base under the curtain |
+| Curtain | `#3B6CFF`, `#8DB4FF` streaks, fading out by 60 % of the height | Background, static |
+| Glow | `#FF8A5C` radial from the bottom edge | Background |
+| Frame | white 26 % → 10 % with a 1 dp white 40 % line, radius 28, 8 dp padding | Around every card |
+| Card | `#0D1530` | Dark card inside a frame (burner `.inner.dark`) |
+| Paper | `#FFF8F2` cream, ink `#21140C`, secondary `#6E4A35`, stamp `#B0380C` | Light cards: signals, the time request, the protection status |
+| Raised | white 10 %, line white 18 % | Wells, inputs, secondary buttons |
+| Ink / Ink2 / Muted | `#EEF0F5` / `#C5CCE0` / `#8A93A8` | Text on navy |
+| Accent | `#FF8A5C` (text on it `#2A1006`) | Selection, switches, the used-time arc, section dots |
+| Button | white, text `#0B0D14` | Primary pill buttons, the selected tab |
+| Positive / Attention / Negative | `#7BE0B0` / `#FFB86B` / `#FF7B7B` | Status |
 | Plate | `#000000` | The protection plate (signature) |
-
-No gradients, glows or coloured shadows. Icons take a text colour; colour on an icon only means
-something (attention, error, OK).
 
 ## Type
 
-Figtree (400 / 500, 600 rarely) for the interface, tabular figures on; JetBrains Mono for small
-meta and codes (`Sf.figure`). Both OFL, bundled in `res/font`, licences in `assets/licenses`.
-Sizes: 56 display numeral, 32 page title, 20 card title, 17 / 16 / 14 / 13 / 12 body to caption.
-Sentence case, no trailing period on labels, no exclamation marks.
-
-## Shape and spacing
-
-4 dp grid. Page edge 20, rows 56 with 12 vertical padding, 24 between groups, 8 between a header
-and its group. Radii: controls 12, cards and groups 16, icon wells 10, sheets 24.
+Instrument Serif (regular and italic) for page titles (44), card titles (28) and big figures;
+JetBrains Mono for section labels ("• Jelzések"), subtitles, meta and codes; the phone's own sans
+for row titles and buttons. Serif and mono are OFL, bundled in `res/font`, licences in
+`assets/licenses`.
 
 ## Components
 
-`Page`, `SectionHeader`, `SurfaceCard`, `InsetGroup`, `GroupRow` (icon well or `leading` slot),
-`ToggleRow`, `PrimaryButton` (lamp), `CapsuleButton` (raised or off-white), `GlassChip` (choice
-chip), `InfoChip`, `TimeRing` (48-tick dial, lamp arc), `QuickTile`, `StatTile`, `Avatar`,
-`ProgressBar`, `TabBar` (docked, every tab labelled), `PlateMark`, `ProtectionPreview`.
+`Page` (serif title, mono eyebrow and subtitle), `SectionHeader` (mono label with a dot),
+`SurfaceCard` / `InsetGroup` (frame + navy or paper card), `GroupRow`, `ToggleRow` (coral
+switch), `PrimaryButton` (white pill), `CapsuleButton` (white or glass pill), `GlassChip`,
+`InfoChip`, `TimeRing` (48-tick dial, coral arc), `QuickTile`, `StatTile` (serif figure, mono
+label), `Avatar` (serif initial), `TabBar` (floating pill nav, the selected tab a white pill),
+`PlateMark`, `ProtectionPreview`.
 
-## Motion
+## Performance
 
-Only motion that explains something: screen transitions fade, progress tweens. No looping or
-bouncy motion.
+The curtain is drawn once per size (`drawWithCache`), never animated, so the app's own screens do
+not wake the screen protection's change detector (GEMINI.md §3).

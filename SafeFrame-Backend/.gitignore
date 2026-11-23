@@ -4,3 +4,5 @@ dist/
 *.p8
 secrets/
 backups/
+releases/
+detections/

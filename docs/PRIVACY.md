@@ -52,6 +52,21 @@ It stores no names, no minutes, no categories, no text and no IP addresses in it
 contain method, route and status only. There are no accounts, no passwords, no analytics, no
 ads and no third-party trackers.
 
+## Detection log (debug, off by default)
+
+For tuning the screen protection's threshold, the parent can switch on "Debug: detekciók küldése a
+szerverre" in the parent view on the child's phone (behind the PIN). The child sees whether it is on
+in "Mit lát?" ("Detekciós napló"). While on, the phone sends, signed with its device
+key, to our own relay (`POST /debug/detections`) every 30 seconds:
+
+- per detection: time, the app in front (package name), the model's class (e.g. covered breast),
+  its score, the box size as a share of the screen, and whether it was masked;
+- per app: how many frames were analysed.
+
+Never pixels, screenshots, text or anything typed; the relay rejects any other field. The relay
+keeps the files for 30 days (`detections/` on the server) and shows the totals only on the server
+itself. Switching it off stops sending and drops what was not sent yet.
+
 ## Map tiles (parent's Android phone)
 
 "Hol van?" on Android shows an OpenStreetMap map inside the app. To draw it, the parent's phone

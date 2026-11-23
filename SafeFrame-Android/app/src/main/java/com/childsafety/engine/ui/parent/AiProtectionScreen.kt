@@ -62,7 +62,7 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
     ) {
         // The moment: what the protection does on the child's phone, next to whether it runs.
         val running = p.enabled && state.childProtectionRunning == true
-        com.childsafety.engine.ui.components.SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        com.childsafety.engine.ui.components.SurfaceCard(paper = true, padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 com.childsafety.engine.ui.components.ProtectionPreview(
                     label = stringResource(R.string.preview_covered),

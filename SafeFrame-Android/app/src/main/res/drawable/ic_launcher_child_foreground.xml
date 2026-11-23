@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Child app: dark shield with a smile on the lamp-amber background, flat. Scaled to 80 % for the adaptive safe zone. -->
+<!-- Child app: flat shield on the coral background. Scaled to 80 % for the adaptive safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1024"
     android:viewportHeight="1024">
     <group android:pivotX="512" android:pivotY="529" android:scaleX="0.8" android:scaleY="0.8">
-        <path android:fillColor="#FF161513" android:pathData="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" />
-        <path android:fillColor="#FFE8A44A" android:pathData="M380 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
-        <path android:fillColor="#FFE8A44A" android:pathData="M564 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
-        <path android:strokeColor="#FFE8A44A" android:strokeWidth="46" android:strokeLineCap="round" android:pathData="M396 600 Q512 712 628 600" />
+        <path android:fillColor="#FF0B0D14" android:pathData="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" />
+        <path android:fillColor="#FFFF8A5C" android:pathData="M380 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
+        <path android:fillColor="#FFFF8A5C" android:pathData="M564 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
+        <path android:strokeColor="#FFFF8A5C" android:strokeWidth="46" android:strokeLineCap="round" android:pathData="M396 600 Q512 712 628 600" />
     </group>
 </vector>

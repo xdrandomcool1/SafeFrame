@@ -13,7 +13,9 @@ data class ResolvedMaskRegion(
     val category: SafetyCategory,
     val action: MaskAction,
     val screenBounds: Rect,
-    val confidence: Float
+    val confidence: Float,
+    /** NudeNet class of the strongest detection behind this plate (debug label); -1 unknown. */
+    val classId: Int = -1
 )
 
 /**
@@ -168,7 +170,8 @@ class PolicyEngine(
                         category = detection.category,
                         action = rule.action,
                         screenBounds = screenRect,
-                        confidence = detection.confidence
+                        confidence = detection.confidence,
+                        classId = detection.classId
                     )
                 )
             }
@@ -201,7 +204,8 @@ class PolicyEngine(
                     )
                     distinctRegions[existingIndex] = existing.copy(
                         screenBounds = mergedBounds,
-                        confidence = maxOf(existing.confidence, region.confidence)
+                        confidence = maxOf(existing.confidence, region.confidence),
+                        classId = if (region.confidence > existing.confidence) region.classId else existing.classId
                     )
                 } else {
                     distinctRegions.add(region)

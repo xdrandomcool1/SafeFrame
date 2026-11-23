@@ -7,12 +7,14 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.limits.UsageGuardService
 
 /**
- * After a reboot: restart the limit guard on a child phone. Screen protection needs the user to
+ * After a reboot or an app update: restart the limit guard on a child phone. Screen protection needs the user to
  * grant screen capture again, so a reminder notification opens that dialog instead.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON") {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON" ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
             FamilyStore.init(context)
             UsageGuardService.startIfNeeded(context)
             com.childsafety.engine.sync.FamilySync.init(context)

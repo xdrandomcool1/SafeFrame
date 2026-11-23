@@ -9,7 +9,9 @@ import com.childsafety.engine.policy.SafetyCategory
 data class DetectedObject(
     val category: SafetyCategory,
     val confidence: Float,
-    val boundingBox: RectF // [left, top, right, bottom] in normalized (0..1) coords
+    val boundingBox: RectF, // [left, top, right, bottom] in normalized (0..1) coords
+    /** NudeNet class (0..17), for the debug label; -1 when unknown. */
+    val classId: Int = -1
 )
 
 /**

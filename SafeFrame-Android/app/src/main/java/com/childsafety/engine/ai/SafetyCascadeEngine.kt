@@ -57,7 +57,8 @@ class SafetyCascadeEngine(
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
-        val (hasChanged, changeScore) = changeDetector.hasChanged(frameBitmap)
+        val hasChanged = changeDetector.hasChanged(frameBitmap)
+        val changeScore = changeDetector.lastScore
 
         if (!hasChanged) {
             val nowMs = System.currentTimeMillis()

@@ -17,7 +17,7 @@ services:
 
   api:
     build: .
-    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.1.0}
+    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.4.1}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
@@ -26,7 +26,12 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url
       APNS_PRIVATE_KEY_FILE: /run/secrets/apns_key
       FCM_SERVICE_ACCOUNT_JSON_FILE: /run/secrets/fcm_service_account
+      # Android self-update: latest.json + the signed APK (docs/RUNBOOK.md "App updates").
+      SAFEFRAME_RELEASES_DIR: /releases
+      # Detection log for threshold tuning (docs/RUNBOOK.md "Detection log"); owner 1000:1000.
+      SAFEFRAME_DETECTIONS_DIR: /detections
     secrets: [database_url, apns_key, fcm_service_account]
+    volumes: [./releases:/releases:ro, ./detections:/detections]
     ports: ["127.0.0.1:8080:8080"]
 
   backup:

@@ -26,6 +26,10 @@ const schema = z.object({
   fcm: z.object({ serviceAccountJson: z.string() }).optional(),
   /** OAuth client ids whose Google ID tokens are accepted (web + iOS). Empty = no sign-in. */
   googleClientIds: z.array(z.string()).default([]),
+  /** Directory with the Android update (`latest.json` + APK); unset = no self-update. */
+  releasesDir: z.string().optional(),
+  /** Directory for the detection log (threshold tuning); unset = off. */
+  detectionsDir: z.string().optional(),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -50,6 +54,8 @@ export function loadConfig(env = process.env): Config {
           }
         : undefined,
     fcm: fcmJson ? { serviceAccountJson: fcmJson } : undefined,
+    releasesDir: env.SAFEFRAME_RELEASES_DIR || undefined,
+    detectionsDir: env.SAFEFRAME_DETECTIONS_DIR || undefined,
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

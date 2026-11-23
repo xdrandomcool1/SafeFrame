@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import com.childsafety.engine.telemetry.DetectionLog
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -14,6 +15,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Tier 2: NudeNet YOLOv8 spatial detector.
@@ -63,6 +65,13 @@ class PreciseSpatialDetector(
                 else -> 0.35f
             }
         }
+
+        /** Short NudeNet class names for the debug label on the masks (OverlayDebug). */
+        val CLASS_LABELS = arrayOf(
+            "GENITALIA_COVERED", "FACE_F", "BUTTOCKS", "BREAST", "GENITALIA_F", "MALE_CHEST",
+            "ANUS", "FEET", "BELLY_COVERED", "FEET_COVERED", "ARMPITS_COVERED", "ARMPITS",
+            "FACE_M", "BELLY", "GENITALIA_M", "ANUS_COVERED", "BREAST_COVERED", "BUTTOCKS_COVERED"
+        )
 
         private fun mapNudeNetClassToCategory(classId: Int): SafetyCategory? {
             return when (classId) {
@@ -332,6 +341,12 @@ class PreciseSpatialDetector(
             }
         }
 
+        val logging = DetectionLog.enabled
+        if (logging) {
+            DetectionLog.model = activeModelName
+            DetectionLog.frame()
+        }
+
         // Pass 2: sensitive candidates, early-rejected by per-class threshold
         var count = 0
         for (col in 0 until n) {
@@ -341,7 +356,8 @@ class PreciseSpatialDetector(
                 val s = out[(4 + c) * n + col]
                 if (s > best) { best = s; cls = c }
             }
-            if (cls == -1 || best < classThreshold[cls]) continue
+            // With the detection log on, weaker candidates are kept too (logged, never masked).
+            if (cls == -1 || best < (if (logging) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
 
             val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
             val l = g.toNormX(cx - w / 2f)
@@ -377,8 +393,13 @@ class PreciseSpatialDetector(
         val result = ArrayList<DetectedObject>(kept)
         for (k in 0 until kept) {
             val i = nmsKeep[k]
+            val maskIt = candScore[i] >= classThreshold[candCls[i]]
+            if (logging) {
+                DetectionLog.record(candCls[i], candScore[i], (candR[i] - candL[i]) * (candB[i] - candT[i]), maskIt)
+            }
+            if (!maskIt) continue
             val category = mapNudeNetClassToCategory(candCls[i]) ?: continue
-            result.add(DetectedObject(category, candScore[i], RectF(candL[i], candT[i], candR[i], candB[i])))
+            result.add(DetectedObject(category, candScore[i], RectF(candL[i], candT[i], candR[i], candB[i]), candCls[i]))
         }
         return result
     }

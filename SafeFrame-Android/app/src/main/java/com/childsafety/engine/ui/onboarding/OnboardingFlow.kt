@@ -116,6 +116,7 @@ import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.rememberHaptics
+import com.childsafety.engine.ui.theme.edgeFade
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
@@ -242,7 +243,7 @@ private fun TopProgress(index: Int, count: Int, onBack: (() -> Unit)?) {
             repeat(count) { i ->
                 val filled by animateFloatAsState(if (i < index) 1f else 0f, tween(400), label = "seg")
                 Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(SfPalette.Raised)) {
-                    Box(Modifier.fillMaxWidth(filled).height(4.dp).clip(CircleShape).background(SfPalette.Lamp))
+                    Box(Modifier.fillMaxWidth(filled).height(4.dp).clip(CircleShape).background(SfPalette.Primary))
                 }
             }
         }
@@ -262,7 +263,7 @@ private fun StepPage(
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState())
+            Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally)
         ) {
             Spacer(Modifier.height(24.dp))
@@ -299,7 +300,7 @@ private fun StepPage(
 private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding()
+            Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState()).statusBarsPadding()
                 .padding(horizontal = 20.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -398,15 +399,22 @@ private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, sele
     Row(
         Modifier.fillMaxWidth()
             .surface(Sf.groupShape, raised = selected)
-            .then(if (selected) Modifier.border(1.dp, SfPalette.Lamp, Sf.groupShape) else Modifier)
+            .then(if (selected) Modifier.border(1.dp, SfPalette.Primary, Sf.groupShape) else Modifier)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Fixed width: the two cards' icons and titles line up whatever the app name's length.
+        Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AppIconBadge(role, 64.dp)
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(appName), style = MaterialTheme.typography.labelMedium, color = Sf.colors.muted, maxLines = 1)
+            Text(
+                stringResource(appName),
+                style = MaterialTheme.typography.labelSmall,
+                color = Sf.colors.muted,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -416,10 +424,10 @@ private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, sele
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier.size(24.dp).clip(CircleShape)
-                .then(if (selected) Modifier.background(SfPalette.Lamp) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), CircleShape)),
+                .then(if (selected) Modifier.background(SfPalette.Primary) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), CircleShape)),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Icon(Icons.Outlined.Check, null, tint = SfPalette.OnLamp, modifier = Modifier.size(16.dp))
+            if (selected) Icon(Icons.Outlined.Check, null, tint = SfPalette.OnPrimary, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -452,11 +460,11 @@ private fun NameStep(name: String, onChange: (String) -> Unit, onNext: () -> Uni
             keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onNext() }),
             shape = Sf.buttonShape,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SfPalette.Lamp,
+                focusedBorderColor = SfPalette.Primary,
                 unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
                 focusedContainerColor = SfPalette.Raised,
                 unfocusedContainerColor = SfPalette.Card,
-                cursorColor = SfPalette.Lamp
+                cursorColor = SfPalette.Primary
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -524,7 +532,7 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(SfPalette.Raised)) {
                 val f by animateFloatAsState(if (items.isEmpty()) 1f else done / items.size.toFloat(), tween(400), label = "perm")
-                Box(Modifier.fillMaxWidth(f).height(4.dp).clip(CircleShape).background(SfPalette.Lamp))
+                Box(Modifier.fillMaxWidth(f).height(4.dp).clip(CircleShape).background(SfPalette.Primary))
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -644,10 +652,10 @@ private fun RecoveryStep(code: String?, onNext: () -> Unit) {
         ) {
             Box(
                 Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
-                    .then(if (saved) Modifier.background(SfPalette.Lamp) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), RoundedCornerShape(6.dp))),
+                    .then(if (saved) Modifier.background(SfPalette.Primary) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), RoundedCornerShape(6.dp))),
                 contentAlignment = Alignment.Center
             ) {
-                if (saved) Icon(Icons.Outlined.Check, null, tint = SfPalette.OnLamp, modifier = Modifier.size(16.dp))
+                if (saved) Icon(Icons.Outlined.Check, null, tint = SfPalette.OnPrimary, modifier = Modifier.size(16.dp))
             }
             Spacer(Modifier.width(12.dp))
             Text(stringResource(R.string.onb2_recovery_check), style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)

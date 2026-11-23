@@ -1,7 +1,7 @@
 // Behaviour suite shared by the unit run (MemoryStore) and the integration run (PgStore).
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp, LIMITS } from '../src/app.js';
 import { RecordingPushSender } from '../src/push.js';
 import type { Store } from '../src/store/types.js';
@@ -34,7 +34,7 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
 
     it('serves health without auth', async () => {
       const res = await app.inject({ method: 'GET', url: '/health' });
-      expect(res.json()).toEqual({ ok: true, version: '1.1.0' });
+      expect(res.json()).toEqual({ ok: true, version: '1.4.1' });
     });
 
     it('serves metrics on the host only, not through Cloudflare', async () => {
@@ -70,7 +70,9 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
 
       const stale = signedHeaders(d, 'POST', '/pairing', '', clock - LIMITS.clockSkewMs - 1000);
       delete (stale as Partial<typeof stale>)['content-type'];
-      expect((await app.inject({ method: 'POST', url: '/pairing', headers: stale })).json().error).toBe('stale');
+      const staleRes = (await app.inject({ method: 'POST', url: '/pairing', headers: stale })).json();
+      expect(staleRes.error).toBe('stale');
+      expect(staleRes.serverTime).toBe(clock); // the client re-signs with this offset
 
       const body = JSON.stringify({ pushToken: 'a' });
       const tampered = signedHeaders(d, 'PUT', `/devices/${d.id}/push-token`, body);
@@ -154,7 +156,7 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       const dup = await call(child, 'POST', `/families/${familyId}/messages`, env);
       expect(dup.json).toEqual({ duplicate: true });
 
-      expect(push.sent).toHaveLength(1);
+      await vi.waitFor(() => expect(push.sent).toHaveLength(1)); // pushed after the reply
       expect(push.sent[0]!.deviceId).toBe(parent.id);
       expect(JSON.parse(push.sent[0]!.payload.env!)).toEqual(env); // ciphertext only, never plaintext
 

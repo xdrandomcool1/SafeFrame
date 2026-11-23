@@ -51,7 +51,8 @@ class ForegroundAppTracker(context: Context) {
 
     companion object {
         const val POLL_MS = 500L
-        private const val FIRST_LOOKBACK_MS = 5 * 60_000L
+        // Long enough to find the app that was already open when the protection started.
+        private const val FIRST_LOOKBACK_MS = 60 * 60_000L
         private const val OVERLAP_MS = 2_000L
     }
 }

@@ -22,7 +22,7 @@ class FullScreenBlockView(context: Context) : View(context) {
     var onDismissRequested: (() -> Unit)? = null
 
     private val dp = resources.displayMetrics.density
-    private val sans: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.figtree) }.getOrNull() ?: Typeface.DEFAULT
+    private val serif: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.instrument_serif) }.getOrNull() ?: Typeface.DEFAULT
 
     private val ink = Color.rgb(0xEF, 0xE9, 0xDE)
     private val ink2 = Color.rgb(0xAA, 0xA3, 0x98)
@@ -32,16 +32,16 @@ class FullScreenBlockView(context: Context) : View(context) {
         color = Color.argb(0x24, 0xEF, 0xE9, 0xDE); style = Paint.Style.STROKE; strokeWidth = 1 * dp
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ink; textSize = 22 * dp; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(sans, 500, false)
+        color = ink; textSize = 34 * dp; textAlign = Paint.Align.CENTER
+        typeface = serif
     }
     private val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ink2; textSize = 15 * dp; textAlign = Paint.Align.CENTER; typeface = sans
+        color = ink2; textSize = 14 * dp; textAlign = Paint.Align.CENTER; typeface = Typeface.MONOSPACE
     }
     private val buttonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0x16, 0x15, 0x13); textSize = 16 * dp; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(sans, 500, false)
+        typeface = Typeface.create(Typeface.DEFAULT, 500, false)
     }
 
     private var titleText = context.getString(R.string.block_overlay_title)
@@ -71,7 +71,7 @@ class FullScreenBlockView(context: Context) : View(context) {
         markRect.set(cx - mw / 2, cy - 120 * dp, cx + mw / 2, cy - 120 * dp + mh)
         canvas.drawRoundRect(markRect, 6 * dp, 6 * dp, hairlinePaint)
 
-        canvas.drawText(titleText, cx, cy - 32 * dp, titlePaint)
+        canvas.drawText(titleText, cx, cy - 28 * dp, titlePaint)
         canvas.drawText(subTitleText, cx, cy - 4 * dp, subTitlePaint)
         if (instructionText.isNotEmpty()) canvas.drawText(instructionText, cx, cy + 20 * dp, subTitlePaint)
 

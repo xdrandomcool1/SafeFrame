@@ -130,6 +130,41 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     onClick = { page = SettingsPage.SCREEN }
                 )
                 RowDivider(inset = false)
+                // Debug: the black plates show how sure the model was (this phone only).
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var showConfidence by remember { mutableStateOf(com.childsafety.engine.overlay.OverlayDebug.showConfidence(context)) }
+                ToggleRow(
+                    title = stringResource(R.string.settings_debug_confidence),
+                    subtitle = stringResource(R.string.settings_debug_confidence_sub),
+                    checked = showConfidence,
+                    onCheckedChange = { v ->
+                        com.childsafety.engine.overlay.OverlayDebug.setShowConfidence(context, v)
+                        showConfidence = v
+                    }
+                )
+                RowDivider(inset = false)
+                // Debug: scores (numbers only) to our relay for tuning the threshold.
+                var sendDetections by remember { mutableStateOf(com.childsafety.engine.telemetry.DetectionLog.isEnabled(context)) }
+                ToggleRow(
+                    title = stringResource(R.string.settings_debug_detections),
+                    subtitle = if (!sendDetections) stringResource(R.string.settings_debug_detections_sub) else {
+                        val st by com.childsafety.engine.telemetry.DetectionLog.status.collectAsStateWithLifecycle()
+                        when {
+                            st.failing -> stringResource(R.string.settings_debug_detections_failing, st.pending)
+                            st.lastSentAt > 0L -> stringResource(
+                                R.string.settings_debug_detections_status, st.sent,
+                                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(st.lastSentAt))
+                            )
+                            else -> stringResource(R.string.settings_debug_detections_waiting)
+                        }
+                    },
+                    checked = sendDetections,
+                    onCheckedChange = { v ->
+                        com.childsafety.engine.telemetry.DetectionLog.setEnabled(context, v)
+                        sendDetections = v
+                    }
+                )
+                RowDivider(inset = false)
                 GroupRow(
                     title = stringResource(R.string.settings_location),
                     value = when {

@@ -92,7 +92,11 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 | `5` | Male Breast Exposed | **0.50f** | Solid Shield (filters shirtless sports/beach) |
 | `13` | Belly Exposed | **0.55f** | Solid Shield (filters crop tops, normal bellies) |
 
-> These are the values actually in code (`PreciseSpatialDetector.getPerClassThreshold`), confirmed by the owner in v0.3.0. Earlier revisions of this table listed higher values that were never in the shipped code.
+> These are the values actually in code (`PreciseSpatialDetector.getPerClassThreshold`), confirmed by the owner in v0.3.0. v2.2.1 tried 0.95 for every class: the detection log from a real phone showed a maximum score of 0.84, so nothing was masked; v2.3.1 restored this table. Change a value only from detection-log data (docs/RUNBOOK.md "Detection log").
+
+> Weapons: `SafetyCategory.WEAPONS` and its rule exist, but no model produces it. NudeNet has no weapon class, so weapons are never masked.
+
+> Debug: Beállítások → Védelem (parent view on the child's phone) → "Debug: biztonság a takarásokon" (`overlay/OverlayDebug.kt`, this phone only). Each black plate then shows the category and the model's confidence, e.g. `BREAST_COVERED 41% (≥38%)` (class, score, that class's threshold).
 
 ---
 
@@ -113,7 +117,24 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 ---
 
-## 7. UI Design System (Evening at home, v2.0.0)
-- Tokens in `ui/theme/Theme.kt` (warm graphite ramp, one lamp-amber accent `#E8A44A`, black plate as the signature), surfaces in `ui/theme/Surfaces.kt`, components in `ui/components/`. Full spec: `docs/DESIGN_SYSTEM.md`.
-- Fonts: Figtree + JetBrains Mono (OFL, `res/font`, licences in `assets/licenses`).
-- No gradients, glows, blur or looping decoration; the page background is one flat colour, so the UI never feeds the change detector with animation.
+## 7. UI Design System (burner style, v2.0.0)
+- Follows burner.njszg.com: night navy with a static blue light curtain and a warm bottom glow, glass frames around navy or paper cards, Instrument Serif + JetBrains Mono (+ system sans), white pill buttons, coral accent `#FF8A5C`. Spec: `docs/DESIGN_SYSTEM.md`.
+- Tokens in `ui/theme/Theme.kt`, curtain/frame/paper in `ui/theme/Surfaces.kt`, components in `ui/components/`. Dark only.
+- The curtain is rendered once per size into a half-resolution bitmap (`Surfaces.kt`) and blitted afterwards; it is never animated, so the UI never feeds the change detector. The protection plate stays black (signature).
+- Scrolled content fades out under the status bar and above the tab bar / bottom button (`Modifier.edgeFade`, one offscreen layer) instead of a hard cut.
+
+## 8. Startup & sync performance (v2.1.0)
+- `Application.onCreate` must stay cheap. `FamilySync.init` only reads whether a family is stored (`SecureVault.contains`, no Keystore); the identity, relay client, engine and WorkManager schedule are built on the `SafeFrame-SyncInit` thread (`ensureReady()`, also called lazily by `api`, `identity`, `send`, `runSync`). Measured on the emulator: main-thread init 350-590 ms → 2 ms.
+- `FamilySync.family` and `isPaired` are in-memory (the secrets are decrypted once and cached; `SecureVault` keeps its Keystore key handle). They are safe to read from composition and per-minute loops.
+- Relay clock skew: a `stale` answer carries `serverTime`; `RelayApi` learns the offset and re-signs once (docs/PAIRING_PROTOCOL.md §2).
+- The relay answers `POST /families/:id/messages` before sending pushes, so a slow FCM call never stalls the sender's sync round.
+
+## 9. Self-update (v2.2.0)
+- `update/AppUpdater.kt`: on `MainActivity.onResume` (max every 30 min) `GET /app/android/latest` on the relay; newer `versionCode` → download (auto on unmetered, asks on metered), verify SHA-256 + package name + version + signing certificate, install via `PackageInstaller` with `USER_ACTION_NOT_REQUIRED` (API 31+). `ui/UpdatePrompt.kt` shows the state as a dialog over every screen.
+- Relay side: `SafeFrame-Backend/src/releases.ts`, `GET /app/android/latest` and `GET /app/android/apk/:versionCode`, files from `SAFEFRAME_RELEASES_DIR`. Publishing: `./gradlew publishUpdate` → `dist/update/`, see docs/RUNBOOK.md "App updates".
+- Every release that phones should receive must go through `publishUpdate` and be signed with the same keystore; otherwise Android refuses the update.
+
+## 10. Detection log for threshold tuning (v2.3.0)
+- `telemetry/DetectionLog.kt`: off by default; parent view on the child's phone → "Debug: detekciók küldése a szerverre". While on, `PreciseSpatialDetector.decode` keeps candidates from 0.25 (`LOG_MIN_SCORE`), records every NMS survivor (class, score, area, masked) into a primitive ring (no per-frame allocation) and masks only those ≥ the class threshold. Identical repeats from the 2 s forced rescan are dropped (same class, score and box within 3 s). Upload every 30 s, signed, to `POST /debug/detections`.
+- Numbers only, never pixels (docs/PRIVACY.md). The child sees the state in "Mit lát?". The settings row shows how many were sent and when, or that sending fails. Frames whose app the phone cannot tell (no usage access) appear as `(unknown)` in the summary.
+- Relay: `SafeFrame-Backend/src/telemetry.ts`, NDJSON per day under `SAFEFRAME_DETECTIONS_DIR`, 30-day retention; `GET /debug/detections/summary?days=&app=&format=text` on the server only. See docs/RUNBOOK.md "Detection log".

@@ -75,6 +75,7 @@ class ScreenFrameProcessor(
     private var released = false
 
     init {
+        com.childsafety.engine.telemetry.DetectionLog.init(context)
         // Model load + warm-up runs on the single inference lane before any frame is
         // accepted (isProcessing drops frames meanwhile), keeping it off the main thread.
         isProcessing = true
@@ -157,6 +158,8 @@ class ScreenFrameProcessor(
 
         lastProcessTimestamp = now
         isProcessing = true
+        // Detection log (debug, off by default): which app the scores below belong to.
+        com.childsafety.engine.telemetry.DetectionLog.currentApp = foreground.orEmpty()
 
         scope.launch {
             try {

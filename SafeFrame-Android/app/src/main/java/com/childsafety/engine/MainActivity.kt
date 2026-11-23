@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity(), AppActions {
         setContent {
             SafeFrameTheme {
                 AppRoot(this)
+                com.childsafety.engine.ui.UpdatePrompt()
             }
         }
     }
@@ -152,10 +153,14 @@ class MainActivity : ComponentActivity(), AppActions {
         }
         UsageGuardService.startIfNeeded(this)
         LocationReporter.start(this)
+        // Opening the app looks for a newer SafeFrame on our relay (update/AppUpdater.kt).
+        com.childsafety.engine.update.AppUpdater.inForeground = true
+        com.childsafety.engine.update.AppUpdater.onAppOpened(this)
     }
 
     override fun onPause() {
         super.onPause()
+        com.childsafety.engine.update.AppUpdater.inForeground = false
         com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(this)
     }
 
@@ -229,6 +234,8 @@ class MainActivity : ComponentActivity(), AppActions {
         com.childsafety.engine.ui.DemoMode.active = true
         FamilyStore.update {
             it.copy(
+                onboarded = true,
+                role = if (intent.getStringExtra("sf_role") == "child") DeviceRole.CHILD else DeviceRole.PARENT,
                 childName = "Bence",
                 signals = listOf(
                     SafetySignal(SignalCategory.BULLYING, Severity.HIGH, now - 30 * 60_000L),

@@ -82,6 +82,46 @@ git pull && docker compose up -d --build api   # migrations run automatically at
 
 Check migrations without applying them: `docker compose run --rm api node dist/migrate.js --dry-run`.
 
+## App updates (Android self-update)
+
+From 2.2.0 the Android app updates itself from this relay. Phones on 2.1.0 or older have no
+updater: install 2.2.0 on them by hand once; every later version arrives on its own.
+
+1. Raise `versionCode` / `versionName` in `SafeFrame-Android/app/build.gradle.kts`.
+2. On the build PC: `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."`. It builds
+   the signed release APK and writes it with `latest.json` (versionCode, SHA-256, size) to
+   `dist/update/`.
+3. Copy both files into `releases/` next to `docker-compose.yml` on the server. Copy the APK first,
+   `latest.json` last (the relay offers a release only once the APK is complete). Old APKs can go.
+   No restart is needed; `releases/` is mounted read-only at `/releases` (`SAFEFRAME_RELEASES_DIR`).
+4. Check: `curl https://<api>/app/android/latest`.
+
+On the phone: opening the app asks `GET /app/android/latest` (at most every 30 minutes). A newer
+version downloads on Wi-Fi without asking (on mobile data after "Letöltés"), is checked against the
+SHA-256 and the installed app's signing key, then installed with PackageInstaller. The first
+self-update asks once for "Install unknown apps" and shows Android's "Install" dialog; after that
+SafeFrame is its own installer, so on Android 12+ updates install without a dialog. The app closes
+during the install; `MY_PACKAGE_REPLACED` restarts the limit guard, sync and location, and the
+child's phone gets the "turn on screen protection" reminder (screen capture needs a new consent).
+
+## Detection log (threshold tuning)
+
+Relay 1.4.0+ with `SAFEFRAME_DETECTIONS_DIR=/detections` (set in `docker-compose.yml`). Once, on the
+server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compose up -d --build api`.
+
+1. On the child's phone (2.3.0+), parent view: Beállítások → Védelem → "Debug: detekciók küldése a
+   szerverre". "Debug: biztonság a takarásokon" shows the same scores on the masks.
+2. Use the phone normally (TikTok etc.). Every detection scored 0.25 or more is logged, masked or
+   not, and uploaded every 30 seconds (the settings row shows the count and time sent). Only numbers (docs/PRIVACY.md "Detection log").
+3. On the server (the summary never answers through Cloudflare):
+   ```bash
+   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
+   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
+   ```
+   The table shows, per NudeNet class, the median and max score, how many the phone masked, and how
+   many detections each threshold (0.30 … 0.95) would have masked. Raw lines: `detections/detections-YYYY-MM-DD.ndjson` (kept 30 days).
+4. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
+
 ## Rotate APNs key
 
 1. Create a new key in Apple Developer → Keys (APNs). Note the new Key ID.

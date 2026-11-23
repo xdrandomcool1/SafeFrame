@@ -60,9 +60,9 @@ fun ProtectionPreview(label: String, description: String, modifier: Modifier = M
         Post {
             Box(Modifier.fillMaxSize().background(SfPalette.Plate), contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Shield, contentDescription = null, tint = SfPalette.Ink2, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Outlined.Shield, contentDescription = null, tint = PlateText, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(label, style = Sf.figure.copy(fontSize = 10.sp, lineHeight = 12.sp), color = SfPalette.Ink2)
+                    Text(label, style = Sf.figure.copy(fontSize = 10.sp, lineHeight = 12.sp), color = PlateText)
                 }
             }
         }
@@ -86,6 +86,9 @@ private fun Post(short: Boolean = false, image: @Composable () -> Unit) {
         ) { image() }
     }
 }
+
+/** Text on the black plate: light in both themes, since the plate is black in both. */
+private val PlateText = Color(0xFFCBD5E1)
 
 private enum class Scene { DUSK, FIELD }
 

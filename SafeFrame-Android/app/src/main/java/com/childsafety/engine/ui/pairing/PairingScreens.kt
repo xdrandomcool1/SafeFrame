@@ -170,10 +170,10 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(14.dp)
                             )
                             Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(SfPalette.Page), contentAlignment = Alignment.Center) {
-                                androidx.compose.material3.Icon(SfIcons.Id, null, tint = SfPalette.Lamp, modifier = Modifier.size(20.dp))
+                                androidx.compose.material3.Icon(SfIcons.Id, null, tint = SfPalette.Primary, modifier = Modifier.size(20.dp))
                             }
                         } else if (!failed) {
-                            CircularProgressIndicator(color = SfPalette.Lamp)
+                            CircularProgressIndicator(color = SfPalette.Primary)
                         }
                     }
                     invite?.let {
@@ -305,7 +305,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
                 Body(stringResource(R.string.pairing_parent_wait))
-                CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             else -> {
                 Body(stringResource(R.string.pairing_scan_body))
@@ -318,7 +318,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                     pasteHint = !accept(text)
                 }, modifier = Modifier.fillMaxWidth())
                 if (pasteHint) Body(stringResource(R.string.pairing_paste_hint), small = true)
-                if (scanned != null) CircularProgressIndicator(color = SfPalette.Lamp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (scanned != null) CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
         if (failed) Body(failureMessage(failure), color = Sf.colors.attention)
