@@ -4,3 +4,4 @@ secrets
 backups
 .env
 test
+.bak_*.tgz
