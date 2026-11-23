@@ -63,13 +63,19 @@ class MaskPlateView(context: Context) : View(context) {
         }
     }
 
-    /** e.g. "BREAST_COVERED 41% (≥38%)": the class, the model's score and the class threshold. */
+    /**
+     * e.g. "MALE_CHEST 62% (≥50%) bőr 8%": the class, the model's score, the score this box needed
+     * (class threshold, raised by the size rule on small boxes) and the skin share in the box
+     * ("bőr –" when colour could not decide, e.g. black-and-white).
+     */
     private fun debugLabel(region: ResolvedMaskRegion): String {
         val pct = (region.confidence * 100).toInt()
         val cls = region.classId
         if (cls !in PreciseSpatialDetector.CLASS_LABELS.indices) return "${region.category.name} $pct%"
-        val threshold = (PreciseSpatialDetector.getPerClassThreshold(cls) * 100).toInt()
-        return "${PreciseSpatialDetector.CLASS_LABELS[cls]} $pct% (≥$threshold%)"
+        val needed = if (region.threshold >= 0f) region.threshold else PreciseSpatialDetector.getPerClassThreshold(cls)
+        val threshold = Math.round(needed * 100)
+        val skin = if (region.skin >= 0f) "${Math.round(region.skin * 100)}%" else "–"
+        return "${PreciseSpatialDetector.CLASS_LABELS[cls]} $pct% (≥$threshold%) bőr $skin"
     }
 
     override fun onDraw(canvas: Canvas) {

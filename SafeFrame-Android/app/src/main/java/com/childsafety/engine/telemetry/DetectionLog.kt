@@ -53,6 +53,9 @@ object DetectionLog {
     private val score = FloatArray(CAPACITY)
     private val area = FloatArray(CAPACITY)
     private val masked = BooleanArray(CAPACITY)
+    private val skin = FloatArray(CAPACITY)
+    private val tiles = ByteArray(CAPACITY)
+    private val why = ByteArray(CAPACITY)
     private var head = 0
     private var size = 0
     private val frames = HashMap<String, IntArray>()
@@ -103,7 +106,15 @@ object DetectionLog {
         synchronized(lock) { frames.getOrPut(currentApp) { IntArray(1) }[0]++ }
     }
 
-    fun record(classId: Int, confidence: Float, boxArea: Float, wasMasked: Boolean) {
+    /**
+     * One detection after NMS. [skinRatio] is the skin share in the box (-1 = colour could not
+     * decide), [tilesUsed] the tiles of that frame, [decision] a MaskRules value (why it was
+     * skipped: below threshold, skin or size).
+     */
+    fun record(
+        classId: Int, confidence: Float, boxArea: Float, wasMasked: Boolean,
+        skinRatio: Float = -1f, tilesUsed: Int = 0, decision: Int = if (wasMasked) 0 else 1
+    ) {
         if (!enabled) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -120,9 +131,17 @@ object DetectionLog {
             score[i] = confidence
             area[i] = boxArea
             masked[i] = wasMasked
+            skin[i] = skinRatio
+            tiles[i] = tilesUsed.toByte()
+            why[i] = decision.toByte()
             // Full: the oldest entry goes.
             if (size < CAPACITY) size++ else head = (head + 1) % CAPACITY
         }
+    }
+
+    /** One analysed frame's latency, the battery temperature and the tiles the thermal guard allows. */
+    fun latency(ms: Long, batteryTempC: Float, tilesAllowed: Int) {
+        if (!enabled) return
     }
 
     @Synchronized

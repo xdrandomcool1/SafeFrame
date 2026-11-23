@@ -15,7 +15,11 @@ data class ResolvedMaskRegion(
     val screenBounds: Rect,
     val confidence: Float,
     /** NudeNet class of the strongest detection behind this plate (debug label); -1 unknown. */
-    val classId: Int = -1
+    val classId: Int = -1,
+    /** Skin share in that detection's box (SkinTone.ratio); -1 when colour could not decide. */
+    val skin: Float = -1f,
+    /** The score that detection needed (class threshold + size rule); -1 unknown. */
+    val threshold: Float = -1f
 )
 
 /**
@@ -171,7 +175,9 @@ class PolicyEngine(
                         action = rule.action,
                         screenBounds = screenRect,
                         confidence = detection.confidence,
-                        classId = detection.classId
+                        classId = detection.classId,
+                        skin = detection.skin,
+                        threshold = detection.threshold
                     )
                 )
             }
@@ -205,7 +211,10 @@ class PolicyEngine(
                     distinctRegions[existingIndex] = existing.copy(
                         screenBounds = mergedBounds,
                         confidence = maxOf(existing.confidence, region.confidence),
-                        classId = if (region.confidence > existing.confidence) region.classId else existing.classId
+                        // The label follows the strongest detection: its class, skin and threshold.
+                        classId = if (region.confidence > existing.confidence) region.classId else existing.classId,
+                        skin = if (region.confidence > existing.confidence) region.skin else existing.skin,
+                        threshold = if (region.confidence > existing.confidence) region.threshold else existing.threshold
                     )
                 } else {
                     distinctRegions.add(region)

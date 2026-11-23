@@ -127,13 +127,26 @@ object PerformanceMonitor {
                     "PerfMetrics",
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
-                            "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}%"
+                            "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
+                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""})"
                 )
             }
         }
     }
 
     @Volatile private var activeModel: String = ""
+
+    // Thermal guard state (GEMINI.md §11): tiles used on the last frame, tiles allowed, p90.
+    @Volatile private var tilesUsed = 0
+    @Volatile private var tilesAllowed = 2
+    @Volatile private var latencyP90Ms = -1L
+
+    /** From the detector after every analysed frame (no allocation). */
+    fun setTiles(used: Int, allowed: Int, p90Ms: Long) {
+        tilesUsed = used
+        tilesAllowed = allowed
+        latencyP90Ms = p90Ms
+    }
 
     fun setEngineRunning(running: Boolean) {
         _metrics.value = _metrics.value.copy(isRunning = running)

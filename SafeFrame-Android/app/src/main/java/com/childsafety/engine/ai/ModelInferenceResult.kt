@@ -11,7 +11,11 @@ data class DetectedObject(
     val confidence: Float,
     val boundingBox: RectF, // [left, top, right, bottom] in normalized (0..1) coords
     /** NudeNet class (0..17), for the debug label; -1 when unknown. */
-    val classId: Int = -1
+    val classId: Int = -1,
+    /** Skin share in the box (SkinTone.ratio); -1 when the colour could not decide. */
+    val skin: Float = -1f,
+    /** The score this box needed (class threshold raised by the size rule); -1 unknown. */
+    val threshold: Float = -1f
 )
 
 /**

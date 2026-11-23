@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.telemetry.DetectionLog
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
@@ -118,6 +119,13 @@ class PreciseSpatialDetector(
 
     private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
 
+    /** One tile instead of two while the phone is hot or slow (GEMINI.md §11). */
+    val thermal = ThermalGuard()
+
+    /** Tiles used on the last analysed frame (1 or 2). */
+    @Volatile var lastTiles = 0
+        private set
+
     // Candidate / face scratch (source-normalized coordinates)
     private val candScore = FloatArray(MAX_CANDIDATES)
     private val candL = FloatArray(MAX_CANDIDATES)
@@ -125,6 +133,8 @@ class PreciseSpatialDetector(
     private val candR = FloatArray(MAX_CANDIDATES)
     private val candB = FloatArray(MAX_CANDIDATES)
     private val candCls = IntArray(MAX_CANDIDATES)
+    /** Skin share in each candidate's box (SkinTone.ratio, -1 = colour cannot decide). */
+    private val candSkin = FloatArray(MAX_CANDIDATES)
     private val nmsOrder = IntArray(MAX_CANDIDATES)
     private val nmsKeep = IntArray(MAX_DETECTIONS)
     private val faceL = FloatArray(MAX_FACES)
@@ -294,10 +304,15 @@ class PreciseSpatialDetector(
             DetectionLog.frame()
         }
 
+        // One snapshot per frame: the remote config may swap it meanwhile.
+        val tuning = DetectionTuning.current
+
         // Two overlapping tiles on a tall (or wide) screen, one on a squarer frame (FrameTiling).
+        // The remote config or the thermal guard may allow only one.
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val tiles = FrameTiling.tileCount(srcW, srcH)
+        val tiles = min(FrameTiling.tileCount(srcW, srcH), min(tuning.tiles, thermal.tiles))
+        lastTiles = tiles
         val vertical = srcH >= srcW
         val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
 
@@ -320,13 +335,20 @@ class PreciseSpatialDetector(
                     spanX = tileRect.width().toFloat() / srcW, spanY = tileRect.height().toFloat() / srcH
                 )
             }
-            detections = finish(count, logging)
+            detections = finish(count, logging, tuning, tiles)
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
+        if (!inferenceFailed) {
+            val tempC = PerformanceMonitor.metrics.value.batteryTempC
+            thermal.addLatency(latencyMs, tiles)
+            val allowed = thermal.update(tempC)
+            PerformanceMonitor.setTiles(tiles, allowed, thermal.p90Ms)
+            if (logging) DetectionLog.latency(latencyMs, tempC, allowed)
+        }
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
 
@@ -414,12 +436,24 @@ class PreciseSpatialDetector(
             }
             candScore[slot] = best; candCls[slot] = cls
             candL[slot] = l; candT[slot] = t; candR[slot] = r; candB[slot] = b
+            // Skin share inside the box, on this tile's letterbox content (contentPixels holds
+            // it until the next tile is packed): model space minus the padding, stride drawWidth.
+            val dw = g.drawWidth
+            val dh = g.drawHeight
+            candSkin[slot] = SkinTone.ratio(
+                contentPixels, dw,
+                (cx - w / 2f - g.padX).toInt().coerceIn(0, dw), (cy - h / 2f - g.padY).toInt().coerceIn(0, dh),
+                (cx + w / 2f - g.padX).toInt().coerceIn(0, dw), (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
+            )
         }
         return count
     }
 
-    /** One NMS over every tile's candidates (overlap duplicates collapse), then threshold + log. */
-    private fun finish(count: Int, logging: Boolean): List<DetectedObject> {
+    /**
+     * One NMS over every tile's candidates (overlap duplicates collapse), then per survivor the
+     * class threshold, the size rule and the skin check (MaskRules), and the log.
+     */
+    private fun finish(count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int): List<DetectedObject> {
         if (count == 0) return emptyList()
 
         val kept = DetectionMath.greedyNms(
@@ -428,13 +462,19 @@ class PreciseSpatialDetector(
         val result = ArrayList<DetectedObject>(kept)
         for (k in 0 until kept) {
             val i = nmsKeep[k]
-            val maskIt = candScore[i] >= classThreshold[candCls[i]]
-            if (logging) {
-                DetectionLog.record(candCls[i], candScore[i], (candR[i] - candL[i]) * (candB[i] - candT[i]), maskIt)
-            }
-            if (!maskIt) continue
-            val category = mapNudeNetClassToCategory(candCls[i]) ?: continue
-            result.add(DetectedObject(category, candScore[i], RectF(candL[i], candT[i], candR[i], candB[i]), candCls[i]))
+            val cls = candCls[i]
+            val score = candScore[i]
+            val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
+            val decision = MaskRules.decide(cls, score, area, candSkin[i], classThreshold[cls], tuning)
+            if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
+            if (decision != MaskRules.MASK) continue
+            val category = mapNudeNetClassToCategory(cls) ?: continue
+            result.add(
+                DetectedObject(
+                    category, score, RectF(candL[i], candT[i], candR[i], candB[i]), cls,
+                    skin = candSkin[i], threshold = SizeRule.threshold(classThreshold[cls], area, tuning)
+                )
+            )
         }
         return result
     }
