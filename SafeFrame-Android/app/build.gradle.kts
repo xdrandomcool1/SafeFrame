@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 52
-        versionName = "2.4.0"
+        versionCode = 53
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -216,14 +216,32 @@ afterEvaluate {
 
 // Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
 // the signed release APK and writes it with latest.json to <repo>/dist/update/, ready to copy into
-// the relay's releases/ directory.
+// the relay's releases/ directory. A stable publish replaces latest.json (and ends any canary).
+// Canary (docs/RUNBOOK.md "Canary release"): `-Pcanary=true -PcanaryDevices=id1,id2` reads the
+// current dist/update/latest.json, keeps its stable part byte-for-byte in meaning, and writes only
+// the `canary` block; the stable APK is not touched.
 tasks.register("publishUpdate") {
     dependsOn("assembleRelease")
     doLast {
         val name = "SafeFrame-v${android.defaultConfig.versionName}.apk"
         val apk = layout.buildDirectory.file("outputs/apk/release/$name").get().asFile
         check(apk.exists()) { "missing $apk" }
-        val outDir = rootDir.parentFile.resolve("dist/update").apply { deleteRecursively(); mkdirs() }
+        val canary = (findProperty("canary") as String?)?.toBoolean() == true
+        val outDir = rootDir.parentFile.resolve("dist/update")
+        val manifestFile = outDir.resolve("latest.json")
+        // Canary: keep the stable part of the existing latest.json (and its APK) untouched.
+        val existing: Map<*, *>? = if (manifestFile.exists()) {
+            groovy.json.JsonSlurper().parse(manifestFile) as? Map<*, *>
+        } else null
+        if (canary) {
+            check(existing != null && existing["versionCode"] != null) {
+                "canary needs the current stable $manifestFile (copy it from the relay's releases/ first)"
+            }
+            outDir.mkdirs()
+        } else {
+            outDir.deleteRecursively()
+            outDir.mkdirs()
+        }
         val copy = apk.copyTo(outDir.resolve(name), overwrite = true)
         val digest = MessageDigest.getInstance("SHA-256")
         copy.inputStream().use { input ->
@@ -231,7 +249,7 @@ tasks.register("publishUpdate") {
             while (true) { val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n) }
         }
         val sha = digest.digest().joinToString("") { "%02x".format(it) }
-        val manifest = linkedMapOf(
+        val release = linkedMapOf<String, Any?>(
             "versionCode" to android.defaultConfig.versionCode,
             "versionName" to android.defaultConfig.versionName,
             "file" to name,
@@ -239,7 +257,26 @@ tasks.register("publishUpdate") {
             "size" to copy.length(),
             "notes" to (findProperty("updateNotes") as String?).orEmpty().take(500)
         )
-        outDir.resolve("latest.json").writeText(groovy.json.JsonOutput.toJson(manifest) + System.lineSeparator())
-        println("Update ready in $outDir")
+        val manifest: Map<String, Any?> = if (canary) {
+            val devices = (findProperty("canaryDevices") as String?).orEmpty()
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            check(devices.isNotEmpty()) { "-PcanaryDevices=id1,id2 is required with -Pcanary=true" }
+            devices.forEach { id ->
+                check(Regex("^[A-Za-z0-9_-]{22}$").matches(id)) { "not a device id: $id (Settings → Adatvédelem shows it)" }
+            }
+            val stableVersion = (existing!!["versionCode"] as Number).toInt()
+            check(android.defaultConfig.versionCode!! > stableVersion) {
+                "canary versionCode ${android.defaultConfig.versionCode} must be above stable $stableVersion"
+            }
+            // Stable fields exactly as they were; only the canary block is (re)written.
+            val stable = LinkedHashMap<String, Any?>()
+            existing.forEach { (k, v) -> if (k != "canary") stable[k.toString()] = v }
+            stable + ("canary" to (release + ("devices" to devices)))
+        } else {
+            // A stable release ends any canary.
+            release
+        }
+        manifestFile.writeText(groovy.json.JsonOutput.toJson(manifest) + System.lineSeparator())
+        println(if (canary) "Canary update ready in $outDir (stable part unchanged)" else "Update ready in $outDir")
     }
 }

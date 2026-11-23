@@ -2,6 +2,7 @@ package com.childsafety.engine.telemetry
 
 import android.content.Context
 import com.childsafety.engine.BuildConfig
+import com.childsafety.engine.ai.MaskRules
 import com.childsafety.engine.sync.FamilySync
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +20,10 @@ import java.util.concurrent.TimeUnit
  * (`POST /debug/detections`, signed like every relay call).
  *
  * Only numbers leave the phone: class, score, box area, masked or not, the app in front, and
- * how many frames were analysed per app. Never pixels, screenshots or text.
+ * how many frames were analysed per app. From 2.5.0 also the phone type (manufacturer + model),
+ * per detection the skin share in the box, the tiles and why it was not masked (skin filter or
+ * size rule), and per minute the analysis latency p50/p90, the battery temperature and the tiles
+ * the thermal guard allowed. Never pixels, screenshots or text.
  *
  * Recording is primitive arrays in a ring (no allocation per detection); the upload runs on its
  * own thread.
@@ -60,6 +64,27 @@ object DetectionLog {
     private var size = 0
     private val frames = HashMap<String, IntArray>()
 
+    // Per-minute performance: latencies of the running minute, finished minutes in a small ring.
+    private const val MINUTE_MS = 60_000L
+    private const val MAX_SAMPLES = 1024
+    private const val PERF_CAPACITY = 120
+    private val minuteSamples = LongArray(MAX_SAMPLES)
+    private var minuteCount = 0
+    private var minuteStart = 0L
+    private var minuteTemp = 0f
+    private var minuteTiles = 2
+    private val perfT = LongArray(PERF_CAPACITY)
+    private val perfP50 = IntArray(PERF_CAPACITY)
+    private val perfP90 = IntArray(PERF_CAPACITY)
+    private val perfTemp = FloatArray(PERF_CAPACITY)
+    private val perfTiles = ByteArray(PERF_CAPACITY)
+    private var perfHead = 0
+    private var perfSize = 0
+
+    private val deviceType: String by lazy {
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().take(64)
+    }
+
     private val lastT = LongArray(18)
     private val lastS = FloatArray(18)
     private val lastA = FloatArray(18)
@@ -96,7 +121,7 @@ object DetectionLog {
         } else {
             flusher?.shutdownNow()
             flusher = null
-            synchronized(lock) { size = 0; frames.clear() }
+            synchronized(lock) { size = 0; frames.clear(); perfSize = 0; minuteCount = 0 }
         }
     }
 
@@ -142,6 +167,29 @@ object DetectionLog {
     /** One analysed frame's latency, the battery temperature and the tiles the thermal guard allows. */
     fun latency(ms: Long, batteryTempC: Float, tilesAllowed: Int) {
         if (!enabled) return
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            if (minuteCount > 0 && now - minuteStart >= MINUTE_MS) closeMinute()
+            if (minuteCount == 0) minuteStart = now
+            if (minuteCount < MAX_SAMPLES) minuteSamples[minuteCount++] = ms
+            minuteTemp = batteryTempC
+            minuteTiles = tilesAllowed
+        }
+    }
+
+    /** Under [lock]: p50/p90 of the running minute into the perf ring (sorts in place, no allocation). */
+    private fun closeMinute() {
+        val n = minuteCount
+        if (n == 0) return
+        java.util.Arrays.sort(minuteSamples, 0, n)
+        val i = (perfHead + perfSize) % PERF_CAPACITY
+        perfT[i] = minuteStart
+        perfP50[i] = minuteSamples[(n - 1) / 2].coerceAtMost(60_000L).toInt()
+        perfP90[i] = minuteSamples[((n - 1) * 9) / 10].coerceAtMost(60_000L).toInt()
+        perfTemp[i] = minuteTemp
+        perfTiles[i] = minuteTiles.coerceIn(1, 2).toByte()
+        if (perfSize < PERF_CAPACITY) perfSize++ else perfHead = (perfHead + 1) % PERF_CAPACITY
+        minuteCount = 0
     }
 
     @Synchronized
@@ -156,8 +204,23 @@ object DetectionLog {
         val api = FamilySync.api ?: return
         val events = JSONArray()
         val frameCounts = JSONObject()
+        val perf = JSONArray()
         val taken: Int
+        val perfTaken: Int
         synchronized(lock) {
+            if (minuteCount > 0 && System.currentTimeMillis() - minuteStart >= MINUTE_MS) closeMinute()
+            perfTaken = perfSize
+            for (k in 0 until perfTaken) {
+                val i = (perfHead + k) % PERF_CAPACITY
+                perf.put(
+                    JSONObject()
+                        .put("t", perfT[i])
+                        .put("p50", perfP50[i])
+                        .put("p90", perfP90[i])
+                        .put("temp", (Math.round(perfTemp[i].coerceIn(-40f, 120f) * 10) / 10.0))
+                        .put("tl", perfTiles[i].toInt())
+                )
+            }
             taken = minOf(size, BATCH)
             for (k in 0 until taken) {
                 val i = (head + k) % CAPACITY
@@ -169,16 +232,26 @@ object DetectionLog {
                         .put("s", score[i].toDouble())
                         .put("a", area[i].coerceIn(0f, 1f).toDouble())
                         .put("m", masked[i])
+                        .put("k", Math.round(skin[i].coerceIn(-1f, 1f) * 1000) / 1000.0)
+                        .apply {
+                            if (tiles[i] in 1..2) put("tl", tiles[i].toInt())
+                            when (why[i].toInt()) {
+                                MaskRules.SKIP_SKIN -> put("why", "skin")
+                                MaskRules.SKIP_SIZE -> put("why", "size")
+                            }
+                        }
                 )
             }
             frames.forEach { (pkg, n) -> if (n[0] > 0) frameCounts.put(pkg, n[0]) }
         }
-        if (taken == 0 && frameCounts.length() == 0) return
+        if (taken == 0 && frameCounts.length() == 0 && perfTaken == 0) return
         val body = JSONObject()
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("model", model)
+            .put("device", deviceType)
             .put("frames", frameCounts)
             .put("events", events)
+            .apply { if (perfTaken > 0) put("perf", perf) }
         try {
             api.call("POST", "/debug/detections", body)
         } catch (e: Exception) {
@@ -191,6 +264,9 @@ object DetectionLog {
             val drop = minOf(taken, size)
             head = (head + drop) % CAPACITY
             size -= drop
+            val perfDrop = minOf(perfTaken, perfSize)
+            perfHead = (perfHead + perfDrop) % PERF_CAPACITY
+            perfSize -= perfDrop
             frameCounts.keys().forEach { pkg -> frames[pkg]?.let { it[0] = maxOf(0, it[0] - frameCounts.getInt(pkg)) } }
             _status.value = Status(_status.value.sent + taken, System.currentTimeMillis(), size, failing = false)
         }

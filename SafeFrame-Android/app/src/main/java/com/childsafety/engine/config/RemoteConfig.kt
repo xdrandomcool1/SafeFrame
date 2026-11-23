@@ -1,0 +1,96 @@
+package com.childsafety.engine.config
+
+import android.content.Context
+import com.childsafety.engine.BuildConfig
+import com.childsafety.engine.ai.DetectionTuning
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Detector tuning from the relay without a new APK (`GET /app/android/config`, GEMINI.md §11).
+ * Fetched at most once an hour while the screen protection runs, cached in SharedPreferences so it
+ * survives a restart. Every value is clamped ([DetectionTuning.clamped]): a compromised relay can
+ * move the size rule and the skin filter only inside the limits, never switch the protection off.
+ * The per-class thresholds are not remote.
+ */
+object RemoteConfig {
+    private const val PREFS = "sf_remote_config"
+    private const val KEY_JSON = "json"
+    private const val KEY_FETCHED_AT = "fetched_at"
+    const val INTERVAL_MS = 3_600_000L
+    /** After a failed fetch: try again in 10 minutes, not on every frame. */
+    private const val RETRY_MS = 600_000L
+
+    private lateinit var app: Context
+    @Volatile private var nextFetchAt = Long.MAX_VALUE
+    @Volatile private var fetching = false
+
+    private val client by lazy {
+        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    }
+
+    private val baseUrl get() = BuildConfig.SAFEFRAME_API_BASE_URL.trimEnd('/')
+
+    /** Loads the cached config (disk: call off the main thread, e.g. on the inference lane). */
+    @Synchronized
+    fun init(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getString(KEY_JSON, null)?.let { cached -> runCatching { DetectionTuning.current = parse(JSONObject(cached)) } }
+        val enabled = baseUrl.startsWith("https://") || baseUrl.startsWith("http://")
+        nextFetchAt = if (enabled) prefs.getLong(KEY_FETCHED_AT, 0L) + INTERVAL_MS else Long.MAX_VALUE
+    }
+
+    /** Per analysed frame: one volatile compare; the fetch runs on its own thread when due. */
+    fun maybeRefresh(now: Long) {
+        if (now < nextFetchAt || fetching) return
+        fetching = true
+        nextFetchAt = now + RETRY_MS
+        Thread({
+            try { fetch() } catch (_: Exception) { } finally { fetching = false }
+        }, "SafeFrame-RemoteConfig").apply { isDaemon = true }.start()
+    }
+
+    private fun fetch() {
+        val request = Request.Builder().url("$baseUrl/app/android/config").build()
+        client.newCall(request).execute().use { res ->
+            val now = System.currentTimeMillis()
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            when {
+                res.isSuccessful -> {
+                    val text = res.body?.string().orEmpty()
+                    val tuning = parse(JSONObject(text))
+                    DetectionTuning.current = tuning
+                    prefs.edit().putString(KEY_JSON, text).putLong(KEY_FETCHED_AT, now).apply()
+                    nextFetchAt = now + INTERVAL_MS
+                }
+                // No config published: back to the built-in defaults.
+                res.code == 404 -> {
+                    DetectionTuning.current = DetectionTuning.DEFAULT
+                    prefs.edit().remove(KEY_JSON).putLong(KEY_FETCHED_AT, now).apply()
+                    nextFetchAt = now + INTERVAL_MS
+                }
+                else -> Unit // keep the cached one, retry in RETRY_MS
+            }
+        }
+    }
+
+    /** Missing or non-numeric fields keep their defaults; everything is clamped. */
+    fun parse(json: JSONObject): DetectionTuning {
+        val d = DetectionTuning.DEFAULT
+        fun num(name: String, default: Float): Float =
+            if (json.has(name)) json.optDouble(name, Double.NaN).toFloat().let { if (it.isNaN()) default else it } else default
+        return DetectionTuning(
+            smallBoxBoost = num("smallBoxBoost", d.smallBoxBoost),
+            smallBoxArea = num("smallBoxArea", d.smallBoxArea),
+            tinyBoxArea = num("tinyBoxArea", d.tinyBoxArea),
+            tinyBoxMinScore = num("tinyBoxMinScore", d.tinyBoxMinScore),
+            minSkin = num("minSkin", d.minSkin),
+            minSkinTorso = num("minSkinTorso", d.minSkinTorso),
+            tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles
+        ).clamped()
+    }
+}

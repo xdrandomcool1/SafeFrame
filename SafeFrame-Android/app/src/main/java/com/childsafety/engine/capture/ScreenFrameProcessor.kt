@@ -81,6 +81,8 @@ class ScreenFrameProcessor(
         isProcessing = true
         scope.launch {
             try {
+                // Cached remote tuning (disk read) on the inference lane, before the first frame.
+                com.childsafety.engine.config.RemoteConfig.init(context)
                 if (!released) cascadeEngine.warmUp()
             } finally {
                 isProcessing = false
@@ -158,6 +160,8 @@ class ScreenFrameProcessor(
 
         lastProcessTimestamp = now
         isProcessing = true
+        // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
+        com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
         // Detection log (debug, off by default): which app the scores below belong to.
         com.childsafety.engine.telemetry.DetectionLog.currentApp = foreground.orEmpty()
 

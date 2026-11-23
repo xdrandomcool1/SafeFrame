@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.R
+import com.childsafety.engine.core.sync.RelayException
+import com.childsafety.engine.sync.FamilySync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -118,20 +120,36 @@ object AppUpdater {
         }
     }
 
+    /**
+     * Paired phones ask with a signed request (FamilySync.api), so the relay can offer a canary
+     * build to the phones on its list (docs/RUNBOOK.md "Canary release"); unpaired phones, and a
+     * signed call that fails for any reason but "nothing published", ask unsigned and get stable.
+     */
     private fun fetchLatest(): Release? {
+        val api = if (FamilySync.isPaired) runCatching { FamilySync.api }.getOrNull() else null
+        if (api != null) {
+            try {
+                return parseRelease(api.call("GET", "/app/android/latest"))
+            } catch (e: RelayException) {
+                if (e.status == 404) return null
+            } catch (_: Exception) {
+                // network or JSON trouble: try unsigned below
+            }
+        }
         val request = Request.Builder().url("$baseUrl/app/android/latest").build()
         client.newCall(request).execute().use { res ->
             if (!res.isSuccessful) return null
-            val json = JSONObject(res.body?.string().orEmpty())
-            return Release(
-                versionCode = json.getInt("versionCode"),
-                versionName = json.getString("versionName"),
-                sha256 = json.getString("sha256").lowercase(),
-                size = json.getLong("size"),
-                path = json.getString("path")
-            )
+            return parseRelease(JSONObject(res.body?.string().orEmpty()))
         }
     }
+
+    private fun parseRelease(json: JSONObject) = Release(
+        versionCode = json.getInt("versionCode"),
+        versionName = json.getString("versionName"),
+        sha256 = json.getString("sha256").lowercase(),
+        size = json.getLong("size"),
+        path = json.getString("path")
+    )
 
     private fun isMetered(context: Context): Boolean =
         (context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered ?: true
