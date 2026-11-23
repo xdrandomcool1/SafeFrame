@@ -113,6 +113,7 @@ class PreciseSpatialDetector(
     private var contentBitmap: Bitmap? = null
     private var contentCanvas: Canvas? = null
     private val contentRect = Rect()
+    private val tileRect = Rect()
     private val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
@@ -287,14 +288,55 @@ class PreciseSpatialDetector(
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
 
-        val g = prepareGeometry(srcBitmap.width, srcBitmap.height)
+        val logging = DetectionLog.enabled
+        if (logging) {
+            DetectionLog.model = activeModelName
+            DetectionLog.frame()
+        }
+
+        // Two overlapping tiles on a tall (or wide) screen, one on a squarer frame (FrameTiling).
+        val srcW = srcBitmap.width
+        val srcH = srcBitmap.height
+        val tiles = FrameTiling.tileCount(srcW, srcH)
+        val vertical = srcH >= srcW
+        val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
+
+        var inferenceFailed = false
+        var detections: List<DetectedObject> = emptyList()
+        try {
+            var count = 0
+            for (tile in 0 until tiles) {
+                when {
+                    tiles == 1 -> tileRect.set(0, 0, srcW, srcH)
+                    vertical -> { val top = if (tile == 0) 0 else srcH - tileLen; tileRect.set(0, top, srcW, top + tileLen) }
+                    else -> { val left = if (tile == 0) 0 else srcW - tileLen; tileRect.set(left, 0, left + tileLen, srcH) }
+                }
+                val g = prepareGeometry(tileRect.width(), tileRect.height())
+                packTile(srcBitmap, g)
+                runInference(session)
+                count = collect(
+                    g, count, logging,
+                    offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
+                    spanX = tileRect.width().toFloat() / srcW, spanY = tileRect.height().toFloat() / srcH
+                )
+            }
+            detections = finish(count, logging)
+        } catch (t: Throwable) {
+            // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
+            inferenceFailed = true
+        }
+
+        val latencyMs = (System.nanoTime() - startTime) / 1_000_000
+        return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
+    }
+
+    /** Scales [tileRect] of the frame into the letterbox content and packs it as normalized CHW. */
+    private fun packTile(srcBitmap: Bitmap, g: LetterboxGeometry) {
         val bmp = contentBitmap!!
-        contentCanvas!!.drawBitmap(srcBitmap, null, contentRect, scalePaint)
+        contentCanvas!!.drawBitmap(srcBitmap, tileRect, contentRect, scalePaint)
         val dw = g.drawWidth
         val dh = g.drawHeight
         bmp.getPixels(contentPixels, 0, dw, 0, 0, dw, dh)
-
-        // Single pass: normalize + CHW pack into the content rect of the letterbox
         val arr = inputArray
         val lut = normLookup
         var src = 0
@@ -308,22 +350,16 @@ class PreciseSpatialDetector(
                 dst++
             }
         }
-
-        var inferenceFailed = false
-        var detections: List<DetectedObject> = emptyList()
-        try {
-            runInference(session)
-            detections = decode(g)
-        } catch (t: Throwable) {
-            // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
-            inferenceFailed = true
-        }
-
-        val latencyMs = (System.nanoTime() - startTime) / 1_000_000
-        return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
 
-    private fun decode(g: LetterboxGeometry): List<DetectedObject> {
+    /**
+     * Adds this tile's candidates to the shared candidate arrays (frame-normalized coordinates:
+     * the tile spans [offX, offX + spanX] x [offY, offY + spanY]). Returns the new count.
+     */
+    private fun collect(
+        g: LetterboxGeometry, countIn: Int, logging: Boolean,
+        offX: Float, offY: Float, spanX: Float, spanY: Float
+    ): Int {
         val out = outputArray
         val n = NUM_ANCHORS
 
@@ -333,22 +369,16 @@ class PreciseSpatialDetector(
             val faceScore = max(out[(4 + 1) * n + col], out[(4 + 12) * n + col])
             if (faceScore >= FACE_THRESHOLD && faceCount < MAX_FACES) {
                 val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
-                faceL[faceCount] = g.toNormX(cx - w / 2f)
-                faceT[faceCount] = g.toNormY(cy - h / 2f)
-                faceR[faceCount] = g.toNormX(cx + w / 2f)
-                faceB[faceCount] = g.toNormY(cy + h / 2f)
+                faceL[faceCount] = offX + g.toNormX(cx - w / 2f) * spanX
+                faceT[faceCount] = offY + g.toNormY(cy - h / 2f) * spanY
+                faceR[faceCount] = offX + g.toNormX(cx + w / 2f) * spanX
+                faceB[faceCount] = offY + g.toNormY(cy + h / 2f) * spanY
                 faceCount++
             }
         }
 
-        val logging = DetectionLog.enabled
-        if (logging) {
-            DetectionLog.model = activeModelName
-            DetectionLog.frame()
-        }
-
         // Pass 2: sensitive candidates, early-rejected by per-class threshold
-        var count = 0
+        var count = countIn
         for (col in 0 until n) {
             var best = 0f
             var cls = -1
@@ -360,10 +390,10 @@ class PreciseSpatialDetector(
             if (cls == -1 || best < (if (logging) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
 
             val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
-            val l = g.toNormX(cx - w / 2f)
-            val t = g.toNormY(cy - h / 2f)
-            val r = g.toNormX(cx + w / 2f)
-            val b = g.toNormY(cy + h / 2f)
+            val l = offX + g.toNormX(cx - w / 2f) * spanX
+            val t = offY + g.toNormY(cy - h / 2f) * spanY
+            val r = offX + g.toNormX(cx + w / 2f) * spanX
+            val b = offY + g.toNormY(cy + h / 2f) * spanY
             val bw = r - l
             val bh = b - t
             if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
@@ -385,6 +415,11 @@ class PreciseSpatialDetector(
             candScore[slot] = best; candCls[slot] = cls
             candL[slot] = l; candT[slot] = t; candR[slot] = r; candB[slot] = b
         }
+        return count
+    }
+
+    /** One NMS over every tile's candidates (overlap duplicates collapse), then threshold + log. */
+    private fun finish(count: Int, logging: Boolean): List<DetectedObject> {
         if (count == 0) return emptyList()
 
         val kept = DetectionMath.greedyNms(

@@ -2,7 +2,7 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.3.1-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.4.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -73,7 +73,7 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
-| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.3.1.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.4.0.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
 | Relé | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
 
 Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable Android push” részét; nélküle az app rendszeresen lekérdez. A relé címe build-időben kerül az appba (`SAFEFRAME_API_BASE_URL`): helyben a `local.properties`, Codemagicen a `safeframe_ios` változócsoport adja.

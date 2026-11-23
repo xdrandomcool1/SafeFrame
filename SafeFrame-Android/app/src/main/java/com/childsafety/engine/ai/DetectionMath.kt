@@ -33,6 +33,26 @@ class LetterboxGeometry(val srcWidth: Int, val srcHeight: Int, val size: Int) {
 }
 
 /**
+ * A phone screen is about 9:20: letterboxed whole into 320x320 the content is only ~144 px wide.
+ * A frame whose long side is at least [MIN_ASPECT] times the short one is analysed as two
+ * overlapping tiles along the long side, each [TILE_SPAN] of it (10% overlap so nothing is cut
+ * in half at the seam), so each model input gets ~262 px instead of ~144. Pure arithmetic.
+ */
+object FrameTiling {
+    const val MIN_ASPECT = 1.4f
+    const val TILE_SPAN = 0.55f
+
+    fun tileCount(width: Int, height: Int): Int {
+        val long = max(width, height).toFloat()
+        val short = min(width, height).toFloat().coerceAtLeast(1f)
+        return if (long / short >= MIN_ASPECT) 2 else 1
+    }
+
+    /** Tile length in pixels along the long side (both tiles share it, so the geometry is reused). */
+    fun tileLength(longSide: Int): Int = (longSide * TILE_SPAN).roundToInt().coerceIn(1, longSide)
+}
+
+/**
  * Allocation-free box math on primitive arrays for the detector hot path.
  */
 object DetectionMath {

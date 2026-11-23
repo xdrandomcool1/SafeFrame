@@ -7,7 +7,8 @@ See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS 
 2. **APK Output Rule:** Whenever compiling the debug or release APK, ALWAYS ensure the resulting APK is copied to **`Z:\APKs`** in addition to the project root and `app/build/outputs/apk/debug/`.
 3. **AI Performance & Thermals:**
    - Always load INT8 model `models/nudenet_320n_int8.onnx` first (FP32 fallback if INT8 fails or its warm-up median > 80 ms; the faster session wins).
-   - Use fixed `320x320` letterboxing (never dynamic 288x640) and `setIntraOpNumThreads(2)` to keep inference ~35-50ms and battery temp cool (~32-35°C, eliminating 42°C overheating).
+   - Use fixed `320x320` letterboxing (never dynamic 288x640) and `setIntraOpNumThreads(2)` to keep inference ~35-50ms per run and battery temp cool (~32-35°C, eliminating 42°C overheating).
+   - From 2.4.0 a tall/wide frame (aspect >= 1.4) runs as two overlapping tiles (`FrameTiling`, 55% of the long side each), one NMS over both: ~262 px content width instead of ~144. Two runs per frame; check latency and temperature on the phone.
    - Frame rate: **5 FPS** default/motion (`200ms`), 8 FPS motion boost only at battery <= 35 °C, **2 FPS** when still. See GEMINI.md §3C.
    - The parent's scan frequency (`ScanFrequency`) and watched apps only ever lower that rate or skip frames (GEMINI.md §3D).
    - The capture/inference hot path must not allocate per frame (reused direct tensors, primitive-array NMS).
