@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { googleVerifier } from './google.js';
 import { createPushSender } from './push.js';
 import { releasesFrom } from './releases.js';
+import { remoteConfigFrom } from './remoteConfig.js';
 import { detectionLogIn } from './telemetry.js';
 import { MemoryStore } from './store/memory.js';
 import { PgStore } from './store/pg.js';
@@ -17,8 +18,10 @@ const store = cfg.databaseUrl ? new PgStore(cfg.databaseUrl) : new MemoryStore()
 const push = createPushSender(cfg);
 const google = cfg.googleClientIds.length ? googleVerifier(cfg.googleClientIds) : undefined;
 const releases = cfg.releasesDir ? releasesFrom(cfg.releasesDir) : undefined;
+// config.json lives next to latest.json (docs/RUNBOOK.md "Remote config").
+const remoteConfig = cfg.releasesDir ? remoteConfigFrom(cfg.releasesDir) : undefined;
 const detections = cfg.detectionsDir ? detectionLogIn(cfg.detectionsDir) : undefined;
-const app = await buildApp({ store, push, google, releases, detections, logger: true, trustProxy: cfg.trustProxy });
+const app = await buildApp({ store, push, google, releases, remoteConfig, detections, logger: true, trustProxy: cfg.trustProxy });
 
 const purge = setInterval(() => {
   store.purge(Date.now()).then(

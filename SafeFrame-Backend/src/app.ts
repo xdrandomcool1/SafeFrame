@@ -7,6 +7,7 @@ import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './cr
 import type { GoogleVerifier } from './google.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
+import type { RemoteConfigSource } from './remoteConfig.js';
 import { detectionBatchSchema, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
@@ -33,6 +34,8 @@ export interface AppDeps {
   google?: GoogleVerifier;
   /** Android self-update files; absent = `/app/android/*` answer 404 (no_release). */
   releases?: ReleaseSource;
+  /** Detector tuning (`config.json`); absent = `/app/android/config` answers 404 (no_config). */
+  remoteConfig?: RemoteConfigSource;
   /** Detection log for threshold tuning; absent = `/debug/detections*` answer 404. */
   detections?: DetectionLog;
 }
@@ -148,10 +151,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // --- Android self-update (public: the APK is no secret, and phones that are not paired yet update too) ---
+  // A signed request from a device on the canary list gets the canary version; every other device,
+  // and every unsigned request, gets the stable one.
   app.get('/app/android/latest', async (req, reply) => {
-    const release = await deps.releases?.latest();
+    let deviceId: string | null = null;
+    if (typeof req.headers['x-sf-device'] === 'string') {
+      try {
+        deviceId = (await auth(req)).id;
+      } catch (e) {
+        // A phone whose clock is off re-signs with the server time (RelayApi); anything else
+        // (unknown device, bad signature) is simply treated as unsigned.
+        if (e instanceof HttpError && e.code === 'stale') throw e;
+      }
+    }
+    const release = await deps.releases?.releaseFor(deviceId);
     if (!release) throw new HttpError(404, 'no_release');
-    return reply.header('cache-control', 'no-cache').send({
+    return reply.header('cache-control', 'private, no-cache').send({
       versionCode: release.versionCode,
       versionName: release.versionName,
       sha256: release.sha256,
@@ -165,8 +180,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/app/android/apk/:versionCode',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      const release = await deps.releases?.latest();
-      if (!release || String(release.versionCode) !== req.params.versionCode) throw new HttpError(404, 'no_release');
+      const code = /^\d{1,9}$/.test(req.params.versionCode) ? Number(req.params.versionCode) : -1;
+      const release = code > 0 ? await deps.releases?.byVersionCode(code) : null;
+      if (!release) throw new HttpError(404, 'no_release');
       return reply
         .header('content-type', 'application/vnd.android.package-archive')
         .header('content-length', release.size)
@@ -176,6 +192,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         .send(deps.releases!.open(release));
     },
   );
+
+  // Detector tuning without a new APK; the app clamps every value again.
+  app.get('/app/android/config', async (req, reply) => {
+    const config = await deps.remoteConfig?.get();
+    if (!config) throw new HttpError(404, 'no_config');
+    return reply.header('cache-control', 'no-cache').send(config);
+  });
 
   // --- signed-request auth ---
   async function checkSignature(req: FastifyRequest, ed25519Public: string): Promise<string> {
@@ -217,7 +240,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // --- public ---
-  app.get('/health', async () => ({ ok: true, version: '1.4.1' }));
+  app.get('/health', async () => ({ ok: true, version: '1.5.0' }));
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
