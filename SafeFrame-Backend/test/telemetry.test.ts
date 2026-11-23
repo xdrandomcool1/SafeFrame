@@ -78,4 +78,85 @@ describe('detection log', () => {
     expect((await bare.inject({ method: 'GET', url: '/debug/detections/summary' })).statusCode).toBe(404);
     await bare.close();
   });
+
+  describe('2.5.0 fields', () => {
+    const t0 = 1_700_000_000_000;
+    const batch25 = {
+      appVersion: '2.5.0',
+      model: 'nudenet_320n_int8',
+      device: 'Xiaomi 25010PN30G',
+      frames: { 'com.instagram.android': 300 },
+      events: [
+        { t: t0, app: 'com.instagram.android', cls: 5, s: 0.7, a: 0.004, m: false, k: 0.05, tl: 2, why: 'skin' },
+        // The same box 2 s later (area within 2%): not counted again.
+        { t: t0 + 2000, app: 'com.instagram.android', cls: 5, s: 0.71, a: 0.00405, m: false, k: 0.05, tl: 2, why: 'skin' },
+        // 11 s later: counted again.
+        { t: t0 + 11_000, app: 'com.instagram.android', cls: 5, s: 0.7, a: 0.004, m: false, k: 0.04, tl: 1, why: 'skin' },
+        { t: t0 + 3000, app: 'com.instagram.android', cls: 16, s: 0.5, a: 0.002, m: false, k: 0.6, tl: 2, why: 'size' },
+        { t: t0 + 4000, app: 'com.instagram.android', cls: 3, s: 0.9, a: 0.03, m: true, k: 0.7, tl: 2 },
+        { t: t0 + 5000, app: 'com.instagram.android', cls: 3, s: 0.3, a: 0.02, m: false, k: -1, tl: 2 },
+      ],
+      perf: [
+        { t: t0, p50: 60, p90: 95, temp: 34.5, tl: 2 },
+        { t: t0 + 60_000, p50: 70, p90: 130, temp: 38.4, tl: 1 },
+      ],
+    };
+
+    it('accepts the new optional fields and still accepts a 2.4.0 batch', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      expect((await client(app)(d, 'POST', '/debug/detections', batch25)).status).toBe(204);
+      expect((await client(app)(d, 'POST', '/debug/detections', batch)).status).toBe(204);
+    });
+
+    it('rejects unknown reasons and fields in perf entries', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      const badWhy = { ...batch25, events: [{ ...batch25.events[0], why: 'colour' }] };
+      expect((await client(app)(d, 'POST', '/debug/detections', badWhy)).status).toBe(400);
+      const badPerf = { ...batch25, perf: [{ ...batch25.perf[0], screenshot: 'x' }] };
+      expect((await client(app)(d, 'POST', '/debug/detections', badPerf)).status).toBe(400);
+      const badTiles = { ...batch25, events: [{ ...batch25.events[0], tl: 3 }] };
+      expect((await client(app)(d, 'POST', '/debug/detections', badTiles)).status).toBe(400);
+    });
+
+    it('counts a box once per 10 s and breaks the summary down by phone type and reason', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      await client(app)(d, 'POST', '/debug/detections', batch25);
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' })).json();
+      expect(s.detections).toBe(5);
+      expect(s.repeats).toBe(1);
+      const chest = s.classes.find((c: { cls: number }) => c.cls === 5);
+      expect(chest).toMatchObject({ count: 2, masked: 0, skipped: { skin: 2, size: 0 } });
+      expect(s.classes.find((c: { cls: number }) => c.cls === 16).skipped).toEqual({ skin: 0, size: 1 });
+      expect(s.devicesByType).toEqual([
+        {
+          device: 'Xiaomi 25010PN30G',
+          phones: 1,
+          frames: 300,
+          detections: 5,
+          masked: 1,
+          skipped: { skin: 2, size: 1 },
+          latencyP50: 60,
+          latencyP90: 130,
+          tempMax: 38.4,
+          oneTileMinutes: 1,
+          perfMinutes: 2,
+        },
+      ]);
+      const text = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text' })).body;
+      expect(text).toContain('Xiaomi 25010PN30G');
+      expect(text).toContain('repeats');
+      expect(text).toContain('MALE_BREAST_EXPOSED');
+    });
+
+    it('puts phones of older apps under (unknown)', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      await client(app)(d, 'POST', '/debug/detections', batch);
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' })).json();
+      expect(s.devicesByType[0]).toMatchObject({ device: '(unknown)', detections: 3, latencyP50: null, tempMax: null });
+    });
+  });
 });
