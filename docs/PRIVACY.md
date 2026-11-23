@@ -60,10 +60,25 @@ in "Mit lát?" ("Detekciós napló"). While on, the phone sends, signed with its
 key, to our own relay (`POST /debug/detections`) every 30 seconds:
 
 - per detection: time, the app in front (package name), the model's class (e.g. covered breast),
-  its score, the box size as a share of the screen, and whether it was masked;
-- per app: how many frames were analysed.
+  its score, the box size as a share of the screen, and whether it was masked; from 2.5.0 also the
+  share of skin-coloured samples in the box (a number, computed on the phone from the frame in
+  memory), how many tiles the frame was analysed in, and why it was not masked (skin filter or
+  size rule);
+- per app: how many frames were analysed;
+- from 2.5.0: the phone type (manufacturer and model, e.g. "Xiaomi 25010PN30G"), and once a minute
+  the analysis time (median and 90th percentile), the battery temperature and whether the phone
+  dropped to one tile because it was warm.
 
-Never pixels, screenshots, text or anything typed; the relay rejects any other field. The relay
+Never pixels, screenshots, text or anything typed; the relay rejects any other field. The skin
+share is one number per box; the pixels it is counted from never leave the phone.
+
+## Update check and detector settings (app 2.5.0+)
+
+- A paired phone asks the relay for updates with a signed request (its device id and signature),
+  so the relay can offer a test version to the phones the parent listed. The relay stores nothing
+  about the request (logs: method, route, status).
+- Once an hour the phone downloads the detector settings (`GET /app/android/config`: a few numbers
+  for the size rule and the skin filter). Nothing is sent but the request itself. The relay
 keeps the files for 30 days (`detections/` on the server) and shows the totals only on the server
 itself. Switching it off stops sending and drops what was not sent yet.
 

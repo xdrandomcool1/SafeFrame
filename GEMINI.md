@@ -97,7 +97,9 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 > Weapons: `SafetyCategory.WEAPONS` and its rule exist, but no model produces it. NudeNet has no weapon class, so weapons are never masked.
 
-> Debug: Beállítások → Védelem (parent view on the child's phone) → "Debug: biztonság a takarásokon" (`overlay/OverlayDebug.kt`, this phone only). Each black plate then shows the category and the model's confidence, e.g. `BREAST_COVERED 41% (≥38%)` (class, score, that class's threshold).
+> Debug: Beállítások → Védelem (parent view on the child's phone) → "Debug: biztonság a takarásokon" (`overlay/OverlayDebug.kt`, this phone only). Each black plate then shows the category, the model's confidence, the score this box needed and the skin share in the box, e.g. `MALE_CHEST 62% (≥50%) bőr 41%` (from 2.5.0; `bőr –` = colour could not decide). The needed score is the class threshold, raised by the size rule on small boxes (§11).
+
+> From 2.5.0 a detection over its class threshold must also pass the size rule and the skin filter (§11). The table above is unchanged.
 
 ---
 
@@ -105,8 +107,9 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - Discard all verbose `DEBUG`, `INFO`, `WARN`, and `ERROR` logs.
 - Only emit standardized `METRIC` lines:
   ```text
-  [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X%
+  [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, hővédelem])
   ```
+  (`Csempe` from 2.5.0: tiles on the last frame / tiles the thermal guard allows, §11.)
 
 ---
 
@@ -139,3 +142,16 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - `telemetry/DetectionLog.kt`: off by default; parent view on the child's phone → "Debug: detekciók küldése a szerverre". While on, `PreciseSpatialDetector.decode` keeps candidates from 0.25 (`LOG_MIN_SCORE`), records every NMS survivor (class, score, area, masked) into a primitive ring (no per-frame allocation) and masks only those ≥ the class threshold. Identical repeats from the 2 s forced rescan are dropped (same class, score and box within 3 s). Upload every 30 s, signed, to `POST /debug/detections`.
 - Numbers only, never pixels (docs/PRIVACY.md). The child sees the state in "Mit lát?". The settings row shows how many were sent and when, or that sending fails. Frames whose app the phone cannot tell (no usage access) appear as `(unknown)` in the summary.
 - Relay: `SafeFrame-Backend/src/telemetry.ts`, NDJSON per day under `SAFEFRAME_DETECTIONS_DIR`, 30-day retention; `GET /debug/detections/summary?days=&app=&format=text` on the server only. See docs/RUNBOOK.md "Detection log".
+
+## 11. Skin filter, size rule, canary, remote config, thermal guard (v2.5.0)
+Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 distinct boxes; 99% of the masks were under 1% of the screen; small boxes score lower (median 0.53 under 0.2% vs 0.73 at 0.5–1%); text on Instagram and men in T-shirts were masked. "Where there is no skin, do not mask."
+
+- **Skin filter** (`SkinTone` in `ai/DetectionMath.kt`): integer YCbCr rule, skin when `y > 40 && cb in 77..127 && cr in 133..173`; gray when `max-min < 16`. `collect()` samples each candidate's box on a 12×12 grid of the tile's letterbox content (`contentPixels`, model space minus `padX/padY`, stride `drawWidth`) into the pre-allocated `candSkin`. More than 70% gray samples or an empty box → `-1` (colour decides nothing, the mask stays). Minimum skin share: 0.20, male chest (5) and belly (13) 0.30.
+- **Size rule** (`SizeRule`): a box under 1% of the screen needs class threshold + 0.20 (max 0.90); under 0.3% at least 0.80.
+- **Decision** (`MaskRules.decide`, used by `finish()`): class threshold → (bare genitalia/anus 4, 14, 6 at ≥ 0.80: always mask) → size rule → skin filter. The result (`MASK`, `BELOW`, `SKIP_SKIN`, `SKIP_SIZE`) goes to the detection log as `why`. The per-class thresholds (§4) are unchanged.
+- **Remote config** (`config/RemoteConfig.kt`, `DetectionTuning`): `GET /app/android/config` (relay `releases/config.json`) at most hourly while the protection runs, own thread, cached in SharedPreferences. Fields `smallBoxBoost, smallBoxArea, tinyBoxArea, tinyBoxMinScore, minSkin, minSkinTorso, tiles`. `DetectionTuning.clamped()` holds them inside limits (skin ≤ 0.4, boost ≤ 0.3, tiny min score ≤ 0.9, areas ≤ 2× default, tiles 1|2, NaN → default) so a compromised relay cannot switch the protection off. Class thresholds are never remote. One snapshot (`DetectionTuning.current`) is read per frame.
+- **Thermal guard** (`ThermalGuard`): battery > 38 °C or analysis p90 > 120 ms → 1 tile; back to 2 only when < 35 °C and p90 < 80 ms. Latencies are stored as two-tile equivalents (time / tiles × 2) so one tile does not look fast enough to flip back at once; unknown temperature lets the latency decide. State in the `PerfMetrics` line and, per minute, in the detection log.
+- **Canary** (`update/AppUpdater.kt`, relay `releases.ts`): paired phones ask `GET /app/android/latest` signed (`FamilySync.api`); the relay answers the `canary` block of `latest.json` to listed devices, stable to everyone else and to unsigned requests. `publishUpdate -Pcanary=true -PcanaryDevices=…` writes only the canary block. docs/RUNBOOK.md "Canary release", "Going back".
+- **Detection log 2.5.0**: batch `device` (manufacturer + model); per event `k` (skin share), `tl` (tiles), `why` (`skin`/`size`); per minute `perf` {p50, p90, temp, tl}. The relay learnt these first (1.5.0); its summary counts the same box once per 10 s and breaks down by phone type.
+- **Tools**: `tools/eval/replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/benign_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
+

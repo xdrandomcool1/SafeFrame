@@ -80,6 +80,36 @@ code, without pairing again. Without these ids the button is simply not shown.
 git pull && docker compose up -d --build api   # migrations run automatically at container start
 ```
 
+Or, from the build PC, with backup and automatic rollback: see "Deploy script" below.
+
+## Deploy script (relay 1.5.0+)
+
+`SafeFrame-Backend/scripts/deploy-relay.sh` runs on the build PC (Git Bash on Windows, Linux or
+macOS) and needs `ssh prxmox` to work. It deploys the code of the current checkout:
+
+```bash
+SafeFrame-Backend/scripts/deploy-relay.sh --dry-run   # what it would ship and do
+SafeFrame-Backend/scripts/deploy-relay.sh             # host prxmox, container 133
+SafeFrame-Backend/scripts/deploy-relay.sh --host prxmox --ct 133 --dir /path/to/SafeFrame-Backend
+```
+
+1. Tars only what the image needs: `src drizzle package.json package-lock.json tsconfig*.json
+   drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts`.
+   Never `secrets/`, `.env`, `releases/`, `detections/` or `backups/`.
+2. `scp` to the node, `pct push 133` into the container. The relay directory is read from the
+   running api container's compose labels (`--dir` overrides).
+3. In the container: the files it will replace go to `<dir>/.bak_<timestamp>.tgz`, the running
+   image is tagged `safeframe-backend:rollback`.
+4. Unpacks with `tar --no-same-owner`. It never runs `chown` (the owners in `secrets/` differ on
+   purpose: 1000 for the api, 65532 for cloudflared).
+5. `docker compose build api && docker compose up -d api`.
+6. Waits up to 60 s for `/health` to answer 200 with the new version. If it does not (or the
+   build fails), it removes the files the new version added, unpacks the backup and starts
+   `safeframe-backend:rollback`; it then exits with 1 and prints where to look
+   (`docker compose logs --tail 100 api`).
+
+Old `.bak_*.tgz` files can be deleted by hand once the new version runs well.
+
 Check migrations without applying them: `docker compose run --rm api node dist/migrate.js --dry-run`.
 
 ## App updates (Android self-update)
@@ -95,6 +125,78 @@ updater: install 2.2.0 on them by hand once; every later version arrives on its 
    `latest.json` last (the relay offers a release only once the APK is complete). Old APKs can go.
    No restart is needed; `releases/` is mounted read-only at `/releases` (`SAFEFRAME_RELEASES_DIR`).
 4. Check: `curl https://<api>/app/android/latest`.
+
+A stable `publishUpdate` replaces `latest.json` and so ends any canary (below).
+
+## Canary release (app 2.5.0+, relay 1.5.0+)
+
+Ship a version to a few phones first. `latest.json` keeps its stable part and gets a `canary`
+block; phones on its `devices` list get the canary version, everyone else stays on stable.
+
+1. Device ids: on each test phone, Settings → Adatvédelem (22 characters, e.g. `AbCd…`).
+2. The current stable `latest.json` must be in `dist/update/` (it is, if this PC published the
+   last stable; otherwise copy it from the server's `releases/`).
+3. Raise `versionCode` / `versionName`, then:
+   ```bash
+   cd SafeFrame-Android && ./gradlew publishUpdate -Pcanary=true -PcanaryDevices=<id1>,<id2> -PupdateNotes="..."
+   ```
+   It adds the canary APK to `dist/update/` and rewrites only the `canary` block of `latest.json`
+   (the stable part and the stable APK stay as they were). The versionCode must be above stable.
+4. Copy the canary APK to the server's `releases/` first, `latest.json` last. The stable APK must
+   stay there. No restart.
+5. Check: `curl https://<api>/app/android/latest` still shows stable (unsigned request); the test
+   phone (paired, so it asks signed) shows the new version within 30 minutes of opening the app.
+
+Rules on the relay: only a request signed by a listed, registered device gets the canary, and
+only while the canary's versionCode is above stable's. Unsigned or badly signed requests get
+stable. `GET /app/android/apk/<versionCode>` serves both APKs. Unpaired phones always get stable.
+
+Going to everyone: `./gradlew publishUpdate` (without `-Pcanary`) for the same version, or just
+make the canary block the stable part of `latest.json` by hand.
+
+## Going back (rollback of an app release)
+
+Android never installs a lower versionCode over a higher one, so a phone that already has the bad
+version stays on it until it is offered a higher one.
+
+- Canary only: delete the `canary` block from `releases/latest.json` (or set `devices` to `[]`).
+  Phones not yet updated stay on stable. The test phones that already installed it need the next
+  step.
+- Everyone (or the test phones): build the last good code (`main`, or the commit before the merge)
+  with a **higher** versionCode than the bad one, e.g. bad 53 → `versionCode = 54`, same old
+  versionName with a suffix if you like (`2.4.1`), then `./gradlew publishUpdate` and copy as
+  usual. The phones "update" to the old code.
+- Relay: the deploy script rolls back by itself when `/health` fails. By hand:
+  `SAFEFRAME_IMAGE=safeframe-backend:rollback docker compose up -d --no-build api`, or unpack the
+  newest `.bak_*.tgz` and `docker compose up -d --build api`.
+
+## Remote config (detector tuning without an APK, app 2.5.0+)
+
+`releases/config.json` next to `latest.json`, served as `GET /app/android/config`. The app fetches
+it at most once an hour while the screen protection runs and keeps the last one (also across
+restarts). All fields are optional; a missing field keeps the built-in default:
+
+```json
+{ "smallBoxBoost": 0.20, "smallBoxArea": 0.01, "tinyBoxArea": 0.003, "tinyBoxMinScore": 0.80,
+  "minSkin": 0.20, "minSkinTorso": 0.30, "tiles": 2 }
+```
+
+| Field | Meaning | Default | Limit (app clamps) |
+| --- | --- | --- | --- |
+| `smallBoxBoost` | added to the class threshold for boxes under `smallBoxArea` (max 0.90 in total) | 0.20 | 0 … 0.30 |
+| `smallBoxArea` | share of the screen under which a box is "small" | 0.01 | 0 … 0.02 |
+| `tinyBoxArea` | share under which a box is "tiny" | 0.003 | 0 … 0.006 (≤ smallBoxArea) |
+| `tinyBoxMinScore` | least score for a tiny box | 0.80 | 0 … 0.90 |
+| `minSkin` | least skin share in the box | 0.20 | 0 … 0.40 |
+| `minSkinTorso` | the same for male chest and belly | 0.30 | 0 … 0.40 |
+| `tiles` | most tiles per frame (the thermal guard may use fewer) | 2 | 1 or 2 |
+
+The relay refuses a file with an out-of-limit value or an unknown field (`no_config`, the phones
+keep their last config); the app clamps again, so a compromised relay cannot switch the
+protection off. The per-class thresholds are never remote. Deleting `config.json` sends the
+phones back to the defaults within an hour. Check: `curl https://<api>/app/android/config`.
+
+Try values on old logs first: `python tools/eval/replay.py --small-box-boost 0.15 dist/detections/*.ndjson`.
 
 On the phone: opening the app asks `GET /app/android/latest` (at most every 30 minutes). A newer
 version downloads on Wi-Fi without asking (on mobile data after "Letöltés"), is checked against the
@@ -119,8 +221,18 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
    ```
    The table shows, per NudeNet class, the median and max score, how many the phone masked, and how
-   many detections each threshold (0.30 … 0.95) would have masked. Raw lines: `detections/detections-YYYY-MM-DD.ndjson` (kept 30 days).
-4. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
+   many detections each threshold (0.30 … 0.95) would have masked. Relay 1.5.0 counts the same box
+   (same phone and class, area within ±2%, inside 10 s) once, and adds: per class how many the
+   skin filter / size rule skipped, and per phone type the latency p50/p90, the highest battery
+   temperature and the minutes at one tile (2.5.0+ phones). Raw lines: `detections/detections-YYYY-MM-DD.ndjson` (kept 30 days).
+4. Replay old logs with the 2.5.0 size rule on the build PC (copy the files to `dist/detections/`;
+   they contain device ids, never commit them):
+   ```bash
+   python tools/eval/replay.py dist/detections/*.ndjson
+   ```
+   False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/benign_eval.py`
+   (`pip install onnxruntime pillow numpy`; images stay in memory).
+5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
 
 ## Rotate APNs key
 
