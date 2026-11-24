@@ -35,3 +35,12 @@ dist/
 
 __pycache__/
 *.pyc
+
+# harmless screenshots for tools/eval/benign_eval.py --dir (never committed)
+tools/eval/screens/
+
+# signing keys never live in the repo (2.6.0+, docs/RUNBOOK.md "Signing keys")
+keystore/
+*.jks
+*.keystore
+lineage.bin

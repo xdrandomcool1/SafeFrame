@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.5.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.5.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.6.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.6.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -32,8 +32,9 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 2. A gyerek telefonja ehhez elküldi az appjai listáját (csak a nevüket). A választás titkosítva megy vissza.
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
 4. A kiválasztott appokban a modell (NudeNet 320n, INT8, 320×320) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
-5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. Melegedéskor (akku 38 °C fölött) a telefon két csempe helyett egyet elemez.
-6. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
+5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. Melegedéskor (akku 38 °C fölött) vagy ha az elemzés túl lassú, a telefon két csempe helyett egyet elemez.
+6. 2.6.0-tól a gyenge találatot csak akkor takarja, ha az előző képkockán is ott volt (egy képkockás téves riasztás nem villan fel); az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
+7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
 
 | Gyakoriság | Mit jelent |
 | --- | --- |
@@ -46,7 +47,7 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 ### Hangolás és kiadás APK nélkül (2.5.0, relé 1.5.0)
 
-- **Távoli beállítás:** a méretszabály és a bőrszűrő minimumai a relén lévő `releases/config.json`-ból jönnek (óránként, szigorú korlátok között). Az osztályküszöbök nem állíthatók távolról.
+- **Távoli beállítás:** a méretszabály, a bőrszűrő minimumai és (2.6.0-tól) az időbeli megerősítés a relén lévő `releases/config.json`-ból jönnek (óránként, szigorú korlátok között). Appra szabva egy osztály küszöbe emelhető (pl. TikTokon a fedett mellnél), de csak felfelé, legfeljebb +0,30-cal, és a csupasz nemi szervnél soha.
 - **Canary kiadás:** egy új verzió először csak a megadott tesztelőtelefonokra megy ki, a többi telefon a stabil verzión marad.
 - **Detekciós napló:** a gyerek telefonja (ha a szülő bekapcsolja) csak számokat küld a relének: osztály, pontszám, dobozméret, bőrarány, miért nem takart. Kép soha. Kiértékelés: `tools/eval/replay.py`.
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
@@ -84,7 +85,7 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
-| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.5.0.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (a kulcsok a repón kívül, utak és jelszavak a `local.properties`-ben; 2.6.0-tól kulcsrotáció, lásd [RUNBOOK.md](docs/RUNBOOK.md) „Signing keys”) | `SafeFrame-v2.6.0.apk` és `SafeFrame-Wear-v2.6.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
 | Relé (első telepítés) | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
 | Relé (frissítés) | `SafeFrame-Backend/scripts/deploy-relay.sh` (mentés, health check, hiba esetén automatikus visszaállás) | `https://<domain>/health` |
 | Frissítés a telefonokra | `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | `dist/update/` → a relé `releases/` mappája |
@@ -93,7 +94,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a stabil, kipróbált állapot. Jelenleg app **2.5.0** (versionCode 53) és relé **1.5.0**, tag: `v2.5.0`.
+- **`main`**: a stabil, kipróbált állapot. Az utolsó telefonon kipróbált kiadás: app **2.5.0** (versionCode 53) és relé **1.5.0**, tag: `v2.5.0`.
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
@@ -108,6 +109,13 @@ cd SafeFrame-Backend && npm test
 ```
 
 A Kotlin és a TypeScript ugyanazokat a tesztvektorokat használja (`docs/test-vectors/`).
+
+Téves takarások ártalmatlan képernyőkön (a `main`-re menő PR-eken a Codemagic is futtatja):
+
+```bash
+python tools/eval/benign_eval.py -n 150 --model fp32 --max-false-rate 0.13
+python tools/eval/benign_eval.py --dir tools/eval/screens -n 0   # valódi képernyőképek, nem kerülnek a repóba
+```
 
 ## Adatvédelem
 

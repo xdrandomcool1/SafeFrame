@@ -112,6 +112,36 @@ Old `.bak_*.tgz` files can be deleted by hand once the new version runs well.
 
 Check migrations without applying them: `docker compose run --rm api node dist/migrate.js --dry-run`.
 
+## Signing keys (app 2.6.0+)
+
+The release keys never live in the repo. On the build PC they are in
+`%USERPROFILE%\.safeframe\keys\`:
+
+| File | What |
+| --- | --- |
+| `safeframe-release.jks` | the first key (alias `safeframe`), signs v1/v2 |
+| `safeframe-release-2.jks` | the new key (alias `safeframe2`, RSA 4096), signs v3/v4 |
+| `safeframe-lineage.bin` | proof that the first key handed over to the new one |
+
+`SafeFrame-Android/local.properties` (gitignored) holds `SAFEFRAME_KEYSTORE_PATH`,
+`SAFEFRAME_KEYSTORE_PASSWORD`, `SAFEFRAME_KEY_ALIAS`, `SAFEFRAME_KEY_PASSWORD`,
+`SAFEFRAME_NEXT_KEYSTORE_PATH`, `SAFEFRAME_NEXT_KEYSTORE_PASSWORD`, `SAFEFRAME_NEXT_KEY_ALIAS` and
+`SAFEFRAME_LINEAGE_PATH`. CI takes the same names from its environment group.
+
+**Back up all three files and both passwords** (password manager plus an offline copy). Without the
+new key no update can ever reach phones that installed 2.6.0 or later.
+
+Why: up to 2.5.0 the first key and its password were committed. 2.6.0 rotates to a new key with APK
+Signature Scheme v3. Phones on 2.5.0 update to 2.6.0 in place (same data, no re-pairing); once on
+2.6.0 they refuse an APK signed only with the first key (the lineage has rollback off), so the
+leaked key can no longer take over an updated phone. `assembleRelease` runs `rotateReleaseSigning`
+(`SafeFrame-Android/gradle/rotate-signing.gradle`) and fails without the lineage unless
+`-PallowOldKeyOnly=true`. Check an APK:
+
+```bash
+apksigner verify --verbose --print-certs SafeFrame-v2.6.0.apk   # v3 true, signer = new key
+```
+
 ## App updates (Android self-update)
 
 From 2.2.0 the Android app updates itself from this relay. Phones on 2.1.0 or older have no

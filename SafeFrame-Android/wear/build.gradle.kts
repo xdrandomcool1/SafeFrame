@@ -16,8 +16,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 46
-        versionName = "2.0.0"
+        versionCode = 1000 + 55
+        versionName = "2.6.0"
         resourceConfigurations += listOf("hu", "en")
     }
 
@@ -31,7 +31,7 @@ android {
                 System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name)
 
             val keyStoreFile = secret("SAFEFRAME_KEYSTORE_PATH")?.let { file(it) }
-                ?: rootProject.file("../keystore/safeframe-release.jks")
+                ?: file(System.getProperty("user.home") + "/.safeframe/keys/safeframe-release.jks")
             val storePass = secret("SAFEFRAME_KEYSTORE_PASSWORD")
             if (keyStoreFile.exists() && storePass != null) {
                 storeFile = keyStoreFile
@@ -116,3 +116,8 @@ afterEvaluate {
         }
     }
 }
+
+// Key rotation (2.6.0): the watch app keeps the phone app's signer (Data Layer), so it is rotated
+// the same way. See gradle/rotate-signing.gradle.
+extra["rotatedApkName"] = KotlinClosure0({ "SafeFrame-Wear-v${android.defaultConfig.versionName}.apk" })
+apply(from = rootProject.file("gradle/rotate-signing.gradle"))

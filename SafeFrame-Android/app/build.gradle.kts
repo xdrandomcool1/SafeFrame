@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 53
-        versionName = "2.5.0"
+        versionCode = 55
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -58,8 +58,9 @@ android {
             fun secret(name: String): String? =
                 System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name)
 
+            // The keystore lives outside the repo from 2.6.0 (docs/RUNBOOK.md "Signing keys").
             val keyStoreFile = secret("SAFEFRAME_KEYSTORE_PATH")?.let { file(it) }
-                ?: rootProject.file("../keystore/safeframe-release.jks")
+                ?: file(System.getProperty("user.home") + "/.safeframe/keys/safeframe-release.jks")
             val storePass = secret("SAFEFRAME_KEYSTORE_PASSWORD")
             if (keyStoreFile.exists() && storePass != null) {
                 storeFile = keyStoreFile
@@ -214,6 +215,10 @@ afterEvaluate {
     }
 }
 
+// Key rotation (2.6.0): shared with :wear, see gradle/rotate-signing.gradle.
+extra["rotatedApkName"] = KotlinClosure0({ "SafeFrame-v${android.defaultConfig.versionName}.apk" })
+apply(from = rootProject.file("gradle/rotate-signing.gradle"))
+
 // Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
 // the signed release APK and writes it with latest.json to <repo>/dist/update/, ready to copy into
 // the relay's releases/ directory. A stable publish replaces latest.json (and ends any canary).
@@ -221,7 +226,7 @@ afterEvaluate {
 // current dist/update/latest.json, keeps its stable part byte-for-byte in meaning, and writes only
 // the `canary` block; the stable APK is not touched.
 tasks.register("publishUpdate") {
-    dependsOn("assembleRelease")
+    dependsOn("assembleRelease", "rotateReleaseSigning")
     doLast {
         val name = "SafeFrame-v${android.defaultConfig.versionName}.apk"
         val apk = layout.buildDirectory.file("outputs/apk/release/$name").get().asFile
