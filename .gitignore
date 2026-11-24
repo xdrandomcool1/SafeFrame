@@ -32,3 +32,6 @@ _backup/
 
 # Downloaded CI builds (IPAs)
 dist/
+
+__pycache__/
+*.pyc
