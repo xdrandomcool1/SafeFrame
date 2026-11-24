@@ -203,8 +203,10 @@ afterEvaluate {
                     // Repository root (one level above this Gradle project)
                     into(rootDir.parentFile)
                 }
-                val zApksDir = file("Z:/APKs")
-                if (zApksDir.exists() && zApksDir.isDirectory) {
+                // Z: is a Windows drive; elsewhere (CI, cloud) the path is not even a valid file name.
+                val onWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
+                val zApksDir = if (onWindows) file("Z:/APKs") else null
+                if (zApksDir != null && zApksDir.exists() && zApksDir.isDirectory) {
                     copy {
                         from(outputs)
                         include("SafeFrame-*.apk")

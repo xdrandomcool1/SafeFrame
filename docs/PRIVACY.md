@@ -24,11 +24,12 @@
 | `time_request` | request id, minutes, optional reason from a fixed list, time |
 | `time_answer` | request id, approved, granted minutes |
 | `signal` | category (bullying, grooming, personal data, self-harm, explicit image covered, limit reached, uninstall protection off, screen protection stopped), severity, time |
-| `limits_update` | daily limit, downtime window, category blocks |
+| `limits_update` | daily limit, downtime window, category blocks, school time window and its category blocks (2.6.0) |
 | `agreement_update` | the agreement rules and confirmation times |
-| `quick_action` | +15 / pause / bedtime, time |
-| `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name, whether the AI screen protection is running |
-| `protection_update` | parent to child: AI screen protection on/off, all apps or a list of package names, scan frequency, edit time |
+| `quick_action` | +15 / pause / timed pause (minutes) / bedtime, time |
+| `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name, whether the AI screen protection is running; from 2.6.0 the battery level in 5% steps and whether it charges, the share of today's screen-on time the protection ran (a percentage), whether the family DNS filter runs |
+| `protection_update` | parent to child: AI screen protection on/off, all apps or a list of package names, scan frequency, family DNS provider (or off), edit time |
+| `sos` | child to parent (2.6.0): the time the child pressed SOS, and the last position the phone already had (at most 15 minutes old), if location access was allowed |
 | `app_list` | child to parent: the launcher apps' package names and names (no usage, no content), so the parent can choose what the screen protection watches; sent when the list changes |
 | `app_list_request` | parent to child: send the app list again |
 | `pin_update` | the parent PIN's salted PBKDF2 hash and time (never the PIN), so every family phone opens the parent view with the same PIN |
@@ -81,6 +82,20 @@ share is one number per box; the pixels it is counted from never leave the phone
   for the size rule and the skin filter). Nothing is sent but the request itself. The relay
 keeps the files for 30 days (`detections/` on the server) and shows the totals only on the server
 itself. Switching it off stops sending and drops what was not sent yet.
+
+## Places, mistake reports, family DNS (app 2.6.0+)
+
+- **Places** ("Otthon", "Iskola") are saved on the parent's phone only, from a position the child's
+  phone already shared. Arrive / leave notices are worked out there; no place, and no history of
+  positions, is sent anywhere.
+- **Mistake reports**: a long press on a black plate on the child's phone counts "this was a
+  mistake" on that phone. Only while the detection log is on, the same numbers as a detection (class,
+  score, box size, skin share, app in front) go to our relay with the next batch.
+- **Family DNS filter** (off by default, the parent's choice): the child's phone sends its DNS
+  lookups (the names of the sites and apps it connects to, never content) to the chosen provider:
+  CleanBrowsing (cleanbrowsing.org), AdGuard (adguard-dns.io) or Cloudflare (1.1.1.1/family). That
+  provider's privacy policy applies to those lookups. Without the filter the phone's normal DNS
+  (usually the mobile network or Wi-Fi provider) sees them instead. SafeFrame itself logs nothing.
 
 ## Map tiles (parent's Android phone)
 

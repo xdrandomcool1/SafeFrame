@@ -92,11 +92,12 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `time_request` | `{"id": ms, "minutes": 5–120, "reason"?: "HOMEWORK", "requestedAt": ms}` |
 | `time_answer` | `{"requestId": ms, "approved": bool, "grantedMinutes": int}` |
 | `signal` | `{"category": "BULLYING", "severity": "HIGH", "atMillis": ms}` |
-| `limits_update` | `{"limits": Limits, "revision": ms}` |
+| `limits_update` | `{"limits": Limits, "revision": ms}`; from 2.6.0 `Limits` also has `"school": {"startMinute", "endMinute", "enabled"}` (weekdays only) and `"schoolBlocked": [AppCategory]` |
 | `agreement_update` | `{"agreement": Agreement, "revision": ms}` |
-| `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}` |
-| `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName", "screenProtection": bool}` |
-| `protection_update` | `{"protection": {"enabled", "allApps", "apps": [package], "frequency", "revision": ms}}` – parent → child; an older `revision` is ignored |
+| `quick_action` | `{"action": "PLUS_15" \| "PAUSE_NOW" \| "PAUSE_END" \| "BEDTIME_NOW" \| "BEDTIME_END", "at": ms}`; from 2.6.0 also `{"action": "PAUSE_FOR", "minutes": 5–720, "at": ms}` (a pause that ends by itself) |
+| `heartbeat` | `{"usedMinutes", "dayKey", "week": [7], "limitMinutes", "bonusMinutes", "bonusDay", "pauseUntil", "bedtimeFrom", "childName", "screenProtection": bool}`; from 2.6.0 `week` holds the last 7 days' minutes (oldest first, recounted hourly) and optional `"battery": 0–100` (5% steps), `"charging": bool`, `"coverage": 0–100` (share of today's screen-on time the AI protection ran, only while it is wanted), `"familyDns": bool` |
+| `protection_update` | `{"protection": {"enabled", "allApps", "apps": [package], "frequency", "dns"?: "" \| "cleanbrowsing" \| "adguard" \| "cloudflare", "revision": ms}}` – parent → child; an older `revision` is ignored |
+| `sos` | `{"at": ms, "lat"?, "lon"?, "accuracy"?, "speed"?, "locAt"?}` – child → parent (2.6.0), with the last known position when there is one; deduplicated by `at` |
 | `app_list` | `{"apps": [{"p": package, "l": name}], "at": ms}` – child → parent, at most 400 launcher apps, sent when the list changed (checked every 10 min) or on request |
 | `app_list_request` | `{"at": ms}` – parent → child |
 | `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |

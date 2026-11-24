@@ -62,7 +62,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
-- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame.
+- **Two tiles on a phone screen (v2.4.0):** capture was half the screen (e.g. 540x1200; from 2.6.0 at most 800 px on the long side, §12). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame.
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 
 ### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)
@@ -114,7 +114,7 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 ---
 
 ## 6. Overlay & Screen Frame Processing
-- **Capture Resolution:** Screen resolution divided by 2 (e.g. 540x1200 on a 1080x2400 screen).
+- **Capture Resolution:** at most 800 px on the long side and at most half the screen, width aligned to 16 px (`CaptureSize`, 2.6.0: 352x782 on a 1080x2400 screen; was half the screen, 540x1200).
 - **Plate Margins:** `marginY = 55px` (vertical buffer for scrolling momentum), `marginX = 25px`.
 - **Plate Persistence:** 700 ms persistence, 600 ms cleanup expiry.
 - **Matching Distance:** Anisotropic `hypot(dx * 1.5, dy * 0.7)`.
@@ -154,4 +154,33 @@ Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 dist
 - **Canary** (`update/AppUpdater.kt`, relay `releases.ts`): paired phones ask `GET /app/android/latest` signed (`FamilySync.api`); the relay answers the `canary` block of `latest.json` to listed devices, stable to everyone else and to unsigned requests. `publishUpdate -Pcanary=true -PcanaryDevices=…` writes only the canary block. docs/RUNBOOK.md "Canary release", "Going back".
 - **Detection log 2.5.0**: batch `device` (manufacturer + model); per event `k` (skin share), `tl` (tiles), `why` (`skin`/`size`); per minute `perf` {p50, p90, temp, tl}. The relay learnt these first (1.5.0); its summary counts the same box once per 10 s and breaks down by phone type.
 - **Tools**: `tools/eval/replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/benign_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
+
+## 12. Engine and family features of 2.6.0
+Branch `claude/festive-shannon-wlp5po`, app **2.6.0 (versionCode 54)**, relay **1.6.0**. Device numbers for everything below still have to come from the phones (latency, temperature, `Bőrkihagyás`, flashes).
+
+### Engine (all in `ai/`, `capture/`)
+- **Capture size** (`CaptureSize`, `ai/FramePolicy.kt`): long side ≤ 800 px, ≤ half the screen, width aligned to 16 (one bulk row copy). A tile still has ≥ 430 px to scale down to 320.
+- **Change detector in the capture's orientation**: 36x64 on a portrait phone (was 64x36 squashed). Per frame it also gives the brightest luma per row/column, skin and gray share, changed blocks and `regionChanged(x0,y0,x1,y1)`. Same block-delta threshold (0.8).
+- **Letterbox crop** (`ContentCrop`): rows/columns whose brightest low-res pixel is ≤ 16 are bars; one cell margin, only when the bars are ≥ 15% of that side; grows at once, shrinks after 3 equal frames. The tiles cover only the content (a landscape video gets ~2x the model resolution).
+- **Skin gate** (`SkinGate`): a changed, colourful frame (gray share < 0.35) with skin < 0.4% of the low-res pixels is not run through the model (no mask could pass the skin rule). The forced full scan every 2 s ignores the gate. Shown as `Bőrkihagyás: X%` in the metric line.
+- **Tile cache** (`TileCache`): a tile whose blocks did not change since its last analysis (< 2 s, same rectangle and tile count) reuses that analysis. The thermal guard counts only real model runs.
+- **Model / EP** (`EngineChoice`): AGENTS 3. rule unchanged (INT8 first, FP32 only if INT8 fails or > 80 ms, faster wins). Then the winner is tried on **XNNPACK** (ORT intra threads 1 + XNNPACK 2 = still 2 threads) and kept only if ≥ 15% faster. The result is stored per `Build.FINGERPRINT` + versionCode, so later starts warm up only the winner. All sessions: `session.intra_op.allow_spinning = 0`. ONNX Runtime **1.20.0** (was 1.17.0).
+- **Thermal guard**: also hot when Android's `getThermalHeadroom(10)` ≥ 0.85 or the thermal status ≥ MODERATE; back to two tiles also needs headroom < 0.70 and status ≤ LIGHT. No 8 FPS motion boost while the headroom is ≥ 0.70.
+- **Low power** (`ScanPolicy`): battery saver, or ≤ 20% battery while not charging, raises the scan floor to 1 s (only ever slower, like the parent's frequency); plate persistence follows the floor.
+- **Detached capture**: 3 s outside the watched apps the virtual display's surface is detached (`setSurface(null)`), the foreground app is polled every 0.7 s (2.1 s while the screen is off) and the surface comes back when a watched app is in front.
+- **Wake lock** only while the screen is on (released on SCREEN_OFF, 4 h cap per screen-on).
+- **Plate memory** (`PlateMemory`): the capture contains our own black plates, so the frame after a plate appears shows black and the model finds nothing; before 2.6.0 the plate came down after ~2–3 s and the content flashed through. Now a masked box stays masked while ≥ 80% of a 6x6 grid 15% inside it is black (our plate), no scene cut happened (≥ 60% of the blocks changed without a scroll) and the model confirmed it < 30 s ago. Cleared when another app comes to the front.
+- **Scroll tracking** (`ScrollEstimator`): while plates are up, every captured frame (also the ones not analysed) gives a row profile straight from the RGBA plane (every 2nd row, 24 samples, black samples ignored); the best SAD shift within ±¼ of the rows is accepted only if it is ≤ half the no-shift cost and unique. Plates, the debounce filter and the plate memory move with it at once; boxes from a frame are moved by the scroll that happened during its analysis.
+- **Remote tuning** (`DetectionTuning`, `GET /app/android/config`): `confirmFrames` (2 = a new covered/torso box under threshold + 0.25 waits for a second look; default 1 = off) and `blockAreaShare` (plates covering this share become a full-screen block; default 0 = off, else clamped 0.2–0.6). Both can only make it stricter or delay by one analysis.
+- **Mistake report**: a long press on a plate shows "Köszi, jelezted: tévedés"; the plate stays. Counted on the phone (parent view → debug rows), and sent as `reports` with the detection log when that is on (relay 1.6.0).
+- Release APK: arm64-v8a + armeabi-v7a only (x86_64 only in debug).
+
+### Family features
+- **SOS** (child): a row on "Ma" (asks once) and a two-tap Quick Settings tile; `sos` message with the last known position (≤ 15 min old); parent: max-priority notification, SOS signal, the map position.
+- **Places** (parent): save the child's current position as Otthon / Iskola (150 m radius); arrive/leave notices from the `location` messages (`Geofence`, exit needs radius + max(40 m, accuracy); fixes worse than 150 m are ignored). Places stay on the parent's phone.
+- **Heartbeat**: battery (5% steps) + charging → one low-battery notice at ≤ 15%; protection coverage of today's screen-on time (`CoverageCounter` in the limit guard); the last 7 days' minutes (`UsageRepository.week`, hourly) → "Az elmúlt 7 nap" card and a Sunday 18:00+ notification (`WeeklySummary`).
+- **School time** (`Limits.school`, weekdays): games / social / video (editable) are blocked (`Block.SCHOOL`); apps without a category are not touched.
+- **Age presets** (`AgePreset`): 6–9, 10–12, 13–15, 16+ set daily time, bedtime, blocked categories, school time and the AI protection (REALTIME, 16+ BALANCED).
+- **Timed pause** 30 min / 1 h (`PAUSE_FOR`); **"Még 10 / 5 perc"** notifications on the child's phone (`LimitWarnings`); request reasons READING, CHORES.
+- **Family DNS** (`dns/`): DNS-only VPN (`FamilyDnsService`), virtual DNS 10.111.222.2 is the only routed address; lookups go to the parent's choice (CleanBrowsing Family / AdGuard Family with safe search, Cloudflare for Families without) on a protected socket. Off by default; consent once on the child's phone (`DnsConsentActivity`); revoking it records `PROTECTION_OFF`. Bypassed by browsers' own DoH and strict Private DNS; one VPN at a time.
 

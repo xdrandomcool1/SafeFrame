@@ -190,6 +190,10 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `minSkin` | least skin share in the box | 0.20 | 0 … 0.40 |
 | `minSkinTorso` | the same for male chest and belly | 0.30 | 0 … 0.40 |
 | `tiles` | most tiles per frame (the thermal guard may use fewer) | 2 | 1 or 2 |
+| `confirmFrames` | 2.6.0+: 2 = a new covered / torso box under its threshold + 0.25 is masked on its second sighting (about 0.2 s later); bare classes never wait | 1 (off) | 1 or 2 |
+| `blockAreaShare` | 2.6.0+: plates covering at least this share of the screen become one full-screen block | 0 (off) | 0, or 0.20 … 0.60 |
+
+Relay 1.6.0 is needed for the two 2.6.0 fields (1.5.0 refuses the whole file as an unknown field).
 
 The relay refuses a file with an out-of-limit value or an unknown field (`no_config`, the phones
 keep their last config); the app clamps again, so a compromised relay cannot switch the
@@ -233,6 +237,39 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/benign_eval.py`
    (`pip install onnxruntime pillow numpy`; images stay in memory).
 5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
+6. 2.6.0+ phones with relay 1.6.0: a long press on a plate on the child's phone marks it as a mistake.
+   The summary then shows "Plates the child marked as a mistake" per class and app (same numbers as a
+   detection, nothing else). The parent view on the child's phone shows the count even with the log off.
+
+## Family DNS (app 2.6.0+)
+
+Parent phone: Korlátok → MI képernyővédelem → "Családbarát DNS-szűrő": Kikapcsolva (default),
+CleanBrowsing Family, AdGuard Family (both: adult sites blocked, Google / Bing / YouTube forced into
+safe mode) or Cloudflare for Families (adult + malware, search not filtered). The choice travels in
+`protection_update`. The child's phone shows "Kapcsold be a családbarát szűrőt"; tapping it opens
+Android's VPN consent once. After that it starts by itself after boot and on every change.
+
+- Only DNS goes through the tunnel (virtual DNS `10.111.222.2`, the only routed address); all other
+  traffic stays on the normal network. Nothing is logged on the phone or on our relay.
+- The parent's "Ma"/protection screen shows whether it runs on the child's phone (heartbeat).
+- Revoking the VPN (Settings or another VPN app) records a "protection off" signal for the parent.
+- Not covered: browsers with their own DNS-over-HTTPS ("secure DNS" in Chrome/Firefox: switch it off
+  on the child's phone), Private DNS in "strict" mode (Settings → Network → Private DNS: set it to
+  "Automatic" or "Off"), and another VPN (only one runs at a time). For a filter the child cannot
+  turn off, set "Always-on VPN" + "Block connections without VPN" for SafeFrame in Android's VPN
+  settings.
+
+## Release 2.6.0 (relay 1.6.0)
+
+Order: relay first (`deploy-relay.sh`, health `1.6.0`), then `config.json` if wanted, then the app
+canary (`publishUpdate -Pcanary=true -PcanaryDevices=<id>`), then stable. The 2.6.0 app also works
+against relay 1.5.0 except the mistake reports (the detection-log batch with `reports` gets 400 until
+the relay is updated, so switch the detection log on only after the relay).
+
+Phone checks: `PerfMetrics` latency and `Bőrkihagyás` in a game, temperature after 20 min of TikTok,
+`Csempe` with `Hőtartalék`; a covered image stays covered on a still screen for 30 s (no flash every
+2–3 s); while scrolling the plate moves with the content; the first start benchmarks (INT8, maybe
+FP32, XNNPACK), the second warms up only the winner (Metrics screen: model name, "· XNNPACK" when chosen).
 
 ## Rotate APNs key
 

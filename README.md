@@ -2,7 +2,7 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.5.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.6.0-blue.svg?style=flat)](#kiadás)
 [![Relé](https://img.shields.io/badge/Rel%C3%A9-1.5.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
@@ -34,6 +34,7 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 4. A kiválasztott appokban a modell (NudeNet 320n, INT8, 320×320) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
 5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. Melegedéskor (akku 38 °C fölött) a telefon két csempe helyett egyet elemez.
 6. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
+7. 2.6.0-tól a takarás nem villan ki: a képernyőfelvételen a saját fekete lapunk is látszik, ezért a telefon megjegyzi a letakart dobozt, amíg a lap rajta van, és görgetéskor a lap együtt mozog a tartalommal. Kevesebb munka is jut az akkura: kisebb felvétel, a fekete sávok és a bőr nélküli (játék) képek kihagyása, változatlan csempe újrahasználása, XNNPACK, akkukímélő módban legfeljebb 1 kép/mp.
 
 | Gyakoriság | Mit jelent |
 | --- | --- |
@@ -52,6 +53,18 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+### Újdonságok a 2.6.0-ban (relé 1.6.0, ág: `claude/festive-shannon-wlp5po`)
+
+- **SOS** a gyerek telefonján (gomb a „Ma” oldalon és gyorsbeállítás-csempe), a szülő hangos értesítést kap a hellyel.
+- **Helyek** (Otthon, Iskola): értesítés érkezéskor és távozáskor; a helyek csak a szülő telefonján vannak.
+- **Iskolaidő** hétköznap, **korcsoport-presetek**, **időzített szünet** (30 perc / 1 óra), **„Még 10 / 5 perc”** figyelmeztetés.
+- A szülő látja a gyerek **akkuját**, a **védelem lefedettségét** és **az elmúlt 7 napot**; vasárnap este heti összefoglaló.
+- **Családbarát DNS-szűrő** (alapból ki): csak DNS-t vivő VPN, CleanBrowsing / AdGuard / Cloudflare.
+- **„Tévedés volt”**: hosszú nyomás a fekete lapon (a lap marad), a detekciós naplóba kerül.
+- Távoli hangolás: `confirmFrames`, `blockAreaShare` (mindkettő alapból ki).
+
+Részletek: [GEMINI.md](GEMINI.md) §12, [docs/NIGHT_REPORT.md](docs/NIGHT_REPORT.md).
 
 ## Felépítés
 
