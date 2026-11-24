@@ -5,7 +5,9 @@
 #   safeframe_ios     : SAFEFRAME_API_BASE_URL, read by app/build.gradle.kts (the group keeps its
 #                       historic name so the existing Codemagic setup keeps working)
 #   android_signing   : SAFEFRAME_KEYSTORE_BASE64, SAFEFRAME_KEYSTORE_PASSWORD,
-#                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD
+#                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD,
+#                       2.6.0 key rotation: SAFEFRAME_NEXT_KEYSTORE_BASE64, SAFEFRAME_NEXT_KEYSTORE_PASSWORD,
+#                       SAFEFRAME_NEXT_KEY_ALIAS, SAFEFRAME_LINEAGE_BASE64 (docs/RUNBOOK.md "Signing keys")
 #   backend_registry  : REGISTRY, REGISTRY_USER, REGISTRY_PASSWORD, IMAGE_NAME
 
 workflows:
@@ -25,6 +27,11 @@ workflows:
         script: |
           echo "$SAFEFRAME_KEYSTORE_BASE64" | base64 --decode > /tmp/safeframe-release.jks
           echo "SAFEFRAME_KEYSTORE_PATH=/tmp/safeframe-release.jks" >> $CM_ENV
+          # 2.6.0 key rotation: without these the release build fails (it cannot update 2.6.0 phones).
+          echo "$SAFEFRAME_NEXT_KEYSTORE_BASE64" | base64 --decode > /tmp/safeframe-release-2.jks
+          echo "$SAFEFRAME_LINEAGE_BASE64" | base64 --decode > /tmp/safeframe-lineage.bin
+          echo "SAFEFRAME_NEXT_KEYSTORE_PATH=/tmp/safeframe-release-2.jks" >> $CM_ENV
+          echo "SAFEFRAME_LINEAGE_PATH=/tmp/safeframe-lineage.bin" >> $CM_ENV
       - name: Build and test
         script: |
           cd SafeFrame-Android
@@ -35,6 +42,35 @@ workflows:
       - SafeFrame-Android/app/build/outputs/bundle/release/*.aab
       - SafeFrame-Android/wear/build/outputs/apk/release/*.apk
       - SafeFrame-Android/wear/build/outputs/bundle/release/*.aab
+      - SafeFrame-Android/**/build/test-results/**/*.xml
+
+  android-checks:
+    name: Android · PR checks to main (unit tests, harmless-screen gate)
+    instance_type: linux_x2
+    max_build_duration: 45
+    environment:
+      java: 17
+      python: 3.11
+    # Every pull request into main. No signing secrets: debug build and unit tests only.
+    triggering:
+      events: [pull_request]
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: false
+    scripts:
+      - name: Unit tests (app, core)
+        script: |
+          cd SafeFrame-Android
+          chmod +x gradlew
+          ./gradlew :core:test testDebugUnitTest --stacktrace
+      - name: Harmless-screen gate
+        script: |
+          pip install onnxruntime pillow numpy
+          python -m py_compile tools/eval/replay.py tools/eval/benign_eval.py
+          # 150 generated harmless screens, FP32 (INT8 is very slow on x86). 2.5.0 baseline: 10.7%.
+          python tools/eval/benign_eval.py -n 150 --model fp32 --seed 2026 --max-false-rate 0.13
+    artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
 
   backend:

@@ -16,6 +16,14 @@ no images are saved, sent or committed); only the counts are printed.
     pip install onnxruntime pillow numpy
     python tools/eval/benign_eval.py                 # 150 images, INT8 model
     python tools/eval/benign_eval.py -n 300 --model fp32 --seed 7
+
+Real harmless screenshots (2.6.0): put PNG/JPG screenshots of harmless screens (feeds, menus,
+chat, shops) into tools/eval/screens/ (git-ignored, never committed; tools/eval/collect_screens.sh
+takes them from a test phone or emulator over adb) and add --dir. Release gate: --max-false-rate
+makes the script exit 1 when more images than that get a false mask with the current rules.
+
+    python tools/eval/benign_eval.py --dir tools/eval/screens -n 0
+    python tools/eval/benign_eval.py --dir tools/eval/screens --max-false-rate 0.10
 """
 import argparse
 import math
@@ -24,6 +32,7 @@ import random
 import sys
 import time
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
@@ -582,11 +591,23 @@ def screens(n, seed):
         yield name, fn(rng)
 
 
+def real_screens(folder):
+    """Harmless screenshots from a folder, as (kind, image); the files are only read."""
+    exts = (".png", ".jpg", ".jpeg", ".webp")
+    for path in sorted(Path(folder).rglob("*")):
+        if path.suffix.lower() in exts:
+            with Image.open(path) as im:
+                yield "real", im.convert("RGB")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("-n", type=int, default=150, help="number of images (default 150)")
+    p.add_argument("-n", type=int, default=150, help="number of generated images (default 150, 0 = none)")
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--model", choices=["int8", "fp32"], default="int8")
+    p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
+    p.add_argument("--max-false-rate", type=float,
+                   help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
     a = p.parse_args(argv)
     model = os.path.join(MODELS, "nudenet_320n_int8.onnx" if a.model == "int8" else "nudenet_320n.onnx")
     det = Detector(model)
@@ -596,9 +617,13 @@ def main(argv=None):
     masks = {"2.4.0": Counter(), "2.5.0": Counter()}
     per_class = defaultdict(lambda: Counter())
     t0 = time.time()
-    for kind, screen in screens(a.n, a.seed):
+    sources = [screens(a.n, a.seed)]
+    if a.dir:
+        sources.append(real_screens(a.dir))
+    for kind, screen in (item for src in sources for item in src):
         imgs[kind] += 1
-        frame = screen.resize((SCREEN_W // 2, SCREEN_H // 2), Image.BILINEAR)  # half-resolution capture
+        w, h = screen.size
+        frame = screen.resize((max(1, w // 2), max(1, h // 2)), Image.BILINEAR)  # half-resolution capture
         dets, _ = det.detect(frame)
         old = [d for d in dets if d[1] >= CLASS_THRESHOLD[d[0]]]
         new = []
@@ -617,10 +642,13 @@ def main(argv=None):
     dt = time.time() - t0
 
     total = sum(imgs.values())
-    print(f"{total} harmless generated screens (seed {a.seed}, {a.model} model, {dt:.0f} s); every mask is a false mask.")
+    if total == 0:
+        print("No images: give -n > 0 or --dir with screenshots.")
+        return 2
+    print(f"{total} harmless screens (seed {a.seed}, {a.model} model, {dt:.0f} s); every mask is a false mask.")
     print()
     print(f"{'Screen type':<18} {'images':>6}   {'2.4.0 imgs':>10} {'masks':>6}   {'2.5.0 imgs':>10} {'masks':>6}")
-    for kind, _, _ in GENERATORS:
+    for kind in [k for k, _, _ in GENERATORS] + ["real"]:
         if imgs[kind]:
             print(f"{kind:<18} {imgs[kind]:>6}   {images_masked['2.4.0'][kind]:>10} {masks['2.4.0'][kind]:>6}"
                   f"   {images_masked['2.5.0'][kind]:>10} {masks['2.5.0'][kind]:>6}")
@@ -634,6 +662,15 @@ def main(argv=None):
         print("Per class: masks with 2.4.0 -> kept by 2.5.0, dropped by the skin filter / the size rule")
         for name, c in sorted(per_class.items(), key=lambda kv: -kv[1]["2.4.0"]):
             print(f"  {name:<18} {c['2.4.0']:>4} -> {c['2.5.0']:>4}   skin {c['skin']:>4}   size {c['size']:>4}")
+    if imgs["real"]:
+        r_i = images_masked["2.5.0"]["real"]
+        print()
+        print(f"Real screenshots: {imgs['real']}, with a false mask (2.5.0 rules): {r_i} ({r_i / imgs['real']:.1%})")
+    if a.max_false_rate is not None:
+        rate = n_i / total
+        verdict = "PASS" if rate <= a.max_false_rate else "FAIL"
+        print(f"Gate: false-mask rate {rate:.1%} vs limit {a.max_false_rate:.1%}: {verdict}")
+        return 0 if verdict == "PASS" else 1
     return 0
 
 
