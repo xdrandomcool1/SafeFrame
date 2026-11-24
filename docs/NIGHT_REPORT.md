@@ -68,7 +68,8 @@ A képernyőfelvétel a saját fekete lapjainkat is rögzíti. A lap megjelenés
 ## Tesztek
 - Android unit: **150 zöld** (app + core), 0 hiba, 3 skip (eddig 105). Új: `FramePolicyTest`, `PlateMemoryTest`, `FamilyActions260Test`, `DnsPacketTest`, `FamilyExtrasTest`.
 - Relé: `vitest` **47 zöld** (1 skip: Postgres), `lint` zöld. Új: a reports és a config mezők.
-- Build: lásd lent a „Build” sort.
+- Build: `assembleDebug` + `assembleRelease` zöld (app és Wear). A release APK 65 MB (arm64 + armv7, R8), 2.6.0 / 54, a release kulccsal aláírva. A build a repó gyökerébe másol; a `Z:\APKs` másolás csak Windowson fut (Linuxon eddig elbukott a build).
+- Review után javítva: egy bőr nélküli, kihagyott képkocka után a csempe-gyorsítótár érvénytelen (különben elavult eredményt adhatott volna vissza); a DNS-szűrőt a limit-őr (előtérszolgáltatás) is elindítja, mert háttérből az Android nem engedi; heti értesítés csak valódi adatokkal megy ki.
 - **Telefonon semmi nem futott.** A felhőben nincs eszköz, és a `Z:\APKs` sem érhető el.
 
 ## Kiadás (helyben)

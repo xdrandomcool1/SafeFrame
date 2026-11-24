@@ -73,7 +73,8 @@ object SyncRunner {
         if (FamilyStore.state.value.role == DeviceRole.PARENT && FamilySync.isPaired) {
             val now = System.currentTimeMillis()
             val shown = prefs.getInt(KEY_WEEK_SHOWN, 0)
-            if (com.childsafety.engine.family.WeeklySummary.isDue(now, shown)) {
+            // Only with minutes from a 2.6.0+ child phone; an empty week is no summary.
+            if (FamilyStore.state.value.childWeek.isNotEmpty() && com.childsafety.engine.family.WeeklySummary.isDue(now, shown)) {
                 prefs.edit().putInt(KEY_WEEK_SHOWN, com.childsafety.engine.family.WeeklySummary.weekKey(now)).apply()
                 val s = FamilyStore.state.value
                 SyncNotifications.showWeekly(app, com.childsafety.engine.family.WeeklySummary.of(s.childWeek, s.signals, now))

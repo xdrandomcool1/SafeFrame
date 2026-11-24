@@ -595,6 +595,10 @@ class PreciseSpatialDetector(
         return false
     }
 
+    /** Forget the per-tile analyses (the change history no longer matches them). */
+    @Synchronized
+    fun invalidateTiles() = tileCache.invalidate()
+
     @Synchronized
     fun close() {
         try { ortSession?.close() } catch (_: Throwable) { }

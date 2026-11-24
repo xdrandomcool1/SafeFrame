@@ -77,6 +77,9 @@ class UsageGuardService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
+        // As a foreground service this may start the family DNS filter, which a boot receiver or a
+        // background sync may not (Android's background start limits). 2.6.0.
+        com.childsafety.engine.dns.FamilyDnsService.apply(this)
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY

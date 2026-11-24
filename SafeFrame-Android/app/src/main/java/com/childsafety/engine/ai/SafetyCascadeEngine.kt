@@ -92,6 +92,7 @@ class SafetyCascadeEngine(
     /** Forget everything tied to the screen content (another app came to the front). */
     fun resetContent() {
         memory.clear()
+        spatialDetector.invalidateTiles()
         crop.reset()
         changeDetector.reset()
     }
@@ -138,6 +139,9 @@ class SafetyCascadeEngine(
 
         // No skin on a colourful frame: no mask could survive the skin rule (SkinGate).
         if (!forcedDue && SkinGate.skip(changeDetector.skinShare, changeDetector.grayShare)) {
+            // The change detector now compares against this frame, not the one the tiles were
+            // analysed on: a tile that changed here must not look unchanged next time.
+            spatialDetector.invalidateTiles()
             val held = memory.merge(emptyList(), nowMs, sceneCut, tuning.confirmFrames) { blackShare(frameBitmap, it) }
             lastDetections = held
             return CascadeEvaluationResult(
