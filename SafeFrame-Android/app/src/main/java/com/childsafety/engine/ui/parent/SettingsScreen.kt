@@ -164,6 +164,12 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                         sendDetections = v
                     }
                 )
+                // Plates the child marked as a mistake (long press, 2.6.0): a hint for the threshold.
+                val reports = remember { com.childsafety.engine.telemetry.DetectionLog.reportCount(context) }
+                if (reports > 0) {
+                    RowDivider(inset = false)
+                    GroupRow(title = stringResource(R.string.settings_debug_reports, reports))
+                }
                 RowDivider(inset = false)
                 GroupRow(
                     title = stringResource(R.string.settings_location),

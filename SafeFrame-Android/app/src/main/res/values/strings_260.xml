@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.6.0 additions -->
+<resources>
+    <string name="plate_reported">Köszi, jelezted: tévedés</string>
+    <string name="settings_debug_reports">A gyerek %1$d takarást jelölt tévedésnek (hosszú nyomás a fekete lapon).</string>
+
+    <string name="signal_sos">SOS</string>
+    <string name="reason_reading">Olvasás</string>
+    <string name="reason_chores">Házimunka kész</string>
+
+    <string name="notif_sos_title">%1$s SOS-t küldött</string>
+    <string name="notif_sos_body">Hívd fel most. A helyzetét nem tudta elküldeni.</string>
+    <string name="notif_sos_body_location">Hívd fel most. A helyzete a Térkép fülön.</string>
+    <string name="notif_battery_title">%1$s telefonja: %2$d%%</string>
+    <string name="notif_battery_body">Lemerülőben van, és nincs töltőn.</string>
+    <string name="notif_place_arrived">%1$s megérkezett: %2$s</string>
+    <string name="notif_place_left">%1$s elhagyta: %2$s</string>
+    <string name="notif_week_title">%1$s hete</string>
+    <string name="notif_week_body">Átlag %1$d ó %2$d p naponta · %3$d letakart kép · %4$d jelzés</string>
+
+    <string name="block_school_title">Iskolaidő van</string>
+    <string name="block_school_body">Játék, közösségi és videós appok tanítás után mehetnek.</string>
+    <string name="guard_warn_channel">Időkeret figyelmeztetés</string>
+    <string name="guard_warn_body">Utána szünet jön. Ha kell még, kérhetsz időt.</string>
+
+    <string name="sos_title">SOS a szülőnek</string>
+    <string name="sos_sent">SOS elküldve</string>
+    <string name="sos_sub">Ha bajban vagy: a szülőd azonnal értesítést kap a helyzeteddel.</string>
+    <string name="sos_confirm_title">Elküldöd az SOS-t?</string>
+    <string name="sos_confirm_body">A szülőd telefonja hangosan jelez, és látja, hol vagy.</string>
+    <string name="sos_confirm_send">Küldés</string>
+    <string name="sos_cancel">Mégse</string>
+    <string name="tile_sos">SOS</string>
+    <string name="tile_sos_armed">Koppints újra a küldéshez</string>
+
+    <string name="child_phone_header">A gyerek telefonja</string>
+    <string name="child_phone_battery">Akku</string>
+    <string name="child_phone_battery_charging">%1$d%% · töltőn</string>
+    <string name="child_phone_coverage">Védelem ma</string>
+    <string name="child_phone_coverage_sub">A képernyőidő ennyi részében futott</string>
+    <string name="child_phone_seen">Utoljára jelentkezett</string>
+
+    <string name="week_header">Az elmúlt 7 nap</string>
+    <string name="week_footer">Csak számok: idő, letakart képek száma, jelzések száma. Vasárnap este értesítést is kapsz róla.</string>
+    <string name="week_average">Átlag naponta</string>
+    <string name="week_total">Összesen</string>
+    <string name="week_covered">Letakart képek</string>
+    <string name="week_signals">Jelzések</string>
+
+    <string name="quick_pause_30">Szünet 30 percre</string>
+    <string name="quick_pause_60">Szünet 1 órára</string>
+    <string name="quick_paused_until">Szünet eddig: %1$s</string>
+
+    <string name="limits_school_header">Iskolaidő</string>
+    <string name="limits_school_footer">Hétköznap ebben az időben a kiválasztott apptípusok szünetelnek. A mindig engedélyezett appok és a kategória nélküli appok mennek.</string>
+    <string name="limits_school_title">Iskolaidő hétköznap</string>
+
+    <string name="preset_header">Gyors beállítás kor szerint</string>
+    <string name="preset_footer">Egy koppintás: napi idő, alvásidő, iskolaidő és MI-védelem. Utána bármit átállíthatsz.</string>
+    <string name="preset_sub">%1$s naponta · alvás %2$s-tól</string>
+    <string name="preset_confirm_body">A napi idő, az alvásidő, a letiltott kategóriák, az iskolaidő és a képernyővédelem erre áll át. A mindig engedélyezett appok maradnak.</string>
+    <string name="preset_apply">Beállítom</string>
+    <string name="preset_6_9">6–9 év</string>
+    <string name="preset_10_12">10–12 év</string>
+    <string name="preset_13_15">13–15 év</string>
+    <string name="preset_16">16 év felett</string>
+
+    <string name="places_header">Helyek</string>
+    <string name="places_footer">Értesítést kapsz, ha megérkezik vagy elmegy. A helyek csak a te telefonodon vannak.</string>
+    <string name="places_inside">Itt van</string>
+    <string name="places_outside">Nincs itt</string>
+    <string name="places_home">Otthon</string>
+    <string name="places_school">Iskola</string>
+    <string name="places_save_here">Mentés ide: %1$s</string>
+    <string name="places_need_location">Helyet akkor menthetsz, ha már látszik a térképen.</string>
+    <string name="places_remove_body">Törlöd ezt a helyet? Erről nem kapsz több értesítést.</string>
+    <string name="places_remove">Törlés</string>
+</resources>

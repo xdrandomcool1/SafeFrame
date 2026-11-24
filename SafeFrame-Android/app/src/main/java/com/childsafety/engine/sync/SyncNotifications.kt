@@ -90,8 +90,68 @@ object SyncNotifications {
                     .build()
                 nm.notify(7001, n)
             }
+            is FamilyActions.Effect.Sos -> {
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.sf_ic_chat)
+                    .setContentTitle(context.getString(R.string.notif_sos_title, name))
+                    .setContentText(
+                        if (effect.location != null) context.getString(R.string.notif_sos_body_location)
+                        else context.getString(R.string.notif_sos_body)
+                    )
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .extend(NotificationCompat.WearableExtender())
+                    .build()
+                nm.notify(7101, n)
+            }
+            is FamilyActions.Effect.LowBattery -> {
+                val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(context.getString(R.string.notif_battery_title, name, effect.pct))
+                    .setContentText(context.getString(R.string.notif_battery_body))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7102, n)
+            }
+            is FamilyActions.Effect.PlacesChanged -> {
+                val lines = effect.entered.map { context.getString(R.string.notif_place_arrived, name, it.name) } +
+                    effect.left.map { context.getString(R.string.notif_place_left, name, it.name) }
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(lines.first())
+                    .apply { if (lines.size > 1) setContentText(lines.drop(1).joinToString(" · ")) }
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7103, n)
+            }
             else -> Unit
         }
+    }
+
+    /** Parent phone, Sunday evening (2.6.0): the week in one notification. Category and count only. */
+    fun showWeekly(context: Context, summary: com.childsafety.engine.family.WeeklySummary) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33) return
+        val name = FamilyStore.state.value.childName.ifBlank { context.getString(R.string.child_default_name) }
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val signals = summary.signals.values.sum()
+        val text = context.getString(
+            R.string.notif_week_body, summary.averageMinutes / 60, summary.averageMinutes % 60, summary.coveredImages, signals
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
+            .setContentTitle(context.getString(R.string.notif_week_title, name))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(7104, n)
     }
 
     private fun action(context: Context, id: Long, action: String, minutes: Int): PendingIntent {
@@ -106,6 +166,8 @@ object SyncNotifications {
         RequestReason.FINISH_GAME -> R.string.reason_finish_game
         RequestReason.TALKING -> R.string.reason_talking
         RequestReason.MUSIC_SPORT -> R.string.reason_music_sport
+        RequestReason.READING -> R.string.reason_reading
+        RequestReason.CHORES -> R.string.reason_chores
     }
 
     fun signalRes(c: SignalCategory) = when (c) {
@@ -117,6 +179,7 @@ object SyncNotifications {
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
         SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
         SignalCategory.SCREEN_PROTECTION_OFF -> R.string.signal_screen_protection_off
+        SignalCategory.SOS -> R.string.signal_sos
     }
 
     fun severityRes(s: Severity) = when (s) {

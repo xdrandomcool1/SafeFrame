@@ -98,6 +98,10 @@ object FamilyStore {
             put("dtOn", s.limits.downtime.enabled)
             put("allowed", JSONArray(s.limits.alwaysAllowed.toList()))
             put("blocked", JSONArray(s.limits.blockedCategories.map { it.name }))
+            put("scStart", s.limits.school.startMinute)
+            put("scEnd", s.limits.school.endMinute)
+            put("scOn", s.limits.school.enabled)
+            put("scBlocked", JSONArray(s.limits.schoolBlocked.map { it.name }))
         })
         put("agreement", JSONObject().apply {
             put("rules", JSONArray(s.agreement.rules))
@@ -127,6 +131,15 @@ object FamilyStore {
         s.location?.let {
             put("loc", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy).put("spd", it.speed).put("t", it.atMillis))
         }
+        s.childBatteryPct?.let { put("childBat", it) }
+        s.childCharging?.let { put("childChg", it) }
+        s.childCoveragePct?.let { put("childCov", it) }
+        put("childSeen", s.childSeenAt)
+        put("childWeek", JSONArray(s.childWeek))
+        put("places", JSONArray().apply {
+            s.places.forEach { put(JSONObject().put("id", it.id).put("n", it.name).put("lat", it.latitude).put("lon", it.longitude).put("r", it.radiusM)) }
+        })
+        put("inside", JSONArray(s.insidePlaces.toList()))
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -141,7 +154,10 @@ object FamilyStore {
                 downtime = Schedule(l.optInt("dtStart", 21 * 60), l.optInt("dtEnd", 7 * 60), l.optBoolean("dtOn", true)),
                 alwaysAllowed = l.optJSONArray("allowed").strings().toSet(),
                 blockedCategories = l.optJSONArray("blocked").strings()
-                    .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet()
+                    .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet(),
+                school = Schedule(l.optInt("scStart", 8 * 60), l.optInt("scEnd", 14 * 60), l.optBoolean("scOn", false)),
+                schoolBlocked = if (l.has("scBlocked")) l.optJSONArray("scBlocked").strings()
+                    .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet() else Limits.DEFAULT_SCHOOL_BLOCKED
             ),
             agreement = Agreement(
                 rules = a.optJSONArray("rules").strings(),
@@ -173,7 +189,17 @@ object FamilyStore {
             childProtectionRunning = if (o.has("childScreen")) o.optBoolean("childScreen") else null,
             location = o.optJSONObject("loc")?.let {
                 ChildLocation(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc"), it.optDouble("spd", -1.0), it.optLong("t"))
-            }
+            },
+            childBatteryPct = if (o.has("childBat")) o.optInt("childBat") else null,
+            childCharging = if (o.has("childChg")) o.optBoolean("childChg") else null,
+            childCoveragePct = if (o.has("childCov")) o.optInt("childCov") else null,
+            childSeenAt = o.optLong("childSeen"),
+            childWeek = o.optJSONArray("childWeek")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
+            places = o.optJSONArray("places").objects().mapNotNull {
+                val id = it.optString("id")
+                if (id.isBlank()) null else Place(id, it.optString("n"), it.optDouble("lat"), it.optDouble("lon"), it.optDouble("r", Geofence.DEFAULT_RADIUS_M))
+            },
+            insidePlaces = o.optJSONArray("inside").strings().toSet()
         )
     }
 

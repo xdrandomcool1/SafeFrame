@@ -1,5 +1,8 @@
 package com.childsafety.engine.ui.parent
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.runtime.mutableStateOf
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
@@ -108,8 +111,60 @@ fun LocationScreen(state: FamilyState) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             })
         }
+        Spacer(Modifier.height(Sf.groupGap))
+        Places(state)
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.location_footer), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+/** Saved places for arrive / leave notices (2.6.0): stored on this phone only. */
+@Composable
+private fun Places(state: FamilyState) {
+    val loc = state.location
+    var removing by remember { mutableStateOf<com.childsafety.engine.family.Place?>(null) }
+    InsetGroup(header = stringResource(R.string.places_header), footer = stringResource(R.string.places_footer)) {
+        state.places.forEachIndexed { i, p ->
+            if (i > 0) RowDivider()
+            GroupRow(
+                title = p.name,
+                icon = SfIcons.Pin,
+                iconTint = if (p.id in state.insidePlaces) Sf.colors.ok else null,
+                value = stringResource(if (p.id in state.insidePlaces) R.string.places_inside else R.string.places_outside),
+                onClick = { removing = p }
+            )
+        }
+        if (loc != null) {
+            val home = stringResource(R.string.places_home)
+            val school = stringResource(R.string.places_school)
+            listOf(home, school).filter { n -> state.places.none { it.name == n } }.forEachIndexed { i, n ->
+                if (state.places.isNotEmpty() || i > 0) RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.places_save_here, n),
+                    icon = Icons.Outlined.AddLocationAlt,
+                    showChevron = true,
+                    onClick = { com.childsafety.engine.sync.FamilyActions.addPlace(n, loc.latitude, loc.longitude) }
+                )
+            }
+        } else if (state.places.isEmpty()) {
+            GroupRow(title = stringResource(R.string.places_need_location))
+        }
+    }
+    removing?.let { p ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(p.name) },
+            text = { Text(stringResource(R.string.places_remove_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    removing = null
+                    com.childsafety.engine.sync.FamilyActions.removePlace(p.id)
+                }) { Text(stringResource(R.string.places_remove)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { removing = null }) { Text(stringResource(R.string.sos_cancel)) }
+            }
+        )
     }
 }
 

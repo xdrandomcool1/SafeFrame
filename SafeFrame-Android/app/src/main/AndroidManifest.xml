@@ -159,6 +159,18 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
         </service>
+        <!-- 2.6.0: SOS on the child's phone (two taps). -->
+        <service
+            android:name=".tiles.SosTile"
+            android:exported="true"
+            android:icon="@drawable/sf_ic_chat"
+            android:label="@string/tile_sos"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
 
         <!-- Optional FCM wake-ups (sync/Push.kt). Firebase starts only when configured at build time. -->
         <service

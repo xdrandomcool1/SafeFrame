@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
@@ -123,6 +124,8 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
             }
         }
 
+        if (state.role == DeviceRole.PARENT) AgePresets(state)
+
         InsetGroup(header = stringResource(R.string.limits_daily_header), footer = stringResource(R.string.limits_daily_footer)) {
             val valueText = if (limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limits.dailyLimitMinutes)
             val decrease = stringResource(R.string.a11y_decrease)
@@ -177,6 +180,53 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
             }
         }
 
+        // School time (2.6.0): weekdays only, games / social / video paused.
+        InsetGroup(header = stringResource(R.string.limits_school_header), footer = stringResource(R.string.limits_school_footer)) {
+            ToggleRow(
+                title = stringResource(R.string.limits_school_title),
+                icon = Icons.Outlined.School,
+                checked = limits.school.enabled,
+                onCheckedChange = { on -> FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(enabled = on))) } }
+            )
+            if (limits.school.enabled) {
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.limits_downtime_from),
+                    value = formatClock(limits.school.startMinute),
+                    showChevron = true,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, m ->
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(startMinute = h * 60 + m))) }
+                        }, limits.school.startMinute / 60, limits.school.startMinute % 60, true).show()
+                    }
+                )
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.limits_downtime_to),
+                    value = formatClock(limits.school.endMinute),
+                    showChevron = true,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, m ->
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(endMinute = h * 60 + m))) }
+                        }, limits.school.endMinute / 60, limits.school.endMinute % 60, true).show()
+                    }
+                )
+                listOf(AppCategory.GAME, AppCategory.SOCIAL, AppCategory.VIDEO).forEach { category ->
+                    RowDivider(inset = false)
+                    ToggleRow(
+                        title = appCategoryLabel(category),
+                        checked = category in limits.schoolBlocked,
+                        onCheckedChange = { on ->
+                            FamilyActions.edit {
+                                val set = if (on) it.limits.schoolBlocked + category else it.limits.schoolBlocked - category
+                                it.copy(limits = it.limits.copy(schoolBlocked = set))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
         InsetGroup(footer = stringResource(R.string.limits_allowed_footer)) {
             GroupRow(
                 title = stringResource(R.string.limits_allowed_title),
@@ -203,6 +253,49 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
             }
         }
     }
+}
+
+/** One tap: daily limit, bedtime, school time and the AI protection for an age (2.6.0). */
+@Composable
+private fun AgePresets(state: FamilyState) {
+    var confirm by remember { mutableStateOf<com.childsafety.engine.family.AgePreset?>(null) }
+    InsetGroup(header = stringResource(R.string.preset_header), footer = stringResource(R.string.preset_footer)) {
+        com.childsafety.engine.family.AgePreset.entries.forEachIndexed { i, preset ->
+            if (i > 0) RowDivider(inset = false)
+            GroupRow(
+                title = stringResource(presetTitle(preset)),
+                subtitle = stringResource(
+                    R.string.preset_sub, formatMinutes(preset.dailyMinutes), formatClock(preset.bedtimeStart)
+                ),
+                showChevron = true,
+                onClick = { confirm = preset }
+            )
+        }
+    }
+    confirm?.let { preset ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(stringResource(presetTitle(preset))) },
+            text = { Text(stringResource(R.string.preset_confirm_body)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirm = null
+                    FamilyActions.edit { it.copy(limits = preset.applyTo(it.limits)) }
+                    FamilyActions.updateProtection(preset.applyTo(state.protection))
+                }) { Text(stringResource(R.string.preset_apply)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.sos_cancel)) }
+            }
+        )
+    }
+}
+
+private fun presetTitle(p: com.childsafety.engine.family.AgePreset): Int = when (p) {
+    com.childsafety.engine.family.AgePreset.AGE_6_9 -> R.string.preset_6_9
+    com.childsafety.engine.family.AgePreset.AGE_10_12 -> R.string.preset_10_12
+    com.childsafety.engine.family.AgePreset.AGE_13_15 -> R.string.preset_13_15
+    com.childsafety.engine.family.AgePreset.AGE_16_PLUS -> R.string.preset_16
 }
 
 @Composable

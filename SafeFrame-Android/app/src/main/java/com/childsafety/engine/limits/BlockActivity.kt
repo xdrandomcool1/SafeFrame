@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,6 +86,7 @@ class BlockActivity : ComponentActivity() {
                                 LimitPolicy.Block.DOWNTIME -> Icons.Outlined.Bedtime
                                 LimitPolicy.Block.PAUSE -> Icons.Outlined.PauseCircle
                                 LimitPolicy.Block.CATEGORY -> Icons.Outlined.Block
+                                LimitPolicy.Block.SCHOOL -> Icons.Outlined.School
                                 else -> Icons.Outlined.HourglassBottom
                             },
                             contentDescription = null,
@@ -98,6 +100,7 @@ class BlockActivity : ComponentActivity() {
                                     LimitPolicy.Block.DOWNTIME -> R.string.block_downtime_title
                                     LimitPolicy.Block.PAUSE -> R.string.block_pause_title
                                     LimitPolicy.Block.CATEGORY -> R.string.block_category_title
+                                    LimitPolicy.Block.SCHOOL -> R.string.block_school_title
                                     else -> R.string.block_limit_title
                                 }
                             ),
@@ -112,6 +115,7 @@ class BlockActivity : ComponentActivity() {
                                 when {
                                     pending -> R.string.block_request_sent
                                     reason == LimitPolicy.Block.CATEGORY -> R.string.block_category_body
+                                    reason == LimitPolicy.Block.SCHOOL -> R.string.block_school_body
                                     else -> R.string.block_body
                                 }
                             ),

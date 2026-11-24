@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -143,6 +144,12 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
 
         QuickActions(state, now)
         Spacer(Modifier.height(CardGap))
+
+        // 2.6.0: the child's phone at a glance (heartbeat) and the week.
+        if (state.role == DeviceRole.PARENT) {
+            ChildPhoneStatus(state, now)
+            WeekCard(state, now)
+        }
 
         if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
             InsetGroup {
@@ -292,6 +299,92 @@ private fun QuickActions(state: FamilyState, now: Long) {
             active = bedtime,
             onClick = { FamilyActions.quick(if (bedtime) FamilyActions.Quick.BEDTIME_END else FamilyActions.Quick.BEDTIME_NOW) }
         )
+    }
+    // Timed pause (2.6.0, "Vacsoraidő"): ends by itself.
+    if (!paused) {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(
+                icon = SfIcons.Pause,
+                label = stringResource(R.string.quick_pause_30),
+                modifier = Modifier.weight(1f),
+                onClick = { FamilyActions.pauseFor(30) }
+            )
+            QuickTile(
+                icon = SfIcons.Pause,
+                label = stringResource(R.string.quick_pause_60),
+                modifier = Modifier.weight(1f),
+                onClick = { FamilyActions.pauseFor(60) }
+            )
+        }
+    } else {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.quick_paused_until, formatClock(LimitPolicy.minuteOfDay(state.pauseUntil))),
+            style = MaterialTheme.typography.bodySmall,
+            color = Sf.colors.secondary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+/** Battery, protection coverage and last contact of the child's phone (2.6.0, from the heartbeat). */
+@Composable
+private fun ChildPhoneStatus(state: FamilyState, now: Long) {
+    val battery = state.childBatteryPct
+    val coverage = state.childCoveragePct
+    if (battery == null && coverage == null && state.childSeenAt == 0L) return
+    InsetGroup(header = stringResource(R.string.child_phone_header)) {
+        var first = true
+        if (battery != null) {
+            GroupRow(
+                title = stringResource(R.string.child_phone_battery),
+                icon = Icons.Outlined.BatteryStd,
+                iconTint = if (battery <= FamilyActions.LOW_BATTERY_PCT && state.childCharging != true) Sf.colors.attention else null,
+                value = if (state.childCharging == true) stringResource(R.string.child_phone_battery_charging, battery) else "$battery%"
+            )
+            first = false
+        }
+        if (coverage != null && state.protection.enabled) {
+            if (!first) RowDivider()
+            GroupRow(
+                title = stringResource(R.string.child_phone_coverage),
+                subtitle = stringResource(R.string.child_phone_coverage_sub),
+                leading = { com.childsafety.engine.ui.components.PlateMark() },
+                iconTint = if (coverage < 90) Sf.colors.attention else null,
+                value = "$coverage%"
+            )
+            first = false
+        }
+        if (state.childSeenAt > 0L) {
+            if (!first) RowDivider()
+            GroupRow(
+                title = stringResource(R.string.child_phone_seen),
+                icon = SfIcons.Clock,
+                iconTint = if (now - state.childSeenAt > 2 * 3_600_000L) Sf.colors.attention else null,
+                value = android.text.format.DateUtils.getRelativeTimeSpanString(state.childSeenAt, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+            )
+        }
+    }
+}
+
+/** The last 7 days (2.6.0): average screen time, covered images, signals. Counts only. */
+@Composable
+private fun WeekCard(state: FamilyState, now: Long) {
+    if (state.childWeek.isEmpty()) return
+    val s = com.childsafety.engine.family.WeeklySummary.of(state.childWeek, state.signals, now)
+    InsetGroup(header = stringResource(R.string.week_header), footer = stringResource(R.string.week_footer)) {
+        GroupRow(title = stringResource(R.string.week_average), icon = SfIcons.Hourglass, value = formatMinutes(s.averageMinutes))
+        RowDivider()
+        GroupRow(title = stringResource(R.string.week_total), icon = Icons.Outlined.QueryStats, value = formatMinutes(s.totalMinutes))
+        RowDivider()
+        GroupRow(
+            title = stringResource(R.string.week_covered),
+            leading = { com.childsafety.engine.ui.components.PlateMark() },
+            value = s.coveredImages.toString()
+        )
+        RowDivider()
+        GroupRow(title = stringResource(R.string.week_signals), icon = Icons.Outlined.NotificationsNone, value = s.signals.values.sum().toString())
     }
 }
 

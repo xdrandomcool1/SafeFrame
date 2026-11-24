@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.6.0 additions -->
+<resources>
+    <string name="plate_reported">Thanks, marked as a mistake</string>
+    <string name="settings_debug_reports">The child marked %1$d plates as a mistake (long press on the black plate).</string>
+
+    <string name="signal_sos">SOS</string>
+    <string name="reason_reading">Reading</string>
+    <string name="reason_chores">Chores done</string>
+
+    <string name="notif_sos_title">%1$s sent an SOS</string>
+    <string name="notif_sos_body">Call now. The position could not be sent.</string>
+    <string name="notif_sos_body_location">Call now. The position is on the Map tab.</string>
+    <string name="notif_battery_title">%1$s\'s phone: %2$d%%</string>
+    <string name="notif_battery_body">Running low and not charging.</string>
+    <string name="notif_place_arrived">%1$s arrived: %2$s</string>
+    <string name="notif_place_left">%1$s left: %2$s</string>
+    <string name="notif_week_title">%1$s\'s week</string>
+    <string name="notif_week_body">%1$d h %2$d min a day on average · %3$d covered images · %4$d signals</string>
+
+    <string name="block_school_title">It\'s school time</string>
+    <string name="block_school_body">Games, social and video apps can wait until after school.</string>
+    <string name="guard_warn_channel">Time limit warning</string>
+    <string name="guard_warn_body">A break comes next. You can ask for more time if you need it.</string>
+
+    <string name="sos_title">SOS to my parent</string>
+    <string name="sos_sent">SOS sent</string>
+    <string name="sos_sub">If you are in trouble: your parent is notified at once, with where you are.</string>
+    <string name="sos_confirm_title">Send the SOS?</string>
+    <string name="sos_confirm_body">Your parent\'s phone rings loudly and shows where you are.</string>
+    <string name="sos_confirm_send">Send</string>
+    <string name="sos_cancel">Cancel</string>
+    <string name="tile_sos">SOS</string>
+    <string name="tile_sos_armed">Tap again to send</string>
+
+    <string name="child_phone_header">The child\'s phone</string>
+    <string name="child_phone_battery">Battery</string>
+    <string name="child_phone_battery_charging">%1$d%% · charging</string>
+    <string name="child_phone_coverage">Protection today</string>
+    <string name="child_phone_coverage_sub">Share of screen time it was running</string>
+    <string name="child_phone_seen">Last contact</string>
+
+    <string name="week_header">The last 7 days</string>
+    <string name="week_footer">Numbers only: time, covered images, signals. You also get a notification on Sunday evening.</string>
+    <string name="week_average">Average a day</string>
+    <string name="week_total">Total</string>
+    <string name="week_covered">Covered images</string>
+    <string name="week_signals">Signals</string>
+
+    <string name="quick_pause_30">Pause for 30 min</string>
+    <string name="quick_pause_60">Pause for 1 hour</string>
+    <string name="quick_paused_until">Paused until %1$s</string>
+
+    <string name="limits_school_header">School time</string>
+    <string name="limits_school_footer">On weekdays during this time the chosen app types are paused. Always-allowed apps and apps without a category keep working.</string>
+    <string name="limits_school_title">School time on weekdays</string>
+
+    <string name="preset_header">Quick setup by age</string>
+    <string name="preset_footer">One tap: daily time, bedtime, school time and AI protection. You can change anything afterwards.</string>
+    <string name="preset_sub">%1$s a day · bedtime from %2$s</string>
+    <string name="preset_confirm_body">Daily time, bedtime, blocked categories, school time and screen protection change to this. Always-allowed apps stay.</string>
+    <string name="preset_apply">Apply</string>
+    <string name="preset_6_9">Ages 6–9</string>
+    <string name="preset_10_12">Ages 10–12</string>
+    <string name="preset_13_15">Ages 13–15</string>
+    <string name="preset_16">16 and over</string>
+
+    <string name="places_header">Places</string>
+    <string name="places_footer">You get a notification when they arrive or leave. Places stay on your phone only.</string>
+    <string name="places_inside">Here</string>
+    <string name="places_outside">Not here</string>
+    <string name="places_home">Home</string>
+    <string name="places_school">School</string>
+    <string name="places_save_here">Save here as: %1$s</string>
+    <string name="places_need_location">You can save a place once the position shows on the map.</string>
+    <string name="places_remove_body">Delete this place? You will get no more notices about it.</string>
+    <string name="places_remove">Delete</string>
+</resources>

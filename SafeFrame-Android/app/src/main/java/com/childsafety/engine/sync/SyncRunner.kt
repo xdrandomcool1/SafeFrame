@@ -39,9 +39,12 @@ object SyncRunner {
             prefs.edit().putLong("last_signal_sent_at", FamilyActions.sendNewSignals(last)).apply()
             val usage = UsageRepository(app)
             val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
+            val battery = BatteryState.read(app)
             FamilyActions.heartbeat(
-                used, emptyList(), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
-                protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning
+                used, weekIfDue(app, prefs, usage), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
+                protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
+                batteryPct = battery.first, charging = battery.second,
+                coveragePct = com.childsafety.engine.limits.UsageGuardService.coveragePercent(app)
             )?.let { (fp, at) ->
                 prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
             }
@@ -66,6 +69,16 @@ object SyncRunner {
             FamilySync.syncNow()
         }
         if (changed) com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app)
+        // Parent phone, Sunday evening: the weekly summary (2.6.0).
+        if (FamilyStore.state.value.role == DeviceRole.PARENT && FamilySync.isPaired) {
+            val now = System.currentTimeMillis()
+            val shown = prefs.getInt(KEY_WEEK_SHOWN, 0)
+            if (com.childsafety.engine.family.WeeklySummary.isDue(now, shown)) {
+                prefs.edit().putInt(KEY_WEEK_SHOWN, com.childsafety.engine.family.WeeklySummary.weekKey(now)).apply()
+                val s = FamilyStore.state.value
+                SyncNotifications.showWeekly(app, com.childsafety.engine.family.WeeklySummary.of(s.childWeek, s.signals, now))
+            }
+        }
         if (ok && FamilySync.isPaired) prefs.edit().putLong("last_sync_ok", System.currentTimeMillis()).apply()
         return ok
     }
@@ -81,6 +94,26 @@ object SyncRunner {
         val fp = FamilyActions.sendAppList(apps, prefs.getString(KEY_APPS_FP, null))
         prefs.edit().putLong(KEY_APPS_AT, now).apply { if (fp != null) putString(KEY_APPS_FP, fp) }.apply()
     }
+
+    /**
+     * The last 7 days' minutes for the parent's weekly summary: recounted at most hourly (it reads a
+     * week of usage events), the cached list otherwise.
+     */
+    private fun weekIfDue(app: Context, prefs: android.content.SharedPreferences, usage: UsageRepository): List<Int> {
+        val now = System.currentTimeMillis()
+        val cached = prefs.getString(KEY_WEEK, null)
+        if (cached != null && now - prefs.getLong(KEY_WEEK_AT, 0L) < WEEK_REFRESH_MS) {
+            return cached.split(',').mapNotNull { it.toIntOrNull() }
+        }
+        val week = runCatching { usage.week(now) }.getOrDefault(emptyList())
+        prefs.edit().putString(KEY_WEEK, week.joinToString(",")).putLong(KEY_WEEK_AT, now).apply()
+        return week
+    }
+
+    private const val KEY_WEEK = "week_minutes"
+    private const val KEY_WEEK_AT = "week_minutes_at"
+    private const val KEY_WEEK_SHOWN = "week_summary_shown"
+    private const val WEEK_REFRESH_MS = 60 * 60_000L
 
     private const val KEY_APPS_FP = "apps_fp"
     private const val KEY_APPS_AT = "apps_at"

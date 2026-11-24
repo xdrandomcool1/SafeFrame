@@ -376,6 +376,14 @@ class SafetyOverlayManager(private val context: Context) {
         plate.onUnlockRequested = {
             dismissPlate(plate)
         }
+
+        plate.onReportRequested = { region ->
+            val dm = context.resources.displayMetrics
+            val screen = (dm.widthPixels.toLong() * dm.heightPixels).coerceAtLeast(1)
+            val b = region.screenBounds
+            val area = (b.width().toLong() * b.height()).toFloat() / screen
+            com.childsafety.engine.telemetry.DetectionLog.report(region.classId, region.confidence, area, region.skin)
+        }
     }
 
     /**

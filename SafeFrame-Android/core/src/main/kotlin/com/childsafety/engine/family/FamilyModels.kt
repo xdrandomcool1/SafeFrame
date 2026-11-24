@@ -11,7 +11,9 @@ enum class SignalCategory {
     /** Uninstall protection was switched off on the child's phone outside SafeFrame. */
     PROTECTION_OFF,
     /** The AI screen protection the parent turned on stopped running on the child's phone. */
-    SCREEN_PROTECTION_OFF;
+    SCREEN_PROTECTION_OFF,
+    /** The child pressed SOS (2.6.0); the position, when known, comes with it. */
+    SOS;
 
     companion object {
         fun from(risk: RiskCategory): SignalCategory = when (risk) {
@@ -58,8 +60,15 @@ data class Limits(
     val dailyLimitMinutes: Int = 120,
     val downtime: Schedule = Schedule(21 * 60, 7 * 60, enabled = true),
     val alwaysAllowed: Set<String> = emptySet(),
-    val blockedCategories: Set<AppCategory> = emptySet()
-)
+    val blockedCategories: Set<AppCategory> = emptySet(),
+    /** School time (2.6.0): on weekdays (Monday–Friday) only, [schoolBlocked] categories are paused. */
+    val school: Schedule = Schedule(8 * 60, 14 * 60, enabled = false),
+    val schoolBlocked: Set<AppCategory> = DEFAULT_SCHOOL_BLOCKED
+) {
+    companion object {
+        val DEFAULT_SCHOOL_BLOCKED = setOf(AppCategory.GAME, AppCategory.SOCIAL, AppCategory.VIDEO)
+    }
+}
 
 /**
  * How often the AI looks at the screen. [minIntervalMs] is a floor on the engine's own adaptive
@@ -112,7 +121,7 @@ data class Agreement(
 enum class RequestStatus { PENDING, APPROVED, DENIED }
 
 /** Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored. */
-enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT }
+enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT, READING, CHORES }
 
 data class TimeRequest(
     val id: Long,
@@ -156,8 +165,24 @@ data class FamilyState(
     /** Parent phone only: whether the AI protection runs on the child's phone (from the heartbeat). */
     val childProtectionRunning: Boolean? = null,
     /** Parent phone only: the child's last shared position (never a history). */
-    val location: ChildLocation? = null
+    val location: ChildLocation? = null,
+    /** Parent phone only (heartbeat, 2.6.0): the child's battery in 5% steps, and whether it charges. */
+    val childBatteryPct: Int? = null,
+    val childCharging: Boolean? = null,
+    /** Parent phone only: share of today's screen-on time the AI protection actually ran (0..100). */
+    val childCoveragePct: Int? = null,
+    /** Parent phone only: when the child's phone last sent a heartbeat. */
+    val childSeenAt: Long = 0L,
+    /** Parent phone only: the child's minutes for the last 7 days, oldest first (today last). */
+    val childWeek: List<Int> = emptyList(),
+    /** Parent phone only: saved places (home, school) for arrive/leave notices. Never sent anywhere. */
+    val places: List<Place> = emptyList(),
+    /** Parent phone only: ids of the places the child was last seen inside. */
+    val insidePlaces: Set<String> = emptySet()
 )
+
+/** A place the parent saved on their own phone (2.6.0): centre and radius in metres. */
+data class Place(val id: String, val name: String, val latitude: Double, val longitude: Double, val radiusM: Double = Geofence.DEFAULT_RADIUS_M)
 
 /** The child's position and speed, shared end-to-end encrypted with the parent phones. */
 data class ChildLocation(

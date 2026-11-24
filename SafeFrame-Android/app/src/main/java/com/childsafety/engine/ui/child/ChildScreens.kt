@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -184,6 +185,40 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             )
         }
         Spacer(Modifier.height(18.dp))
+
+        // SOS to the parent's phone (2.6.0), with the position when there is one. Asks once first.
+        if (com.childsafety.engine.sync.FamilySync.isPaired) {
+            var confirmSos by remember { mutableStateOf(false) }
+            var sosSent by remember { mutableStateOf(false) }
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+                GroupRow(
+                    title = stringResource(if (sosSent) R.string.sos_sent else R.string.sos_title),
+                    subtitle = stringResource(R.string.sos_sub),
+                    icon = Icons.Outlined.Sos,
+                    iconTint = Sf.colors.attention,
+                    showChevron = !sosSent,
+                    onClick = { if (!sosSent) confirmSos = true }
+                )
+            }
+            if (confirmSos) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmSos = false },
+                    title = { Text(stringResource(R.string.sos_confirm_title)) },
+                    text = { Text(stringResource(R.string.sos_confirm_body)) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            confirmSos = false
+                            sosSent = true
+                            com.childsafety.engine.sync.SosSender.send(context)
+                        }) { Text(stringResource(R.string.sos_confirm_send)) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { confirmSos = false }) { Text(stringResource(R.string.sos_cancel)) }
+                    }
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+        }
 
         // Not in the Figma frame (it has no way back to the parent view): kept as a quiet link.
         SecondaryButton(stringResource(R.string.parent_mode_title), onOpenParentMode, color = Sf.colors.secondary)

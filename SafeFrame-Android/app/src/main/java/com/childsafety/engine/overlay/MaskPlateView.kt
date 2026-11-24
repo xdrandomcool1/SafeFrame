@@ -24,6 +24,8 @@ class MaskPlateView(context: Context) : View(context) {
     var onDragMove: ((newX: Int, newY: Int) -> Unit)? = null
     var onBringToFront: (() -> Unit)? = null
     var onToggleStackRequested: (() -> Unit)? = null
+    /** Long press: the child says "this was a mistake" (2.6.0). The plate stays. */
+    var onReportRequested: ((ResolvedMaskRegion) -> Unit)? = null
 
     var stackIndex: Int = 1
     var stackTotal: Int = 1
@@ -79,14 +81,50 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val text = label ?: return
-        canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
+        var y = 8f * density - labelPaint.ascent()
+        label?.let { canvas.drawText(it, 8f * density, y, labelPaint); y += labelPaint.textSize * 1.4f }
+        reportedNote?.let { canvas.drawText(it, 8f * density, y, labelPaint) }
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion
 
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var reportedNote: String? = null
+    private val longPress = Runnable {
+        val region = currentRegion ?: return@Runnable
+        onReportRequested?.invoke(region)
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        reportedNote = context.getString(com.childsafety.engine.R.string.plate_reported)
+        setWillNotDraw(false)
+        invalidate()
+        postDelayed(clearNote, 2_500L)
+    }
+    private val clearNote = Runnable {
+        reportedNote = null
+        setWillNotDraw(label == null)
+        invalidate()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped
+        // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped;
+        // a long press only reports a mistake, it never uncovers anything.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX; downY = event.rawY
+                removeCallbacks(longPress)
+                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout().toLong() + 300L)
+            }
+            MotionEvent.ACTION_MOVE -> if (Math.abs(event.rawX - downX) > touchSlop || Math.abs(event.rawY - downY) > touchSlop) removeCallbacks(longPress)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
         return true
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(longPress)
+        removeCallbacks(clearNote)
+        super.onDetachedFromWindow()
     }
 }

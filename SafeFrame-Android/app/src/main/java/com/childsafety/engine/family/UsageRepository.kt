@@ -63,6 +63,54 @@ class UsageRepository(private val context: Context) {
         return TodayUsage(apps.sumOf { it.minutes }, apps)
     }
 
+    /**
+     * Minutes per day for the last [days] days, oldest first, today last (2.6.0, the parent's
+     * weekly summary). Same counting as [today]; one events query over the whole window.
+     */
+    fun week(now: Long = System.currentTimeMillis(), days: Int = 7): List<Int> {
+        if (!hasAccess()) return emptyList()
+        val starts = LongArray(days + 1)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -(days - 1))
+        }
+        for (i in 0 until days) { starts[i] = cal.timeInMillis; cal.add(Calendar.DAY_OF_YEAR, 1) }
+        starts[days] = now
+        val ignored = ignoredPackages()
+        val ms = LongArray(days)
+        fun credit(pkg: String, from: Long, to: Long) {
+            if (pkg in ignored || to <= from) return
+            for (d in 0 until days) {
+                val a = maxOf(from, starts[d]); val b = minOf(to, starts[d + 1])
+                if (b > a) ms[d] += b - a
+            }
+        }
+        val events = usm.queryEvents(starts[0], now)
+        val event = UsageEvents.Event()
+        var current: String? = null
+        var since = starts[0]
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    current?.let { credit(it, since, event.timeStamp) }
+                    current = event.packageName
+                    since = event.timeStamp
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                    val c = current
+                    if (c != null && (event.eventType != UsageEvents.Event.ACTIVITY_PAUSED || event.packageName == c)) {
+                        credit(c, since, event.timeStamp)
+                        current = null
+                    }
+                }
+            }
+        }
+        current?.let { credit(it, since, now) }
+        return ms.map { (it / 60_000L).toInt() }
+    }
+
     /** The app currently in front, from the last few minutes of events. */
     fun foregroundPackage(now: Long = System.currentTimeMillis()): String? {
         if (!hasAccess()) return null

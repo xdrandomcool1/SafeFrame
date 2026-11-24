@@ -5,7 +5,7 @@ import java.util.Calendar
 /** Pure decision logic for the limit guard; unit-tested in LimitPolicyTest. */
 object LimitPolicy {
 
-    enum class Block { NONE, PAUSE, DOWNTIME, DAILY_LIMIT, CATEGORY }
+    enum class Block { NONE, PAUSE, DOWNTIME, DAILY_LIMIT, CATEGORY, SCHOOL }
 
     fun dayKey(millis: Long): Long {
         val c = Calendar.getInstance().apply { timeInMillis = millis }
@@ -40,6 +40,14 @@ object LimitPolicy {
         return false
     }
 
+    /** Weekday (Monday–Friday) inside the school schedule (2.6.0). */
+    fun isSchoolTime(state: FamilyState, now: Long): Boolean {
+        val c = Calendar.getInstance().apply { timeInMillis = now }
+        val day = c.get(Calendar.DAY_OF_WEEK)
+        if (day == Calendar.SATURDAY || day == Calendar.SUNDAY) return false
+        return state.limits.school.contains(minuteOfDay(now))
+    }
+
     fun decide(
         state: FamilyState,
         packageName: String,
@@ -50,6 +58,7 @@ object LimitPolicy {
         if (packageName in state.limits.alwaysAllowed) return Block.NONE
         if (state.pauseUntil > now) return Block.PAUSE
         if (isDowntime(state, now)) return Block.DOWNTIME
+        if (category != null && category in state.limits.schoolBlocked && isSchoolTime(state, now)) return Block.SCHOOL
         if (category != null && category in state.limits.blockedCategories) return Block.CATEGORY
         val left = minutesLeft(state, usedMinutes, now)
         if (left != null && left <= 0) return Block.DAILY_LIMIT

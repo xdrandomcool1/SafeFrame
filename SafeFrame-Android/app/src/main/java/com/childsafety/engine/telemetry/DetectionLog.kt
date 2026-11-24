@@ -85,6 +85,19 @@ object DetectionLog {
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().take(64)
     }
 
+    // Plates the child marked as a mistake (2.6.0): a small ring of their own.
+    private const val REPORT_CAPACITY = 100
+    private const val KEY_REPORTS = "fp_reports"
+    private val repT = LongArray(REPORT_CAPACITY)
+    private val repApp = arrayOfNulls<String>(REPORT_CAPACITY)
+    private val repCls = ByteArray(REPORT_CAPACITY)
+    private val repS = FloatArray(REPORT_CAPACITY)
+    private val repA = FloatArray(REPORT_CAPACITY)
+    private val repK = FloatArray(REPORT_CAPACITY)
+    private var repHead = 0
+    private var repSize = 0
+    @Volatile private var appContext: Context? = null
+
     private val lastT = LongArray(18)
     private val lastS = FloatArray(18)
     private val lastA = FloatArray(18)
@@ -102,6 +115,7 @@ object DetectionLog {
     fun init(context: Context) {
         if (initialized) return
         initialized = true
+        appContext = context.applicationContext
         enabled = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
         if (enabled) startFlusher()
     }
@@ -164,6 +178,32 @@ object DetectionLog {
         }
     }
 
+    /**
+     * The child long-pressed a plate: "this was a mistake" (2.6.0). Counted on this phone always
+     * (the parent view shows the count); sent with the next batch only while the log is on. The
+     * plate stays: a child cannot uncover anything this way.
+     */
+    fun report(classId: Int, confidence: Float, boxArea: Float, skinRatio: Float) {
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.let { p ->
+            p.edit().putInt(KEY_REPORTS, p.getInt(KEY_REPORTS, 0) + 1).apply()
+        }
+        if (!enabled) return
+        synchronized(lock) {
+            val i = (repHead + repSize) % REPORT_CAPACITY
+            repT[i] = System.currentTimeMillis()
+            repApp[i] = currentApp
+            repCls[i] = classId.coerceIn(-1, 17).toByte()
+            repS[i] = confidence.coerceIn(0f, 1f)
+            repA[i] = boxArea.coerceIn(0f, 1f)
+            repK[i] = skinRatio.coerceIn(-1f, 1f)
+            if (repSize < REPORT_CAPACITY) repSize++ else repHead = (repHead + 1) % REPORT_CAPACITY
+        }
+    }
+
+    /** How many plates the child marked as a mistake on this phone. */
+    fun reportCount(context: Context): Int =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_REPORTS, 0)
+
     /** One analysed frame's latency, the battery temperature and the tiles the thermal guard allows. */
     fun latency(ms: Long, batteryTempC: Float, tilesAllowed: Int) {
         if (!enabled) return
@@ -205,9 +245,20 @@ object DetectionLog {
         val events = JSONArray()
         val frameCounts = JSONObject()
         val perf = JSONArray()
+        val reports = JSONArray()
         val taken: Int
         val perfTaken: Int
+        val repTaken: Int
         synchronized(lock) {
+            repTaken = repSize
+            for (k in 0 until repTaken) {
+                val i = (repHead + k) % REPORT_CAPACITY
+                reports.put(
+                    JSONObject().put("t", repT[i]).put("app", repApp[i].orEmpty()).put("cls", repCls[i].toInt())
+                        .put("s", repS[i].toDouble()).put("a", repA[i].toDouble())
+                        .apply { if (repK[i] >= 0f) put("k", Math.round(repK[i] * 1000) / 1000.0) }
+                )
+            }
             if (minuteCount > 0 && System.currentTimeMillis() - minuteStart >= MINUTE_MS) closeMinute()
             perfTaken = perfSize
             for (k in 0 until perfTaken) {
@@ -244,7 +295,7 @@ object DetectionLog {
             }
             frames.forEach { (pkg, n) -> if (n[0] > 0) frameCounts.put(pkg, n[0]) }
         }
-        if (taken == 0 && frameCounts.length() == 0 && perfTaken == 0) return
+        if (taken == 0 && frameCounts.length() == 0 && perfTaken == 0 && repTaken == 0) return
         val body = JSONObject()
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("model", model)
@@ -252,6 +303,7 @@ object DetectionLog {
             .put("frames", frameCounts)
             .put("events", events)
             .apply { if (perfTaken > 0) put("perf", perf) }
+            .apply { if (repTaken > 0) put("reports", reports) }
         try {
             api.call("POST", "/debug/detections", body)
         } catch (e: Exception) {
@@ -267,6 +319,9 @@ object DetectionLog {
             val perfDrop = minOf(perfTaken, perfSize)
             perfHead = (perfHead + perfDrop) % PERF_CAPACITY
             perfSize -= perfDrop
+            val repDrop = minOf(repTaken, repSize)
+            repHead = (repHead + repDrop) % REPORT_CAPACITY
+            repSize -= repDrop
             frameCounts.keys().forEach { pkg -> frames[pkg]?.let { it[0] = maxOf(0, it[0] - frameCounts.getInt(pkg)) } }
             _status.value = Status(_status.value.sent + taken, System.currentTimeMillis(), size, failing = false)
         }

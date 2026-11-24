@@ -9,7 +9,9 @@ import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.Geofence
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.Place
 import com.childsafety.engine.family.Limits
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.RequestStatus
@@ -60,7 +62,9 @@ object FamilyActions {
      */
     fun heartbeat(
         usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
-        now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false
+        now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false,
+        /** 2.6.0: battery in 5% steps (-1 unknown), charging, protection coverage today (null unknown). */
+        batteryPct: Int = -1, charging: Boolean = false, coveragePct: Int? = null
     ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
@@ -68,6 +72,10 @@ object FamilyActions {
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
             .put("screenProtection", protectionRunning)
+            .apply {
+                if (batteryPct in 0..100) put("battery", batteryPct / 5 * 5).put("charging", charging)
+                if (coveragePct != null && s.protection.enabled) put("coverage", coveragePct)
+            }
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
         FamilySync.send(WireMessage.HEARTBEAT, body, deliverNow = false)
@@ -84,6 +92,48 @@ object FamilyActions {
             JSONObject().put("lat", l.latitude).put("lon", l.longitude).put("accuracy", l.accuracy).put("speed", l.speed).put("at", l.atMillis)
         )
     }
+
+    /**
+     * Child phone: SOS (2.6.0). Sent at once, with the position when the phone has a recent one;
+     * the parent's phone shows a loud notification and the map. Recorded here as a signal too.
+     */
+    fun sos(location: ChildLocation?, now: Long = System.currentTimeMillis()) {
+        if (FamilyStore.state.value.role != DeviceRole.CHILD) return
+        FamilyStore.recordSignal(SignalCategory.SOS, Severity.HIGH, now)
+        FamilySync.send(
+            WireMessage.SOS,
+            JSONObject().put("at", now).apply {
+                if (location != null && location.isValid) {
+                    put("lat", location.latitude).put("lon", location.longitude).put("accuracy", location.accuracy)
+                        .put("speed", location.speed).put("locAt", location.atMillis)
+                }
+            }
+        )
+    }
+
+    /** Parent phone: a place for arrive/leave notices, kept on this phone only (2.6.0). */
+    fun addPlace(name: String, latitude: Double, longitude: Double, radiusM: Double = Geofence.DEFAULT_RADIUS_M) {
+        val place = Place("p" + System.currentTimeMillis(), name.take(40), latitude, longitude, radiusM)
+        FamilyStore.update { s ->
+            val inside = s.location?.let { l -> Geofence.update(listOf(place), emptySet(), l).inside } ?: emptySet()
+            s.copy(places = (s.places + place).takeLast(MAX_PLACES), insidePlaces = s.insidePlaces + inside)
+        }
+    }
+
+    fun removePlace(id: String) {
+        FamilyStore.update { s -> s.copy(places = s.places.filter { it.id != id }, insidePlaces = s.insidePlaces - id) }
+    }
+
+    private const val MAX_PLACES = 8
+
+    /** Parent phone: pause everything but always-allowed apps for [minutes] (2.6.0, "Vacsoraidő"). */
+    fun pauseFor(minutes: Int, now: Long = System.currentTimeMillis()) {
+        val m = minutes.coerceIn(5, 12 * 60)
+        FamilyStore.update { it.copy(pauseUntil = now + m * 60_000L) }
+        FamilySync.send(WireMessage.QUICK_ACTION, JSONObject().put("action", PAUSE_FOR).put("minutes", m).put("at", now))
+    }
+
+    const val PAUSE_FOR = "PAUSE_FOR"
 
     /**
      * Child phone: the launcher apps for the parent's protection picker (package + name only).
@@ -187,6 +237,12 @@ object FamilyActions {
         data class ProtectionChanged(val protection: ScreenProtection) : Effect
         /** Child phone: the parent wants the app list again. */
         data object AppListRequested : Effect
+        /** Parent phone: the child pressed SOS (2.6.0). */
+        data class Sos(val location: ChildLocation?, val atMillis: Long) : Effect
+        /** Parent phone: the child's battery fell under [LOW_BATTERY_PCT] while not charging. */
+        data class LowBattery(val pct: Int) : Effect
+        /** Parent phone: the child arrived at / left saved places (from a new position). */
+        data class PlacesChanged(val entered: List<Place>, val left: List<Place>) : Effect
         /** Applied by SyncRunner, which has a Context for the PIN vault. */
         data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
         data object None : Effect
@@ -241,8 +297,28 @@ object FamilyActions {
                 FamilyStore.update { it.copy(agreement = parseAgreement(a)) }
             }
             WireMessage.QUICK_ACTION -> if (role == DeviceRole.CHILD) {
+                if (b.optString("action") == PAUSE_FOR) {
+                    val m = b.optInt("minutes", 30).coerceIn(5, 12 * 60)
+                    FamilyStore.update { it.copy(pauseUntil = b.optLong("at", now) + m * 60_000L) }
+                }
                 Quick.entries.firstOrNull { it.wire == b.optString("action") }?.let { q ->
                     FamilyStore.update { apply(q, it, b.optLong("at", now)) }
+                }
+            }
+            WireMessage.SOS -> if (role == DeviceRole.PARENT) {
+                val at = b.optLong("at", now)
+                val l = if (b.has("lat")) ChildLocation(
+                    b.optDouble("lat", Double.NaN), b.optDouble("lon", Double.NaN),
+                    b.optDouble("accuracy", 0.0), b.optDouble("speed", -1.0), b.optLong("locAt", at)
+                ).takeIf { it.isValid } else null
+                if (FamilyStore.state.value.signals.none { it.category == SignalCategory.SOS && it.atMillis == at }) {
+                    FamilyStore.update { s ->
+                        s.copy(
+                            signals = (listOf(SafetySignal(SignalCategory.SOS, Severity.HIGH, at)) + s.signals).take(200),
+                            location = if (l != null && l.atMillis > (s.location?.atMillis ?: 0L)) l else s.location
+                        )
+                    }
+                    effect = Effect.Sos(l, at)
                 }
             }
             WireMessage.PIN_UPDATE -> runCatching { // either direction; the vault keeps the newest
@@ -259,8 +335,10 @@ object FamilyActions {
                 )
                 // Only the newest position counts; a late, older one never moves the pin back.
                 if (l.isValid && l.atMillis > (FamilyStore.state.value.location?.atMillis ?: 0L)) {
-                    FamilyStore.update { it.copy(location = l) }
-                    effect = Effect.LocationUpdated
+                    val before = FamilyStore.state.value
+                    val g = Geofence.update(before.places, before.insidePlaces, l)
+                    FamilyStore.update { it.copy(location = l, insidePlaces = g.inside) }
+                    effect = if (g.entered.isNotEmpty() || g.left.isNotEmpty()) Effect.PlacesChanged(g.entered, g.left) else Effect.LocationUpdated
                 }
             }
             WireMessage.PROTECTION_UPDATE -> if (role == DeviceRole.CHILD) {
@@ -286,6 +364,22 @@ object FamilyActions {
                 effect = Effect.AppListRequested
             }
             WireMessage.HEARTBEAT -> if (role == DeviceRole.PARENT) {
+                val beforeBattery = FamilyStore.state.value.childBatteryPct
+                val battery = if (b.has("battery")) b.optInt("battery", -1).takeIf { it in 0..100 } else null
+                val charging = if (b.has("charging")) b.optBoolean("charging") else null
+                if (battery != null && battery <= LOW_BATTERY_PCT && charging != true && (beforeBattery == null || beforeBattery > LOW_BATTERY_PCT)) {
+                    effect = Effect.LowBattery(battery)
+                }
+                val weekIn = b.optJSONArray("week")?.let { a -> (0 until a.length()).map { a.optInt(it).coerceIn(0, 24 * 60) } }
+                FamilyStore.update { s ->
+                    s.copy(
+                        childBatteryPct = battery ?: s.childBatteryPct,
+                        childCharging = charging ?: s.childCharging,
+                        childCoveragePct = if (b.has("coverage")) b.optInt("coverage").coerceIn(0, 100) else s.childCoveragePct,
+                        childSeenAt = maxOf(s.childSeenAt, now),
+                        childWeek = weekIn?.takeIf { it.isNotEmpty() }?.takeLast(7) ?: s.childWeek
+                    )
+                }
                 FamilyStore.update { s ->
                     s.copy(
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
@@ -304,6 +398,9 @@ object FamilyActions {
         return effect
     }
 
+    /** The parent is told once when the child's battery falls to this (5% steps) while not charging. */
+    const val LOW_BATTERY_PCT = 15
+
     // --- JSON in the iOS (Codable) shape ---
 
     fun limitsJson(l: Limits): JSONObject = JSONObject()
@@ -316,6 +413,8 @@ object FamilyActions {
         .put("downtime", JSONObject().put("startMinute", l.downtime.startMinute).put("endMinute", l.downtime.endMinute).put("enabled", l.downtime.enabled))
         .put("alwaysAllowed", JSONArray(l.alwaysAllowed.toList()))
         .put("blockedCategories", JSONArray(l.blockedCategories.map { it.name }))
+        .put("school", JSONObject().put("startMinute", l.school.startMinute).put("endMinute", l.school.endMinute).put("enabled", l.school.enabled))
+        .put("schoolBlocked", JSONArray(l.schoolBlocked.map { it.name }))
 
     fun parseLimits(o: JSONObject): Limits {
         val d = o.optJSONObject("downtime") ?: JSONObject()
@@ -326,7 +425,13 @@ object FamilyActions {
             alwaysAllowed = FamilyStore.state.value.limits.alwaysAllowed,
             blockedCategories = (o.optJSONArray("blockedCategories") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
-            }
+            },
+            school = o.optJSONObject("school")?.let { sc ->
+                Schedule(sc.optInt("startMinute", 8 * 60), sc.optInt("endMinute", 14 * 60), sc.optBoolean("enabled", false))
+            } ?: Schedule(8 * 60, 14 * 60, false),
+            schoolBlocked = o.optJSONArray("schoolBlocked")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
+            } ?: Limits.DEFAULT_SCHOOL_BLOCKED
         )
     }
 
