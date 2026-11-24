@@ -3,6 +3,7 @@
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
 [![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.5.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.5.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -41,7 +42,16 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 | Takarékos | 1 kép/mp |
 | Ritka | 2 másodpercenként |
 
-Részletek: [GEMINI.md](GEMINI.md) §3, [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Hangolás és kiadás APK nélkül (2.5.0, relé 1.5.0)
+
+- **Távoli beállítás:** a méretszabály és a bőrszűrő minimumai a relén lévő `releases/config.json`-ból jönnek (óránként, szigorú korlátok között). Az osztályküszöbök nem állíthatók távolról.
+- **Canary kiadás:** egy új verzió először csak a megadott tesztelőtelefonokra megy ki, a többi telefon a stabil verzión marad.
+- **Detekciós napló:** a gyerek telefonja (ha a szülő bekapcsolja) csak számokat küld a relének: osztály, pontszám, dobozméret, bőrarány, miért nem takart. Kép soha. Kiértékelés: `tools/eval/replay.py`.
+- **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
+
+Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
 ## Felépítés
 
@@ -75,9 +85,17 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
 | Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.5.0.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
-| Relé | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
+| Relé (első telepítés) | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
+| Relé (frissítés) | `SafeFrame-Backend/scripts/deploy-relay.sh` (mentés, health check, hiba esetén automatikus visszaállás) | `https://<domain>/health` |
+| Frissítés a telefonokra | `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | `dist/update/` → a relé `releases/` mappája |
 
 Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable Android push” részét; nélküle az app rendszeresen lekérdez. A relé címe build-időben kerül az appba (`SAFEFRAME_API_BASE_URL`): helyben a `local.properties`, Codemagicen a `safeframe_ios` változócsoport adja.
+
+## Ágak és verziók
+
+- **`main`**: a stabil, kipróbált állapot. Jelenleg app **2.5.0** (versionCode 53) és relé **1.5.0**, tag: `v2.5.0`.
+- Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
+- Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
 ## Fejlesztés
 

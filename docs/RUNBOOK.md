@@ -24,7 +24,7 @@ no content; devices re-register and re-pair.
 2. On the Docker host:
 
 ```bash
-git clone -b v1-production https://github.com/xdrandomcool1/SafeFrame.git && cd SafeFrame/SafeFrame-Backend
+git clone -b main https://github.com/xdrandomcool1/SafeFrame.git && cd SafeFrame/SafeFrame-Backend
 sh scripts/setup-server.sh https://api.<your-domain>   # asks for the tunnel token
 ```
 
