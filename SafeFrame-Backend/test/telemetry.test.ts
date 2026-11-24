@@ -42,6 +42,30 @@ describe('detection log', () => {
     expect(readdirSync(dir).filter((f) => f.endsWith('.ndjson'))).toHaveLength(1);
   });
 
+  it('takes plates the child marked as a mistake (numbers only) and counts them', async () => {
+    const d = newDevice();
+    await register(app, d, 'android');
+    const withReports = {
+      ...batch,
+      appVersion: '2.6.0',
+      reports: [
+        { t: 5, app: 'com.instagram.android', cls: 5, s: 0.62, a: 0.004, k: 0.31 },
+        { t: 6, app: 'com.instagram.android', cls: 5, s: 0.66, a: 0.005 },
+      ],
+    };
+    expect((await client(app)(d, 'POST', '/debug/detections', withReports)).status).toBe(204);
+    const withText = { ...batch, reports: [{ ...withReports.reports[0], note: 'not mine' }] };
+    expect((await client(app)(d, 'POST', '/debug/detections', withText)).status).toBe(400);
+
+    const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' })).json();
+    expect(s.reports).toBe(2);
+    expect(s.detections).toBe(3); // reports are not detections
+    expect(s.classes.find((c: { cls: number }) => c.cls === 5).reported).toBe(2);
+    expect(s.apps.find((a: { app: string }) => a.app === 'com.instagram.android').reported).toBe(2);
+    const text = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text' });
+    expect(text.body).toContain('marked as a mistake');
+  });
+
   it('rejects anything but numbers per detection', async () => {
     const d = newDevice();
     await register(app, d, 'android');

@@ -24,6 +24,10 @@ export const remoteConfigSchema = z
     minSkinTorso: z.number().min(0).max(0.4).optional(),
     /** Most tiles per frame. */
     tiles: z.union([z.literal(1), z.literal(2)]).optional(),
+    /** 2 = a new low-score covered/torso box is masked on its second sighting (2.6.0). */
+    confirmFrames: z.union([z.literal(1), z.literal(2)]).optional(),
+    /** Plates covering this share of the screen become a full-screen block; 0 = off. App limit 0.2..0.6 (2.6.0). */
+    blockAreaShare: z.number().min(0).max(0.6).optional(),
   })
   .strict();
 

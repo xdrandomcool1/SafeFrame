@@ -240,7 +240,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // --- public ---
-  app.get('/health', async () => ({ ok: true, version: '1.5.0' }));
+  app.get('/health', async () => ({ ok: true, version: '1.6.0' }));
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });

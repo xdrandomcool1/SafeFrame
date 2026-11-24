@@ -174,7 +174,7 @@ describe('Android self-update', () => {
     });
 
     it('serves config.json', async () => {
-      const cfg = { smallBoxBoost: 0.2, smallBoxArea: 0.01, tinyBoxArea: 0.003, tinyBoxMinScore: 0.8, minSkin: 0.2, minSkinTorso: 0.3, tiles: 2 };
+      const cfg = { smallBoxBoost: 0.2, smallBoxArea: 0.01, tinyBoxArea: 0.003, tinyBoxMinScore: 0.8, minSkin: 0.2, minSkinTorso: 0.3, tiles: 2, confirmFrames: 2, blockAreaShare: 0.4 };
       writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
       const res = await app.inject({ method: 'GET', url: '/app/android/config' });
       expect(res.statusCode).toBe(200);
@@ -182,7 +182,7 @@ describe('Android self-update', () => {
     });
 
     it('refuses values outside the limits or unknown fields', async () => {
-      for (const bad of [{ minSkin: 0.9 }, { tiles: 3 }, { smallBoxBoost: -0.1 }, { classThreshold: 0.9 }]) {
+      for (const bad of [{ minSkin: 0.9 }, { tiles: 3 }, { smallBoxBoost: -0.1 }, { classThreshold: 0.9 }, { confirmFrames: 3 }, { blockAreaShare: 0.8 }]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(bad));
         // a new mtime for every write
         const res = await app.inject({ method: 'GET', url: '/app/android/config' });

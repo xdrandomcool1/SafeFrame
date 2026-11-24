@@ -12,6 +12,9 @@ import { z } from 'zod';
  * in the box (`k`, -1 = colour could not decide), the tiles of that frame (`tl`) and why a detection
  * over its class threshold was not masked (`why`: skin filter or size rule), and per minute the
  * analysis latency p50/p90, the battery temperature and the tiles the thermal guard allowed.
+ *
+ * 2.6.0 adds `reports` (optional): the child long-pressed a plate to say "this was a mistake".
+ * Same numbers as a detection (class, score, box area, skin share, app), nothing else.
  */
 export const detectionBatchSchema = z
   .object({
@@ -55,6 +58,22 @@ export const detectionBatchSchema = z
       )
       .max(120)
       .optional(),
+    /** Plates the child marked as a mistake (2.6.0). */
+    reports: z
+      .array(
+        z
+          .object({
+            t: z.number().int().nonnegative(),
+            app: z.string().max(128),
+            cls: z.number().int().min(-1).max(17),
+            s: z.number().min(0).max(1),
+            a: z.number().min(0).max(1),
+            k: z.number().min(-1).max(1).optional(),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
   })
   .strict();
 
@@ -73,7 +92,7 @@ export const CLASS_NAMES = [
 export const SUMMARY_THRESHOLDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 
 interface Line {
-  type: 'det' | 'frames' | 'perf';
+  type: 'det' | 'frames' | 'perf' | 'report';
   d: string;
   v: string;
   mdl: string;
@@ -113,6 +132,8 @@ export interface ClassSummary {
   median: number;
   /** Over the class threshold but not masked, by reason (2.5.0+ apps). */
   skipped: { skin: number; size: number };
+  /** Plates of this class the child marked as a mistake (2.6.0+ apps). */
+  reported: number;
 }
 
 export interface DeviceTypeSummary {
@@ -139,8 +160,10 @@ export interface Summary {
   detections: number;
   /** Detection lines dropped as the same box seen again (REPEAT_WINDOW_MS). */
   repeats: number;
-  apps: { app: string; frames: number; detections: number; masked: number }[];
+  apps: { app: string; frames: number; detections: number; masked: number; reported: number }[];
   classes: ClassSummary[];
+  /** Plates marked as a mistake on the child's phone (2.6.0+ apps). */
+  reports: number;
   devicesByType: DeviceTypeSummary[];
 }
 
@@ -174,6 +197,7 @@ export function detectionLogIn(dir: string): DetectionLog {
         ...Object.entries(batch.frames).map(([app, n]) => ({ type: 'frames' as const, ...base, app, n })),
         ...batch.events.map((e) => ({ type: 'det' as const, ...base, ...e })),
         ...(batch.perf ?? []).map((p) => ({ type: 'perf' as const, ...base, ...p })),
+        ...(batch.reports ?? []).map((r) => ({ type: 'report' as const, ...base, ...r })),
       ];
       if (lines.length) await appendFile(join(dir, fileFor(now)), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
       await cleanup(now);
@@ -184,7 +208,7 @@ export function detectionLogIn(dir: string): DetectionLog {
       for (let i = 0; i < days; i++) files.add(fileFor(now - i * DAY_MS));
       const since = now - days * DAY_MS;
       const devices = new Set<string>();
-      const apps = new Map<string, { frames: number; detections: number; masked: number }>();
+      const apps = new Map<string, { frames: number; detections: number; masked: number; reported: number }>();
       const classes = new Map<number, ClassSummary>();
       const scores = new Map<number, number[]>();
       const types = new Map<string, DeviceTypeSummary & { ids: Set<string>; p50s: number[]; p90s: number[] }>();
@@ -195,6 +219,7 @@ export function detectionLogIn(dir: string): DetectionLog {
       let frames = 0;
       let detections = 0;
       let repeats = 0;
+      let reports = 0;
 
       const lines: Line[] = [];
       for (const f of [...files].sort()) {
@@ -228,6 +253,27 @@ export function detectionLogIn(dir: string): DetectionLog {
         return e;
       };
 
+      const classEntry = (cls: number): ClassSummary => {
+        let c = classes.get(cls);
+        if (!c) {
+          c = {
+            cls,
+            name: CLASS_NAMES[cls] ?? String(cls),
+            count: 0,
+            masked: 0,
+            atOrAbove: Object.fromEntries(SUMMARY_THRESHOLDS.map((th) => [th.toFixed(2), 0])),
+            histogram: {},
+            max: 0,
+            median: 0,
+            skipped: { skin: 0, size: 0 },
+            reported: 0,
+          };
+          classes.set(cls, c);
+          scores.set(cls, []);
+        }
+        return c;
+      };
+
       for (const l of lines) {
         if (l.rt < since) continue;
         if (l.type === 'perf') {
@@ -247,7 +293,7 @@ export function detectionLogIn(dir: string): DetectionLog {
         if (app && appName !== app) continue;
         devices.add(l.d);
         const dt = typeEntry(l.d);
-        const a = apps.get(appName) ?? { frames: 0, detections: 0, masked: 0 };
+        const a = apps.get(appName) ?? { frames: 0, detections: 0, masked: 0, reported: 0 };
         apps.set(appName, a);
         if (l.type === 'frames') {
           a.frames += l.n ?? 0;
@@ -256,6 +302,13 @@ export function detectionLogIn(dir: string): DetectionLog {
           continue;
         }
         const cls = l.cls ?? 0;
+        if (l.type === 'report') {
+          reports++;
+          a.reported++;
+          const c = classEntry(cls);
+          c.reported++;
+          continue;
+        }
         const s = l.s ?? 0;
         const area = l.a ?? 0;
         const t = l.t ?? l.rt;
@@ -276,22 +329,7 @@ export function detectionLogIn(dir: string): DetectionLog {
           a.masked++;
           dt.masked++;
         }
-        let c = classes.get(cls);
-        if (!c) {
-          c = {
-            cls,
-            name: CLASS_NAMES[cls] ?? String(cls),
-            count: 0,
-            masked: 0,
-            atOrAbove: Object.fromEntries(SUMMARY_THRESHOLDS.map((th) => [th.toFixed(2), 0])),
-            histogram: {},
-            max: 0,
-            median: 0,
-            skipped: { skin: 0, size: 0 },
-          };
-          classes.set(cls, c);
-          scores.set(cls, []);
-        }
+        const c = classEntry(cls);
         scores.get(cls)!.push(s);
         if (s > c.max) c.max = s;
         c.count++;
@@ -318,6 +356,7 @@ export function detectionLogIn(dir: string): DetectionLog {
         frames,
         detections,
         repeats,
+        reports,
         apps: [...apps.entries()]
           .map(([name, v]) => ({ app: name, ...v }))
           .sort((x, y) => y.detections - x.detections || y.frames - x.frames),
@@ -366,6 +405,12 @@ export function summaryText(s: Summary): string {
   out.push(`${'Class'.padEnd(26)} ${'skin'.padStart(6)} ${'size'.padStart(6)}`);
   for (const c of s.classes) {
     if (c.skipped.skin || c.skipped.size) out.push(`${c.name.padEnd(26)} ${String(c.skipped.skin).padStart(6)} ${String(c.skipped.size).padStart(6)}`);
+  }
+  if (s.reports) {
+    out.push('');
+    out.push(`Plates the child marked as a mistake (2.6.0+): ${s.reports}`);
+    for (const c of s.classes) if (c.reported) out.push(`${c.name.padEnd(26)} ${String(c.reported).padStart(6)}`);
+    for (const a of s.apps) if (a.reported) out.push(`  in ${a.app}: ${a.reported}`);
   }
   out.push('');
   out.push('Phone type                       phones  frames  detections  masked  skin  size  p50ms  p90ms  max°C  1-tile min');
