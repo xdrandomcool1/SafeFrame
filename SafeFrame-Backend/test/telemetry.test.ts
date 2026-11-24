@@ -109,6 +109,13 @@ describe('detection log', () => {
       expect((await client(app)(d, 'POST', '/debug/detections', batch)).status).toBe(204);
     });
 
+    it('accepts the 2.6.0 reason "wait" and counts it', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      const wait = { ...batch25, events: [{ ...batch25.events[0], m: false, why: 'wait' }] };
+      expect((await client(app)(d, 'POST', '/debug/detections', wait)).status).toBe(204);
+    });
+
     it('rejects unknown reasons and fields in perf entries', async () => {
       const d = newDevice();
       await register(app, d, 'android');
@@ -128,8 +135,8 @@ describe('detection log', () => {
       expect(s.detections).toBe(5);
       expect(s.repeats).toBe(1);
       const chest = s.classes.find((c: { cls: number }) => c.cls === 5);
-      expect(chest).toMatchObject({ count: 2, masked: 0, skipped: { skin: 2, size: 0 } });
-      expect(s.classes.find((c: { cls: number }) => c.cls === 16).skipped).toEqual({ skin: 0, size: 1 });
+      expect(chest).toMatchObject({ count: 2, masked: 0, skipped: { skin: 2, size: 0, wait: 0 } });
+      expect(s.classes.find((c: { cls: number }) => c.cls === 16).skipped).toEqual({ skin: 0, size: 1, wait: 0 });
       expect(s.devicesByType).toEqual([
         {
           device: 'Xiaomi 25010PN30G',
@@ -137,7 +144,7 @@ describe('detection log', () => {
           frames: 300,
           detections: 5,
           masked: 1,
-          skipped: { skin: 2, size: 1 },
+          skipped: { skin: 2, size: 1, wait: 0 },
           latencyP50: 60,
           latencyP90: 130,
           tempMax: 38.4,

@@ -24,6 +24,19 @@ export const remoteConfigSchema = z
     minSkinTorso: z.number().min(0).max(0.4).optional(),
     /** Most tiles per frame. */
     tiles: z.union([z.literal(1), z.literal(2)]).optional(),
+    /** App 2.6.0+: weak detections (under threshold + margin) need a second frame. App limit 0..0.3, 0 = off. */
+    confirmMargin: z.number().min(0).max(0.3).optional(),
+    /**
+     * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
+     * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
+     */
+    apps: z
+      .record(
+        z.string().min(1).max(128),
+        z.record(z.string().regex(/^(?:[0-9]|1[0-7])$/), z.number().min(0).max(0.3)),
+      )
+      .refine((a) => Object.keys(a).length <= 32, 'at most 32 apps')
+      .optional(),
   })
   .strict();
 

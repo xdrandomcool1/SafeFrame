@@ -10,7 +10,7 @@ import { z } from 'zod';
  *
  * 2.5.0 adds (all optional, older apps keep working): the phone type, per detection the skin share
  * in the box (`k`, -1 = colour could not decide), the tiles of that frame (`tl`) and why a detection
- * over its class threshold was not masked (`why`: skin filter or size rule), and per minute the
+ * over its class threshold was not masked (`why`: skin filter, size rule or, from app 2.6.0, waiting for a second frame), and per minute the
  * analysis latency p50/p90, the battery temperature and the tiles the thermal guard allowed.
  */
 export const detectionBatchSchema = z
@@ -33,7 +33,7 @@ export const detectionBatchSchema = z
             m: z.boolean(),
             k: z.number().min(-1).max(1).optional(),
             tl: z.number().int().min(1).max(2).optional(),
-            why: z.enum(['skin', 'size']).optional(),
+            why: z.enum(['skin', 'size', 'wait']).optional(),
           })
           .strict(),
       )
@@ -88,7 +88,7 @@ interface Line {
   m?: boolean;
   k?: number;
   tl?: number;
-  why?: 'skin' | 'size';
+  why?: 'skin' | 'size' | 'wait';
   n?: number;
   p50?: number;
   p90?: number;
@@ -112,7 +112,7 @@ export interface ClassSummary {
   max: number;
   median: number;
   /** Over the class threshold but not masked, by reason (2.5.0+ apps). */
-  skipped: { skin: number; size: number };
+  skipped: { skin: number; size: number; wait: number };
 }
 
 export interface DeviceTypeSummary {
@@ -121,7 +121,7 @@ export interface DeviceTypeSummary {
   frames: number;
   detections: number;
   masked: number;
-  skipped: { skin: number; size: number };
+  skipped: { skin: number; size: number; wait: number };
   /** Median of the per-minute p50s and 90th percentile of the per-minute p90s, ms; null = no data. */
   latencyP50: number | null;
   latencyP90: number | null;
@@ -218,7 +218,7 @@ export function detectionLogIn(dir: string): DetectionLog {
         let e = types.get(name);
         if (!e) {
           e = {
-            device: name, phones: 0, frames: 0, detections: 0, masked: 0, skipped: { skin: 0, size: 0 },
+            device: name, phones: 0, frames: 0, detections: 0, masked: 0, skipped: { skin: 0, size: 0, wait: 0 },
             latencyP50: null, latencyP90: null, tempMax: null, oneTileMinutes: 0, perfMinutes: 0,
             ids: new Set(), p50s: [], p90s: [],
           };
@@ -287,7 +287,7 @@ export function detectionLogIn(dir: string): DetectionLog {
             histogram: {},
             max: 0,
             median: 0,
-            skipped: { skin: 0, size: 0 },
+            skipped: { skin: 0, size: 0, wait: 0 },
           };
           classes.set(cls, c);
           scores.set(cls, []);
@@ -362,10 +362,11 @@ export function summaryText(s: Summary): string {
     );
   }
   out.push('');
-  out.push('Over the class threshold but not masked (2.5.0+): skin filter / size rule');
-  out.push(`${'Class'.padEnd(26)} ${'skin'.padStart(6)} ${'size'.padStart(6)}`);
+  out.push('Over the class threshold but not masked (2.5.0+): skin filter / size rule / waiting for a 2nd frame (2.6.0+)');
+  out.push(`${'Class'.padEnd(26)} ${'skin'.padStart(6)} ${'size'.padStart(6)} ${'wait'.padStart(6)}`);
   for (const c of s.classes) {
-    if (c.skipped.skin || c.skipped.size) out.push(`${c.name.padEnd(26)} ${String(c.skipped.skin).padStart(6)} ${String(c.skipped.size).padStart(6)}`);
+    if (c.skipped.skin || c.skipped.size || c.skipped.wait)
+      out.push(`${c.name.padEnd(26)} ${String(c.skipped.skin).padStart(6)} ${String(c.skipped.size).padStart(6)} ${String(c.skipped.wait).padStart(6)}`);
   }
   out.push('');
   out.push('Phone type                       phones  frames  detections  masked  skin  size  p50ms  p90ms  max°C  1-tile min');
