@@ -26,6 +26,23 @@ class ChangeDetector(
     private val currentLumaBuffer = ByteArray(totalPixels)
     private val pixelIntBuffer = IntArray(totalPixels)
     private val blockSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
+    /** Average luma delta per block of the last frame (row-major, [BLOCK_ROWS] x [BLOCK_COLS]). */
+    private val blockDelta = FloatArray(BLOCK_COLS * BLOCK_ROWS)
+    private var hasPrevious = false
+
+    /** Brightest low-res luma per row / per column of the last frame (letterbox bars, ContentCrop). */
+    val rowMaxLuma = IntArray(lowResHeight)
+    val colMaxLuma = IntArray(lowResWidth)
+
+    /** Share of skin-coloured / gray low-res pixels in the last frame (SkinGate). */
+    var skinShare = 0f
+        private set
+    var grayShare = 0f
+        private set
+
+    /** Blocks over the threshold in the last frame (0..64; 64 on the first frame). */
+    var changedBlocks = 0
+        private set
 
     // Block lookup tables: avoid per-pixel division/modulo in the scoring loop
     private val blockColOf = IntArray(lowResWidth) { it * BLOCK_COLS / lowResWidth }
@@ -66,10 +83,14 @@ class ChangeDetector(
     internal fun evaluatePixels(pixels: IntArray): Boolean {
         val prev = previousLumaBuffer
         java.util.Arrays.fill(blockSums, 0L)
+        java.util.Arrays.fill(colMaxLuma, 0)
+        var skin = 0
+        var gray = 0
 
         var i = 0
         for (row in 0 until lowResHeight) {
             val rowBase = blockRowBase[row]
+            var rowMax = 0
             for (col in 0 until lowResWidth) {
                 val pixel = pixels[i]
                 val r = (pixel shr 16) and 0xFF
@@ -78,24 +99,40 @@ class ChangeDetector(
                 // Integer luma (BT.601 weights scaled by 1024): no division
                 val y = (306 * r + 601 * g + 117 * b) shr 10
                 currentLumaBuffer[i] = y.toByte()
+                if (y > rowMax) rowMax = y
+                if (y > colMaxLuma[col]) colMaxLuma[col] = y
+                if (SkinTone.isGray(r, g, b)) gray++ else if (SkinTone.isSkin(r, g, b)) skin++
                 if (prev != null) {
                     val idx = rowBase + blockColOf[col]
                     blockSums[idx] = blockSums[idx] + abs(y - (prev[i].toInt() and 0xFF))
                 }
                 i++
             }
+            rowMaxLuma[row] = rowMax
         }
+        skinShare = skin.toFloat() / totalPixels
+        grayShare = gray.toFloat() / totalPixels
 
         if (prev == null) {
             // First frame: initialize buffer
             previousLumaBuffer = currentLumaBuffer.clone()
             consecutiveStaticFrames = 0
             lastScore = 100f
+            hasPrevious = false
+            changedBlocks = BLOCK_COLS * BLOCK_ROWS
             return true
         }
 
         // Max of per-block average deltas: any single region changing is enough to trigger
         val pixelsPerBlock = totalPixels / (BLOCK_COLS * BLOCK_ROWS)
+        var changedCount = 0
+        for (k in blockSums.indices) {
+            val d = blockSums[k].toFloat() / pixelsPerBlock
+            blockDelta[k] = d
+            if (d >= changeThreshold) changedCount++
+        }
+        changedBlocks = changedCount
+        hasPrevious = true
         val averageDelta = blockSums.max().toFloat() / pixelsPerBlock
 
         // Store copy for next evaluation
@@ -114,8 +151,29 @@ class ChangeDetector(
 
     fun getConsecutiveStaticFrames(): Int = consecutiveStaticFrames
 
+    /**
+     * Whether anything changed in the last frame inside the frame-normalized rectangle
+     * [x0, x1) x [y0, y1) (every block it touches is checked). True on the first frame.
+     */
+    @Synchronized
+    fun regionChanged(x0: Float, y0: Float, x1: Float, y1: Float): Boolean {
+        if (!hasPrevious) return true
+        val c0 = (x0 * BLOCK_COLS).toInt().coerceIn(0, BLOCK_COLS - 1)
+        val c1 = kotlin.math.ceil(x1 * BLOCK_COLS).toInt().coerceIn(c0 + 1, BLOCK_COLS)
+        val r0 = (y0 * BLOCK_ROWS).toInt().coerceIn(0, BLOCK_ROWS - 1)
+        val r1 = kotlin.math.ceil(y1 * BLOCK_ROWS).toInt().coerceIn(r0 + 1, BLOCK_ROWS)
+        for (r in r0 until r1) for (c in c0 until c1) {
+            if (blockDelta[r * BLOCK_COLS + c] >= changeThreshold) return true
+        }
+        return false
+    }
+
+    /** Share of blocks that changed in the last frame (a scene cut changes most of them). */
+    val changedShare: Float get() = changedBlocks.toFloat() / (BLOCK_COLS * BLOCK_ROWS)
+
     fun reset() {
         previousLumaBuffer = null
+        hasPrevious = false
         consecutiveStaticFrames = 0
     }
 }

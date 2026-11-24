@@ -90,7 +90,9 @@ object RemoteConfig {
             tinyBoxMinScore = num("tinyBoxMinScore", d.tinyBoxMinScore),
             minSkin = num("minSkin", d.minSkin),
             minSkinTorso = num("minSkinTorso", d.minSkinTorso),
-            tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles
+            tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles,
+            confirmFrames = if (json.has("confirmFrames")) json.optInt("confirmFrames", d.confirmFrames) else d.confirmFrames,
+            blockAreaShare = num("blockAreaShare", d.blockAreaShare)
         ).clamped()
     }
 }

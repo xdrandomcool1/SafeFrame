@@ -48,5 +48,7 @@ data class CascadeEvaluationResult(
     val detections: List<DetectedObject> = emptyList(),
     val totalLatencyMs: Long = 0L,
     val inferenceFailed: Boolean = false,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    /** The frame held no skin, so the model was not run (SkinGate, 2.6.0); detections are the held plates. */
+    val frameSkippedNoSkin: Boolean = false
 )

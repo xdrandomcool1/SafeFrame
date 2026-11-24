@@ -83,6 +83,8 @@ class PreciseSpatialDetector(
         }
 
         private const val MODEL_RETRY_INTERVAL_MS = 30_000L
+        /** A reused tile analysis is never older than the forced full rescan interval. */
+        const val TILE_CACHE_MAX_MS = 2_000L
     }
 
     private var ortEnv: OrtEnvironment? = null
@@ -92,6 +94,10 @@ class PreciseSpatialDetector(
 
     /** Asset path of the model that is actually running ("" until loaded). */
     @Volatile var activeModelName: String = ""
+        private set
+
+    /** Execution provider of the running session. */
+    @Volatile var activeProvider: EngineChoice.Provider = EngineChoice.Provider.DEFAULT
         private set
 
     // Input: CHW float tensor over a reusable direct buffer. The padding area of
@@ -126,6 +132,15 @@ class PreciseSpatialDetector(
     @Volatile var lastTiles = 0
         private set
 
+    /** Model runs on the last analysed frame (0..tiles; a reused tile costs none). */
+    @Volatile var lastRuns = 0
+        private set
+
+    private val regionRect = Rect()
+    private val tileCache = TileCache(2, MAX_CANDIDATES)
+    /** Set by [collect] when a full list made it replace a candidate (possibly another tile's). */
+    private var overflowed = false
+
     // Candidate / face scratch (source-normalized coordinates)
     private val candScore = FloatArray(MAX_CANDIDATES)
     private val candL = FloatArray(MAX_CANDIDATES)
@@ -147,6 +162,12 @@ class PreciseSpatialDetector(
     /**
      * Loads the INT8 model first (FP32 as fallback), creates the reusable tensors and runs
      * warm-up inferences so the first real frame is not slow. Must be called off the main thread.
+     *
+     * Model choice (unchanged rule, AGENTS.md 3.): INT8 first; FP32 is tried only when INT8 fails
+     * or its warm-up median is over 80 ms, and the faster one is kept. From 2.6.0 the winner is
+     * also tried on the XNNPACK execution provider and kept there if that is clearly faster, and
+     * the result is remembered per phone build and app version ([EngineChoice]), so later starts
+     * warm up only the winner instead of benchmarking every candidate again.
      */
     @Synchronized
     fun ensureLoaded(): Boolean {
@@ -166,16 +187,29 @@ class PreciseSpatialDetector(
             java.util.Arrays.fill(inputArray, PAD_VALUE)
             geometry = null
 
+            val key = EngineChoice.key(android.os.Build.FINGERPRINT, com.childsafety.engine.BuildConfig.VERSION_CODE)
+            val prefs = context.getSharedPreferences(EngineChoice.PREFS, Context.MODE_PRIVATE)
+            val cached = EngineChoice.parse(prefs.getString(key, null))
+            if (cached != null) {
+                val s = createSession(env, cached.model, cached.provider)
+                val ms = s?.let { warmUp(it) } ?: -1L
+                if (s != null && ms >= 0) {
+                    return adopt(s, cached.model, cached.provider)
+                }
+                s?.close()
+                prefs.edit().remove(key).apply()
+            }
+
             var chosen: OrtSession? = null
             var chosenName = ""
             var chosenMs = Long.MAX_VALUE
 
-            createSession(env, primaryOnnxAssetPath)?.let { s ->
+            createSession(env, primaryOnnxAssetPath, EngineChoice.Provider.DEFAULT)?.let { s ->
                 val ms = warmUp(s)
                 if (ms >= 0) { chosen = s; chosenName = primaryOnnxAssetPath; chosenMs = ms } else s.close()
             }
             if (chosen == null || chosenMs > INT8_SLOW_THRESHOLD_MS) {
-                createSession(env, fallbackOnnxAssetPath)?.let { s ->
+                createSession(env, fallbackOnnxAssetPath, EngineChoice.Provider.DEFAULT)?.let { s ->
                     val ms = warmUp(s)
                     if (ms >= 0 && ms < chosenMs) {
                         chosen?.close()
@@ -185,27 +219,56 @@ class PreciseSpatialDetector(
                     }
                 }
             }
+            if (chosen == null) return false
 
-            val session = chosen ?: return false
-            bindIo(session)
-            ortSession = session
-            activeModelName = chosenName
-            return true
+            var provider = EngineChoice.Provider.DEFAULT
+            createSession(env, chosenName, EngineChoice.Provider.XNNPACK)?.let { s ->
+                val ms = warmUp(s)
+                if (EngineChoice.prefer(chosenMs, ms)) {
+                    chosen?.close()
+                    chosen = s; chosenMs = ms; provider = EngineChoice.Provider.XNNPACK
+                } else {
+                    s.close()
+                }
+            }
+
+            prefs.edit().putString(key, EngineChoice(chosenName, provider, chosenMs).format()).apply()
+            return adopt(chosen!!, chosenName, provider)
         } catch (t: Throwable) {
             return false
         }
     }
 
-    private fun createSession(env: OrtEnvironment, assetPath: String): OrtSession? {
+    private fun adopt(session: OrtSession, model: String, provider: EngineChoice.Provider): Boolean {
+        bindIo(session)
+        ortSession = session
+        activeModelName = model
+        activeProvider = provider
+        return true
+    }
+
+    private fun createSession(env: OrtEnvironment, assetPath: String, provider: EngineChoice.Provider): OrtSession? {
         return try {
             val options = OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 setMemoryPatternOptimization(true)
                 setCPUArenaAllocator(true)
-                try { addNnapi() } catch (_: Exception) { }
-                // 2 performance cores: 4+ threads cause core thrashing and thermal buildup
-                setIntraOpNumThreads(2)
+                // Pool threads sleep between frames instead of spinning: at 2-8 FPS a spinning
+                // pool only burns battery (and heat) waiting for the next run.
+                try { addConfigEntry("session.intra_op.allow_spinning", "0") } catch (_: Throwable) { }
                 setInterOpNumThreads(1)
+                when (provider) {
+                    EngineChoice.Provider.DEFAULT -> {
+                        try { addNnapi() } catch (_: Exception) { }
+                        // 2 performance cores: 4+ threads cause core thrashing and thermal buildup
+                        setIntraOpNumThreads(2)
+                    }
+                    EngineChoice.Provider.XNNPACK -> {
+                        // XNNPACK has its own pool: ORT's stays at 1 so there are still 2 threads.
+                        setIntraOpNumThreads(1)
+                        addXnnpack(mapOf("intra_op_num_threads" to "2"))
+                    }
+                }
             }
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
             env.createSession(bytes, options)
@@ -280,9 +343,14 @@ class PreciseSpatialDetector(
      * Detects objects in the source bitmap.
      * Fail-closed: when inference or the model itself is unavailable, [SpatialDetectionResult.inferenceFailed]
      * is set so downstream policy can keep existing masks instead of treating the frame as safe.
+     *
+     * [region] (2.6.0): the content rectangle in source pixels (letterbox bars cut off, ContentCrop);
+     * null = the whole frame. [changes]: when given, a tile whose area did not change since its last
+     * analysis (less than [TILE_CACHE_MAX_MS] ago, same geometry) reuses that analysis instead of
+     * running the model again.
      */
     @Synchronized
-    fun detect(srcBitmap: Bitmap): SpatialDetectionResult {
+    fun detect(srcBitmap: Bitmap, region: Rect? = null, changes: ChangeDetector? = null): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
         val session = ortSession
@@ -307,45 +375,73 @@ class PreciseSpatialDetector(
         // One snapshot per frame: the remote config may swap it meanwhile.
         val tuning = DetectionTuning.current
 
-        // Two overlapping tiles on a tall (or wide) screen, one on a squarer frame (FrameTiling).
+        // Two overlapping tiles on a tall (or wide) area, one on a squarer one (FrameTiling).
         // The remote config or the thermal guard may allow only one.
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
-        val tiles = min(FrameTiling.tileCount(srcW, srcH), min(tuning.tiles, thermal.tiles))
+        val area = regionRect
+        if (region == null) area.set(0, 0, srcW, srcH) else area.set(
+            region.left.coerceIn(0, srcW - 1), region.top.coerceIn(0, srcH - 1),
+            region.right.coerceIn(1, srcW), region.bottom.coerceIn(1, srcH)
+        )
+        val aw = area.width()
+        val ah = area.height()
+        val tiles = min(FrameTiling.tileCount(aw, ah), min(tuning.tiles, thermal.tiles))
         lastTiles = tiles
-        val vertical = srcH >= srcW
-        val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
+        val vertical = ah >= aw
+        val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) ah else aw)
+        val nowMs = System.currentTimeMillis()
 
         var inferenceFailed = false
+        var runs = 0
         var detections: List<DetectedObject> = emptyList()
         try {
             var count = 0
+            overflowed = false
             for (tile in 0 until tiles) {
                 when {
-                    tiles == 1 -> tileRect.set(0, 0, srcW, srcH)
-                    vertical -> { val top = if (tile == 0) 0 else srcH - tileLen; tileRect.set(0, top, srcW, top + tileLen) }
-                    else -> { val left = if (tile == 0) 0 else srcW - tileLen; tileRect.set(left, 0, left + tileLen, srcH) }
+                    tiles == 1 -> tileRect.set(area)
+                    vertical -> { val top = if (tile == 0) area.top else area.bottom - tileLen; tileRect.set(area.left, top, area.right, top + tileLen) }
+                    else -> { val left = if (tile == 0) area.left else area.right - tileLen; tileRect.set(left, area.top, left + tileLen, area.bottom) }
                 }
+                val reuse = changes != null && tileCache.valid(tile, tileRect, tiles, nowMs, TILE_CACHE_MAX_MS) &&
+                    !changes.regionChanged(
+                        tileRect.left.toFloat() / srcW, tileRect.top.toFloat() / srcH,
+                        tileRect.right.toFloat() / srcW, tileRect.bottom.toFloat() / srcH
+                    )
+                if (reuse) {
+                    count = tileCache.restore(tile, count, candScore, candL, candT, candR, candB, candCls, candSkin, MAX_CANDIDATES)
+                    continue
+                }
+                val start = count
                 val g = prepareGeometry(tileRect.width(), tileRect.height())
                 packTile(srcBitmap, g)
                 runInference(session)
+                runs++
                 count = collect(
                     g, count, logging,
                     offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
                     spanX = tileRect.width().toFloat() / srcW, spanY = tileRect.height().toFloat() / srcH
                 )
+                tileCache.save(tile, tileRect, tiles, nowMs, start, count, candScore, candL, candT, candR, candB, candCls, candSkin)
             }
+            // A full candidate list replaced slots of the other tile: the cached ranges are stale.
+            if (overflowed) tileCache.invalidate()
             detections = finish(count, logging, tuning, tiles)
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
+            tileCache.invalidate()
         }
+        lastRuns = runs
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
         if (!inferenceFailed) {
-            val tempC = PerformanceMonitor.metrics.value.batteryTempC
-            thermal.addLatency(latencyMs, tiles)
-            val allowed = thermal.update(tempC)
+            val m = PerformanceMonitor.metrics.value
+            val tempC = m.batteryTempC
+            // Only frames that ran the model say something about its cost.
+            if (runs > 0) thermal.addLatency(latencyMs, runs)
+            val allowed = thermal.update(tempC, m.thermalHeadroom, m.thermalStatus)
             PerformanceMonitor.setTiles(tiles, allowed, thermal.p90Ms)
             if (logging) DetectionLog.latency(latencyMs, tempC, allowed)
         }
@@ -431,6 +527,7 @@ class PreciseSpatialDetector(
                 for (i in 1 until MAX_CANDIDATES) if (candScore[i] < candScore[minIdx]) minIdx = i
                 if (candScore[minIdx] >= best) continue
                 slot = minIdx
+                overflowed = true
             } else {
                 count++
             }
@@ -515,5 +612,6 @@ class PreciseSpatialDetector(
         contentBitmap = null
         contentCanvas = null
         geometry = null
+        tileCache.invalidate()
     }
 }

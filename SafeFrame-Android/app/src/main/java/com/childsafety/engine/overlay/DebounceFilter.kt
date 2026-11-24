@@ -107,6 +107,16 @@ class DebounceFilter(
         activeEntries.clear()
     }
 
+    /** The content scrolled by [dyPx] (positive = down): tracked regions move with it (2.6.0). */
+    @Synchronized
+    fun shift(dyPx: Int) {
+        if (dyPx == 0) return
+        for (e in activeEntries) {
+            val b = e.region.screenBounds
+            e.region = e.region.copy(screenBounds = Rect(b.left, b.top + dyPx, b.right, b.bottom + dyPx))
+        }
+    }
+
     private fun calculateIoU(a: Rect, b: Rect): Float {
         val intersectLeft = maxOf(a.left, b.left)
         val intersectTop = maxOf(a.top, b.top)

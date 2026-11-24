@@ -72,9 +72,13 @@ class MediaProjectionService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     AppLogger.i("MediaProjectionService", "Screen OFF: pausing frame processing to save battery")
                     frameProcessor?.isPaused = true
+                    // Nothing is analysed while the screen is off: let the CPU sleep (2.6.0). The
+                    // foreground service keeps the process alive; the wake lock never did that.
+                    releaseWakeLock()
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     AppLogger.i("MediaProjectionService", "Screen ON: resuming frame processing")
+                    acquireWakeLock()
                     frameProcessor?.isPaused = false
                 }
             }
@@ -90,16 +94,9 @@ class MediaProjectionService : Service() {
         policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
 
-        // Acquire WakeLock to prevent aggressive OEM (Xiaomi/Samsung) background process kill
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            wakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "SafeFrame::ServiceWakeLock")?.apply {
-                setReferenceCounted(false)
-                acquire(24 * 60 * 60 * 1000L) // 24 hours safety window
-            }
-        } catch (e: Exception) {
-            AppLogger.w("MediaProjectionService", "Failed acquiring WakeLock: ${e.message}")
-        }
+        // WakeLock while the screen is on, so OEM (Xiaomi/Samsung) power managers do not freeze the
+        // analysis thread mid-use; released while the screen is off (2.6.0).
+        acquireWakeLock()
 
         val filter = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -245,7 +242,12 @@ class MediaProjectionService : Service() {
             screenHeight = height,
             densityDpi = density,
             policyEngine = policyEngine,
-            overlayManager = overlayManager
+            overlayManager = overlayManager,
+            handler = handler,
+            // Outside the watched apps nothing is composed into the capture (2.6.0).
+            setCaptureAttached = { attached ->
+                try { virtualDisplay?.setSurface(if (attached) imageReader?.surface else null) } catch (_: Exception) {}
+            }
         )
         frameProcessor = processor
 
@@ -272,6 +274,23 @@ class MediaProjectionService : Service() {
     }
 
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
+
+    private fun acquireWakeLock() {
+        try {
+            val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "SafeFrame::ServiceWakeLock")
+                ?.apply { setReferenceCounted(false) }
+            wakeLock = lock
+            // Re-armed on every screen-on; a forgotten lock still ends after 4 hours.
+            lock?.acquire(4 * 60 * 60 * 1000L)
+        } catch (e: Exception) {
+            AppLogger.w("MediaProjectionService", "Failed acquiring WakeLock: ${e.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+    }
 
     // Set when SafeFrame itself stops capture (parent's "off", PIN-protected stop, wipe).
     @Volatile

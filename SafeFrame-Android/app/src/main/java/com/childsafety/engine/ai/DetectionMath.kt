@@ -205,7 +205,11 @@ data class DetectionTuning(
     val minSkin: Float = SkinTone.MIN_SKIN,
     val minSkinTorso: Float = SkinTone.MIN_SKIN_TORSO,
     /** Most tiles per frame (1 or 2); the thermal guard may use fewer. */
-    val tiles: Int = 2
+    val tiles: Int = 2,
+    /** 2 = a new low-score covered/torso box waits for a second look (PlateMemory); 1 = off (2.6.0). */
+    val confirmFrames: Int = 1,
+    /** Masks covering at least this share of the screen become a full-screen block; 0 = off (2.6.0). */
+    val blockAreaShare: Float = 0f
 ) {
     fun clamped(): DetectionTuning {
         val small = fit(smallBoxArea, MAX_SMALL_BOX_AREA, SizeRule.SMALL_BOX_AREA)
@@ -216,7 +220,10 @@ data class DetectionTuning(
             tinyBoxMinScore = fit(tinyBoxMinScore, MAX_TINY_BOX_MIN_SCORE, SizeRule.TINY_BOX_MIN_SCORE),
             minSkin = fit(minSkin, MAX_MIN_SKIN, SkinTone.MIN_SKIN),
             minSkinTorso = fit(minSkinTorso, MAX_MIN_SKIN, SkinTone.MIN_SKIN_TORSO),
-            tiles = if (tiles == 1 || tiles == 2) tiles else 2
+            tiles = if (tiles == 1 || tiles == 2) tiles else 2,
+            confirmFrames = if (confirmFrames == 2) 2 else 1,
+            // Only ever stricter: off, or a block from 20% (lower would block on ordinary masks) to 60%.
+            blockAreaShare = if (blockAreaShare.isNaN() || blockAreaShare <= 0f) 0f else blockAreaShare.coerceIn(MIN_BLOCK_AREA, MAX_BLOCK_AREA)
         )
     }
 
@@ -230,6 +237,8 @@ data class DetectionTuning(
         // a 0.9 minimum would switch the protection off just as well. Twice the defaults.
         const val MAX_SMALL_BOX_AREA = 0.02f
         const val MAX_TINY_BOX_AREA = 0.006f
+        const val MIN_BLOCK_AREA = 0.20f
+        const val MAX_BLOCK_AREA = 0.60f
 
         /** The tuning in use; replaced as a whole (RemoteConfig), read once per frame. */
         @Volatile
@@ -277,6 +286,11 @@ object MaskRules {
  * Latencies are recorded as "what this frame would cost with two tiles" (time / tiles used x 2):
  * otherwise one tile would always look fast enough to switch back, and it would flap every window.
  * Unknown temperature (0 or less) counts as not hot and not cool-blocking. No allocation.
+ *
+ * From 2.6.0 Android's own forecast counts too (API 30+): a thermal headroom of [HOT_HEADROOM] or
+ * more (1.0 = the phone starts throttling) or a thermal status of [HOT_STATUS] (MODERATE) or worse
+ * is "hot" before the battery reaches 38 °C; going back to two tiles also needs the headroom under
+ * [COOL_HEADROOM]. NaN headroom / negative status = unknown, they do not decide.
  */
 class ThermalGuard {
     companion object {
@@ -284,6 +298,12 @@ class ThermalGuard {
         const val COOL_C = 35f
         const val SLOW_P90_MS = 120L
         const val FAST_P90_MS = 80L
+        const val HOT_HEADROOM = 0.85f
+        const val COOL_HEADROOM = 0.70f
+        /** PowerManager.THERMAL_STATUS_MODERATE */
+        const val HOT_STATUS = 2
+        /** PowerManager.THERMAL_STATUS_LIGHT */
+        const val COOL_STATUS = 1
         const val WINDOW = 30
         /** Fewer samples than this: the latency does not decide yet. */
         const val MIN_SAMPLES = 10
@@ -320,14 +340,20 @@ class ThermalGuard {
         return scratch[((count - 1) * 9) / 10]
     }
 
-    /** Re-decides with the current battery temperature; returns the tiles allowed. */
+    /**
+     * Re-decides with the current battery temperature and, when known, Android's thermal headroom
+     * forecast and status; returns the tiles allowed.
+     */
     @Synchronized
-    fun update(batteryTempC: Float): Int {
+    fun update(batteryTempC: Float, headroom: Float = Float.NaN, status: Int = -1): Int {
         val p90 = p90()
         p90Ms = p90
         val known = batteryTempC > 0f
-        val hot = (known && batteryTempC > HOT_C) || p90 > SLOW_P90_MS
-        val cool = (!known || batteryTempC < COOL_C) && p90 in 0 until FAST_P90_MS
+        val headroomKnown = !headroom.isNaN() && headroom >= 0f
+        val forecastHot = (headroomKnown && headroom >= HOT_HEADROOM) || status >= HOT_STATUS
+        val forecastCool = (!headroomKnown || headroom < COOL_HEADROOM) && status <= COOL_STATUS
+        val hot = (known && batteryTempC > HOT_C) || p90 > SLOW_P90_MS || forecastHot
+        val cool = (!known || batteryTempC < COOL_C) && p90 in 0 until FAST_P90_MS && forecastCool
         tiles = when {
             hot -> 1
             cool -> 2

@@ -28,7 +28,13 @@ data class EngineMetricsSnapshot(
     val batteryTempC: Float = 0f,
     val isRunning: Boolean = false,
     val skipRatioPercent: Float = 0f,
-    val activeModel: String = ""
+    val activeModel: String = "",
+    val charging: Boolean = false,
+    val powerSave: Boolean = false,
+    val thermalHeadroom: Float = Float.NaN,
+    val thermalStatus: Int = -1,
+    /** Share of analysed frames skipped because they held no skin (SkinGate, 2.6.0). */
+    val skinSkipPercent: Float = 0f
 )
 
 object PerformanceMonitor {
@@ -45,6 +51,7 @@ object PerformanceMonitor {
     private var totalFramesSkipped = 0L
     private var totalTier1Runs = 0L
     private var totalTier2Runs = 0L
+    private var totalSkinSkipped = 0L
 
     private val latencyHistory = ArrayDeque<Long>(30)
 
@@ -58,10 +65,12 @@ object PerformanceMonitor {
         wasSkippedNoChange: Boolean,
         tier1Triggered: Boolean,
         tier2Triggered: Boolean,
-        targetFps: Int
+        targetFps: Int,
+        skippedNoSkin: Boolean = false
     ) {
         totalFramesProcessed++
         framesCountInWindow++
+        if (skippedNoSkin) totalSkinSkipped++
 
         if (wasSkippedNoChange) {
             totalFramesSkipped++
@@ -115,7 +124,12 @@ object PerformanceMonitor {
                 batteryTempC = hw?.batteryTempC ?: 0f,
                 isRunning = true,
                 skipRatioPercent = (skipRatio * 10).toInt() / 10f,
-                activeModel = activeModel
+                activeModel = activeModel,
+                charging = hw?.charging ?: false,
+                powerSave = hw?.powerSave ?: false,
+                thermalHeadroom = hw?.thermalHeadroom ?: Float.NaN,
+                thermalStatus = hw?.thermalStatus ?: -1,
+                skinSkipPercent = if (totalFramesProcessed > 0) ((totalSkinSkipped * 1000f / totalFramesProcessed).toInt() / 10f) else 0f
             )
 
             _metrics.value = snapshot
@@ -128,7 +142,10 @@ object PerformanceMonitor {
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
-                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""})"
+                            "Bőrkihagyás: ${snapshot.skinSkipPercent}% | " +
+                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""})" +
+                            (if (snapshot.thermalHeadroom.isNaN()) "" else " | Hőtartalék: ${(snapshot.thermalHeadroom * 100).toInt() / 100f}") +
+                            (if (snapshot.powerSave) " | Energiatakarékos" else "")
                 )
             }
         }
@@ -164,6 +181,7 @@ object PerformanceMonitor {
         totalFramesSkipped = 0L
         totalTier1Runs = 0L
         totalTier2Runs = 0L
+        totalSkinSkipped = 0L
         latencyHistory.clear()
         _metrics.value = EngineMetricsSnapshot()
     }

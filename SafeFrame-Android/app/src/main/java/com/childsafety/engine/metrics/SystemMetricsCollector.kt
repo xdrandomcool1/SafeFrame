@@ -19,7 +19,15 @@ data class HardwareMetrics(
     val batteryVoltageMv: Int,
     val batteryCurrentMa: Float,
     val batteryPct: Float,
-    val batteryTempC: Float
+    val batteryTempC: Float,
+    /** Plugged in (AC, USB or wireless). */
+    val charging: Boolean = false,
+    /** Battery saver is on. */
+    val powerSave: Boolean = false,
+    /** Android's thermal headroom forecast (1.0 = throttling starts), NaN when unknown (API < 30). */
+    val thermalHeadroom: Float = Float.NaN,
+    /** PowerManager.THERMAL_STATUS_*, -1 when unknown. */
+    val thermalStatus: Int = -1
 )
 
 class SystemMetricsCollector(private val context: Context) {
@@ -30,6 +38,10 @@ class SystemMetricsCollector(private val context: Context) {
 
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+    // getThermalHeadroom answers NaN when asked more often than once a second.
+    private var headroomAt = 0L
+    private var lastHeadroom = Float.NaN
 
     fun sample(): HardwareMetrics {
         // 1. CPU Usage Calculation (%)
@@ -64,6 +76,7 @@ class SystemMetricsCollector(private val context: Context) {
         var currentMa = 0f
         var batteryPct = 0f
         var batteryTempC = 0f
+        var charging = false
 
         try {
             val batteryStatus: Intent? = context.registerReceiver(
@@ -78,6 +91,7 @@ class SystemMetricsCollector(private val context: Context) {
                 batteryPct = if (level >= 0 && scale > 0) (level * 100f / scale) else 0f
                 val tempTenths = batteryStatus.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
                 batteryTempC = tempTenths / 10f
+                charging = batteryStatus.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
             }
 
             var currentMicroAmp = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
@@ -105,6 +119,13 @@ class SystemMetricsCollector(private val context: Context) {
             // Keep safe fallbacks
         }
 
+        val powerSave = try { powerManager?.isPowerSaveMode == true } catch (_: Exception) { false }
+        val thermalStatus = try { powerManager?.currentThermalStatus ?: -1 } catch (_: Exception) { -1 }
+        if (android.os.Build.VERSION.SDK_INT >= 30 && nowRealtimeMs - headroomAt >= 1_500L) {
+            headroomAt = nowRealtimeMs
+            lastHeadroom = try { powerManager?.getThermalHeadroom(10) ?: Float.NaN } catch (_: Exception) { Float.NaN }
+        }
+
         return HardwareMetrics(
             cpuUsagePercent = (cpuPercent * 10).toInt() / 10f,
             heapUsedMb = (heapUsedMb * 10).toInt() / 10f,
@@ -115,7 +136,11 @@ class SystemMetricsCollector(private val context: Context) {
             batteryVoltageMv = voltageMv,
             batteryCurrentMa = (currentMa * 10).toInt() / 10f,
             batteryPct = (batteryPct * 10).toInt() / 10f,
-            batteryTempC = (batteryTempC * 10).toInt() / 10f
+            batteryTempC = (batteryTempC * 10).toInt() / 10f,
+            charging = charging,
+            powerSave = powerSave,
+            thermalHeadroom = lastHeadroom,
+            thermalStatus = thermalStatus
         )
     }
 }

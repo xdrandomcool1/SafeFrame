@@ -55,6 +55,9 @@ class SafetyOverlayManager(private val context: Context) {
     @Volatile private var cachedOverlayPermission = false
     @Volatile private var lastOverlayPermissionCheckMs = 0L
 
+    /** Plates (or the full-screen block) are on screen; read from the capture thread. */
+    val isShowingPlates: Boolean get() = hasActivePlates || hasFullScreenBlock
+
     var isStackModeEnabled: Boolean = false
     private var lastKnownMasks: List<ResolvedMaskRegion> = emptyList()
 
@@ -479,6 +482,28 @@ class SafetyOverlayManager(private val context: Context) {
             isAttached = true
             lastKnownMasks = testMasks
             applyMasksOnMainThread(testMasks, fullScreenBlock = false)
+        }
+    }
+
+    /**
+     * The content scrolled by [dyPx] screen pixels (positive = down) between analyses (2.6.0,
+     * ScrollEstimator): every plate and every remembered region moves with it at once, instead of
+     * waiting for the next analysis while the content slides out from under the plate.
+     */
+    fun applyScroll(dyPx: Int) {
+        if (dyPx == 0 || !hasActivePlates) return
+        debounceFilter.shift(dyPx)
+        mainHandler.post {
+            val screenH = context.resources.displayMetrics.heightPixels
+            for (tp in trackedPlates) {
+                if (tp.plate.isDragging) continue
+                tp.targetBounds = Rect(tp.targetBounds).apply { offset(0, dyPx) }
+                tp.lastCenterY += dyPx
+                // Plates may slide partly off screen; the window is clamped like a new plate.
+                tp.stableY = (tp.stableY + dyPx).coerceIn(-tp.stableHeight + 1, screenH - 1)
+                tp.params.y = tp.stableY
+                try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (_: Exception) {}
+            }
         }
     }
 

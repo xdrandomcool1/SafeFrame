@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 53
-        versionName = "2.5.0"
+        versionCode = 54
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -40,11 +40,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        ndk {
-            // Physical targets are arm64 (A33, Poco); armeabi-v7a for older phones, x86_64 for
-            // the emulator. 32-bit x86 only added ~27 MB of ONNX Runtime to every APK.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
+        // ABIs per build type (below): physical targets are arm64 (A33, Poco), armeabi-v7a for
+        // older phones; x86_64 (the emulator) only in debug builds. 32-bit x86 only added ~27 MB
+        // of ONNX Runtime to every APK.
     }
 
     signingConfigs {
@@ -76,12 +74,15 @@ android {
 
     buildTypes {
         debug {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
             val releaseSigning = signingConfigs.findByName("release")
             if (releaseSigning != null && releaseSigning.storeFile?.exists() == true) {
                 signingConfig = releaseSigning
             }
         }
         release {
+            // No emulator ABI in what phones download (2.6.0): a smaller self-update.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             isMinifyEnabled = true
             isShrinkResources = true
             val releaseSigning = signingConfigs.findByName("release")
@@ -179,7 +180,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // ONNX Runtime Mobile for Real-World AI Models (NudeNet, YOLOv8)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
+    // 1.20: newer ARM kernels and XNNPACK, 16 KB page-aligned native libraries (Android 15+).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

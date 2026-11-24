@@ -58,7 +58,9 @@ class PolicyEngine(
     fun evaluate(
         evaluation: CascadeEvaluationResult,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        /** Masks covering at least this share of the screen become a full-screen block; 0 = off (DetectionTuning). */
+        blockAreaShare: Float = 0f
     ): PolicyDecision {
         if (evaluation.frameSkippedDueToNoChange) {
             return lastDecision
@@ -74,7 +76,7 @@ class PolicyEngine(
                 // Nothing active yet, but we have stale detections from the failed run:
                 // re-evaluate them through the normal path so protection is not lost.
                 val salvaged = evaluation.copy(inferenceFailed = false)
-                return evaluate(salvaged, screenWidth, screenHeight)
+                return evaluate(salvaged, screenWidth, screenHeight, blockAreaShare)
             }
             if ((now0 - lastMaskTimestamp) < INFERENCE_FAILURE_GRACE_MS) {
                 return lastDecision
@@ -224,6 +226,20 @@ class PolicyEngine(
             // Deterministic spatial sorting (top-to-bottom, left-to-right) prevents index oscillation across frames
             distinctRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
 
+            // Escalation (2.6.0, remote tuning, off by default): a screen mostly under plates is
+            // blocked as a whole instead of showing the gaps between them.
+            if (blockAreaShare > 0f && maskedShare(distinctRegions, screenWidth, screenHeight) >= blockAreaShare) {
+                lastBlockTimestamp = now
+                val block = PolicyDecision(
+                    isFullScreenBlocked = true,
+                    regionsToMask = emptyList(),
+                    triggerCategory = triggerCategory,
+                    highestConfidence = maxConfidence
+                )
+                lastDecision = block
+                return block
+            }
+
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
                 regionsToMask = distinctRegions,
@@ -261,6 +277,18 @@ class PolicyEngine(
         )
         lastDecision = safeDecision
         return safeDecision
+    }
+
+    /** Sum of the plates' areas as a share of the screen (merged plates barely overlap), at most 1. */
+    internal fun maskedShare(regions: List<ResolvedMaskRegion>, screenWidth: Int, screenHeight: Int): Float {
+        val screen = screenWidth.toLong() * screenHeight
+        if (screen <= 0) return 0f
+        var sum = 0L
+        for (r in regions) {
+            val b = r.screenBounds
+            sum += (b.right - b.left).coerceAtLeast(0).toLong() * (b.bottom - b.top).coerceAtLeast(0)
+        }
+        return (sum.toFloat() / screen).coerceAtMost(1f)
     }
 
     private fun computeIntersectionArea(r1: Rect, r2: Rect): Long {
