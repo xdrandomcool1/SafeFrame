@@ -52,7 +52,7 @@
     <string name="onb_role_title">Kié ez a telefon?</string>
     <string name="onb_role_body">A beállítás ehhez igazodik. Később módosíthatod.</string>
     <string name="role_child_title">A gyerekem telefonja</string>
-    <string name="role_child_body">Itt működnek a korlátok, a billentyűzet és a megállapodás.</string>
+    <string name="role_child_body">Itt működik az AI képernyővédelem, a korlátok, a billentyűzet és a megállapodás.</string>
     <string name="role_parent_title">Az én telefonom</string>
     <string name="role_parent_body">Szülői nézet. A beállítás végén beolvasod a gyerek telefonján megjelenő QR-kódot.</string>
     <string name="role_child_short">Gyerek telefonja</string>
@@ -91,9 +91,9 @@
     <string name="never_header">Amit soha nem lát és nem küld el</string>
     <string-array name="never_items">
         <item>Üzenetek és begépelt szöveg</item>
-        <item>Képernyőképek, fotók, videók</item>
+        <item>Képernyőképek, fotók, videók: semmi nem mentődik és nem megy el. Az AI csak a memóriában nézi a képernyőt.</item>
         <item>Jelszavak és jelszómezők</item>
-        <item>Merre jártál korábban: csak a legutolsó helyzet megy át, előzmény nincs</item>
+        <item>Helyelőzmény: legfeljebb a legutolsó helyzet megy át, és csak ha engedélyezve van</item>
     </string-array>
     <string name="never_footer">A tartalom a telefonon marad. Ami a családi telefonok között megy, végponttól végpontig titkosított: a szerver sem tudja elolvasni.</string>
     <string name="parent_sees_header">Amit a szülő lát</string>
@@ -446,6 +446,7 @@
     <string name="onb2_role_icon_hint">Az app ikonja és neve is ehhez igazodik</string>
     <string name="onb2_name_title">Hogy hívják a gyereket?</string>
     <string name="onb2_name_body">Ezzel a névvel jelenik meg a szülő telefonján. Elég a becenév is.</string>
+    <string name="onb2_name_body_parent">Ezzel a névvel jelenik meg nálad az appban. Elég a becenév is.</string>
     <string name="onb2_name_hint">Keresztnév vagy becenév</string>
     <string name="onb2_promise_body">Ezt a gyerek is bármikor megnézheti a „Mit lát?” fülön.</string>
     <string name="onb2_perms_title">Engedélyek</string>
@@ -453,8 +454,9 @@
     <string name="onb2_perms_body_parent">Csak az értesítés kell, hogy azonnal szóljunk, ha a gyerek kér valamit.</string>
     <string name="onb2_perms_done">%1$d / %2$d kész</string>
     <string name="onb2_perms_skip_hint">Ami kimarad, a Beállításokban bármikor megadható</string>
+    <string name="onb2_perms_usage_missing">Használati hozzáférés nélkül a korlátok nem működnek, az AI védelem pedig a kiválasztott appok helyett mindet nézi.</string>
     <string name="onb2_perm_ok">Kész</string>
-    <string name="onb2_why_usage">Melyik app mennyi ideig volt nyitva, tartalom nélkül.</string>
+    <string name="onb2_why_usage">Melyik app van nyitva és mennyi ideig, tartalom nélkül. Ez kell a korlátokhoz és az AI appválasztásához.</string>
     <string name="onb2_why_location">Hol van és milyen gyorsan halad. Titkosítva, előzmény nélkül.</string>
     <string name="onb2_why_overlay">Ehhez jelenhet meg a „Mára ennyi volt” képernyő.</string>
     <string name="onb2_why_keyboard">Küldés előtt szól, ha valami bántó vagy túl személyes. Kapcsold be, majd válaszd ki.</string>
@@ -522,6 +524,7 @@
     <string name="ai_status_unknown">Még nincs válasz</string>
     <string name="ai_status_off_detail">Kapcsold be, és válaszd ki, mely appokat és milyen gyakran nézze.</string>
     <string name="ai_status_running_detail">A modell a telefonon fut. Kép soha nem hagyja el a telefont.</string>
+    <string name="ai_status_no_usage_access">%1$s telefonján nincs használati hozzáférés, ezért a telefon nem tudja, melyik app van elöl: a kiválasztott appok helyett mindet nézi. Ott: Beállítások → Használati hozzáférés → SafeFrame.</string>
     <string name="ai_status_waiting_detail">%1$s telefonján értesítés jelent meg: a képernyő elemzését ott kell egyszer engedélyezni.</string>
     <string name="ai_toggle">Bekapcsolva</string>
     <string name="ai_toggle_sub">A felnőtt tartalmat fekete négyzet takarja</string>

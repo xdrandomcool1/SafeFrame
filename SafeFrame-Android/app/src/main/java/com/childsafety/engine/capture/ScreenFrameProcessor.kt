@@ -163,7 +163,9 @@ class ScreenFrameProcessor(
         // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
         com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
         // Detection log (debug, off by default): which app the scores below belong to.
-        com.childsafety.engine.telemetry.DetectionLog.currentApp = foreground.orEmpty()
+        com.childsafety.engine.ai.PreciseSpatialDetector.foregroundApp = foreground.orEmpty()
+        com.childsafety.engine.telemetry.DetectionLog.currentApp =
+            foreground ?: if (foregroundApps.hasAccess) "" else NO_USAGE_ACCESS
 
         scope.launch {
             try {
@@ -296,5 +298,7 @@ class ScreenFrameProcessor(
         // ceiling that still keeps the service's stop path well under ANR thresholds.
         private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
         private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
+        /** Detection log app name when the phone has no usage access (2.6.0). */
+        const val NO_USAGE_ACCESS = "(no-usage-access)"
     }
 }

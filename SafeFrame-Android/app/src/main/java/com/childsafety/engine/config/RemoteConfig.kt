@@ -90,7 +90,33 @@ object RemoteConfig {
             tinyBoxMinScore = num("tinyBoxMinScore", d.tinyBoxMinScore),
             minSkin = num("minSkin", d.minSkin),
             minSkinTorso = num("minSkinTorso", d.minSkinTorso),
-            tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles
+            tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles,
+            confirmMargin = num("confirmMargin", d.confirmMargin),
+            appBoost = parseApps(json.optJSONObject("apps"))
         ).clamped()
+    }
+
+    /**
+     * `"apps": { "com.zhiliaoapp.musically": { "16": 0.25, "17": 0.10 } }`: per package, extra
+     * threshold per NudeNet class number. Clamped by [com.childsafety.engine.ai.AppRules.clamp].
+     */
+    private fun parseApps(apps: JSONObject?): Map<String, FloatArray> {
+        if (apps == null) return emptyMap()
+        val out = HashMap<String, FloatArray>()
+        val names = apps.keys()
+        while (names.hasNext()) {
+            val pkg = names.next()
+            val rules = apps.optJSONObject(pkg) ?: continue
+            val boosts = FloatArray(com.childsafety.engine.ai.AppRules.NUM_CLASSES)
+            val classes = rules.keys()
+            while (classes.hasNext()) {
+                val key = classes.next()
+                val cls = key.toIntOrNull() ?: continue
+                if (cls !in boosts.indices) continue
+                boosts[cls] = rules.optDouble(key, 0.0).toFloat()
+            }
+            out[pkg] = boosts
+        }
+        return out
     }
 }

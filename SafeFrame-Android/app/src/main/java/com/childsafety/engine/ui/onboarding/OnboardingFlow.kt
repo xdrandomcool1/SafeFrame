@@ -195,7 +195,7 @@ fun OnboardingFlow(actions: AppActions) {
                         onCancel = { go(Step.ROLE) }
                     )
                 }
-                Step.NAME -> NameStep(childName, onChange = { childName = it.take(30) }, onNext = ::next)
+                Step.NAME -> NameStep(role ?: DeviceRole.CHILD, childName, onChange = { childName = it.take(30) }, onNext = ::next)
                 Step.PROMISE -> PromiseStep(onNext = ::next)
                 Step.PERMISSIONS -> PermissionsStep(role ?: DeviceRole.CHILD, permissions, actions, onNext = ::next)
                 Step.PIN -> SetPinStep(role ?: DeviceRole.CHILD, actions, onSaved = { code -> recoveryCode = code; haptics.confirm(); next() })
@@ -433,10 +433,10 @@ private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, sele
 }
 
 @Composable
-private fun NameStep(name: String, onChange: (String) -> Unit, onNext: () -> Unit) {
+private fun NameStep(role: DeviceRole, name: String, onChange: (String) -> Unit, onNext: () -> Unit) {
     StepPage(
         title = stringResource(R.string.onb2_name_title),
-        body = stringResource(R.string.onb2_name_body),
+        body = stringResource(if (role == DeviceRole.PARENT) R.string.onb2_name_body_parent else R.string.onb2_name_body),
         primary = stringResource(R.string.action_continue),
         primaryEnabled = name.isNotBlank(),
         onPrimary = onNext
@@ -524,7 +524,12 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
         title = stringResource(R.string.onb2_perms_title),
         body = stringResource(if (role == DeviceRole.CHILD) R.string.onb2_perms_body_child else R.string.onb2_perms_body_parent),
         primary = stringResource(R.string.action_continue),
-        footnote = if (done < items.size) stringResource(R.string.onb2_perms_skip_hint) else null,
+        footnote = when {
+            // The one skip that silently breaks things: say what it costs (2.6.0).
+            role == DeviceRole.CHILD && !p.usageAccess -> stringResource(R.string.onb2_perms_usage_missing)
+            done < items.size -> stringResource(R.string.onb2_perms_skip_hint)
+            else -> null
+        },
         onPrimary = onNext
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

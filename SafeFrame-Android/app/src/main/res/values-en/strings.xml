@@ -48,7 +48,7 @@
     <string name="onb_role_title">Whose phone is this?</string>
     <string name="onb_role_body">Setup adapts to this. You can change it later.</string>
     <string name="role_child_title">My child\'s phone</string>
-    <string name="role_child_body">Limits, the keyboard and the agreement work here.</string>
+    <string name="role_child_body">AI screen protection, limits, the keyboard and the agreement work here.</string>
     <string name="role_parent_title">My phone</string>
     <string name="role_parent_body">Parent view. At the end you scan the QR code shown on your child\'s phone.</string>
     <string name="role_child_short">Child\'s phone</string>
@@ -80,14 +80,14 @@
     <string-array name="watch_items">
         <item>How long each app is open</item>
         <item>While typing: bullying, secrecy, personal details, self-harm</item>
-        <item>If your parent turns it on: adult images in the chosen apps. The AI runs on the phone; nobody sees the image.</item>
+        <item>If a parent turns it on: adult images in the chosen apps. The AI runs on the phone; nobody sees the image.</item>
     </string-array>
     <string name="never_header">What it never sees or sends</string>
     <string-array name="never_items">
         <item>Messages and typed text</item>
-        <item>Screenshots, photos, videos</item>
+        <item>Screenshots, photos, videos: nothing is saved or sent. The AI looks at the screen only in memory.</item>
         <item>Passwords and password fields</item>
-        <item>Where you have been: only the latest position is sent, never a history</item>
+        <item>A location history: at most the latest position is shared, and only if allowed</item>
     </string-array>
     <string name="never_footer">Content stays on the phone. What travels between family phones is end-to-end encrypted: not even the server can read it.</string>
     <string name="parent_sees_header">What the parent sees</string>
@@ -431,6 +431,7 @@
     <string name="onb2_role_icon_hint">The app icon and name follow this choice</string>
     <string name="onb2_name_title">What\'s your child\'s name?</string>
     <string name="onb2_name_body">This is how they appear on the parent\'s phone. A nickname is fine.</string>
+    <string name="onb2_name_body_parent">This is how they appear in your app. A nickname is fine.</string>
     <string name="onb2_name_hint">First name or nickname</string>
     <string name="onb2_promise_body">Your child can check this any time in \"What it sees\".</string>
     <string name="onb2_perms_title">Permissions</string>
@@ -438,8 +439,9 @@
     <string name="onb2_perms_body_parent">Only notifications, so we can tell you at once when your child asks for something.</string>
     <string name="onb2_perms_done">%1$d / %2$d done</string>
     <string name="onb2_perms_skip_hint">Anything skipped can be granted later in Settings</string>
+    <string name="onb2_perms_usage_missing">Without usage access the limits do not work, and the AI protection watches every app instead of the chosen ones.</string>
     <string name="onb2_perm_ok">Done</string>
-    <string name="onb2_why_usage">Which app was open for how long, without content.</string>
+    <string name="onb2_why_usage">Which app is open and for how long, without content. Limits and the AI app choice need it.</string>
     <string name="onb2_why_location">Where they are and how fast they move. Encrypted, no history.</string>
     <string name="onb2_why_overlay">Lets the \"That\'s it for today\" screen appear.</string>
     <string name="onb2_why_keyboard">Speaks up before sending something hurtful or too personal. Turn it on, then pick it.</string>
@@ -507,6 +509,7 @@
     <string name="ai_status_unknown">No answer yet</string>
     <string name="ai_status_off_detail">Turn it on and choose which apps it watches and how often.</string>
     <string name="ai_status_running_detail">The model runs on the phone. No image ever leaves it.</string>
+    <string name="ai_status_no_usage_access">%1$s\'s phone has no usage access, so it cannot tell which app is in front: it watches every app instead of the ones you chose. On that phone: Settings → Usage access → SafeFrame.</string>
     <string name="ai_status_waiting_detail">A notification appeared on %1$s\'s phone: screen analysis has to be allowed there once.</string>
     <string name="ai_toggle">On</string>
     <string name="ai_toggle_sub">Adult content is covered by a black box</string>

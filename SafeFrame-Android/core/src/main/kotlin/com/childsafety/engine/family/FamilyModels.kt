@@ -155,6 +155,12 @@ data class FamilyState(
     val childApps: List<ChildApp> = emptyList(),
     /** Parent phone only: whether the AI protection runs on the child's phone (from the heartbeat). */
     val childProtectionRunning: Boolean? = null,
+    /**
+     * Parent phone only: whether the child's phone has usage access (from the heartbeat, 2.6.0+).
+     * Without it the child's phone cannot tell which app is in front, so the parent's app choice
+     * is ignored and every app is watched (fail-closed). Null: not reported yet (older app).
+     */
+    val childUsageAccess: Boolean? = null,
     /** Parent phone only: the child's last shared position (never a history). */
     val location: ChildLocation? = null
 )

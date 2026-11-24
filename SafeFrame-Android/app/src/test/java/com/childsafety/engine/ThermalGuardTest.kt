@@ -33,24 +33,24 @@ class ThermalGuardTest {
     @Test
     fun slowAnalysisDropsToOneTile() {
         val g = ThermalGuard()
-        g.feed(130, 2)
+        g.feed(180, 2)
         assertEquals(1, g.update(30f))
-        assertEquals(130L, g.p90Ms)
+        assertEquals(180L, g.p90Ms)
     }
 
     @Test
     fun oneTileIsMeasuredAsTwoSoItDoesNotFlap() {
         val g = ThermalGuard()
-        g.feed(130, 2)
+        g.feed(180, 2)
         assertEquals(1, g.update(30f))
-        // With one tile the frame takes 65 ms: as two tiles that is 130 ms, still slow.
-        g.feed(65, 1)
+        // With one tile the frame takes 90 ms: as two tiles that is 180 ms, still slow.
+        g.feed(90, 1)
         assertEquals(1, g.update(30f))
-        // 90 ms with two-tile cost: between 80 and 120, hold.
-        g.feed(45, 1)
+        // 140 ms with two-tile cost: between 130 and 170, hold.
+        g.feed(70, 1)
         assertEquals(1, g.update(30f))
         // Fast enough for two again.
-        g.feed(35, 1)
+        g.feed(60, 1)
         assertEquals(2, g.update(30f))
     }
 
@@ -69,7 +69,7 @@ class ThermalGuardTest {
         val g = ThermalGuard()
         g.feed(60, 2)
         assertEquals(2, g.update(0f))
-        g.feed(150, 2)
+        g.feed(190, 2)
         assertEquals(1, g.update(0f))
         g.feed(40, 2)
         assertEquals(2, g.update(0f))
@@ -85,5 +85,17 @@ class ThermalGuardTest {
         assertEquals(1, g.update(39f))
         // and with too few samples it cannot prove "fast", so it stays at one.
         assertEquals(1, g.update(30f))
+    }
+
+    @Test
+    fun realPhoneOnOneTileGoesBackToTwo() {
+        // Xiaomi 2511FPC34G, 2.5.0 log of 2026-11-24: one tile, p90 52 ms, battery 30.7 °C.
+        // 2.5.0 kept it on one tile for good (104 ms two-tile equivalent never under 80).
+        val g = ThermalGuard()
+        g.feed(130, 2)
+        g.update(39f)
+        assertEquals(1, g.tiles)
+        g.feed(52, 1)
+        assertEquals(2, g.update(30.7f))
     }
 }

@@ -41,7 +41,8 @@ object SyncRunner {
             val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
             FamilyActions.heartbeat(
                 used, emptyList(), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
-                protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning
+                protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
+                usageAccess = usage.hasAccess()
             )?.let { (fp, at) ->
                 prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
             }

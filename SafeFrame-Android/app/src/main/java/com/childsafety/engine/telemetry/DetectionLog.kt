@@ -238,6 +238,7 @@ object DetectionLog {
                             when (why[i].toInt()) {
                                 MaskRules.SKIP_SKIN -> put("why", "skin")
                                 MaskRules.SKIP_SIZE -> put("why", "size")
+                                MaskRules.SKIP_UNCONFIRMED -> put("why", "wait")
                             }
                         }
                 )

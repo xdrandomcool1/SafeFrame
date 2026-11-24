@@ -60,14 +60,15 @@ object FamilyActions {
      */
     fun heartbeat(
         usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
-        now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false
+        now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false,
+        usageAccess: Boolean = true
     ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
         val body = JSONObject().put("usedMinutes", usedMinutes).put("dayKey", LimitPolicy.dayKey(now)).put("week", JSONArray(week))
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
-            .put("screenProtection", protectionRunning)
+            .put("screenProtection", protectionRunning).put("usageAccess", usageAccess)
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
         FamilySync.send(WireMessage.HEARTBEAT, body, deliverNow = false)
@@ -289,6 +290,7 @@ object FamilyActions {
                 FamilyStore.update { s ->
                     s.copy(
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
+                        childUsageAccess = if (b.has("usageAccess")) b.optBoolean("usageAccess") else s.childUsageAccess,
                         childName = b.optString("childName").ifBlank { s.childName },
                         limits = s.limits.copy(dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)),
                         bonusMinutes = b.optInt("bonusMinutes", s.bonusMinutes),

@@ -42,6 +42,10 @@ class PreciseSpatialDetector(
         private const val MAX_DETECTIONS = 60
         private const val MAX_CANDIDATES = 256
         private const val MAX_FACES = 32
+        /** Package in front (set by the frame processor), for the per-app rules. */
+        @Volatile
+        var foregroundApp: String = ""
+
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
         private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
@@ -121,6 +125,7 @@ class PreciseSpatialDetector(
 
     /** One tile instead of two while the phone is hot or slow (GEMINI.md §11). */
     val thermal = ThermalGuard()
+    private val temporal = TemporalConfirm()
 
     /** Tiles used on the last analysed frame (1 or 2). */
     @Volatile var lastTiles = 0
@@ -318,6 +323,7 @@ class PreciseSpatialDetector(
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
+        temporal.begin(System.currentTimeMillis())
         try {
             var count = 0
             for (tile in 0 until tiles) {
@@ -336,9 +342,11 @@ class PreciseSpatialDetector(
                 )
             }
             detections = finish(count, logging, tuning, tiles)
+            temporal.end()
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
+            temporal.reset()
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
@@ -455,6 +463,7 @@ class PreciseSpatialDetector(
      */
     private fun finish(count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int): List<DetectedObject> {
         if (count == 0) return emptyList()
+        val app = foregroundApp
 
         val kept = DetectionMath.greedyNms(
             candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS
@@ -465,14 +474,22 @@ class PreciseSpatialDetector(
             val cls = candCls[i]
             val score = candScore[i]
             val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
-            val decision = MaskRules.decide(cls, score, area, candSkin[i], classThreshold[cls], tuning)
+            // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
+            val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
+            var decision = MaskRules.decide(cls, score, area, candSkin[i], th, tuning)
+            if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
+            if (decision == MaskRules.MASK && temporal.mustWait(
+                    cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
+                    candL[i], candT[i], candR[i], candB[i]
+                )
+            ) decision = MaskRules.SKIP_UNCONFIRMED
             if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
             if (decision != MaskRules.MASK) continue
             val category = mapNudeNetClassToCategory(cls) ?: continue
             result.add(
                 DetectedObject(
                     category, score, RectF(candL[i], candT[i], candR[i], candB[i]), cls,
-                    skin = candSkin[i], threshold = SizeRule.threshold(classThreshold[cls], area, tuning)
+                    skin = candSkin[i], threshold = SizeRule.threshold(th, area, tuning)
                 )
             )
         }

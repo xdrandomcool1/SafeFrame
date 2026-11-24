@@ -103,6 +103,13 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
                         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                         color = Sf.colors.secondary
                     )
+                    if (p.enabled && state.childUsageAccess == false) {
+                        Text(
+                            stringResource(R.string.ai_status_no_usage_access, name),
+                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                            color = Sf.colors.attention
+                        )
+                    }
                     if (p.enabled) {
                         Text(
                             stringResource(frequencyTitle(p.frequency)) + " · " +

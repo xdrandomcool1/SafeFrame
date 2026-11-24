@@ -205,8 +205,25 @@ data class DetectionTuning(
     val minSkin: Float = SkinTone.MIN_SKIN,
     val minSkinTorso: Float = SkinTone.MIN_SKIN_TORSO,
     /** Most tiles per frame (1 or 2); the thermal guard may use fewer. */
-    val tiles: Int = 2
+    val tiles: Int = 2,
+    /**
+     * 2.6.0 temporal check ([TemporalConfirm]): a detection scoring less than its threshold plus
+     * this margin is masked only if the previous analysed frame had it too. 0 turns the check off.
+     */
+    val confirmMargin: Float = TemporalConfirm.DEFAULT_MARGIN,
+    /**
+     * 2.6.0 per-app rules: package name -> extra threshold per NudeNet class (index = class).
+     * Only raises thresholds, never for bare genitalia/anus, at most [MAX_APP_BOOST], and the
+     * result never goes over [SizeRule.MAX_THRESHOLD] (see [AppRules]).
+     */
+    val appBoost: Map<String, FloatArray> = emptyMap()
 ) {
+    /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
+    fun boost(app: String, cls: Int): Float {
+        val b = appBoost[app] ?: return 0f
+        return if (cls in b.indices) b[cls] else 0f
+    }
+
     fun clamped(): DetectionTuning {
         val small = fit(smallBoxArea, MAX_SMALL_BOX_AREA, SizeRule.SMALL_BOX_AREA)
         return DetectionTuning(
@@ -216,7 +233,9 @@ data class DetectionTuning(
             tinyBoxMinScore = fit(tinyBoxMinScore, MAX_TINY_BOX_MIN_SCORE, SizeRule.TINY_BOX_MIN_SCORE),
             minSkin = fit(minSkin, MAX_MIN_SKIN, SkinTone.MIN_SKIN),
             minSkinTorso = fit(minSkinTorso, MAX_MIN_SKIN, SkinTone.MIN_SKIN_TORSO),
-            tiles = if (tiles == 1 || tiles == 2) tiles else 2
+            tiles = if (tiles == 1 || tiles == 2) tiles else 2,
+            confirmMargin = fit(confirmMargin, MAX_CONFIRM_MARGIN, TemporalConfirm.DEFAULT_MARGIN),
+            appBoost = AppRules.clamp(appBoost)
         )
     }
 
@@ -230,6 +249,8 @@ data class DetectionTuning(
         // a 0.9 minimum would switch the protection off just as well. Twice the defaults.
         const val MAX_SMALL_BOX_AREA = 0.02f
         const val MAX_TINY_BOX_AREA = 0.006f
+        const val MAX_CONFIRM_MARGIN = 0.30f
+        const val MAX_APP_BOOST = 0.30f
 
         /** The tuning in use; replaced as a whole (RemoteConfig), read once per frame. */
         @Volatile
@@ -253,6 +274,8 @@ object MaskRules {
     const val SKIP_SKIN = 2
     /** Over the class threshold, but too small for its score ([SizeRule]). */
     const val SKIP_SIZE = 3
+    /** Would be masked, but it is weak and the previous frame did not have it (TemporalConfirm). */
+    const val SKIP_UNCONFIRMED = 4
 
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f
@@ -277,13 +300,18 @@ object MaskRules {
  * Latencies are recorded as "what this frame would cost with two tiles" (time / tiles used x 2):
  * otherwise one tile would always look fast enough to switch back, and it would flap every window.
  * Unknown temperature (0 or less) counts as not hot and not cool-blocking. No allocation.
+ *
+ * 2.6.0: the latency limits follow the 5 FPS frame budget (200 ms). 2.5.0 used 120/80 ms, but a
+ * real phone (one tile p90 ~52 ms, two-tile equivalent ~104 ms) then never got back under 80 ms
+ * and stayed on one tile at 31 °C. Two tiles now drop to one only when they would eat most of the
+ * frame budget (p90 > 170 ms) and come back once they fit with room to spare (< 130 ms).
  */
 class ThermalGuard {
     companion object {
         const val HOT_C = 38f
         const val COOL_C = 35f
-        const val SLOW_P90_MS = 120L
-        const val FAST_P90_MS = 80L
+        const val SLOW_P90_MS = 170L
+        const val FAST_P90_MS = 130L
         const val WINDOW = 30
         /** Fewer samples than this: the latency does not decide yet. */
         const val MIN_SAMPLES = 10
@@ -335,4 +363,136 @@ class ThermalGuard {
         }
         return tiles
     }
+}
+
+/**
+ * Temporal check (2.6.0): a weak detection (score under its threshold + margin) is masked only if
+ * the previous analysed frame had a box of the same body part over it (IoU >= [MATCH_IOU]). One
+ * frame false alarms (a pattern, a blur, a scroll) then never flash a plate. Strong detections and
+ * bare genitalia/anus at [MaskRules.EXPLICIT_ALWAYS]+ are masked at once, as before.
+ *
+ * Frames further apart than [MAX_GAP_MS] do not confirm each other. Fixed arrays, no allocation.
+ * Not thread-safe: one instance per detector, called from its analysis thread.
+ */
+class TemporalConfirm(private val capacity: Int = 64) {
+    companion object {
+        const val DEFAULT_MARGIN = 0.15f
+        const val MATCH_IOU = 0.30f
+        /** Longer than the slowest scan frequency (one frame every 2 s) plus jitter. */
+        const val MAX_GAP_MS = 2_500L
+
+        /** Body part of a NudeNet class: covered and exposed of the same part match. */
+        fun part(cls: Int): Int = when (cls) {
+            3, 16 -> 1      // breast
+            2, 17 -> 2      // buttocks
+            0, 4 -> 3       // female genitalia
+            14 -> 4         // male genitalia
+            6, 15 -> 5      // anus
+            5 -> 6          // male chest
+            8, 13 -> 7      // belly
+            else -> 100 + cls
+        }
+    }
+
+    private var prevL = FloatArray(capacity); private var prevT = FloatArray(capacity)
+    private var prevR = FloatArray(capacity); private var prevB = FloatArray(capacity)
+    private var prevPart = IntArray(capacity)
+    private var prevCount = 0
+    private var prevAt = Long.MIN_VALUE
+
+    private var curL = FloatArray(capacity); private var curT = FloatArray(capacity)
+    private var curR = FloatArray(capacity); private var curB = FloatArray(capacity)
+    private var curPart = IntArray(capacity)
+    private var curCount = 0
+    private var curAt = 0L
+
+    /** Starts a frame analysed at [now]. */
+    fun begin(now: Long) {
+        curCount = 0
+        curAt = now
+        if (prevAt == Long.MIN_VALUE || now - prevAt > MAX_GAP_MS) prevCount = 0
+    }
+
+    /** Whether the previous frame had a box of the same body part over this one. */
+    fun seenBefore(cls: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+        val part = part(cls)
+        for (i in 0 until prevCount) {
+            if (prevPart[i] == part && DetectionMath.iou(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b) >= MATCH_IOU) return true
+        }
+        return false
+    }
+
+    /** Remembers a detection over its class threshold (masked or not) for the next frame. */
+    fun add(cls: Int, l: Float, t: Float, r: Float, b: Float) {
+        if (curCount >= capacity) return
+        curL[curCount] = l; curT[curCount] = t; curR[curCount] = r; curB[curCount] = b
+        curPart[curCount] = part(cls)
+        curCount++
+    }
+
+    /** Ends the frame: it becomes "the previous frame" (arrays swapped, nothing allocated). */
+    fun end() {
+        var x = prevL; prevL = curL; curL = x
+        x = prevT; prevT = curT; curT = x
+        x = prevR; prevR = curR; curR = x
+        x = prevB; prevB = curB; curB = x
+        val p = prevPart; prevPart = curPart; curPart = p
+        prevCount = curCount
+        prevAt = curAt
+        curCount = 0
+    }
+
+    /** A frame where nothing was analysed (inference failed): forget the previous one. */
+    fun reset() {
+        prevCount = 0
+        curCount = 0
+        prevAt = Long.MIN_VALUE
+    }
+
+    /**
+     * Whether a detection that [MaskRules.decide] would mask must wait for a second frame.
+     * [threshold] is the effective threshold (class + app boost + size rule).
+     */
+    fun mustWait(cls: Int, score: Float, threshold: Float, margin: Float, l: Float, t: Float, r: Float, b: Float): Boolean {
+        if (margin <= 0f) return false
+        if (MaskRules.isExplicitExposed(cls) && score >= MaskRules.EXPLICIT_ALWAYS) return false
+        if (score >= threshold + margin) return false
+        return !seenBefore(cls, l, t, r, b)
+    }
+}
+
+/**
+ * Per-app class rules (2.6.0, `apps` in the remote config): e.g. on TikTok covered breast needs
+ * +0.25. Only raises thresholds, so the relay can make the protection stricter per app, never
+ * weaker than [DetectionTuning.MAX_APP_BOOST] and never for bare genitalia/anus.
+ */
+object AppRules {
+    const val MAX_APPS = 32
+    const val NUM_CLASSES = 18
+
+    /** Classes whose threshold can never be raised remotely. */
+    fun isLocked(cls: Int) = MaskRules.isExplicitExposed(cls)
+
+    fun clamp(raw: Map<String, FloatArray>): Map<String, FloatArray> {
+        if (raw.isEmpty()) return emptyMap()
+        val out = HashMap<String, FloatArray>()
+        for ((app, boosts) in raw) {
+            if (out.size >= MAX_APPS) break
+            if (app.isBlank() || app.length > 128) continue
+            val b = FloatArray(NUM_CLASSES)
+            var any = false
+            for (cls in 0 until minOf(NUM_CLASSES, boosts.size)) {
+                val v = boosts[cls]
+                if (isLocked(cls) || v.isNaN() || v <= 0f) continue
+                b[cls] = v.coerceAtMost(DetectionTuning.MAX_APP_BOOST)
+                any = true
+            }
+            if (any) out[app] = b
+        }
+        return out
+    }
+
+    /** Class threshold with the app's boost, never over [SizeRule.MAX_THRESHOLD]. */
+    fun threshold(classThreshold: Float, boost: Float): Float =
+        if (boost <= 0f) classThreshold else maxOf(classThreshold, minOf(classThreshold + boost, SizeRule.MAX_THRESHOLD))
 }
