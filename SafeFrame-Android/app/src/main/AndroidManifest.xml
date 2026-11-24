@@ -159,6 +159,20 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
         </service>
+        <!-- 2.6.0: family DNS filter (DNS-only VPN) and its consent screen. -->
+        <service
+            android:name=".dns.FamilyDnsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".dns.DnsConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- 2.6.0: SOS on the child's phone (two taps). -->
         <service
             android:name=".tiles.SosTile"

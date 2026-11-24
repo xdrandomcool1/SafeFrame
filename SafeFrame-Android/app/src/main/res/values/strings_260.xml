@@ -75,4 +75,16 @@
     <string name="places_need_location">Helyet akkor menthetsz, ha már látszik a térképen.</string>
     <string name="places_remove_body">Törlöd ezt a helyet? Erről nem kapsz több értesítést.</string>
     <string name="places_remove">Törlés</string>
+    <string name="dns_header">Családbarát DNS-szűrő</string>
+    <string name="dns_footer">A felnőtt oldalak be sem töltődnek, a gyerek telefonján így kevesebbet kell takarni. Egy csak DNS-t vivő VPN-nel működik: a gyerek telefonja egyszer engedélyt kér. A gyerek DNS-lekérdezései (oldalnevek, tartalom soha) a választott szolgáltatóhoz mennek. A saját DNS-t használó böngészők („biztonságos DNS”) megkerülhetik.</string>
+    <string name="dns_off">Kikapcsolva</string>
+    <string name="dns_cleanbrowsing">CleanBrowsing Family</string>
+    <string name="dns_adguard">AdGuard Family</string>
+    <string name="dns_cloudflare">Cloudflare for Families</string>
+    <string name="dns_safesearch">Felnőtt oldalak tiltva, Google/Bing/YouTube biztonságos módban</string>
+    <string name="dns_no_safesearch">Felnőtt oldalak és kártevők tiltva, keresés nem szűrt</string>
+    <string name="dns_running">Fut a gyerek telefonján</string>
+    <string name="dns_not_running">Még nem fut: a gyerek telefonján engedélyezni kell</string>
+    <string name="dns_consent_title">Kapcsold be a családbarát szűrőt</string>
+    <string name="dns_consent_text">A szülőd bekapcsolta. Koppints ide, és engedélyezd a SafeFrame VPN-t: csak a DNS megy rajta, más forgalom nem.</string>
 </resources>

@@ -148,7 +148,42 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
 
             AppsSection(state, p, ::change)
         }
+
+        // Family DNS (2.6.0): its own switch, independent of the screen protection.
+        InsetGroup(header = stringResource(R.string.dns_header), footer = stringResource(R.string.dns_footer)) {
+            val options = listOf("" to R.string.dns_off) + com.childsafety.engine.dns.DnsProvider.entries.map { it.wire to dnsTitle(it) }
+            options.forEachIndexed { i, (wire, title) ->
+                if (i > 0) RowDivider(inset = false)
+                val provider = com.childsafety.engine.dns.DnsProvider.from(wire)
+                GroupRow(
+                    title = stringResource(title),
+                    subtitle = provider?.let { stringResource(if (it.safeSearch) R.string.dns_safesearch else R.string.dns_no_safesearch) },
+                    onClick = { if (p.familyDns != wire) change { it.copy(familyDns = wire) } },
+                    trailing = {
+                        RadioButton(
+                            selected = p.familyDns == wire || (wire == "" && provider == null && com.childsafety.engine.dns.DnsProvider.from(p.familyDns) == null),
+                            onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = Sf.colors.accent, unselectedColor = Sf.colors.secondary)
+                        )
+                    }
+                )
+            }
+            if (com.childsafety.engine.dns.DnsProvider.from(p.familyDns) != null && state.childDnsRunning != null) {
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(if (state.childDnsRunning == true) R.string.dns_running else R.string.dns_not_running),
+                    icon = Icons.Outlined.Shield,
+                    iconTint = if (state.childDnsRunning == true) Sf.colors.ok else Sf.colors.attention
+                )
+            }
+        }
     }
+}
+
+private fun dnsTitle(p: com.childsafety.engine.dns.DnsProvider): Int = when (p) {
+    com.childsafety.engine.dns.DnsProvider.CLEANBROWSING -> R.string.dns_cleanbrowsing
+    com.childsafety.engine.dns.DnsProvider.ADGUARD -> R.string.dns_adguard
+    com.childsafety.engine.dns.DnsProvider.CLOUDFLARE -> R.string.dns_cloudflare
 }
 
 @Composable

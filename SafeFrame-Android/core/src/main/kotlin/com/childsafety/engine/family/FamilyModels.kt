@@ -96,6 +96,11 @@ data class ScreenProtection(
     val allApps: Boolean = true,
     val watchedApps: Set<String> = emptySet(),
     val frequency: ScanFrequency = ScanFrequency.REALTIME,
+    /**
+     * Family DNS filter on the child's phone (2.6.0): "" = off, else a provider id
+     * ("cleanbrowsing", "adguard", "cloudflare"). Independent of [enabled].
+     */
+    val familyDns: String = "",
     /** Parent's edit time; the child keeps the newest one only. */
     val revision: Long = 0L
 ) {
@@ -171,6 +176,8 @@ data class FamilyState(
     val childCharging: Boolean? = null,
     /** Parent phone only: share of today's screen-on time the AI protection actually ran (0..100). */
     val childCoveragePct: Int? = null,
+    /** Parent phone only: whether the family DNS filter runs on the child's phone (heartbeat). */
+    val childDnsRunning: Boolean? = null,
     /** Parent phone only: when the child's phone last sent a heartbeat. */
     val childSeenAt: Long = 0L,
     /** Parent phone only: the child's minutes for the last 7 days, oldest first (today last). */

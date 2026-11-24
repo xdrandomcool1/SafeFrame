@@ -39,6 +39,8 @@ object ProtectionController {
     fun onParentChanged(context: Context) {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return
+        // Family DNS filter (2.6.0): its own switch, applied whatever the screen protection does.
+        com.childsafety.engine.dns.FamilyDnsService.apply(context)
         if (!s.protection.enabled) {
             cancelReminder(context)
             if (MediaProjectionService.isServiceRunning || s.screenProtectionEnabled) stop(context)

@@ -21,6 +21,8 @@ class BootReceiver : BroadcastReceiver() {
             com.childsafety.engine.location.LocationReporter.start(context) // updates end on reboot
             // Screen capture needs the child's phone to allow it again after every restart.
             com.childsafety.engine.capture.ProtectionController.remindIfNeeded(context)
+            // The family DNS filter starts again by itself once the VPN consent was given.
+            com.childsafety.engine.dns.FamilyDnsService.apply(context)
         }
     }
 }

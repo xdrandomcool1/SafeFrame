@@ -134,6 +134,7 @@ object FamilyStore {
         s.childBatteryPct?.let { put("childBat", it) }
         s.childCharging?.let { put("childChg", it) }
         s.childCoveragePct?.let { put("childCov", it) }
+        s.childDnsRunning?.let { put("childDns", it) }
         put("childSeen", s.childSeenAt)
         put("childWeek", JSONArray(s.childWeek))
         put("places", JSONArray().apply {
@@ -193,6 +194,7 @@ object FamilyStore {
             childBatteryPct = if (o.has("childBat")) o.optInt("childBat") else null,
             childCharging = if (o.has("childChg")) o.optBoolean("childChg") else null,
             childCoveragePct = if (o.has("childCov")) o.optInt("childCov") else null,
+            childDnsRunning = if (o.has("childDns")) o.optBoolean("childDns") else null,
             childSeenAt = o.optLong("childSeen"),
             childWeek = o.optJSONArray("childWeek")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
             places = o.optJSONArray("places").objects().mapNotNull {

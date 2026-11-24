@@ -75,4 +75,16 @@
     <string name="places_need_location">You can save a place once the position shows on the map.</string>
     <string name="places_remove_body">Delete this place? You will get no more notices about it.</string>
     <string name="places_remove">Delete</string>
+    <string name="dns_header">Family DNS filter</string>
+    <string name="dns_footer">Adult sites do not load at all, so less has to be covered on the child\'s phone. Runs as a DNS-only VPN: the child\'s phone asks once. The child\'s DNS lookups (site names, never content) go to the chosen provider. Browsers with their own \"secure DNS\" can bypass it.</string>
+    <string name="dns_off">Off</string>
+    <string name="dns_cleanbrowsing">CleanBrowsing Family</string>
+    <string name="dns_adguard">AdGuard Family</string>
+    <string name="dns_cloudflare">Cloudflare for Families</string>
+    <string name="dns_safesearch">Adult sites blocked, Google/Bing/YouTube in safe mode</string>
+    <string name="dns_no_safesearch">Adult sites and malware blocked, search not filtered</string>
+    <string name="dns_running">Running on the child\'s phone</string>
+    <string name="dns_not_running">Not running yet: it must be allowed on the child\'s phone</string>
+    <string name="dns_consent_title">Turn on the family filter</string>
+    <string name="dns_consent_text">Your parent turned it on. Tap here and allow the SafeFrame VPN: only DNS goes through it, no other traffic.</string>
 </resources>

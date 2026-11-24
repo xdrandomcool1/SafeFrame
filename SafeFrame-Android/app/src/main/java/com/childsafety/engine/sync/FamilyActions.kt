@@ -72,6 +72,7 @@ object FamilyActions {
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
             .put("screenProtection", protectionRunning)
+            .put("familyDns", com.childsafety.engine.dns.FamilyDnsService.isRunning)
             .apply {
                 if (batteryPct in 0..100) put("battery", batteryPct / 5 * 5).put("charging", charging)
                 if (coveragePct != null && s.protection.enabled) put("coverage", coveragePct)
@@ -376,6 +377,7 @@ object FamilyActions {
                         childBatteryPct = battery ?: s.childBatteryPct,
                         childCharging = charging ?: s.childCharging,
                         childCoveragePct = if (b.has("coverage")) b.optInt("coverage").coerceIn(0, 100) else s.childCoveragePct,
+                        childDnsRunning = if (b.has("familyDns")) b.optBoolean("familyDns") else s.childDnsRunning,
                         childSeenAt = maxOf(s.childSeenAt, now),
                         childWeek = weekIn?.takeIf { it.isNotEmpty() }?.takeLast(7) ?: s.childWeek
                     )
@@ -440,6 +442,7 @@ object FamilyActions {
         .put("allApps", p.allApps)
         .put("apps", JSONArray(p.watchedApps.sorted()))
         .put("frequency", p.frequency.name)
+        .put("dns", p.familyDns)
         .put("revision", p.revision)
 
     fun parseProtection(o: JSONObject): ScreenProtection {
@@ -449,6 +452,7 @@ object FamilyActions {
             allApps = o.optBoolean("allApps", true),
             watchedApps = (0 until apps.length()).map { apps.optString(it) }.filter { it.isNotBlank() }.toSet(),
             frequency = ScanFrequency.from(o.optString("frequency")),
+            familyDns = o.optString("dns").take(32),
             revision = o.optLong("revision")
         )
     }
