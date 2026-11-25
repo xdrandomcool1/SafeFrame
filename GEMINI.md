@@ -218,3 +218,37 @@ only through a defaulted parameter, so the 2.7.0 decisions remain the default.
   `scripts/verify-deploy.sh`.
 - **Build**: release APK is arm-only (x86_64 debug only); Kotlin incremental and the Gradle
   configuration/build cache are back on.
+
+## 15. Universal APK, download page, publishing from the web (v2.9.0, relay 1.9.0)
+Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from the website".
+- **`universal` build type** (`app/build.gradle.kts`): `initWith(release)` + `arm64-v8a` +
+  `armeabi-v7a` + `x86_64`, same R8 rules, same key. `SafeFrame-v<version>-universal.apk` goes to the
+  repository root and `Z:\APKs`; the arm-only `release` build stays what the self-update serves. Both
+  share `versionCode`/`versionName`; the relay refuses a universal upload that differs.
+- **Copy-out fix**: the root/`Z:\APKs` copy moved from `assembleRelease`'s `doLast` into
+  `gradle/rotate-signing.gradle` (`ext.apkCopyDirs`), because `doLast` runs *before*
+  `rotateReleaseSigning`. Until 2.9.0 the copy handed to parents was an old-key-only APK, which a
+  2.6.0+ phone refuses. Debug builds still copy from `assembleDebug`.
+- **Website** (`SafeFrame-Backend/web/`, served by the relay): `/` is the download page (version,
+  size, SHA-256, one button), `/admin` is the upload page (token in `localStorage`). Same design
+  system as the app (docs/DESIGN_SYSTEM.md): night navy, static curtain, glass frames, Instrument
+  Serif + JetBrains Mono, white pills, coral accent, no animation. Fonts are copied from
+  `app/src/main/res/font` into `web/static/fonts`.
+- **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
+  `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
+  serves the all-ABI APK.
+- **Publishing** (`src/publish.ts`, `src/apk.ts`): `POST /admin/releases/{release,universal}`,
+  multipart, `Authorization: Bearer $SAFEFRAME_ADMIN_TOKEN` (constant-time compare). `src/apk.ts`
+  reads the zip + binary `AndroidManifest.xml` itself, so the version comes from the file, not from a
+  form field. Refused: wrong package, downgrade, a second build under a used version, a universal
+  build whose version differs from the published release, a non-APK. Signature is **not** verified
+  here — the phone checks the signer (`AppUpdater.signedLikeMe`) before installing.
+- **Atomicity**: APK first, `latest.json` last, both via temp file + fsync + rename; APKs the
+  manifest no longer mentions are pruned after a successful publish. A phone polling mid-publish
+  sees the old or the new answer, never a half one.
+- **Deployment**: the same relay process and the same Cloudflare tunnel. `releases/` is **writable**
+  since 1.9.0 (it was `:ro`) and must be `chown 1000:1000` on the server. `SAFEFRAME_ADMIN_TOKEN`
+  unset = `/admin` answers 404 and the upload routes do not exist. `web` is in the image and in the
+  deploy script's file list.
+- **Tests**: `test/publish.test.ts` (11) builds real zips with a real AXML manifest, so the reader
+  is exercised rather than stubbed.

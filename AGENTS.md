@@ -4,7 +4,8 @@ See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS 
 
 ## Quick Summary for AI Assistants:
 1. **App Name:** `SafeFrame` (configured in `app/src/main/res/values/strings.xml`).
-2. **APK Output Rule:** Whenever compiling the debug or release APK, ALWAYS ensure the resulting APK is copied to **`Z:\APKs`** in addition to the project root and `app/build/outputs/apk/debug/`.
+2. **APK Output Rule:** Whenever compiling the debug or release APK, ALWAYS ensure the resulting APK is copied to **`Z:\APKs`** in addition to the project root. Release and universal APKs are copied by `gradle/rotate-signing.gradle` **after signing** (`ext.apkCopyDirs`) — never add a copy to `assembleRelease`'s `doLast`, it runs before rotation and the old-key-only APK is refused by 2.6.0+ phones.
+2b. **Two builds, one version (2.9.0):** `:app:assembleRelease` → `SafeFrame-v<v>.apk` (arm-only, what phones self-update to) and `:app:assembleUniversal` → `SafeFrame-v<v>-universal.apk` (arm64 + armv7 + x86_64, what the download page hands out). `assembleDebug` → `SafeFrame-v<v>-debug.apk`, emulator only; it is signed with the release key, so without the distinct name it overwrites the release APK in the repository root. Both share `versionCode`/`versionName`; the relay refuses a mismatch. Publish at `https://safeframe.csg.technology/admin` (release first, then universal) or `gradlew publishUpdate` for a canary. See GEMINI.md §15 and docs/RUNBOOK.md.
 3. **AI Performance & Thermals:**
    - Always load INT8 model `models/nudenet_320n_int8.onnx` first (FP32 fallback if INT8 fails or its warm-up median > 80 ms; the faster session wins).
    - Use fixed `320x320` letterboxing (never dynamic 288x640) and `setIntraOpNumThreads(2)` to keep inference ~35-50ms per run and battery temp cool (~32-35°C, eliminating 42°C overheating).

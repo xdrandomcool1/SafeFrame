@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.8.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.8.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.9.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.9.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -56,6 +56,19 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
+## Újdonságok a 2.9.0-ban
+
+**Egy APK, ami mindenre jó, és egy weboldal, ahonnan kiadod.** A `SafeFrame-v2.9.0-universal.apk`
+mindhárom processzorhoz tartalmazza a natív könyvtárat (arm64, armv7, x86_64), így a letöltő link
+nem kérdez rá, milyen telefonod van — és az emulátoron is elindul. A telefonok önfrissítése továbbra
+is a kisebb, csak ARM-os APK-t kapja. A `https://safeframe.csg.technology` oldalon a legfrissebb
+verzió, a méret és a SHA-256 látszik, a `/admin` oldalon pedig a token megadása után közvetlenül
+fel tudod tölteni az új kiadást — a szerver a fájlból olvassa ki a verziót, és elutasítja a
+visszalépést vagy a kevert verziót. Relé 1.9.0: `GET /app/android/download`, `POST
+/admin/releases/{release,universal}`, atomikus `latest.json`. **Kiadáskor előbb a relé 1.9.0, utána
+az app 2.9.0.** Részletek: [RUNBOOK.md](docs/RUNBOOK.md) „Universal APK”, „Download page”,
+„Publishing from the website”.
+
 ## Újdonságok a 2.8.0-ban
 
 Gyorsabb indulás (a modell a folyamat memóriájában marad, a választott INT8/FP32 modell és a szálszám megjegyződik), kevesebb másolás (harmadfelbontású képernyő, közvetlen tenzor-írás), mérhető bontás (`Capture / Pack / Infer / Post` a naplóban), összevont takarások (legfeljebb 3 ablak 60 helyett), „mit takartam el?” hosszú nyomásra és „Ez téves” visszajelzés, védelem-egészség kártya és heti riport a szülőnek, hangoló lap, csendes órák, naplómegosztás. Relé 1.8.0: százalékos rollout, `/health/deep`, JSON detekciós összesítő, napló-tömörítés és -törlés, `verify-deploy.sh`. A teljes lista: [docs/CHANGES_2.8.0.md](docs/CHANGES_2.8.0.md). **Kiadáskor előbb a relé 1.8.0, utána az app.**
@@ -95,17 +108,18 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
-| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (a kulcsok a repón kívül, utak és jelszavak a `local.properties`-ben; 2.6.0-tól kulcsrotáció, lásd [RUNBOOK.md](docs/RUNBOOK.md) „Signing keys”) | `SafeFrame-v2.8.0.apk` és `SafeFrame-Wear-v2.8.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android (önfrissítés) | `cd SafeFrame-Android && ./gradlew assembleRelease` (a kulcsok a repón kívül, utak és jelszavak a `local.properties`-ben; 2.6.0-tól kulcsrotáció, lásd [RUNBOOK.md](docs/RUNBOOK.md) „Signing keys”) | `SafeFrame-v2.9.0.apk` (csak ARM) és `SafeFrame-Wear-v2.9.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android (letöltő oldal) | `cd SafeFrame-Android && ./gradlew :app:assembleUniversal` | `SafeFrame-v2.9.0-universal.apk` (arm64 + armv7 + x86_64), ugyanott |
 | Relé (első telepítés) | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
 | Relé (frissítés) | `SafeFrame-Backend/scripts/deploy-relay.sh` (mentés, health check, hiba esetén automatikus visszaállás) | `https://<domain>/health` |
-| Frissítés a telefonokra | `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | `dist/update/` → a relé `releases/` mappája |
+| Frissítés a telefonokra | [safeframe.csg.technology/admin](https://safeframe.csg.technology/admin): release APK, majd universal APK; vagy `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | a relé `releases/` mappája (`dist/update/` a parancssori úton) |
 
 Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable Android push” részét; nélküle az app rendszeresen lekérdez. A relé címe build-időben kerül az appba (`SAFEFRAME_API_BASE_URL`): helyben a `local.properties`, Codemagicen a `safeframe_ios` változócsoport adja.
 
 ## Ágak és verziók
 
 - **`main`**: a stabil, kipróbált állapot. Az utolsó telefonon kipróbált kiadás: app **2.5.0** (versionCode 53), tag: `v2.5.0`.
-- **`feature/2.7.0`** és **`feature/2.8.0`**: a telefonos próba előtti ágak (2.8.0 versionCode 57, relé 1.8.0). Nem kerülnek a `main`-re, amíg a teszttelefonon nem váltak be.
+- **`feature/2.7.0`**, **`feature/2.8.0`** és **`feature/2.9.0`**: a telefonos próba előtti ágak (2.9.0 versionCode 58, relé 1.9.0; 2.8.0 versionCode 57, relé 1.8.0). Nem kerülnek a `main`-re, amíg a teszttelefonon nem váltak be.
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
