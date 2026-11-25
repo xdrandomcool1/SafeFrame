@@ -29,11 +29,37 @@ class UsageRepository(private val context: Context) {
 
     fun today(now: Long = System.currentTimeMillis()): TodayUsage {
         if (!hasAccess()) return TodayUsage(0, emptyList())
-        val start = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val start = startOfDay(now)
+        val perApp = foregroundTime(start, now, ignoredPackages())
+        val apps = perApp
+            .map { (pkg, ms) -> AppUsage(pkg, label(pkg), (ms / 60_000L).toInt()) }
+            .filter { it.minutes > 0 }
+            .sortedByDescending { it.minutes }
+        return TodayUsage(apps.sumOf { it.minutes }, apps)
+    }
+
+    /**
+     * 2.7.0: minutes per day for the last 7 days, oldest first, the last entry is today (the
+     * parent's week chart and the child's streak). Totals only, no app names. Empty without access.
+     */
+    fun week(now: Long = System.currentTimeMillis()): List<Int> {
+        if (!hasAccess()) return emptyList()
         val ignored = ignoredPackages()
+        val today = startOfDay(now)
+        return (6 downTo 0).map { back ->
+            val start = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.DAY_OF_YEAR, -back) }.timeInMillis
+            val end = if (back == 0) now else Calendar.getInstance().apply { timeInMillis = start; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+            (foregroundTime(start, end, ignored).values.sum() / 60_000L).toInt()
+        }
+    }
+
+    private fun startOfDay(now: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    /** Milliseconds in front per package between [start] and [now], from the resume/pause events. */
+    private fun foregroundTime(start: Long, now: Long, ignored: Set<String>): Map<String, Long> {
         val perApp = HashMap<String, Long>()
         val events = usm.queryEvents(start, now)
         val event = UsageEvents.Event()
@@ -56,11 +82,7 @@ class UsageRepository(private val context: Context) {
             }
         }
         current?.let { perApp.merge(it, now - since, Long::plus) }
-        val apps = perApp.filterKeys { it !in ignored }
-            .map { (pkg, ms) -> AppUsage(pkg, label(pkg), (ms / 60_000L).toInt()) }
-            .filter { it.minutes > 0 }
-            .sortedByDescending { it.minutes }
-        return TodayUsage(apps.sumOf { it.minutes }, apps)
+        return perApp.filterKeys { it !in ignored }
     }
 
     /** The app currently in front, from the last few minutes of events. */
@@ -109,7 +131,11 @@ class UsageRepository(private val context: Context) {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         @Suppress("DEPRECATION")
         val launchers = pm.queryIntentActivities(home, 0).map { it.activityInfo.packageName }
-        return (launchers + listOf(context.packageName, "com.android.systemui", "android")).toSet()
+        // 2.7.0: the phone app is never blocked or counted, so a call (Kék Vonal, 112) always works.
+        val dialer = runCatching {
+            context.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+        }.getOrNull()
+        return (launchers + listOfNotNull(context.packageName, "com.android.systemui", "android", dialer)).toSet()
     }
 
     fun label(packageName: String): String = try {

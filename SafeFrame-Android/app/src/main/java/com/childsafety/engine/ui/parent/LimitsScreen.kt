@@ -17,6 +17,9 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Weekend
+import androidx.compose.foundation.layout.padding
+import com.childsafety.engine.family.Limits
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -137,11 +140,50 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                         FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = (it.limits.dailyLimitMinutes - 15).coerceAtLeast(0))) }
                     }
                     Spacer(Modifier.width(6.dp))
-                    StepButton(Icons.Outlined.Add, increase, enabled = limits.dailyLimitMinutes < 12 * 60) {
-                        FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = it.limits.dailyLimitMinutes + 15)) }
+                    StepButton(Icons.Outlined.Add, increase, enabled = limits.dailyLimitMinutes < Limits.MAX_LIMIT_MINUTES) {
+                        FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = (it.limits.dailyLimitMinutes + 15).coerceAtMost(Limits.MAX_LIMIT_MINUTES))) }
                     }
                 }
             )
+            // 2.7.0: the usual amounts in one tap.
+            RowDivider(inset = false)
+            LimitPresets(limits.dailyLimitMinutes) { m -> FamilyActions.edit { it.copy(limits = it.limits.copy(dailyLimitMinutes = m)) } }
+        }
+
+        // 2.7.0: a different limit on Saturday and Sunday.
+        InsetGroup(header = stringResource(R.string.limits_weekend_header), footer = stringResource(R.string.limits_weekend_footer)) {
+            val separate = limits.weekendLimitMinutes != Limits.SAME_AS_WEEKDAY
+            ToggleRow(
+                title = stringResource(R.string.limits_weekend_toggle),
+                icon = Icons.Outlined.Weekend,
+                checked = separate,
+                onCheckedChange = { on ->
+                    FamilyActions.edit {
+                        val weekend = if (on) (it.limits.dailyLimitMinutes + 60).coerceAtMost(Limits.MAX_LIMIT_MINUTES) else Limits.SAME_AS_WEEKDAY
+                        it.copy(limits = it.limits.copy(weekendLimitMinutes = weekend))
+                    }
+                }
+            )
+            if (separate) {
+                RowDivider()
+                val w = limits.weekendLimitMinutes
+                GroupRow(
+                    title = stringResource(R.string.limits_weekend_title),
+                    value = if (w == 0) stringResource(R.string.limits_none) else formatMinutes(w),
+                    trailing = {
+                        Spacer(Modifier.width(8.dp))
+                        StepButton(Icons.Outlined.Remove, stringResource(R.string.a11y_decrease), enabled = w > 0) {
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(weekendLimitMinutes = (it.limits.weekendLimitMinutes - 15).coerceAtLeast(0))) }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        StepButton(Icons.Outlined.Add, stringResource(R.string.a11y_increase), enabled = w < Limits.MAX_LIMIT_MINUTES) {
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(weekendLimitMinutes = (it.limits.weekendLimitMinutes + 15).coerceAtMost(Limits.MAX_LIMIT_MINUTES))) }
+                        }
+                    }
+                )
+                RowDivider(inset = false)
+                LimitPresets(w) { m -> FamilyActions.edit { it.copy(limits = it.limits.copy(weekendLimitMinutes = m)) } }
+            }
         }
 
         InsetGroup(header = stringResource(R.string.limits_downtime_header), footer = stringResource(R.string.limits_downtime_footer)) {
@@ -174,6 +216,14 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                         }, limits.downtime.endMinute / 60, limits.downtime.endMinute % 60, true).show()
                     }
                 )
+                // 2.7.0: Friday and Saturday nights can be free.
+                RowDivider(inset = false)
+                ToggleRow(
+                    title = stringResource(R.string.limits_downtime_weekends),
+                    subtitle = stringResource(R.string.limits_downtime_weekends_sub),
+                    checked = limits.downtimeWeekends,
+                    onCheckedChange = { on -> FamilyActions.edit { it.copy(limits = it.limits.copy(downtimeWeekends = on)) } }
+                )
             }
         }
 
@@ -201,6 +251,21 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                     }
                 )
             }
+        }
+    }
+}
+
+/** 2.7.0: 1, 1½, 2 and 3 hours as chips; the selected one matches the current limit. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LimitPresets(current: Int, onPick: (Int) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = Modifier.padding(horizontal = Sf.rowPadding, vertical = 12.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+    ) {
+        listOf(60, 90, 120, 180).forEach { m ->
+            com.childsafety.engine.ui.components.GlassChip(formatMinutes(m), selected = current == m, onClick = { onPick(m) })
         }
     }
 }

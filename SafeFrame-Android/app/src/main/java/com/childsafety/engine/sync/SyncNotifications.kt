@@ -67,15 +67,30 @@ object SyncNotifications {
             }
             is FamilyActions.Effect.NewSignal -> {
                 val s = effect.signal
+                // 2.7.0: quiet hours / only high. A muted signal still lands in the list, it just does not ring.
+                val prefs = FamilyStore.state.value.notify
+                val rings = prefs.rings(s.severity, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))
+                if (!rings && prefs.onlyHigh) return
                 val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
                     .setSmallIcon(R.drawable.sf_ic_chat)
                     .setContentTitle(context.getString(R.string.notif_signal_title, context.getString(signalRes(s.category)), context.getString(severityRes(s.severity))))
                     .setContentText(context.getString(R.string.notif_signal_body))
                     .setPriority(if (s.severity == Severity.HIGH) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                    .setSilent(!rings)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
                 nm.notify((s.atMillis % Int.MAX_VALUE).toInt(), n)
+            }
+            is FamilyActions.Effect.ChildBatteryLow -> {
+                val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(context.getString(R.string.notif_battery_title, name))
+                    .setContentText(context.getString(R.string.notif_battery_body, effect.pct))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7002, n)
             }
             is FamilyActions.Effect.Answered -> {
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
@@ -106,6 +121,8 @@ object SyncNotifications {
         RequestReason.FINISH_GAME -> R.string.reason_finish_game
         RequestReason.TALKING -> R.string.reason_talking
         RequestReason.MUSIC_SPORT -> R.string.reason_music_sport
+        RequestReason.READING -> R.string.reason_reading
+        RequestReason.FAMILY -> R.string.reason_family
     }
 
     fun signalRes(c: SignalCategory) = when (c) {

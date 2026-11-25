@@ -20,6 +20,7 @@ import com.childsafety.engine.family.Schedule
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.family.TimeRequest
+import com.childsafety.engine.family.cleanChildName
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -61,7 +62,7 @@ object FamilyActions {
     fun heartbeat(
         usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
         now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false,
-        usageAccess: Boolean = true
+        usageAccess: Boolean = true, batteryPct: Int? = null, charging: Boolean? = null
     ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
@@ -69,6 +70,14 @@ object FamilyActions {
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
             .put("screenProtection", protectionRunning).put("usageAccess", usageAccess)
+            // 2.7.0: numbers only. The battery in 5 % steps, so it does not send a heartbeat per percent.
+            .put("versionCode", com.childsafety.engine.BuildConfig.VERSION_CODE)
+            .put("versionName", com.childsafety.engine.BuildConfig.VERSION_NAME)
+            .put("coveredToday", FamilyStore.coveredToday(s, now))
+            .apply {
+                batteryPct?.let { put("battery", (it.coerceIn(0, 100) / 5) * 5) }
+                charging?.let { put("charging", it) }
+            }
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
         FamilySync.send(WireMessage.HEARTBEAT, body, deliverNow = false)
@@ -135,9 +144,16 @@ object FamilyActions {
         FamilySync.send(WireMessage.TIME_ANSWER, JSONObject().put("requestId", requestId).put("approved", approve).put("grantedMinutes", minutes))
     }
 
-    fun quick(action: Quick, now: Long = System.currentTimeMillis()) {
-        FamilyStore.update { apply(action, it, now) }
-        FamilySync.send(WireMessage.QUICK_ACTION, JSONObject().put("action", action.wire).put("at", now))
+    /**
+     * [minutes] (2.7.0): how long "Szünet" lasts; null = until switched off (12 hours). An older
+     * child app ignores the field and pauses for 12 hours.
+     */
+    fun quick(action: Quick, now: Long = System.currentTimeMillis(), minutes: Int? = null) {
+        FamilyStore.update { apply(action, it, now, minutes) }
+        FamilySync.send(
+            WireMessage.QUICK_ACTION,
+            JSONObject().put("action", action.wire).put("at", now).apply { minutes?.let { put("minutes", it) } }
+        )
     }
 
     fun updateLimits(limits: Limits, now: Long = System.currentTimeMillis()) {
@@ -146,14 +162,15 @@ object FamilyActions {
     }
 
     fun updateAgreement(agreement: Agreement, now: Long = System.currentTimeMillis()) {
-        FamilyStore.update { it.copy(agreement = agreement) }
-        FamilySync.send(WireMessage.AGREEMENT_UPDATE, JSONObject().put("agreement", agreementJson(agreement)).put("revision", now))
+        val clean = agreement.sanitized()
+        FamilyStore.update { it.copy(agreement = clean) }
+        FamilySync.send(WireMessage.AGREEMENT_UPDATE, JSONObject().put("agreement", agreementJson(clean)).put("revision", now))
     }
 
     /** Local edit from the Limits / Agreement screens; limit and agreement changes are synced. */
     fun edit(transform: (FamilyState) -> FamilyState) {
         val before = FamilyStore.state.value
-        FamilyStore.update(transform)
+        FamilyStore.update { s -> transform(s).let { it.copy(agreement = it.agreement.sanitized()) } }
         val after = FamilyStore.state.value
         val now = System.currentTimeMillis()
         if (after.limits != before.limits) {
@@ -166,12 +183,17 @@ object FamilyActions {
 
     // --- rules shared with incoming messages ---
 
-    fun apply(action: Quick, s: FamilyState, now: Long): FamilyState = when (action) {
+    /** Longest timed pause (2.7.0 "until tomorrow morning" is computed by the parent's phone). */
+    const val MAX_PAUSE_MINUTES = 24 * 60
+
+    fun apply(action: Quick, s: FamilyState, now: Long, minutes: Int? = null): FamilyState = when (action) {
         Quick.PLUS_15 -> {
             val today = LimitPolicy.dayKey(now)
             s.copy(bonusMinutes = (if (s.bonusDay == today) s.bonusMinutes else 0) + 15, bonusDay = today)
         }
-        Quick.PAUSE_NOW -> s.copy(pauseUntil = now + 12 * 3_600_000L)
+        Quick.PAUSE_NOW -> s.copy(
+            pauseUntil = now + (minutes?.coerceIn(5, MAX_PAUSE_MINUTES)?.let { it * 60_000L } ?: (12 * 3_600_000L))
+        )
         Quick.PAUSE_END -> s.copy(pauseUntil = 0)
         Quick.BEDTIME_NOW -> s.copy(bedtimeFrom = now)
         Quick.BEDTIME_END -> s.copy(bedtimeFrom = 0)
@@ -190,6 +212,8 @@ object FamilyActions {
         data object AppListRequested : Effect
         /** Applied by SyncRunner, which has a Context for the PIN vault. */
         data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
+        /** Parent phone (2.7.0): the child's battery dropped to [pct] % and it is not charging. */
+        data class ChildBatteryLow(val pct: Int) : Effect
         data object None : Effect
     }
 
@@ -207,13 +231,20 @@ object FamilyActions {
                         b.optLong("requestedAt", now),
                         reason = RequestReason.entries.firstOrNull { it.name == b.optString("reason") }
                     )
-                    FamilyStore.update { it.copy(requests = (listOf(r) + it.requests).take(50)) }
+                    // The child's phone allows one open request: a new one replaces any older one still waiting here.
+                    FamilyStore.update { s ->
+                        val older = s.requests.map { if (it.status == RequestStatus.PENDING) it.copy(status = RequestStatus.EXPIRED) else it }
+                        s.copy(requests = (listOf(r) + older).take(50))
+                    }
                     effect = Effect.NewRequest(r)
                 }
             }
             WireMessage.TIME_ANSWER -> if (role == DeviceRole.CHILD) {
                 val id = b.optLong("requestId")
-                val pending = FamilyStore.state.value.requests.firstOrNull { it.id == id && it.status == RequestStatus.PENDING }
+                // An answer to a request that expired meanwhile still counts (2.7.0), but only once.
+                val pending = FamilyStore.state.value.requests.firstOrNull {
+                    it.id == id && (it.status == RequestStatus.PENDING || it.status == RequestStatus.EXPIRED)
+                }
                 if (pending != null) { // a retried answer never grants twice
                     val approved = b.optBoolean("approved")
                     val minutes = b.optInt("grantedMinutes", pending.minutes)
@@ -233,7 +264,7 @@ object FamilyActions {
             }
             WireMessage.LIMITS_UPDATE -> if (role == DeviceRole.CHILD) {
                 b.optJSONObject("limits")?.let { l ->
-                    val name = l.optString("childName").ifBlank { b.optString("childName") }
+                    val name = cleanChildName(l.optString("childName").ifBlank { b.optString("childName") })
                     FamilyStore.update { it.copy(limits = parseLimits(l), childName = name.ifBlank { it.childName }) }
                     effect = Effect.LimitsChanged
                 }
@@ -243,7 +274,10 @@ object FamilyActions {
             }
             WireMessage.QUICK_ACTION -> if (role == DeviceRole.CHILD) {
                 Quick.entries.firstOrNull { it.wire == b.optString("action") }?.let { q ->
-                    FamilyStore.update { apply(q, it, b.optLong("at", now)) }
+                    // A parent phone whose clock runs ahead cannot start a pause in the future (2.7.0).
+                    val at = b.optLong("at", now).coerceAtMost(now)
+                    val minutes = b.optInt("minutes", 0).takeIf { it > 0 }
+                    FamilyStore.update { apply(q, it, at, minutes) }
                 }
             }
             WireMessage.PIN_UPDATE -> runCatching { // either direction; the vault keeps the newest
@@ -258,8 +292,10 @@ object FamilyActions {
                     b.optDouble("lat", Double.NaN), b.optDouble("lon", Double.NaN),
                     b.optDouble("accuracy", 0.0), b.optDouble("speed", -1.0), b.optLong("at")
                 )
-                // Only the newest position counts; a late, older one never moves the pin back.
-                if (l.isValid && l.atMillis > (FamilyStore.state.value.location?.atMillis ?: 0L)) {
+                // Only the newest position counts; a late, older one never moves the pin back. A
+                // position from the future (wrong clock) or older than a day is not shown (2.7.0).
+                val plausible = l.atMillis <= now + LOCATION_FUTURE_MS && now - l.atMillis < LOCATION_MAX_AGE_MS
+                if (l.isValid && plausible && l.atMillis > (FamilyStore.state.value.location?.atMillis ?: 0L)) {
                     FamilyStore.update { it.copy(location = l) }
                     effect = Effect.LocationUpdated
                 }
@@ -287,11 +323,28 @@ object FamilyActions {
                 effect = Effect.AppListRequested
             }
             WireMessage.HEARTBEAT -> if (role == DeviceRole.PARENT) {
+                val before = FamilyStore.state.value.child
+                val week = b.optJSONArray("week")?.let { a -> (0 until a.length()).map { a.optInt(it).coerceIn(0, 24 * 60) } } ?: emptyList()
+                val sentAt = incoming.message.sentAt.takeIf { it > 0 }?.coerceAtMost(now) ?: now
+                val status = before.copy(
+                    lastSeenAt = maxOf(before.lastSeenAt, sentAt),
+                    batteryPct = if (b.has("battery")) b.optInt("battery").coerceIn(0, 100) else before.batteryPct,
+                    charging = if (b.has("charging")) b.optBoolean("charging") else before.charging,
+                    versionCode = if (b.has("versionCode")) b.optInt("versionCode") else before.versionCode,
+                    versionName = b.optString("versionName").ifBlank { before.versionName },
+                    week = if (week.size == 7) week else before.week,
+                    coveredToday = if (b.has("coveredToday")) b.optInt("coveredToday").coerceAtLeast(0) else before.coveredToday
+                )
+                val pct = status.batteryPct
+                if (pct != null && pct <= BATTERY_ALERT_PCT && status.charging != true && (before.batteryPct ?: 100) > BATTERY_ALERT_PCT) {
+                    effect = Effect.ChildBatteryLow(pct)
+                }
                 FamilyStore.update { s ->
                     s.copy(
+                        child = status,
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
                         childUsageAccess = if (b.has("usageAccess")) b.optBoolean("usageAccess") else s.childUsageAccess,
-                        childName = b.optString("childName").ifBlank { s.childName },
+                        childName = cleanChildName(b.optString("childName")).ifBlank { s.childName },
                         limits = s.limits.copy(dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)),
                         bonusMinutes = b.optInt("bonusMinutes", s.bonusMinutes),
                         bonusDay = b.optLong("bonusDay", s.bonusDay),
@@ -299,12 +352,16 @@ object FamilyActions {
                         bedtimeFrom = b.optLong("bedtimeFrom", s.bedtimeFrom)
                     )
                 }
-                val week = b.optJSONArray("week")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
                 usage(b.optInt("usedMinutes"), week)
             }
         }
         return effect
     }
+
+    private const val LOCATION_FUTURE_MS = 5 * 60_000L
+    private const val LOCATION_MAX_AGE_MS = 24 * 3_600_000L
+    /** The parent is told once when the child's battery falls to this (2.7.0). */
+    const val BATTERY_ALERT_PCT = 10
 
     // --- JSON in the iOS (Codable) shape ---
 
@@ -318,11 +375,17 @@ object FamilyActions {
         .put("downtime", JSONObject().put("startMinute", l.downtime.startMinute).put("endMinute", l.downtime.endMinute).put("enabled", l.downtime.enabled))
         .put("alwaysAllowed", JSONArray(l.alwaysAllowed.toList()))
         .put("blockedCategories", JSONArray(l.blockedCategories.map { it.name }))
+        // 2.7.0; an older app ignores both and keeps the weekday rules every day.
+        .put("weekendLimitMinutes", l.weekendLimitMinutes)
+        .put("downtimeWeekends", l.downtimeWeekends)
 
     fun parseLimits(o: JSONObject): Limits {
         val d = o.optJSONObject("downtime") ?: JSONObject()
+        val weekend = o.optInt("weekendLimitMinutes", Limits.SAME_AS_WEEKDAY)
         return Limits(
-            dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120),
+            dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120).coerceIn(0, Limits.MAX_LIMIT_MINUTES),
+            weekendLimitMinutes = if (weekend < 0) Limits.SAME_AS_WEEKDAY else weekend.coerceAtMost(Limits.MAX_LIMIT_MINUTES),
+            downtimeWeekends = o.optBoolean("downtimeWeekends", true),
             downtime = Schedule(d.optInt("startMinute", 21 * 60), d.optInt("endMinute", 7 * 60), d.optBoolean("enabled", true)),
             // App lists are device-bound (iOS tokens, Android package names); keep the local ones.
             alwaysAllowed = FamilyStore.state.value.limits.alwaysAllowed,
@@ -363,6 +426,6 @@ object FamilyActions {
             (0 until rules.length()).map { rules.optString(it) },
             o.optLong("parentConfirmedAt").takeIf { it > 0 },
             o.optLong("childConfirmedAt").takeIf { it > 0 }
-        )
+        ).sanitized()
     }
 }

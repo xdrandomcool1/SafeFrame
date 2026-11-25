@@ -47,14 +47,14 @@ object WatchBridge {
         val isParent = s.role == DeviceRole.PARENT
         val used = if (isParent) ParentUsage.load(app)
         else UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else 0 }
-        val pending = s.requests.firstOrNull { it.status == RequestStatus.PENDING }
+        val pending = s.requests.firstOrNull { it.isOpen(now) }
         val signal = s.signals.firstOrNull()?.takeIf { isParent && now - it.atMillis < 24 * 3_600_000L }
         return WatchSnapshot(
             isParent = isParent,
             paired = FamilySync.isPaired,
             childName = s.childName.ifBlank { app.getString(R.string.child_default_name) },
             usedMinutes = used,
-            limitMinutes = if (s.limits.dailyLimitMinutes > 0) s.limits.dailyLimitMinutes + LimitPolicy.bonusToday(s, now) else 0,
+            limitMinutes = LimitPolicy.limitToday(s, now),
             leftMinutes = LimitPolicy.minutesLeft(s, used, now),
             pendingId = pending?.id,
             pendingMinutes = pending?.minutes,

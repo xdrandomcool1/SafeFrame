@@ -46,8 +46,10 @@ class LexiconTextRiskClassifier(
             scores[category] = (scores[category] ?: 0) + weight
         }
 
+        // Spelled out letter by letter ("k i l l  y o u r s e l f"): checked on the glued runs only.
+        val spelled = TextNormalizer.spelledRuns(normalized)
         for (term in lexicon.phrases) {
-            if (term.matches(normalized)) add(term.category, term.weight)
+            if (term.matches(normalized) || spelled.any { term.matchesSpelled(it) }) add(term.category, term.weight)
         }
         for (pattern in lexicon.patterns) {
             if (pattern.regex.containsMatchIn(folded)) add(pattern.category, pattern.weight)

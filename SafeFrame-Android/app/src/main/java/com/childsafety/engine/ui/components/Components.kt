@@ -130,9 +130,11 @@ fun Page(
                         Text(eyebrow, style = Sf.label, color = Sf.colors.secondary)
                         Spacer(Modifier.height(4.dp))
                     }
+                    // 2.7.0: a little smaller on narrow phones (< 360 dp), so long titles do not wrap.
+                    val size = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360) titleSize * 0.82f else titleSize.toFloat()
                     Text(
                         title,
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = titleSize.sp, lineHeight = (titleSize * 1.08f).sp, letterSpacing = (-titleSize * 0.015f).sp),
+                        style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.08f).sp, letterSpacing = (-size * 0.015f).sp),
                         color = Sf.colors.ink,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -528,7 +530,12 @@ fun TimeRing(
 ) {
     val over = progress >= 1f
     val p = progress.coerceIn(0f, 1f)
-    val arcColor = if (over) SfPalette.Negative else SfPalette.Primary
+    // 2.7.0: amber in the last tenth, so "almost over" is seen before it is red.
+    val arcColor = when {
+        over -> SfPalette.Negative
+        p >= WARN_AT -> SfPalette.Attention
+        else -> SfPalette.Primary
+    }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val d = this.size.minDimension
@@ -711,11 +718,18 @@ fun SummaryCard(
     }
 }
 
-/** Lamp bar on the raised track; red at the limit. */
+/** Share of the limit from which rings and bars turn amber (2.7.0). */
+const val WARN_AT = 0.9f
+
+/** Lamp bar on the raised track; amber near the limit, red at it. */
 @Composable
 fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
     val p = progress.coerceIn(0f, 1f)
-    val color = if (p >= 1f) SfPalette.Negative else SfPalette.Primary
+    val color = when {
+        p >= 1f -> SfPalette.Negative
+        p >= WARN_AT -> SfPalette.Attention
+        else -> SfPalette.Primary
+    }
     Box(
         modifier
             .fillMaxWidth()
@@ -746,8 +760,68 @@ fun BottomActions(modifier: Modifier = Modifier, content: @Composable ColumnScop
     )
 }
 
-/** Item for [TabBar]. */
-data class TabItem(val label: String, val icon: ImageVector)
+/** Item for [TabBar]; [badge] puts a coral dot on the icon (2.7.0: new signals). */
+data class TabItem(val label: String, val icon: ImageVector, val badge: Boolean = false, val badgeDescription: String? = null)
+
+/**
+ * 2.7.0: the week as seven bars, oldest first, today last and in the accent colour. A day over
+ * its limit is red; [limits] holds each day's limit (0 = none). Day names in mono under the bars.
+ */
+@Composable
+fun WeekBars(week: List<Int>, limits: List<Int>, dayLabels: List<String>, description: String, modifier: Modifier = Modifier) {
+    if (week.isEmpty()) return
+    val top = maxOf(week.max(), limits.maxOrNull() ?: 0, 60).toFloat()
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description }) {
+        Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+            val n = week.size
+            val slot = size.width / n
+            val barW = slot * 0.46f
+            for (i in 0 until n) {
+                val limit = limits.getOrElse(i) { 0 }
+                val h = (week[i] / top).coerceIn(0f, 1f) * size.height
+                val color = when {
+                    limit > 0 && week[i] > limit -> SfPalette.Negative
+                    i == n - 1 -> SfPalette.Primary
+                    else -> SfPalette.Ink2.copy(alpha = 0.45f)
+                }
+                val x = slot * i + (slot - barW) / 2
+                // The track shows the whole column; the limit as a hairline tick.
+                drawRoundRect(Color.White.copy(alpha = 0.06f), Offset(x, 0f), Size(barW, size.height), androidx.compose.ui.geometry.CornerRadius(barW / 2))
+                if (h > 0f) drawRoundRect(color, Offset(x, size.height - h), Size(barW, h), androidx.compose.ui.geometry.CornerRadius(barW / 2))
+                if (limit > 0) {
+                    val y = size.height - (limit / top).coerceIn(0f, 1f) * size.height
+                    drawLine(Color.White.copy(alpha = 0.35f), Offset(x - 3f, y), Offset(x + barW + 3f, y), strokeWidth = 2f)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            dayLabels.forEachIndexed { i, d ->
+                Text(
+                    d,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (i == dayLabels.lastIndex) Sf.colors.ink else Sf.colors.muted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/** 2.7.0: a small coral "ÚJ" pill next to something the parent has not seen yet. */
+@Composable
+fun NewPill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(Sf.chipShape)
+            .background(SfPalette.Primary)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = SfPalette.OnPrimary)
+    }
+}
 
 /**
  * Tab bar as burner's pill nav: a floating pill (white hairline ring on night navy), the selected
@@ -785,11 +859,26 @@ private fun RowScope.TabCell(item: TabItem, selected: Boolean, onClick: () -> Un
             .clip(RoundedCornerShape(24.dp))
             .then(if (selected) Modifier.background(SfPalette.Button) else Modifier)
             .clickable(role = Role.Tab) { if (!selected) haptics.tick(); onClick() }
-            .semantics { this.selected = selected; contentDescription = item.label }
+            .semantics {
+                this.selected = selected
+                contentDescription = listOfNotNull(item.label, item.badgeDescription.takeIf { item.badge }).joinToString(", ")
+            }
             .padding(horizontal = if (selected) 18.dp else 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(item.icon, contentDescription = null, tint = if (selected) SfPalette.OnButton else Color.White.copy(alpha = 0.78f), modifier = Modifier.size(20.dp))
+        Box {
+            Icon(item.icon, contentDescription = null, tint = if (selected) SfPalette.OnButton else Color.White.copy(alpha = 0.78f), modifier = Modifier.size(20.dp))
+            if (item.badge) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(SfPalette.Primary)
+                        .border(1.dp, SfPalette.Deep, CircleShape)
+                )
+            }
+        }
         if (selected) {
             Spacer(Modifier.width(8.dp))
             Text(item.label, style = Sf.label, color = SfPalette.OnButton, maxLines = 1)

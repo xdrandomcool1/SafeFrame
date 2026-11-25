@@ -98,7 +98,9 @@
         <item>Where you are and how fast you are moving, if you allowed it</item>
         <item>If you turn off uninstall protection</item>
         <item>The names of your apps, to choose what screen protection watches</item>
-        <item>When screen protection covered something or stopped, with the time</item>
+        <item>When screen protection covered something or stopped, with the time, and how often it covered today (the number only)</item>
+        <item>Your phone\'s battery (in 5% steps), its SafeFrame version and when it last checked in</item>
+        <item>Your screen time for each of the last seven days (totals only)</item>
     </string-array>
     <string name="parent_sees_footer">A signal looks like this: \"Bullying · 21:40 · high\". Nobody sees what the message said.</string>
     <string name="transparency_subtitle">You can always check this. If something isn\'t clear, ask your parents.</string>
@@ -580,4 +582,107 @@
     <string name="block_overlay_title">The screen is covered</string>
     <string name="block_overlay_subtitle">It showed adult content</string>
     <string name="block_overlay_home">Back to the home screen</string>
+    <!-- 2.7.0 -->
+    <string name="reason_reading">Reading</string>
+    <string name="reason_family">Family time</string>
+    <string name="greeting_morning">Good morning</string>
+    <string name="greeting_day">Hi</string>
+    <string name="greeting_evening">Good evening</string>
+    <string name="greeting_night">Good night</string>
+    <string name="child_downtime_in">Downtime from %1$s · in %2$s</string>
+    <plurals name="child_streak">
+        <item quantity="one">%d day within the limit</item>
+        <item quantity="other">%d days in a row within the limit</item>
+    </plurals>
+    <string name="child_request_expired">Nobody answered your request</string>
+    <string name="child_request_expired_sub">It expires after two hours. You can ask again.</string>
+    <string name="child_protection_running">Screen protection is on</string>
+    <string name="child_protection_running_sub">Nothing covered today</string>
+    <plurals name="covered_today">
+        <item quantity="one">Covered something %d time today</item>
+        <item quantity="other">Covered something %d times today</item>
+    </plurals>
+    <string name="transparency_protection_header">Screen protection</string>
+    <string name="transparency_protection_footer">Your parent sets this. They only see how often it covered something, never what.</string>
+    <string name="signals_all_count">All (%1$d)</string>
+    <string name="signal_new">NEW</string>
+    <string name="signals_unread_a11y">new signal</string>
+    <string name="signals_history_sub">The last 30 days. Only topic, time and severity; older ones are forgotten automatically.</string>
+    <string name="signals_filter_all">All</string>
+    <string name="signals_clear">Clear history</string>
+    <string name="signals_clear_footer">Only cleared on this phone. New signals still arrive.</string>
+    <string name="signals_clear_title">Clear the signals?</string>
+    <string name="signals_clear_body">Every signal so far disappears from this phone. This cannot be undone.</string>
+    <string name="chip_battery">Battery %1$d%%</string>
+    <string name="chip_battery_charging">Charging · %1$d%%</string>
+    <string name="child_stale_title">%1$s\'s phone has not checked in for a while</string>
+    <string name="child_stale_sub">Last %1$s. It may be off or offline.</string>
+    <string name="today_protection_stopped">Screen protection is not running on %1$s\'s phone</string>
+    <string name="today_protection_stopped_sub">A notification there asks to start it again. It is always needed after a restart.</string>
+    <string name="today_protection_nothing">Running. Nothing covered today.</string>
+    <string name="today_no_usage_title">%1$s\'s phone has no usage access</string>
+    <string name="today_no_usage_sub">Limits do not work, and the protection watches every app.</string>
+    <string name="today_child_outdated">%1$s\'s phone runs an older SafeFrame</string>
+    <string name="today_child_outdated_sub">Version %1$s. It updates itself when opened.</string>
+    <string name="week_header">This week</string>
+    <string name="week_average">a day on average</string>
+    <string name="week_busiest">Most: %1$s, %2$s</string>
+    <string name="week_a11y">Screen time of the last seven days in minutes: %1$s</string>
+    <string name="pause_title">How long should the pause last?</string>
+    <string name="pause_30">30 minutes</string>
+    <string name="pause_60">1 hour</string>
+    <string name="pause_120">2 hours</string>
+    <string name="pause_morning">Until %1$s in the morning</string>
+    <string name="pause_open">Until I turn it off</string>
+    <string name="notif_battery_title">%1$s\'s phone is running low</string>
+    <string name="notif_battery_body">Battery: %1$d%%. Once it is empty, location and signals stop too.</string>
+    <string name="limits_weekend_header">Weekend</string>
+    <string name="limits_weekend_footer">Saturday and Sunday. When off, the weekday limit applies.</string>
+    <string name="limits_weekend_toggle">Separate weekend limit</string>
+    <string name="limits_weekend_title">Weekend limit</string>
+    <string name="limits_downtime_weekends">On Friday and Saturday nights too</string>
+    <string name="limits_downtime_weekends_sub">When off, there is no downtime on the nights before the weekend</string>
+    <string name="settings_notify_header">Notifications</string>
+    <string name="settings_notify_footer">High-risk signals always ring. The others still appear in the list, silently.</string>
+    <string name="settings_quiet_hours">Quiet nights</string>
+    <string name="settings_quiet_hours_sub">From 22:00 to 7:00 only high-risk signals ring</string>
+    <string name="settings_only_high">High risk only</string>
+    <string name="settings_only_high_sub">Notify me only about high-risk signals</string>
+    <string name="settings_haptics">Vibration</string>
+    <string name="settings_haptics_sub">Short, quiet vibrations on taps and answers</string>
+    <string name="diag_relay_version">server %1$s</string>
+    <string name="diag_child_app">On the child\'s phone</string>
+    <string name="diag_child_app_unknown">Has not reported its version yet</string>
+    <string name="diag_child_app_old">%1$s, older than this one</string>
+    <string name="diag_copy">Copy diagnostics report</string>
+    <string name="diag_copied">Copied. No content or names in it.</string>
+    <string name="block_unlock_today">Ends today at %1$s</string>
+    <string name="block_unlock_tomorrow">Ends tomorrow at %1$s</string>
+    <string name="guard_channel_ahead">Heads-ups</string>
+    <string name="guard_warn_limit_title">%1$d minutes left today</string>
+    <string name="guard_warn_limit_text">Time to wrap up. You can ask for more time if you need it.</string>
+    <string name="guard_warn_downtime_title">Downtime in %1$d minutes</string>
+    <string name="guard_warn_downtime_text">After that only always-allowed apps and phone calls work.</string>
+    <string name="agreement_suggestions_title">Ideas</string>
+    <string-array name="agreement_suggestions">
+        <item>No phones at dinner.</item>
+        <item>No games before homework.</item>
+        <item>The phone goes down an hour before bed.</item>
+        <item>If something online feels wrong, I tell someone.</item>
+        <item>I never send photos of myself to strangers.</item>
+        <item>More time at the weekend when homework is done.</item>
+    </string-array>
+    <string name="screen_perf_warmup">Warm-up</string>
+    <string name="screen_perf_choice_int8">INT8 model (faster)</string>
+    <string name="screen_perf_choice_fp32_faster">FP32 model: faster on this phone</string>
+    <string name="screen_perf_choice_fp32_fallback">FP32 model: INT8 did not start</string>
+    <string name="screen_perf_tiles">Tiles</string>
+    <string name="screen_perf_tiles_guard">Thermal guard: analysing with one tile</string>
+    <string name="screen_perf_thermal">Phone temperature state</string>
+    <string name="screen_perf_power_save">battery saver</string>
+    <string name="screen_perf_covered">Covered today</string>
+    <string name="thermal_none">Fine</string>
+    <string name="thermal_light">Warm</string>
+    <string name="thermal_moderate">Hot</string>
+    <string name="thermal_severe">Very hot</string>
 </resources>

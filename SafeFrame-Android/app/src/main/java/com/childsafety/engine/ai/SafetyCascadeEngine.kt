@@ -34,20 +34,39 @@ class SafetyCascadeEngine(
         // Motion boost is only allowed while the battery is at or below this temperature
         const val BOOST_MAX_BATTERY_TEMP_C = 35f
 
-        fun recommendedFps(consecutiveStaticFrames: Int, batteryTempC: Float): Int = when {
+        /**
+         * [boostAllowed] (2.7.0): false in battery saver mode or on a low battery that is not
+         * charging (PerformanceMonitor.boostAllowed); only the 8 FPS boost depends on it.
+         */
+        fun recommendedFps(consecutiveStaticFrames: Int, batteryTempC: Float, boostAllowed: Boolean = true): Int = when {
             consecutiveStaticFrames > 10 -> FPS_STILL
             consecutiveStaticFrames > 3 -> FPS_DEFAULT
+            !boostAllowed -> FPS_DEFAULT
             // Unknown temperature (0 before the first sample) never boosts
             batteryTempC in 1f..BOOST_MAX_BATTERY_TEMP_C -> FPS_MOTION_BOOST
             else -> FPS_DEFAULT
         }
+
+        private val NO_CLASSIFICATION = ClassificationResult(
+            emptyMap(), 0f, com.childsafety.engine.policy.SafetyCategory.SAFE, false, 0
+        )
     }
 
     /** Loads the model and runs warm-up inferences. Call once off the main thread. */
     fun warmUp(): Boolean {
         val ok = spatialDetector.ensureLoaded()
-        PerformanceMonitor.setActiveModel(spatialDetector.activeModelName)
+        PerformanceMonitor.setActiveModel(spatialDetector.activeModelName, spatialDetector.warmupMs, spatialDetector.modelChoice.name)
         return ok
+    }
+
+    /**
+     * 2.7.0: another app came to the front. The next frame is analysed at once (no "unchanged"
+     * short-cut from the old app) and the previous app's boxes cannot confirm anything.
+     */
+    fun onAppChanged() {
+        changeDetector.reset()
+        spatialDetector.resetTemporal()
+        lastRealScanTimestampMs = 0L
     }
 
     /**
@@ -73,6 +92,21 @@ class SafetyCascadeEngine(
                 )
             }
             // Static for too long: fall through to a forced full scan below
+        }
+
+        // 2.7.0: a frame that would be analysed is one flat colour (screen going dark, a loading page):
+        // nothing for the model to find, so it is not run; the result is the same as a clean frame.
+        if (changeDetector.lastFrameBlank) {
+            lastDetections = emptyList()
+            lastClassification = NO_CLASSIFICATION
+            lastRealScanTimestampMs = System.currentTimeMillis()
+            return CascadeEvaluationResult(
+                frameSkippedDueToNoChange = false,
+                changeScore = changeScore,
+                classification = NO_CLASSIFICATION,
+                detections = emptyList(),
+                totalLatencyMs = (System.nanoTime() - totalStartTime) / 1_000_000
+            )
         }
 
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
@@ -112,12 +146,14 @@ class SafetyCascadeEngine(
 
     /**
      * Still/reading (>10 static frames, ~2 s): 2 FPS. Settling: 5 FPS. Real motion: 5 FPS,
-     * boosted to 8 FPS only while the battery stays at or below 35 °C. A single changed frame
-     * resets the static counter, so the next frame is already back at the higher rate.
+     * boosted to 8 FPS only while the battery stays at or below 35 °C, is not low and battery
+     * saver is off. A single changed frame resets the static counter, so the next frame is
+     * already back at the higher rate.
      */
     fun computeRecommendedFps(): Int = recommendedFps(
         changeDetector.getConsecutiveStaticFrames(),
-        PerformanceMonitor.metrics.value.batteryTempC
+        PerformanceMonitor.metrics.value.batteryTempC,
+        PerformanceMonitor.boostAllowed()
     )
 
     fun close() {

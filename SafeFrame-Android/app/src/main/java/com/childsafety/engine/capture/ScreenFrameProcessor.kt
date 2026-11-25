@@ -70,6 +70,11 @@ class ScreenFrameProcessor(
     private var appliedFrequency: ScanFrequency? = null
     // Worker-lane only: last time an "explicit image" signal was recorded for the parent.
     private var signalRecordedAt = 0L
+    // Worker-lane only: last time today's "covered" count went up (2.7.0, at most every 30 s).
+    private var coveredCountedAt = 0L
+    // Capture thread: the app in front on the last watched frame; a change is handed to the lane.
+    private var lastForeground: String? = null
+    @Volatile private var appChanged = false
 
     @Volatile
     private var released = false
@@ -124,6 +129,10 @@ class ScreenFrameProcessor(
             return
         }
         gatedOut = false
+        if (foreground != lastForeground) {
+            lastForeground = foreground
+            appChanged = true
+        }
 
         // The parent's scan frequency is a floor on the engine's adaptive rate (GEMINI.md §3C).
         val recommendedFps = cascadeEngine.computeRecommendedFps()
@@ -225,6 +234,11 @@ class ScreenFrameProcessor(
     }
 
     private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
+        // 2.7.0: a new app in front starts from a clean slate (on this lane, never mid-inference).
+        if (appChanged) {
+            appChanged = false
+            cascadeEngine.onAppChanged()
+        }
         // Execute 3-Tier AI Cascade
         val cascadeResult = cascadeEngine.processFrame(bitmap)
 
@@ -247,6 +261,11 @@ class ScreenFrameProcessor(
             (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked)
         ) {
             val now = System.currentTimeMillis()
+            // Today's count for the child's "Ma" and the parent's heartbeat: a number, nothing else.
+            if (now - coveredCountedAt > COVERED_INTERVAL_MS) {
+                coveredCountedAt = now
+                FamilyStore.countCovered(now)
+            }
             if (now - signalRecordedAt > SIGNAL_INTERVAL_MS) {
                 signalRecordedAt = now
                 FamilyStore.recordSignal(
@@ -298,6 +317,8 @@ class ScreenFrameProcessor(
         // ceiling that still keeps the service's stop path well under ANR thresholds.
         private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
         private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
+        /** One covered moment per this interval at most: a long scroll through one post counts once. */
+        private const val COVERED_INTERVAL_MS = 30_000L
         /** Detection log app name when the phone has no usage access (2.6.0). */
         const val NO_USAGE_ACCESS = "(no-usage-access)"
     }

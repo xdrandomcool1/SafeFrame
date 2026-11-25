@@ -115,7 +115,45 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
                 GroupRow(title = stringResource(R.string.screen_perf_temp), value = "%.1f °C".format(metrics.batteryTempC))
                 RowDivider(inset = false)
                 GroupRow(title = stringResource(R.string.screen_perf_cpu), value = "%.0f %%".format(metrics.cpuUsagePercent))
+                // 2.7.0: why this model, its warm-up, the tiles the thermal guard allows, Android's heat state.
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_warmup),
+                    subtitle = modelChoiceLabel(metrics.modelChoice),
+                    value = if (metrics.warmupMs >= 0) "${metrics.warmupMs} ms" else "—"
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_tiles),
+                    subtitle = if (metrics.tilesAllowed < 2) stringResource(R.string.screen_perf_tiles_guard) else null,
+                    value = "${metrics.tilesUsed} / ${metrics.tilesAllowed}" + if (metrics.latencyP90Ms >= 0) " · p90 ${metrics.latencyP90Ms} ms" else ""
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_thermal),
+                    value = stringResource(thermalLabel(metrics.thermalStatus)) +
+                        if (metrics.powerSave) " · " + stringResource(R.string.screen_perf_power_save) else ""
+                )
+                val covered = com.childsafety.engine.family.FamilyStore.coveredToday(family, System.currentTimeMillis())
+                RowDivider(inset = false)
+                GroupRow(title = stringResource(R.string.screen_perf_covered), value = "$covered")
             }
         }
     }
+}
+
+@Composable
+private fun modelChoiceLabel(choice: String): String? = when (choice) {
+    "INT8" -> stringResource(R.string.screen_perf_choice_int8)
+    "FP32_FASTER" -> stringResource(R.string.screen_perf_choice_fp32_faster)
+    "FP32_FALLBACK" -> stringResource(R.string.screen_perf_choice_fp32_fallback)
+    else -> null
+}
+
+/** PowerManager.THERMAL_STATUS_*: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical. */
+private fun thermalLabel(status: Int): Int = when {
+    status <= 0 -> R.string.thermal_none
+    status == 1 -> R.string.thermal_light
+    status == 2 -> R.string.thermal_moderate
+    else -> R.string.thermal_severe
 }

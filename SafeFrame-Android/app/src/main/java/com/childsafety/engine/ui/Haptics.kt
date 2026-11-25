@@ -32,7 +32,7 @@ class Haptics internal constructor(private val view: View) {
 
     /** A milestone: phones paired, setup finished, time granted. Two soft rising clicks. */
     fun success() {
-        if (!touchFeedbackOn(view.context)) return
+        if (!enabled() || !touchFeedbackOn(view.context)) return
         val vibrator = vibrator(view.context) ?: return confirm()
         val effect = if (Build.VERSION.SDK_INT >= 30 &&
             vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_QUICK_RISE)
@@ -48,8 +48,11 @@ class Haptics internal constructor(private val view: View) {
     }
 
     private fun perform(constant: Int) {
-        view.performHapticFeedback(constant)
+        if (enabled()) view.performHapticFeedback(constant)
     }
+
+    /** 2.7.0: the in-app switch (Beállítások → Rezgés), on top of the system setting. */
+    private fun enabled(): Boolean = com.childsafety.engine.family.FamilyStore.state.value.haptics
 
     companion object {
         fun touchFeedbackOn(context: Context): Boolean = runCatching {

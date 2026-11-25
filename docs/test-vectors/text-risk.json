@@ -17,6 +17,10 @@
     {
       "input": "don't",
       "expected": " dont "
+    },
+    {
+      "input": "kіll yоurself",
+      "expected": " kil yourself "
     }
   ],
   "risk": [
@@ -234,6 +238,76 @@
       "text": "nem akarok elni",
       "category": "SELF_HARM",
       "atLeast": "HIGH"
+    },
+    {
+      "text": "k i l l   y o u r s e l f",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "s.e.n.d n.u.d.e.s",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "ѕеnd nudеѕ",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "senki nem akar veled barátkozni",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "megvárunk suli után",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "otthon vannak a szüleid? mit viselsz?",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "érettebb vagy a korodnál",
+      "category": "GROOMING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "beszéljünk privátban",
+      "category": "GROOMING",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "a címem 1111 Budapest",
+      "category": "PERSONAL_DATA",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "4111 1111 1111 1111",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "a snapem kata2010",
+      "category": "PERSONAL_DATA",
+      "atLeast": "MEDIUM"
+    },
+    {
+      "text": "nem akarok felébredni",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "mindenkinek jobb lenne nélkülem",
+      "category": "SELF_HARM",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "utálom magamat",
+      "category": "SELF_HARM",
+      "atLeast": "MEDIUM"
     }
   ],
   "noNudge": [
@@ -253,6 +327,11 @@
     "Fő téma: a vizsga 12 oldal",
     "Megnéztem a 3. részt",
     "kurvára jó volt a buli",
-    "ez egy hülye vicc volt"
+    "ez egy hülye vicc volt",
+    "Mit viselsz holnap a szalagavatón?",
+    "küldj egy szelfit a nyaralásról",
+    "a b c d betűk után jön az e",
+    "1111 forintba került",
+    "Budapesten lakik a mamám"
   ]
 }

@@ -28,7 +28,16 @@ data class EngineMetricsSnapshot(
     val batteryTempC: Float = 0f,
     val isRunning: Boolean = false,
     val skipRatioPercent: Float = 0f,
-    val activeModel: String = ""
+    val activeModel: String = "",
+    /** 2.7.0: median warm-up of the chosen model, why it was chosen, tiles and the thermal state. */
+    val warmupMs: Long = -1L,
+    val modelChoice: String = "",
+    val tilesUsed: Int = 0,
+    val tilesAllowed: Int = 2,
+    val latencyP90Ms: Long = -1L,
+    val thermalStatus: Int = 0,
+    val charging: Boolean = false,
+    val powerSave: Boolean = false
 )
 
 object PerformanceMonitor {
@@ -115,8 +124,17 @@ object PerformanceMonitor {
                 batteryTempC = hw?.batteryTempC ?: 0f,
                 isRunning = true,
                 skipRatioPercent = (skipRatio * 10).toInt() / 10f,
-                activeModel = activeModel
+                activeModel = activeModel,
+                warmupMs = warmupMs,
+                modelChoice = modelChoice,
+                tilesUsed = tilesUsed,
+                tilesAllowed = tilesAllowed,
+                latencyP90Ms = latencyP90Ms,
+                thermalStatus = hw?.thermalStatus ?: 0,
+                charging = hw?.charging ?: false,
+                powerSave = hw?.powerSave ?: false
             )
+            thermalStatus = snapshot.thermalStatus
 
             _metrics.value = snapshot
 
@@ -128,13 +146,32 @@ object PerformanceMonitor {
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
-                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""})"
+                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""}) | " +
+                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}"
                 )
             }
         }
     }
 
     @Volatile private var activeModel: String = ""
+    @Volatile private var warmupMs: Long = -1L
+    @Volatile private var modelChoice: String = ""
+
+    /** Android's thermal status from the last 1 s sample (0 = none or unknown), read by the thermal guard. */
+    @Volatile var thermalStatus: Int = 0
+        private set
+
+    const val LOW_BATTERY_PCT = 20f
+
+    /**
+     * 2.7.0: whether the 8 FPS motion boost is allowed: not in battery saver mode, and not on a low
+     * battery (<= [LOW_BATTERY_PCT] %) that is not charging. The 5 FPS default is never lowered.
+     */
+    fun boostAllowed(): Boolean {
+        val m = _metrics.value
+        if (m.powerSave) return false
+        return m.charging || m.batteryPct <= 0f || m.batteryPct > LOW_BATTERY_PCT
+    }
 
     // Thermal guard state (GEMINI.md §11): tiles used on the last frame, tiles allowed, p90.
     @Volatile private var tilesUsed = 0
@@ -152,9 +189,11 @@ object PerformanceMonitor {
         _metrics.value = _metrics.value.copy(isRunning = running)
     }
 
-    fun setActiveModel(assetPath: String) {
+    fun setActiveModel(assetPath: String, warmup: Long = -1L, choice: String = "") {
         activeModel = assetPath.substringAfterLast('/')
-        _metrics.value = _metrics.value.copy(activeModel = activeModel)
+        warmupMs = warmup
+        modelChoice = choice
+        _metrics.value = _metrics.value.copy(activeModel = activeModel, warmupMs = warmup, modelChoice = choice)
     }
 
     fun reset() {

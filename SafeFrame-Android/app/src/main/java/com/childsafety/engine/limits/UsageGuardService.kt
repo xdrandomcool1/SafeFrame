@@ -100,7 +100,9 @@ class UsageGuardService : Service() {
         if (now - usageCheckedAt > USAGE_REFRESH_MS) {
             usedMinutes = repo.today(now).totalMinutes
             usageCheckedAt = now
-            showTimeLeft(LimitPolicy.minutesLeft(state, usedMinutes, now), state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now))
+            val left = LimitPolicy.minutesLeft(state, usedMinutes, now)
+            showTimeLeft(left, LimitPolicy.limitToday(state, now))
+            warnAhead(state, left, now)
         }
         if (now - syncedAt > SYNC_MS && FamilySync.isPaired) {
             syncedAt = now
@@ -126,6 +128,50 @@ class UsageGuardService : Service() {
         }
         return POLL_MS
     }
+
+    /**
+     * 2.7.0: a heads-up once a day when [LIMIT_WARN_MINUTES] are left and [DOWNTIME_WARN_MINUTES]
+     * before downtime starts, so neither comes as a surprise in the middle of something.
+     */
+    private fun warnAhead(state: com.childsafety.engine.family.FamilyState, left: Int?, now: Long) {
+        val day = LimitPolicy.dayKey(now)
+        if (left != null && left in 1..LIMIT_WARN_MINUTES && limitWarnDay != day) {
+            limitWarnDay = day
+            notifyAhead(WARN_LIMIT_ID, getString(R.string.guard_warn_limit_title, left), getString(R.string.guard_warn_limit_text))
+        }
+        val untilDowntime = LimitPolicy.minutesUntilDowntime(state, now)
+        if (untilDowntime != null && untilDowntime in 1..DOWNTIME_WARN_MINUTES && downtimeWarnDay != day) {
+            downtimeWarnDay = day
+            notifyAhead(
+                WARN_DOWNTIME_ID,
+                getString(R.string.guard_warn_downtime_title, untilDowntime),
+                getString(R.string.guard_warn_downtime_text)
+            )
+        }
+    }
+
+    private fun notifyAhead(id: Int, title: String, text: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_AHEAD, getString(R.string.guard_channel_ahead), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(
+            id,
+            NotificationCompat.Builder(this, CHANNEL_AHEAD)
+                .setSmallIcon(R.drawable.ic_stat_safeframe)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setTimeoutAfter(15 * 60_000L)
+                .build()
+        )
+    }
+
+    private var limitWarnDay = 0L
+    private var downtimeWarnDay = 0L
 
     /** "Ma még 35 perc" with a bar: the counterpart of the iOS Live Activity, updated locally. */
     private fun showTimeLeft(left: Int?, limit: Int) {
@@ -177,7 +223,12 @@ class UsageGuardService : Service() {
 
     companion object {
         private const val CHANNEL = "safeframe_guard"
+        private const val CHANNEL_AHEAD = "safeframe_ahead"
         private const val NOTIFICATION_ID = 4201
+        private const val WARN_LIMIT_ID = 4202
+        private const val WARN_DOWNTIME_ID = 4203
+        const val LIMIT_WARN_MINUTES = 5
+        const val DOWNTIME_WARN_MINUTES = 10
         private const val POLL_MS = 4_000L
         private const val IDLE_MS = 15_000L
         private const val USAGE_REFRESH_MS = 60_000L

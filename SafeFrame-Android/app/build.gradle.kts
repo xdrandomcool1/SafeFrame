@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 55
-        versionName = "2.6.0"
+        versionCode = 56
+        versionName = "2.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -35,6 +35,15 @@ android {
             val value = System.getenv(key) ?: localProps.getProperty(key, "")
             buildConfigField("String", key, "\"$value\"")
         }
+        // 2.7.0: the model files are pinned by SHA-256 at build time (PreciseSpatialDetector checks
+        // them before loading); a missing file leaves the pin empty and the check is skipped.
+        fun modelSha(name: String): String {
+            val f = file("src/main/assets/models/$name")
+            if (!f.exists()) return ""
+            return MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        }
+        buildConfigField("String", "MODEL_INT8_SHA256", "\"${modelSha("nudenet_320n_int8.onnx")}\"")
+        buildConfigField("String", "MODEL_FP32_SHA256", "\"${modelSha("nudenet_320n.onnx")}\"")
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {

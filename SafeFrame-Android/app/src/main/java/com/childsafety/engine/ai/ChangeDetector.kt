@@ -19,6 +19,8 @@ class ChangeDetector(
     companion object {
         private const val BLOCK_COLS = 8
         private const val BLOCK_ROWS = 8
+        /** Luma spread (0..255) at or under which a frame counts as one flat colour. */
+        const val BLANK_LUMA_SPREAD = 3
     }
 
     private val totalPixels = lowResWidth * lowResHeight
@@ -45,6 +47,14 @@ class ChangeDetector(
         private set
 
     /**
+     * 2.7.0: the last frame was one flat colour (brightest and darkest pixel within
+     * [BLANK_LUMA_SPREAD]): a screen turning off, a FLAG_SECURE app that captures black, a loading
+     * page. There is nothing to cover, so the cascade skips the model on it.
+     */
+    var lastFrameBlank: Boolean = false
+        private set
+
+    /**
      * Inspects a downscaled preview bitmap.
      * Returns true if visual content changed significantly compared to previous frame.
      */
@@ -66,6 +76,8 @@ class ChangeDetector(
     internal fun evaluatePixels(pixels: IntArray): Boolean {
         val prev = previousLumaBuffer
         java.util.Arrays.fill(blockSums, 0L)
+        var minLuma = 255
+        var maxLuma = 0
 
         var i = 0
         for (row in 0 until lowResHeight) {
@@ -77,6 +89,8 @@ class ChangeDetector(
                 val b = pixel and 0xFF
                 // Integer luma (BT.601 weights scaled by 1024): no division
                 val y = (306 * r + 601 * g + 117 * b) shr 10
+                if (y < minLuma) minLuma = y
+                if (y > maxLuma) maxLuma = y
                 currentLumaBuffer[i] = y.toByte()
                 if (prev != null) {
                     val idx = rowBase + blockColOf[col]
@@ -85,6 +99,8 @@ class ChangeDetector(
                 i++
             }
         }
+
+        lastFrameBlank = maxLuma - minLuma <= BLANK_LUMA_SPREAD
 
         if (prev == null) {
             // First frame: initialize buffer
@@ -117,5 +133,6 @@ class ChangeDetector(
     fun reset() {
         previousLumaBuffer = null
         consecutiveStaticFrames = 0
+        lastFrameBlank = false
     }
 }

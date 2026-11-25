@@ -73,7 +73,13 @@ object DetectionMath {
      */
     fun greedyNms(
         score: FloatArray, l: FloatArray, t: FloatArray, r: FloatArray, b: FloatArray,
-        count: Int, iouThreshold: Float, order: IntArray, keepOut: IntArray, maxKeep: Int
+        count: Int, iouThreshold: Float, order: IntArray, keepOut: IntArray, maxKeep: Int,
+        /**
+         * 2.7.0: optional group per candidate (the body part, [TemporalConfirm.part]). A box only
+         * suppresses boxes of its own group, so a strong "belly" box can no longer swallow an
+         * overlapping, weaker bare-genitalia box that the rules would mask on its own.
+         */
+        group: IntArray? = null
     ): Int {
         // Insertion sort by score: candidate counts are small (typically < 50).
         for (i in 0 until count) {
@@ -91,6 +97,7 @@ object DetectionMath {
             var suppressed = false
             for (k in 0 until kept) {
                 val s = keepOut[k]
+                if (group != null && group[s] != group[c]) continue
                 if (iou(l[s], t[s], r[s], b[s], l[c], t[c], r[c], b[c]) > iouThreshold) {
                     suppressed = true
                     break
@@ -276,16 +283,31 @@ object MaskRules {
     const val SKIP_SIZE = 3
     /** Would be masked, but it is weak and the previous frame did not have it (TemporalConfirm). */
     const val SKIP_UNCONFIRMED = 4
+    /** 2.7.0: a very long, thin box (a text line, a banner), not a body part. */
+    const val SKIP_SHAPE = 5
 
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f
 
+    /**
+     * 2.7.0 shape rule: a box whose long side is more than this times its short side (in screen
+     * pixels) is a line of text or a banner. NudeNet body-part boxes stay well under 4:1.
+     */
+    const val MAX_ASPECT = 6f
+
     fun isExplicitExposed(cls: Int) = cls == 4 || cls == 14 || cls == 6
 
-    fun decide(cls: Int, score: Float, area: Float, skin: Float, classThreshold: Float, t: DetectionTuning): Int {
+    /** Long side / short side of a box of [w] x [h] pixels (1 for an empty one). */
+    fun aspect(w: Float, h: Float): Float {
+        val short = minOf(w, h)
+        return if (short <= 0f) 1f else maxOf(w, h) / short
+    }
+
+    fun decide(cls: Int, score: Float, area: Float, skin: Float, classThreshold: Float, t: DetectionTuning, aspect: Float = 1f): Int {
         if (score < classThreshold) return BELOW
         if (isExplicitExposed(cls) && score >= EXPLICIT_ALWAYS) return MASK
         if (score < SizeRule.threshold(classThreshold, area, t)) return SKIP_SIZE
+        if (aspect > MAX_ASPECT) return SKIP_SHAPE
         // skin < 0: black-and-white or empty box, colour decides nothing: keep the mask.
         if (skin >= 0f && skin < SkinTone.minSkinFor(cls, t.minSkin, t.minSkinTorso)) return SKIP_SKIN
         return MASK
@@ -315,6 +337,9 @@ class ThermalGuard {
         const val WINDOW = 30
         /** Fewer samples than this: the latency does not decide yet. */
         const val MIN_SAMPLES = 10
+        /** PowerManager.THERMAL_STATUS_MODERATE / _SEVERE (API 29), as plain numbers for the JVM tests. */
+        const val STATUS_MODERATE = 2
+        const val STATUS_SEVERE = 3
     }
 
     private val samples = LongArray(WINDOW)
@@ -348,14 +373,18 @@ class ThermalGuard {
         return scratch[((count - 1) * 9) / 10]
     }
 
-    /** Re-decides with the current battery temperature; returns the tiles allowed. */
+    /**
+     * Re-decides with the current battery temperature and (2.7.0) Android's own thermal status
+     * (PowerManager.THERMAL_STATUS_*, 0 = unknown/none): SEVERE or worse drops to one tile at once,
+     * two tiles come back only below MODERATE. Returns the tiles allowed.
+     */
     @Synchronized
-    fun update(batteryTempC: Float): Int {
+    fun update(batteryTempC: Float, thermalStatus: Int = 0): Int {
         val p90 = p90()
         p90Ms = p90
         val known = batteryTempC > 0f
-        val hot = (known && batteryTempC > HOT_C) || p90 > SLOW_P90_MS
-        val cool = (!known || batteryTempC < COOL_C) && p90 in 0 until FAST_P90_MS
+        val hot = (known && batteryTempC > HOT_C) || p90 > SLOW_P90_MS || thermalStatus >= STATUS_SEVERE
+        val cool = (!known || batteryTempC < COOL_C) && p90 in 0 until FAST_P90_MS && thermalStatus < STATUS_MODERATE
         tiles = when {
             hot -> 1
             cool -> 2
@@ -380,6 +409,20 @@ class TemporalConfirm(private val capacity: Int = 64) {
         const val MATCH_IOU = 0.30f
         /** Longer than the slowest scan frequency (one frame every 2 s) plus jitter. */
         const val MAX_GAP_MS = 2_500L
+
+        /** Sizes within this share of each other count as "the same box" for [scrolled]. */
+        const val SCROLL_SIZE_TOLERANCE = 0.30f
+
+        /** The same box moved by a scroll (see [seenBefore]). Pure. */
+        fun scrolled(l1: Float, t1: Float, r1: Float, b1: Float, l2: Float, t2: Float, r2: Float, b2: Float): Boolean {
+            val w1 = r1 - l1; val h1 = b1 - t1; val w2 = r2 - l2; val h2 = b2 - t2
+            if (w1 <= 0f || h1 <= 0f || w2 <= 0f || h2 <= 0f) return false
+            if (kotlin.math.abs(w1 - w2) > SCROLL_SIZE_TOLERANCE * maxOf(w1, w2)) return false
+            if (kotlin.math.abs(h1 - h2) > SCROLL_SIZE_TOLERANCE * maxOf(h1, h2)) return false
+            val dx = kotlin.math.abs((l1 + r1) - (l2 + r2)) / 2f
+            val dy = kotlin.math.abs((t1 + b1) - (t2 + b2)) / 2f
+            return dx <= 0.25f * maxOf(w1, w2) && dy <= maxOf(h1, h2)
+        }
 
         /** Body part of a NudeNet class: covered and exposed of the same part match. */
         fun part(cls: Int): Int = when (cls) {
@@ -413,11 +456,17 @@ class TemporalConfirm(private val capacity: Int = 64) {
         if (prevAt == Long.MIN_VALUE || now - prevAt > MAX_GAP_MS) prevCount = 0
     }
 
-    /** Whether the previous frame had a box of the same body part over this one. */
+    /**
+     * Whether the previous frame had a box of the same body part over this one, or (2.7.0) the
+     * same box moved by a scroll: about the same size, at most one box height up or down and a
+     * quarter width sideways. At 2 FPS a scrolled image no longer overlaps itself enough for IoU.
+     */
     fun seenBefore(cls: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
         val part = part(cls)
         for (i in 0 until prevCount) {
-            if (prevPart[i] == part && DetectionMath.iou(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b) >= MATCH_IOU) return true
+            if (prevPart[i] != part) continue
+            if (DetectionMath.iou(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b) >= MATCH_IOU) return true
+            if (scrolled(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b)) return true
         }
         return false
     }

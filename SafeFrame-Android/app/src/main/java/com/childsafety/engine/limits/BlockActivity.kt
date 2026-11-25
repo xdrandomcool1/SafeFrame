@@ -68,7 +68,7 @@ class BlockActivity : ComponentActivity() {
         setContent {
             SafeFrameTheme {
                 val state by FamilyStore.state.collectAsStateWithLifecycle()
-                val pending = state.requests.any { it.status == RequestStatus.PENDING }
+                val pending = state.requests.any { it.isOpen(System.currentTimeMillis()) }
                 var asking by remember { mutableStateOf(false) }
                 if (asking) RequestTimeSheet(onDismiss = { asking = false })
                 Column(Modifier.fillMaxSize().screenBackground()) {
@@ -119,12 +119,28 @@ class BlockActivity : ComponentActivity() {
                             color = Sf.colors.secondary,
                             textAlign = TextAlign.Center
                         )
+                        // 2.7.0: when it is over by itself ("Holnap 0:00-tól", "7:00-kor véget ér").
+                        LimitPolicy.unlockAt(state, reason, System.currentTimeMillis())?.let { at ->
+                            Spacer(Modifier.height(20.dp))
+                            val clock = android.text.format.DateFormat.getTimeFormat(this@BlockActivity).format(java.util.Date(at))
+                            val tomorrow = !android.text.format.DateUtils.isToday(at)
+                            com.childsafety.engine.ui.components.InfoChip(
+                                stringResource(if (tomorrow) R.string.block_unlock_tomorrow else R.string.block_unlock_today, clock),
+                                com.childsafety.engine.ui.theme.SfIcons.Clock
+                            )
+                        }
                     }
                     BottomActions {
                         if (!pending && reason != LimitPolicy.Block.CATEGORY) {
                             PrimaryButton(stringResource(R.string.child_ask_more), { asking = true })
                         }
                         SecondaryButton(stringResource(R.string.block_home), ::goHome)
+                        // 2.7.0: help is one tap away on the block screen too; the call is never blocked.
+                        SecondaryButton(stringResource(R.string.help_line_title), {
+                            runCatching {
+                                startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:116111")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }, color = Sf.colors.secondary)
                     }
                 }
             }

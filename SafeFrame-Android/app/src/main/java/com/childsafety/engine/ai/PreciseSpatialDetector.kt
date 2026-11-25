@@ -87,6 +87,20 @@ class PreciseSpatialDetector(
         }
 
         private const val MODEL_RETRY_INTERVAL_MS = 30_000L
+        /** 2.7.0: this many failed runs in a row and the session is rebuilt (self-heal). */
+        private const val MAX_CONSECUTIVE_FAILURES = 5
+
+        /**
+         * 2.7.0: SHA-256 of the model files, computed from the assets at build time. A model whose
+         * bytes differ (a wrong or damaged file in a build) is not loaded; the other one is tried.
+         */
+        private val EXPECTED_SHA256 = mapOf(
+            "models/nudenet_320n_int8.onnx" to com.childsafety.engine.BuildConfig.MODEL_INT8_SHA256,
+            "models/nudenet_320n.onnx" to com.childsafety.engine.BuildConfig.MODEL_FP32_SHA256
+        )
+
+        fun sha256Hex(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
     private var ortEnv: OrtEnvironment? = null
@@ -97,6 +111,19 @@ class PreciseSpatialDetector(
     /** Asset path of the model that is actually running ("" until loaded). */
     @Volatile var activeModelName: String = ""
         private set
+
+    /** 2.7.0: median warm-up latency of the chosen model, and why it was chosen. */
+    @Volatile var warmupMs: Long = -1L
+        private set
+    @Volatile var modelChoice: ModelChoice = ModelChoice.NONE
+        private set
+
+    enum class ModelChoice { NONE, INT8, FP32_FASTER, FP32_FALLBACK }
+
+    private var consecutiveFailures = 0
+    // Frame size of the current detect() call, for the box shape in screen pixels.
+    private var frameW = 1
+    private var frameH = 1
 
     // Input: CHW float tensor over a reusable direct buffer. The padding area of
     // inputArray is written once per geometry change, only the content rect per frame.
@@ -140,6 +167,8 @@ class PreciseSpatialDetector(
     private val candCls = IntArray(MAX_CANDIDATES)
     /** Skin share in each candidate's box (SkinTone.ratio, -1 = colour cannot decide). */
     private val candSkin = FloatArray(MAX_CANDIDATES)
+    /** Body part of each candidate (TemporalConfirm.part): the NMS groups by it (2.7.0). */
+    private val candPart = IntArray(MAX_CANDIDATES)
     private val nmsOrder = IntArray(MAX_CANDIDATES)
     private val nmsKeep = IntArray(MAX_DETECTIONS)
     private val faceL = FloatArray(MAX_FACES)
@@ -174,17 +203,20 @@ class PreciseSpatialDetector(
             var chosen: OrtSession? = null
             var chosenName = ""
             var chosenMs = Long.MAX_VALUE
+            var choice = ModelChoice.NONE
 
             createSession(env, primaryOnnxAssetPath)?.let { s ->
                 val ms = warmUp(s)
-                if (ms >= 0) { chosen = s; chosenName = primaryOnnxAssetPath; chosenMs = ms } else s.close()
+                if (ms >= 0) { chosen = s; chosenName = primaryOnnxAssetPath; chosenMs = ms; choice = ModelChoice.INT8 } else s.close()
             }
             if (chosen == null || chosenMs > INT8_SLOW_THRESHOLD_MS) {
+                val primaryFailed = chosen == null
                 createSession(env, fallbackOnnxAssetPath)?.let { s ->
                     val ms = warmUp(s)
                     if (ms >= 0 && ms < chosenMs) {
                         chosen?.close()
                         chosen = s; chosenName = fallbackOnnxAssetPath; chosenMs = ms
+                        choice = if (primaryFailed) ModelChoice.FP32_FALLBACK else ModelChoice.FP32_FASTER
                     } else {
                         s.close()
                     }
@@ -195,6 +227,9 @@ class PreciseSpatialDetector(
             bindIo(session)
             ortSession = session
             activeModelName = chosenName
+            warmupMs = chosenMs
+            modelChoice = choice
+            consecutiveFailures = 0
             return true
         } catch (t: Throwable) {
             return false
@@ -213,6 +248,9 @@ class PreciseSpatialDetector(
                 setInterOpNumThreads(1)
             }
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            // Pinned at build time; an empty pin (model missing at build) skips the check.
+            val expected = EXPECTED_SHA256[assetPath].orEmpty()
+            if (expected.isNotEmpty() && sha256Hex(bytes) != expected) return null
             env.createSession(bytes, options)
         } catch (t: Throwable) {
             null
@@ -316,6 +354,8 @@ class PreciseSpatialDetector(
         // The remote config or the thermal guard may allow only one.
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
+        frameW = srcW.coerceAtLeast(1)
+        frameH = srcH.coerceAtLeast(1)
         val tiles = min(FrameTiling.tileCount(srcW, srcH), min(tuning.tiles, thermal.tiles))
         lastTiles = tiles
         val vertical = srcH >= srcW
@@ -343,17 +383,27 @@ class PreciseSpatialDetector(
             }
             detections = finish(count, logging, tuning, tiles)
             temporal.end()
+            consecutiveFailures = 0
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
             temporal.reset()
+            // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
+            // in the background (the policy keeps the last masks meanwhile).
+            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                consecutiveFailures = 0
+                try { ortSession?.close() } catch (_: Throwable) { }
+                ortSession = null
+                activeModelName = ""
+                lastLoadAttemptMs = 0L
+            }
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
         if (!inferenceFailed) {
             val tempC = PerformanceMonitor.metrics.value.batteryTempC
             thermal.addLatency(latencyMs, tiles)
-            val allowed = thermal.update(tempC)
+            val allowed = thermal.update(tempC, PerformanceMonitor.thermalStatus)
             PerformanceMonitor.setTiles(tiles, allowed, thermal.p90Ms)
             if (logging) DetectionLog.latency(latencyMs, tempC, allowed)
         }
@@ -429,8 +479,9 @@ class PreciseSpatialDetector(
             if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
 
             // High-confidence detections are never suppressed as portrait false
-            // alarms: a missed explicit region is worse than an extra mask.
-            if (best < 0.55f && isPortraitFalseAlarm(l, t, r, b, cls, best, faceCount)) continue
+            // alarms: a missed explicit region is worse than an extra mask. From 2.7.0 bare
+            // genitalia/anus never are: a face in the same picture does not make them a portrait.
+            if (best < 0.55f && !MaskRules.isExplicitExposed(cls) && isPortraitFalseAlarm(l, t, r, b, cls, best, faceCount)) continue
 
             var slot = count
             if (count >= MAX_CANDIDATES) {
@@ -442,7 +493,7 @@ class PreciseSpatialDetector(
             } else {
                 count++
             }
-            candScore[slot] = best; candCls[slot] = cls
+            candScore[slot] = best; candCls[slot] = cls; candPart[slot] = TemporalConfirm.part(cls)
             candL[slot] = l; candT[slot] = t; candR[slot] = r; candB[slot] = b
             // Skin share inside the box, on this tile's letterbox content (contentPixels holds
             // it until the next tile is packed): model space minus the padding, stride drawWidth.
@@ -466,7 +517,7 @@ class PreciseSpatialDetector(
         val app = foregroundApp
 
         val kept = DetectionMath.greedyNms(
-            candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS
+            candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS, candPart
         )
         val result = ArrayList<DetectedObject>(kept)
         for (k in 0 until kept) {
@@ -476,7 +527,8 @@ class PreciseSpatialDetector(
             val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
             // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
             val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
-            var decision = MaskRules.decide(cls, score, area, candSkin[i], th, tuning)
+            val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
+            var decision = MaskRules.decide(cls, score, area, candSkin[i], th, tuning, aspect)
             if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
             if (decision == MaskRules.MASK && temporal.mustWait(
                     cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
@@ -513,6 +565,15 @@ class PreciseSpatialDetector(
             }
         }
         return false
+    }
+
+    /**
+     * 2.7.0: forgets the previous frame's boxes, e.g. when another app comes to the front, so a
+     * box in the old app can never "confirm" a weak one in the new app.
+     */
+    @Synchronized
+    fun resetTemporal() {
+        temporal.reset()
     }
 
     @Synchronized

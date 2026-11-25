@@ -9,6 +9,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.NotificationImportant
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Lock
@@ -187,6 +190,37 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             }
         }
 
+        // 2.7.0: when signals may ring on the parent's phone. High-risk ones always do.
+        if (state.role == DeviceRole.PARENT) {
+            InsetGroup(header = stringResource(R.string.settings_notify_header), footer = stringResource(R.string.settings_notify_footer)) {
+                ToggleRow(
+                    title = stringResource(R.string.settings_quiet_hours),
+                    subtitle = stringResource(R.string.settings_quiet_hours_sub),
+                    icon = Icons.Outlined.DoNotDisturbOn,
+                    checked = state.notify.quietHours,
+                    onCheckedChange = { v -> FamilyStore.update { it.copy(notify = it.notify.copy(quietHours = v)) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    title = stringResource(R.string.settings_only_high),
+                    subtitle = stringResource(R.string.settings_only_high_sub),
+                    icon = Icons.Outlined.NotificationImportant,
+                    checked = state.notify.onlyHigh,
+                    onCheckedChange = { v -> FamilyStore.update { it.copy(notify = it.notify.copy(onlyHigh = v)) } }
+                )
+            }
+        }
+
+        InsetGroup {
+            ToggleRow(
+                title = stringResource(R.string.settings_haptics),
+                subtitle = stringResource(R.string.settings_haptics_sub),
+                icon = Icons.Outlined.Vibration,
+                checked = state.haptics,
+                onCheckedChange = { v -> FamilyStore.update { it.copy(haptics = v) } }
+            )
+        }
+
         if (state.role == DeviceRole.PARENT) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
 
         DiagnosticsSection(state)
@@ -251,7 +285,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             title = { Text(stringResource(R.string.settings_child_name)) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true) },
             confirmButton = {
-                TextButton(onClick = { FamilyStore.update { it.copy(childName = name.trim()) }; editName = false }) {
+                TextButton(onClick = { FamilyStore.update { it.copy(childName = com.childsafety.engine.family.cleanChildName(name)) }; editName = false }) {
                     Text(stringResource(R.string.action_save), color = Sf.colors.accent)
                 }
             },

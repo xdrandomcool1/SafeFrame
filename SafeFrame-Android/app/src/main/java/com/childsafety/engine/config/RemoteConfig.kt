@@ -19,6 +19,7 @@ object RemoteConfig {
     private const val PREFS = "sf_remote_config"
     private const val KEY_JSON = "json"
     private const val KEY_FETCHED_AT = "fetched_at"
+    private const val KEY_ETAG = "etag"
     const val INTERVAL_MS = 3_600_000L
     /** After a failed fetch: try again in 10 minutes, not on every frame. */
     private const val RETRY_MS = 600_000L
@@ -55,22 +56,31 @@ object RemoteConfig {
     }
 
     private fun fetch() {
-        val request = Request.Builder().url("$baseUrl/app/android/config").build()
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 2.7.0: the relay answers 304 when nothing changed (relay 1.7.0+), so the hourly look is a few bytes.
+        val etag = prefs.getString(KEY_ETAG, null)?.takeIf { prefs.contains(KEY_JSON) }
+        val request = Request.Builder().url("$baseUrl/app/android/config")
+            .apply { if (etag != null) header("If-None-Match", etag) }
+            .build()
         client.newCall(request).execute().use { res ->
             val now = System.currentTimeMillis()
-            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             when {
+                res.code == 304 -> {
+                    prefs.edit().putLong(KEY_FETCHED_AT, now).apply()
+                    nextFetchAt = now + INTERVAL_MS
+                }
                 res.isSuccessful -> {
                     val text = res.body?.string().orEmpty()
                     val tuning = parse(JSONObject(text))
                     DetectionTuning.current = tuning
-                    prefs.edit().putString(KEY_JSON, text).putLong(KEY_FETCHED_AT, now).apply()
+                    prefs.edit().putString(KEY_JSON, text).putLong(KEY_FETCHED_AT, now)
+                        .putString(KEY_ETAG, res.header("ETag")).apply()
                     nextFetchAt = now + INTERVAL_MS
                 }
                 // No config published: back to the built-in defaults.
                 res.code == 404 -> {
                     DetectionTuning.current = DetectionTuning.DEFAULT
-                    prefs.edit().remove(KEY_JSON).putLong(KEY_FETCHED_AT, now).apply()
+                    prefs.edit().remove(KEY_JSON).remove(KEY_ETAG).putLong(KEY_FETCHED_AT, now).apply()
                     nextFetchAt = now + INTERVAL_MS
                 }
                 else -> Unit // keep the cached one, retry in RETRY_MS

@@ -19,6 +19,8 @@ object FamilyStore {
     private const val KEY_STATE = "state"
     private const val MAX_SIGNALS = 200
     private const val SIGNAL_DEDUP_MS = 10 * 60_000L
+    /** 2.7.0: signals and answered requests older than this are forgotten (privacy, smaller state). */
+    const val RETENTION_MS = 30L * 24 * 3_600_000L
 
     private var prefs: SharedPreferences? = null
     private val _state = MutableStateFlow(FamilyState())
@@ -30,8 +32,29 @@ object FamilyStore {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         _state.value = p.getString(KEY_STATE, null)?.let { runCatching { decode(JSONObject(it)) }.getOrNull() }
+            ?.let { prune(it, System.currentTimeMillis()) }
             ?: FamilyState()
     }
+
+    /**
+     * Drops signals and finished requests older than [RETENTION_MS] and marks requests nobody
+     * answered within [TimeRequest.EXPIRY_MS] as expired. Pure; applied on load and on new requests.
+     */
+    fun prune(s: FamilyState, now: Long): FamilyState {
+        val signals = s.signals.filter { now - it.atMillis < RETENTION_MS }
+        val requests = s.requests
+            .filter { it.status == RequestStatus.PENDING || now - it.requestedAt < RETENTION_MS }
+            .map { if (it.isStale(now)) it.copy(status = RequestStatus.EXPIRED) else it }
+        return if (signals.size == s.signals.size && requests == s.requests) s else s.copy(signals = signals, requests = requests)
+    }
+
+    /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
+    fun countCovered(now: Long = System.currentTimeMillis()) = update { s ->
+        val today = LimitPolicy.dayKey(now)
+        s.copy(coveredToday = (if (s.coveredDay == today) s.coveredToday else 0) + 1, coveredDay = today)
+    }
+
+    fun coveredToday(s: FamilyState, now: Long): Int = if (s.coveredDay == LimitPolicy.dayKey(now)) s.coveredToday else 0
 
     @Synchronized
     fun update(transform: (FamilyState) -> FamilyState) {
@@ -59,7 +82,8 @@ object FamilyStore {
     }
 
     /** The child asks for any number of minutes (clamped to 5–120); one pending request at a time. */
-    fun requestMoreTime(minutes: Int, reason: RequestReason? = null, now: Long = System.currentTimeMillis()) = update { s ->
+    fun requestMoreTime(minutes: Int, reason: RequestReason? = null, now: Long = System.currentTimeMillis()) = update { raw ->
+        val s = prune(raw, now) // a request nobody answered for 2 hours no longer blocks a new one
         val m = minutes.coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         if (s.requests.any { it.status == RequestStatus.PENDING }) s
         else s.copy(requests = (listOf(TimeRequest(now, m, now, reason = reason)) + s.requests).take(50))
@@ -68,6 +92,8 @@ object FamilyStore {
     /** The parent approves (optionally with a different amount) or declines. */
     fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis()) {
         val request = _state.value.requests.firstOrNull { it.id == id } ?: return
+        // Answered once: a late retry never grants twice (an expired request may still be answered).
+        if (request.status != RequestStatus.PENDING && request.status != RequestStatus.EXPIRED) return
         val granted = (grantedMinutes ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         update { s ->
             s.copy(requests = s.requests.map {
@@ -98,6 +124,8 @@ object FamilyStore {
             put("dtOn", s.limits.downtime.enabled)
             put("allowed", JSONArray(s.limits.alwaysAllowed.toList()))
             put("blocked", JSONArray(s.limits.blockedCategories.map { it.name }))
+            put("weekend", s.limits.weekendLimitMinutes)
+            put("dtWeekends", s.limits.downtimeWeekends)
         })
         put("agreement", JSONObject().apply {
             put("rules", JSONArray(s.agreement.rules))
@@ -128,6 +156,21 @@ object FamilyStore {
         s.location?.let {
             put("loc", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy).put("spd", it.speed).put("t", it.atMillis))
         }
+        put("seenAt", s.signalsSeenAt)
+        put("child", JSONObject().apply {
+            val c = s.child
+            put("seen", c.lastSeenAt)
+            c.batteryPct?.let { put("bat", it) }
+            c.charging?.let { put("chg", it) }
+            c.versionCode?.let { put("vc", it) }
+            c.versionName?.let { put("vn", it) }
+            put("week", JSONArray(c.week))
+            c.coveredToday?.let { put("cov", it) }
+        })
+        put("covered", s.coveredToday)
+        put("coveredDay", s.coveredDay)
+        put("notify", JSONObject().put("quiet", s.notify.quietHours).put("high", s.notify.onlyHigh))
+        put("haptics", s.haptics)
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -142,7 +185,9 @@ object FamilyStore {
                 downtime = Schedule(l.optInt("dtStart", 21 * 60), l.optInt("dtEnd", 7 * 60), l.optBoolean("dtOn", true)),
                 alwaysAllowed = l.optJSONArray("allowed").strings().toSet(),
                 blockedCategories = l.optJSONArray("blocked").strings()
-                    .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet()
+                    .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet(),
+                weekendLimitMinutes = l.optInt("weekend", Limits.SAME_AS_WEEKDAY),
+                downtimeWeekends = l.optBoolean("dtWeekends", true)
             ),
             agreement = Agreement(
                 rules = a.optJSONArray("rules").strings(),
@@ -175,9 +220,28 @@ object FamilyStore {
             childUsageAccess = if (o.has("childUsage")) o.optBoolean("childUsage") else null,
             location = o.optJSONObject("loc")?.let {
                 ChildLocation(it.optDouble("lat"), it.optDouble("lon"), it.optDouble("acc"), it.optDouble("spd", -1.0), it.optLong("t"))
-            }
+            },
+            signalsSeenAt = o.optLong("seenAt"),
+            child = o.optJSONObject("child")?.let { c ->
+                ChildStatus(
+                    lastSeenAt = c.optLong("seen"),
+                    batteryPct = if (c.has("bat")) c.optInt("bat") else null,
+                    charging = if (c.has("chg")) c.optBoolean("chg") else null,
+                    versionCode = if (c.has("vc")) c.optInt("vc") else null,
+                    versionName = c.optString("vn").ifBlank { null },
+                    week = c.optJSONArray("week").ints(),
+                    coveredToday = if (c.has("cov")) c.optInt("cov") else null
+                )
+            } ?: ChildStatus(),
+            coveredToday = o.optInt("covered"),
+            coveredDay = o.optLong("coveredDay"),
+            notify = o.optJSONObject("notify")?.let { NotifyPrefs(it.optBoolean("quiet"), it.optBoolean("high")) } ?: NotifyPrefs(),
+            haptics = o.optBoolean("haptics", true)
         )
     }
+
+    private fun JSONArray?.ints(): List<Int> =
+        if (this == null) emptyList() else (0 until length()).map { optInt(it) }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E): E =
         enumValues<E>().firstOrNull { it.name == name } ?: fallback

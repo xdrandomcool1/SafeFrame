@@ -59,7 +59,7 @@ fun AgreementScreen(state: FamilyState, asParent: Boolean) {
                     onClick = if (asParent) ({ editing = i }) else null
                 )
             }
-            if (asParent) {
+            if (asParent && agreement.rules.size < com.childsafety.engine.family.Agreement.MAX_RULES) {
                 if (agreement.rules.isNotEmpty()) RowDivider(inset = false)
                 GroupRow(
                     title = stringResource(R.string.agreement_add),
@@ -105,6 +105,7 @@ fun AgreementScreen(state: FamilyState, asParent: Boolean) {
         RuleEditor(
             initial = agreement.rules.getOrNull(index) ?: "",
             canDelete = index >= 0,
+            existing = agreement.rules,
             onSave = { text ->
                 FamilyActions.edit {
                     val rules = it.agreement.rules.toMutableList()
@@ -139,22 +140,44 @@ private fun ConfirmRow(who: String, date: String?) {
 private fun RuleEditor(
     initial: String,
     canDelete: Boolean,
+    existing: List<String>,
     onSave: (String) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var text by rememberSaveable { mutableStateOf(initial) }
+    val max = com.childsafety.engine.family.Agreement.MAX_RULE_CHARS
+    // 2.7.0: ready-made rules for a new one, minus those already in the agreement.
+    val suggestions = androidx.compose.ui.res.stringArrayResource(R.array.agreement_suggestions)
+        .filter { s -> existing.none { it.equals(s, ignoreCase = true) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SfPalette.Sheet,
         title = { Text(stringResource(if (canDelete) R.string.agreement_edit else R.string.agreement_add)) },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(140) },
-                placeholder = { Text(stringResource(R.string.agreement_placeholder)) },
-                minLines = 2
-            )
+            androidx.compose.foundation.layout.Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(max) },
+                    placeholder = { Text(stringResource(R.string.agreement_placeholder)) },
+                    supportingText = { Text("${text.length} / $max", style = MaterialTheme.typography.labelSmall) },
+                    minLines = 2
+                )
+                if (!canDelete && suggestions.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.agreement_suggestions_title), style = MaterialTheme.typography.labelMedium, color = Sf.colors.secondary)
+                    Spacer(Modifier.height(8.dp))
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                    ) {
+                        suggestions.take(4).forEach { s ->
+                            com.childsafety.engine.ui.components.GlassChip(s, selected = text == s, onClick = { text = s })
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
             TextButton(onClick = { onSave(text.trim()) }, enabled = text.isNotBlank()) {

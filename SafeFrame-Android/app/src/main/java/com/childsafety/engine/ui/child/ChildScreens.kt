@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -70,9 +71,15 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val context = LocalContext.current
     val now = System.currentTimeMillis()
     val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
-    val limit = state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now)
+    val limit = LimitPolicy.limitToday(state, now)
+    // 2.7.0: the last 7 days, for the streak (read off the main thread, totals only).
+    val week by androidx.compose.runtime.produceState(emptyList<Int>(), usage.totalMinutes / 15) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.childsafety.engine.family.UsageRepository(context).week(now)
+        }
+    }
 
-    Page(title = stringResource(R.string.tab_today), eyebrow = state.childName.ifBlank { null }) {
+    Page(title = stringResource(R.string.tab_today), eyebrow = greeting(state.childName, now)) {
         val status = when {
             state.pauseUntil > now -> stringResource(R.string.child_paused)
             LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
@@ -109,15 +116,41 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 StatTile(stringResource(R.string.child_used_label), formatMinutes(usage.totalMinutes), Modifier.weight(1f))
                 StatTile(
                     stringResource(R.string.child_limit_label),
-                    if (state.limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limit),
+                    if (limit == 0) stringResource(R.string.limits_none) else formatMinutes(limit),
                     Modifier.weight(1f)
                 )
+            }
+            // 2.7.0: how long until downtime, from two hours before; and the days kept within the limit.
+            val untilDowntime = LimitPolicy.minutesUntilDowntime(state, now)
+            val streak = LimitPolicy.streak(state.limits, week, now)
+            if ((untilDowntime != null && untilDowntime <= 120) || streak >= 2) {
+                Spacer(Modifier.height(14.dp))
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (untilDowntime != null && untilDowntime <= 120) {
+                        com.childsafety.engine.ui.components.InfoChip(
+                            stringResource(R.string.child_downtime_in, formatClock(state.limits.downtime.startMinute), formatMinutes(untilDowntime)),
+                            SfIcons.Moon
+                        )
+                    }
+                    if (streak >= 2) {
+                        com.childsafety.engine.ui.components.InfoChip(
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.child_streak, streak, streak),
+                            Icons.Outlined.CheckCircle
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
 
         val latest = state.requests.firstOrNull()
-        val pending = latest?.status == RequestStatus.PENDING
+        // A request nobody answered for 2 hours is shown as expired, and the child may ask again.
+        val expired = latest != null && (latest.status == RequestStatus.EXPIRED || latest.isStale(now))
+        val pending = latest != null && latest.isOpen(now)
         // The answer arriving while the child watches: a success buzz for "yes", a soft one for "no".
         val haptics = com.childsafety.engine.ui.rememberHaptics()
         var seen by remember { mutableStateOf(latest?.id to latest?.status) }
@@ -132,25 +165,28 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         if (latest != null && now - latest.requestedAt < 24 * 3_600_000L) {
             InsetGroup {
                 GroupRow(
-                    title = when (latest.status) {
-                        RequestStatus.PENDING -> stringResource(R.string.child_request_pending, minutesPlural(latest.minutes))
-                        RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.grantedMinutes ?: latest.minutes))
-                        RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
+                    title = when {
+                        expired -> stringResource(R.string.child_request_expired)
+                        latest.status == RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.grantedMinutes ?: latest.minutes))
+                        latest.status == RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
+                        else -> stringResource(R.string.child_request_pending, minutesPlural(latest.minutes))
                     },
-                    subtitle = if (pending) stringResource(
-                        if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
-                        else R.string.child_request_pending_sub
-                    ) else null,
-                    icon = when (latest.status) {
-                        RequestStatus.PENDING -> Icons.Outlined.Schedule
-                        RequestStatus.APPROVED -> Icons.Outlined.CheckCircle
-                        RequestStatus.DENIED -> Icons.Outlined.Close
+                    subtitle = when {
+                        expired -> stringResource(R.string.child_request_expired_sub)
+                        pending -> stringResource(
+                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
+                            else R.string.child_request_pending_sub
+                        )
+                        else -> null
                     },
-                    iconTint = when (latest.status) {
-                        RequestStatus.APPROVED -> Sf.colors.ok
-                        RequestStatus.PENDING -> Sf.colors.secondary
-                        RequestStatus.DENIED -> Sf.colors.secondary
-                    }
+                    icon = when {
+                        expired -> Icons.Outlined.Schedule
+                        latest.status == RequestStatus.APPROVED -> Icons.Outlined.CheckCircle
+                        latest.status == RequestStatus.DENIED -> Icons.Outlined.Close
+                        else -> Icons.Outlined.Schedule
+                    },
+                    iconTint = if (latest.status == RequestStatus.APPROVED) Sf.colors.ok else Sf.colors.secondary,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
                 )
             }
         }
@@ -168,6 +204,18 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     leading = { com.childsafety.engine.ui.components.PlateMark() },
                     showChevron = true,
                     onClick = actions::startScreenProtection
+                )
+            }
+        } else if (state.protection.enabled) {
+            // 2.7.0: running is shown too, with today's count (the child sees what the parent sees).
+            val covered = FamilyStore.coveredToday(state, now)
+            InsetGroup {
+                GroupRow(
+                    title = stringResource(R.string.child_protection_running),
+                    subtitle = if (covered > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.covered_today, covered, covered)
+                    else stringResource(R.string.child_protection_running_sub),
+                    leading = { com.childsafety.engine.ui.components.PlateMark() },
+                    trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
                 )
             }
         }
@@ -192,6 +240,20 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     if (asking) {
         RequestTimeSheet(onDismiss = { asking = false })
     }
+}
+
+/** 2.7.0: "Jó reggelt, Bence" by the time of day; the name alone when it is not set. */
+@Composable
+fun greeting(name: String, now: Long): String? {
+    val hour = LimitPolicy.minuteOfDay(now) / 60
+    val res = when (hour) {
+        in 5..9 -> R.string.greeting_morning
+        in 10..17 -> R.string.greeting_day
+        in 18..21 -> R.string.greeting_evening
+        else -> R.string.greeting_night
+    }
+    val hello = stringResource(res)
+    return if (name.isBlank()) hello else "$hello, $name"
 }
 
 /** What SafeFrame watches, what it never sees, and what the parent gets. Always open to the child. */
@@ -248,6 +310,28 @@ fun TransparencyScreen(state: FamilyState, backLabel: String? = null, onBack: ((
                     if (com.childsafety.engine.telemetry.DetectionLog.isEnabled(context)) R.string.state_on else R.string.state_off
                 )
             )
+        }
+        // 2.7.0: the parent's screen protection settings, as the child's phone applies them.
+        val p = state.protection
+        InsetGroup(header = stringResource(R.string.transparency_protection_header), footer = stringResource(R.string.transparency_protection_footer)) {
+            GroupRow(
+                title = stringResource(R.string.ai_title),
+                value = stringResource(if (p.enabled) R.string.state_on else R.string.state_off),
+                leading = { com.childsafety.engine.ui.components.PlateMark() }
+            )
+            if (p.enabled) {
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.ai_apps_header),
+                    value = if (p.allApps) stringResource(R.string.ai_apps_all)
+                    else androidx.compose.ui.res.pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size)
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.ai_freq_header),
+                    value = stringResource(com.childsafety.engine.ui.parent.frequencyTitle(p.frequency))
+                )
+            }
         }
     }
 }

@@ -58,8 +58,17 @@ data class Limits(
     val dailyLimitMinutes: Int = 120,
     val downtime: Schedule = Schedule(21 * 60, 7 * 60, enabled = true),
     val alwaysAllowed: Set<String> = emptySet(),
-    val blockedCategories: Set<AppCategory> = emptySet()
-)
+    val blockedCategories: Set<AppCategory> = emptySet(),
+    /** 2.7.0: Saturday and Sunday limit; [SAME_AS_WEEKDAY] = the daily one, 0 = no limit. */
+    val weekendLimitMinutes: Int = SAME_AS_WEEKDAY,
+    /** 2.7.0: false = no downtime on the nights before Saturday and Sunday (Friday, Saturday). */
+    val downtimeWeekends: Boolean = true
+) {
+    companion object {
+        const val SAME_AS_WEEKDAY = -1
+        const val MAX_LIMIT_MINUTES = 12 * 60
+    }
+}
 
 /**
  * How often the AI looks at the screen. [minIntervalMs] is a floor on the engine's own adaptive
@@ -107,12 +116,31 @@ data class Agreement(
     val childConfirmedAt: Long? = null
 ) {
     val isConfirmedByBoth: Boolean get() = parentConfirmedAt != null && childConfirmedAt != null
+
+    /** 2.7.0: blank rules dropped, each at most [MAX_RULE_CHARS], at most [MAX_RULES] (also for incoming ones). */
+    fun sanitized(): Agreement = copy(
+        rules = rules.map { it.trim().replace(WHITESPACE, " ").take(MAX_RULE_CHARS) }.filter { it.isNotEmpty() }.take(MAX_RULES)
+    )
+
+    companion object {
+        const val MAX_RULES = 20
+        const val MAX_RULE_CHARS = 140
+        private val WHITESPACE = Regex("\\s+")
+    }
 }
 
-enum class RequestStatus { PENDING, APPROVED, DENIED }
+/** A child's name as every screen shows it: trimmed, single spaces, at most 30 characters, no control characters. */
+fun cleanChildName(raw: String): String =
+    raw.filter { !it.isISOControl() }.trim().replace(Regex("\\s+"), " ").take(30)
 
-/** Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored. */
-enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT }
+/** EXPIRED (2.7.0): nobody answered within [TimeRequest.EXPIRY_MS]; the child may ask again. */
+enum class RequestStatus { PENDING, APPROVED, DENIED, EXPIRED }
+
+/**
+ * Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored.
+ * READING and FAMILY are 2.7.0; an older app shows the request without a reason.
+ */
+enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT, READING, FAMILY }
 
 data class TimeRequest(
     val id: Long,
@@ -124,10 +152,17 @@ data class TimeRequest(
     /** What the parent actually granted; may differ from [minutes]. */
     val grantedMinutes: Int? = null
 ) {
+    /** Still waiting, but older than [EXPIRY_MS]: shown as expired, a new request is allowed. */
+    fun isStale(now: Long): Boolean = status == RequestStatus.PENDING && now - requestedAt > EXPIRY_MS
+
+    /** Waiting for an answer and not stale. */
+    fun isOpen(now: Long): Boolean = status == RequestStatus.PENDING && !isStale(now)
+
     companion object {
         const val MIN_MINUTES = 5
         const val MAX_MINUTES = 120
         const val STEP_MINUTES = 5
+        const val EXPIRY_MS = 2 * 3_600_000L
     }
 }
 
@@ -162,8 +197,62 @@ data class FamilyState(
      */
     val childUsageAccess: Boolean? = null,
     /** Parent phone only: the child's last shared position (never a history). */
-    val location: ChildLocation? = null
+    val location: ChildLocation? = null,
+    /** Parent phone: signals newer than this are "new" (unread dot on the Today tab, 2.7.0). */
+    val signalsSeenAt: Long = 0L,
+    /** Parent phone only, from the heartbeat (2.7.0): what the child's phone last reported. */
+    val child: ChildStatus = ChildStatus(),
+    /** Child phone: how many times the screen protection covered something today (count only). */
+    val coveredToday: Int = 0,
+    val coveredDay: Long = 0L,
+    /** Parent phone: notification preferences (2.7.0). */
+    val notify: NotifyPrefs = NotifyPrefs(),
+    /** This phone: short vibrations on taps and answers. */
+    val haptics: Boolean = true
 )
+
+/**
+ * The child's phone as the parent's heartbeat shows it. Numbers only: battery, app version,
+ * minutes per day of the last week and how often the protection covered something today.
+ * Null fields: an older app on the child's phone that does not send them.
+ */
+data class ChildStatus(
+    val lastSeenAt: Long = 0L,
+    val batteryPct: Int? = null,
+    val charging: Boolean? = null,
+    val versionCode: Int? = null,
+    val versionName: String? = null,
+    /** Minutes per day, oldest first, the last entry is today. */
+    val week: List<Int> = emptyList(),
+    val coveredToday: Int? = null
+) {
+    /** No heartbeat for this long: the phone is probably off or offline. */
+    fun isStale(now: Long): Boolean = lastSeenAt > 0 && now - lastSeenAt > STALE_MS
+
+    val batteryLow: Boolean get() = (batteryPct ?: 100) <= LOW_BATTERY_PCT && charging != true
+
+    companion object {
+        const val STALE_MS = 2 * 3_600_000L
+        const val LOW_BATTERY_PCT = 15
+    }
+}
+
+/** Parent notifications: [quietHours] keeps non-urgent signals silent 22:00–07:00. */
+data class NotifyPrefs(
+    val quietHours: Boolean = false,
+    val onlyHigh: Boolean = false
+) {
+    /** Whether a signal of [severity] should ring at [minuteOfDay]. HIGH always does. */
+    fun rings(severity: Severity, minuteOfDay: Int): Boolean {
+        if (severity == Severity.HIGH) return true
+        if (onlyHigh) return false
+        return !(quietHours && QUIET.contains(minuteOfDay))
+    }
+
+    companion object {
+        val QUIET = Schedule(22 * 60, 7 * 60, enabled = true)
+    }
+}
 
 /** The child's position and speed, shared end-to-end encrypted with the parent phones. */
 data class ChildLocation(

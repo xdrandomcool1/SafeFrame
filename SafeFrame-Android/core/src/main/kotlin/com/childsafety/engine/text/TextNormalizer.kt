@@ -23,7 +23,7 @@ object TextNormalizer {
         val out = StringBuilder(folded.length + 2).append(' ')
         var i = 0
         while (i < folded.length) {
-            val c = folded[i]
+            val c = homoglyph(folded[i])
             val mapped = when {
                 c in 'a'..'z' -> c
                 c == '\'' || c == '’' -> null // "don't" -> "dont", "you're" -> "youre"
@@ -39,6 +39,47 @@ object TextNormalizer {
             i++
         }
         if (out[out.length - 1] != ' ') out.append(' ')
+        return out.toString()
+    }
+
+    /**
+     * 2.7.0: Cyrillic and Greek letters that look like Latin ones ("kіll" with a Cyrillic і, "ѕеnd
+     * nudеѕ"), so swapping a letter for its lookalike does not get past the lexicon.
+     */
+    fun homoglyph(c: Char): Char = when (c) {
+        'а', 'α' -> 'a'; 'в' -> 'b'; 'е', 'ε', 'ё' -> 'e'; 'к', 'κ' -> 'k'; 'м' -> 'm'; 'н' -> 'h'
+        'о', 'ο' -> 'o'; 'р', 'ρ' -> 'p'; 'с' -> 'c'; 'т', 'τ' -> 't'; 'у', 'γ' -> 'y'; 'х', 'χ' -> 'x'
+        'і', 'ι', 'ї' -> 'i'; 'ј' -> 'j'; 'ѕ' -> 's'; 'ν' -> 'v'; 'υ' -> 'u'; 'ԁ' -> 'd'; 'ɡ' -> 'g'
+        else -> c
+    }
+
+    /**
+     * 2.7.0: runs of at least [MIN_SPELLED] single letters ("k i l l y o u r s e l f", "k.i.l.l")
+     * glued together and squeezed, so a phrase spelled out letter by letter still matches. Words
+     * of normal text are not touched; returns the glued runs only.
+     */
+    fun spelledRuns(normalized: String): List<String> {
+        val tokens = normalized.trim().split(' ')
+        val runs = ArrayList<String>()
+        val run = StringBuilder()
+        var letters = 0
+        fun flush() {
+            if (letters >= MIN_SPELLED) runs.add(squeeze(run.toString()))
+            run.setLength(0); letters = 0
+        }
+        for (t in tokens) {
+            if (t.length == 1 && t[0] in 'a'..'z') { run.append(t); letters++ } else flush()
+        }
+        flush()
+        return runs
+    }
+
+    const val MIN_SPELLED = 4
+
+    /** Letter runs squeezed to one letter ("kill" -> "kil"), like [normalize] does. */
+    fun squeeze(s: String): String {
+        val out = StringBuilder(s.length)
+        for (c in s) if (out.isEmpty() || out[out.length - 1] != c) out.append(c)
         return out.toString()
     }
 

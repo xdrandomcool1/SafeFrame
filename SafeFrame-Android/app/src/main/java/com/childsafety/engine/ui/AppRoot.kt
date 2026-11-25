@@ -146,8 +146,11 @@ private fun TabbedApp(
                     Tab.LOCATION -> LocationScreen(state)
                 }
             }
+            // 2.7.0: a dot on "Ma" while there are signals the parent has not seen.
+            val unread = isParent && selected != Tab.TODAY && state.signals.any { it.atMillis > state.signalsSeenAt }
+            val unreadLabel = stringResource(R.string.signals_unread_a11y)
             TabBar(
-                items = tabs.map { TabItem(stringResource(it.label), it.icon) },
+                items = tabs.map { TabItem(stringResource(it.label), it.icon, badge = unread && it == Tab.TODAY, badgeDescription = unreadLabel) },
                 selected = tabs.indexOf(selected),
                 onSelect = { selected = tabs[it] }
             )

@@ -53,12 +53,34 @@ class MaskPlateView(context: Context) : View(context) {
     }
     private var label: String? = null
 
+    // 2.7.0: a quiet "SafeFrame" in dark gray on plates big enough for it, so the child knows what
+    // covers the picture (and that it is not a broken app). Near black, so the plate stays a plate.
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x2E, 0x2E, 0x33)
+        textSize = 11f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+        letterSpacing = 0.08f
+    }
+    private val markText = context.getString(com.childsafety.engine.R.string.app_name)
+    private var showMark = false
+
     fun setRegion(region: ResolvedMaskRegion) {
         this.currentRegion = region
         val newLabel = if (OverlayDebug.showConfidence(context)) debugLabel(region) else null
         if (newLabel != label) {
             label = newLabel
-            setWillNotDraw(newLabel == null)
+            setWillNotDraw(newLabel == null && !showMark)
+            invalidate()
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val mark = w >= MARK_MIN_WIDTH_DP * density && h >= MARK_MIN_HEIGHT_DP * density
+        if (mark != showMark) {
+            showMark = mark
+            setWillNotDraw(label == null && !showMark)
             invalidate()
         }
     }
@@ -79,8 +101,18 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val text = label ?: return
-        canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
+        val text = label
+        if (text != null) {
+            canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
+        } else if (showMark) {
+            val fm = markPaint.fontMetrics
+            canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
+        }
+    }
+
+    private companion object {
+        const val MARK_MIN_WIDTH_DP = 140
+        const val MARK_MIN_HEIGHT_DP = 56
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion

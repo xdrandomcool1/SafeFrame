@@ -104,7 +104,9 @@
         <item>Hol vagy és milyen gyorsan haladsz, ha engedélyezted</item>
         <item>Ha kikapcsolod a törlés elleni védelmet</item>
         <item>Az appjaid neve, hogy kiválaszthassa, mit nézzen a képernyővédelem</item>
-        <item>Ha a képernyővédelem eltakart valamit vagy leállt, időponttal</item>
+        <item>Ha a képernyővédelem eltakart valamit vagy leállt, időponttal, és hányszor takart ma (csak a szám)</item>
+        <item>A telefonod akkuját (5%-os lépésben), a SafeFrame verzióját és hogy mikor jelentkezett utoljára</item>
+        <item>Az elmúlt hét nap képernyőidejét naponként (csak az összeg)</item>
     </string-array>
     <string name="parent_sees_footer">Egy jelzés így néz ki: „Zaklatás · 21:40 · magas”. Hogy mi volt az üzenetben, azt senki nem látja.</string>
     <string name="transparency_subtitle">Ezt mindig megnézheted. Ha valami nem tiszta, kérdezd meg a szüleidet.</string>
@@ -595,4 +597,107 @@
     <string name="block_overlay_title">A képernyő le van takarva</string>
     <string name="block_overlay_subtitle">Felnőtt tartalom volt rajta</string>
     <string name="block_overlay_home">Vissza a kezdőképernyőre</string>
+    <!-- 2.7.0 -->
+    <string name="reason_reading">Olvasok</string>
+    <string name="reason_family">Családi program</string>
+    <string name="greeting_morning">Jó reggelt</string>
+    <string name="greeting_day">Szia</string>
+    <string name="greeting_evening">Jó estét</string>
+    <string name="greeting_night">Jó éjt</string>
+    <string name="child_downtime_in">Pihenő %1$s-tól · %2$s múlva</string>
+    <plurals name="child_streak">
+        <item quantity="one">%d napja a kereten belül</item>
+        <item quantity="other">%d napja a kereten belül</item>
+    </plurals>
+    <string name="child_request_expired">A kérésedre nem jött válasz</string>
+    <string name="child_request_expired_sub">Két óra után lejár. Kérhetsz újra.</string>
+    <string name="child_protection_running">Képernyővédelem bekapcsolva</string>
+    <string name="child_protection_running_sub">Ma még nem takart el semmit</string>
+    <plurals name="covered_today">
+        <item quantity="one">Ma %d alkalommal takart</item>
+        <item quantity="other">Ma %d alkalommal takart</item>
+    </plurals>
+    <string name="transparency_protection_header">Képernyővédelem</string>
+    <string name="transparency_protection_footer">Ezt a szülőd állítja be. A szülő csak azt látja, hányszor takart, azt nem, hogy mit.</string>
+    <string name="signals_all_count">Összes (%1$d)</string>
+    <string name="signal_new">ÚJ</string>
+    <string name="signals_unread_a11y">új jelzés</string>
+    <string name="signals_history_sub">Az elmúlt 30 nap. Csak téma, időpont és súlyosság; a régebbieket a telefon magától elfelejti.</string>
+    <string name="signals_filter_all">Mind</string>
+    <string name="signals_clear">Előzmények törlése</string>
+    <string name="signals_clear_footer">Csak ezen a telefonon törlődnek. Az új jelzések ugyanúgy megérkeznek.</string>
+    <string name="signals_clear_title">Törlöd a jelzéseket?</string>
+    <string name="signals_clear_body">Az összes eddigi jelzés eltűnik erről a telefonról. Ez nem vonható vissza.</string>
+    <string name="chip_battery">Akku %1$d%%</string>
+    <string name="chip_battery_charging">Tölt · %1$d%%</string>
+    <string name="child_stale_title">%1$s telefonja régóta nem jelentkezett</string>
+    <string name="child_stale_sub">Utoljára %1$s. Lehet, hogy ki van kapcsolva vagy nincs neten.</string>
+    <string name="today_protection_stopped">A képernyővédelem nem fut %1$s telefonján</string>
+    <string name="today_protection_stopped_sub">Ott értesítés kéri, hogy újra elindítsák. Újraindítás után ez mindig kell.</string>
+    <string name="today_protection_nothing">Fut. Ma még nem takart el semmit.</string>
+    <string name="today_no_usage_title">%1$s telefonján nincs használati hozzáférés</string>
+    <string name="today_no_usage_sub">Így nem működnek a korlátok, és a védelem minden appot néz.</string>
+    <string name="today_child_outdated">%1$s telefonján régebbi SafeFrame fut</string>
+    <string name="today_child_outdated_sub">Verzió: %1$s. Megnyitáskor magától frissül.</string>
+    <string name="week_header">Ez a hét</string>
+    <string name="week_average">átlag naponta</string>
+    <string name="week_busiest">Legtöbb: %1$s, %2$s</string>
+    <string name="week_a11y">Az elmúlt hét nap képernyőideje percben: %1$s</string>
+    <string name="pause_title">Meddig tartson a szünet?</string>
+    <string name="pause_30">30 percig</string>
+    <string name="pause_60">1 óráig</string>
+    <string name="pause_120">2 óráig</string>
+    <string name="pause_morning">Reggel %1$s-ig</string>
+    <string name="pause_open">Amíg ki nem kapcsolom</string>
+    <string name="notif_battery_title">%1$s telefonja lemerülőben</string>
+    <string name="notif_battery_body">Akku: %1$d%%. Ha lemerül, a helyzet és a jelzések sem érkeznek.</string>
+    <string name="limits_weekend_header">Hétvége</string>
+    <string name="limits_weekend_footer">Szombaton és vasárnap. Kikapcsolva a hétköznapi keret érvényes.</string>
+    <string name="limits_weekend_toggle">Külön hétvégi keret</string>
+    <string name="limits_weekend_title">Hétvégi keret</string>
+    <string name="limits_downtime_weekends">Péntek és szombat este is</string>
+    <string name="limits_downtime_weekends_sub">Kikapcsolva a hétvége előtti estéken nincs pihenőidő</string>
+    <string name="settings_notify_header">Értesítések</string>
+    <string name="settings_notify_footer">A magas kockázatú jelzés mindig szól. A többi a listában ugyanúgy megjelenik, csak csendben.</string>
+    <string name="settings_quiet_hours">Csendes éjszaka</string>
+    <string name="settings_quiet_hours_sub">22:00 és 7:00 között csak a magas kockázatú jelzés szól</string>
+    <string name="settings_only_high">Csak magas kockázat</string>
+    <string name="settings_only_high_sub">Csak a magas kockázatú jelzésekről kapsz értesítést</string>
+    <string name="settings_haptics">Rezgés</string>
+    <string name="settings_haptics_sub">Rövid, halk rezgés gombnyomásra és válaszra</string>
+    <string name="diag_relay_version">szerver %1$s</string>
+    <string name="diag_child_app">A gyerek telefonján</string>
+    <string name="diag_child_app_unknown">Még nem jelezte a verzióját</string>
+    <string name="diag_child_app_old">%1$s, régebbi ennél</string>
+    <string name="diag_copy">Hibajelentés másolása</string>
+    <string name="diag_copied">Kimásolva. Tartalom és név nincs benne.</string>
+    <string name="block_unlock_today">Ma %1$s-kor véget ér</string>
+    <string name="block_unlock_tomorrow">Holnap %1$s-kor véget ér</string>
+    <string name="guard_channel_ahead">Figyelmeztetések</string>
+    <string name="guard_warn_limit_title">Még %1$d perc mára</string>
+    <string name="guard_warn_limit_text">Ideje befejezni, amit csinálsz. Ha kell, kérhetsz több időt.</string>
+    <string name="guard_warn_downtime_title">%1$d perc múlva pihenőidő</string>
+    <string name="guard_warn_downtime_text">Utána csak a mindig engedélyezett appok és a telefonhívás működnek.</string>
+    <string name="agreement_suggestions_title">Ötletek</string>
+    <string-array name="agreement_suggestions">
+        <item>Vacsoránál nincs telefon.</item>
+        <item>Házi feladat előtt nincs játék.</item>
+        <item>Lefekvés előtt egy órával leteszem a telefont.</item>
+        <item>Ha valami rossz érzést kelt az interneten, szólok.</item>
+        <item>Idegennek nem küldök képet magamról.</item>
+        <item>Hétvégén több idő jár, ha kész a lecke.</item>
+    </string-array>
+    <string name="screen_perf_warmup">Bemelegítés</string>
+    <string name="screen_perf_choice_int8">INT8 modell (gyorsabb)</string>
+    <string name="screen_perf_choice_fp32_faster">FP32 modell: ezen a telefonon gyorsabb</string>
+    <string name="screen_perf_choice_fp32_fallback">FP32 modell: az INT8 nem indult el</string>
+    <string name="screen_perf_tiles">Csempék</string>
+    <string name="screen_perf_tiles_guard">Hővédelem: egy csempével elemez</string>
+    <string name="screen_perf_thermal">A telefon hőállapota</string>
+    <string name="screen_perf_power_save">energiatakarékos mód</string>
+    <string name="screen_perf_covered">Ma eltakarva</string>
+    <string name="thermal_none">Rendben</string>
+    <string name="thermal_light">Langyos</string>
+    <string name="thermal_moderate">Meleg</string>
+    <string name="thermal_severe">Forró</string>
 </resources>

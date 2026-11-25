@@ -47,6 +47,29 @@ class PolicyEngine(
         private const val MASK_GRACE_MS = 1000L
         private const val BLOCK_GRACE_MS = 1000L
         private const val INFERENCE_FAILURE_GRACE_MS = 5000L
+
+        /**
+         * 2.7.0: when the plates would cover more than this share of the screen, one calm full
+         * cover replaces the patchwork (only with 3+ plates or explicit content, see [isDense]).
+         */
+        const val DENSE_COVERAGE = 0.50f
+
+        /**
+         * Whether masks of these pixel [areas] make the screen "mostly covered". [explicit]: one of
+         * them is explicit content. Pure (plain numbers), so it is unit-tested without Android.
+         */
+        fun isDense(areas: List<Long>, screenArea: Long, explicit: Boolean): Boolean {
+            if (screenArea <= 0 || areas.isEmpty()) return false
+            if (areas.size < 3 && !explicit) return false
+            return areas.sum().toFloat() / screenArea > DENSE_COVERAGE
+        }
+
+        /** Extra margin around a box (share of its side, min, max): bare genitalia/anus get more. */
+        fun padding(classId: Int, nudity: Boolean): Triple<Float, Float, Float> = when {
+            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> Triple(0.25f, 0.03f, 0.10f)
+            nudity -> Triple(0.20f, 0.02f, 0.08f)
+            else -> Triple(0.12f, 0.02f, 0.06f)
+        }
     }
 
     fun hasActiveMasks(): Boolean = lastDecision.regionsToMask.isNotEmpty() || lastDecision.isFullScreenBlocked
@@ -138,29 +161,18 @@ class PolicyEngine(
                 }
 
                 val box = detection.boundingBox
-                val expandedBox: RectF
-                if (detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL) {
-                    val w = box.width()
-                    val h = box.height()
-                    val padX = (w * 0.20f).coerceIn(0.02f, 0.08f)
-                    val padY = (h * 0.20f).coerceIn(0.02f, 0.08f)
-                    val expLeft = (box.left - padX).coerceIn(0f, 1f)
-                    val expTop = (box.top - padY).coerceIn(0f, 1f)
-                    val expRight = (box.right + padX).coerceIn(0f, 1f)
-                    val expBottom = (box.bottom + padY).coerceIn(0f, 1f)
-                    expandedBox = RectF(expLeft, expTop, expRight, expBottom)
-                } else {
-                    val w = box.width()
-                    val h = box.height()
-                    val padX = (w * 0.12f).coerceIn(0.02f, 0.06f)
-                    val padY = (h * 0.12f).coerceIn(0.02f, 0.06f)
-                    expandedBox = RectF(
-                        (box.left - padX).coerceIn(0f, 1f),
-                        (box.top - padY).coerceIn(0f, 1f),
-                        (box.right + padX).coerceIn(0f, 1f),
-                        (box.bottom + padY).coerceIn(0f, 1f)
-                    )
-                }
+                // 2.7.0: bare genitalia/anus get a wider margin (25 %, up to 10 % of the screen),
+                // so an edge never shows next to the plate while the content moves.
+                val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
+                val (share, minPad, maxPad) = padding(detection.classId, nudity)
+                val padX = (box.width() * share).coerceIn(minPad, maxPad)
+                val padY = (box.height() * share).coerceIn(minPad, maxPad)
+                val expandedBox = RectF(
+                    (box.left - padX).coerceIn(0f, 1f),
+                    (box.top - padY).coerceIn(0f, 1f),
+                    (box.right + padX).coerceIn(0f, 1f),
+                    (box.bottom + padY).coerceIn(0f, 1f)
+                )
 
                 val screenRect = CoordinateTransformer.mapNormalizedToScreen(
                     normalizedBox = expandedBox,
@@ -223,6 +235,24 @@ class PolicyEngine(
 
             // Deterministic spatial sorting (top-to-bottom, left-to-right) prevents index oscillation across frames
             distinctRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+
+            // 2.7.0: most of the screen covered anyway: one full cover instead of a patchwork.
+            val dense = isDense(
+                distinctRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() },
+                screenWidth.toLong() * screenHeight,
+                distinctRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL }
+            )
+            if (dense) {
+                lastBlockTimestamp = now
+                val fullDecision = PolicyDecision(
+                    isFullScreenBlocked = true,
+                    regionsToMask = emptyList(),
+                    triggerCategory = triggerCategory,
+                    highestConfidence = maxConfidence
+                )
+                lastDecision = fullDecision
+                return fullDecision
+            }
 
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,

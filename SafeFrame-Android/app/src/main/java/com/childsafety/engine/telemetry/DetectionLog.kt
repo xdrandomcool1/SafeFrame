@@ -239,6 +239,7 @@ object DetectionLog {
                                 MaskRules.SKIP_SKIN -> put("why", "skin")
                                 MaskRules.SKIP_SIZE -> put("why", "size")
                                 MaskRules.SKIP_UNCONFIRMED -> put("why", "wait")
+                                MaskRules.SKIP_SHAPE -> put("why", "shape") // relay 1.7.0+
                             }
                         }
                 )

@@ -87,7 +87,7 @@ class SafeFrameWidget : GlanceAppWidget() {
         val now = System.currentTimeMillis()
         val used = if (s.role == DeviceRole.PARENT) ParentUsage.load(app)
         else UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else 0 }
-        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), s.limits.dailyLimitMinutes + LimitPolicy.bonusToday(s, now), FamilySync.isPaired, now)
+        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, now)
     }
 
     @Composable
@@ -130,7 +130,7 @@ class SafeFrameWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(8.dp))
             Bar(d)
             if (size.width >= MEDIUM.width && size.height >= MEDIUM.height) {
-                val pending = d.state.requests.firstOrNull { it.status == RequestStatus.PENDING }
+                val pending = d.state.requests.firstOrNull { it.isOpen(d.now) }
                 Spacer(GlanceModifier.height(10.dp))
                 if (isParent) {
                     pending?.let {

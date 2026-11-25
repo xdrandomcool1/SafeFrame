@@ -239,8 +239,21 @@ class MainActivity : ComponentActivity(), AppActions {
                 childName = "Bence",
                 signals = listOf(
                     SafetySignal(SignalCategory.BULLYING, Severity.HIGH, now - 30 * 60_000L),
-                    SafetySignal(SignalCategory.PERSONAL_DATA, Severity.MEDIUM, now - 4 * 3_600_000L)
+                    SafetySignal(SignalCategory.EXPLICIT_IMAGE, Severity.MEDIUM, now - 95 * 60_000L),
+                    SafetySignal(SignalCategory.PERSONAL_DATA, Severity.MEDIUM, now - 4 * 3_600_000L),
+                    SafetySignal(SignalCategory.LIMIT_REACHED, Severity.LOW, now - 26 * 3_600_000L),
+                    SafetySignal(SignalCategory.GROOMING, Severity.HIGH, now - 50 * 3_600_000L),
+                    SafetySignal(SignalCategory.EXPLICIT_IMAGE, Severity.MEDIUM, now - 75 * 3_600_000L)
                 ),
+                // 2.7.0 sample: what the child's heartbeat reports, and one signal not seen yet.
+                signalsSeenAt = now - 60 * 60_000L,
+                child = com.childsafety.engine.family.ChildStatus(
+                    lastSeenAt = now - 3 * 60_000L, batteryPct = 55, charging = false,
+                    versionCode = BuildConfig.VERSION_CODE, versionName = BuildConfig.VERSION_NAME,
+                    week = listOf(95, 70, 130, 60, 110, 150, 84), coveredToday = 3
+                ),
+                childUsageAccess = true,
+                limits = it.limits.copy(weekendLimitMinutes = 180),
                 requests = listOf(TimeRequest(now, 25, now, reason = RequestReason.FINISH_GAME)),
                 protection = com.childsafety.engine.family.ScreenProtection(
                     enabled = true,

@@ -84,7 +84,7 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
         Spacer(Modifier.height(16.dp))
 
         val now = System.currentTimeMillis()
-        val limit = state.limits.dailyLimitMinutes + LimitPolicy.bonusToday(state, now)
+        val limit = LimitPolicy.limitToday(state, now)
         val limitText = if (state.limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limit)
         Row(
             Modifier

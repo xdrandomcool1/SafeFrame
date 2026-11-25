@@ -39,10 +39,11 @@ object SyncRunner {
             prefs.edit().putLong("last_signal_sent_at", FamilyActions.sendNewSignals(last)).apply()
             val usage = UsageRepository(app)
             val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
+            val (battery, charging) = battery(app)
             FamilyActions.heartbeat(
-                used, emptyList(), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
+                used, week(prefs, usage, used), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
                 protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
-                usageAccess = usage.hasAccess()
+                usageAccess = usage.hasAccess(), batteryPct = battery, charging = charging
             )?.let { (fp, at) ->
                 prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
             }
@@ -83,6 +84,39 @@ object SyncRunner {
         prefs.edit().putLong(KEY_APPS_AT, now).apply { if (fp != null) putString(KEY_APPS_FP, fp) }.apply()
     }
 
+    /**
+     * Child phone (2.7.0): the last 7 days for the parent's week chart. The six past days are read
+     * from UsageStatsManager at most every [WEEK_REFRESH_MS] (seven event queries), today's entry
+     * is always the fresh total.
+     */
+    private fun week(prefs: android.content.SharedPreferences, usage: UsageRepository, usedToday: Int): List<Int> {
+        if (!usage.hasAccess()) return emptyList()
+        val now = System.currentTimeMillis()
+        val day = com.childsafety.engine.family.LimitPolicy.dayKey(now)
+        val cached = prefs.getString(KEY_WEEK, null)?.split(',')?.mapNotNull { it.toIntOrNull() }
+        val fresh = cached != null && cached.size == 7 && prefs.getLong(KEY_WEEK_DAY, 0L) == day &&
+            now - prefs.getLong(KEY_WEEK_AT, 0L) < WEEK_REFRESH_MS
+        val week = if (fresh) cached!! else usage.week(now).also {
+            prefs.edit().putString(KEY_WEEK, it.joinToString(",")).putLong(KEY_WEEK_AT, now).putLong(KEY_WEEK_DAY, day).apply()
+        }
+        return if (week.size == 7) week.dropLast(1) + usedToday else week
+    }
+
+    /** Battery percent and whether it charges, from the sticky broadcast (no receiver kept). */
+    private fun battery(app: Context): Pair<Int?, Boolean?> {
+        val i = runCatching {
+            app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return null to null
+        val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+        val plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return (if (level >= 0 && scale > 0) level * 100 / scale else null) to plugged
+    }
+
+    private const val KEY_WEEK = "week"
+    private const val KEY_WEEK_AT = "week_at"
+    private const val KEY_WEEK_DAY = "week_day"
+    private const val WEEK_REFRESH_MS = 15 * 60_000L
     private const val KEY_APPS_FP = "apps_fp"
     private const val KEY_APPS_AT = "apps_at"
     private const val APPS_CHECK_MS = 10 * 60_000L

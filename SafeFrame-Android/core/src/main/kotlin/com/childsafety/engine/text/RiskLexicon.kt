@@ -25,6 +25,11 @@ class RiskLexicon(
     ) {
         private val needle = TextNormalizer.normalize(raw).trimEnd() // " ne mond el senkinek"
         private val exceptions = unlessFollowedBy.map { TextNormalizer.normalize(it).trimEnd() }
+        /** The phrase without spaces, squeezed ("kilyourself"), for text spelled letter by letter. */
+        val compact: String = TextNormalizer.squeeze(needle.replace(" ", ""))
+
+        /** Whether a run of spelled-out letters (TextNormalizer.spelledRuns) holds this phrase. */
+        fun matchesSpelled(run: String): Boolean = weight >= 2 && compact.length >= 4 && run.contains(compact)
 
         fun matches(normalized: String): Boolean {
             var from = 0
@@ -169,7 +174,42 @@ class RiskLexicon(
                 Phrase("senkinek sem hiányoznék", S, 3),
                 Phrase("bárcsak meghalnék", S, 3),
                 Phrase("i can't go on", S, 2),
-                Phrase("i want to disappear", S, 2)
+                Phrase("i want to disappear", S, 2),
+
+                // 2.7.0: exclusion and threats after school
+                Phrase("senki nem akar veled barátkozni", B, 3),
+                Phrase("nem vagy közénk való", B, 3),
+                Phrase("mindenki rajtad nevet", B, 3),
+                Phrase("megvárunk suli után", B, 3),
+                Phrase("megvárunk iskola után", B, 3),
+                Phrase("everyone is laughing at you", B, 3),
+                Phrase("no one wants to be your friend", B, 3),
+                Phrase("you're a joke", B, 2),
+                // 2.7.0 grooming: moving to a private channel, checking who is home, flattery about age
+                Phrase("beszéljünk privátban", G, 2),
+                Phrase("let's talk in private", G, 2),
+                Phrase("otthon vannak a szüleid", G, 2),
+                Phrase("itthon vannak a szüleid", G, 2),
+                Phrase("are your parents home", G, 2),
+                Phrase("érettebb vagy a korodnál", G, 3),
+                Phrase("you look mature for your age", G, 3),
+                Phrase("töröld az üzeneteket", G, 3),
+                Phrase("delete the messages", G, 2),
+                Phrase("mit viselsz", G, 1),
+                Phrase("milyen ruha van rajtad", G, 1),
+                Phrase("what are you wearing", G, 1),
+                Phrase("küldj egy szelfit", G, 1),
+                Phrase("send a selfie", G, 1),
+                // 2.7.0 personal data: accounts and cards
+                Phrase("a snapem", P, 2), Phrase("az instám", P, 2), Phrase("my snap is", P, 2),
+                Phrase("my insta is", P, 2), Phrase("a bankkártyám", P, 2), Phrase("my credit card", P, 2),
+                // 2.7.0 self-harm
+                Phrase("nem akarok felébredni", S, 3),
+                Phrase("mindenkinek jobb lenne nélkülem", S, 3),
+                Phrase("nobody would miss me", S, 3),
+                Phrase("el akarok tűnni", S, 2),
+                Phrase("utálom magam", S, 2, prefix = true),
+                Phrase("i hate myself", S, 2)
             ),
             patterns = listOf(
                 // +36 30 123 4567, 06-20/123-4567, 0630 1234567
@@ -178,7 +218,14 @@ class RiskLexicon(
                 Pattern(Regex("[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}"), P, 2),
                 // "Kossuth utca 12", "Fő út 3", "12 Baker Street"
                 Pattern(Regex("\\b(utca|ut|ter|korut|koz|fasor)\\s+\\d{1,4}"), P, 2),
-                Pattern(Regex("\\b\\d{1,5}\\s+[a-z]+\\s+(street|st|road|rd|avenue|ave|lane)\\b"), P, 2)
+                Pattern(Regex("\\b\\d{1,5}\\s+[a-z]+\\s+(street|st|road|rd|avenue|ave|lane)\\b"), P, 2),
+                // 2.7.0: "1111 Budapest", "4026 Debrecen": a postcode with one of the larger towns
+                Pattern(
+                    Regex("\\b[1-9]\\d{3}\\s+(budapest|debrecen|szeged|miskolc|pecs|gyor|nyiregyhaza|kecskemet|szekesfehervar|szombathely|szolnok|tatabanya|kaposvar|erd|veszprem|bekescsaba|zalaegerszeg|sopron|eger|nagykanizsa)\\b"),
+                    P, 2
+                ),
+                // 2.7.0: a payment card number (16 digits, in groups or not)
+                Pattern(Regex("\\b\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}\\b"), P, 2)
             ),
             insults = listOf(
                 "hülye", "hülyék", "hülyét", "hülyének", "hülyegyerek", "idióta", "idióták", "barom",
