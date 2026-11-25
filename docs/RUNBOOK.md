@@ -112,6 +112,26 @@ Old `.bak_*.tgz` files can be deleted by hand once the new version runs well.
 
 Check migrations without applying them: `docker compose run --rm api node dist/migrate.js --dry-run`.
 
+### Post-deploy verification (relay 1.8.0+)
+
+`SafeFrame-Backend/scripts/verify-deploy.sh <base-url> [--expect-version X]` checks the endpoints a
+phone actually uses and exits non-zero with a readable message on the first mismatch:
+
+- `/health` — 200 and the expected version (`--expect-version`, otherwise only reachable).
+- `/health/deep` — 200 only when the store, the releases disk and the detections directory all
+  pass; a 503 names the failing check.
+- `/app/android/config` — 200 with the parsed fields, or 404 when no config is published.
+- `/app/android/latest` — an unsigned request must still return the stable version.
+
+Run it after `deploy-relay.sh` and before publishing an app release. No `jq` needed.
+
+### Detection log storage (relay 1.8.0+)
+
+The relay gzips day files older than 2 days (`detections-YYYY-MM-DD.ndjson.gz`) and deletes anything
+older than `SAFEFRAME_DETECTIONS_RETENTION_DAYS` (default 30, allowed 2–365). Rotation runs once at
+startup and then daily on an unref'd timer, never on a request path. The summary endpoint reads both
+plain and gzipped files. Watch the disk with `/health/deep` (it reports the free bytes).
+
 ## Signing keys (app 2.6.0+)
 
 The release keys never live in the repo. On the build PC they are in
@@ -184,6 +204,21 @@ stable. `GET /app/android/apk/<versionCode>` serves both APKs. Unpaired phones a
 Going to everyone: `./gradlew publishUpdate` (without `-Pcanary`) for the same version, or just
 make the canary block the stable part of `latest.json` by hand.
 
+### Percentage rollout (relay 1.8.0+)
+
+Instead of naming test devices, a canary block can carry a percentage:
+
+```json
+"canary": { "versionCode": 57, "versionName": "2.8.0", "file": "…", "sha256": "…", "size": 0,
+            "rollout": { "percent": 10, "minVersionCode": 0 } }
+```
+
+The relay hashes the requesting device id (`sha256`, first 4 bytes, mod 100) and answers the canary
+version when the hash falls under `percent`; everyone else gets stable. A `devices` list still wins
+over the percentage, and an unsigned request always gets stable. `minVersionCode` is compared with
+the canary's own `versionCode`, because the relay never sees the phone's version. Raising `percent`
+in steps (10 → 50 → 100) rolls a version out without touching the APKs again.
+
 ## Going back (rollback of an app release)
 
 Android never installs a lower versionCode over a higher one, so a phone that already has the bad
@@ -208,7 +243,9 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 
 ```json
 { "smallBoxBoost": 0.20, "smallBoxArea": 0.01, "tinyBoxArea": 0.003, "tinyBoxMinScore": 0.80,
-  "minSkin": 0.20, "minSkinTorso": 0.30, "tiles": 2 }
+  "minSkin": 0.20, "minSkinTorso": 0.30, "tiles": 2,
+  "confirmMargin": 0.15, "maxArea": 0.35,
+  "apps": { "com.zhiliaoapp.musically": { "16": 0.25 } } }
 ```
 
 | Field | Meaning | Default | Limit (app clamps) |
@@ -220,6 +257,9 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `minSkin` | least skin share in the box | 0.20 | 0 … 0.40 |
 | `minSkinTorso` | the same for male chest and belly | 0.30 | 0 … 0.40 |
 | `tiles` | most tiles per frame (the thermal guard may use fewer) | 2 | 1 or 2 |
+| `confirmMargin` | 2.6.0: how far under the effective threshold a detection still needs a confirming previous frame | 0.15 | 0 … 0.30 (0 = off) |
+| `maxArea` | 2.8.0: largest share of the screen a box may cover (bare genitalia/anus ≥ 0.80 exempt) | 0.35 | 0.10 … 0.60 |
+| `apps` | 2.6.0: per package, extra threshold per NudeNet class number; only raises, capped at 0.90, never for 4/14/6 | – | +0 … +0.30 per class |
 
 The relay refuses a file with an out-of-limit value or an unknown field (`no_config`, the phones
 keep their last config); the app clamps again, so a compromised relay cannot switch the
@@ -255,6 +295,10 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    (same phone and class, area within ±2%, inside 10 s) once, and adds: per class how many the
    skin filter / size rule skipped, and per phone type the latency p50/p90, the highest battery
    temperature and the minutes at one tile (2.5.0+ phones). Raw lines: `detections/detections-YYYY-MM-DD.ndjson` (kept 30 days).
+   Relay 1.8.0 adds `format=json` for the app and for scripts: per class
+   `{count, masked, medianScore, medianArea, medianSkin}`, `byWhy` (below/size/skin/wait/shape/
+   huge/aspect/flat/edge/chrome), `byDay` and `heatRatio` (the share of minutes that ran on one
+   tile). `format=text` and `format=csv` are unchanged; the bare request keeps the full 1.7.0 dump.
 4. Replay old logs with the 2.5.0 size rule on the build PC (copy the files to `dist/detections/`;
    they contain device ids, never commit them):
    ```bash
@@ -296,14 +340,21 @@ docker compose start api
   and `safeframe_purged_total{kind}`.
 - Logs are JSON (pino) with method, route, status and the request id only – no bodies, headers
   or tokens. Every response carries `x-request-id` (1.7.0); a phone's failing call can be found by it.
-- Rate limit: `RATE_LIMIT_PER_MINUTE` (default 120 per device/IP); pairing has its own 20/min.
+- Rate limit: `RATE_LIMIT_PER_MINUTE` (default 120 per device/IP); pairing has its own 20/min, and
+  from 1.8.0 the detection upload has its own too (`SAFEFRAME_DETECTIONS_RATE_PER_MINUTE`,
+  default 12 per device), so one misbehaving phone cannot spend the global budget.
+- `/health/deep` (1.8.0) – 200 only when the store, the releases disk and the detections directory
+  all pass, otherwise 503 naming the failing check. Host-only (a request through Cloudflare gets
+  404). Use it in a monitor that should page you; keep Uptime Kuma on `/ready`.
 
-### Relay 1.7.0 / app 2.7.0 order
+### Relay 1.8.0 / app 2.8.0 order
 
-Deploy the relay first (`deploy-relay.sh`, then `curl -s https://<domain>/health` → `1.7.0`), then
-publish the app. The 2.7.0 detection log sends `why: "shape"`, which relay 1.6.0 rejects (the whole
-batch would fail). The detection summary also has `?format=csv` now, and `config.json` may carry a
-`_comment` string (not sent to phones).
+Deploy the relay first (`deploy-relay.sh`, then `scripts/verify-deploy.sh https://<domain>
+--expect-version 1.8.0`), then publish the app. The 2.8.0 detection log sends five new `why` codes
+(`huge`, `aspect`, `flat`, `edge`, `chrome`); relay 1.8.0 stores them and the older ones are
+rejected only as an unknown field of an older schema. 2.8.0 also asks `/health/deep` nowhere — it is
+for operators only — and the app tolerates a missing `rollout` block, so a 1.7.0 relay keeps serving
+2.8.0 phones correctly; only the new summary and the percentage rollout need 1.8.0.
 
 ## Erasure requests
 
