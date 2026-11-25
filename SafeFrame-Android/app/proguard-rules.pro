@@ -27,3 +27,9 @@
 # osmdroid (in-app map): tile providers and overlays are found reflectively.
 -keep class org.osmdroid.** { *; }
 -dontwarn org.osmdroid.**
+
+# 2.8.0: proguard-android-optimize.txt runs R8 in full mode already; these only let it do the
+# last steps it otherwise skips. Repackaging is deliberately NOT enabled: several libraries
+# (osmdroid tiles, ORT JNI) resolve names through the package they were compiled in.
+-allowaccessmodification
+-optimizationpasses 5

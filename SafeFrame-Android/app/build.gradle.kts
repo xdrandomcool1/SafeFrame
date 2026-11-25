@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 56
-        versionName = "2.7.0"
+        versionCode = 57
+        versionName = "2.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -49,11 +49,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        ndk {
-            // Physical targets are arm64 (A33, Poco); armeabi-v7a for older phones, x86_64 for
-            // the emulator. 32-bit x86 only added ~27 MB of ONNX Runtime to every APK.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
+        // ABI filters are set per build type below, not here: a buildType's ndk.abiFilters is
+        // MERGED into defaultConfig's rather than replacing it, so setting them here would make
+        // the release filter (arm only, 2.8.0) silently ineffective.
     }
 
     signingConfigs {
@@ -86,6 +84,11 @@ android {
 
     buildTypes {
         debug {
+            // arm64 (A33, Poco), armeabi-v7a for older phones, x86_64 for the emulator.
+            ndk {
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
             val releaseSigning = signingConfigs.findByName("release")
             if (releaseSigning != null && releaseSigning.storeFile?.exists() == true) {
                 signingConfig = releaseSigning
@@ -94,6 +97,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // 2.8.0: no x86_64 in the release APK. It existed for the emulator only, and every
+            // ABI ships its own copy of the ~15 MB ONNX Runtime library. Debug keeps all three.
+            ndk {
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             val releaseSigning = signingConfigs.findByName("release")
             if (releaseSigning != null && releaseSigning.storeFile?.exists() == true) {
                 signingConfig = releaseSigning
