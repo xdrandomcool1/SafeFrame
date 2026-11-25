@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 57
-        versionName = "2.8.0"
+        versionCode = 58
+        versionName = "2.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -112,6 +112,21 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // 2.9.0: the one APK that installs everywhere (docs/RUNBOOK.md "Universal APK"). The
+        // download page hands out this build, so a parent (and the emulator) needs no ABI guess;
+        // the phones' own self-update keeps getting the smaller arm-only `release` build above.
+        // Same signing key and same R8 rules as release: it must be installable over it.
+        create("universal") {
+            initWith(getByName("release"))
+            ndk {
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
     }
 
     compileOptions {
@@ -149,7 +164,16 @@ android {
     applicationVariants.all {
         outputs.all {
             val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output?.outputFileName = "SafeFrame-v${versionName}.apk"
+            // Every build type gets its own file name: all three land in the repository root and on
+            // Z:\APKs, and one must never overwrite another. The debug build is the one that would
+            // do it — it is signed with the release key too, so a plain name made it look like the
+            // release APK while carrying every ABI and no R8 shrinking.
+            val suffix = when (buildType.name) {
+                "universal" -> "-universal"
+                "debug" -> "-debug"
+                else -> ""
+            }
+            output?.outputFileName = "SafeFrame-v${versionName}$suffix.apk"
         }
     }
 }
@@ -208,25 +232,26 @@ dependencies {
 
 }
 
-// Every debug and release APK also goes to the repository root and Z:\APKs (AGENTS.md).
+// Debug builds are also copied to the repository root and Z:\APKs (AGENTS.md), straight from the
+// build output: they are not signed with the release key, so there is nothing to wait for.
+// Release and universal APKs are copied by gradle/rotate-signing.gradle instead, after signing:
+// a copy taken here would be the pre-rotation APK, which a 2.6.0+ phone refuses to install.
 afterEvaluate {
-    listOf("debug", "release").forEach { variant ->
-        tasks.named("assemble${variant.replaceFirstChar { it.uppercase() }}") {
-            doLast {
-                val outputs = layout.buildDirectory.dir("outputs/apk/$variant")
+    tasks.named("assembleDebug") {
+        doLast {
+            val outputs = layout.buildDirectory.dir("outputs/apk/debug")
+            copy {
+                from(outputs)
+                include("SafeFrame-*.apk")
+                // Repository root (one level above this Gradle project)
+                into(rootDir.parentFile)
+            }
+            val zApksDir = file("Z:/APKs")
+            if (zApksDir.exists() && zApksDir.isDirectory) {
                 copy {
                     from(outputs)
                     include("SafeFrame-*.apk")
-                    // Repository root (one level above this Gradle project)
-                    into(rootDir.parentFile)
-                }
-                val zApksDir = file("Z:/APKs")
-                if (zApksDir.exists() && zApksDir.isDirectory) {
-                    copy {
-                        from(outputs)
-                        include("SafeFrame-*.apk")
-                        into(zApksDir)
-                    }
+                    into(zApksDir)
                 }
             }
         }
@@ -235,6 +260,10 @@ afterEvaluate {
 
 // Key rotation (2.6.0): shared with :wear, see gradle/rotate-signing.gradle.
 extra["rotatedApkName"] = KotlinClosure0({ "SafeFrame-v${android.defaultConfig.versionName}.apk" })
+// 2.9.0: the universal build is signed the same way and copied out by the same script.
+extra["rotatedUniversalApkName"] =
+    KotlinClosure0({ "SafeFrame-v${android.defaultConfig.versionName}-universal.apk" })
+extra["apkCopyDirs"] = listOf(rootDir.parentFile, file("Z:/APKs"))
 apply(from = rootProject.file("gradle/rotate-signing.gradle"))
 
 // Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds

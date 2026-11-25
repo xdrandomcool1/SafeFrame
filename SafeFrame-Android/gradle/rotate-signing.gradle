@@ -9,6 +9,15 @@
 // unless -PallowOldKeyOnly=true.
 //
 // The module sets `ext.rotatedApkName` (a closure returning the APK file name) before applying.
+//
+// 2.9.0 adds two optional hooks:
+//   ext.rotatedUniversalApkName  a second closure, for the universal build (docs/RUNBOOK.md
+//                                "Universal APK"); it registers rotateUniversalSigning.
+//   ext.apkCopyDirs              directories every rotated APK is copied to (repository root,
+//                                Z:\APKs). The copy has to happen HERE and not in
+//                                assembleRelease's doLast: that ran before rotation, so the copy
+//                                handed out to parents was signed with the old key only, and a
+//                                2.6.0+ phone refuses such an APK.
 
 def signingProps = new Properties()
 def propsFile = rootProject.file("local.properties")
@@ -20,66 +29,103 @@ def signingSecret = { String name ->
     return (v != null && !v.trim().isEmpty()) ? v.trim() : null
 }
 
-def rotate = tasks.register("rotateReleaseSigning") {
-    description = "Re-signs the release APK with the rotated key and lineage (APK Signature Scheme v3)."
-    doLast {
-        def apk = layout.buildDirectory.file("outputs/apk/release/" + project.ext.rotatedApkName()).get().asFile
-        if (!apk.exists()) throw new GradleException("missing $apk")
-        def next = signingSecret("SAFEFRAME_NEXT_KEYSTORE_PATH")
-        def lineage = signingSecret("SAFEFRAME_LINEAGE_PATH")
-        if (next == null || lineage == null) {
-            if (!(findProperty("allowOldKeyOnly")?.toString()?.toBoolean())) {
-                throw new GradleException("SAFEFRAME_NEXT_KEYSTORE_PATH / SAFEFRAME_LINEAGE_PATH missing: a release " +
-                    "signed only with the old key cannot update phones on 2.6.0+. Set them (docs/RUNBOOK.md " +
-                    "\"Signing keys\") or pass -PallowOldKeyOnly=true.")
+// Copies a signed APK to ext.apkCopyDirs. A directory that cannot be written is a warning, not a
+// build failure: Z: is a network drive that is not always mounted.
+def copyOut = { File apk ->
+    def dirs = project.ext.has("apkCopyDirs") ? project.ext.apkCopyDirs : []
+    dirs.each { dir ->
+        try {
+            // `dir` is already a File (the list is built with file(...) / rootDir.parentFile).
+            def target = dir as File
+            if (!target.isDirectory()) target.mkdirs()
+            if (target.isDirectory()) {
+                java.nio.file.Files.copy(apk.toPath(), new File(target, apk.name).toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
-            logger.warn("rotateReleaseSigning: no lineage, ${apk.name} stays signed with the old key only")
-            return
+        } catch (Exception e) {
+            logger.warn("could not copy ${apk.name} to ${dir}: ${e.message}")
         }
-        def old = signingSecret("SAFEFRAME_KEYSTORE_PATH") ?:
-            (System.getProperty("user.home") + "/.safeframe/keys/safeframe-release.jks")
-        def oldPass = signingSecret("SAFEFRAME_KEYSTORE_PASSWORD")
-        def newPass = signingSecret("SAFEFRAME_NEXT_KEYSTORE_PASSWORD")
-        if (oldPass == null || newPass == null) throw new GradleException("keystore passwords missing")
-        def windows = System.getProperty("os.name").toLowerCase().contains("windows")
-        def apksigner = new File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}/apksigner" + (windows ? ".bat" : ""))
-        if (!apksigner.exists()) throw new GradleException("missing $apksigner")
-
-        def run = { List<String> args ->
-            def pb = new ProcessBuilder([apksigner.absolutePath] + args).redirectErrorStream(true)
-            pb.environment().put("SF_OLD_PASS", oldPass)
-            pb.environment().put("SF_OLD_KEY_PASS", signingSecret("SAFEFRAME_KEY_PASSWORD") ?: oldPass)
-            pb.environment().put("SF_NEW_PASS", newPass)
-            def proc = pb.start()
-            def out = proc.inputStream.text
-            if (proc.waitFor() != 0) throw new GradleException("apksigner ${args[0]} failed:\n$out")
-            return out
-        }
-        run([
-            "sign",
-            "--ks", old, "--ks-key-alias", signingSecret("SAFEFRAME_KEY_ALIAS") ?: "safeframe",
-            "--ks-pass", "env:SF_OLD_PASS", "--key-pass", "env:SF_OLD_KEY_PASS",
-            "--next-signer",
-            "--ks", next, "--ks-key-alias", signingSecret("SAFEFRAME_NEXT_KEY_ALIAS") ?: "safeframe2",
-            "--ks-pass", "env:SF_NEW_PASS",
-            "--lineage", lineage,
-            // Rotate on every supported Android (minSdk 29). Without this apksigner rotates only from
-            // Android 13 (v3.1) and Android 10-12 would keep trusting the old key alone.
-            "--rotation-min-sdk-version", "28",
-            "--v1-signing-enabled", "true", "--v2-signing-enabled", "true", "--v3-signing-enabled", "true",
-            "--v4-signing-enabled", "true",
-            apk.absolutePath
-        ])
-        def verify = run(["verify", "--verbose", "--print-certs", "--min-sdk-version", "28", apk.absolutePath])
-        if (!verify.contains("Verified using v3 scheme (APK Signature Scheme v3): true")) {
-            throw new GradleException("v3 signature missing:\n$verify")
-        }
-        // One v3 signer for every API from 28: a split (old key below 33, new key above) would leave
-        // Android 10-12 phones trusting the old key alone.
-        if (verify.contains("maxSdkVersion=") || !verify.contains("Number of signers: 1")) {
-            throw new GradleException("the new key does not sign for every API from 28:\n$verify")
-        }
-        logger.lifecycle("rotateReleaseSigning: ${apk.name} signed with the rotated key (v3 + lineage)")
     }
 }
-tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(rotate) }
+
+// Signs one APK with the rotated key, verifies it, then copies it out. Without a lineage it either
+// fails (a rotated release is already out) or, with -PallowOldKeyOnly=true, copies as it is.
+def signOne = { File apk ->
+    if (!apk.exists()) throw new GradleException("missing $apk")
+    def next = signingSecret("SAFEFRAME_NEXT_KEYSTORE_PATH")
+    def lineage = signingSecret("SAFEFRAME_LINEAGE_PATH")
+    if (next == null || lineage == null) {
+        if (!(findProperty("allowOldKeyOnly")?.toString()?.toBoolean())) {
+            throw new GradleException("SAFEFRAME_NEXT_KEYSTORE_PATH / SAFEFRAME_LINEAGE_PATH missing: a release " +
+                "signed only with the old key cannot update phones on 2.6.0+. Set them (docs/RUNBOOK.md " +
+                "\"Signing keys\") or pass -PallowOldKeyOnly=true.")
+        }
+        logger.warn("rotateReleaseSigning: no lineage, ${apk.name} stays signed with the old key only")
+        copyOut(apk)
+        return
+    }
+    def old = signingSecret("SAFEFRAME_KEYSTORE_PATH") ?:
+        (System.getProperty("user.home") + "/.safeframe/keys/safeframe-release.jks")
+    def oldPass = signingSecret("SAFEFRAME_KEYSTORE_PASSWORD")
+    def newPass = signingSecret("SAFEFRAME_NEXT_KEYSTORE_PASSWORD")
+    if (oldPass == null || newPass == null) throw new GradleException("keystore passwords missing")
+    def windows = System.getProperty("os.name").toLowerCase().contains("windows")
+    def apksigner = new File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}/apksigner" + (windows ? ".bat" : ""))
+    if (!apksigner.exists()) throw new GradleException("missing $apksigner")
+
+    def run = { List<String> args ->
+        def pb = new ProcessBuilder([apksigner.absolutePath] + args).redirectErrorStream(true)
+        pb.environment().put("SF_OLD_PASS", oldPass)
+        pb.environment().put("SF_OLD_KEY_PASS", signingSecret("SAFEFRAME_KEY_PASSWORD") ?: oldPass)
+        pb.environment().put("SF_NEW_PASS", newPass)
+        def proc = pb.start()
+        def out = proc.inputStream.text
+        if (proc.waitFor() != 0) throw new GradleException("apksigner ${args[0]} failed:\n$out")
+        return out
+    }
+    run([
+        "sign",
+        "--ks", old, "--ks-key-alias", signingSecret("SAFEFRAME_KEY_ALIAS") ?: "safeframe",
+        "--ks-pass", "env:SF_OLD_PASS", "--key-pass", "env:SF_OLD_KEY_PASS",
+        "--next-signer",
+        "--ks", next, "--ks-key-alias", signingSecret("SAFEFRAME_NEXT_KEY_ALIAS") ?: "safeframe2",
+        "--ks-pass", "env:SF_NEW_PASS",
+        "--lineage", lineage,
+        // Rotate on every supported Android (minSdk 29). Without this apksigner rotates only from
+        // Android 13 (v3.1) and Android 10-12 would keep trusting the old key alone.
+        "--rotation-min-sdk-version", "28",
+        "--v1-signing-enabled", "true", "--v2-signing-enabled", "true", "--v3-signing-enabled", "true",
+        "--v4-signing-enabled", "true",
+        apk.absolutePath
+    ])
+    def verify = run(["verify", "--verbose", "--print-certs", "--min-sdk-version", "28", apk.absolutePath])
+    if (!verify.contains("Verified using v3 scheme (APK Signature Scheme v3): true")) {
+        throw new GradleException("v3 signature missing:\n$verify")
+    }
+    // One v3 signer for every API from 28: a split (old key below 33, new key above) would leave
+    // Android 10-12 phones trusting the old key alone.
+    if (verify.contains("maxSdkVersion=") || !verify.contains("Number of signers: 1")) {
+        throw new GradleException("the new key does not sign for every API from 28:\n$verify")
+    }
+    logger.lifecycle("${apk.name} signed with the rotated key (v3 + lineage)")
+    copyOut(apk)
+}
+
+// One task per build type, finalizing its assemble task so nothing can forget to rotate.
+def registerRotation = { String taskName, String variant, Closure<String> apkName ->
+    def rotate = tasks.register(taskName) {
+        description = "Re-signs the ${variant} APK with the rotated key and lineage (APK Signature Scheme v3)."
+        doLast {
+            signOne(layout.buildDirectory.file("outputs/apk/${variant}/" + apkName()).get().asFile)
+        }
+    }
+    tasks.matching { it.name == "assemble${variant.capitalize()}" }.configureEach { finalizedBy(rotate) }
+    return rotate
+}
+
+registerRotation("rotateReleaseSigning", "release", { project.ext.rotatedApkName() })
+// 2.9.0: the universal APK carries the same lineage, so it can be sideloaded over an app that
+// already moved to the new key.
+if (project.ext.has("rotatedUniversalApkName")) {
+    registerRotation("rotateUniversalSigning", "universal", { project.ext.rotatedUniversalApkName() })
+}
