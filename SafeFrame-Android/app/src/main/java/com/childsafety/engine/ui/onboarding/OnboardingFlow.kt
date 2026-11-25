@@ -1,6 +1,8 @@
 package com.childsafety.engine.ui.onboarding
 
 import androidx.compose.ui.res.colorResource
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -130,15 +132,58 @@ import kotlinx.coroutines.launch
  */
 private enum class Step { WELCOME, ROLE, NAME, PROMISE, PERMISSIONS, PIN, RECOVERY, READY, RESTORE }
 
+// 2.8.0 (idea 102): where a half-finished setup was left. Own prefs file and keys, so the
+// FamilyState schema (owned elsewhere) is not touched.
+private const val ONB_PREFS = "sf_onboarding"
+private const val KEY_ONB_STEP = "sf_onboarding_step"
+private const val KEY_ONB_ROLE = "sf_onboarding_role"
+private const val KEY_ONB_NAME = "sf_onboarding_name"
+
+/**
+ * The step to resume at, or [Step.WELCOME]. [Step.RECOVERY] is the one that cannot come back: the
+ * recovery code is kept as a hash only, so the screen would show an empty code. It resumes at
+ * [Step.PIN] instead (a fresh PIN and code, nothing is lost). READY is safe: the PIN is already
+ * stored by then.
+ */
+private fun resumedStep(prefs: SharedPreferences): Step = when (prefs.getString(KEY_ONB_STEP, null)) {
+    Step.ROLE.name -> Step.ROLE
+    Step.NAME.name -> Step.NAME
+    Step.PROMISE.name -> Step.PROMISE
+    Step.PERMISSIONS.name -> Step.PERMISSIONS
+    Step.PIN.name, Step.RECOVERY.name -> Step.PIN
+    Step.READY.name -> Step.READY
+    // Restoring a parent on a new phone: the role choice is the step that leads there again.
+    Step.RESTORE.name -> Step.ROLE
+    else -> Step.WELCOME
+}
+
 @Composable
 fun OnboardingFlow(actions: AppActions) {
-    var step by rememberSaveable { mutableStateOf(Step.WELCOME) }
-    var role by rememberSaveable { mutableStateOf<DeviceRole?>(null) }
-    var childName by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val resume = remember { context.getSharedPreferences(ONB_PREFS, Context.MODE_PRIVATE) }
+    var step by rememberSaveable { mutableStateOf(resumedStep(resume)) }
+    var role by rememberSaveable {
+        mutableStateOf(
+            resume.getString(KEY_ONB_ROLE, null)?.let { n -> DeviceRole.entries.firstOrNull { it.name == n } }
+        )
+    }
+    var childName by rememberSaveable { mutableStateOf(resume.getString(KEY_ONB_NAME, "").orEmpty()) }
     var recoveryCode by rememberSaveable { mutableStateOf<String?>(null) }
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     val defaultRules = stringArrayResource(R.array.default_agreement_rules).toList()
     val haptics = rememberHaptics()
+
+    // Written on every step change; cleared once setup is done.
+    LaunchedEffect(step, role, childName) {
+        resume.edit()
+            .putString(KEY_ONB_STEP, step.name)
+            .putString(KEY_ONB_ROLE, role?.name ?: "")
+            .putString(KEY_ONB_NAME, childName)
+            .apply()
+    }
+    fun clearResume() {
+        resume.edit().remove(KEY_ONB_STEP).remove(KEY_ONB_ROLE).remove(KEY_ONB_NAME).apply()
+    }
 
     val steps = buildList {
         add(Step.WELCOME); add(Step.ROLE)
@@ -183,6 +228,7 @@ fun OnboardingFlow(actions: AppActions) {
                     com.childsafety.engine.ui.parent.RestoreScreen(
                         onRestored = {
                             // The relay re-admitted this phone and the family key is stored: done.
+                            clearResume()
                             FamilyStore.update {
                                 it.copy(
                                     onboarded = true,
@@ -203,6 +249,7 @@ fun OnboardingFlow(actions: AppActions) {
                 Step.READY -> ReadyStep(
                     role ?: DeviceRole.CHILD, childName.trim(), permissions, reduceMotion,
                     onFinish = {
+                        clearResume()
                         FamilyStore.update {
                             it.copy(
                                 onboarded = true,

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.8.0 parent view: protection health, tuning, weekly report, quiet hours, relay transparency.
+     English. Same keys as values/strings_parent28.xml. -->
+<resources>
+    <!-- Shared -->
+    <string name="parent28_no_data">no data</string>
+
+    <!-- Protection health card (idea 111) -->
+    <string name="parent28_health_header">Protection health</string>
+    <string name="parent28_health_running_on">Running on the child\'s phone</string>
+    <string name="parent28_health_running_off">Not running</string>
+    <string name="parent28_health_running_unknown">No answer yet</string>
+    <string name="parent28_health_running_local">Running on this phone</string>
+    <string name="parent28_health_running_local_off">Not running on this phone</string>
+    <string name="parent28_health_last_signal">Last report</string>
+    <string name="parent28_health_last_frame">Last analysed frame</string>
+    <string name="parent28_health_model">Active model</string>
+    <string name="parent28_health_tiles">Tiles</string>
+    <string name="parent28_health_temp">Battery temperature</string>
+    <string name="parent28_health_p90">Analysis time (p90)</string>
+    <string name="parent28_health_heat">Heat guard</string>
+    <string name="parent28_health_heat_on">Stepped in: analysed in one tile</string>
+    <string name="parent28_health_heat_off">Did not step in</string>
+    <string name="parent28_health_battery">Battery</string>
+    <string name="parent28_health_battery_charging">%1$d%% · charging</string>
+    <string name="parent28_health_covered">Covered today</string>
+    <string name="parent28_health_covered_value">%1$d times</string>
+    <string name="parent28_health_app">Child app</string>
+    <string name="parent28_health_missing_footer">The child\'s phone does not send these numbers yet, so we do not guess. They appear here once its app supports them.</string>
+    <string name="parent28_health_local_footer">These numbers were measured on this phone, in the parent view.</string>
+    <string name="parent28_health_heat_sentence_charging">The child\'s phone was charging at %1$d%%.</string>
+    <string name="parent28_health_heat_sentence">The child\'s phone is at %1$d%% battery.</string>
+    <string name="parent28_health_guard_sentence">The phone got warm, so it analysed in one tile: %1$d °C, p90 %2$d ms.</string>
+    <string name="parent28_health_row_title">Protection health</string>
+    <string name="parent28_health_row_zero">Nothing covered today yet</string>
+
+    <!-- Why it did not mask (idea 112) -->
+    <string name="parent28_why_header">Why did it not cover?</string>
+    <string name="parent28_why_masked">Covered it</string>
+    <string name="parent28_why_below">Stayed under the threshold</string>
+    <string name="parent28_why_skin">Found no skin</string>
+    <string name="parent28_why_size">Was too small</string>
+    <string name="parent28_why_shape">Was too thin</string>
+    <string name="parent28_why_wait">Waited for confirmation</string>
+    <string name="parent28_why_footer">The child\'s phone does not send this breakdown yet. We would only show numbers, never guesses.</string>
+
+    <!-- Weekly report (idea 118) -->
+    <string name="parent28_week_header">Weekly report</string>
+    <string name="parent28_week_total">Total</string>
+    <string name="parent28_week_average">Average / day</string>
+    <string name="parent28_week_busiest">Most: %1$s, %2$s</string>
+    <string name="parent28_week_a11y">Weekly report: %1$s. Total %2$s, average %3$s per day.</string>
+    <string name="parent28_week_day_a11y">%1$s %2$d minutes</string>
+
+    <!-- Tuning sheet (ideas 113, 114) -->
+    <string name="parent28_tuning_row">Tuning</string>
+    <string name="parent28_tuning_row_sub">Strictness, skin and heat – a few taps</string>
+    <string name="parent28_tuning_title">Tuning</string>
+    <string name="parent28_tuning_lead">Three simple settings. No new version is needed on the child\'s phone.</string>
+    <string name="parent28_tuning_level_header">Strictness</string>
+    <string name="parent28_tuning_level_footer">How eagerly small things are covered. Large, certain detections are covered at all three levels.</string>
+    <string name="parent28_tuning_lenient">Lenient</string>
+    <string name="parent28_tuning_lenient_sub">Covers only large, certain detections</string>
+    <string name="parent28_tuning_normal">Normal</string>
+    <string name="parent28_tuning_normal_sub">The current behaviour</string>
+    <string name="parent28_tuning_strict">Strict</string>
+    <string name="parent28_tuning_strict_sub">Also covers small detections</string>
+    <string name="parent28_tuning_skin">Do not cover without skin</string>
+    <string name="parent28_tuning_skin_sub">If the detected area has no skin colour, cover nothing</string>
+    <string name="parent28_tuning_heat">Fewer tiles when warm</string>
+    <string name="parent28_tuning_heat_sub">Automatic: the phone drops to one tile when it gets warm</string>
+    <string name="parent28_tuning_heat_value">Automatic</string>
+    <string name="parent28_tuning_apps_header">Stricter per app</string>
+    <string name="parent28_tuning_apps_footer">Where false covers are more common, it can be stricter. The list comes from the child\'s phone.</string>
+    <string name="parent28_tuning_apps_empty">No app list yet</string>
+    <string name="parent28_tuning_apps_empty_sub">The child\'s phone sends it on the next sync.</string>
+    <string name="parent28_tuning_app_strict">Stricter</string>
+    <string name="parent28_tuning_app_normal">Default</string>
+    <string name="parent28_tuning_app_a11y">%1$s: %2$s</string>
+    <string name="parent28_tuning_pending">Pending</string>
+    <string name="parent28_tuning_pending_note">This setting is saved on the parent\'s phone. It applies on the child\'s phone once its app supports it – until then nothing changes there.</string>
+    <string name="parent28_tuning_values">Values: small +%1$s · tiny %2$s · skin %3$s</string>
+    <string name="parent28_tuning_close">Close</string>
+    <string name="parent28_tuning_pin_note">Only reachable from the parent view, after the PIN.</string>
+
+    <!-- Log sharing (idea 127) -->
+    <string name="parent28_log_share">Share the log</string>
+    <string name="parent28_log_share_sub">The last 200 metric lines and the phone model. It only goes to the app you pick.</string>
+    <string name="parent28_log_share_chooser">Share the log</string>
+    <string name="parent28_log_share_subject">SafeFrame log</string>
+    <string name="parent28_log_empty">There are no metric lines on this phone yet.</string>
+
+    <string name="parent28_digest">Daily digest</string>
+    <string name="parent28_digest_sub">One short message in the evening: how much the phone was used, whether there was a signal</string>
+
+    <!-- Quiet hours (idea 117) -->
+    <string name="parent28_quiet_hours">Quiet hours</string>
+    <string name="parent28_quiet_hours_sub">From 22:00 to 07:00 only high-risk signals ring</string>
+    <string name="parent28_notify_footer">A high-risk signal always arrives, even in quiet hours. The rest go into the list silently. This setting applies on this phone.</string>
+
+    <!-- Relay transparency (idea 130) -->
+    <string name="parent28_relay_row">What does the relay store?</string>
+    <string name="parent28_relay_title">What does the relay store?</string>
+    <string name="parent28_relay_subtitle">Numbers and encrypted envelopes. Never content, names or minutes.</string>
+    <string name="parent28_relay_env_header">Encrypted messages</string>
+    <string name="parent28_relay_env">Retention</string>
+    <string name="parent28_relay_env_value">7 days</string>
+    <string name="parent28_relay_env_sub">Deleted as soon as every recipient has fetched it, and after 7 days at the latest.</string>
+    <string name="parent28_relay_det_header">Detection log</string>
+    <string name="parent28_relay_det">Retention, when it is on</string>
+    <string name="parent28_relay_det_value">30 days</string>
+    <string name="parent28_relay_det_sub">Numbers only: what the model found, how sure it was, how large the area was, in how many tiles. Never images.</string>
+    <string name="parent28_relay_keys_header">Devices</string>
+    <string name="parent28_relay_keys">What the relay knows about devices</string>
+    <string name="parent28_relay_keys_value">public key</string>
+    <string name="parent28_relay_keys_sub">Device id (a hash of the public key), public key, platform, push token, family membership.</string>
+    <string name="parent28_relay_none_header">What it does not store</string>
+    <string name="parent28_relay_none_body">Names, minutes, categories, text, IP addresses. No accounts, no passwords, no analytics.</string>
+    <string name="parent28_relay_off_header">Where it can be switched off</string>
+    <string name="parent28_relay_off_body">The detection log is switched off on the child\'s phone: Parent mode (PIN) → Settings → “Debug: send detections to the server”. The child sees whether it is on in “What does it see?”.</string>
+    <string name="parent28_relay_footer">The relay is a blind mailbox: it cannot read the messages, only pass them on.</string>
+</resources>

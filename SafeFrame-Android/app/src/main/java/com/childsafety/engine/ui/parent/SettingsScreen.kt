@@ -8,9 +8,12 @@ import com.childsafety.engine.ui.theme.SfPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NotificationImportant
+import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Keyboard
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TipsAndUpdates
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +55,7 @@ import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE }
+private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY }
 
 @Composable
 fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
@@ -70,6 +74,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             return
         }
         SettingsPage.CODE -> { BackupCodeScreen(restoreCode, onDone = { restoreCode = ""; back() }); return }
+        SettingsPage.RELAY -> { RelayTransparencyScreen(onBack = back); return }
         SettingsPage.MAIN -> Unit
     }
 
@@ -77,6 +82,9 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
     val screenOn by actions.screenProtectionRunning.collectAsStateWithLifecycle()
     var editName by rememberSaveable { mutableStateOf(false) }
     var confirmWipe by rememberSaveable { mutableStateOf(false) }
+    // 2.8.0 (idea 116): the daily digest choice, stored on this phone ("sf_daily_digest").
+    val digestContext = androidx.compose.ui.platform.LocalContext.current
+    var digest by remember { mutableStateOf(DigestStore.isEnabled(digestContext)) }
     val on = stringResource(R.string.state_on)
     val off = stringResource(R.string.state_off)
 
@@ -192,13 +200,29 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
 
         // 2.7.0: when signals may ring on the parent's phone. High-risk ones always do.
         if (state.role == DeviceRole.PARENT) {
-            InsetGroup(header = stringResource(R.string.settings_notify_header), footer = stringResource(R.string.settings_notify_footer)) {
+            val quietContext = androidx.compose.ui.platform.LocalContext.current
+            // 2.8.0 (idea 117): the local "sf_quiet_hours" pref is the source of truth. On the first
+            // run it adopts the 2.7.0 preference instead of overwriting it; afterwards it wins.
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                val stored = QuietHoursStore.read(quietContext)
+                if (stored == null) {
+                    QuietHoursStore.setEnabled(quietContext, state.notify.quietHours)
+                } else if (stored != state.notify.quietHours) {
+                    FamilyStore.update { it.copy(notify = it.notify.copy(quietHours = stored)) }
+                }
+            }
+            InsetGroup(header = stringResource(R.string.settings_notify_header), footer = stringResource(R.string.parent28_notify_footer)) {
+                // 2.8.0 (idea 117): 22:00–07:00, stored on this phone ("sf_quiet_hours") and
+                // mirrored into the notification preference so the existing delivery honours it.
                 ToggleRow(
-                    title = stringResource(R.string.settings_quiet_hours),
-                    subtitle = stringResource(R.string.settings_quiet_hours_sub),
+                    title = stringResource(R.string.parent28_quiet_hours),
+                    subtitle = stringResource(R.string.parent28_quiet_hours_sub),
                     icon = Icons.Outlined.DoNotDisturbOn,
                     checked = state.notify.quietHours,
-                    onCheckedChange = { v -> FamilyStore.update { it.copy(notify = it.notify.copy(quietHours = v)) } }
+                    onCheckedChange = { v ->
+                        QuietHoursStore.setEnabled(quietContext, v)
+                        FamilyStore.update { it.copy(notify = it.notify.copy(quietHours = v)) }
+                    }
                 )
                 RowDivider()
                 ToggleRow(
@@ -207,6 +231,19 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     icon = Icons.Outlined.NotificationImportant,
                     checked = state.notify.onlyHigh,
                     onCheckedChange = { v -> FamilyStore.update { it.copy(notify = it.notify.copy(onlyHigh = v)) } }
+                )
+                RowDivider()
+                // 2.8.0 (idea 116): the daily digest. Stored on this phone; delivery is the
+                // notification code's job, so the toggle only records the choice today.
+                ToggleRow(
+                    title = stringResource(R.string.parent28_digest),
+                    subtitle = stringResource(R.string.parent28_digest_sub),
+                    icon = Icons.Outlined.Today,
+                    checked = digest,
+                    onCheckedChange = { v ->
+                        digest = v
+                        DigestStore.setEnabled(digestContext, v)
+                    }
                 )
             }
         }
@@ -240,6 +277,14 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                 icon = Icons.Outlined.Visibility,
                 showChevron = true,
                 onClick = { page = SettingsPage.TRANSPARENCY }
+            )
+            RowDivider()
+            // 2.8.0 (idea 130): what the relay keeps, in numbers, with where it can be switched off.
+            GroupRow(
+                title = stringResource(R.string.parent28_relay_row),
+                icon = Icons.Outlined.CloudDone,
+                showChevron = true,
+                onClick = { page = SettingsPage.RELAY }
             )
             RowDivider()
             GroupRow(
@@ -333,5 +378,100 @@ fun PrivacyScreen(onBack: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/**
+ * 2.8.0 (idea 130): what the relay stores, in numbers only. Read-only on purpose: the detection
+ * log is switched off where it lives (the child's phone), and there is no delete button here that
+ * would have to call the relay.
+ */
+@Composable
+fun RelayTransparencyScreen(onBack: () -> Unit) {
+    Page(
+        title = stringResource(R.string.parent28_relay_title),
+        subtitle = stringResource(R.string.parent28_relay_subtitle),
+        backLabel = stringResource(R.string.tab_settings),
+        onBack = onBack
+    ) {
+        InsetGroup(header = stringResource(R.string.parent28_relay_env_header), footer = stringResource(R.string.parent28_relay_env_sub)) {
+            GroupRow(
+                title = stringResource(R.string.parent28_relay_env),
+                value = stringResource(R.string.parent28_relay_env_value),
+                icon = Icons.Outlined.Lock
+            )
+        }
+        InsetGroup(header = stringResource(R.string.parent28_relay_det_header), footer = stringResource(R.string.parent28_relay_det_sub)) {
+            GroupRow(
+                title = stringResource(R.string.parent28_relay_det),
+                value = stringResource(R.string.parent28_relay_det_value),
+                icon = Icons.Outlined.QueryStats
+            )
+        }
+        InsetGroup(header = stringResource(R.string.parent28_relay_keys_header), footer = stringResource(R.string.parent28_relay_keys_sub)) {
+            GroupRow(
+                title = stringResource(R.string.parent28_relay_keys),
+                value = stringResource(R.string.parent28_relay_keys_value),
+                icon = Icons.Outlined.Key
+            )
+        }
+        InsetGroup(header = stringResource(R.string.parent28_relay_none_header), footer = stringResource(R.string.parent28_relay_footer)) {
+            Text(
+                stringResource(R.string.parent28_relay_none_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Sf.colors.ink,
+                modifier = Modifier.padding(Sf.rowPadding)
+            )
+        }
+        InsetGroup(header = stringResource(R.string.parent28_relay_off_header)) {
+            Text(
+                stringResource(R.string.parent28_relay_off_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Sf.colors.ink,
+                modifier = Modifier.padding(Sf.rowPadding)
+            )
+        }
+    }
+}
+
+/**
+ * 2.8.0 (idea 117): "Csendes órák" (22:00–07:00) stored on the parent phone in
+ * SharedPreferences "sf_quiet_hours". The notification code is not ours; the row also mirrors the
+ * choice into [com.childsafety.engine.family.NotifyPrefs.quietHours], which is what delivery reads.
+ */
+object QuietHoursStore {
+    const val PREFS = "sf_quiet_hours"
+    private const val KEY_ENABLED = "enabled"
+    const val START_MINUTE = 22 * 60
+    const val END_MINUTE = 7 * 60
+
+    /** The stored choice, or null when this phone never stored one (then the 2.7.0 pref applies). */
+    fun read(context: android.content.Context): Boolean? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY_ENABLED)) prefs.getBoolean(KEY_ENABLED, false) else null
+    }
+
+    fun setEnabled(context: android.content.Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+}
+
+/**
+ * 2.8.0 (idea 116): "Napi összefoglaló" (daily digest), stored on the parent phone in
+ * SharedPreferences "sf_daily_digest". The notification code that would send it is not ours, so the
+ * toggle records the parent's choice and nothing else happens yet.
+ */
+object DigestStore {
+    const val PREFS = "sf_daily_digest"
+    private const val KEY_ENABLED = "enabled"
+
+    fun isEnabled(context: android.content.Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(context: android.content.Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
     }
 }

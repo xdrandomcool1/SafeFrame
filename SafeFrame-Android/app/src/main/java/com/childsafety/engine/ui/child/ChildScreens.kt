@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -51,7 +52,9 @@ import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.RequestStatus
+import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.ui.AppActions
+import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
@@ -68,6 +71,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val usage by actions.usage.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { actions.refresh() }
     var asking by rememberSaveable { mutableStateOf(false) }
+    // 2.8.0 (idea 96): the "why we ask" sheet before Android's own capture dialog.
+    var guiding by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val now = System.currentTimeMillis()
     val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
@@ -101,11 +106,15 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                         Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp), color = Sf.colors.ink)
                         Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Sf.colors.secondary)
                     } else {
+                        // 2.8.0 (idea 104): three lines at 1.3x font scale still fit the 230 dp
+                        // ring, so the status wraps inside it instead of running over the arc.
                         Text(
                             status ?: "",
                             style = MaterialTheme.typography.titleMedium,
                             color = Sf.colors.ink,
                             textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            softWrap = true,
                             modifier = Modifier.padding(horizontal = 36.dp)
                         )
                     }
@@ -191,32 +200,66 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             }
         }
         if (!pending) {
-            PrimaryButton(stringResource(R.string.child_ask_more), { asking = true }, icon = SfIcons.Clock, height = 64.dp)
+            // 2.8.0 (idea 104): the pills say what they do, also to TalkBack. The description is
+            // merged onto the button's own (clickable) node, so it is one stop, not two.
+            val askMoreA11y = stringResource(R.string.child28_ask_more_a11y)
+            val pauseA11y = stringResource(R.string.child28_pause_a11y)
+            PrimaryButton(
+                stringResource(R.string.child_ask_more),
+                { asking = true },
+                icon = SfIcons.Clock,
+                height = 64.dp,
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = askMoreA11y }
+            )
+            // 2.8.0 (idea 109): a break is the same request with five minutes, one tap, no reason.
+            Spacer(Modifier.height(8.dp))
+            CapsuleButton(
+                text = stringResource(R.string.child28_pause_ask),
+                onClick = { FamilyActions.requestMoreTime(PAUSE_MINUTES, null) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { contentDescription = pauseA11y },
+                icon = SfIcons.Pause,
+                height = 48.dp
+            )
             Spacer(Modifier.height(18.dp))
         }
 
         val protectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
-        if (state.protection.enabled && !protectionRunning) {
-            InsetGroup {
-                GroupRow(
-                    title = stringResource(R.string.child_protection_title),
-                    subtitle = stringResource(R.string.child_protection_sub),
-                    leading = { com.childsafety.engine.ui.components.PlateMark() },
-                    showChevron = true,
-                    onClick = actions::startScreenProtection
-                )
+        // 2.8.0 (idea 101): say it out loud when the protection is weaker than the parent set it.
+        val protectionWanted = state.protection.enabled || state.screenProtectionEnabled
+        val protectionState = rememberProtectionState(protectionWanted, state.screenProtectionEnabled)
+        if (protectionState != ProtectionState.Healthy) {
+            ProtectionStateBanner(protectionState, onRestart = { guiding = true })
+            Spacer(Modifier.height(14.dp))
+        }
+        when {
+            // The strip above carries the restart, so the card would only repeat it.
+            protectionState == ProtectionState.Stopped -> Unit
+            state.protection.enabled && !protectionRunning -> {
+                // 2.8.0 (idea 96): explain first, then Android's dialog (two taps from here).
+                InsetGroup {
+                    GroupRow(
+                        title = stringResource(R.string.child_protection_title),
+                        subtitle = stringResource(R.string.child_protection_sub),
+                        leading = { com.childsafety.engine.ui.components.PlateMark() },
+                        showChevron = true,
+                        onClick = { guiding = true }
+                    )
+                }
             }
-        } else if (state.protection.enabled) {
-            // 2.7.0: running is shown too, with today's count (the child sees what the parent sees).
-            val covered = FamilyStore.coveredToday(state, now)
-            InsetGroup {
-                GroupRow(
-                    title = stringResource(R.string.child_protection_running),
-                    subtitle = if (covered > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.covered_today, covered, covered)
-                    else stringResource(R.string.child_protection_running_sub),
-                    leading = { com.childsafety.engine.ui.components.PlateMark() },
-                    trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
-                )
+            state.protection.enabled -> {
+                // 2.8.0 (idea 100): the day's count only. Never what was under the plate.
+                val covered = FamilyStore.coveredToday(state, now)
+                InsetGroup(footer = stringResource(R.string.child28_covered_sub)) {
+                    GroupRow(
+                        title = stringResource(R.string.child_protection_running),
+                        subtitle = if (covered > 0) pluralStringResource(R.plurals.child28_covered_count, covered, covered)
+                        else stringResource(R.string.child28_covered_zero),
+                        leading = { com.childsafety.engine.ui.components.PlateMark() },
+                        trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
+                    )
+                }
             }
         }
 
@@ -240,7 +283,17 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     if (asking) {
         RequestTimeSheet(onDismiss = { asking = false })
     }
+    // 2.8.0 (idea 96): only this tap starts Android's capture dialog.
+    if (guiding) {
+        InstallGuideSheet(
+            onStart = { guiding = false; actions.startScreenProtection() },
+            onDismiss = { guiding = false }
+        )
+    }
 }
+
+/** 2.8.0 (idea 109): a break is a plain five-minute request. */
+private const val PAUSE_MINUTES = 5
 
 /** 2.7.0: "Jó reggelt, Bence" by the time of day; the name alone when it is not set. */
 @Composable
@@ -256,9 +309,35 @@ fun greeting(name: String, now: Long): String? {
     return if (name.isBlank()) hello else "$hello, $name"
 }
 
-/** What SafeFrame watches, what it never sees, and what the parent gets. Always open to the child. */
+/**
+ * 2.8.0 (idea 99): the last mask as numbers only, for the transparency screen. Nothing fills
+ * this yet: the engine keeps the last detections inside the cascade and nothing exposes them to
+ * the UI, so [TransparencyScreen] shows the section only when a caller passes one. When the
+ * engine grows a "last mask" reader, that is the only place that has to change.
+ */
+data class LastMaskInfo(
+    /** The body part's name, already localised by the caller. */
+    val categoryLabel: String,
+    /** Box in percent of the screen, 0–100. */
+    val leftPct: Int,
+    val topPct: Int,
+    val rightPct: Int,
+    val bottomPct: Int,
+    /** The model's score, 0–1. */
+    val score: Float
+)
+
+/**
+ * What SafeFrame watches, what it never sees, and what the parent gets. Always open to the child.
+ * [lastMask] is null everywhere today: see [LastMaskInfo].
+ */
 @Composable
-fun TransparencyScreen(state: FamilyState, backLabel: String? = null, onBack: (() -> Unit)? = null) {
+fun TransparencyScreen(
+    state: FamilyState,
+    backLabel: String? = null,
+    onBack: (() -> Unit)? = null,
+    lastMask: LastMaskInfo? = null
+) {
     Page(
         title = stringResource(R.string.tab_transparency_long),
         subtitle = stringResource(R.string.transparency_subtitle),
@@ -269,6 +348,29 @@ fun TransparencyScreen(state: FamilyState, backLabel: String? = null, onBack: ((
             stringArrayResource(R.array.watch_items).forEachIndexed { i, item ->
                 if (i > 0) RowDivider()
                 GroupRow(title = item, icon = Icons.Outlined.CheckCircle, iconTint = Sf.colors.ok)
+            }
+        }
+        // 2.8.0 (idea 99): the last mask as numbers only. Hidden while no caller supplies one.
+        if (lastMask != null) {
+            InsetGroup(
+                header = stringResource(R.string.child28_lastmask_header),
+                footer = stringResource(R.string.child28_lastmask_note)
+            ) {
+                GroupRow(
+                    title = stringResource(R.string.child28_lastmask_category, lastMask.categoryLabel),
+                    leading = { com.childsafety.engine.ui.components.PlateMark() }
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(
+                        R.string.child28_lastmask_box,
+                        lastMask.topPct, lastMask.bottomPct, lastMask.leftPct, lastMask.rightPct
+                    )
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.child28_lastmask_score, (lastMask.score * 100).toInt().coerceIn(0, 100))
+                )
             }
         }
         InsetGroup(header = stringResource(R.string.parent_sees_header), footer = stringResource(R.string.parent_sees_footer)) {

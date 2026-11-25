@@ -13,20 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.QueryStats
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,7 +48,6 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
-import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.ui.AppActions
@@ -158,6 +153,8 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         Spacer(Modifier.height(CardGap))
 
         if (state.role == DeviceRole.PARENT) {
+            // 2.8.0 (idea 111): the protection's health at a glance, above the details.
+            ProtectionHealthRow(state)
             ChildPhoneStatus(state, name, now)
         }
 
@@ -169,9 +166,9 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         QuickActions(state, now, onPause = { choosingPause = true })
         Spacer(Modifier.height(CardGap))
 
-        if (state.role == DeviceRole.PARENT && child.week.size == 7) {
-            WeekCard(state, child.week, now)
-            Spacer(Modifier.height(Sf.groupGap))
+        if (state.role == DeviceRole.PARENT && child.week.isNotEmpty()) {
+            // 2.8.0 (idea 118): the last 7 days from the heartbeat; hidden when there is no week.
+            WeeklyReportCard(state, child.week, now)
         }
 
         if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
@@ -393,15 +390,6 @@ private fun ChildPhoneStatus(state: FamilyState, name: String, now: Long) {
             leading = { com.childsafety.engine.ui.components.PlateMark() },
             trailing = { StatusDot(Sf.colors.attention, Modifier.padding(start = 8.dp)) }
         )
-    } else if (state.protection.enabled && child.coveredToday != null) rows += {
-        val covered = child.coveredToday ?: 0
-        GroupRow(
-            title = stringResource(R.string.ai_title),
-            subtitle = if (covered > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.covered_today, covered, covered)
-            else stringResource(R.string.today_protection_nothing),
-            leading = { com.childsafety.engine.ui.components.PlateMark() },
-            trailing = { StatusDot(if (state.childProtectionRunning == true) Sf.colors.ok else Sf.colors.muted, Modifier.padding(start = 8.dp)) }
-        )
     }
     if (state.childUsageAccess == false) rows += {
         GroupRow(
@@ -425,45 +413,6 @@ private fun ChildPhoneStatus(state: FamilyState, name: String, now: Long) {
         rows.forEachIndexed { i, row ->
             if (i > 0) RowDivider()
             row()
-        }
-    }
-}
-
-/** 2.7.0: the last 7 days as bars, with the average and the busiest day. */
-@Composable
-private fun WeekCard(state: FamilyState, week: List<Int>, now: Long) {
-    val locale = LocalConfiguration.current.locales[0]
-    val symbols = java.text.DateFormatSymbols.getInstance(locale)
-    val day = 24 * 3_600_000L
-    val dates = (6 downTo 0).map { now - it * day }
-    val labels = dates.map { d ->
-        symbols.shortWeekdays[java.util.Calendar.getInstance().apply { timeInMillis = d }.get(java.util.Calendar.DAY_OF_WEEK)]
-            .replaceFirstChar { it.titlecase(locale) }
-    }
-    val limits = dates.map { LimitPolicy.dailyLimitFor(state.limits, it) }
-    val average = week.sum() / 7
-    val busiest = week.indices.maxByOrNull { week[it] } ?: 6
-    val busiestName = symbols.weekdays[java.util.Calendar.getInstance().apply { timeInMillis = dates[busiest] }.get(java.util.Calendar.DAY_OF_WEEK)]
-    val spoken = week.indices.joinToString(", ") { "${labels[it]} ${week[it]}" }
-    SectionHeader(stringResource(R.string.week_header))
-    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(formatMinutes(average), style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.week_average), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary, modifier = Modifier.padding(bottom = 4.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-        com.childsafety.engine.ui.components.WeekBars(
-            week = week, limits = limits, dayLabels = labels,
-            description = stringResource(R.string.week_a11y, spoken)
-        )
-        if (week[busiest] > 0) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.week_busiest, busiestName, formatMinutes(week[busiest])),
-                style = MaterialTheme.typography.bodySmall,
-                color = Sf.colors.muted
-            )
         }
     }
 }

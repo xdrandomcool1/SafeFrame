@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.8.0, the child's side (ideas 96, 99, 100, 101, 106, 109).
+  Hungarian is the source language; values-en/strings_child28.xml has the same keys.
+  Every key carries the child28_ prefix so it cannot collide with strings.xml.
+-->
+<resources>
+
+    <!-- 96: the "why we ask" sheet shown before Android's own capture dialog. -->
+    <string name="child28_guide_title">Mielőtt indítod</string>
+    <string name="child28_guide_intro">Az Android most engedélyt kér a képernyő megosztására. Ez az, amit a SafeFrame ezzel kezd.</string>
+    <string name="child28_guide_sees_title">Mit lát</string>
+    <string name="child28_guide_sees_body">Csak ezt a telefont. A képernyőt nézi, hogy fekete takarást tegyen a nem oda való tartalomra.</string>
+    <string name="child28_guide_never_title">Mi nem megy el</string>
+    <string name="child28_guide_never_body">Semmi kép, semmi szöveg. A képernyőd nem kerül ki a telefonról, és nem is marad meg.</string>
+    <string name="child28_guide_plate_title">Mi az a fekete lap</string>
+    <string name="child28_guide_plate_body">A takarás. Ha valami nem oda való, fekete lap kerül rá, és görgetés után magától eltűnik.</string>
+    <string name="child28_guide_cta">Értem, indítás</string>
+    <string name="child28_guide_cta_a11y">Értem, indítás: megnyitja az Android engedélykérőjét</string>
+    <string name="child28_guide_cancel">Most nem</string>
+    <string name="child28_guide_cancel_a11y">Most nem: nem indítom el a védelmet</string>
+
+    <!-- 101: the slim strip when the protection is weaker than it should be. -->
+    <string name="child28_banner_thermal_title">A védelem most kevésbé szigorú (melegedés)</string>
+    <string name="child28_banner_thermal_sub">A telefon melegszik, ezért ritkábban néz a képernyőre. Magától visszaáll.</string>
+    <string name="child28_banner_thermal_a11y">A védelem most kevésbé szigorú, mert a telefon melegszik. Magától visszaáll.</string>
+    <string name="child28_banner_slow_title">A védelem most kevésbé szigorú (a telefon lassabb)</string>
+    <string name="child28_banner_slow_sub">A képernyő elemzése most lassabb, ezért ritkábban néz rá. Magától visszaáll.</string>
+    <string name="child28_banner_slow_a11y">A védelem most kevésbé szigorú, mert a képernyő elemzése lassabb. Magától visszaáll.</string>
+    <string name="child28_banner_weaker_title">A védelem most kevésbé szigorú</string>
+    <string name="child28_banner_weaker_sub">Ritkábban néz a képernyőre. Magától visszaáll.</string>
+    <string name="child28_banner_weaker_a11y">A védelem most kevésbé szigorú: ritkábban néz a képernyőre. Magától visszaáll.</string>
+    <string name="child28_banner_stopped_title">A védelem leállt — indítsd újra</string>
+    <string name="child28_banner_stopped_sub">Az Android leállította a képernyő megosztását.</string>
+    <string name="child28_banner_stopped_a11y">A védelem leállt. Indítsd újra a védelem újraindítása gombbal.</string>
+    <string name="child28_banner_restart">Újraindítás</string>
+    <string name="child28_banner_restart_a11y">Védelem újraindítása</string>
+
+    <!-- 100: the daily counter, numbers only. -->
+    <plurals name="child28_covered_count">
+        <item quantity="one">Ma %d takarás</item>
+        <item quantity="other">Ma %d takarás</item>
+    </plurals>
+    <string name="child28_covered_zero">Ma még nem takart semmit</string>
+    <string name="child28_covered_sub">Csak a szám. Azt nem látja senki, mi volt a takarás alatt.</string>
+
+    <!-- 109: the pause request (a normal 5-minute time request). -->
+    <string name="child28_pause_ask">Szünetet kérek</string>
+    <string name="child28_pause_a11y">Szünetet kérek: öt percre szóló kérés a szülőmnek</string>
+    <string name="child28_ask_more_a11y">Több időt kérek: mennyit és miért</string>
+
+    <!-- 106: one-tap "+15 perc" at the top of the request sheet. -->
+    <string name="child28_quick15">Kérek +15 percet</string>
+    <string name="child28_quick15_a11y">Tizenöt perc kérése azonnal, indoklás nélkül</string>
+    <string name="child28_or_custom">vagy állítsd be magad</string>
+
+    <!-- 99: the last mask as numbers only, on the transparency screen. -->
+    <string name="child28_lastmask_header">Mit lát a SafeFrame?</string>
+    <string name="child28_lastmask_category">Kategória: %1$s</string>
+    <string name="child28_lastmask_box">Hely: függőleges %1$d–%2$d%%, vízszintes %3$d–%4$d%%</string>
+    <string name="child28_lastmask_score">A modell pontszáma: %1$d%%</string>
+    <string name="child28_lastmask_note">Kép nem készül, ez csak a doboz. A számok a képernyő százalékában.</string>
+
+</resources>

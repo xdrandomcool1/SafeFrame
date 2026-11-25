@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +33,6 @@ import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,9 +128,65 @@ fun DiagnosticsSection(state: FamilyState) {
             android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
             haptics.confirm()
         },
-        modifier = Modifier.padding(bottom = 20.dp),
+        modifier = Modifier.padding(bottom = 4.dp),
         color = Sf.colors.secondary
     )
+
+    // 2.8.0 (idea 127): the same kind of report plus the last 200 METRIC lines, handed to the app
+    // the parent picks in the share sheet. Nothing is uploaded anywhere by SafeFrame itself.
+    val shareEmpty = stringResource(R.string.parent28_log_empty)
+    val chooserTitle = stringResource(R.string.parent28_log_share_chooser)
+    val subject = stringResource(R.string.parent28_log_share_subject)
+    com.childsafety.engine.ui.components.SecondaryButton(
+        stringResource(R.string.parent28_log_share),
+        onClick = {
+            val text = shareableLog(report)
+            if (text == null) {
+                android.widget.Toast.makeText(context, shareEmpty, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                // No FileProvider in the manifest: plain text in the intent extra, no file is written.
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, subject)
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                runCatching { context.startActivity(android.content.Intent.createChooser(send, chooserTitle)) }
+                haptics.confirm()
+            }
+        },
+        modifier = Modifier.padding(bottom = 4.dp),
+        color = Sf.colors.secondary
+    )
+    Text(
+        stringResource(R.string.parent28_log_share_sub),
+        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        color = Sf.colors.muted,
+        modifier = Modifier.padding(bottom = 20.dp)
+    )
+}
+
+/** How many METRIC lines the share carries (the in-memory ring keeps 600). */
+private const val SHARE_LINES = 200
+
+/**
+ * 2.8.0 (idea 127): the text the parent shares. Device model, app version and the last
+ * [SHARE_LINES] `[METRIC]` lines; null when this phone has no metric lines yet (so the caller can
+ * say so instead of sharing an empty file). No FileProvider exists in the manifest, so this is a
+ * plain `EXTRA_TEXT` – nothing is written to disk and nothing is uploaded by the app.
+ */
+private fun shareableLog(report: String): String? {
+    val lines = com.childsafety.engine.logging.AppLogger.logs.value
+        .filter { it.level == com.childsafety.engine.logging.LogLevel.METRIC }
+        .takeLast(SHARE_LINES)
+    if (lines.isEmpty()) return null
+    return buildString {
+        appendLine("SafeFrame ${com.childsafety.engine.BuildConfig.VERSION_NAME} (${com.childsafety.engine.BuildConfig.VERSION_CODE})")
+        appendLine("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        appendLine("---")
+        appendLine(report)
+        appendLine("---")
+        lines.forEach { appendLine(it.toDisplayString()) }
+    }.trimEnd()
 }
 
 /** GET /health on the relay: its version, or null when it cannot be reached. */

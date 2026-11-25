@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.8.0 parent view: protection health, tuning, weekly report, quiet hours, relay transparency.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon. Keys prefixed parent28_. -->
+<resources>
+    <!-- Shared -->
+    <string name="parent28_no_data">nincs adat</string>
+
+    <!-- Protection health card (idea 111) -->
+    <string name="parent28_health_header">Védelem állapota</string>
+    <string name="parent28_health_running_on">Fut a gyerek telefonján</string>
+    <string name="parent28_health_running_off">Nem fut</string>
+    <string name="parent28_health_running_unknown">Még nincs válasz</string>
+    <string name="parent28_health_running_local">Ezen a telefonon fut</string>
+    <string name="parent28_health_running_local_off">Ezen a telefonon nem fut</string>
+    <string name="parent28_health_last_signal">Utolsó jelzés</string>
+    <string name="parent28_health_last_frame">Utolsó elemzett képkocka</string>
+    <string name="parent28_health_model">Aktív modell</string>
+    <string name="parent28_health_tiles">Csempék</string>
+    <string name="parent28_health_temp">Akku hőmérséklet</string>
+    <string name="parent28_health_p90">Elemzési idő (p90)</string>
+    <string name="parent28_health_heat">Hővédelem</string>
+    <string name="parent28_health_heat_on">Beavatkozott: egy csempén elemzett</string>
+    <string name="parent28_health_heat_off">Nem avatkozott be</string>
+    <string name="parent28_health_battery">Akku</string>
+    <string name="parent28_health_battery_charging">%1$d%% · töltőn</string>
+    <string name="parent28_health_covered">Ma eltakart</string>
+    <string name="parent28_health_covered_value">%1$d alkalom</string>
+    <string name="parent28_health_app">Gyerek app</string>
+    <string name="parent28_health_missing_footer">A gyerek telefonja ezeket a számokat még nem küldi át, ezért nem tippelünk. Amint az appja támogatja, itt megjelennek.</string>
+    <string name="parent28_health_local_footer">Ezek a számok ezen a telefonon készültek, a szülői nézetben.</string>
+    <string name="parent28_health_heat_sentence_charging">A gyerek telefonja töltőn volt, %1$d%%-on.</string>
+    <string name="parent28_health_heat_sentence">A gyerek telefonján %1$d%% az akku.</string>
+    <string name="parent28_health_guard_sentence">A telefon melegedett, ezért egy csempén elemzett: %1$d °C, p90 %2$d ms.</string>
+    <string name="parent28_health_row_title">Védelem állapota</string>
+    <string name="parent28_health_row_zero">Ma még nem takart el semmit</string>
+
+    <!-- Why it did not mask (idea 112) -->
+    <string name="parent28_why_header">Miért nem takart?</string>
+    <string name="parent28_why_masked">Eltakarta</string>
+    <string name="parent28_why_below">Küszöb alatt maradt</string>
+    <string name="parent28_why_skin">Nem talált bőrt</string>
+    <string name="parent28_why_size">Túl kicsi volt</string>
+    <string name="parent28_why_shape">Túl vékony volt</string>
+    <string name="parent28_why_wait">Megerősítésre várt</string>
+    <string name="parent28_why_footer">Ezt a bontást a gyerek telefonja még nem küldi át. Csak számokat mutatnánk, találgatás nélkül.</string>
+
+    <!-- Weekly report (idea 118) -->
+    <string name="parent28_week_header">Heti jelentés</string>
+    <string name="parent28_week_total">Összesen</string>
+    <string name="parent28_week_average">Átlag / nap</string>
+    <string name="parent28_week_busiest">Legtöbb: %1$s, %2$s</string>
+    <string name="parent28_week_a11y">Heti jelentés: %1$s. Összesen %2$s, átlag %3$s naponta.</string>
+    <string name="parent28_week_day_a11y">%1$s %2$d perc</string>
+
+    <!-- Tuning sheet (ideas 113, 114) -->
+    <string name="parent28_tuning_row">Hangolás</string>
+    <string name="parent28_tuning_row_sub">Szigorúság, bőr és melegedés – pár koppintás</string>
+    <string name="parent28_tuning_title">Hangolás</string>
+    <string name="parent28_tuning_lead">Három egyszerű beállítás. A gyerek telefonjára nem kell új verzió.</string>
+    <string name="parent28_tuning_level_header">Szigorúság</string>
+    <string name="parent28_tuning_level_footer">Azt állítja, mennyire takarjon el apró dolgokat is. A nagy, biztos találatokat mindhárom fokozat eltakarja.</string>
+    <string name="parent28_tuning_lenient">Megengedő</string>
+    <string name="parent28_tuning_lenient_sub">Csak a nagy, biztos találatokat takarja</string>
+    <string name="parent28_tuning_normal">Normál</string>
+    <string name="parent28_tuning_normal_sub">A mostani működés</string>
+    <string name="parent28_tuning_strict">Szigorú</string>
+    <string name="parent28_tuning_strict_sub">Az apró találatokat is eltakarja</string>
+    <string name="parent28_tuning_skin">Bőr nélkül ne takarjon</string>
+    <string name="parent28_tuning_skin_sub">Ha a talált területen nincs bőrszín, ne takarjon el semmit</string>
+    <string name="parent28_tuning_heat">Melegedésnél kevesebb csempe</string>
+    <string name="parent28_tuning_heat_sub">Automatikus: a telefon magától vált egy csempére, ha melegszik</string>
+    <string name="parent28_tuning_heat_value">Automatikus</string>
+    <string name="parent28_tuning_apps_header">Apponként szigorúbb</string>
+    <string name="parent28_tuning_apps_footer">Ahol több a téves takarás, ott szigorúbb lehet. A lista a gyerek telefonjáról jön.</string>
+    <string name="parent28_tuning_apps_empty">Még nincs applista</string>
+    <string name="parent28_tuning_apps_empty_sub">A gyerek telefonja a következő szinkronnál küldi.</string>
+    <string name="parent28_tuning_app_strict">Szigorúbb</string>
+    <string name="parent28_tuning_app_normal">Alap</string>
+    <string name="parent28_tuning_app_a11y">%1$s: %2$s</string>
+    <string name="parent28_tuning_pending">Függőben</string>
+    <string name="parent28_tuning_pending_note">Ez a beállítás a szülő telefonján van elmentve. A gyerek telefonján akkor lép életbe, amikor az appja már támogatja – addig ott semmi nem változik.</string>
+    <string name="parent28_tuning_values">Értékek: apró +%1$s · nagyon kicsi %2$s · bőr %3$s</string>
+    <string name="parent28_tuning_close">Bezárás</string>
+    <string name="parent28_tuning_pin_note">Csak a szülői nézetből érhető el, PIN után.</string>
+
+    <!-- Log sharing (idea 127) -->
+    <string name="parent28_log_share">Napló megosztása</string>
+    <string name="parent28_log_share_sub">Az utolsó 200 mérési sor és a telefon típusa. Csak annak megy el, akit te választasz.</string>
+    <string name="parent28_log_share_chooser">Napló megosztása</string>
+    <string name="parent28_log_share_subject">SafeFrame napló</string>
+    <string name="parent28_log_empty">Ezen a telefonon még nincs mérési sor.</string>
+
+    <string name="parent28_digest">Napi összefoglaló</string>
+    <string name="parent28_digest_sub">Este egy rövid üzenet: mennyit használta a telefont, volt-e jelzés</string>
+
+    <!-- Quiet hours (idea 117) -->
+    <string name="parent28_quiet_hours">Csendes órák</string>
+    <string name="parent28_quiet_hours_sub">22:00 és 07:00 között csak a magas kockázatú jelzés szól</string>
+    <string name="parent28_notify_footer">A magas kockázatú jelzés csendes órákban is mindig megérkezik. A többi csendben a listába kerül. Ez a beállítás ezen a telefonon érvényes.</string>
+
+    <!-- Relay transparency (idea 130) -->
+    <string name="parent28_relay_row">Mit tárol a relé?</string>
+    <string name="parent28_relay_title">Mit tárol a relé?</string>
+    <string name="parent28_relay_subtitle">Számok és titkosított borítékok. Tartalom, név és perc soha.</string>
+    <string name="parent28_relay_env_header">Titkosított üzenetek</string>
+    <string name="parent28_relay_env">Megőrzés</string>
+    <string name="parent28_relay_env_value">7 nap</string>
+    <string name="parent28_relay_env_sub">Amint minden címzett letöltötte, azonnal törlődik; legkésőbb 7 nap után.</string>
+    <string name="parent28_relay_det_header">Detekciós napló</string>
+    <string name="parent28_relay_det">Megőrzés, ha be van kapcsolva</string>
+    <string name="parent28_relay_det_value">30 nap</string>
+    <string name="parent28_relay_det_sub">Csak számok: mit talált a modell, mennyire volt biztos, mekkora területen, hány csempén. Kép soha.</string>
+    <string name="parent28_relay_keys_header">Eszközök</string>
+    <string name="parent28_relay_keys">Amit a relé tud az eszközökről</string>
+    <string name="parent28_relay_keys_value">nyilvános kulcs</string>
+    <string name="parent28_relay_keys_sub">Eszköz-azonosító (a nyilvános kulcs hash-e), nyilvános kulcs, platform, push token, családi tagság.</string>
+    <string name="parent28_relay_none_header">Amit nem tárol</string>
+    <string name="parent28_relay_none_body">Neveket, perceket, kategóriákat, szöveget, IP-címet. Nincs fiók, nincs jelszó, nincs analitika.</string>
+    <string name="parent28_relay_off_header">Hol kapcsolható ki</string>
+    <string name="parent28_relay_off_body">A detekciós naplót a gyerek telefonján: Szülői mód (PIN) → Beállítások → „Debug: detekciók küldése a szerverre”. A gyerek a „Mit lát?” oldalon látja, hogy be van-e kapcsolva.</string>
+    <string name="parent28_relay_footer">A relé vak postafiók: az üzeneteket nem tudja kiolvasni, csak továbbadni.</string>
+</resources>

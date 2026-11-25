@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.8.0: the one string for the ongoing capture notification (idea 107). Kept in its own file so
+     strings.xml stays owned by one change at a time; the frequency labels are the existing
+     ai_freq_* strings, so the notification cannot drift from what the parent picked. -->
+<resources>
+    <!-- Frequency label · tiles used/allowed · battery temperature, e.g. "Folyamatos · 2/2 csempe · 34 °C".
+         The "–" placeholder stands for a value the engine has not measured yet. -->
+    <string name="service_notification_state">%1$s · %2$s csempe · %3$s</string>
+</resources>

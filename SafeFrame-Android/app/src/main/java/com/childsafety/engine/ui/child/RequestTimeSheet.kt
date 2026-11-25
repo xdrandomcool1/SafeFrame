@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -86,6 +88,9 @@ import kotlin.math.roundToInt
 
 private val QUICK_MINUTES = listOf(10, 15, 30, 45, 60)
 
+/** 2.8.0 (idea 106): the one-tap request at the top of the sheet. */
+private const val QUICK_ONE_TAP_MINUTES = 15
+
 /**
  * "Mennyi időt kérsz?" (Figma 10:172): the child picks any amount (5–120 min, 5-min steps)
  * with the stepper, the slider or a chip, and optionally one reason from a fixed list.
@@ -101,30 +106,52 @@ fun RequestTimeSheet(onDismiss: () -> Unit) {
     var reason by rememberSaveable { mutableStateOf<RequestReason?>(null) }
 
     GlassSheet(onDismiss) {
-        Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Sf.colors.ink)
-        Spacer(Modifier.height(SheetGap))
-        MinuteStepper(minutes) { minutes = it }
-        Spacer(Modifier.height(SheetGap))
-        MinuteSlider(minutes) { minutes = it }
-        Spacer(Modifier.height(SheetGap))
-        MinuteChips(selected = minutes, options = QUICK_MINUTES) { minutes = it }
-        Spacer(Modifier.height(SheetGap))
-        Text(stringResource(R.string.ask_reason_title), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Sf.text70)
-        Spacer(Modifier.height(SheetGap))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RequestReason.entries.forEach { r ->
-                GlassChip(reasonLabel(r), selected = reason == r, onClick = { reason = if (reason == r) null else r }, icon = reasonIcon(r))
+        // 2.8.0 (idea 104): with the extra one-tap row the sheet can outgrow a short screen at
+        // 1.3x font scale, so it scrolls instead of clipping the send button.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text(stringResource(R.string.child_ask_title), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Sf.colors.ink)
+            Spacer(Modifier.height(SheetGap))
+            // 2.8.0 (idea 106): the fastest way out of the sheet: one tap, 15 minutes, no reason.
+            val quickA11y = stringResource(R.string.child28_quick15_a11y)
+            PrimaryButton(
+                text = stringResource(R.string.child28_quick15),
+                icon = SfIcons.Plus26,
+                onClick = {
+                    FamilyActions.requestMoreTime(QUICK_ONE_TAP_MINUTES, null)
+                    onDismiss()
+                },
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = quickA11y }
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).height(1.dp).background(SfPalette.Line2))
+                Text(stringResource(R.string.child28_or_custom), style = Sf.label.copy(fontSize = 12.sp), color = Sf.colors.muted)
+                Box(Modifier.weight(1f).height(1.dp).background(SfPalette.Line2))
             }
+            Spacer(Modifier.height(SheetGap))
+            MinuteStepper(minutes) { minutes = it }
+            Spacer(Modifier.height(SheetGap))
+            MinuteSlider(minutes) { minutes = it }
+            Spacer(Modifier.height(SheetGap))
+            MinuteChips(selected = minutes, options = QUICK_MINUTES) { minutes = it }
+            Spacer(Modifier.height(SheetGap))
+            Text(stringResource(R.string.ask_reason_title), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), color = Sf.text70)
+            Spacer(Modifier.height(SheetGap))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RequestReason.entries.forEach { r ->
+                    GlassChip(reasonLabel(r), selected = reason == r, onClick = { reason = if (reason == r) null else r }, icon = reasonIcon(r))
+                }
+            }
+            Spacer(Modifier.height(SheetGap))
+            PrimaryButton(
+                text = stringResource(R.string.ask_send, minutesPlural(minutes)),
+                icon = SfIcons.Send,
+                onClick = {
+                    FamilyActions.requestMoreTime(minutes, reason)
+                    onDismiss()
+                }
+            )
         }
-        Spacer(Modifier.height(SheetGap))
-        PrimaryButton(
-            text = stringResource(R.string.ask_send, minutesPlural(minutes)),
-            icon = SfIcons.Send,
-            onClick = {
-                FamilyActions.requestMoreTime(minutes, reason)
-                onDismiss()
-            }
-        )
     }
 }
 

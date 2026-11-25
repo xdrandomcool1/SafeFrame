@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.8.0, the child's side. Same keys as values/strings_child28.xml.
+-->
+<resources>
+
+    <!-- 96 -->
+    <string name="child28_guide_title">Before you start</string>
+    <string name="child28_guide_intro">Android is about to ask for permission to share the screen. This is what SafeFrame does with it.</string>
+    <string name="child28_guide_sees_title">What it sees</string>
+    <string name="child28_guide_sees_body">Only this phone. It looks at the screen to put a black cover over content that does not belong.</string>
+    <string name="child28_guide_never_title">What never leaves</string>
+    <string name="child28_guide_never_body">No images, no text. Your screen never leaves the phone and is never kept.</string>
+    <string name="child28_guide_plate_title">What the black plate is</string>
+    <string name="child28_guide_plate_body">The cover. If something does not belong, a black plate goes over it and disappears on its own as you scroll.</string>
+    <string name="child28_guide_cta">Got it, start</string>
+    <string name="child28_guide_cta_a11y">Got it, start: opens Android\'s permission dialog</string>
+    <string name="child28_guide_cancel">Not now</string>
+    <string name="child28_guide_cancel_a11y">Not now: do not start the protection</string>
+
+    <!-- 101 -->
+    <string name="child28_banner_thermal_title">The protection is less strict right now (heat)</string>
+    <string name="child28_banner_thermal_sub">The phone is warm, so it looks at the screen less often. It recovers by itself.</string>
+    <string name="child28_banner_thermal_a11y">The protection is less strict right now because the phone is warm. It recovers by itself.</string>
+    <string name="child28_banner_slow_title">The protection is less strict right now (the phone is slower)</string>
+    <string name="child28_banner_slow_sub">Analysing the screen is slower, so it looks at it less often. It recovers by itself.</string>
+    <string name="child28_banner_slow_a11y">The protection is less strict right now because analysing the screen is slower. It recovers by itself.</string>
+    <string name="child28_banner_weaker_title">The protection is less strict right now</string>
+    <string name="child28_banner_weaker_sub">It looks at the screen less often. It recovers by itself.</string>
+    <string name="child28_banner_weaker_a11y">The protection is less strict right now: it looks at the screen less often. It recovers by itself.</string>
+    <string name="child28_banner_stopped_title">The protection stopped — start it again</string>
+    <string name="child28_banner_stopped_sub">Android stopped the screen sharing.</string>
+    <string name="child28_banner_stopped_a11y">The protection stopped. Start it again with the restart protection button.</string>
+    <string name="child28_banner_restart">Restart</string>
+    <string name="child28_banner_restart_a11y">Restart the protection</string>
+
+    <!-- 100 -->
+    <plurals name="child28_covered_count">
+        <item quantity="one">%d cover today</item>
+        <item quantity="other">%d covers today</item>
+    </plurals>
+    <string name="child28_covered_zero">Nothing covered yet today</string>
+    <string name="child28_covered_sub">Just the number. Nobody sees what was under the cover.</string>
+
+    <!-- 109 -->
+    <string name="child28_pause_ask">I would like a break</string>
+    <string name="child28_pause_a11y">I would like a break: a five-minute request to my parent</string>
+    <string name="child28_ask_more_a11y">Ask for more time: how much and why</string>
+
+    <!-- 106 -->
+    <string name="child28_quick15">Ask for +15 minutes</string>
+    <string name="child28_quick15_a11y">Ask for fifteen minutes right away, without a reason</string>
+    <string name="child28_or_custom">or set it yourself</string>
+
+    <!-- 99 -->
+    <string name="child28_lastmask_header">What does SafeFrame see?</string>
+    <string name="child28_lastmask_category">Category: %1$s</string>
+    <string name="child28_lastmask_box">Place: vertical %1$d–%2$d%%, horizontal %3$d–%4$d%%</string>
+    <string name="child28_lastmask_score">Model score: %1$d%%</string>
+    <string name="child28_lastmask_note">No image is made, this is only the box. The numbers are percentages of the screen.</string>
+
+</resources>

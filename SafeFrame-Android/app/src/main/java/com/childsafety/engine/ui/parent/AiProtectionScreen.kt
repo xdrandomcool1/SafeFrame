@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -53,6 +54,14 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
     val p = state.protection
     fun change(transform: (ScreenProtection) -> ScreenProtection) = FamilyActions.updateProtection(transform(state.protection))
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
+    // 2.8.0: the plain-language tuning sheet (ideas 113, 114); parent view only, so PIN-gated.
+    var tuningOpen by rememberSaveable { mutableStateOf(false) }
+    if (tuningOpen) TuningSheet(
+        childApps = state.childApps,
+        watchedApps = p.watchedApps,
+        allApps = p.allApps,
+        onDismiss = { tuningOpen = false }
+    )
 
     Page(
         title = stringResource(R.string.ai_title),
@@ -60,6 +69,9 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
         backLabel = backLabel,
         onBack = onBack
     ) {
+        // 2.8.0 (idea 111): first question first – does it actually work on the child's phone?
+        ProtectionHealthCard(state)
+
         // The moment: what the protection does on the child's phone, next to whether it runs.
         val running = p.enabled && state.childProtectionRunning == true
         com.childsafety.engine.ui.components.SurfaceCard(paper = true, padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
@@ -154,6 +166,22 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
             }
 
             AppsSection(state, p, ::change)
+
+            // 2.8.0 (idea 112): honest "why did it not mask" – today's cover count if the heartbeat
+            // has it, "nincs adat" for the reasons until a source exists.
+            WhyNotMaskedSection(coveredToday = state.child.coveredToday)
+        }
+
+        // 2.8.0 (ideas 113, 114): the plain-language tuning sheet. Stored on this phone; the sheet
+        // says in one sentence that it applies on the child's phone once its app supports it.
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.parent28_tuning_row),
+                subtitle = stringResource(R.string.parent28_tuning_row_sub),
+                icon = Icons.Outlined.Tune,
+                showChevron = true,
+                onClick = { tuningOpen = true }
+            )
         }
     }
 }

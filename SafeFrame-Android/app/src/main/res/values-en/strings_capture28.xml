@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.8.0: English for values/strings_capture28.xml (same keys). -->
+<resources>
+    <!-- Frequency label · tiles used/allowed · battery temperature, e.g. "Continuous · 2/2 tiles · 34 °C" -->
+    <string name="service_notification_state">%1$s · %2$s tiles · %3$s</string>
+</resources>
