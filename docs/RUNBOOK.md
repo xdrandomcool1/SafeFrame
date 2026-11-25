@@ -288,10 +288,22 @@ docker compose start api
 
 ## Monitoring
 
-- `/health` – liveness (Docker `HEALTHCHECK`).
+- `/health` – liveness (Docker `HEALTHCHECK`), with `version` and `uptimeSeconds` (1.7.0).
+- `/ready` (1.7.0) – 200 when the database answers, 503 otherwise; point Uptime Kuma here.
 - `/metrics` – Prometheus: `safeframe_http_requests_total{route,status}`,
-  `safeframe_push_total{platform,result}`, `safeframe_messages_total`, Node defaults.
-- Logs are JSON (pino) with method, route and status only – no bodies, headers or tokens.
+  `safeframe_push_total{platform,result}`, `safeframe_messages_total`, Node defaults; from 1.7.0
+  also `safeframe_http_request_duration_seconds{route}`, `safeframe_pairing_total{step,result}`
+  and `safeframe_purged_total{kind}`.
+- Logs are JSON (pino) with method, route, status and the request id only – no bodies, headers
+  or tokens. Every response carries `x-request-id` (1.7.0); a phone's failing call can be found by it.
+- Rate limit: `RATE_LIMIT_PER_MINUTE` (default 120 per device/IP); pairing has its own 20/min.
+
+### Relay 1.7.0 / app 2.7.0 order
+
+Deploy the relay first (`deploy-relay.sh`, then `curl -s https://<domain>/health` → `1.7.0`), then
+publish the app. The 2.7.0 detection log sends `why: "shape"`, which relay 1.6.0 rejects (the whole
+batch would fail). The detection summary also has `?format=csv` now, and `config.json` may carry a
+`_comment` string (not sent to phones).
 
 ## Erasure requests
 

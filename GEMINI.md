@@ -159,3 +159,21 @@ Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 dist
 - **Per-app rules** (`AppRules`, remote config `apps`): `{"com.zhiliaoapp.musically": {"16": 0.25}}` raises a class threshold in one app by at most 0.30, capped at 0.90; never for 4/14/6. Only raises, so a compromised relay can make the protection stricter, not weaker than these limits. `PreciseSpatialDetector.foregroundApp` is set by the frame processor.
 - **Usage access status**: the child's heartbeat carries `usageAccess`; the parent's AI protection screen warns when it is false (without it the app choice is ignored and every app is watched). The detection log writes `(no-usage-access)` instead of an empty app name.
 - **PR checks**: Codemagic `android-checks` on pull requests into `main`: unit tests and `tools/eval/benign_eval.py --max-false-rate 0.13` (150 generated screens, FP32). `--dir tools/eval/screens` adds real harmless screenshots (git-ignored, `tools/eval/collect_screens.sh`).
+
+## 13. Detector refinements and family features (v2.7.0, relay 1.7.0)
+Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
+- **Part-aware NMS**: `greedyNms(..., group = candPart)`; a box suppresses only boxes of the same `TemporalConfirm.part`. Covered/exposed of one part still collapse.
+- **Portrait rule** never applies to classes 4/14/6.
+- **Shape rule** (`MaskRules.SKIP_SHAPE`, log `why: "shape"`, relay 1.7.0+): box aspect in screen pixels > `MAX_ASPECT` (6) is not masked, except bare genitalia/anus ≥ 0.80. Checked after the size rule, before the skin filter.
+- **Temporal check** also confirms a box moved by a scroll (`TemporalConfirm.scrolled`: size within 30 %, ≤ 1 box height vertically, ≤ ¼ width sideways). On a foreground-app change the cascade calls `onAppChanged()` (change detector + temporal reset, on the inference lane).
+- **Thermal guard** takes `PowerManager.currentThermalStatus`: ≥ SEVERE (3) → 1 tile, back to 2 only below MODERATE (2). Motion boost (8 FPS) also needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
+- **Blank frames** (`ChangeDetector.lastFrameBlank`, luma spread ≤ 3) skip the model only where it would have run (after the static short-cut), so a static black FLAG_SECURE frame still returns cached detections as before.
+- **Model pinning**: `BuildConfig.MODEL_INT8_SHA256` / `MODEL_FP32_SHA256` from the assets at build time; mismatch → that model is not loaded. **Self-heal**: 5 failed runs in a row drop the session, the retry loader rebuilds it.
+- **Policy**: `PolicyEngine.isDense` (> 50 % of the screen, 3+ plates or explicit) → full-screen cover; 25 % padding (0.03–0.10) for 4/14/6.
+- **Plates** ≥ 140×56 dp draw a dark-gray "SafeFrame" mark (not with the debug label).
+- **Heartbeat** (child → parent) adds `versionCode`, `versionName`, `battery` (5 % steps), `charging`, `coveredToday` and a real 7-day `week` (cached 15 min in `SyncRunner`). Parent keeps it in `FamilyState.child` (`ChildStatus`); last seen = message `sentAt` (≤ now).
+- **Wire additions** (older apps ignore them): limits `weekendLimitMinutes` (-1 = weekday), `downtimeWeekends`; quick action `minutes` for PAUSE_NOW; reasons READING, FAMILY. `RequestStatus.EXPIRED` is local only (2 h, `TimeRequest.EXPIRY_MS`).
+- **Store**: signals and finished requests older than 30 days pruned on load; agreement ≤ 20 rules × 140 chars; child name cleaned (`cleanChildName`).
+- **LimitPolicy**: `dailyLimitFor`, `limitToday` (use these, not `dailyLimitMinutes + bonus`), `minutesUntilDowntime`, `unlockAt`, `streak`. Fri/Sat nights are free when `downtimeWeekends` is off.
+- **Guard**: the default dialer is in `ignoredPackages()` (never blocked); heads-up notifications at 5 min left and 10 min before downtime.
+- **Relay 1.7.0**: `/ready`, ETag/304 on `/app/android/config` and `/latest`, security headers + `x-request-id`, duration histogram, pairing/purge counters, pairing 20/min/device, envelopes > 1 day ahead refused, `more` on message pages, `?format=csv` summary, `_comment` in `config.json`, `RATE_LIMIT_PER_MINUTE`.
