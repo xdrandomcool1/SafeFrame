@@ -59,7 +59,36 @@ class ChildSafetyApplication : Application() {
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
             scheduleWatchdog()
+            preloadModelIfProtectionWanted()
         }, "SafeFrame-StartupInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
+    }
+
+    /**
+     * 2.8.0 (idea 5): warm the model up on this startup thread when the phone is a child phone
+     * that should be protecting, so the first analysed frame after the parent allows capture is
+     * not stuck behind a 1-2 s model load + warm-up. Never on the main thread, never when the app
+     * was not onboarded or this is a parent-only phone (nothing would use the model), and never
+     * fatal: a failure here just means the service loads the model itself as before.
+     *
+     * warmUp() + close() is the only preload the cascade engine offers today (processFrame,
+     * computeRecommendedFps, warmUp, close), and the model runtime is not exposed here, so this
+     * does not invent a second entry point. The 3.2 MB asset read, the ONNX graph build and the
+     * arenas are then already in the page cache / native heap when the service warms up for real,
+     * which is where most of the 1-2 s went.
+     */
+    private fun preloadModelIfProtectionWanted() {
+        try {
+            if (!com.childsafety.engine.capture.ProtectionController.wanted()) return
+            if (com.childsafety.engine.capture.MediaProjectionService.isServiceRunning) return
+            val engine = com.childsafety.engine.ai.SafetyCascadeEngine(this)
+            try {
+                engine.warmUp()
+            } finally {
+                engine.close()
+            }
+        } catch (_: Throwable) {
+            // A preload that fails must never affect the app: the service warms up on its own.
+        }
     }
 
     private fun scheduleWatchdog() {

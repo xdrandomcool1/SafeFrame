@@ -10,11 +10,28 @@ import kotlin.math.abs
  * Deltas are accumulated per 8x8 block instead of one global average: a localized content
  * change (feed swap, popup, video cut) must trigger the AI even when the global average
  * luminance barely moves. The reported score is the most-changed block's average delta.
+ *
+ * 2.8.0 (idea 52): two thresholds instead of one. [changeThreshold] stays the "worth analysing /
+ * reset the static counter" level; [skipThreshold] is the much higher "the cached detections are
+ * certainly stale" level. A playing video moves every block a little, so a single ultra-sensitive
+ * threshold either analysed every frame or (once raised) reused old boxes over new content.
+ * [hasChanged] keeps its old meaning (the frame-rate policy and the existing tests depend on it);
+ * the higher threshold is published separately as [lastFrameChangedStrongly], so a caller may
+ * reuse its cached result while that is false and the forced-rescan window has not elapsed.
+ * Skipping at 0.8 only ever costs more inference than skipping at 2.5, so a caller that keeps
+ * using [hasChanged] stays correct, just less cheap.
+ *
+ * Grid note (idea 52): 64x36 in an 8x8 block grid gives 8x4.5 px blocks, i.e. they are not
+ * square, so a vertical edge and a horizontal one are averaged over different pixel counts. A
+ * square grid would be 8 columns x 6 rows (8x6 px blocks). The grid is deliberately left as it is:
+ * every threshold here was tuned against the current block size, and changing it silently changes
+ * how much motion counts as "changed" - that needs a phone measurement, not a refactor.
  */
 class ChangeDetector(
     val lowResWidth: Int = 64,
     val lowResHeight: Int = 36,
-    val changeThreshold: Float = 0.8f // Ultra-sensitive threshold to catch all visual changes
+    val changeThreshold: Float = 0.8f, // Ultra-sensitive threshold to catch all visual changes
+    val skipThreshold: Float = 2.5f // Only this much change may reuse the previous detections
 ) {
     companion object {
         private const val BLOCK_COLS = 8
@@ -44,6 +61,17 @@ class ChangeDetector(
 
     /** Score of the last [hasChanged] call (most-changed block's average luma delta). */
     var lastScore: Float = 0f
+        private set
+
+    /**
+     * 2.8.0: the last frame changed by at least [skipThreshold], so the detections of the previous
+     * analysed frame cannot be reused. False means "same picture": cheap for the caller to check
+     * (e.g. before polling the foreground app). [hasChanged] stays the per-frame analysis decision.
+     *
+     * Volatile: written on the single inference lane, read on the ImageReader callback thread.
+     */
+    @Volatile
+    var lastFrameChangedStrongly: Boolean = false
         private set
 
     /**
@@ -107,6 +135,7 @@ class ChangeDetector(
             previousLumaBuffer = currentLumaBuffer.clone()
             consecutiveStaticFrames = 0
             lastScore = 100f
+            lastFrameChangedStrongly = true
             return true
         }
 
@@ -125,6 +154,7 @@ class ChangeDetector(
         }
 
         lastScore = averageDelta
+        lastFrameChangedStrongly = averageDelta >= skipThreshold
         return changed
     }
 
@@ -134,5 +164,6 @@ class ChangeDetector(
         previousLumaBuffer = null
         consecutiveStaticFrames = 0
         lastFrameBlank = false
+        lastFrameChangedStrongly = false
     }
 }

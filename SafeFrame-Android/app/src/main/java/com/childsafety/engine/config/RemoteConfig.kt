@@ -102,6 +102,7 @@ object RemoteConfig {
             minSkinTorso = num("minSkinTorso", d.minSkinTorso),
             tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles,
             confirmMargin = num("confirmMargin", d.confirmMargin),
+            maxArea = num("maxArea", d.maxArea),
             appBoost = parseApps(json.optJSONObject("apps"))
         ).clamped()
     }

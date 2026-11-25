@@ -240,6 +240,13 @@ object DetectionLog {
                                 MaskRules.SKIP_SIZE -> put("why", "size")
                                 MaskRules.SKIP_UNCONFIRMED -> put("why", "wait")
                                 MaskRules.SKIP_SHAPE -> put("why", "shape") // relay 1.7.0+
+                                // 2.8.0 rules; the relay stores unknown strings as-is, so an
+                                // older relay still gets a reason instead of a bare false.
+                                MaskRules.SKIP_HUGE -> put("why", "huge")
+                                MaskRules.SKIP_ASPECT -> put("why", "aspect")
+                                MaskRules.SKIP_FLAT -> put("why", "flat")
+                                MaskRules.SKIP_EDGE -> put("why", "edge")
+                                MaskRules.SKIP_CHROME -> put("why", "chrome")
                             }
                         }
                 )

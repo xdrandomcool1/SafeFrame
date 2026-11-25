@@ -20,11 +20,13 @@ import androidx.core.app.NotificationCompat
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
+import com.childsafety.engine.family.ScanFrequency
 import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.policy.PolicyEngine
+import kotlin.math.roundToInt
 
 class MediaProjectionService : Service() {
 
@@ -37,6 +39,14 @@ class MediaProjectionService : Service() {
         const val ACTION_DISMISS_TEST_STACK = "com.childsafety.engine.action.DISMISS_TEST_STACK"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
         private const val NOTIFICATION_ID = 1001
+        /** 2.8.0 (idea 107): how often the ongoing notification text is refreshed. */
+        private const val NOTIFICATION_UPDATE_MS = 30_000L
+        /** Placeholder for a value the engine has not measured yet. */
+        private const val UNKNOWN_VALUE = "–"
+        /** 2.8.0 (idea 95): retry delays for the reminder after a system-ended capture. */
+        private val REMIND_RETRY_DELAYS_MS = longArrayOf(30_000L, 120_000L)
+        /** Shared main-looper handler for the reminder retries (holds no service reference). */
+        private val retryHandler = Handler(android.os.Looper.getMainLooper())
 
         private val _isRunningFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
         val isRunningFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isRunningFlow
@@ -72,10 +82,15 @@ class MediaProjectionService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     AppLogger.i("MediaProjectionService", "Screen OFF: pausing frame processing to save battery")
                     frameProcessor?.isPaused = true
+                    // 2.8.0 (idea 55/56): with the screen off there is nothing to capture, so the
+                    // partial wake lock is let go instead of keeping the CPU awake for a black
+                    // surface (and instead of a 24 h timeout that silently expires mid-run).
+                    releaseWakeLock()
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     AppLogger.i("MediaProjectionService", "Screen ON: resuming frame processing")
                     frameProcessor?.isPaused = false
+                    acquireWakeLock()
                 }
             }
         }
@@ -90,15 +105,19 @@ class MediaProjectionService : Service() {
         policyEngine = PolicyEngine(ParentalProfile.STRICT)
         activeOverlayManager = overlayManager
 
-        // Acquire WakeLock to prevent aggressive OEM (Xiaomi/Samsung) background process kill
+        // WakeLock to prevent aggressive OEM (Xiaomi/Samsung) background process kill while the
+        // phone is actually in use. Not reference counted, so acquire/release are idempotent; the
+        // lock is taken in startCapture() and on every screen-on, and released on screen-off and
+        // in onDestroy(), so it is never held without a matching release. MediaProjection capture
+        // is meaningless with the screen off: the compositor produces black frames and the
+        // detector finds nothing, so holding the CPU awake then only burns battery.
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
             wakeLock = pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "SafeFrame::ServiceWakeLock")?.apply {
                 setReferenceCounted(false)
-                acquire(24 * 60 * 60 * 1000L) // 24 hours safety window
             }
         } catch (e: Exception) {
-            AppLogger.w("MediaProjectionService", "Failed acquiring WakeLock: ${e.message}")
+            AppLogger.w("MediaProjectionService", "Failed creating WakeLock: ${e.message}")
         }
 
         val filter = android.content.IntentFilter().apply {
@@ -107,6 +126,31 @@ class MediaProjectionService : Service() {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         registerReceiver(screenReceiver, filter)
+    }
+
+    /** Acquires the partial wake lock only while the screen is interactive (idea 55/56). */
+    private fun acquireWakeLock() {
+        val lock = wakeLock ?: return
+        // Nothing to keep awake before the capture is up: a service that failed to start must not
+        // hold a wake lock until the next screen event.
+        if (frameProcessor == null) return
+        if ((getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != true) return
+        try {
+            // No timeout on purpose: a timeout is exactly the silent expiry this replaces. The
+            // lock cannot outlive the process, and screen-off / onDestroy always release it.
+            if (!lock.isHeld) lock.acquire()
+        } catch (e: Exception) {
+            AppLogger.w("MediaProjectionService", "Failed acquiring WakeLock: ${e.message}")
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        try {
+            if (lock.isHeld) lock.release()
+        } catch (e: Exception) {
+            // Ignore a release racing the system taking the lock away
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -170,24 +214,7 @@ class MediaProjectionService : Service() {
     private fun startForegroundWithNotification() {
         ChildSafetyApplication.ensureChannel(this)
 
-        val launchIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val notification: Notification = NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
-            .setContentTitle(getString(R.string.service_notification_title))
-            .setContentText(getString(R.string.service_notification_text))
-            .setSmallIcon(R.drawable.ic_stat_safeframe)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        val notification = buildNotification()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -201,6 +228,74 @@ class MediaProjectionService : Service() {
         isServiceRunning = true
         PerformanceMonitor.setEngineRunning(true)
     }
+
+    private fun buildNotification(): Notification {
+        val launchIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
+            .setContentTitle(getString(R.string.service_notification_title))
+            .setContentText(stateText() ?: getString(R.string.service_notification_text))
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    /**
+     * 2.8.0 (idea 107): the ongoing notification says what the engine is actually doing: how often
+     * the parent asked it to look, how many tiles the last analysed frame used (and how many the
+     * thermal guard allows) and the battery temperature. Null until the first frame is measured, so
+     * the plain text shows meanwhile.
+     */
+    private fun stateText(): String? {
+        val metrics = PerformanceMonitor.metrics.value
+        if (metrics.tilesUsed <= 0 && metrics.batteryTempC <= 0f) return null
+        val frequency = com.childsafety.engine.family.FamilyStore.state.value.protection.frequency
+        // The same labels the parent picked on the AI protection screen (strings.xml).
+        val frequencyLabel = getString(
+            when (frequency) {
+                ScanFrequency.REALTIME -> R.string.ai_freq_realtime
+                ScanFrequency.BALANCED -> R.string.ai_freq_balanced
+                ScanFrequency.SAVER -> R.string.ai_freq_saver
+                ScanFrequency.LOW -> R.string.ai_freq_low
+            }
+        )
+        val tiles = if (metrics.tilesUsed > 0) "${metrics.tilesUsed}/${metrics.tilesAllowed}" else UNKNOWN_VALUE
+        val temperature = if (metrics.batteryTempC > 0f) "${metrics.batteryTempC.roundToInt()} °C" else UNKNOWN_VALUE
+        return getString(R.string.service_notification_state, frequencyLabel, tiles, temperature)
+    }
+
+    /**
+     * Refreshes the notification text at most every [NOTIFICATION_UPDATE_MS] on the capture
+     * background thread. Never per frame: the metrics snapshot changes every minute at most.
+     */
+    private val notificationUpdater = object : Runnable {
+        override fun run() {
+            if (!notificationUpdatesActive) return
+            try {
+                androidx.core.app.NotificationManagerCompat.from(this@MediaProjectionService)
+                    .notify(NOTIFICATION_ID, buildNotification())
+            } catch (e: Exception) {
+                // No notification permission: the foreground notification is already up.
+            }
+            // Re-posts only while the capture is still up, so a stopped service leaves no timer.
+            if (notificationUpdatesActive) backgroundHandler?.postDelayed(this, NOTIFICATION_UPDATE_MS)
+        }
+    }
+
+    // Set false in stopCapture() before the background thread is quit, so an update already
+    // running cannot schedule itself again onto a dead handler.
+    @Volatile
+    private var notificationUpdatesActive = false
 
     private fun startCapture(resultCode: Int, resultData: Intent) {
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -249,12 +344,15 @@ class MediaProjectionService : Service() {
         )
         frameProcessor = processor
 
-        // Create ImageReader with buffer depth of 4 (prevents buffer starvation or frame drop)
+        // Create ImageReader with a depth of 3 (2.8.0, idea 35: was 4). The processor already
+        // drops a frame when one is in flight (acquireLatestImage + isProcessing), so one queued
+        // frame is all that is ever useful; 3 buffers is 3 x capture size instead of 4 x, and
+        // still leaves one for the compositor while the current one is read and one is queued.
         val reader = ImageReader.newInstance(
             processor.captureWidth,
             processor.captureHeight,
             PixelFormat.RGBA_8888,
-            4
+            3
         )
         imageReader = reader
         reader.setOnImageAvailableListener(processor, handler)
@@ -269,6 +367,12 @@ class MediaProjectionService : Service() {
             null,
             handler
         )
+
+        // Wake lock and the periodic notification refresh follow the screen: both only make sense
+        // while the phone is in use (the screen receiver handles the transitions).
+        acquireWakeLock()
+        notificationUpdatesActive = true
+        handler.postDelayed(notificationUpdater, NOTIFICATION_UPDATE_MS)
     }
 
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
@@ -290,7 +394,14 @@ class MediaProjectionService : Service() {
                     com.childsafety.engine.family.Severity.HIGH
                 )
             }
+            // 2.8.0 (idea 95): one shot was easy to miss (a notification arriving exactly while
+            // the child was unlocking, or a system that refused the post once). The first attempt
+            // is immediate; the retries follow on the main looper with the application context, so
+            // a destroyed service is not kept alive by them. ProtectionController's 10-minute limit
+            // means a successful post is never repeated - the retries only matter when the first
+            // post did not go through.
             ProtectionController.remind(this)
+            scheduleReminderRetries(applicationContext)
             // The signal and "not running" reach the parent now, not at the next 15-minute round.
             com.childsafety.engine.sync.FamilySync.syncNow()
         }
@@ -298,7 +409,28 @@ class MediaProjectionService : Service() {
         stopSelf()
     }
 
+    /**
+     * Retries the "allow screen capture" reminder after a capture the system ended (idea 95).
+     * The posted Runnables hold the application context and the shared handler, never the service
+     * instance, so they cannot keep a stopped service alive. Each attempt is a no-op when the
+     * protection came back meanwhile or the 10-minute limit in ProtectionController applies.
+     */
+    private fun scheduleReminderRetries(context: Context) {
+        for (delayMs in REMIND_RETRY_DELAYS_MS) {
+            retryHandler.postDelayed({
+                runCatching { ProtectionController.remindIfNeeded(context) }
+            }, delayMs)
+        }
+    }
+
     private fun stopCapture() {
+        // The notification refresher and the wake lock die with the capture (they are tied to it).
+        notificationUpdatesActive = false
+        try {
+            backgroundHandler?.removeCallbacks(notificationUpdater)
+        } catch (e: Exception) {}
+        releaseWakeLock()
+
         try {
             projectionCallback?.let { cb ->
                 mediaProjection?.unregisterCallback(cb)
@@ -347,11 +479,9 @@ class MediaProjectionService : Service() {
         try {
             unregisterReceiver(screenReceiver)
         } catch (e: Exception) {}
-        try {
-            wakeLock?.let {
-                if (it.isHeld) it.release()
-            }
-        } catch (e: Exception) {}
+        // onDestroy can run without stopCapture() (or after it), so both release the lock; the
+        // lock is not reference counted and isHeld is checked, so a second release is a no-op.
+        releaseWakeLock()
         wakeLock = null
         stopCapture()
         super.onDestroy()

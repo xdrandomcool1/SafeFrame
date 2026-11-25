@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -113,12 +114,28 @@ object DetectionMath {
 }
 
 /**
- * Skin-tone check against clothing (2.5.0). NudeNet scores a T-shirt over a man's chest or a
- * covered belly as if it were bare; where the box holds hardly any skin, it is not masked.
+ * Skin-tone check against clothing (2.5.0, tightened in 2.8.0). NudeNet scores a T-shirt over a
+ * man's chest or a covered belly as if it were bare; where the box holds hardly any skin, it is
+ * not masked.
  *
  * Integer YCbCr (BT.601) with the classic skin box, checked on the owner's PC:
  * skin when `y > 40 && cb in 77..127 && cr in 133..173`. A sample is gray when
  * `max(r,g,b) - min(r,g,b) < 16`; on a mostly gray (black-and-white) box colour decides nothing.
+ *
+ * 2.8.0 saturation gate: the YCbCr box on its own also accepts low-saturation beige and greige
+ * surfaces (painted walls, gray-brown furniture, sand in shade), which sit right at the edge of
+ * the box. The detection log of 2026-11-23 (GEMINI.md §11) had 99% of the masks under 1% of the
+ * screen, and those flat neutral surfaces were among the false ones: "where there is no skin, do
+ * not mask." Real skin is always chromatic (the five reference tones below span 62..132), so a
+ * sample counts as skin only when its channel spread reaches [MIN_SKIN_CHROMA]. Samples between
+ * the gray limit and that value (16..23) are *undecided*: neither skin nor gray. They lower the
+ * skin share (so the mask is skipped) while the gray short-cut still answers -1 honestly instead
+ * of pretending that the colour decided one way or the other.
+ *
+ * The gate does not reject a strongly coloured beige (a bright wall measures a spread of 32):
+ * that surface is flat, and [spread] (idea 65) is the rule that catches it. The two are
+ * complementary, one on colour, one on shading.
+ *
  * Pure arithmetic, no allocation: runs on the detector hot path.
  */
 object SkinTone {
@@ -130,16 +147,41 @@ object SkinTone {
     const val GRID = 12
     /** More gray samples than this share: the colour cannot decide, [ratio] answers -1. */
     const val MAX_GRAY = 0.70f
+    /** Below this channel spread (`max - min`) a sample is gray, see [isGray]. */
+    const val GRAY_SPREAD = 16
+    /**
+     * Least channel spread for skin (2.8.0). The five reference skin tones span 62..132, while the
+     * low-saturation surfaces the YCbCr box wrongly accepted (greige walls, gray-brown wood, sand
+     * in shade) sit at 16..23 — the band this gate closes.
+     *
+     * Reverting this one constant to 0 restores the exact 2.7.0 skin rule (the YCbCr box alone).
+     */
+    const val MIN_SKIN_CHROMA = 24
+
+    /** Integer BT.601 luma (the Y of [isSkin]); shared with [EdgeDensity] and [spread]. */
+    fun luma(r: Int, g: Int, b: Int): Int = (77 * r + 150 * g + 29 * b) shr 8
 
     fun isSkin(r: Int, g: Int, b: Int): Boolean {
-        val y = (77 * r + 150 * g + 29 * b) shr 8
+        // Cheap first: a nearly gray sample is never skin (2.8.0), whatever the chroma says.
+        if (max(r, max(g, b)) - min(r, min(g, b)) < MIN_SKIN_CHROMA) return false
+        val y = luma(r, g, b)
         val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
         val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
         return y > 40 && cb in 77..127 && cr in 133..173
     }
 
     fun isGray(r: Int, g: Int, b: Int): Boolean =
-        max(r, max(g, b)) - min(r, min(g, b)) < 16
+        max(r, max(g, b)) - min(r, min(g, b)) < GRAY_SPREAD
+
+    /**
+     * 2.8.0: chromatic enough not to be gray, not chromatic enough to be skin
+     * ([GRAY_SPREAD]..[MIN_SKIN_CHROMA]-1). Counted as neither, so the share of samples the
+     * colour actually decides stays honest.
+     */
+    fun isUndecided(r: Int, g: Int, b: Int): Boolean {
+        val chroma = max(r, max(g, b)) - min(r, min(g, b))
+        return chroma >= GRAY_SPREAD && chroma < MIN_SKIN_CHROMA
+    }
 
     /** [isSkin] on a packed ARGB pixel. */
     fun isSkin(argb: Int): Boolean = isSkin((argb shr 16) and 0xFF, (argb shr 8) and 0xFF, argb and 0xFF)
@@ -148,6 +190,9 @@ object SkinTone {
      * Share of skin samples in the box [x0, x1) x [y0, y1) of [pixels] (ARGB rows of [stride]),
      * sampled on a [GRID] x [GRID] grid of cell centres. The caller clamps the box to the image.
      * -1 when the box is empty or more than [MAX_GRAY] of the samples are gray.
+     *
+     * 2.8.0: the total is still every sample of the grid, so a box of undecided samples reports a
+     * low share (not masked) while the gray short-cut is unchanged.
      */
     fun ratio(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
         val w = x1 - x0
@@ -165,11 +210,93 @@ object SkinTone {
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF
                 if (isGray(r, g, b)) gray++ else if (isSkin(r, g, b)) skin++
+                // Everything else is undecided ([isUndecided]): neither skin nor gray, so it only
+                // lowers the share below without touching the gray count.
             }
         }
         val total = GRID * GRID
         if (gray > MAX_GRAY * total) return -1f
         return skin.toFloat() / total
+    }
+
+    /**
+     * Centre-weighted skin share (2.8.0, idea 64): the same [GRID] x [GRID] grid as [ratio], but
+     * the outer ring of cells counts half. Boxes from the model are loose: the ring is mostly
+     * background (wall, shirt sleeve, sofa) and the body part sits in the middle.
+     *
+     * Integer weights (inside 2, ring 1) instead of floats, so the sum is exact: the answer is
+     * still 0..1 with 1 meaning "all skin", and the gray test is the plain sample count of
+     * [ratio] (a mostly gray box still answers -1).
+     *
+     * [ratio] stays the detector's default; switching to this one is a one-line change after a
+     * phone test (docs/RUNBOOK.md "Detection log") shows the weighted share separates shirts from
+     * skin better on real frames.
+     */
+    fun ratioWeighted(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w <= 0 || h <= 0) return -1f
+        var skinWeight = 0
+        var totalWeight = 0
+        var gray = 0
+        for (j in 0 until GRID) {
+            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = y * stride
+            for (i in 0 until GRID) {
+                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
+                val px = pixels[row + x]
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                if (isGray(r, g, b)) gray++
+                val weight = if (i == 0 || j == 0 || i == GRID - 1 || j == GRID - 1) 1 else 2
+                totalWeight += weight
+                if (isSkin(r, g, b)) skinWeight += weight
+            }
+        }
+        val total = GRID * GRID
+        if (gray > MAX_GRAY * total) return -1f
+        return skinWeight.toFloat() / totalWeight
+    }
+
+    /**
+     * Mean absolute deviation of luma over the same [GRID] x [GRID] grid (2.8.0, idea 65): a
+     * printed T-shirt is a flat colour, skin has shading (light from one side, folds, a
+     * collarbone). A flat fill measures 0..2; a smooth gradient across the box roughly a quarter of
+     * its luma range, because the grid samples only 12 points per side.
+     *
+     * Two passes over the grid (mean, then deviation) with no scratch array: nothing to allocate
+     * and nothing shared between threads, and the ~288 pixel reads of a 320x320 tile cost far
+     * less than one inference. -1 for an empty box: no information, the caller keeps today's
+     * decision.
+     */
+    fun spread(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w <= 0 || h <= 0) return -1f
+        val total = GRID * GRID
+        var sum = 0
+        for (j in 0 until GRID) {
+            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = y * stride
+            for (i in 0 until GRID) {
+                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
+                val px = pixels[row + x]
+                sum += luma((px shr 16) and 0xFF, (px shr 8) and 0xFF, px and 0xFF)
+            }
+        }
+        val mean = sum / total
+        var deviation = 0
+        for (j in 0 until GRID) {
+            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = y * stride
+            for (i in 0 until GRID) {
+                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
+                val px = pixels[row + x]
+                deviation += abs(luma((px shr 16) and 0xFF, (px shr 8) and 0xFF, px and 0xFF) - mean)
+            }
+        }
+        return deviation.toFloat() / total
     }
 
     fun minSkinFor(cls: Int, minSkin: Float = MIN_SKIN, minSkinTorso: Float = MIN_SKIN_TORSO): Float =
@@ -189,6 +316,12 @@ object SizeRule {
     const val MAX_THRESHOLD = 0.90f
     const val TINY_BOX_AREA = 0.003f
     const val TINY_BOX_MIN_SCORE = 0.80f
+    /**
+     * 2.8.0 (idea 66): a body-part box over this share of the screen is a detector bug, not a
+     * body part — a BREAST box at 40% of the screen cannot be real, and masking it covers the
+     * whole app. Remotely tunable within [DetectionTuning.MAX_HUGE_AREA].
+     */
+    const val MAX_AREA = 0.35f
 
     /** The score a box of [area] (share of the screen) needs, given its class threshold. */
     fun threshold(classThreshold: Float, area: Float, t: DetectionTuning = DetectionTuning.DEFAULT): Float {
@@ -223,7 +356,14 @@ data class DetectionTuning(
      * Only raises thresholds, never for bare genitalia/anus, at most [MAX_APP_BOOST], and the
      * result never goes over [SizeRule.MAX_THRESHOLD] (see [AppRules]).
      */
-    val appBoost: Map<String, FloatArray> = emptyMap()
+    val appBoost: Map<String, FloatArray> = emptyMap(),
+    /**
+     * 2.8.0 (idea 66): a body-part box over this share of the screen is not masked
+     * ([MaskRules.SKIP_HUGE]). Default [SizeRule.MAX_AREA]; held inside
+     * [MIN_HUGE_AREA]..[MAX_HUGE_AREA] so the relay can loosen it a little but never switch the
+     * protection off (a 0 would skip every box).
+     */
+    val maxArea: Float = SizeRule.MAX_AREA
 ) {
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
     fun boost(app: String, cls: Int): Float {
@@ -242,7 +382,8 @@ data class DetectionTuning(
             minSkinTorso = fit(minSkinTorso, MAX_MIN_SKIN, SkinTone.MIN_SKIN_TORSO),
             tiles = if (tiles == 1 || tiles == 2) tiles else 2,
             confirmMargin = fit(confirmMargin, MAX_CONFIRM_MARGIN, TemporalConfirm.DEFAULT_MARGIN),
-            appBoost = AppRules.clamp(appBoost)
+            appBoost = AppRules.clamp(appBoost),
+            maxArea = if (maxArea.isNaN()) SizeRule.MAX_AREA else maxArea.coerceIn(MIN_HUGE_AREA, MAX_HUGE_AREA)
         )
     }
 
@@ -258,6 +399,10 @@ data class DetectionTuning(
         const val MAX_TINY_BOX_AREA = 0.006f
         const val MAX_CONFIRM_MARGIN = 0.30f
         const val MAX_APP_BOOST = 0.30f
+        /** 2.8.0 huge-box limit: loosest a remote config may set it (60% of the screen). */
+        const val MAX_HUGE_AREA = 0.60f
+        /** Floor for the same field: a smaller value would skip every box, i.e. switch masking off. */
+        const val MIN_HUGE_AREA = 0.10f
 
         /** The tuning in use; replaced as a whole (RemoteConfig), read once per frame. */
         @Volatile
@@ -270,8 +415,13 @@ data class DetectionTuning(
 }
 
 /**
- * Whether one detection (after NMS) is masked: its class threshold, the [SizeRule] and the
- * [SkinTone] check. Pure, so the decisions are unit-tested.
+ * Whether one detection (after NMS) is masked: its class threshold, the [SizeRule], the
+ * [SkinTone] check, and from 2.8.0 the box-shape and chrome guards. Pure, so the decisions are
+ * unit-tested.
+ *
+ * The decision numbers are stored in the detection log as a byte (`why`), so they are append-only:
+ * [SKIP_HUGE] and [SKIP_ASPECT] are 6 and 7, not the 4 and 5 the 2.8.0 design notes proposed,
+ * because 4 ([SKIP_UNCONFIRMED]) and 5 ([SKIP_SHAPE]) were already taken by 2.6.0 and 2.7.0.
  */
 object MaskRules {
     const val MASK = 0
@@ -285,6 +435,22 @@ object MaskRules {
     const val SKIP_UNCONFIRMED = 4
     /** 2.7.0: a very long, thin box (a text line, a banner), not a body part. */
     const val SKIP_SHAPE = 5
+    /**
+     * 2.8.0 (idea 66): a body-part box larger than [SizeRule.MAX_AREA] of the screen. A BREAST
+     * box at 40% of the screen is a detector bug: masking it covers the whole app for nothing.
+     */
+    const val SKIP_HUGE = 6
+    /**
+     * 2.8.0 (idea 67): per-class aspect limit, tighter than the global [MAX_ASPECT]: a belly or a
+     * breast is never 4:1, a text line or a progress bar easily is.
+     */
+    const val SKIP_ASPECT = 7
+    /** 2.8.0 (idea 65): skin-coloured but perfectly flat (a printed T-shirt), and small. */
+    const val SKIP_FLAT = 8
+    /** 2.8.0 (idea 69): a small box full of edges: text, an icon, a UI control. */
+    const val SKIP_EDGE = 9
+    /** 2.8.0 (idea 70): the box lies in the status bar / navigation bar / tab bar. */
+    const val SKIP_CHROME = 10
 
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f
@@ -295,6 +461,32 @@ object MaskRules {
      */
     const val MAX_ASPECT = 6f
 
+    /**
+     * 2.8.0 per-class aspect limit for the wide body parts (breast 3/16, buttocks 2/17, belly
+     * 8/13): even a lying body does not give a 4:1 box, while a banner does.
+     */
+    const val MAX_ASPECT_WIDE = 4f
+
+    /**
+     * 2.8.0 flatness limit (idea 65, [SkinTone.spread]): below this mean absolute luma deviation
+     * the box is one flat colour — a printed shirt, a wall, a plastic chair. Luma units over the
+     * 12x12 grid: a flat fill gives 0..2, and a lit body part (one side darker, folds) gives well
+     * over 6, so the limit sits between them with room on both sides.
+     *
+     * A starting value from the 2026-11-23 detection-log report, not yet measured on real frames:
+     * confirm it with a phone test before relying on it (docs/RUNBOOK.md "Detection log").
+     */
+    const val MIN_SPREAD = 6f
+
+    /**
+     * 2.8.0 edge limit (idea 69, [EdgeDensity.ratio]): above this share of high-gradient cells a
+     * small box is text, an icon or a UI control, not a body part.
+     */
+    const val MAX_EDGE = 0.55f
+
+    /** 2.8.0: a box inside the chrome band is skipped only up to this area (idea 70). */
+    const val CHROME_MAX_AREA = 0.03f
+
     fun isExplicitExposed(cls: Int) = cls == 4 || cls == 14 || cls == 6
 
     /** Long side / short side of a box of [w] x [h] pixels (1 for an empty one). */
@@ -303,15 +495,104 @@ object MaskRules {
         return if (short <= 0f) 1f else maxOf(w, h) / short
     }
 
-    fun decide(cls: Int, score: Float, area: Float, skin: Float, classThreshold: Float, t: DetectionTuning, aspect: Float = 1f): Int {
+    /** 2.8.0: the aspect limit of [cls]; wide parts get [MAX_ASPECT_WIDE], the rest [MAX_ASPECT]. */
+    fun maxAspectFor(cls: Int): Float = when (cls) {
+        2, 3, 8, 13, 16, 17 -> MAX_ASPECT_WIDE
+        else -> MAX_ASPECT
+    }
+
+    /**
+     * The whole decision for one NMS survivor.
+     *
+     * Order (each step is the cheapest decisive test at that point):
+     *  1. class threshold → [BELOW]
+     *  2. bare genitalia/anus at [EXPLICIT_ALWAYS] → [MASK] (never skipped by anything below)
+     *  3. chrome band → [SKIP_CHROME] (unless the box is over [CHROME_MAX_AREA])
+     *  4. [SizeRule] (small boxes need a higher score) → [SKIP_SIZE]
+     *  5. per-class huge box → [SKIP_HUGE]
+     *  6. global 2.7.0 shape rule → [SKIP_SHAPE], then the tighter per-class limit → [SKIP_ASPECT]
+     *  7. skin share → [SKIP_SKIN]
+     *  8. flatness → [SKIP_FLAT], edge density → [SKIP_EDGE]
+     *
+     * Every 2.8.0 parameter has a default that means "no information", so a caller that passes
+     * none of them gets exactly the 2.7.0 decisions. Reverting is deleting the wiring, not editing
+     * this function.
+     *
+     * Wiring (the integration step, in `PreciseSpatialDetector`; all optional):
+     *  - [spread]: `SkinTone.spread(contentPixels, dw, x0, y0, x1, y1)` on the same letterbox box
+     *    that `candSkin` is measured on (compute it in the candidate loop, store it per candidate).
+     *  - [edgeDensity]: `EdgeDensity.ratio(...)` on that same box.
+     *  - [chrome]: `ScreenBands.isInChrome(candT[i], candB[i], frameW.toFloat() / frameH)` in
+     *    `finish()`, source-normalized coordinates.
+     *  - [t]: `DetectionTuning.maxArea` must also be read by `RemoteConfig.parse`
+     *    (`maxArea = num("maxArea", d.maxArea)`) or it stays at its default; the field is already
+     *    clamped by [DetectionTuning.clamped].
+     *  - `DetectionLog` needs the new decision numbers mapped to `why` strings (6..10), otherwise
+     *    the relay sees an unmasked box with no reason.
+     *
+     * @param cls NudeNet class.
+     * @param score the box's confidence after NMS.
+     * @param area the box's share of the screen (0..1).
+     * @param skin skin share from [SkinTone.ratio]; negative = colour cannot decide (keep the mask).
+     * @param classThreshold the class threshold, already raised by [AppRules] for the app.
+     * @param t the tuning snapshot of this frame.
+     * @param aspect long/short side in screen pixels ([aspect]).
+     * @param spread mean absolute luma deviation ([SkinTone.spread]), -1 = not measured.
+     * @param edgeDensity share of high-gradient cells ([EdgeDensity.ratio]), -1 = not measured.
+     * @param chrome whether the box lies in the screen chrome ([ScreenBands.isInChrome]).
+     */
+    fun decide(
+        cls: Int, score: Float, area: Float, skin: Float, classThreshold: Float, t: DetectionTuning,
+        aspect: Float = 1f,
+        spread: Float = -1f,
+        edgeDensity: Float = -1f,
+        chrome: Boolean = false
+    ): Int {
         if (score < classThreshold) return BELOW
         if (isExplicitExposed(cls) && score >= EXPLICIT_ALWAYS) return MASK
+        // Chrome: a status bar, a navigation bar or a tab bar. The smallest real body part is
+        // larger than 3% of the screen; anything that fits the band is a UI label or an icon.
+        if (chrome && area <= CHROME_MAX_AREA) return SKIP_CHROME
         if (score < SizeRule.threshold(classThreshold, area, t)) return SKIP_SIZE
+        // 2.8.0: a body part cannot cover a third of the screen (a detector bug), and it cannot be
+        // a 4:1 strip (a banner). Both run before the skin filter, which is the costlier test.
+        if (area > t.maxArea) return SKIP_HUGE
+        // 2.8.0 per-class limit after the 2.7.0 global one, deliberately: a box over 6:1 keeps
+        // answering SKIP_SHAPE, so the `why: "shape"` byte that old logs and the relay summary
+        // already understand does not change meaning. The per-class limit then catches the band
+        // the global rule lets through (4:1..6:1), where a banner still is a banner but a body
+        // part never is. Both are independent of the detector's own global shape net.
         if (aspect > MAX_ASPECT) return SKIP_SHAPE
+        if (aspect > maxAspectFor(cls)) return SKIP_ASPECT
         // skin < 0: black-and-white or empty box, colour decides nothing: keep the mask.
         if (skin >= 0f && skin < SkinTone.minSkinFor(cls, t.minSkin, t.minSkinTorso)) return SKIP_SKIN
+        // 2.8.0: small, skin-coloured (the colour decided skin, above) and flat is a printed
+        // shirt; small and full of edges is text or an icon.
+        if (spread >= 0f && skin >= 0f && spread < MIN_SPREAD && area < SizeRule.SMALL_BOX_AREA) return SKIP_FLAT
+        if (edgeDensity >= 0f && edgeDensity > MAX_EDGE && area < SizeRule.SMALL_BOX_AREA) return SKIP_EDGE
         return MASK
     }
+
+    /**
+     * Everything [decide] needs in one object, for callers that build the inputs once (the
+     * integration step may prefer this shape). The plain overload above stays the hot path: this
+     * one allocates the holder.
+     */
+    data class MaskInputs(
+        val cls: Int,
+        val score: Float,
+        val area: Float,
+        val skin: Float,
+        val classThreshold: Float,
+        val tuning: DetectionTuning,
+        val aspect: Float = 1f,
+        val spread: Float = -1f,
+        val edgeDensity: Float = -1f,
+        val chrome: Boolean = false
+    )
+
+    fun decide(i: MaskInputs): Int =
+        decide(i.cls, i.score, i.area, i.skin, i.classThreshold, i.tuning, i.aspect, i.spread, i.edgeDensity, i.chrome)
 }
 
 /**

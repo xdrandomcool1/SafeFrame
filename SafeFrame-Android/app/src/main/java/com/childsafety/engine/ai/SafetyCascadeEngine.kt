@@ -25,7 +25,9 @@ class SafetyCascadeEngine(
         // Belt-and-braces: even when the change detector reports a static screen, force a
         // full AI scan at this interval so a stuck "unchanged" state can never leave the
         // engine blind indefinitely.
-        private const val FORCED_RESCAN_INTERVAL_MS = 2000L
+        // 2.8.0: 4 s. A static screen still gets a full rescan, just half as often; the plate
+        // persistence and the 10 s box-level dedupe in the relay keep this invisible to the parent.
+        private const val FORCED_RESCAN_INTERVAL_MS = 4000L
 
         // Frame-rate policy (see GEMINI.md section 3C)
         const val FPS_STILL = 2
@@ -76,10 +78,13 @@ class SafetyCascadeEngine(
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
-        val hasChanged = changeDetector.hasChanged(frameBitmap)
+        // 2.8.0: two thresholds. `hasChanged` (0.8) still decides the static counter and the FPS, but
+        // reusing the cached detections now needs a much stronger change (skipThreshold, 2.5):
+        // a video player used to re-run the model on every frame because one block moved a little.
+        changeDetector.hasChanged(frameBitmap)
         val changeScore = changeDetector.lastScore
 
-        if (!hasChanged) {
+        if (!changeDetector.lastFrameChangedStrongly) {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
@@ -156,6 +161,12 @@ class SafetyCascadeEngine(
         PerformanceMonitor.boostAllowed()
     )
 
+    /**
+     * Releases the per-detector resources. From 2.8.0 this does NOT free the ONNX session: it
+     * belongs to the process-wide [ModelRuntime], so the next MediaProjectionService start reuses
+     * the loaded model instead of re-reading the asset and re-running graph optimization
+     * (GEMINI.md §3A). Only [ModelRuntime.shutdown] / [ModelRuntime.invalidate] free it.
+     */
     fun close() {
         spatialDetector.close()
     }

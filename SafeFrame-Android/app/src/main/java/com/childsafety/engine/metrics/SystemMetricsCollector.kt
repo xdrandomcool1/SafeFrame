@@ -19,14 +19,35 @@ data class HardwareMetrics(
     val batteryVoltageMv: Int,
     val batteryCurrentMa: Float,
     val batteryPct: Float,
+    /**
+     * 2.8.0 (idea 91): the effective temperature the FPS policy sees. When the sticky battery
+     * broadcast is missing for one sample this keeps the last known reading (up to
+     * [SystemMetricsCollector.TEMP_FALLBACK_MS]) instead of 0, so `recommendedFps` does not lose
+     * its 8 FPS boost decision on a single failed read (GEMINI.md §3C).
+     */
     val batteryTempC: Float,
     /** 2.7.0: plugged in, battery saver on, and Android's thermal status (PowerManager.THERMAL_STATUS_*). */
     val charging: Boolean = false,
     val powerSave: Boolean = false,
-    val thermalStatus: Int = 0
+    val thermalStatus: Int = 0,
+    /** 2.8.0: the last temperature actually read from the battery (-1 = none yet), never a fallback. */
+    val lastKnownBatteryTempC: Float = -1f
 )
 
 class SystemMetricsCollector(private val context: Context) {
+
+    companion object {
+        /**
+         * 2.8.0 (idea 92): `registerReceiver(null, ACTION_BATTERY_CHANGED)` was running at 1 Hz
+         * although the sticky intent only changes every few seconds. Reading it at most every 5 s
+         * removes a binder round trip from the metrics sample; the current draw still comes from
+         * BatteryManager on every call.
+         */
+        const val BATTERY_INTENT_TTL_MS = 5_000L
+
+        /** 2.8.0 (idea 91): how long the last known temperature stays valid for the FPS policy. */
+        const val TEMP_FALLBACK_MS = 60_000L
+    }
 
     private var lastCpuTimeMs: Long = Process.getElapsedCpuTime()
     private var lastRealtimeMs: Long = SystemClock.elapsedRealtime()
@@ -35,6 +56,32 @@ class SystemMetricsCollector(private val context: Context) {
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+
+    // Cached sticky battery intent and the last temperature actually read (idea 91, 92).
+    private var cachedBatteryStatus: Intent? = null
+    private var cachedBatteryStatusAt = 0L
+    private var batteryStatusRead = false
+    private var lastKnownTempC = -1f
+    private var lastKnownTempAt = 0L
+
+    /**
+     * The sticky ACTION_BATTERY_CHANGED intent, re-read at most every [BATTERY_INTENT_TTL_MS].
+     * A null answer is cached too (and re-tried in the next window), so a missing broadcast
+     * cannot turn into a binder call per sample.
+     */
+    private fun readBatteryStatus(now: Long): Intent? {
+        if (batteryStatusRead && now - cachedBatteryStatusAt < BATTERY_INTENT_TTL_MS) {
+            return cachedBatteryStatus
+        }
+        batteryStatusRead = true
+        cachedBatteryStatusAt = now
+        cachedBatteryStatus = try {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {
+            null
+        }
+        return cachedBatteryStatus
+    }
 
     fun sample(): HardwareMetrics {
         // 1. CPU Usage Calculation (%)
@@ -72,10 +119,8 @@ class SystemMetricsCollector(private val context: Context) {
         var charging = false
 
         try {
-            val batteryStatus: Intent? = context.registerReceiver(
-                null,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            )
+            val now = SystemClock.elapsedRealtime()
+            val batteryStatus: Intent? = readBatteryStatus(now)
 
             if (batteryStatus != null) {
                 voltageMv = batteryStatus.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
@@ -112,6 +157,21 @@ class SystemMetricsCollector(private val context: Context) {
             // Keep safe fallbacks
         }
 
+        // 4. Temperature fallback (idea 91): a device without EXTRA_TEMPERATURE (or one failed
+        // read) reports 0, which `recommendedFps` reads as "unknown, never boost". Reuse the last
+        // real reading for up to a minute so the 8 FPS boost survives a single missed sample.
+        // The value is rounded first, so the fallback reports exactly what a real read would.
+        val roundedTempC = (batteryTempC * 10).toInt() / 10f
+        if (roundedTempC > 0f) {
+            lastKnownTempC = roundedTempC
+            lastKnownTempAt = SystemClock.elapsedRealtime()
+            batteryTempC = roundedTempC
+        } else if (lastKnownTempC > 0f &&
+            SystemClock.elapsedRealtime() - lastKnownTempAt <= TEMP_FALLBACK_MS
+        ) {
+            batteryTempC = lastKnownTempC
+        }
+
         return HardwareMetrics(
             cpuUsagePercent = (cpuPercent * 10).toInt() / 10f,
             heapUsedMb = (heapUsedMb * 10).toInt() / 10f,
@@ -125,7 +185,9 @@ class SystemMetricsCollector(private val context: Context) {
             batteryTempC = (batteryTempC * 10).toInt() / 10f,
             charging = charging,
             powerSave = powerManager?.isPowerSaveMode == true,
-            thermalStatus = runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0)
+            thermalStatus = runCatching { powerManager?.currentThermalStatus ?: 0 }.getOrDefault(0),
+            lastKnownBatteryTempC = lastKnownTempC
         )
     }
 }
+

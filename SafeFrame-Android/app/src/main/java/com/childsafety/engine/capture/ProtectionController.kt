@@ -28,6 +28,10 @@ object ProtectionController {
 
     const val EXTRA_START_PROTECTION = "sf_start_protection"
     private const val NOTIFICATION_ID = 4301
+    /** 2.8.0 (idea 95): at most one "allow screen capture" reminder per this interval. */
+    private const val REMIND_MIN_INTERVAL_MS = 10 * 60_000L
+    private const val PREFS = "sf_remind_throttle"
+    private const val KEY_REMIND_AT = "remind_posted_at"
 
     /** Whether this child phone should be running the protection (parent's or local choice). */
     fun wanted(): Boolean {
@@ -64,10 +68,21 @@ object ProtectionController {
         if (wanted() && !MediaProjectionService.isServiceRunning) remind(context)
     }
 
+    /**
+     * Shows the "allow screen capture" notification, at most once per [REMIND_MIN_INTERVAL_MS]
+     * (2.8.0, idea 95). Boot, the 15-minute watchdog, a capture the system ended and its retries
+     * can all fire close together; without the limit the child would get the same notification
+     * several times within a minute. The time of the last posted reminder is persisted, so a
+     * process restart (boot, OEM kill) does not reset it. Only a post that actually succeeded is
+     * recorded, so a refused one (no permission yet) can still be retried.
+     */
+    @Synchronized
     fun remind(context: Context) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
+        val now = System.currentTimeMillis()
+        if (now - lastRemindAt(context) < REMIND_MIN_INTERVAL_MS) return
         ChildSafetyApplication.ensureChannel(context)
         val open = PendingIntent.getActivity(
             context, NOTIFICATION_ID,
@@ -86,10 +101,23 @@ object ProtectionController {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
+        val posted = runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }.isSuccess
+        if (posted) recordRemind(context, now)
+    }
+
+    private fun lastRemindAt(context: Context): Long = runCatching {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_REMIND_AT, 0L)
+    }.getOrDefault(0L)
+
+    private fun recordRemind(context: Context, now: Long) {
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_REMIND_AT, now).apply()
+        }
     }
 
     fun cancelReminder(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+        // Capture actually started: the next "please allow it again" is a new event, not a repeat.
+        recordRemind(context, 0L)
     }
 }

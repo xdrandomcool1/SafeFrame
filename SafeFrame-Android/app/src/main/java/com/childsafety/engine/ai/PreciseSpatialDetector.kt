@@ -1,10 +1,8 @@
 package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.PerfBreakdown
 import com.childsafety.engine.telemetry.DetectionLog
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,19 +10,17 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.policy.SafetyCategory
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Tier 2: NudeNet YOLOv8 spatial detector.
  *
- * Fixed 320x320 letterboxed input (2100 anchors). All per-frame buffers (input/output
- * tensors, pixel scratch, candidate arrays) are pre-allocated; the ONNX input and output
- * tensors wrap direct buffers and are reused across runs, so the hot path does not
- * allocate except for the (small) final detection list.
+ * Fixed 320x320 letterboxed input (2100 anchors). All per-frame buffers (pixel scratch,
+ * candidate arrays) are pre-allocated; the ONNX session, its tensors and the direct
+ * input/output buffers live in [ModelRuntime] for the whole process (2.8.0), so this class
+ * only packs the tile into the shared input buffer and reads the raw output back. The hot
+ * path does not allocate except for the (small) final detection list.
  */
 class PreciseSpatialDetector(
     private val context: Context,
@@ -33,11 +29,10 @@ class PreciseSpatialDetector(
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
-        const val INPUT_SIZE = 320
-        private const val NUM_ANCHORS = 2100 // (320/8)^2 + (320/16)^2 + (320/32)^2
-        private const val NUM_CLASSES = 18
-        private const val NUM_CHANNELS = 4 + NUM_CLASSES
-        private const val PLANE = INPUT_SIZE * INPUT_SIZE
+        const val INPUT_SIZE = ModelRuntime.INPUT_SIZE
+        private const val NUM_ANCHORS = ModelRuntime.NUM_ANCHORS
+        private const val NUM_CLASSES = ModelRuntime.NUM_CLASSES
+        private const val PLANE = ModelRuntime.PLANE
 
         private const val MAX_DETECTIONS = 60
         private const val MAX_CANDIDATES = 256
@@ -48,16 +43,9 @@ class PreciseSpatialDetector(
 
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
+        /** 2.8.0: the same face found in both overlapping tiles is collected once (IoU, normalized). */
+        private const val FACE_DEDUP_IOU = 0.5f
         private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
-
-        // YOLO letterbox gray
-        private const val PAD_VALUE = 114f / 255f
-
-        // The INT8 model is dynamically quantized (ConvInteger). On CPUs without a fast
-        // integer GEMM path it can be several times slower than FP32. If its warm-up median
-        // exceeds this budget the FP32 model is benchmarked too and the faster one is kept.
-        private const val INT8_SLOW_THRESHOLD_MS = 80L
-        private const val WARMUP_RUNS = 3
 
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
@@ -90,23 +78,13 @@ class PreciseSpatialDetector(
         /** 2.7.0: this many failed runs in a row and the session is rebuilt (self-heal). */
         private const val MAX_CONSECUTIVE_FAILURES = 5
 
-        /**
-         * 2.7.0: SHA-256 of the model files, computed from the assets at build time. A model whose
-         * bytes differ (a wrong or damaged file in a build) is not loaded; the other one is tried.
-         */
-        private val EXPECTED_SHA256 = mapOf(
-            "models/nudenet_320n_int8.onnx" to com.childsafety.engine.BuildConfig.MODEL_INT8_SHA256,
-            "models/nudenet_320n.onnx" to com.childsafety.engine.BuildConfig.MODEL_FP32_SHA256
-        )
-
-        fun sha256Hex(bytes: ByteArray): String =
-            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        fun sha256Hex(bytes: ByteArray): String = ModelRuntime.sha256Hex(bytes)
     }
 
-    private var ortEnv: OrtEnvironment? = null
-    private var ortSession: OrtSession? = null
     private var lastLoadAttemptMs = 0L
     @Volatile private var loadInProgress = false
+    /** Whether this detector holds a borrow on the process-wide [ModelRuntime] session. */
+    private var borrowed = false
 
     /** Asset path of the model that is actually running ("" until loaded). */
     @Volatile var activeModelName: String = ""
@@ -125,19 +103,13 @@ class PreciseSpatialDetector(
     private var frameW = 1
     private var frameH = 1
 
-    // Input: CHW float tensor over a reusable direct buffer. The padding area of
-    // inputArray is written once per geometry change, only the content rect per frame.
-    private val inputArray = FloatArray(3 * PLANE)
-    private val inputBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * PLANE * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private val outputArray = FloatArray(NUM_CHANNELS * NUM_ANCHORS)
-    private val outputBuffer: FloatBuffer = ByteBuffer.allocateDirect(NUM_CHANNELS * NUM_ANCHORS * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private var inputTensor: OnnxTensor? = null
-    private var outputTensor: OnnxTensor? = null
-    private var inputs: Map<String, OnnxTensor> = emptyMap()
-    private var pinnedOutputs: Map<String, OnnxTensor> = emptyMap()
-    private var usePinnedOutput = true
+    // Input/output: the direct buffers (and the tensors wrapping them) are process-wide in
+    // ModelRuntime. packTile writes the tile straight into inputBuffer and collect reads the raw
+    // output straight from outputBuffer with absolute gets, so neither side copies or allocates.
+    // ModelRuntime.run() lands the output in outputBuffer on both paths (pinned, and the fallback
+    // run copied from the result tensor), so there is no separate heap copy to keep in sync.
+    private val inputBuffer = ModelRuntime.inputBuffer
+    private val outputBuffer = ModelRuntime.outputBuffer
 
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
     private val contentPixels = IntArray(PLANE)
@@ -167,149 +139,77 @@ class PreciseSpatialDetector(
     private val candCls = IntArray(MAX_CANDIDATES)
     /** Skin share in each candidate's box (SkinTone.ratio, -1 = colour cannot decide). */
     private val candSkin = FloatArray(MAX_CANDIDATES)
+    /** 2.8.0: luma spread of the box (SkinTone.spread, -1 = no information): flat fill = clothing. */
+    private val candSpread = FloatArray(MAX_CANDIDATES)
+    /** 2.8.0: edge density of the box (EdgeDensity.ratio, -1 = no information): text and icons. */
+    private val candEdge = FloatArray(MAX_CANDIDATES)
     /** Body part of each candidate (TemporalConfirm.part): the NMS groups by it (2.7.0). */
     private val candPart = IntArray(MAX_CANDIDATES)
     private val nmsOrder = IntArray(MAX_CANDIDATES)
     private val nmsKeep = IntArray(MAX_DETECTIONS)
+    // Faces of the current frame, collected from every tile (2.8.0: de-duplicated across tiles).
+    private var faceCount = 0
     private val faceL = FloatArray(MAX_FACES)
     private val faceT = FloatArray(MAX_FACES)
     private val faceR = FloatArray(MAX_FACES)
     private val faceB = FloatArray(MAX_FACES)
 
-    fun isModelLoaded(): Boolean = ortSession != null
+    fun isModelLoaded(): Boolean = ModelRuntime.isReady()
 
     /**
-     * Loads the INT8 model first (FP32 as fallback), creates the reusable tensors and runs
-     * warm-up inferences so the first real frame is not slow. Must be called off the main thread.
+     * Borrows the process-wide model session (see [ModelRuntime]): the first call loads it — from
+     * the remembered choice when possible, otherwise with the INT8/FP32 race — and later calls
+     * (after a MediaProjectionService restart) return at once. Must be called off the main thread.
      */
     @Synchronized
     fun ensureLoaded(): Boolean {
-        if (ortSession != null) return true
-        try {
-            val env = OrtEnvironment.getEnvironment()
-            ortEnv = env
-            if (inputTensor == null) {
-                inputTensor = OnnxTensor.createTensor(
-                    env, inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-                )
-                outputTensor = OnnxTensor.createTensor(
-                    env, outputBuffer, longArrayOf(1, NUM_CHANNELS.toLong(), NUM_ANCHORS.toLong())
-                )
-            }
-            // Warm-up input: uniform letterbox gray
-            java.util.Arrays.fill(inputArray, PAD_VALUE)
-            geometry = null
-
-            var chosen: OrtSession? = null
-            var chosenName = ""
-            var chosenMs = Long.MAX_VALUE
-            var choice = ModelChoice.NONE
-
-            createSession(env, primaryOnnxAssetPath)?.let { s ->
-                val ms = warmUp(s)
-                if (ms >= 0) { chosen = s; chosenName = primaryOnnxAssetPath; chosenMs = ms; choice = ModelChoice.INT8 } else s.close()
-            }
-            if (chosen == null || chosenMs > INT8_SLOW_THRESHOLD_MS) {
-                val primaryFailed = chosen == null
-                createSession(env, fallbackOnnxAssetPath)?.let { s ->
-                    val ms = warmUp(s)
-                    if (ms >= 0 && ms < chosenMs) {
-                        chosen?.close()
-                        chosen = s; chosenName = fallbackOnnxAssetPath; chosenMs = ms
-                        choice = if (primaryFailed) ModelChoice.FP32_FALLBACK else ModelChoice.FP32_FASTER
-                    } else {
-                        s.close()
-                    }
-                }
-            }
-
-            val session = chosen ?: return false
-            bindIo(session)
-            ortSession = session
-            activeModelName = chosenName
-            warmupMs = chosenMs
-            modelChoice = choice
-            consecutiveFailures = 0
+        if (ModelRuntime.isReady()) {
+            adoptRuntime()
             return true
+        }
+        val ok = try {
+            ModelRuntime.ensureLoaded(context, primaryOnnxAssetPath, fallbackOnnxAssetPath)
         } catch (t: Throwable) {
-            return false
+            false
+        }
+        if (!ok) return false
+        adoptRuntime()
+        geometry = null
+        consecutiveFailures = 0
+        return true
+    }
+
+    /** Mirrors the runtime's choice into the public fields the Metrics screen reads. */
+    private fun adoptRuntime() {
+        if (!borrowed) {
+            ModelRuntime.borrow()
+            borrowed = true
+        }
+        activeModelName = ModelRuntime.activeAssetPath
+        warmupMs = ModelRuntime.warmupMs
+        modelChoice = when (ModelRuntime.modelChoice) {
+            ModelRuntime.ModelChoice.INT8 -> ModelChoice.INT8
+            ModelRuntime.ModelChoice.FP32_FASTER -> ModelChoice.FP32_FASTER
+            ModelRuntime.ModelChoice.FP32_FALLBACK -> ModelChoice.FP32_FALLBACK
+            ModelRuntime.ModelChoice.NONE -> ModelChoice.NONE
         }
     }
 
-    private fun createSession(env: OrtEnvironment, assetPath: String): OrtSession? {
-        return try {
-            val options = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setMemoryPatternOptimization(true)
-                setCPUArenaAllocator(true)
-                try { addNnapi() } catch (_: Exception) { }
-                // 2 performance cores: 4+ threads cause core thrashing and thermal buildup
-                setIntraOpNumThreads(2)
-                setInterOpNumThreads(1)
-            }
-            val bytes = context.assets.open(assetPath).use { it.readBytes() }
-            // Pinned at build time; an empty pin (model missing at build) skips the check.
-            val expected = EXPECTED_SHA256[assetPath].orEmpty()
-            if (expected.isNotEmpty() && sha256Hex(bytes) != expected) return null
-            env.createSession(bytes, options)
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    private fun bindIo(session: OrtSession) {
-        val inTensor = inputTensor ?: return
-        inputs = mapOf(session.inputNames.first() to inTensor)
-        pinnedOutputs = outputTensor?.let { mapOf(session.outputNames.first() to it) } ?: emptyMap()
-    }
-
-    /** Returns the median warm-up latency in ms, or -1 if the session cannot run. */
-    private fun warmUp(session: OrtSession): Long {
-        return try {
-            bindIo(session)
-            usePinnedOutput = true
-            runInference(session) // first run: graph/arena initialization, not timed
-            val samples = LongArray(WARMUP_RUNS)
-            for (i in 0 until WARMUP_RUNS) {
-                val t0 = System.nanoTime()
-                runInference(session)
-                samples[i] = (System.nanoTime() - t0) / 1_000_000
-            }
-            samples.sort()
-            samples[WARMUP_RUNS / 2]
-        } catch (t: Throwable) {
-            -1L
-        }
-    }
-
-    /** Copies inputArray into the tensor buffer, runs the session, leaves output in outputArray. */
-    private fun runInference(session: OrtSession) {
-        inputBuffer.clear()
-        inputBuffer.put(inputArray)
-        inputBuffer.rewind()
-
-        if (usePinnedOutput && pinnedOutputs.isNotEmpty()) {
-            try {
-                session.run(inputs, pinnedOutputs).close()
-                outputBuffer.rewind()
-                outputBuffer.get(outputArray)
-                return
-            } catch (t: Throwable) {
-                // Some EP/model combinations reject pre-bound outputs: fall back permanently.
-                usePinnedOutput = false
-            }
-        }
-        session.run(inputs).use { results ->
-            val fb = (results[0] as OnnxTensor).floatBuffer
-            fb.rewind()
-            fb.get(outputArray, 0, minOf(outputArray.size, fb.remaining()))
-        }
+    /**
+     * Runs the session on the shared buffers. On success the raw output is readable from
+     * [outputBuffer]; the pinned-output path leaves it there without any copy.
+     */
+    private fun runInference() {
+        // The runtime swallows the native exception and answers false; re-throwing keeps the
+        // detect() failure path (fail-closed + self-heal counter) exactly as it was.
+        if (!ModelRuntime.run()) throw IllegalStateException("inference failed")
     }
 
     private fun prepareGeometry(srcW: Int, srcH: Int): LetterboxGeometry {
         geometry?.let { if (it.matches(srcW, srcH)) return it }
         val g = LetterboxGeometry(srcW, srcH, INPUT_SIZE)
-        java.util.Arrays.fill(inputArray, PAD_VALUE)
+        // Letterbox gray, written once per geometry change (never per frame).
+        ModelRuntime.resetPadding()
         contentBitmap?.let { if (!it.isRecycled) it.recycle() }
         val bmp = Bitmap.createBitmap(g.drawWidth, g.drawHeight, Bitmap.Config.ARGB_8888)
         contentBitmap = bmp
@@ -328,8 +228,7 @@ class PreciseSpatialDetector(
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
-        val session = ortSession
-        if (session == null) {
+        if (!ModelRuntime.isReady()) {
             // Model unavailable: do not report a silent "safe" frame. Retry loading in the
             // background so a transient load failure cannot leave the engine blind forever.
             val now = System.currentTimeMillis()
@@ -340,6 +239,9 @@ class PreciseSpatialDetector(
             }
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
+        // A detector built after the process-wide session was already loaded (service restart)
+        // mirrors the runtime's choice before its first frame.
+        if (!borrowed || activeModelName.isEmpty()) adoptRuntime()
 
         val logging = DetectionLog.enabled
         if (logging) {
@@ -363,9 +265,15 @@ class PreciseSpatialDetector(
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
+        faceCount = 0 // one face list per frame, shared by both tiles (deduplicated in collect)
         temporal.begin(System.currentTimeMillis())
         try {
             var count = 0
+            // 2.8.0 stage timing (PerfBreakdown): the single "Latency" number cannot say whether a
+            // slow frame is the pack or the model, and every optimisation needs that split.
+            var packNs = 0L
+            var inferNs = 0L
+            val postStart = System.nanoTime()
             for (tile in 0 until tiles) {
                 when {
                     tiles == 1 -> tileRect.set(0, 0, srcW, srcH)
@@ -373,8 +281,12 @@ class PreciseSpatialDetector(
                     else -> { val left = if (tile == 0) 0 else srcW - tileLen; tileRect.set(left, 0, left + tileLen, srcH) }
                 }
                 val g = prepareGeometry(tileRect.width(), tileRect.height())
+                var t0 = System.nanoTime()
                 packTile(srcBitmap, g)
-                runInference(session)
+                packNs += System.nanoTime() - t0
+                t0 = System.nanoTime()
+                runInference()
+                inferNs += System.nanoTime() - t0
                 count = collect(
                     g, count, logging,
                     offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
@@ -382,6 +294,9 @@ class PreciseSpatialDetector(
                 )
             }
             detections = finish(count, logging, tuning, tiles)
+            PerfBreakdown.pack(packNs / 1_000_000)
+            PerfBreakdown.infer(inferNs / 1_000_000)
+            PerfBreakdown.post((System.nanoTime() - postStart) / 1_000_000)
             temporal.end()
             consecutiveFailures = 0
         } catch (t: Throwable) {
@@ -389,12 +304,16 @@ class PreciseSpatialDetector(
             inferenceFailed = true
             temporal.reset()
             // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
-            // in the background (the policy keeps the last masks meanwhile).
+            // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
+            // also clears the ModelRuntime session and the remembered choice, so the retry races
+            // again instead of pinning the same model that keeps failing.
             if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                 consecutiveFailures = 0
-                try { ortSession?.close() } catch (_: Throwable) { }
-                ortSession = null
+                ModelRuntime.invalidate(context)
+                borrowed = false
                 activeModelName = ""
+                warmupMs = -1L
+                modelChoice = ModelChoice.NONE
                 lastLoadAttemptMs = 0L
             }
         }
@@ -410,23 +329,28 @@ class PreciseSpatialDetector(
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
 
-    /** Scales [tileRect] of the frame into the letterbox content and packs it as normalized CHW. */
+    /**
+     * Scales [tileRect] of the frame into the letterbox content and packs it as normalized CHW
+     * straight into the shared input buffer. The padding area was written by [prepareGeometry]
+     * (once per geometry change), so only the content rect is touched here; absolute puts keep
+     * the buffer position untouched and nothing is allocated or copied (GEMINI.md §3B).
+     */
     private fun packTile(srcBitmap: Bitmap, g: LetterboxGeometry) {
         val bmp = contentBitmap!!
         contentCanvas!!.drawBitmap(srcBitmap, tileRect, contentRect, scalePaint)
         val dw = g.drawWidth
         val dh = g.drawHeight
         bmp.getPixels(contentPixels, 0, dw, 0, 0, dw, dh)
-        val arr = inputArray
+        val buf = inputBuffer
         val lut = normLookup
         var src = 0
         for (y in 0 until dh) {
             var dst = (y + g.padY) * INPUT_SIZE + g.padX
             for (x in 0 until dw) {
                 val px = contentPixels[src++]
-                arr[dst] = lut[(px shr 16) and 0xFF]
-                arr[PLANE + dst] = lut[(px shr 8) and 0xFF]
-                arr[2 * PLANE + dst] = lut[px and 0xFF]
+                buf.put(dst, lut[(px shr 16) and 0xFF])
+                buf.put(PLANE + dst, lut[(px shr 8) and 0xFF])
+                buf.put(2 * PLANE + dst, lut[px and 0xFF])
                 dst++
             }
         }
@@ -435,24 +359,35 @@ class PreciseSpatialDetector(
     /**
      * Adds this tile's candidates to the shared candidate arrays (frame-normalized coordinates:
      * the tile spans [offX, offX + spanX] x [offY, offY + spanY]). Returns the new count.
+     *
+     * The raw output is read straight from the direct [outputBuffer] with absolute `get(index)`
+     * calls: an absolute get neither moves the position nor copies anything, so the ~600 KB
+     * (18 x 2100 floats) heap copy of 2.7.0 is gone (2.8.0).
      */
     private fun collect(
         g: LetterboxGeometry, countIn: Int, logging: Boolean,
         offX: Float, offY: Float, spanX: Float, spanY: Float
     ): Int {
-        val out = outputArray
+        val out = outputBuffer
         val n = NUM_ANCHORS
 
-        // Pass 1: faces (for portrait false-alarm suppression)
-        var faceCount = 0
+        // Pass 1: faces (for portrait false-alarm suppression). Both tiles feed one frame-level
+        // list; the overlap region shows the same face twice, so a face that already is in the
+        // list (IoU > FACE_DEDUP_IOU) is skipped instead of eating MAX_FACES slots.
         for (col in 0 until n) {
-            val faceScore = max(out[(4 + 1) * n + col], out[(4 + 12) * n + col])
+            val faceScore = max(out.get((4 + 1) * n + col), out.get((4 + 12) * n + col))
             if (faceScore >= FACE_THRESHOLD && faceCount < MAX_FACES) {
-                val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
-                faceL[faceCount] = offX + g.toNormX(cx - w / 2f) * spanX
-                faceT[faceCount] = offY + g.toNormY(cy - h / 2f) * spanY
-                faceR[faceCount] = offX + g.toNormX(cx + w / 2f) * spanX
-                faceB[faceCount] = offY + g.toNormY(cy + h / 2f) * spanY
+                val cx = out.get(col); val cy = out.get(n + col)
+                val w = out.get(2 * n + col); val h = out.get(3 * n + col)
+                val l = offX + g.toNormX(cx - w / 2f) * spanX
+                val t = offY + g.toNormY(cy - h / 2f) * spanY
+                val r = offX + g.toNormX(cx + w / 2f) * spanX
+                val b = offY + g.toNormY(cy + h / 2f) * spanY
+                if (isDuplicateFace(l, t, r, b)) continue
+                faceL[faceCount] = l
+                faceT[faceCount] = t
+                faceR[faceCount] = r
+                faceB[faceCount] = b
                 faceCount++
             }
         }
@@ -463,13 +398,14 @@ class PreciseSpatialDetector(
             var best = 0f
             var cls = -1
             for (c in SENSITIVE_CLASSES) {
-                val s = out[(4 + c) * n + col]
+                val s = out.get((4 + c) * n + col)
                 if (s > best) { best = s; cls = c }
             }
             // With the detection log on, weaker candidates are kept too (logged, never masked).
             if (cls == -1 || best < (if (logging) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
 
-            val cx = out[col]; val cy = out[n + col]; val w = out[2 * n + col]; val h = out[3 * n + col]
+            val cx = out.get(col); val cy = out.get(n + col)
+            val w = out.get(2 * n + col); val h = out.get(3 * n + col)
             val l = offX + g.toNormX(cx - w / 2f) * spanX
             val t = offY + g.toNormY(cy - h / 2f) * spanY
             val r = offX + g.toNormX(cx + w / 2f) * spanX
@@ -495,17 +431,33 @@ class PreciseSpatialDetector(
             }
             candScore[slot] = best; candCls[slot] = cls; candPart[slot] = TemporalConfirm.part(cls)
             candL[slot] = l; candT[slot] = t; candR[slot] = r; candB[slot] = b
-            // Skin share inside the box, on this tile's letterbox content (contentPixels holds
-            // it until the next tile is packed): model space minus the padding, stride drawWidth.
+            // Box measures on this tile's letterbox content (contentPixels holds it until the next
+            // tile is packed): model space minus the padding, stride drawWidth. The three measures
+            // share the same clamped box, so skin, flatness and edge density describe the same pixels.
             val dw = g.drawWidth
             val dh = g.drawHeight
-            candSkin[slot] = SkinTone.ratio(
-                contentPixels, dw,
-                (cx - w / 2f - g.padX).toInt().coerceIn(0, dw), (cy - h / 2f - g.padY).toInt().coerceIn(0, dh),
-                (cx + w / 2f - g.padX).toInt().coerceIn(0, dw), (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
-            )
+            val x0 = (cx - w / 2f - g.padX).toInt().coerceIn(0, dw)
+            val y0 = (cy - h / 2f - g.padY).toInt().coerceIn(0, dh)
+            val x1 = (cx + w / 2f - g.padX).toInt().coerceIn(0, dw)
+            val y1 = (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
+            candSkin[slot] = SkinTone.ratio(contentPixels, dw, x0, y0, x1, y1)
+            candSpread[slot] = SkinTone.spread(contentPixels, dw, x0, y0, x1, y1)
+            candEdge[slot] = EdgeDensity.ratio(contentPixels, dw, x0, y0, x1, y1)
         }
         return count
+    }
+
+    /**
+     * 2.8.0: true when [l, t, r, b] (normalized) is the same face as one already collected for
+     * this frame. The two tiles overlap by 10% (FrameTiling), so the overlap's faces arrive twice;
+     * without this they would fill MAX_FACES and change the portrait rule's verdict. Pure
+     * arithmetic over at most MAX_FACES boxes, no allocation.
+     */
+    private fun isDuplicateFace(l: Float, t: Float, r: Float, b: Float): Boolean {
+        for (f in 0 until faceCount) {
+            if (DetectionMath.iou(faceL[f], faceT[f], faceR[f], faceB[f], l, t, r, b) > FACE_DEDUP_IOU) return true
+        }
+        return false
     }
 
     /**
@@ -528,7 +480,13 @@ class PreciseSpatialDetector(
             // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
             val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
             val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
-            var decision = MaskRules.decide(cls, score, area, candSkin[i], th, tuning, aspect)
+            // 2.8.0 rules (all off by default through MaskRules' defaults): a box in the status/nav
+            // bar, a flat skin-coloured fill (clothing), and a small high-edge box (text, icons).
+            val chrome = ScreenBands.isInChrome(candT[i], candB[i], frameW.toFloat() / frameH)
+            var decision = MaskRules.decide(
+                cls, score, area, candSkin[i], th, tuning, aspect,
+                spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
+            )
             if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
             if (decision == MaskRules.MASK && temporal.mustWait(
                     cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
@@ -576,19 +534,25 @@ class PreciseSpatialDetector(
         temporal.reset()
     }
 
+    /**
+     * Releases this detector's per-instance resources (letterbox bitmap, geometry).
+     *
+     * From 2.8.0 it deliberately does NOT close the OrtSession: the session, the OrtEnvironment
+     * and the tensors belong to [ModelRuntime] and outlive MediaProjectionService restarts, which
+     * is the whole point (a restart would otherwise re-read the model asset and re-run graph
+     * optimization). Only a process teardown or a model-integrity failure frees them.
+     */
     @Synchronized
     fun close() {
-        try { ortSession?.close() } catch (_: Throwable) { }
-        ortSession = null
-        try { inputTensor?.close() } catch (_: Throwable) { }
-        try { outputTensor?.close() } catch (_: Throwable) { }
-        inputTensor = null
-        outputTensor = null
-        inputs = emptyMap()
-        pinnedOutputs = emptyMap()
-        try { ortEnv?.close() } catch (_: Throwable) { }
-        ortEnv = null
+        if (borrowed) {
+            ModelRuntime.releaseBorrow()
+            borrowed = false
+        }
         activeModelName = ""
+        warmupMs = -1L
+        modelChoice = ModelChoice.NONE
+        consecutiveFailures = 0
+        faceCount = 0
         contentBitmap?.let { if (!it.isRecycled) it.recycle() }
         contentBitmap = null
         contentCanvas = null

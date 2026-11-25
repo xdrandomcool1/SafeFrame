@@ -9,9 +9,11 @@ import android.os.SystemClock
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.ScanFrequency
+import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.PerfBreakdown
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +23,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * High-performance processor that pulls raw frames from ImageReader, converts them via buffer pool,
@@ -41,11 +45,24 @@ class ScreenFrameProcessor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val cascadeEngine = SafetyCascadeEngine(context)
 
-    // Capture at half resolution for AI analysis: proven 100% compatible across all Android display compositors
-    val captureWidth = screenWidth / 2
-    val captureHeight = screenHeight / 2
+    // 2.8.0 (idea 46/47): capture at a third of the screen instead of half. On a 1080x2400 phone
+    // half was 540x1200 = 2.59 MB of RGBA per frame copied into a pooled bitmap; a third is
+    // 360x800 = 1.15 MB (-56 %, ~7 MB/s less memory traffic at 5 FPS) and the three ImageReader
+    // buffers shrink the same way. The model input barely changes: a tile keeps the frame's
+    // aspect (FrameTiling takes 55 % of the long side), so 540x660 and 360x440 both letterbox to
+    // ~262x320. What the tile carries in real screen pixels drops from 540x660 to 360x440, i.e.
+    // the compositor resamples 1080 px down to 360 instead of 540 before the model sees it, so
+    // fine detail (small faces, thin straps) is softer. Detection quality must therefore be
+    // re-measured on a phone with the detection log (docs/RUNBOOK.md "Detection log") before this
+    // stays; set CAPTURE_SCALE back to 2 to compare.
+    // The scale is clamped so a small screen does not lose all detail (short side >= 360 px) and a
+    // tablet/desktop mode does not pay for pixels the model never sees (long side <= 1600 px), and
+    // both sides are rounded down to a multiple of 8: an 8-aligned width keeps the ImageReader row
+    // stride padding-free on most compositors, so copyImageToBitmap takes the fast bulk path.
+    val captureWidth: Int
+    val captureHeight: Int
 
-    private val bufferPool = FrameBufferPool(captureWidth, captureHeight)
+    private val bufferPool: FrameBufferPool
 
     private var unpackBuffer: ByteBuffer? = null
 
@@ -68,6 +85,13 @@ class ScreenFrameProcessor(
     // Capture-thread only: whether the last frame was outside the watched apps.
     private var gatedOut = false
     private var appliedFrequency: ScanFrequency? = null
+    // Capture thread (idea 58): the parent's settings and the last watch decision. watches() is
+    // only recomputed when the protection object or the foreground app actually changed, so a
+    // static screen at 5 FPS does not repeat the same set lookup 5 times a second.
+    private var cachedProtection: ScreenProtection? = null
+    private var cachedForeground: String? = null
+    private var cachedWatched = false
+    private var watchCacheValid = false
     // Worker-lane only: last time an "explicit image" signal was recorded for the parent.
     private var signalRecordedAt = 0L
     // Worker-lane only: last time today's "covered" count went up (2.7.0, at most every 30 s).
@@ -79,7 +103,18 @@ class ScreenFrameProcessor(
     @Volatile
     private var released = false
 
+    // 2.8.0 (idea 60): release() waits on this condition instead of polling isProcessing every
+    // 10 ms; the worker signals it in its finally block. A condition (not Any.wait) because Kotlin
+    // does not expose the monitor methods on Any, and no new dependency is needed.
+    private val idleLock = ReentrantLock()
+    private val idleSignal = idleLock.newCondition()
+
     init {
+        val size = captureSizeFor(screenWidth, screenHeight)
+        captureWidth = size[0]
+        captureHeight = size[1]
+        bufferPool = FrameBufferPool(captureWidth, captureHeight)
+
         com.childsafety.engine.telemetry.DetectionLog.init(context)
         // Model load + warm-up runs on the single inference lane before any frame is
         // accepted (isProcessing drops frames meanwhile), keeping it off the main thread.
@@ -90,8 +125,32 @@ class ScreenFrameProcessor(
                 com.childsafety.engine.config.RemoteConfig.init(context)
                 if (!released) cascadeEngine.warmUp()
             } finally {
-                isProcessing = false
+                markIdle()
             }
+        }
+    }
+
+    /** Sets isProcessing under the lock and reports whether the frame may still be processed. */
+    private fun beginProcessing(): Boolean {
+        idleLock.lock()
+        try {
+            // Re-checked under the lock: release() may have passed its own check meanwhile.
+            if (released) return false
+            isProcessing = true
+            return true
+        } finally {
+            idleLock.unlock()
+        }
+    }
+
+    /** Clears isProcessing and wakes release(); the only place a frame ends. */
+    private fun markIdle() {
+        idleLock.lock()
+        try {
+            isProcessing = false
+            idleSignal.signalAll()
+        } finally {
+            idleLock.unlock()
         }
     }
 
@@ -116,10 +175,14 @@ class ScreenFrameProcessor(
         val now = System.currentTimeMillis()
 
         // The parent's choice of apps: outside them nothing is analysed and nothing is covered.
-        foregroundApps.poll(now)
+        // 2.8.0 (idea 57): the usage-stats query is skipped while the screen has not changed since
+        // the last analysed frame (a still screen cannot have switched apps), so it only runs when
+        // something moved, and then at most every ForegroundAppTracker.POLL_MS. While the frame is
+        // gated out the cascade never runs, so there is no change signal to rely on: poll normally.
+        foregroundApps.poll(now, force = gatedOut || cascadeEngine.changeDetector.lastFrameChangedStrongly)
         val protection = FamilyStore.state.value.protection
         val foreground = foregroundApps.current
-        val watched = foreground != ownPackage && protection.watches(foreground)
+        val watched = isWatched(protection, foreground)
         if (!watched) {
             try { image.close() } catch (e: Exception) {}
             if (!gatedOut) {
@@ -151,7 +214,11 @@ class ScreenFrameProcessor(
 
         val bitmap = bufferPool.acquire()
         try {
+            // 2.8.0 stage timing: the Image -> Bitmap copy is a separate stage in PerfBreakdown,
+            // because on some compositors it costs more than the inference itself.
+            val copyStart = System.nanoTime()
             copyImageToBitmap(image, bitmap)
+            PerfBreakdown.capture((System.nanoTime() - copyStart) / 1_000_000)
         } catch (e: IllegalStateException) {
             // Image was invalidated concurrently during screen-off or display transition
             bufferPool.release(bitmap)
@@ -168,7 +235,10 @@ class ScreenFrameProcessor(
         }
 
         lastProcessTimestamp = now
-        isProcessing = true
+        if (!beginProcessing()) {
+            bufferPool.release(bitmap)
+            return
+        }
         // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
         com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
         // Detection log (debug, off by default): which app the scores below belong to.
@@ -184,9 +254,26 @@ class ScreenFrameProcessor(
             } catch (_: Exception) {
             } finally {
                 bufferPool.release(bitmap)
-                isProcessing = false
+                markIdle()
             }
         }
+    }
+
+    /**
+     * Whether the app in front is watched, cached by (protection, foreground) as in idea 58.
+     * Same rules as before: our own screens are never scanned, an unknown foreground app counts
+     * as watched (fail closed).
+     */
+    private fun isWatched(protection: ScreenProtection, foreground: String?): Boolean {
+        if (watchCacheValid && cachedProtection == protection && cachedForeground == foreground) {
+            return cachedWatched
+        }
+        val watched = foreground != ownPackage && protection.watches(foreground)
+        cachedProtection = protection
+        cachedForeground = foreground
+        cachedWatched = watched
+        watchCacheValid = true
+        return watched
     }
 
     private fun copyImageToBitmap(image: Image, bitmap: Bitmap) {
@@ -297,14 +384,24 @@ class ScreenFrameProcessor(
         released = true
         isPaused = true
 
-        val deadline = SystemClock.elapsedRealtime() + RELEASE_QUIESCE_TIMEOUT_MS
-        while (isProcessing && SystemClock.elapsedRealtime() < deadline) {
-            try {
-                Thread.sleep(10)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                break
+        // 2.8.0 (idea 60): the worker signals idleSignal in its finally block, so this waits
+        // instead of polling every 10 ms (a 160 ms inference was ~16 wake-ups before). The 2 s
+        // ceiling is unchanged: a stuck inference must not hold the service's stop path.
+        idleLock.lock()
+        try {
+            val deadline = SystemClock.elapsedRealtime() + RELEASE_QUIESCE_TIMEOUT_MS
+            while (isProcessing) {
+                val remainingMs = deadline - SystemClock.elapsedRealtime()
+                if (remainingMs <= 0L) break
+                try {
+                    idleSignal.await(remainingMs, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
             }
+        } finally {
+            idleLock.unlock()
         }
 
         scope.cancel()
@@ -313,6 +410,19 @@ class ScreenFrameProcessor(
     }
 
     companion object {
+        /**
+         * 2.8.0 (idea 46/47): divisor between the screen and the capture surface. 3 = a third
+         * (360x800 on a 1080x2400 phone instead of 540x1200). Set it back to 2 to compare
+         * detection quality on a phone without touching anything else.
+         */
+        const val CAPTURE_SCALE = 3
+        /** A third of a small screen would be too coarse: the short side aims at >= this. */
+        private const val MIN_SHORT_SIDE_PX = 360
+        /** Tablets and desktop mode: the 320 px model never sees more than this anyway. */
+        private const val MAX_LONG_SIDE_PX = 1600
+        /** Both sides are rounded down to this (multiple of 8: keeps the ImageReader row stride aligned). */
+        private const val SIZE_ALIGNMENT = 8
+
         // A full cascade inference is ~160ms even on mid-range hardware; 2s is a generous
         // ceiling that still keeps the service's stop path well under ANR thresholds.
         private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
@@ -321,5 +431,28 @@ class ScreenFrameProcessor(
         private const val COVERED_INTERVAL_MS = 30_000L
         /** Detection log app name when the phone has no usage access (2.6.0). */
         const val NO_USAGE_ACCESS = "(no-usage-access)"
+
+        /**
+         * Capture surface for a [width] x [height] screen: screen / [CAPTURE_SCALE], clamped to a
+         * [MIN_SHORT_SIDE_PX] short side and a [MAX_LONG_SIDE_PX] long side, then rounded down to
+         * a multiple of [SIZE_ALIGNMENT]. Called once per processor, never per frame.
+         *
+         * The two clamps can contradict each other on an extreme aspect (a foldable in desktop
+         * mode, a 1:5 surface): the short side wins, because too few pixels there is what makes
+         * the detector blind, while a long side over the cap only costs memory the model cannot
+         * use. On any normal phone the result is simply screen / [CAPTURE_SCALE].
+         */
+        internal fun captureSizeFor(width: Int, height: Int): IntArray {
+            val longSide = maxOf(width, height)
+            val shortSide = minOf(width, height)
+            var divisor = CAPTURE_SCALE
+            // Small screen: a third would be too coarse, so fall back towards half / full.
+            while (divisor > 1 && shortSide / divisor < MIN_SHORT_SIDE_PX) divisor--
+            // Huge surface (tablet, desktop mode): more pixels than the model can use.
+            while (longSide / divisor > MAX_LONG_SIDE_PX && shortSide / (divisor + 1) >= MIN_SHORT_SIDE_PX) divisor++
+            val w = (width / divisor) / SIZE_ALIGNMENT * SIZE_ALIGNMENT
+            val h = (height / divisor) / SIZE_ALIGNMENT * SIZE_ALIGNMENT
+            return intArrayOf(maxOf(w, SIZE_ALIGNMENT), maxOf(h, SIZE_ALIGNMENT))
+        }
     }
 }
