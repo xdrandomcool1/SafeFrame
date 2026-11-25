@@ -97,7 +97,7 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
-| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.5.0.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android | `cd SafeFrame-Android && ./gradlew assembleRelease` (kulcs: `keystore/`, jelszavak a `local.properties`-ben) | `SafeFrame-v2.6.0.apk` és `SafeFrame-Wear-v2.0.0.apk` a repó gyökerében és (Windowson) a `Z:\APKs` mappában |
 | Relé (első telepítés) | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
 | Relé (frissítés) | `SafeFrame-Backend/scripts/deploy-relay.sh` (mentés, health check, hiba esetén automatikus visszaállás) | `https://<domain>/health` |
 | Frissítés a telefonokra | `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | `dist/update/` → a relé `releases/` mappája |
@@ -106,7 +106,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a stabil, kipróbált állapot. Jelenleg app **2.5.0** (versionCode 53) és relé **1.5.0**, tag: `v2.5.0`.
+- **`main`**: a stabil állapot. Jelenleg app **2.6.0** (versionCode 54) és relé **1.6.0**. A 2.6.0 a tulajdonos jóváhagyásával került ide, telefonos próba előtt; a `v2.6.0` tag a canary-próba és a kiadás után jön. Az utolsó kiadott verzió: `v2.5.0`.
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
