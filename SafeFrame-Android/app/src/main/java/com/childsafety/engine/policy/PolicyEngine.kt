@@ -64,6 +64,12 @@ class PolicyEngine(
             return areas.sum().toFloat() / screenArea > DENSE_COVERAGE
         }
 
+        /**
+         * 2.8.0: the merge gap (12 dp) as a share of the screen's shorter side, so the policy stays
+         * free of a Context/density read. ~32 px on a 1080-wide phone, i.e. the 12 dp of a 2.75x screen.
+         */
+        const val MERGE_GAP_SHARE = 0.03f
+
         /** Extra margin around a box (share of its side, min, max): bare genitalia/anus get more. */
         fun padding(classId: Int, nudity: Boolean): Triple<Float, Float, Float> = when {
             com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> Triple(0.25f, 0.03f, 0.10f)
@@ -236,11 +242,28 @@ class PolicyEngine(
             // Deterministic spatial sorting (top-to-bottom, left-to-right) prevents index oscillation across frames
             distinctRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
 
+            // 2.8.0 (idea 77): a frame can carry up to 60 detections and every plate is its own
+            // window. Neighbouring regions merge here, on this (worker) thread, before any window
+            // exists, and never more than MaskMerge.MAX_REGIONS survive.
+            val screenArea = screenWidth.toLong() * screenHeight
+            val mergedRegions = MaskMerge.merge(
+                regions = distinctRegions,
+                maxRegions = MaskMerge.MAX_REGIONS,
+                gapPx = (minOf(screenWidth, screenHeight) * MERGE_GAP_SHARE).toInt(),
+                screenArea = if (screenArea <= Int.MAX_VALUE) screenArea.toInt() else Int.MAX_VALUE
+            )
+
             // 2.7.0: most of the screen covered anyway: one full cover instead of a patchwork.
-            val dense = isDense(
-                distinctRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() },
-                screenWidth.toLong() * screenHeight,
+            // 2.8.0: checked on the merged list as well as on the detections themselves, so the
+            // >50 % case keeps turning into the full-screen cover (merging alone would reduce it to
+            // one calm plate, which is what a two-detection frame should get).
+            val explicit = mergedRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL } ||
                 distinctRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL }
+            val mergedAreas = mergedRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() }
+            val dense = isDense(mergedAreas, screenArea, explicit) || isDense(
+                distinctRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() },
+                screenArea,
+                explicit
             )
             if (dense) {
                 lastBlockTimestamp = now
@@ -256,7 +279,7 @@ class PolicyEngine(
 
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
-                regionsToMask = distinctRegions,
+                regionsToMask = mergedRegions,
                 triggerCategory = triggerCategory,
                 highestConfidence = maxConfidence
             )

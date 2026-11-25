@@ -17,9 +17,20 @@ class DebounceFilter(
 
     private val activeEntries = mutableListOf<ActiveMaskEntry>()
 
+    // 2.8.0 (idea 80): the matching radius follows the screen, not a fixed 300 px. Until the
+    // manager reports the screen size the old absolute value keeps the filter working.
+    private var maxMatchDistancePx = DEFAULT_MATCH_DISTANCE_PX
+
     @Synchronized
     fun setPersistenceMs(ms: Long) {
         this.persistenceMs = ms
+    }
+
+    /** Screen size in pixels; the matching radius is 0.35 of its shorter side. */
+    @Synchronized
+    fun setScreenSize(width: Int, height: Int) {
+        val distance = RegionMatcher.maxDistancePx(width, height)
+        if (distance > 0) maxMatchDistancePx = distance
     }
 
     /**
@@ -40,18 +51,14 @@ class DebounceFilter(
         val matchedEntries = mutableSetOf<ActiveMaskEntry>()
 
         for (incoming in sortedIncoming) {
-            val matching = activeEntries.filter { it !in matchedEntries }
-                .minByOrNull { existing ->
-                    val oldB = existing.region.screenBounds
-                    val newB = incoming.screenBounds
-                    Math.hypot((oldB.centerX() - newB.centerX()).toDouble(), (oldB.centerY() - newB.centerY()).toDouble())
-                }?.takeIf { existing ->
-                    val oldB = existing.region.screenBounds
-                    val newB = incoming.screenBounds
-                    val iou = calculateIoU(oldB, newB)
-                    val dist = Math.hypot((oldB.centerX() - newB.centerX()).toDouble(), (oldB.centerY() - newB.centerY()).toDouble())
-                    iou > 0.15f || dist < 300.0
-                }
+            // 2.8.0 (idea 79): the same matcher the overlay manager uses, one threshold table.
+            val matching = RegionMatcher.bestMatch(
+                target = incoming.screenBounds,
+                candidates = activeEntries,
+                bounds = { it.region.screenBounds },
+                maxDistancePx = maxMatchDistancePx,
+                skip = { it in matchedEntries }
+            )
 
             if (matching != null) {
                 matchedEntries.add(matching)
@@ -66,12 +73,13 @@ class DebounceFilter(
                 // - Micro-drift (< 6px): completely freeze old bounds to eliminate all vibrating / shiver
                 // - Fast movement (> 40px): snap immediately to prevent exposing sensitive content
                 // - Continuous motion (6..40px): interpolate smoothly (EMA 0.4 old / 0.6 new) to glide without jumping
-                val stableBounds = if (dx < 6 && dy < 6 && dw < 6 && dh < 6) {
-                    oldB
-                } else if (dx > 40 || dy > 40 || dw > 40 || dh > 40) {
-                    newB
-                } else {
-                    Rect(
+                // - Scrolled (> half the box height): snap, so the plate follows the content instead of
+                //   lagging a frame behind it (2.8.0, idea 81)
+                val stableBounds = when {
+                    dx < 6 && dy < 6 && dw < 6 && dh < 6 -> oldB
+                    dx > 40 || dy > 40 || dw > 40 || dh > 40 -> newB
+                    dy > oldB.height() / 2 -> newB
+                    else -> Rect(
                         (oldB.left * 0.40f + newB.left * 0.60f).toInt(),
                         (oldB.top * 0.40f + newB.top * 0.60f).toInt(),
                         (oldB.right * 0.40f + newB.right * 0.60f).toInt(),
@@ -107,21 +115,7 @@ class DebounceFilter(
         activeEntries.clear()
     }
 
-    private fun calculateIoU(a: Rect, b: Rect): Float {
-        val intersectLeft = maxOf(a.left, b.left)
-        val intersectTop = maxOf(a.top, b.top)
-        val intersectRight = minOf(a.right, b.right)
-        val intersectBottom = minOf(a.bottom, b.bottom)
-
-        if (intersectRight <= intersectLeft || intersectBottom <= intersectTop) {
-            return 0.0f
-        }
-
-        val intersectArea = (intersectRight - intersectLeft).toFloat() * (intersectBottom - intersectTop).toFloat()
-        val areaA = (a.right - a.left).toFloat() * (a.bottom - a.top).toFloat()
-        val areaB = (b.right - b.left).toFloat() * (b.bottom - b.top).toFloat()
-        val unionArea = areaA + areaB - intersectArea
-
-        return if (unionArea > 0f) intersectArea / unionArea else 0f
+    private companion object {
+        const val DEFAULT_MATCH_DISTANCE_PX = 300
     }
 }

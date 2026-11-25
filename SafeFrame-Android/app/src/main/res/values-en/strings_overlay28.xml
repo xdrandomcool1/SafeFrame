@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.8.0: the plate bubble (long press on a black plate). Same keys as values/strings_overlay28.xml. -->
+<resources>
+    <!-- e.g. "BREAST · 62%": what the plate hides, class name and score, never an image. -->
+    <string name="overlay_plate_label">%1$s · %2$d%%</string>
+    <string name="overlay_plate_drag">Move</string>
+    <string name="overlay_plate_ok">OK</string>
+    <string name="overlay_plate_false">This is wrong</string>
+    <string name="overlay_plate_thanks">Thanks, we noted it.</string>
+</resources>

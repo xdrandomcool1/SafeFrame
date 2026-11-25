@@ -4,31 +4,39 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import com.childsafety.engine.R
 import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.policy.ResolvedMaskRegion
+import com.childsafety.engine.telemetry.FalseMask
+import kotlin.math.abs
 
 /**
  * Solid black privacy mask overlay plate.
  * 100% opaque, zero transparency, strictly a pitch-black solid rectangle completely blocking unwanted content.
+ *
+ * 2.8.0: a long press opens a small bubble on the plate itself (no extra window) with what was
+ * hidden ("BREAST · 62%"), a "Mozgatás" drag handle and "Ez téves" for a wrong mask. The plate
+ * always swallows touches, so the content underneath stays untouchable even with the bubble open.
  */
 class MaskPlateView(context: Context) : View(context) {
 
     private var currentRegion: ResolvedMaskRegion? = null
     var windowParams: WindowManager.LayoutParams? = null
 
-    var onUnlockRequested: (() -> Unit)? = null
-    var onDragMove: ((newX: Int, newY: Int) -> Unit)? = null
-    var onBringToFront: (() -> Unit)? = null
-    var onToggleStackRequested: (() -> Unit)? = null
+    /** True while the child drags the plate; the overlay manager then leaves the layout alone. */
+    var isDragging: Boolean = false
+        private set
 
-    var stackIndex: Int = 1
-    var stackTotal: Int = 1
-    var isStackedMode: Boolean = false
-    val isDragging: Boolean = false
+    var onDragMove: ((newX: Int, newY: Int) -> Unit)? = null
+
+    /** The finger was lifted: the manager puts the plate back over its content. */
+    var onDragEnd: (() -> Unit)? = null
 
     init {
         // 100% solid black background at the View level: the background is the only fill,
@@ -44,8 +52,10 @@ class MaskPlateView(context: Context) : View(context) {
      */
     override fun isOpaque(): Boolean = true
 
-    // Debug label (OverlayDebug): category and model confidence, drawn only while switched on.
     private val density = resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    // Debug label (OverlayDebug): category and model confidence, drawn only while switched on.
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 13f * resources.displayMetrics.scaledDensity
@@ -62,27 +72,115 @@ class MaskPlateView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         letterSpacing = 0.08f
     }
-    private val markText = context.getString(com.childsafety.engine.R.string.app_name)
+    private val markText = context.getString(R.string.app_name)
     private var showMark = false
+
+    // 2.8.0 (idea 108): a plate that covers most of the screen carries a coral line on its top
+    // edge, so the child can tell it is SafeFrame and not a broken app. Static, no animation.
+    private val coralPaint = Paint().apply {
+        color = CORAL
+        style = Paint.Style.FILL
+    }
+    private var showCoral = false
+
+    // 2.8.0 (ideas 6/7): the long-press bubble. Drawn in this view: one window per plate, as before.
+    private val sheetBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x16, 0x15, 0x13)
+        style = Paint.Style.FILL
+    }
+    private val sheetStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x3A, 0xEF, 0xE9, 0xDE)
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+    }
+    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x1A, 0xEF, 0xE9, 0xDE)
+        style = Paint.Style.FILL
+    }
+    private val sheetTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xEF, 0xE9, 0xDE)
+        textSize = 11f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val sheetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xEF, 0xE9, 0xDE)
+        textSize = 11f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.LEFT
+    }
+    private val sheetAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = CORAL
+        textSize = 11f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+
+    private val dragText = context.getString(R.string.overlay_plate_drag)
+    private val okText = context.getString(R.string.overlay_plate_ok)
+    private val falseText = context.getString(R.string.overlay_plate_false)
+    private val thanksText = context.getString(R.string.overlay_plate_thanks)
+
+    private val sheetRect = RectF()
+    private val dragRect = RectF()
+    private val okRect = RectF()
+    private val falseRect = RectF()
+    private var sheetLabel = ""
+    private var sheetVisible = false
+    private var thankYou = false
+
+    private val hideSheetRunnable = Runnable { hideSheet() }
+    private val longPressRunnable = Runnable { openSheet() }
+    // "Mozgatás" arms the plate for one drag gesture; if the child does not use it, the plate
+    // resumes following its content instead of staying frozen (it must never uncover anything).
+    private val dragTimeoutRunnable = Runnable {
+        dragArmed = false
+        isDragging = false
+    }
+
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var moved = false
+    // The long press fires while the finger is still down; the matching ACTION_UP must not count
+    // as a tap on one of the chips.
+    private var ignoreNextUp = false
+    // "Mozgatás" was chosen: the next touch down starts the drag.
+    private var dragArmed = false
 
     fun setRegion(region: ResolvedMaskRegion) {
         this.currentRegion = region
         val newLabel = if (OverlayDebug.showConfidence(context)) debugLabel(region) else null
         if (newLabel != label) {
             label = newLabel
-            setWillNotDraw(newLabel == null && !showMark)
+            updateWillNotDraw()
             invalidate()
+        }
+        if (sheetVisible) {
+            // The plate was matched to a new detection: the bubble must not show a stale score.
+            sheetLabel = questionLabel(region)
+            if (!layoutSheet()) hideSheet() else invalidate()
         }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val mark = w >= MARK_MIN_WIDTH_DP * density && h >= MARK_MIN_HEIGHT_DP * density
-        if (mark != showMark) {
+        val metrics = resources.displayMetrics
+        val screenArea = metrics.widthPixels.toLong() * metrics.heightPixels
+        val large = screenArea > 0 && w.toLong() * h * 100 >= screenArea * LARGE_PLATE_PERCENT
+        if (mark != showMark || large != showCoral) {
             showMark = mark
-            setWillNotDraw(label == null && !showMark)
+            showCoral = large
+            updateWillNotDraw()
             invalidate()
         }
+        if (sheetVisible && !layoutSheet()) hideSheet()
+    }
+
+    private fun updateWillNotDraw() {
+        setWillNotDraw(label == null && !showMark && !showCoral && !sheetVisible)
     }
 
     /**
@@ -100,24 +198,238 @@ class MaskPlateView(context: Context) : View(context) {
         return "${PreciseSpatialDetector.CLASS_LABELS[cls]} $pct% (≥$threshold%) bőr $skin"
     }
 
+    /**
+     * 2.8.0 (idea 97): what the plate hides, in words the child understands: the class label when
+     * the model knows it ("BREAST · 62%"), otherwise the category ("NUDITY · 62%"). Numbers only,
+     * never an image; the skin share stays in the debug label.
+     */
+    private fun questionLabel(region: ResolvedMaskRegion): String {
+        val pct = (region.confidence * 100).toInt()
+        val name = if (region.classId in PreciseSpatialDetector.CLASS_LABELS.indices) {
+            PreciseSpatialDetector.CLASS_LABELS[region.classId]
+        } else {
+            region.category.name
+        }
+        return context.getString(R.string.overlay_plate_label, name, pct)
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val text = label
-        if (text != null) {
-            canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
-        } else if (showMark) {
-            val fm = markPaint.fontMetrics
-            canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
+        if (sheetVisible) {
+            drawSheet(canvas)
+        } else {
+            val text = label
+            if (text != null) {
+                canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
+            } else if (showMark) {
+                val fm = markPaint.fontMetrics
+                canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
+            }
+        }
+        if (showCoral) {
+            canvas.drawRect(0f, 0f, width.toFloat(), CORAL_HEIGHT_DP * density, coralPaint)
+        }
+    }
+
+    /** Draws the bubble: the label line and either the three chips or the thank-you line. */
+    private fun drawSheet(canvas: Canvas) {
+        canvas.drawRoundRect(sheetRect, 10f * density, 10f * density, sheetBgPaint)
+        canvas.drawRoundRect(sheetRect, 10f * density, 10f * density, sheetStrokePaint)
+        val fm = sheetTextPaint.fontMetrics
+        if (thankYou) {
+            canvas.drawText(
+                thanksText,
+                sheetRect.centerX(),
+                sheetRect.centerY() - (fm.ascent + fm.descent) / 2f,
+                sheetAccentPaint
+            )
+            return
+        }
+        val pad = SHEET_PAD_DP * density
+        canvas.drawText(
+            sheetLabel,
+            sheetRect.left + pad,
+            sheetRect.top + pad - sheetLabelPaint.ascent(),
+            sheetLabelPaint
+        )
+        drawChip(canvas, dragRect, dragText, fm, sheetTextPaint)
+        drawChip(canvas, okRect, okText, fm, sheetTextPaint)
+        drawChip(canvas, falseRect, falseText, fm, sheetAccentPaint)
+    }
+
+    private fun drawChip(canvas: Canvas, rect: RectF, text: String, fm: Paint.FontMetrics, paint: Paint) {
+        canvas.drawRoundRect(rect, 6f * density, 6f * density, chipPaint)
+        canvas.drawText(text, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) / 2f, paint)
+    }
+
+    /**
+     * Places the bubble inside the plate. Returns false when the plate is too small to hold it (a
+     * 40 px plate has no room for three chips), in which case the long press does nothing.
+     */
+    private fun layoutSheet(): Boolean {
+        val pad = SHEET_PAD_DP * density
+        val gap = 6f * density
+        val lineHeight = sheetTextPaint.textSize * 1.25f
+        val chipPad = 7f * density
+        val chipHeight = sheetTextPaint.textSize * 1.9f
+
+        val dragWidth = sheetTextPaint.measureText(dragText) + chipPad * 2
+        val okWidth = sheetTextPaint.measureText(okText) + chipPad * 2
+        val falseWidth = sheetAccentPaint.measureText(falseText) + chipPad * 2
+        val rowWidth = dragWidth + gap + okWidth + gap + falseWidth
+        val labelWidth = sheetTextPaint.measureText(sheetLabel)
+
+        val bubbleWidth = maxOf(rowWidth, labelWidth) + pad * 2
+        val bubbleHeight = pad * 2 + lineHeight + gap + chipHeight
+        if (bubbleWidth > width - 8 * density || bubbleHeight > height - 8 * density) return false
+
+        val left = (width - bubbleWidth) / 2f
+        val top = 6f * density
+        sheetRect.set(left, top, left + bubbleWidth, top + bubbleHeight)
+
+        val chipTop = sheetRect.bottom - pad - chipHeight
+        var x = sheetRect.left + pad
+        dragRect.set(x, chipTop, x + dragWidth, chipTop + chipHeight)
+        x += dragWidth + gap
+        okRect.set(x, chipTop, x + okWidth, chipTop + chipHeight)
+        x += okWidth + gap
+        falseRect.set(x, chipTop, x + falseWidth, chipTop + chipHeight)
+        return true
+    }
+
+    /**
+     * 2.8.0 (idea 6): long press (500 ms) opens the bubble. It stays closed while the debug label is
+     * on: the two texts would overlap on the same plate.
+     */
+    private fun openSheet() {
+        val region = currentRegion ?: return
+        if (OverlayDebug.showConfidence(context)) return
+        sheetLabel = questionLabel(region)
+        if (!layoutSheet()) return
+        sheetVisible = true
+        thankYou = false
+        ignoreNextUp = true
+        updateWillNotDraw()
+        invalidate()
+        postDelayed(hideSheetRunnable, SHEET_TIMEOUT_MS)
+    }
+
+    private fun hideSheet() {
+        if (!sheetVisible) return
+        sheetVisible = false
+        thankYou = false
+        removeCallbacks(hideSheetRunnable)
+        updateWillNotDraw()
+        invalidate()
+    }
+
+    /** "Ez téves" (idea 98): reports a wrong mask as numbers only, then thanks the child for 2 s. */
+    private fun reportFalseMask() {
+        val region = currentRegion
+        if (region != null) {
+            try {
+                FalseMask.report(context, region.classId, region.confidence)
+            } catch (_: Throwable) {
+                // Telemetry must never break the protection.
+            }
+        }
+        thankYou = true
+        removeCallbacks(hideSheetRunnable)
+        postDelayed(hideSheetRunnable, THANK_YOU_MS)
+        invalidate()
+    }
+
+    private fun handleSheetTap(x: Float, y: Float) {
+        if (thankYou) {
+            hideSheet()
+            return
+        }
+        when {
+            dragRect.contains(x, y) -> {
+                // "Mozgatás" arms the plate: the next touch down moves it. The tap that chose the
+                // chip was lifted already, so a drag cannot start from it.
+                hideSheet()
+                dragArmed = true
+                postDelayed(dragTimeoutRunnable, DRAG_ARM_MS)
+            }
+            okRect.contains(x, y) -> hideSheet()
+            falseRect.contains(x, y) -> reportFalseMask()
+            else -> hideSheet()
         }
     }
 
     private companion object {
         const val MARK_MIN_WIDTH_DP = 140
         const val MARK_MIN_HEIGHT_DP = 56
+
+        /** 2.8.0: a plate over this share of the screen gets the coral line (idea 108). */
+        const val LARGE_PLATE_PERCENT = 40L
+        const val CORAL_HEIGHT_DP = 2f
+        const val CORAL = 0xFFFF8A5C.toInt()
+
+        const val SHEET_PAD_DP = 9f
+        const val LONG_PRESS_MS = 500L
+        const val SHEET_TIMEOUT_MS = 6_000L
+        const val THANK_YOU_MS = 2_000L
+
+        /** How long "Mozgatás" waits for the drag gesture. */
+        const val DRAG_ARM_MS = 5_000L
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable)
+        removeCallbacks(hideSheetRunnable)
+        removeCallbacks(dragTimeoutRunnable)
+        super.onDetachedFromWindow()
     }
 
     fun getCurrentRegion(): ResolvedMaskRegion? = currentRegion
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                moved = false
+                if (dragArmed) {
+                    dragArmed = false
+                    removeCallbacks(dragTimeoutRunnable)
+                    dragStartX = windowParams?.x ?: 0
+                    dragStartY = windowParams?.y ?: 0
+                    isDragging = true
+                } else if (!sheetVisible) {
+                    postDelayed(longPressRunnable, LONG_PRESS_MS)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (isDragging) {
+                    val newX = dragStartX + (event.rawX - downRawX).toInt()
+                    val newY = dragStartY + (event.rawY - downRawY).toInt()
+                    onDragMove?.invoke(newX, newY)
+                } else if (!moved && (abs(event.rawX - downRawX) > touchSlop || abs(event.rawY - downRawY) > touchSlop)) {
+                    moved = true
+                    removeCallbacks(longPressRunnable)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPressRunnable)
+                if (ignoreNextUp) {
+                    ignoreNextUp = false
+                } else if (isDragging) {
+                    isDragging = false
+                    onDragEnd?.invoke()
+                } else if (sheetVisible) {
+                    handleSheetTap(event.x, event.y)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
+                ignoreNextUp = false
+                if (isDragging) {
+                    isDragging = false
+                    onDragEnd?.invoke()
+                }
+            }
+        }
         // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped
         return true
     }

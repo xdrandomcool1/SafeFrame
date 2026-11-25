@@ -16,13 +16,26 @@ import com.childsafety.engine.policy.SafetyCategory
 
 /**
  * Manages 100% solid, zero-transparency privacy shield plates and blocking windows directly via WindowManager.
- * Supports multiple blocking windows simultaneously, interactive dragging, z-order elevation,
- * and unified card-stacking (stacking/cascading).
+ *
+ * 2.8.0: plates are matched to detections with [RegionMatcher] (the same test the debounce filter
+ * uses), their layout snaps to an 8 px grid, and the dead stack-mode plumbing is gone. A long press
+ * on a plate opens its own bubble (see [MaskPlateView]) and can start a drag; the manager only
+ * leaves a dragged plate alone until the finger is lifted.
  */
 class SafetyOverlayManager(private val context: Context) {
 
     companion object {
         private const val OVERLAY_PERMISSION_CACHE_MS = 5_000L
+
+        /** 2.8.0 (idea 78): x/y/width/height snap to this grid before updateViewLayout. */
+        private const val GRID_PX = 8
+
+        /** Plate margins around the detected box (vertical buffer for scrolling momentum). */
+        private const val MARGIN_X = 20
+        private const val MARGIN_Y = 24
+
+        private const val MIN_PLATE_PX = 40
+        private const val PLATE_EXPIRY_MS = 1000L
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -32,14 +45,14 @@ class SafetyOverlayManager(private val context: Context) {
     private class TrackedPlate(
         val plate: MaskPlateView,
         var params: WindowManager.LayoutParams,
-        var lastCenterX: Int,
-        var lastCenterY: Int,
         var targetBounds: Rect,
         var lastSeenMs: Long,
         var stableWidth: Int,
         var stableHeight: Int,
         var stableX: Int,
-        var stableY: Int
+        var stableY: Int,
+        /** Set when the child let go of a dragged plate: the next frame puts it straight back. */
+        var snapNext: Boolean = false
     )
 
     private val trackedPlates = mutableListOf<TrackedPlate>()
@@ -54,9 +67,6 @@ class SafetyOverlayManager(private val context: Context) {
     // canDrawOverlays() performs a WindowManager binder call; it must not run per frame.
     @Volatile private var cachedOverlayPermission = false
     @Volatile private var lastOverlayPermissionCheckMs = 0L
-
-    var isStackModeEnabled: Boolean = false
-    private var lastKnownMasks: List<ResolvedMaskRegion> = emptyList()
 
     fun canDrawOverlays(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -82,6 +92,8 @@ class SafetyOverlayManager(private val context: Context) {
         // Refresh the cached permission immediately on attach.
         lastOverlayPermissionCheckMs = 0L
         canDrawOverlaysCached()
+        // 2.8.0 (idea 80): the matching radius follows the screen size.
+        debounceFilter.setScreenSize(screenWidth(), screenHeight())
     }
 
     @Synchronized
@@ -94,8 +106,9 @@ class SafetyOverlayManager(private val context: Context) {
     ) {
         if (!isAttached || !canDrawOverlaysCached()) return
 
+        // Rotation changes the screen under the filter; two int reads per frame are cheap.
+        debounceFilter.setScreenSize(screenWidth(), screenHeight())
         val smoothedMasks = debounceFilter.filter(rawMasks)
-        lastKnownMasks = smoothedMasks
 
         // Nothing to show and nothing to remove: skip the main-thread dispatch entirely.
         // This avoids waking up the UI thread at 5-8 Hz on clean static screens.
@@ -105,6 +118,10 @@ class SafetyOverlayManager(private val context: Context) {
             applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
         }
     }
+
+    private fun screenWidth(): Int = context.resources.displayMetrics.widthPixels
+
+    private fun screenHeight(): Int = context.resources.displayMetrics.heightPixels
 
     private fun applyMasksOnMainThread(
         masks: List<ResolvedMaskRegion>,
@@ -126,12 +143,7 @@ class SafetyOverlayManager(private val context: Context) {
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    } else {
-                        @Suppress("DEPRECATION")
-                        WindowManager.LayoutParams.TYPE_PHONE
-                    },
+                    overlayType(),
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
@@ -144,8 +156,7 @@ class SafetyOverlayManager(private val context: Context) {
                 try {
                     windowManager.addView(blockView, params)
                     fullScreenBlockView = blockView
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                } catch (_: Exception) {
                 }
             } else if (blockTitle != null && blockSubtitle != null) {
                 fullScreenBlockView?.setMessage(blockTitle, blockSubtitle, blockInstruction ?: "")
@@ -155,31 +166,31 @@ class SafetyOverlayManager(private val context: Context) {
             return
         } else {
             fullScreenBlockView?.let {
-                try { windowManager.removeView(it) } catch (e: Exception) {}
+                try { windowManager.removeView(it) } catch (_: Exception) {}
                 fullScreenBlockView = null
             }
         }
 
         // 2. Spatial Tracking & Anti-Jitter Deadband Plate Management
-        val screenW = context.resources.displayMetrics.widthPixels
-        val screenH = context.resources.displayMetrics.heightPixels
+        val screenW = screenWidth()
+        val screenH = screenHeight()
         val now = System.currentTimeMillis()
 
         if (masks.isEmpty()) {
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
-                if (now - tp.lastSeenMs > 1000L) {
-                    try { windowManager.removeView(tp.plate) } catch (e: Exception) {}
+                if (now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                    try { windowManager.removeView(tp.plate) } catch (_: Exception) {}
                     it.remove()
                 }
             }
-            updateStackIndices()
             syncOverlayStateFlags()
             return
         }
 
-        // Match incoming masks to existing plates spatially using IoU and distance
+        // Match incoming masks to existing plates: one matcher, one threshold table (2.8.0, idea 79).
+        val maxMatchDistance = RegionMatcher.maxDistancePx(screenW, screenH)
         val unmatchedIncoming = masks.toMutableList()
         val matchedPlates = mutableSetOf<TrackedPlate>()
 
@@ -189,20 +200,21 @@ class SafetyOverlayManager(private val context: Context) {
             var bestPlate: TrackedPlate? = null
 
             for (mIdx in unmatchedIncoming.indices) {
-                val mask = unmatchedIncoming[mIdx]
-                val mCx = mask.screenBounds.centerX()
-                val mCy = mask.screenBounds.centerY()
-
-                for (tp in trackedPlates) {
-                    if (tp in matchedPlates) continue
-                    val dist = Math.hypot((mCx - tp.lastCenterX).toDouble(), (mCy - tp.lastCenterY).toDouble())
-                    val iou = calculateIoU(mask.screenBounds, tp.targetBounds)
-                    // High-precision matching: match if overlapping (IoU > 0.15) or close (< 300px)
-                    if ((iou > 0.15f || dist < 300.0) && dist < bestDist) {
-                        bestDist = dist
-                        bestMaskIdx = mIdx
-                        bestPlate = tp
-                    }
+                val bounds = unmatchedIncoming[mIdx].screenBounds
+                // Nearest still-unpaired plate for this mask, then the closest pair overall: the
+                // same global-best pairing this loop always did, through the shared matcher.
+                val candidate = RegionMatcher.bestMatch(
+                    target = bounds,
+                    candidates = trackedPlates,
+                    bounds = { it.targetBounds },
+                    maxDistancePx = maxMatchDistance,
+                    skip = { it in matchedPlates }
+                ) ?: continue
+                val dist = RegionMatcher.centerDistance(bounds, candidate.targetBounds)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestMaskIdx = mIdx
+                    bestPlate = candidate
                 }
             }
 
@@ -211,29 +223,24 @@ class SafetyOverlayManager(private val context: Context) {
                 matchedPlates.add(bestPlate)
                 bestPlate.lastSeenMs = now
                 bestPlate.targetBounds = mask.screenBounds
-                bestPlate.lastCenterX = mask.screenBounds.centerX()
-                bestPlate.lastCenterY = mask.screenBounds.centerY()
                 bestPlate.plate.setRegion(mask)
             } else {
                 break
             }
         }
 
-        val marginX = 20
-        val marginY = 24
-
         // Add brand-new plates for new detections
         for (newMask in unmatchedIncoming) {
             val plate = MaskPlateView(context)
             val bounds = newMask.screenBounds
-            val initialW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
-            val initialH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
-            val initialX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - initialW))
-            val initialY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - initialH))
+            val initialW = snapSizeBounded((bounds.width() + MARGIN_X * 2).coerceIn(MIN_PLATE_PX, screenW), screenW)
+            val initialH = snapSizeBounded((bounds.height() + MARGIN_Y * 2).coerceIn(MIN_PLATE_PX, screenH), screenH)
+            val initialX = snapPosition((bounds.left - MARGIN_X).coerceIn(0, maxOf(0, screenW - initialW)))
+            val initialY = snapPosition((bounds.top - MARGIN_Y).coerceIn(0, maxOf(0, screenH - initialH)))
 
             val params = WindowManager.LayoutParams(
                 initialW, initialH,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+                overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -252,8 +259,6 @@ class SafetyOverlayManager(private val context: Context) {
             val tp = TrackedPlate(
                 plate = plate,
                 params = params,
-                lastCenterX = bounds.centerX(),
-                lastCenterY = bounds.centerY(),
                 targetBounds = bounds,
                 lastSeenMs = now,
                 stableWidth = initialW,
@@ -276,31 +281,34 @@ class SafetyOverlayManager(private val context: Context) {
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates && (now - tp.lastSeenMs > 1000L)) {
+            if (tp !in matchedPlates && (now - tp.lastSeenMs > PLATE_EXPIRY_MS)) {
                 try {
                     windowManager.removeView(tp.plate)
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
                 it.remove()
             }
         }
 
         // Update layout with Deadband & EMA Smoothing (100% frozen on static screen, glide smoothly on scroll)
-        val totalPlates = trackedPlates.size
-        for ((idx, tp) in trackedPlates.withIndex()) {
-            tp.plate.stackIndex = idx + 1
-            tp.plate.stackTotal = totalPlates
-            tp.plate.isStackedMode = isStackModeEnabled
-
-            if (tp.plate.isDragging) {
-                continue
-            }
+        for (tp in trackedPlates) {
+            // A plate the child is dragging follows the finger, not the content.
+            if (tp.plate.isDragging) continue
 
             val bounds = tp.targetBounds
 
-            val desiredW = (bounds.width() + marginX * 2).coerceIn(40, screenW)
-            val desiredH = (bounds.height() + marginY * 2).coerceIn(40, screenH)
-            val targetX = (bounds.left - marginX).coerceIn(0, maxOf(0, screenW - desiredW))
-            val targetY = (bounds.top - marginY).coerceIn(0, maxOf(0, screenH - desiredH))
+            val desiredW = (bounds.width() + MARGIN_X * 2).coerceIn(MIN_PLATE_PX, screenW)
+            val desiredH = (bounds.height() + MARGIN_Y * 2).coerceIn(MIN_PLATE_PX, screenH)
+            val targetX = (bounds.left - MARGIN_X).coerceIn(0, maxOf(0, screenW - desiredW))
+            val targetY = (bounds.top - MARGIN_Y).coerceIn(0, maxOf(0, screenH - desiredH))
+
+            // A plate the child just dropped goes straight back over its content.
+            if (tp.snapNext) {
+                tp.snapNext = false
+                tp.stableX = targetX
+                tp.stableY = targetY
+                tp.stableWidth = desiredW
+                tp.stableHeight = desiredH
+            }
 
             val dx = Math.abs(targetX - tp.stableX)
             val dy = Math.abs(targetY - tp.stableY)
@@ -317,24 +325,55 @@ class SafetyOverlayManager(private val context: Context) {
                     tp.stableHeight = desiredH
                 } else {
                     // Smooth continuous motion: glide with Exponential Moving Average (EMA)
-                    tp.stableX = (tp.stableX * 0.40f + targetX * 0.60f).toInt().coerceIn(0, maxOf(0, screenW - 40))
-                    tp.stableY = (tp.stableY * 0.40f + targetY * 0.60f).toInt().coerceIn(0, maxOf(0, screenH - 40))
-                    tp.stableWidth = (tp.stableWidth * 0.40f + desiredW * 0.60f).toInt().coerceIn(40, screenW)
-                    tp.stableHeight = (tp.stableHeight * 0.40f + desiredH * 0.60f).toInt().coerceIn(40, screenH)
+                    tp.stableX = (tp.stableX * 0.40f + targetX * 0.60f).toInt().coerceIn(0, maxOf(0, screenW - MIN_PLATE_PX))
+                    tp.stableY = (tp.stableY * 0.40f + targetY * 0.60f).toInt().coerceIn(0, maxOf(0, screenH - MIN_PLATE_PX))
+                    tp.stableWidth = (tp.stableWidth * 0.40f + desiredW * 0.60f).toInt().coerceIn(MIN_PLATE_PX, screenW)
+                    tp.stableHeight = (tp.stableHeight * 0.40f + desiredH * 0.60f).toInt().coerceIn(MIN_PLATE_PX, screenH)
                 }
             }
 
-            if (tp.params.x != tp.stableX || tp.params.y != tp.stableY || tp.params.width != tp.stableWidth || tp.params.height != tp.stableHeight) {
-                tp.params.x = tp.stableX
-                tp.params.y = tp.stableY
-                tp.params.width = tp.stableWidth
-                tp.params.height = tp.stableHeight
-                try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (e: Exception) {}
+            // 2.8.0 (idea 78): the compositor gets whole 8 px steps. The size rounds up and the
+            // position down, so a plate can only grow; the smoothed values stay unsnapped, so the
+            // deadband/EMA above is unchanged and a static screen still issues no layout call.
+            val snappedW = snapSizeBounded(tp.stableWidth, screenW)
+            val snappedH = snapSizeBounded(tp.stableHeight, screenH)
+            val snappedX = snapPosition(tp.stableX.coerceIn(0, maxOf(0, screenW - snappedW)))
+            val snappedY = snapPosition(tp.stableY.coerceIn(0, maxOf(0, screenH - snappedH)))
+
+            if (tp.params.x != snappedX || tp.params.y != snappedY ||
+                tp.params.width != snappedW || tp.params.height != snappedH
+            ) {
+                tp.params.x = snappedX
+                tp.params.y = snappedY
+                tp.params.width = snappedW
+                tp.params.height = snappedH
+                try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (_: Exception) {}
             }
         }
 
-        updateStackIndices()
         syncOverlayStateFlags()
+    }
+
+    private fun overlayType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+    /** Down to the grid: the plate may start a few pixels earlier, never later. */
+    private fun snapPosition(value: Int): Int =
+        if (value >= 0) (value / GRID_PX) * GRID_PX
+        else -((-value + GRID_PX - 1) / GRID_PX) * GRID_PX
+
+    /** Up to the grid: a plate never loses a pixel of coverage. */
+    private fun snapSize(value: Int): Int = ((value + GRID_PX - 1) / GRID_PX) * GRID_PX
+
+    /** [snapSize], but never past [limit] (the screen): a plate cannot be wider than the display. */
+    private fun snapSizeBounded(value: Int, limit: Int): Int {
+        val snapped = snapSize(value)
+        return if (snapped > limit) snapPosition(limit) else snapped
     }
 
     /**
@@ -350,82 +389,23 @@ class SafetyOverlayManager(private val context: Context) {
         val plate = tp.plate
         val params = tp.params
 
+        // 2.8.0: the only two callbacks left; the bubble itself handles "Rendben" and "Ez téves".
         plate.onDragMove = { newX, newY ->
-            params.x = newX
-            params.y = newY
-            tp.stableX = newX
-            tp.stableY = newY
+            // Kept on screen: a drag must not carry the plate away and leave the content open.
+            params.x = newX.coerceIn(0, maxOf(0, screenWidth() - params.width))
+            params.y = newY.coerceIn(0, maxOf(0, screenHeight() - params.height))
+            tp.stableX = params.x
+            tp.stableY = params.y
             try {
                 windowManager.updateViewLayout(plate, params)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (_: Exception) {
             }
         }
 
-        plate.onBringToFront = {
-            bringPlateToFront(plate)
-        }
-
-        plate.onToggleStackRequested = {
-            toggleStackMode()
-        }
-
-        plate.onUnlockRequested = {
-            dismissPlate(plate)
-        }
-    }
-
-    /**
-     * Toggles between content-anchored positioning and centered card deck stacking.
-     */
-    fun toggleStackMode(masks: List<ResolvedMaskRegion>? = null) {
-        isStackModeEnabled = !isStackModeEnabled
-        val currentMasks = masks ?: lastKnownMasks
-        if (currentMasks.isNotEmpty()) {
-            applyMasksOnMainThread(currentMasks, fullScreenBlock = false)
-        }
-    }
-
-    /**
-     * Re-orders windows in WindowManager to bring the selected plate to top of z-order.
-     */
-    fun bringPlateToFront(plate: MaskPlateView) {
-        val tp = trackedPlates.find { it.plate === plate } ?: return
-        if (plate.parent != null) {
-            try {
-                windowManager.removeView(plate)
-                windowManager.addView(plate, tp.params)
-                if (trackedPlates.remove(tp)) {
-                    trackedPlates.add(tp)
-                    updateStackIndices()
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    private fun updateStackIndices() {
-        // Plates are a solid opaque background; stack indices do not affect drawing, so no
-        // invalidation is needed here (it used to redraw every plate on every frame).
-        val total = trackedPlates.size
-        for ((i, tp) in trackedPlates.withIndex()) {
-            tp.plate.stackIndex = i + 1
-            tp.plate.stackTotal = total
-        }
-    }
-
-    fun dismissPlate(plate: MaskPlateView) {
-        mainHandler.post {
-            val tp = trackedPlates.find { it.plate === plate }
-            if (tp != null) {
-                try {
-                    windowManager.removeView(plate)
-                } catch (e: Exception) {}
-                trackedPlates.remove(tp)
-                updateStackIndices()
-                syncOverlayStateFlags()
-            }
+        // On release the plate is no longer "dragging": the next frame snaps it back over the
+        // content it belongs to (a dragged plate must never leave the detected area uncovered).
+        plate.onDragEnd = {
+            tp.snapNext = true
         }
     }
 
@@ -433,7 +413,7 @@ class SafetyOverlayManager(private val context: Context) {
         for (tp in trackedPlates) {
             try {
                 windowManager.removeView(tp.plate)
-            } catch (e: Exception) {}
+            } catch (_: Exception) {}
         }
         trackedPlates.clear()
     }
@@ -443,7 +423,7 @@ class SafetyOverlayManager(private val context: Context) {
             fullScreenBlockView?.let {
                 try {
                     windowManager.removeView(it)
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
                 fullScreenBlockView = null
             }
             syncOverlayStateFlags()
@@ -451,7 +431,8 @@ class SafetyOverlayManager(private val context: Context) {
     }
 
     /**
-     * Demonstrates multiple blocking windows in stacked deck mode for testing.
+     * Debug entry point (MediaProjectionService ACTION_TEST_STACK): three plates at fixed spots,
+     * used to look at the plate styling without waiting for a detection.
      */
     fun showTestStackedWindows() {
         val testMasks = listOf(
@@ -474,10 +455,8 @@ class SafetyOverlayManager(private val context: Context) {
                 confidence = 0.82f
             )
         )
-        isStackModeEnabled = true
         mainHandler.post {
             isAttached = true
-            lastKnownMasks = testMasks
             applyMasksOnMainThread(testMasks, fullScreenBlock = false)
         }
     }
@@ -493,7 +472,6 @@ class SafetyOverlayManager(private val context: Context) {
      */
     fun clearAll() {
         debounceFilter.clear()
-        lastKnownMasks = emptyList()
         if (!hasActivePlates && !hasFullScreenBlock) return
         dismissAllOverlays()
     }
@@ -504,7 +482,7 @@ class SafetyOverlayManager(private val context: Context) {
             fullScreenBlockView?.let {
                 try {
                     windowManager.removeView(it)
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
                 fullScreenBlockView = null
             }
             syncOverlayStateFlags()
@@ -518,25 +496,12 @@ class SafetyOverlayManager(private val context: Context) {
             fullScreenBlockView?.let {
                 try {
                     windowManager.removeView(it)
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
                 fullScreenBlockView = null
             }
             debounceFilter.clear()
             syncOverlayStateFlags()
         }
         isAttached = false
-    }
-
-    private fun calculateIoU(a: Rect, b: Rect): Float {
-        val intersectLeft = maxOf(a.left, b.left)
-        val intersectTop = maxOf(a.top, b.top)
-        val intersectRight = minOf(a.right, b.right)
-        val intersectBottom = minOf(a.bottom, b.bottom)
-        if (intersectRight <= intersectLeft || intersectBottom <= intersectTop) return 0f
-        val interArea = (intersectRight - intersectLeft).toLong() * (intersectBottom - intersectTop)
-        val areaA = (a.right - a.left).toLong() * (a.bottom - a.top)
-        val areaB = (b.right - b.left).toLong() * (b.bottom - b.top)
-        val unionArea = areaA + areaB - interArea
-        return if (unionArea > 0) interArea.toFloat() / unionArea.toFloat() else 0f
     }
 }
