@@ -15,10 +15,10 @@ This document is the authoritative project context and guidelines for AI coding 
 ---
 
 ## 2. Build & APK Artifact Rules
-- **Gradle Command:** `.\gradlew assembleDebug` (run from project root `C:\Users\3arne\Desktop\OTIO\SafeFrame`).
+- **Gradle Command:** `.\gradlew assembleDebug` (run from the repo root `D:\OTIO\SafeFrame`, Gradle project in `SafeFrame-Android/`).
 - **APK Output Locations:**
   1. Default build directory: `app/build/outputs/apk/debug/SafeFrame-v<version>.apk`
-  2. Workspace root: `C:\Users\3arne\Desktop\OTIO\SafeFrame\SafeFrame-v<version>.apk`
+  2. Repository root: `<repo>/SafeFrame-v<version>.apk`
   3. **Mandatory Storage Destination:** **`Z:\APKs`**
      - Every build must produce the APK to `Z:\APKs\SafeFrame-v<version>.apk`.
      - The `app/build.gradle.kts` file includes an automated `afterEvaluate` task that copies the APK directly to `Z:\APKs`.
@@ -31,9 +31,9 @@ This document is the authoritative project context and guidelines for AI coding 
   - `versionCode` in `app/build.gradle.kts`: Strictly monotonically increasing integer (`10`, `11`, `12`...). Must be incremented on EVERY APK build to allow seamless overwriting/updating on target devices without uninstallation.
   - `versionName`: Semantic versioning `MAJOR.MINOR.PATCH` (e.g., `0.1.0`).
   - When releasing, synchronize version strings across:
-    - `app/build.gradle.kts` (`versionCode`, `versionName`)
-    - `app/src/main/java/com/childsafety/engine/ui/MainScreen.kt` (Header badge & footer)
-    - `README.md` (Badge, install instructions, release notes)
+    - `app/build.gradle.kts` (`versionCode`, `versionName`) and `wear/build.gradle.kts` (`1000 + versionCode`)
+    - `README.md` (badges, release notes) and `docs/CHANGES_<version>.md`
+    - (The old `ui/MainScreen.kt` header badge no longer exists; the version is shown on the Settings screen from `BuildConfig`.)
 - **Cryptographic Release Signing (Keystore):**
   - 2.6.0: keys outside the repo in `%USERPROFILE%\.safeframe\keys\` (old: `safeframe-release.jks`, alias `safeframe`, RSA 2048; new: `safeframe-release-2.jks`, alias `safeframe2`, RSA 4096; `safeframe-lineage.bin`). Paths and passwords only in the gitignored `local.properties` (or CI environment). The old key and its password were in git history up to 2.5.0, so it was rotated.
   - AGP signs with the old key (`signingConfigs.create("release")`); `gradle/rotate-signing.gradle` (`rotateReleaseSigning`, after `assembleRelease`, in :app and :wear) re-signs with apksigner: v1/v2 old key, v3/v4 new key + lineage (rollback off: once updated, a phone refuses APKs signed only with the old key).
@@ -177,3 +177,44 @@ Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
 - **LimitPolicy**: `dailyLimitFor`, `limitToday` (use these, not `dailyLimitMinutes + bonus`), `minutesUntilDowntime`, `unlockAt`, `streak`. Fri/Sat nights are free when `downtimeWeekends` is off.
 - **Guard**: the default dialer is in `ignoredPackages()` (never blocked); heads-up notifications at 5 min left and 10 min before downtime.
 - **Relay 1.7.0**: `/ready`, ETag/304 on `/app/android/config` and `/latest`, security headers + `x-request-id`, duration histogram, pairing/purge counters, pairing 20/min/device, envelopes > 1 day ahead refused, `more` on message pages, `?format=csv` summary, `_comment` in `config.json`, `RATE_LIMIT_PER_MINUTE`.
+
+## 14. Cost, feedback and health (v2.8.0, relay 1.8.0)
+Full list: docs/CHANGES_2.8.0.md. Class thresholds unchanged. Every new detection rule is reachable
+only through a defaulted parameter, so the 2.7.0 decisions remain the default.
+- **`PerfBreakdown`** (`metrics/PerfBreakdown.kt`): capture / pack / infer / post per frame, p50+p90 per
+  stage, one `[METRIC] [Breakdown]` line every 10 s. Measure before optimising; the split is the
+  input of every latency decision below.
+- **`ModelRuntime`** (`ai/ModelRuntime.kt`): the `OrtEnvironment` + `OrtSession` + shared tensors live
+  for the process, so `PreciseSpatialDetector.close()` no longer re-reads the model. The winning
+  model, its thread count and a key of `Build.MODEL` + `versionCode` + model SHA are remembered in
+  `sf_model_runtime`; the warm-up race runs only when the key changes. ORT: `allow_spinning=0`,
+  `SEQUENTIAL`, NNAPI and XNNPACK behind `ENABLE_NNAPI` / `ENABLE_XNNPACK` (both **off** until
+  measured on a phone). The model is memory-mapped from the uncompressed asset.
+- **Zero-copy tensors**: `packTile` writes into the input `FloatBuffer`; `collect` reads the pinned
+  output `FloatBuffer` by absolute index. Faces are de-duplicated across overlapping tiles (IoU 0.5).
+- **Capture**: `CaptureScale` = 3 (screen/3, multiple of 8, short side ≥ 360, long side ≤ 1600), one
+  constant to flip back. Two change thresholds (the sensitive one keeps resetting the static counter,
+  the higher one decides "reuse cached detections"). Forced rescan 4 s. Wake lock only while the
+  screen is on. Foreground poll 1.5 s and skipped when the frame did not change. `ScreenProtection`
+  snapshot cached per frame. Release uses a latch, not a poll loop. Boot preload on the startup thread.
+- **Detection rules (all defaulted, off by default)**: skin saturation (chromatic ≥ 24, 16–23 =
+  undecided), `SkinTone.ratioWeighted`, flatness (spread), per-class max area, per-class aspect,
+  `EdgeDensity` for small boxes, `ScreenBands` (top 6 % / bottom 8 %). New decision codes
+  `SKIP_HUGE`, `SKIP_ASPECT`, `SKIP_EDGE`, `SKIP_CHROME` are appended; the existing codes keep their
+  byte values because the detection log stores them as bytes.
+- **Overlay**: `MaskMerge` unions adjacent regions, at most 3 plates per frame; `RegionMatcher` is the
+  single IoU/distance matcher (threshold scales with the screen); 8 px grid; snap on large scroll
+  moves. Long press on a plate shows category + score with "Rendben" / "Ez téves" (→ `FalseMask`,
+  numbers only). Plates over 40 % of the screen draw a 2 dp coral line.
+- **`FalseMask`** (`telemetry/FalseMask.kt`): daily counter of "this was wrong" reports, 7 days kept.
+- **Parent**: `ProtectionHealthCard` (from the heartbeat), `TuningSheet` (lenient/normal/strict,
+  persisted locally in `sf_tuning_parent` until the wire carries per-child tuning), `WeeklyReportCard`,
+  quiet hours (`sf_quiet_hours`), relay transparency page, log sharing.
+- **Child**: "why we ask" screen before the capture dialog, degraded-protection banner, one-tap +15
+  and "Szünetet kérek", persisted onboarding step (`sf_onboarding_step`).
+- **Relay 1.8.0**: `latest.json` `rollout: {percent}` (deterministic device hash, canary lists first,
+  unsigned requests always stable), `/health/deep`, `?format=json` detection summary, gzip after 2
+  days + `SAFEFRAME_DETECTIONS_RETENTION_DAYS`, per-device detection-upload rate limit,
+  `scripts/verify-deploy.sh`.
+- **Build**: release APK is arm-only (x86_64 debug only); Kotlin incremental and the Gradle
+  configuration/build cache are back on.
