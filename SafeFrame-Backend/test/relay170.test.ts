@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, etagOf, LIMITS, requestIdFrom } from '../src/app.js';
+import { buildApp, LIMITS, requestIdFrom } from '../src/app.js';
 import { RecordingPushSender } from '../src/push.js';
 import { remoteConfigFrom } from '../src/remoteConfig.js';
 import { MemoryStore } from '../src/store/memory.js';
@@ -63,10 +63,12 @@ describe('relay 1.7.0', () => {
     expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual({ confirmMargin: 0.1 });
     const tag = first.headers.etag as string;
-    expect(tag).toBe(etagOf(JSON.stringify({ confirmMargin: 0.1 })));
+    // 1.8.0: the tag follows the file (mtime + size), not the answer body.
+    expect(tag).toMatch(/^W\/"[A-Za-z0-9_-]{22}"$/);
     const again = await app.inject({ method: 'GET', url: '/app/android/config', headers: { 'if-none-match': tag } });
     expect(again.statusCode).toBe(304);
     expect(again.body).toBe('');
+    expect(again.headers.etag).toBe(tag);
   });
 
   it('refuses envelopes stamped a day ahead and tells when a page is full', async () => {
@@ -114,6 +116,6 @@ describe('relay 1.7.0', () => {
     const [head, row] = summary.body.trim().split('\n');
     expect(head).toContain('shape');
     expect(row!.split(',')[9]).toBe('1');
-    expect(summaryCsv({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [] }).trim().split('\n')).toHaveLength(1);
+    expect(summaryCsv({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 } }).trim().split('\n')).toHaveLength(1);
   });
 });

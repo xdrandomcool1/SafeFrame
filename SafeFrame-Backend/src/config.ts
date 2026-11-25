@@ -32,6 +32,13 @@ const schema = z.object({
   detectionsDir: z.string().optional(),
   /** 1.7.0: requests per device (or IP) per minute; 120 when unset. */
   rateLimitPerMinute: z.coerce.number().int().min(10).max(10_000).default(120),
+  /** 1.8.0: the detection upload's own budget per device per minute; 12 when unset. */
+  detectionsRatePerMinute: z.coerce.number().int().min(1).max(600).default(12),
+  /**
+   * 1.8.0: days of detection files to keep. Older files are gzipped after 2 days and deleted after
+   * this many; 30 when unset, at least 2 so a running summary can still read today and yesterday.
+   */
+  detectionsRetentionDays: z.coerce.number().int().min(2).max(365).default(30),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -59,6 +66,8 @@ export function loadConfig(env = process.env): Config {
     releasesDir: env.SAFEFRAME_RELEASES_DIR || undefined,
     detectionsDir: env.SAFEFRAME_DETECTIONS_DIR || undefined,
     rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE || undefined,
+    detectionsRatePerMinute: env.SAFEFRAME_DETECTIONS_RATE_PER_MINUTE || undefined,
+    detectionsRetentionDays: env.SAFEFRAME_DETECTIONS_RETENTION_DAYS || undefined,
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

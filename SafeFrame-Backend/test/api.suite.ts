@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp, LIMITS } from '../src/app.js';
+import { buildApp, LIMITS, VERSION } from '../src/app.js';
 import { RecordingPushSender } from '../src/push.js';
 import type { Store } from '../src/store/types.js';
 import { client, envelopeFor, newDevice, pair, register, signedHeaders, type TestDevice } from './helpers.js';
@@ -34,7 +34,8 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
 
     it('serves health without auth', async () => {
       const res = await app.inject({ method: 'GET', url: '/health' });
-      expect(res.json()).toMatchObject({ ok: true, version: '1.7.0' });
+      // The deploy script and the app read this string, so its shape is part of the contract.
+      expect(res.json()).toMatchObject({ ok: true, version: VERSION });
       expect(typeof res.json().uptimeSeconds).toBe('number');
     });
 

@@ -47,6 +47,12 @@ export type RemoteConfig = z.infer<typeof remoteConfigSchema>;
 export interface RemoteConfigSource {
   /** The config, or null when there is none or it does not validate. */
   get(): Promise<RemoteConfig | null>;
+  /**
+   * Relay 1.8.0: `config.json`'s mtime and size, so the ETag follows the file rather than the answer
+   * body (a config that is fetched hourly by every phone should not be hashed on every fetch).
+   * Null when the file is gone.
+   */
+  version(): Promise<string | null>;
 }
 
 export function remoteConfigFrom(dir: string): RemoteConfigSource {
@@ -66,6 +72,10 @@ export function remoteConfigFrom(dir: string): RemoteConfigSource {
       }
       cached = { mtimeMs: info.mtimeMs, config };
       return config;
+    },
+    async version() {
+      const info = await stat(path).catch(() => null);
+      return info ? `${info.mtimeMs}-${info.size}` : null;
     },
   };
 }

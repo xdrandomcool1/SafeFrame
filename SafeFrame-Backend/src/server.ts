@@ -9,6 +9,12 @@ import { MemoryStore } from './store/memory.js';
 import { PgStore } from './store/pg.js';
 
 const PURGE_INTERVAL_MS = 60_000;
+/**
+ * 1.8.0: gzip detection files older than 2 days and drop expired ones. Once a day is enough (the
+ * file names carry the date, so nothing has to be caught at a particular moment), and the startup
+ * run below covers a relay that was restarted.
+ */
+const DETECTIONS_MAINTAIN_MS = 24 * 3600_000;
 /** 1.7.0: a shutdown that hangs (a stuck DB connection) is cut off after this. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -22,10 +28,13 @@ const google = cfg.googleClientIds.length ? googleVerifier(cfg.googleClientIds) 
 const releases = cfg.releasesDir ? releasesFrom(cfg.releasesDir) : undefined;
 // config.json lives next to latest.json (docs/RUNBOOK.md "Remote config").
 const remoteConfig = cfg.releasesDir ? remoteConfigFrom(cfg.releasesDir) : undefined;
-const detections = cfg.detectionsDir ? detectionLogIn(cfg.detectionsDir) : undefined;
+const detections = cfg.detectionsDir
+  ? detectionLogIn(cfg.detectionsDir, { retentionDays: cfg.detectionsRetentionDays })
+  : undefined;
 const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
   logger: true, trustProxy: cfg.trustProxy, rateLimitPerMinute: cfg.rateLimitPerMinute,
+  detectionsRatePerMinute: cfg.detectionsRatePerMinute,
 });
 
 const purge = setInterval(() => {
@@ -39,6 +48,17 @@ const purge = setInterval(() => {
   );
 }, PURGE_INTERVAL_MS);
 
+// 1.8.0 (idea 133): rotation never runs on a request path, so a phone's upload does not wait for a
+// gzip. `unref()` keeps the timer from holding the process open during shutdown.
+const maintenance = detections
+  ? setInterval(() => {
+      detections.maintain(Date.now()).catch((e: Error) => app.log.error({ err: e.message }, 'detection maintenance failed'));
+    }, DETECTIONS_MAINTAIN_MS)
+  : undefined;
+maintenance?.unref();
+// Once at startup: a relay that was off for a week rotates on the first boot, not an hour later.
+detections?.maintain(Date.now()).catch((e: Error) => app.log.error({ err: e.message }, 'detection maintenance failed'));
+
 let stopping = false;
 async function shutdown() {
   // A second signal while stopping exits at once.
@@ -46,6 +66,7 @@ async function shutdown() {
   stopping = true;
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   clearInterval(purge);
+  if (maintenance) clearInterval(maintenance);
   await app.close();
   push.close();
   await store.close();

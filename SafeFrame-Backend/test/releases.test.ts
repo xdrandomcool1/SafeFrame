@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { RecordingPushSender } from '../src/push.js';
-import { releasesFrom } from '../src/releases.js';
+import { releasesFrom, rolloutBucket } from '../src/releases.js';
 import { remoteConfigFrom } from '../src/remoteConfig.js';
 import { MemoryStore } from '../src/store/memory.js';
 import { client, newDevice, register, signedHeaders } from './helpers.js';
@@ -163,6 +163,97 @@ describe('Android self-update', () => {
       writeFileSync(join(dir, 'SafeFrame-v2.5.0.apk'), canaryApk);
       publish({ ...good, canary: canaryBlock(['../../etc']) });
       expect((await app.inject({ method: 'GET', url: '/app/android/latest' })).statusCode).toBe(404);
+    });
+
+    describe('percentage rollout (relay 1.8.0)', () => {
+      function publishRollout(rollout: Record<string, unknown> | undefined, devices: string[] = []) {
+        writeFileSync(join(dir, 'SafeFrame-v2.5.0.apk'), canaryApk);
+        publish({ ...good, canary: canaryBlock(devices), ...(rollout ? { rollout } : {}) });
+      }
+      /** Registers [n] devices and asks each for /latest with a signed request. */
+      async function signedVersions(n: number) {
+        const versions: number[] = [];
+        for (let i = 0; i < n; i++) {
+          const d = newDevice();
+          await register(app, d, 'android');
+          versions.push((await client(app)(d, 'GET', '/app/android/latest')).json.versionCode);
+        }
+        return versions;
+      }
+
+      it('sends about the requested share of paired devices to the canary', async () => {
+        // 1000 synthetic ids through the same bucket function the route uses: the distribution the
+        // operator relies on, without registering 1000 keys.
+        const buckets = Array.from({ length: 1000 }, (_, i) => rolloutBucket(`synthetic-${i}`.padEnd(22, 'x')));
+        const share = buckets.filter((b) => b < 10).length / buckets.length;
+        // ±3 percentage points: a deterministic hash still has to be roughly uniform.
+        expect(share).toBeGreaterThan(0.07);
+        expect(share).toBeLessThan(0.13);
+      });
+
+      it('routes a signed request by its own bucket, end to end', async () => {
+        publishRollout({ percent: 10 });
+        // Register until there is a device on each side of the cut, so the test is not a coin flip.
+        let inside: ReturnType<typeof newDevice> | null = null;
+        let outside: ReturnType<typeof newDevice> | null = null;
+        for (let i = 0; i < 400 && (!inside || !outside); i++) {
+          const d = newDevice();
+          if (rolloutBucket(d.id) < 10) inside ??= d;
+          else outside ??= d;
+        }
+        expect(inside, 'no device in the first 10 % of 400 tries').not.toBeNull();
+        expect(outside, 'no device outside the first 10 % of 400 tries').not.toBeNull();
+        for (const d of [inside!, outside!]) await register(app, d, 'android');
+        expect(await latestFor(inside!)).toMatchObject({ versionCode: 53 });
+        expect(await latestFor(outside!)).toMatchObject({ versionCode: 48 });
+      });
+
+      it('gives 0 % nobody and 100 % every paired device', async () => {
+        publishRollout({ percent: 0 });
+        expect((await signedVersions(40)).every((v) => v === 48)).toBe(true);
+        publishRollout({ percent: 100 });
+        // A fresh manifest, so the mtime cache is not in the way (the write above changed it).
+        expect((await signedVersions(40)).every((v) => v === 53)).toBe(true);
+      });
+
+      it('never gives a canary to an unsigned request, whatever the percentage', async () => {
+        publishRollout({ percent: 100 });
+        const res = await app.inject({ method: 'GET', url: '/app/android/latest' });
+        expect(res.json()).toMatchObject({ versionCode: 48, versionName: '2.2.0' });
+      });
+
+      it('keeps the device list ahead of the percentage', async () => {
+        const listed = newDevice();
+        await register(app, listed, 'android');
+        publishRollout({ percent: 0 }, [listed.id]);
+        expect(await latestFor(listed)).toMatchObject({ versionCode: 53 });
+      });
+
+      it('stays dormant until the canary reaches minVersionCode', async () => {
+        publishRollout({ percent: 100, minVersionCode: 54 });
+        expect((await signedVersions(20)).every((v) => v === 48)).toBe(true);
+        publishRollout({ percent: 100, minVersionCode: 53 });
+        expect((await signedVersions(20)).every((v) => v === 53)).toBe(true);
+      });
+
+      it('rejects a rollout outside 0..100 or with an unknown field', async () => {
+        for (const bad of [{ percent: 101 }, { percent: -1 }, { percent: '10' }, { percent: 10, extra: true }]) {
+          publishRollout(bad);
+          expect((await app.inject({ method: 'GET', url: '/app/android/latest' })).statusCode, JSON.stringify(bad)).toBe(404);
+        }
+      });
+
+      it('derives a stable bucket per device, spread over 0..99', () => {
+        const buckets = new Set<number>();
+        for (let i = 0; i < 500; i++) {
+          const bucket = rolloutBucket(`device-${i}`.padEnd(22, 'x'));
+          expect(bucket).toBeGreaterThanOrEqual(0);
+          expect(bucket).toBeLessThan(100);
+          expect(rolloutBucket(`device-${i}`.padEnd(22, 'x'))).toBe(bucket); // deterministic
+          buckets.add(bucket);
+        }
+        expect(buckets.size).toBeGreaterThan(80);
+      });
     });
   });
 

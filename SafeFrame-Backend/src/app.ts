@@ -1,4 +1,6 @@
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdir, statfs, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import rateLimit from '@fastify/rate-limit';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
@@ -8,10 +10,10 @@ import type { GoogleVerifier } from './google.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
 import type { RemoteConfigSource } from './remoteConfig.js';
-import { detectionBatchSchema, summaryCsv, summaryText, type DetectionLog } from './telemetry.js';
+import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -26,6 +28,10 @@ export const LIMITS = {
   envelopeFutureMs: 24 * 3600_000,
   /** 1.7.0: per device per minute on the pairing endpoints (code guessing is also capped per session). */
   pairingPerMinute: 20,
+  /** 1.8.0: the detection upload has its own budget, so one broken phone cannot starve the rest. */
+  detectionsPerMinute: 12,
+  /** 1.8.0: below this much free space in the releases directory a publish would fail. */
+  minFreeBytes: 64 * 1024 * 1024,
 };
 
 /** 1.7.0: a weak ETag of a JSON body, so phones polling an unchanged answer get a 304. */
@@ -33,13 +39,36 @@ export function etagOf(body: string): string {
   return `W/"${sha256(body).toString('base64url').slice(0, 22)}"`;
 }
 
-/** Sends [body] as JSON with an ETag, or a bodiless 304 when the client already has it. */
-function sendCached(req: FastifyRequest, reply: FastifyReply, body: unknown, cacheControl: string) {
-  const json = JSON.stringify(body);
-  const tag = etagOf(json);
+/**
+ * 1.8.0: the ETag of a file-backed answer, from the file's mtime and size. Hashing the body would
+ * cost the same as sending it; a phone polls `/latest` every 30 minutes for an answer that changes
+ * a few times a year. `variant` separates answers that share a file (the canary and the stable
+ * release come from one `latest.json`), so a phone switched between them is never told "unchanged".
+ */
+export function etagOfVersion(version: string, variant?: string | number): string {
+  return etagOf(variant === undefined ? version : `${version}|${variant}`);
+}
+
+/**
+ * If-None-Match against one tag: a comma-separated list or `*` (RFC 9110). The comparison is the
+ * weak one (`W/"x"` matches `"x"`), because these tags are weak by design: an unchanged answer only
+ * has to be equivalent, not byte-identical.
+ */
+export function matchesEtag(header: unknown, tag: string): boolean {
+  if (typeof header !== 'string') return false;
+  const bare = (t: string) => t.trim().replace(/^W\//, '');
+  const want = bare(tag);
+  return header.split(',').some((part) => part.trim() === '*' || bare(part) === want);
+}
+
+/**
+ * Sends [body] as JSON with an ETag, or a bodiless 304 when the client already has it. A 304 keeps
+ * the same `etag` and `cache-control`, so the next poll revalidates the same way.
+ */
+function sendCached(req: FastifyRequest, reply: FastifyReply, body: unknown, cacheControl: string, tag: string) {
   reply.header('etag', tag).header('cache-control', cacheControl);
-  if (req.headers['if-none-match'] === tag) return reply.code(304).send();
-  return reply.type('application/json; charset=utf-8').send(json);
+  if (matchesEtag(req.headers['if-none-match'], tag)) return reply.code(304).send();
+  return reply.type('application/json; charset=utf-8').send(JSON.stringify(body));
 }
 
 /** An incoming x-request-id is kept when it is short and plain, otherwise a new one is made. */
@@ -55,6 +84,8 @@ export interface AppDeps {
   trustProxy?: boolean;
   /** Per-device/IP requests per minute. */
   rateLimitPerMinute?: number;
+  /** 1.8.0: `POST /debug/detections` per device per minute (its own budget, 12 when unset). */
+  detectionsRatePerMinute?: number;
   /** Verifies Google ID tokens; absent = sign-in is off (`/accounts/*` answer 404). */
   google?: GoogleVerifier;
   /** Android self-update files; absent = `/app/android/*` answer 404 (no_release). */
@@ -220,8 +251,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // --- Android self-update (public: the APK is no secret, and phones that are not paired yet update too) ---
-  // A signed request from a device on the canary list gets the canary version; every other device,
-  // and every unsigned request, gets the stable one.
+  // A signed request from a device on the canary list (or in the rollout percentage) gets the canary
+  // version; every other device, and every unsigned request, gets the stable one.
   app.get('/app/android/latest', async (req, reply) => {
     let deviceId: string | null = null;
     if (typeof req.headers['x-sf-device'] === 'string') {
@@ -233,16 +264,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         if (e instanceof HttpError && e.code === 'stale') throw e;
       }
     }
-    const release = await deps.releases?.releaseFor(deviceId);
+    const [release, version] = await Promise.all([deps.releases?.releaseFor(deviceId), deps.releases?.version()]);
     if (!release) throw new HttpError(404, 'no_release');
-    return sendCached(req, reply, {
-      versionCode: release.versionCode,
-      versionName: release.versionName,
-      sha256: release.sha256,
-      size: release.size,
-      notes: release.notes ?? '',
-      path: `/app/android/apk/${release.versionCode}`,
-    }, 'private, no-cache');
+    return sendCached(
+      req,
+      reply,
+      {
+        versionCode: release.versionCode,
+        versionName: release.versionName,
+        sha256: release.sha256,
+        size: release.size,
+        notes: release.notes ?? '',
+        path: `/app/android/apk/${release.versionCode}`,
+      },
+      // `private`: the answer differs per phone (canary, rollout), so a shared cache must not hand
+      // one family's version to another. `no-cache`: revalidate on every poll, the ETag is cheap.
+      'private, no-cache',
+      // The chosen versionCode is part of the tag: a phone moved from stable to canary (or back)
+      // must get the new answer even though latest.json itself did not change.
+      etagOfVersion(version ?? 'none', release.versionCode),
+    );
   });
 
   app.get<{ Params: { versionCode: string } }>(
@@ -264,11 +305,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // Detector tuning without a new APK; the app clamps every value again.
   app.get('/app/android/config', async (req, reply) => {
-    const config = await deps.remoteConfig?.get();
+    const [config, version] = await Promise.all([deps.remoteConfig?.get(), deps.remoteConfig?.version()]);
     if (!config) throw new HttpError(404, 'no_config');
-    // The operator's note stays on the server.
-    const { _comment: _note, ...forPhones } = config;
-    return sendCached(req, reply, forPhones, 'no-cache');
+    // The operator's note stays on the server (deleted from a copy, so the cached config is whole).
+    const forPhones = { ...config };
+    delete forPhones._comment;
+    return sendCached(req, reply, forPhones, 'no-cache', etagOfVersion(version ?? 'none'));
   });
 
   // --- signed-request auth ---
@@ -321,6 +363,68 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.code(503).send({ ok: false, error: 'store_unavailable' });
     }
   });
+  /**
+   * 1.8.0 (idea 135): the checks a deploy or a bad night actually needs, without changing `/health`
+   * (the app, Docker's HEALTHCHECK and deploy-relay.sh parse its version string, so that route must
+   * keep its exact shape). 200 only when every check passes; 503 with the failing ones listed.
+   * Answers only on the host, like /metrics: the free space and the file paths are not for the
+   * internet.
+   */
+  app.get('/health/deep', { config: { rateLimit: false } }, async (req, reply) => {
+    if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    const checks = {
+      store: false,
+      releases: false,
+      detections: false,
+    };
+    const detail: Record<string, string | number> = {};
+
+    try {
+      await store.ping();
+      checks.store = true;
+    } catch {
+      detail.store = 'unreachable';
+    }
+
+    // The releases directory is read-only for the relay, so a probe write is not possible; the
+    // check is that the path is a directory with room for the next APK.
+    if (deps.releases?.dir) {
+      try {
+        const fs = await statfs(deps.releases.dir);
+        const freeBytes = fs.bavail * fs.bsize;
+        detail.releasesFreeBytes = freeBytes;
+        checks.releases = freeBytes >= LIMITS.minFreeBytes;
+        if (!checks.releases) detail.releases = 'low_disk_space';
+      } catch {
+        detail.releases = 'unreadable';
+      }
+    } else {
+      // Off is not a fault: without a releases directory the relay simply has no self-update.
+      checks.releases = true;
+      detail.releases = 'off';
+    }
+
+    // The detection log is writable only if a file can be created and removed there; `access(W_OK)`
+    // lies on some overlay filesystems (read-only mount reported as writable).
+    if (deps.detections?.dir) {
+      const probe = join(deps.detections.dir, `.probe-${randomUUID()}`);
+      try {
+        await mkdir(deps.detections.dir, { recursive: true });
+        await writeFile(probe, '');
+        await unlink(probe);
+        checks.detections = true;
+      } catch {
+        detail.detections = 'not_writable';
+        await unlink(probe).catch(() => undefined);
+      }
+    } else {
+      checks.detections = true;
+      detail.detections = 'off';
+    }
+
+    const ok = checks.store && checks.releases && checks.detections;
+    return reply.code(ok ? 200 : 503).send({ ok, version: VERSION, checks, ...detail });
+  });
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
@@ -328,13 +432,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // --- detection log (threshold tuning; numbers only, never pixels) ---
-  app.post('/debug/detections', { bodyLimit: 512 * 1024 }, async (req, reply) => {
-    if (!deps.detections) throw new HttpError(404, 'detections_disabled');
-    const device = await auth(req);
-    const batch = parse(detectionBatchSchema, req.body);
-    await deps.detections.append(device.id, batch, now());
-    return reply.status(204).send();
-  });
+  // 1.8.0 (idea 139): its own budget. A phone with a stuck upload loop used to eat the shared
+  // per-device minute and then lose its pairing and mailbox calls too; now it only loses the log.
+  app.post(
+    '/debug/detections',
+    {
+      bodyLimit: 512 * 1024,
+      config: {
+        rateLimit: {
+          max: deps.detectionsRatePerMinute ?? LIMITS.detectionsPerMinute,
+          timeWindow: '1 minute',
+          // Keyed like the global limiter but in its own bucket (groupId), so the two counters
+          // cannot consume each other.
+          groupId: 'detections',
+          keyGenerator: (req: FastifyRequest) => {
+            const device = req.headers['x-sf-device'];
+            return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!deps.detections) throw new HttpError(404, 'detections_disabled');
+      const device = await auth(req);
+      const batch = parse(detectionBatchSchema, req.body);
+      await deps.detections.append(device.id, batch, now());
+      return reply.status(204).send();
+    },
+  );
 
   // Read on the server only (like /metrics): nothing that came through Cloudflare.
   app.get<{ Querystring: { days?: string; app?: string; format?: string } }>(
@@ -345,14 +470,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         z.object({
           days: z.coerce.number().int().min(1).max(30).default(7),
           app: z.string().max(128).optional(),
-          format: z.enum(['json', 'text', 'csv']).default('json'),
+          // 1.8.0: `json` is the compact documented shape the app reads. A request without
+          // `format` keeps the 1.7.0 dump (histograms, per-phone rows), so an existing script
+          // sees exactly what it saw before; that dump is also spelled `full` now.
+          format: z.enum(['json', 'text', 'csv', 'full']).default('full'),
         }),
         req.query,
       );
       const summary = await deps.detections.summary(q.days, q.app, now());
       if (q.format === 'text') return reply.type('text/plain; charset=utf-8').send(summaryText(summary));
       if (q.format === 'csv') return reply.type('text/csv; charset=utf-8').send(summaryCsv(summary));
-      return summary;
+      // 1.8.0: `json` is the compact, documented shape for the app (summaryJson); the old full dump
+      // (histograms, per-phone rows) stays available as `format=full` for the tuning workflow.
+      if (q.format === 'full') return summary;
+      return summaryJson(summary, q.app);
     },
   );
 

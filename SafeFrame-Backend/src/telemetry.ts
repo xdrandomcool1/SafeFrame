@@ -1,6 +1,18 @@
-import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { appendFile, mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { createGzip, gunzip } from 'node:zlib';
 import { z } from 'zod';
+import {
+  digestLines,
+  REPEAT_AREA_TOLERANCE,
+  REPEAT_WINDOW_MS,
+  UNKNOWN_APP,
+  type DayDigest,
+  type DetectionLine,
+} from './digest.js';
 
 /**
  * Detection log for tuning the screen protection's threshold (docs/RUNBOOK.md "Detection log").
@@ -12,6 +24,10 @@ import { z } from 'zod';
  * in the box (`k`, -1 = colour could not decide), the tiles of that frame (`tl`) and why a detection
  * over its class threshold was not masked (`why`: skin filter, size rule or, from app 2.6.0, waiting for a second frame), and per minute the
  * analysis latency p50/p90, the battery temperature and the tiles the thermal guard allowed.
+ *
+ * 1.8.0: files older than 2 days are gzipped and files older than the retention (30 days by
+ * default) are deleted, both from a timer and never from a request; the summary reads both forms.
+ * A day of numbers is a few MB, a month of them on a small container disk is not.
  */
 export const detectionBatchSchema = z
   .object({
@@ -72,33 +88,11 @@ export const CLASS_NAMES = [
 /** Thresholds the summary evaluates: how many detections each would have masked. */
 export const SUMMARY_THRESHOLDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 
-interface Line {
-  type: 'det' | 'frames' | 'perf';
-  d: string;
-  v: string;
-  mdl: string;
-  /** Phone type (2.5.0+). */
-  dev?: string;
-  rt: number;
-  t?: number;
-  app?: string;
-  cls?: number;
-  s?: number;
-  a?: number;
-  m?: boolean;
-  k?: number;
-  tl?: number;
-  why?: 'skin' | 'size' | 'wait' | 'shape';
-  n?: number;
-  p50?: number;
-  p90?: number;
-  temp?: number;
-}
+/** A line of the log; the shape lives next to the digest so both read the same file. */
+export type Line = DetectionLine;
 
-/** The same box seen again: same phone and class, area within ±2%, inside 10 s → counted once. */
-export const REPEAT_WINDOW_MS = 10_000;
-export const REPEAT_AREA_TOLERANCE = 0.02;
-export const UNKNOWN_DEVICE = '(unknown)';
+// Re-exported for the callers that used them from here before 1.8.0 (digest.ts owns them now).
+export { REPEAT_AREA_TOLERANCE, REPEAT_WINDOW_MS, UNKNOWN_APP };
 
 export interface ClassSummary {
   cls: number;
@@ -111,6 +105,9 @@ export interface ClassSummary {
   histogram: Record<string, number>;
   max: number;
   median: number;
+  /** 1.8.0: median box area (share of the screen) and median skin share; null skin = no colour data. */
+  medianArea: number;
+  medianSkin: number | null;
   /** Over the class threshold but not masked, by reason (2.5.0+ apps). */
   skipped: { skin: number; size: number; wait: number; shape: number };
 }
@@ -142,31 +139,100 @@ export interface Summary {
   apps: { app: string; frames: number; detections: number; masked: number }[];
   classes: ClassSummary[];
   devicesByType: DeviceTypeSummary[];
+  /** 1.8.0: per UTC day (oldest first), from digest.ts; the same numbers a daily push would send. */
+  byDay: (DayDigest & { day: string })[];
+  /** 1.8.0: minutes at one tile over minutes reported, across all phones (the heat ratio). */
+  heat: { oneTileMinutes: number; perfMinutes: number };
+}
+
+export interface DetectionLogOptions {
+  /** Days of raw files to keep (env SAFEFRAME_DETECTIONS_RETENTION_DAYS); 30 when unset. */
+  retentionDays?: number;
 }
 
 export interface DetectionLog {
+  /** Where the files live, for `/health/deep`; set by detectionLogIn. */
+  readonly dir?: string;
   append(deviceId: string, batch: DetectionBatch, now: number): Promise<void>;
   summary(days: number, app: string | undefined, now: number): Promise<Summary>;
+  /**
+   * Gzips files older than 2 days and deletes those older than the retention. server.ts runs it at
+   * startup and once a day; never on a request, so a phone's upload never waits for it.
+   */
+  maintain(now: number): Promise<void>;
 }
 
 const DAY_MS = 24 * 3600_000;
-export const UNKNOWN_APP = '(unknown)';
-const RETENTION_DAYS = 30;
+export const DEFAULT_RETENTION_DAYS = 30;
+/** Files older than this are gzipped: nothing reads a 2-day-old file on a phone's behalf. */
+const GZIP_AFTER_DAYS = 2;
 const fileFor = (ms: number) => `detections-${new Date(ms).toISOString().slice(0, 10)}.ndjson`;
 
-export function detectionLogIn(dir: string): DetectionLog {
-  let lastCleanup = 0;
+const gunzipAsync = promisify(gunzip);
 
-  async function cleanup(now: number) {
-    if (now - lastCleanup < 3600_000) return;
-    lastCleanup = now;
-    const oldest = fileFor(now - RETENTION_DAYS * DAY_MS);
-    for (const f of await readdir(dir).catch(() => [] as string[])) {
-      if (f.startsWith('detections-') && f < oldest) await unlink(join(dir, f)).catch(() => undefined);
+export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): DetectionLog {
+  const retentionDays = options.retentionDays ?? DEFAULT_RETENTION_DAYS;
+  let maintenance: Promise<void> | null = null;
+
+  async function gzipFile(name: string) {
+    const from = join(dir, name);
+    const to = `${from}.gz`;
+    const tmp = `${to}.tmp`;
+    try {
+      // To a temp name first: a half-written .gz must never look like a readable day.
+      await pipeline(createReadStream(from), createGzip(), createWriteStream(tmp));
+      await rename(tmp, to);
+      await unlink(from);
+    } catch {
+      // Unreadable (or a race with a reader): leave it, the next run tries again.
+      await unlink(tmp).catch(() => undefined);
     }
   }
 
+  async function runMaintenance(now: number) {
+    // Keep the file of the oldest kept day; the name starts with the date, so one comparison
+    // covers `detections-*.ndjson` and `detections-*.ndjson.gz` alike.
+    const keepFrom = fileFor(now - retentionDays * DAY_MS);
+    const gzipBefore = fileFor(now - GZIP_AFTER_DAYS * DAY_MS);
+    for (const f of await readdir(dir).catch(() => [] as string[])) {
+      // A leftover writability probe from `/health/deep` (the process died mid-check): ours, empty.
+      if (f.startsWith('.probe-')) {
+        await unlink(join(dir, f)).catch(() => undefined);
+        continue;
+      }
+      if (!f.startsWith('detections-')) continue;
+      if (f < keepFrom) {
+        await unlink(join(dir, f)).catch(() => undefined);
+        continue;
+      }
+      if (f.endsWith('.ndjson') && f < gzipBefore) await gzipFile(f);
+    }
+  }
+
+  /** One run at a time: the startup call and the daily timer must not gzip the same file twice. */
+  function maintain(now: number): Promise<void> {
+    maintenance ??= runMaintenance(now).finally(() => {
+      maintenance = null;
+    });
+    return maintenance;
+  }
+
+  /**
+   * A day's text, plain or gzipped. A plain file wins when both exist: appends still target it, and
+   * the stale .gz of the same content would otherwise be counted twice.
+   */
+  async function readDay(name: string): Promise<string> {
+    const plain = await readFile(join(dir, name), 'utf8').catch(() => null);
+    if (plain !== null) return plain;
+    const gz = await readFile(join(dir, `${name}.gz`)).catch(() => null);
+    if (!gz) return '';
+    // A corrupt .gz costs one day of the summary, not the whole summary.
+    return await gunzipAsync(gz).then((b) => b.toString('utf8'), () => '');
+  }
+
   return {
+    dir,
+
     async append(deviceId, batch, now) {
       await mkdir(dir, { recursive: true });
       const base = { d: deviceId, v: batch.appVersion, mdl: batch.model, ...(batch.device ? { dev: batch.device } : {}), rt: now };
@@ -176,7 +242,6 @@ export function detectionLogIn(dir: string): DetectionLog {
         ...(batch.perf ?? []).map((p) => ({ type: 'perf' as const, ...base, ...p })),
       ];
       if (lines.length) await appendFile(join(dir, fileFor(now)), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
-      await cleanup(now);
     },
 
     async summary(days, app, now) {
@@ -187,18 +252,22 @@ export function detectionLogIn(dir: string): DetectionLog {
       const apps = new Map<string, { frames: number; detections: number; masked: number }>();
       const classes = new Map<number, ClassSummary>();
       const scores = new Map<number, number[]>();
+      const areas = new Map<number, number[]>();
+      const skins = new Map<number, number[]>();
       const types = new Map<string, DeviceTypeSummary & { ids: Set<string>; p50s: number[]; p90s: number[] }>();
       // Phone id → its type, learnt from any line that carries it (older apps never send it).
       const typeOf = new Map<string, string>();
       // Phone id + class → boxes counted in the last REPEAT_WINDOW_MS.
       const recent = new Map<string, { t: number; a: number }[]>();
+      // 1.8.0: the lines that pass the filters, kept per UTC day for the digest.
+      const dayGroups = new Map<string, DetectionLine[]>();
       let frames = 0;
       let detections = 0;
       let repeats = 0;
 
       const lines: Line[] = [];
       for (const f of [...files].sort()) {
-        const text = await readFile(join(dir, f), 'utf8').catch(() => '');
+        const text = await readDay(f);
         for (const raw of text.split('\n')) {
           if (!raw) continue;
           try {
@@ -214,7 +283,7 @@ export function detectionLogIn(dir: string): DetectionLog {
       lines.sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : (x.t ?? x.rt) - (y.t ?? y.rt)));
 
       const typeEntry = (d: string) => {
-        const name = typeOf.get(d) ?? UNKNOWN_DEVICE;
+        const name = typeOf.get(d) ?? UNKNOWN_APP;
         let e = types.get(name);
         if (!e) {
           e = {
@@ -228,11 +297,20 @@ export function detectionLogIn(dir: string): DetectionLog {
         return e;
       };
 
+      /** Keeps the line for its day's digest (the filters of this call already applied). */
+      const keepForDigest = (l: Line) => {
+        const day = new Date(l.rt).toISOString().slice(0, 10);
+        const group = dayGroups.get(day);
+        if (group) group.push(l);
+        else dayGroups.set(day, [l]);
+      };
+
       for (const l of lines) {
         if (l.rt < since) continue;
         if (l.type === 'perf') {
           // Not per app: the thermal state is the phone's.
           if (app) continue;
+          keepForDigest(l);
           devices.add(l.d);
           const e = typeEntry(l.d);
           e.perfMinutes++;
@@ -245,6 +323,7 @@ export function detectionLogIn(dir: string): DetectionLog {
         // Empty = the phone could not tell (no usage access, or nothing switched yet).
         const appName = l.app || UNKNOWN_APP;
         if (app && appName !== app) continue;
+        keepForDigest(l);
         devices.add(l.d);
         const dt = typeEntry(l.d);
         const a = apps.get(appName) ?? { frames: 0, detections: 0, masked: 0 };
@@ -287,12 +366,19 @@ export function detectionLogIn(dir: string): DetectionLog {
             histogram: {},
             max: 0,
             median: 0,
+            medianArea: 0,
+            medianSkin: null,
             skipped: { skin: 0, size: 0, wait: 0, shape: 0 },
           };
           classes.set(cls, c);
           scores.set(cls, []);
+          areas.set(cls, []);
+          skins.set(cls, []);
         }
         scores.get(cls)!.push(s);
+        areas.get(cls)!.push(area);
+        // -1 = the colour rule could not decide (gray box); it says nothing about the skin share.
+        if (typeof l.k === 'number' && l.k >= 0) skins.get(cls)!.push(l.k);
         if (s > c.max) c.max = s;
         c.count++;
         if (l.m) c.masked++;
@@ -310,7 +396,19 @@ export function detectionLogIn(dir: string): DetectionLog {
         c.median = list.length ? list[Math.floor(list.length / 2)]! : 0;
         c.max = Math.round(c.max * 1000) / 1000;
         c.median = Math.round(c.median * 1000) / 1000;
+        c.medianArea = Math.round((median(areas.get(c.cls)!) ?? 0) * 1000) / 1000;
+        const skin = median(skins.get(c.cls)!);
+        c.medianSkin = skin === null ? null : Math.round(skin * 1000) / 1000;
       }
+
+      const devicesByType = [...types.values()]
+        .map(({ ids, p50s, p90s, ...e }) => ({
+          ...e,
+          phones: ids.size,
+          latencyP50: percentile(p50s, 0.5),
+          latencyP90: percentile(p90s, 0.9),
+        }))
+        .sort((x, y) => y.detections - x.detections || x.device.localeCompare(y.device));
 
       return {
         days,
@@ -322,17 +420,26 @@ export function detectionLogIn(dir: string): DetectionLog {
           .map(([name, v]) => ({ app: name, ...v }))
           .sort((x, y) => y.detections - x.detections || y.frames - x.frames),
         classes: [...classes.values()].sort((x, y) => x.cls - y.cls),
-        devicesByType: [...types.values()]
-          .map(({ ids, p50s, p90s, ...e }) => ({
-            ...e,
-            phones: ids.size,
-            latencyP50: percentile(p50s, 0.5),
-            latencyP90: percentile(p90s, 0.9),
-          }))
-          .sort((x, y) => y.detections - x.detections || x.device.localeCompare(y.device)),
+        devicesByType,
+        byDay: [...dayGroups.entries()]
+          .sort(([x], [y]) => x.localeCompare(y))
+          .map(([day, group]) => ({ day, ...digestLines(group) })),
+        heat: {
+          oneTileMinutes: devicesByType.reduce((n, d) => n + d.oneTileMinutes, 0),
+          perfMinutes: devicesByType.reduce((n, d) => n + d.perfMinutes, 0),
+        },
       };
     },
+
+    maintain,
   };
+}
+
+/** Upper median, like the score median above; null for an empty list. */
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((x, y) => x - y);
+  return sorted[Math.floor(sorted.length / 2)]!;
 }
 
 /** Nearest-rank percentile (q in 0..1), null for an empty list. */
@@ -340,6 +447,68 @@ export function percentile(values: number[], q: number): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((x, y) => x - y);
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))]!;
+}
+
+/**
+ * 1.8.0: the compact JSON view (`?format=json`), a shape the app can render without knowing the log
+ * format. Everything is a number or a class name; no ids, no package names in the per-class rows.
+ * `byDay` and `heatRatio` come from digest.ts (raw per-day counts), the class medians from the same
+ * pass as `format=full`.
+ */
+export interface JsonSummary {
+  days: number;
+  /** The `app` filter this answer was made with; null = all apps. */
+  app: string | null;
+  devices: number;
+  frames: number;
+  byClass: {
+    cls: number;
+    name: string;
+    count: number;
+    masked: number;
+    medianScore: number;
+    medianArea: number;
+    /** Median skin share in the box; null when no detection carried colour data. */
+    medianSkin: number | null;
+  }[];
+  /** Why a detection was not masked: `below` = under its class threshold, the rest are the app's reasons. */
+  byWhy: { below: number; size: number; skin: number; wait: number; shape: number };
+  /** Per UTC day: frames analysed and detections masked. */
+  byDay: { day: string; analysed: number; covered: number }[];
+  /** Share (0..1) of reported minutes that ran on one tile (the thermal guard); null = no data. */
+  heatRatio: number | null;
+}
+
+export function summaryJson(s: Summary, app?: string): JsonSummary {
+  const skipped = (c: ClassSummary) => c.skipped.skin + c.skipped.size + c.skipped.wait + c.skipped.shape;
+  const total = (pick: (c: ClassSummary) => number) => s.classes.reduce((n, c) => n + pick(c), 0);
+  return {
+    days: s.days,
+    app: app ?? null,
+    devices: s.devices,
+    frames: s.frames,
+    byClass: s.classes.map((c) => ({
+      cls: c.cls,
+      name: c.name,
+      count: c.count,
+      masked: c.masked,
+      medianScore: c.median,
+      medianArea: c.medianArea,
+      medianSkin: c.medianSkin,
+    })),
+    byWhy: {
+      // Not masked and no reason given. For 2.5.0+ apps that means the score stayed under the
+      // class threshold; a 2.4.0 app never sends `why`, so its over-threshold skips land here too
+      // (they are a rounding error next to the under-threshold majority).
+      below: total((c) => Math.max(0, c.count - c.masked - skipped(c))),
+      size: total((c) => c.skipped.size),
+      skin: total((c) => c.skipped.skin),
+      wait: total((c) => c.skipped.wait),
+      shape: total((c) => c.skipped.shape),
+    },
+    byDay: s.byDay.map((d) => ({ day: d.day, analysed: d.frames, covered: d.covered })),
+    heatRatio: s.heat.perfMinutes ? Math.round((s.heat.oneTileMinutes / s.heat.perfMinutes) * 1000) / 1000 : null,
+  };
 }
 
 /** Plain-text table for `?format=text`: readable in a terminal on the server. */
