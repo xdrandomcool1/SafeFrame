@@ -35,6 +35,8 @@ const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
   logger: true, trustProxy: cfg.trustProxy, rateLimitPerMinute: cfg.rateLimitPerMinute,
   detectionsRatePerMinute: cfg.detectionsRatePerMinute,
+  // Relay 1.9.0: set, the website can publish a release; unset, it has no admin page at all.
+  adminToken: cfg.adminToken,
 });
 
 const purge = setInterval(() => {

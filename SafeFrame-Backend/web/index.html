@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeFrame — letöltés</title>
+<meta name="description" content="A SafeFrame Android-alkalmazás legfrissebb verziója. A képernyővédelmet a telefon végzi, a felvétel nem hagyja el a készüléket.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#03050F">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="mark" aria-hidden="true"><span></span></span>
+      <b>SafeFrame</b>
+    </a>
+    <span class="chip" id="build-chip">2.9.0</span>
+  </header>
+
+  <main>
+    <p class="eyebrow">Android · saját telepítés</p>
+    <h1>A képernyőn <em>semmi</em> nem marad.</h1>
+    <p class="lede">
+      A SafeFrame a telefonon fut, és a képernyő azon részét takarja el, ami nem való oda.
+      A kép nem megy sehova: az elemzés a készüléken történik, a felvétel nem hagyja el a telefont.
+    </p>
+
+    <section class="frame download" aria-labelledby="dl-title">
+      <div class="inner">
+        <h2 id="dl-title" class="sr">Letöltés</h2>
+        <p class="card-label">Legfrissebb verzió</p>
+
+        <div class="version-row">
+          <span class="version" id="version">—</span>
+          <span class="meta" id="meta">betöltés…</span>
+        </div>
+
+        <p class="notes" id="notes" hidden></p>
+
+        <div class="actions">
+          <a class="btn" id="download" href="#" aria-disabled="true">APK letöltése</a>
+          <a class="btn ghost" id="checksum-toggle" href="#ellenorzes">Ellenőrzőösszeg</a>
+        </div>
+
+        <div class="chips" id="chips"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <p class="eyebrow">Telepítés</p>
+      <h2>Három lépés</h2>
+      <ol class="steps">
+        <li>Töltsd le az APK-t a fenti gombbal. <b>Ez a fájl minden Android-telefonra jó</b>, nem kell tudni, milyen processzora van.</li>
+        <li>Nyisd meg a letöltött fájlt. Ha a telefon kérdezi, engedélyezd az <b>ismeretlen forrásból</b> telepítést a böngészőnek (Beállítások → Alkalmazások → a böngésző → Telepítés ismeretlen alkalmazásokból).</li>
+        <li>Utána már magától frissül: az app indításkor megnézi, van-e újabb verzió, és ha van, letölti.</li>
+      </ol>
+    </section>
+
+    <section class="section grid two">
+      <div class="frame">
+        <div class="inner">
+          <p class="card-label">Amit a telefon tesz</p>
+          <h2>Helyben, hálózat nélkül is</h2>
+          <p style="color: var(--ink-2); font-size: 15px; margin: 0;">
+            Az elemzés a készüléken fut, a képek nem mennek fel a szerverre. A szülői kapcsolat
+            üzenetei végpontok között titkosítottak; a szerver csak továbbítja őket.
+          </p>
+        </div>
+      </div>
+      <div class="frame paper">
+        <div class="inner">
+          <p class="card-label">Frissítés</p>
+          <h2 style="color: var(--paper-ink);">Nem kell újra letölteni</h2>
+          <p style="color: var(--paper-2); font-size: 15px; margin: 0;">
+            Aki már telepítette, annak elég megnyitnia az appot: fél órán belül felajánlja az új
+            verziót. Ez az oldal csak az első telepítéshez kell.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section frame" id="ellenorzes">
+      <div class="inner">
+        <p class="card-label">Ellenőrzés</p>
+        <h2>Ugyanaz a fájl?</h2>
+        <p style="color: var(--ink-2); font-size: 15px; margin-top: 0;">
+          Ha máshonnan is letöltötted, ezzel a SHA-256 értékkel hasonlíthatod össze. Csak a
+          hivatalos, ezen az oldalon kiadott APK-t telepítsd.
+        </p>
+        <table>
+          <tbody>
+            <tr>
+              <th scope="row">Verzió</th>
+              <td class="mono" id="sum-version">—</td>
+            </tr>
+            <tr>
+              <th scope="row">Fájl</th>
+              <td class="mono" id="sum-file">—</td>
+            </tr>
+            <tr>
+              <th scope="row">SHA-256</th>
+              <td class="mono" id="sum-sha">—</td>
+            </tr>
+            <tr>
+              <th scope="row">Méret</th>
+              <td class="mono" id="sum-size">—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>© 2026 CSG Technology</span>
+    <span><a href="/admin">Kiadás feltöltése</a></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  // Decimal MB, the way Android and a browser's own download list show a file size.
+  var bytes = function (n) {
+    if (!n) return '—';
+    var mb = n / 1000000;
+    return mb >= 10 ? Math.round(mb) + ' MB' : mb.toFixed(1) + ' MB';
+  };
+
+  fetch('/app/android/download', { headers: { accept: 'application/json' } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (info) {
+      if (!info) return;
+      el('version').textContent = info.versionName || ('#' + info.versionCode);
+      el('meta').textContent = bytes(info.size) + ' · build ' + info.versionCode;
+      el('build-chip').textContent = 'v' + (info.versionName || info.versionCode);
+
+      if (info.notes) {
+        el('notes').textContent = info.notes;
+        el('notes').hidden = false;
+      }
+
+      var dl = el('download');
+      dl.href = info.downloadPath;
+      dl.removeAttribute('aria-disabled');
+      dl.textContent = 'APK letöltése · ' + bytes(info.size);
+
+      el('sum-version').textContent = info.versionName + ' (build ' + info.versionCode + ')';
+      el('sum-file').textContent = info.file;
+      el('sum-sha').textContent = info.sha256;
+      el('sum-size').textContent = info.size.toLocaleString('hu-HU') + ' byte';
+
+      var chips = el('chips');
+      (info.abis || []).forEach(function (abi) {
+        var c = document.createElement('span');
+        c.className = 'chip';
+        c.textContent = abi;
+        chips.appendChild(c);
+      });
+      var ok = document.createElement('span');
+      ok.className = 'chip ok';
+      ok.textContent = 'aláírt kiadás';
+      chips.appendChild(ok);
+    })
+    .catch(function () {
+      el('meta').textContent = 'a verzió most nem érhető el';
+    });
+})();
+</script>
+</body>
+</html>

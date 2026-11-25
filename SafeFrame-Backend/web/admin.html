@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeFrame — kiadás feltöltése</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#03050F">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="mark" aria-hidden="true"><span></span></span>
+      <b>SafeFrame</b>
+    </a>
+    <a class="chip" href="/">Letöltő oldal →</a>
+  </header>
+
+  <main>
+    <p class="eyebrow">Kiadás</p>
+    <h1>Feltöltés a <em>telefonokra</em>.</h1>
+    <p class="lede">
+      Tölts fel egy aláírt APK-t. A telefonok indításkor kérdezik meg a szervert, és fél órán belül
+      felajánlják az új verziót. Nem kell semmit újratelepíteni, és a régi verzió addig marad
+      elérhető, amíg az új fel nem kerül.
+    </p>
+
+    <section class="frame" id="login-frame">
+      <div class="inner">
+        <p class="card-label">Belépés</p>
+        <h2>Operátor token</h2>
+        <div class="field" style="margin-top: 18px;">
+          <label for="token">SAFEFRAME_ADMIN_TOKEN</label>
+          <input id="token" type="password" autocomplete="current-password" spellcheck="false"
+                 placeholder="a szerver .env fájljában beállított token">
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <button class="btn" id="login">Belépés</button>
+        </div>
+        <div class="msg" id="login-msg"></div>
+      </div>
+    </section>
+
+    <div id="app" class="hidden">
+
+      <section class="frame" style="margin-top: 22px;">
+        <div class="inner">
+          <p class="card-label">Jelenlegi kiadás</p>
+          <div class="version-row">
+            <span class="version" id="cur-version">—</span>
+            <span class="meta" id="cur-meta"></span>
+          </div>
+          <div class="chips" id="cur-chips"></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <p class="eyebrow">Új verzió</p>
+        <h2>Két APK, egy verzió</h2>
+        <p style="color: var(--ink-2); font-size: 15px; max-width: 66ch;">
+          Először a <b>release</b> APK-t töltsd fel (arm-only, ezt kapják a telefonok
+          önfrissítéskor), utána a <b>universal</b> APK-t ugyanebből a verzióból (ez megy a
+          letöltő oldalra, minden eszközre jó). A szerver a fájlból olvassa ki a verziót, és
+          elutasítja, ha a kettő nem egyezik.
+        </p>
+
+        <div class="grid two">
+          <div class="frame">
+            <div class="inner">
+              <p class="card-label">1 — release (önfrissítés)</p>
+              <label class="drop" id="drop-release">
+                <b>Válaszd ki az APK-t</b>
+                SafeFrame-v2.9.0.apk
+                <input type="file" id="file-release" accept=".apk,application/vnd.android.package-archive">
+              </label>
+              <div class="picked" id="picked-release"></div>
+              <div class="field" style="margin: 16px 0 0;">
+                <label for="notes">Megjegyzés (a letöltő oldalon jelenik meg)</label>
+                <textarea id="notes" maxlength="500" placeholder="Mi változott? Egy-két mondat."></textarea>
+              </div>
+              <div class="progress" id="prog-release"><i></i></div>
+              <div class="actions" style="margin-top: 16px;">
+                <button class="btn" id="up-release" aria-disabled="true">Feltöltés</button>
+              </div>
+              <div class="msg" id="msg-release"></div>
+            </div>
+          </div>
+
+          <div class="frame">
+            <div class="inner">
+              <p class="card-label">2 — universal (letöltő oldal)</p>
+              <label class="drop" id="drop-universal">
+                <b>Válaszd ki az APK-t</b>
+                SafeFrame-v2.9.0-universal.apk
+                <input type="file" id="file-universal" accept=".apk,application/vnd.android.package-archive">
+              </label>
+              <div class="picked" id="picked-universal"></div>
+              <p class="meta" style="margin: 16px 0 0;">
+                Ugyanaz a verzió kell, mint a release-nél. Ha még nincs kész, hagyd ki: a letöltő
+                oldal addig az előző verziót mutatja.
+              </p>
+              <div class="progress" id="prog-universal"><i></i></div>
+              <div class="actions" style="margin-top: 16px;">
+                <button class="btn ghost" id="up-universal" aria-disabled="true">Feltöltés</button>
+              </div>
+              <div class="msg" id="msg-universal"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section frame">
+        <div class="inner">
+          <p class="card-label">Ellenőrzés</p>
+          <h2>Mi van kint?</h2>
+          <table>
+            <tbody>
+              <tr>
+                <th scope="row">Önfrissítés (release)</th>
+                <td class="mono" id="chk-release">—</td>
+              </tr>
+              <tr>
+                <th scope="row">Letöltő oldal (universal)</th>
+                <td class="mono" id="chk-universal">—</td>
+              </tr>
+              <tr>
+                <th scope="row">Canary / rollout</th>
+                <td class="mono" id="chk-canary">—</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="actions">
+            <button class="btn ghost small" id="refresh">Frissítés</button>
+            <a class="btn ghost small" href="/app/android/latest" target="_blank" rel="noopener">latest.json</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="actions">
+          <button class="btn ghost small" id="logout">Kilépés</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <span>© 2026 CSG Technology</span>
+    <span id="who"></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var TOKEN_KEY = 'safeframe.admin.token';
+  var state = { token: '', release: null, universal: null };
+
+  // Decimal MB, the way Android and a browser's own download list show a file size.
+  var bytes = function (n) {
+    if (!n) return '—';
+    var mb = n / 1000000;
+    return mb >= 10 ? Math.round(mb) + ' MB' : mb.toFixed(1) + ' MB';
+  };
+
+  function showMsg(id, kind, text) {
+    var m = el(id);
+    m.className = 'msg on ' + kind;
+    m.textContent = text;
+  }
+  function hideMsg(id) {
+    var m = el(id);
+    m.className = 'msg';
+    m.textContent = '';
+  }
+
+  // The server's error codes are stable and few; this is where they become a sentence.
+  var ERRORS = {
+    unauthorized: 'Hibás vagy hiányzó token.',
+    admin_disabled: 'A feltöltés nincs bekapcsolva a szerveren (SAFEFRAME_ADMIN_TOKEN).',
+    not_an_apk: 'Ez nem egy olvasható APK. Ellenőrizd, hogy a build befejeződött-e.',
+    wrong_package: 'Ez nem a SafeFrame APK-ja (a csomagnév nem com.childsafety.engine).',
+    empty_file: 'A fájl üres.',
+    downgrade: 'Ez a verzió régebbi, mint ami most kint van. A telefonok nem tudnak visszalépni.',
+    version_exists: 'Ezzel a verziószámmal már másik build van kint. Emeld a versionCode-ot.',
+    version_mismatch: 'A universal APK verziója nem egyezik a kint lévő release-szel. Előbb a release-t töltsd fel, ugyanezzel a verzióval.',
+    publish_release_first: 'Még nincs kint release: először azt töltsd fel, utána a universal-t.',
+    too_large: 'A fájl nagyobb a megengedettnél.',
+    rate_limited: 'Túl sok kérés, várj egy percet.',
+    bad_version: 'Az APK verziószáma érvénytelen.'
+  };
+  function explain(code) { return ERRORS[code] || ('Hiba: ' + code); }
+
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({ authorization: 'Bearer ' + state.token }, opts.headers || {});
+    return fetch(path, opts).then(function (r) {
+      if (r.status === 204) return null;
+      return r.json().catch(function () { return null; }).then(function (body) {
+        if (!r.ok) throw new Error((body && body.error) || ('http_' + r.status));
+        return body;
+      });
+    });
+  }
+
+  function renderCurrent(info) {
+    if (!info || !info.versionCode) {
+      el('cur-version').textContent = 'nincs kint';
+      el('cur-meta').textContent = '';
+      el('cur-chips').textContent = '';
+      el('chk-release').textContent = '—';
+      el('chk-universal').textContent = '—';
+      el('chk-canary').textContent = '—';
+      return;
+    }
+    el('cur-version').textContent = info.versionName || ('#' + info.versionCode);
+    el('cur-meta').textContent = 'build ' + info.versionCode + ' · ' + bytes(info.size);
+
+    var chips = el('cur-chips');
+    chips.textContent = '';
+    var add = function (cls, text) {
+      var c = document.createElement('span');
+      c.className = 'chip ' + cls;
+      c.textContent = text;
+      chips.appendChild(c);
+    };
+    add('ok', 'release kint');
+    add(info.universal ? 'ok' : 'warn', info.universal ? 'universal kint' : 'universal hiányzik');
+    if (info.canary) add('warn', 'canary aktív');
+    if (info.rollout) add('warn', 'rollout aktív');
+
+    el('chk-release').textContent = info.versionName + ' (build ' + info.versionCode + '), ' + bytes(info.size);
+    el('chk-universal').textContent = info.universal
+      ? bytes(info.universal.size) + ', sha256 ' + info.universal.sha256.slice(0, 16) + '…'
+      : 'nincs feltöltve';
+    el('chk-canary').textContent = [info.canary ? 'canary' : null, info.rollout ? 'rollout' : null]
+      .filter(Boolean).join(' + ') || 'nincs';
+  }
+
+  function refresh() {
+    return api('/admin/releases')
+      // The endpoint answers { admin, current }: renderCurrent wants the release, not the wrapper.
+      .then(function (body) { renderCurrent(body && body.current); })
+      .catch(function (e) {
+        if (e.message === 'unauthorized' || e.message === 'admin_disabled') {
+          logout(e.message);
+        }
+      });
+  }
+
+  function enter(token) {
+    state.token = token;
+    return refresh().then(function () {
+      localStorage.setItem(TOKEN_KEY, token);
+      el('login-frame').classList.add('hidden');
+      el('app').classList.remove('hidden');
+      el('who').textContent = 'operátor';
+    });
+  }
+
+  function logout(reason) {
+    state.token = '';
+    localStorage.removeItem(TOKEN_KEY);
+    el('app').classList.add('hidden');
+    el('login-frame').classList.remove('hidden');
+    el('who').textContent = '';
+    if (reason) showMsg('login-msg', 'err', explain(reason));
+  }
+
+  // --- file pickers ---
+
+  function wireFile(channel) {
+    var input = el('file-' + channel);
+    var drop = el('drop-' + channel);
+    var button = el('up-' + channel);
+
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      drop.classList.remove('over');
+      if (e.dataTransfer.files.length) pick(channel, e.dataTransfer.files[0]);
+    });
+    input.addEventListener('change', function () {
+      if (input.files.length) pick(channel, input.files[0]);
+    });
+
+    button.addEventListener('click', function () { upload(channel); });
+  }
+
+  function pick(channel, file) {
+    state[channel] = file;
+    el('picked-' + channel).textContent = file.name + ' · ' + bytes(file.size);
+    var button = el('up-' + channel);
+    if (file.name.toLowerCase().endsWith('.apk')) button.removeAttribute('aria-disabled');
+    else button.setAttribute('aria-disabled', 'true');
+    hideMsg('msg-' + channel);
+  }
+
+  function upload(channel) {
+    var file = state[channel];
+    if (!file) return;
+    var button = el('up-' + channel);
+    button.setAttribute('aria-disabled', 'true');
+    hideMsg('msg-' + channel);
+
+    var prog = el('prog-' + channel);
+    var bar = prog.querySelector('i');
+    prog.classList.add('on');
+    bar.style.width = '0%';
+
+    var form = new FormData();
+    form.append('apk', file, file.name);
+    if (channel === 'release') {
+      var notes = el('notes').value.trim();
+      if (notes) form.append('notes', notes);
+    }
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/admin/releases/' + channel);
+    xhr.setRequestHeader('authorization', 'Bearer ' + state.token);
+    xhr.upload.addEventListener('progress', function (e) {
+      if (e.lengthComputable) bar.style.width = Math.round((e.loaded / e.total) * 100) + '%';
+    });
+    xhr.addEventListener('load', function () {
+      prog.classList.remove('on');
+      button.removeAttribute('aria-disabled');
+      var body = null;
+      try { body = JSON.parse(xhr.responseText); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        var info = body || {};
+        showMsg('msg-' + channel, 'ok',
+          'Feltöltve: ' + (info.versionName || '') + ' (build ' + info.versionCode + '), ' +
+          bytes(info.size) + '. A telefonok fél órán belül látják.');
+        state[channel] = null;
+        el('picked-' + channel).textContent = '';
+        el('file-' + channel).value = '';
+        if (channel === 'release') el('notes').value = '';
+        refresh();
+      } else {
+        var code = (body && body.error) || ('http_' + xhr.status);
+        if (code === 'unauthorized' || code === 'admin_disabled') logout(code);
+        else showMsg('msg-' + channel, 'err', explain(code));
+      }
+    });
+    xhr.addEventListener('error', function () {
+      prog.classList.remove('on');
+      button.removeAttribute('aria-disabled');
+      showMsg('msg-' + channel, 'err', 'A kapcsolat megszakadt. Próbáld újra.');
+    });
+    xhr.send(form);
+  }
+
+  // --- boot ---
+
+  el('login').addEventListener('click', function () {
+    var token = el('token').value.trim();
+    if (!token) return showMsg('login-msg', 'err', 'Add meg a tokent.');
+    hideMsg('login-msg');
+    enter(token).catch(function (e) { showMsg('login-msg', 'err', explain(e.message)); });
+  });
+  el('token').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') el('login').click();
+  });
+  el('logout').addEventListener('click', function () { logout(); });
+  el('refresh').addEventListener('click', function () { refresh(); });
+
+  wireFile('release');
+  wireFile('universal');
+
+  var saved = localStorage.getItem(TOKEN_KEY);
+  if (saved) enter(saved).catch(function () { logout(); });
+})();
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@ services:
 
   api:
     build: .
-    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.5.0}
+    image: ${SAFEFRAME_IMAGE:-safeframe-backend:1.9.0}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
@@ -31,7 +31,12 @@ services:
       # Detection log for threshold tuning (docs/RUNBOOK.md "Detection log"); owner 1000:1000.
       SAFEFRAME_DETECTIONS_DIR: /detections
     secrets: [database_url, apns_key, fcm_service_account]
-    volumes: [./releases:/releases:ro, ./detections:/detections]
+    volumes:
+      # 1.9.0: writable, because the website publishes a release into it (docs/RUNBOOK.md
+      # "Publishing from the website"). The container runs as uid 1000: `chown 1000:1000 releases`
+      # once on the server, or an upload fails with EACCES.
+      - ./releases:/releases
+      - ./detections:/detections
     ports: ["127.0.0.1:8080:8080"]
 
   backup:

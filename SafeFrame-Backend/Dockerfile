@@ -13,6 +13,8 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY drizzle ./drizzle
+# The download page and the operator's upload page (relay 1.9.0). Resolved as dist/../web.
+COPY web ./web
 COPY package.json ./
 USER node
 EXPOSE 8080

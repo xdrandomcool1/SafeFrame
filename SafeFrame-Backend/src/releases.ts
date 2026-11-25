@@ -52,15 +52,30 @@ const rolloutSchema = z
   })
   .strict();
 
+/**
+ * Relay 1.9.0 (docs/RUNBOOK.md "Universal APK"): the download page's build. It carries every ABI so
+ * it installs anywhere, while the self-update keeps getting the smaller arm-only APK. Same version
+ * as the stable release; the publish endpoint refuses a mismatch.
+ */
+const universalSchema = z
+  .object({
+    file: releaseFields.file,
+    sha256: releaseFields.sha256,
+    size: releaseFields.size,
+  })
+  .strict();
+
 const manifestSchema = z
   .object({
     ...releaseFields,
+    universal: universalSchema.optional(),
     canary: canarySchema.optional(),
     rollout: rolloutSchema.optional(),
   })
   .strict();
 
 export type Release = z.infer<z.ZodObject<typeof releaseFields>>;
+export type UniversalRelease = z.infer<typeof universalSchema>;
 export type CanaryRelease = z.infer<typeof canarySchema>;
 export type Rollout = z.infer<typeof rolloutSchema>;
 
@@ -71,6 +86,8 @@ export interface Releases {
   canary: CanaryRelease | null;
   /** The percentage rollout of the canary, when the manifest asks for one. */
   rollout: Rollout | null;
+  /** 1.9.0: the all-ABI build the download page hands out, when one is published. */
+  universal: UniversalRelease | null;
 }
 
 export interface ReleaseSource {
@@ -83,15 +100,18 @@ export interface ReleaseSource {
   releaseFor(deviceId: string | null): Promise<Release | null>;
   /** The release (stable or canary) with this version code, for the APK download. */
   byVersionCode(versionCode: number): Promise<Release | null>;
+  /** 1.9.0: the all-ABI build of this version code, for the download page. */
+  universalByVersionCode(versionCode: number): Promise<UniversalRelease | null>;
   /**
    * Relay 1.8.0: `latest.json`'s mtime and size, so an ETag follows the file instead of the answer
    * body. Null when nothing is published.
    */
   version(): Promise<string | null>;
-  open(release: Release): ReadStream;
+  /** Streams an APK; anything with a `file` in the releases directory. */
+  open(release: { file: string }): ReadStream;
 }
 
-const NONE: Releases = { stable: null, canary: null, rollout: null };
+const NONE: Releases = { stable: null, canary: null, rollout: null, universal: null };
 
 /**
  * Relay 1.8.0: the bucket (0..99) a device falls in, from SHA-256 of its id. Deterministic, so a
@@ -108,7 +128,7 @@ export function releasesFrom(dir: string): ReleaseSource {
   let cached: { mtimeMs: number; releases: Releases } | undefined;
 
   // The APK must be there in full: a half-copied upload is not offered.
-  async function complete<T extends Release>(r: T | undefined): Promise<T | null> {
+  async function complete<T extends { file: string; size: number }>(r: T | undefined): Promise<T | null> {
     if (!r) return null;
     const apk = await stat(join(dir, r.file)).catch(() => null);
     return apk?.isFile() && apk.size === r.size ? r : null;
@@ -123,8 +143,15 @@ export function releasesFrom(dir: string): ReleaseSource {
     try {
       const parsed = manifestSchema.safeParse(JSON.parse(await readFile(manifestPath, 'utf8')));
       if (parsed.success) {
-        const { canary, rollout, ...stable } = parsed.data;
-        result = { stable: await complete(stable), canary: await complete(canary), rollout: rollout ?? null };
+        // `universal` is not part of releaseFields, so it must not end up in `stable`.
+        const { canary, rollout, universal, ...stable } = parsed.data;
+        result = {
+          stable: await complete(stable),
+          canary: await complete(canary),
+          rollout: rollout ?? null,
+          // The page's build is optional and never a reason to withhold the update.
+          universal: universal && (await complete(universal)) ? universal : null,
+        };
         allComplete = result.stable !== null && (canary === undefined || result.canary !== null);
       }
     } catch {
@@ -160,6 +187,11 @@ export function releasesFrom(dir: string): ReleaseSource {
       if (stable?.versionCode === versionCode) return stable;
       if (canary?.versionCode === versionCode) return canary;
       return null;
+    },
+    async universalByVersionCode(versionCode) {
+      const { stable, universal } = await releases();
+      // Only the stable version has one: a canary is for listed test phones, which self-update.
+      return universal && stable?.versionCode === versionCode ? universal : null;
     },
     async version() {
       const info = await stat(manifestPath).catch(() => null);

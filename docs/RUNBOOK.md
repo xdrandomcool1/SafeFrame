@@ -13,6 +13,7 @@ no content; devices re-register and re-pair.
 | `secrets/fcm_service_account.json` | Docker secrets | FCM HTTP v1 |
 | `secrets/cloudflare_tunnel_token` | Docker secrets | Cloudflare Tunnel (profile `tunnel`) |
 | `SAFEFRAME_API_BASE_URL` | `.env`, app build config | Public URL; never hard-coded |
+| `SAFEFRAME_ADMIN_TOKEN` | `.env` (relay 1.9.0) | Publishing a release from the website; empty = no `/admin` |
 | `REGISTRY`, `REGISTRY_USER`, `REGISTRY_PASSWORD` | Codemagic env group `backend` | Image push |
 
 `secrets/` and `.env` are gitignored. Never commit them.
@@ -20,7 +21,9 @@ no content; devices re-register and re-pair.
 ## First deploy (Proxmox VM / LXC with Docker)
 
 1. Cloudflare Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Copy the token.
-   Public hostname: `api.<your-domain>` → service `HTTP`, URL `api:8080`.
+   Public hostname: `api.<your-domain>` → service `HTTP`, URL `api:8080`. Since relay 1.9.0 add a
+   second public hostname on the same tunnel for the website: `safeframe.csg.technology` →
+   `HTTP` → `api:8080` (the download page and `/admin`).
 2. On the Docker host:
 
 ```bash
@@ -93,9 +96,10 @@ SafeFrame-Backend/scripts/deploy-relay.sh             # host prxmox, container 1
 SafeFrame-Backend/scripts/deploy-relay.sh --host prxmox --ct 133 --dir /path/to/SafeFrame-Backend
 ```
 
-1. Tars only what the image needs: `src drizzle package.json package-lock.json tsconfig*.json
-   drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts`.
-   Never `secrets/`, `.env`, `releases/`, `detections/` or `backups/`.
+1. Tars only what the image needs: `src web drizzle package.json package-lock.json tsconfig*.json
+   drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts`
+   (`web` is the download page, relay 1.9.0). Never `secrets/`, `.env`, `releases/`, `detections/`
+   or `backups/`.
 2. `scp` to the node, `pct push 133` into the container. The relay directory is read from the
    running api container's compose labels (`--dir` overrides).
 3. In the container: the files it will replace go to `<dir>/.bak_<timestamp>.tgz`, the running
@@ -167,16 +171,126 @@ apksigner verify --verbose --print-certs SafeFrame-v2.6.0.apk   # v3 true, signe
 From 2.2.0 the Android app updates itself from this relay. Phones on 2.1.0 or older have no
 updater: install 2.2.0 on them by hand once; every later version arrives on its own.
 
+Two ways to publish, both ending in the same `releases/` directory on the server:
+
+| | when | how |
+| --- | --- | --- |
+| Website (relay 1.9.0+) | the normal way, from any machine | `https://safeframe.csg.technology/admin`, see "Publishing from the website" |
+| `gradlew publishUpdate` | offline, or a canary | below |
+
 1. Raise `versionCode` / `versionName` in `SafeFrame-Android/app/build.gradle.kts`.
 2. On the build PC: `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."`. It builds
    the signed release APK and writes it with `latest.json` (versionCode, SHA-256, size) to
    `dist/update/`.
 3. Copy both files into `releases/` next to `docker-compose.yml` on the server. Copy the APK first,
    `latest.json` last (the relay offers a release only once the APK is complete). Old APKs can go.
-   No restart is needed; `releases/` is mounted read-only at `/releases` (`SAFEFRAME_RELEASES_DIR`).
+   No restart is needed.
 4. Check: `curl https://<api>/app/android/latest`.
 
 A stable `publishUpdate` replaces `latest.json` and so ends any canary (below).
+
+The APKs are copied to the repository root and `Z:\APKs` **after** signing
+(`gradle/rotate-signing.gradle`): before 2.9.0 the copy ran in `assembleRelease`'s `doLast`, which
+is *before* `rotateReleaseSigning`, so the root copy was an old-key-only APK that a 2.6.0+ phone
+refuses to install. Never hand out an APK from `app/build/outputs/apk/release/` that was not run
+through the rotation task.
+
+Every build type has its own file name since 2.9.0, because all three land in the same directories:
+
+| build | file | ABIs | use |
+| --- | --- | --- | --- |
+| `release` | `SafeFrame-v<version>.apk` | arm64, armv7 | what phones self-update to |
+| `universal` | `SafeFrame-v<version>-universal.apk` | arm64, armv7, x86_64 | the download page |
+| `debug` | `SafeFrame-v<version>-debug.apk` | arm64, armv7, x86_64 | emulator only, no R8 |
+
+The debug build is signed with the release key too (so it can replace a release install), which is
+why it needs its own name: before 2.9.0 `assembleDebug` silently overwrote the release APK in the
+repository root.
+
+## Universal APK (app 2.9.0+)
+
+`./gradlew :app:assembleUniversal` builds `SafeFrame-v<version>-universal.apk`: the same app with
+`arm64-v8a` + `armeabi-v7a` + `x86_64`, signed with the same key and lineage. It is what the
+download page hands out, because someone following a link should not have to know their phone's
+CPU — and because the emulator is x86_64.
+
+The self-update keeps getting the arm-only `release` APK (2.8.0's reason: one ONNX Runtime copy per
+ABI, ~27 MB each). Both builds share `versionCode`/`versionName`; the relay refuses a universal
+upload whose version differs from the published release, so the page and the updater can never
+disagree about what a version number means.
+
+## Download page (relay 1.9.0+)
+
+`https://safeframe.csg.technology/` is served by the relay itself (`web/`, in the image). It shows
+the current version, the size and the SHA-256, and links to `/app/android/universal/<versionCode>`.
+`GET /app/android/download` is the JSON behind it.
+
+Deploy it like any relay change (`scripts/deploy-relay.sh`), then add a public hostname
+`safeframe.csg.technology` → `HTTP` → `api:8080` on the same tunnel. No new container: the site and
+the API share one process, so a release and the page offering it cannot drift apart.
+
+The routing lives **Cloudflare-side** (the `cloudflared` container runs with a token, so the tunnel
+config is not in `docker-compose.yml`). Edit it with the Cloudflare MCP or the dashboard:
+`GET`/`PUT /accounts/{accountId}/cfd_tunnel/{tunnelId}/configurations`, then a proxied CNAME
+`safeframe` → `<tunnelId>.cfargotunnel.com` in the zone. Both hostnames share one ingress list; the
+final `http_status:404` catch-all must stay last.
+
+### This deployment (2026-11-25)
+
+| | |
+| --- | --- |
+| Account | `61e2b77f23722f81ead816aa1cc09a79` |
+| Zone `csg.technology` | `8862257d3d3b485a6660e88a5c714d93` |
+| Tunnel `safeframe` | `d2d7f436-2754-470b-b1d1-d252775d873c` |
+| Hosts on it | `safeframe-api.csg.technology`, `safeframe.csg.technology` → `http://api:8080` |
+| Relay | Proxmox `prxmox`, CT 133, `/opt/safeframe/SafeFrame-Backend` |
+
+## Publishing from the website (relay 1.9.0+)
+
+Set `SAFEFRAME_ADMIN_TOKEN` (32+ characters, `openssl rand -base64 36`) in the relay's `.env`, then
+`docker compose up -d api`. Without it `/admin` answers 404 and nothing else changes.
+
+One-time, on the server: the `releases/` volume is writable since 1.9.0, and the container runs as
+uid 1000 —
+
+```bash
+chown -R 1000:1000 releases     # otherwise an upload fails with EACCES
+```
+
+Then, on `https://safeframe.csg.technology/admin`:
+
+1. Paste the token (kept in the browser's local storage; "Kilépés" forgets it).
+2. Upload the **release** APK (`SafeFrame-v<version>.apk` from the rotation task), with a note that
+   the download page shows. This is what phones self-update to.
+3. Upload the **universal** APK (`SafeFrame-v<version>-universal.apk`) from the same version. The
+   download page starts offering it at once.
+
+The relay reads `package`, `versionCode` and `versionName` out of the uploaded APK itself
+(`src/apk.ts`), so a typed-in version cannot be wrong, and it refuses: a different package, a
+downgrade, a second build under a version number already in use, and a universal upload that does
+not match the published release. It does **not** verify the signature — the phone does that
+(`AppUpdater.signedLikeMe`) before PackageInstaller ever sees the file; the relay's job is to serve
+bytes the right phones will accept.
+
+`latest.json` is replaced atomically (temp file, fsync, rename), so a phone polling mid-publish
+gets either the old or the new answer, never half of one. APKs the manifest no longer mentions are
+deleted after a successful publish.
+
+Same thing from a script:
+
+```bash
+curl -fsS -X POST https://safeframe.csg.technology/admin/releases/release \
+  -H "authorization: Bearer $SAFEFRAME_ADMIN_TOKEN" \
+  -F "apk=@SafeFrame-Android/app/build/outputs/apk/release/SafeFrame-v2.9.0.apk" \
+  -F "notes=2.9.0: univerzális APK, webes feltöltés"
+curl -fsS -X POST https://safeframe.csg.technology/admin/releases/universal \
+  -H "authorization: Bearer $SAFEFRAME_ADMIN_TOKEN" \
+  -F "apk=@SafeFrame-Android/app/build/outputs/apk/universal/SafeFrame-v2.9.0-universal.apk"
+```
+
+A canary or a percentage rollout still needs `gradlew publishUpdate` (or editing `latest.json`):
+the website publishes to everyone. A stable upload from the website clears any canary, like a
+stable `publishUpdate` does.
 
 ## Canary release (app 2.5.0+, relay 1.5.0+)
 

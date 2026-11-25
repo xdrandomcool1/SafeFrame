@@ -39,6 +39,12 @@ const schema = z.object({
    * this many; 30 when unset, at least 2 so a running summary can still read today and yesterday.
    */
   detectionsRetentionDays: z.coerce.number().int().min(2).max(365).default(30),
+  /**
+   * 1.9.0: the operator token for publishing a release from the website (docs/RUNBOOK.md
+   * "Publishing from the website"). Unset = the upload endpoints answer 404, so a relay without it
+   * behaves exactly as before.
+   */
+  adminToken: z.string().min(32).optional(),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -68,6 +74,7 @@ export function loadConfig(env = process.env): Config {
     rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE || undefined,
     detectionsRatePerMinute: env.SAFEFRAME_DETECTIONS_RATE_PER_MINUTE || undefined,
     detectionsRetentionDays: env.SAFEFRAME_DETECTIONS_RETENTION_DAYS || undefined,
+    adminToken: secret('SAFEFRAME_ADMIN_TOKEN'),
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

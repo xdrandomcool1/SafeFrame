@@ -1,19 +1,23 @@
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, statfs, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
 import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
 import type { GoogleVerifier } from './google.js';
+import { describeReleases, publishRelease, PublishError, type Channel } from './publish.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
 import type { RemoteConfigSource } from './remoteConfig.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -32,6 +36,8 @@ export const LIMITS = {
   detectionsPerMinute: 12,
   /** 1.8.0: below this much free space in the releases directory a publish would fail. */
   minFreeBytes: 64 * 1024 * 1024,
+  /** 1.9.0: the largest APK the website accepts (the universal build is ~155 MB). */
+  uploadBytes: 300 * 1024 * 1024,
 };
 
 /** 1.7.0: a weak ETag of a JSON body, so phones polling an unchanged answer get a 304. */
@@ -76,6 +82,26 @@ export function requestIdFrom(header: unknown): string {
   return typeof header === 'string' && /^[A-Za-z0-9._-]{8,64}$/.test(header) ? header : randomUUID();
 }
 
+/**
+ * `/admin` on a relay without SAFEFRAME_ADMIN_TOKEN. A page, not a JSON error: whoever followed the
+ * link is a person, and the reason is a configuration choice, not a fault.
+ */
+function adminDisabledPage(): string {
+  return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>SafeFrame — feltöltés kikapcsolva</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body><div class="wrap"><main>
+<p class="eyebrow">Kiadás</p>
+<h1>A feltöltés <em>nincs</em> bekapcsolva.</h1>
+<p class="lede">Ezen a szerveren nincs beállítva a <code class="mono">SAFEFRAME_ADMIN_TOKEN</code>,
+ezért nincs webes feltöltő. A kiadás ilyenkor a régi úton megy: <code class="mono">gradlew
+publishUpdate</code>, majd a két fájl a szerver <code class="mono">releases/</code> könyvtárába
+(docs/RUNBOOK.md).</p>
+<p><a class="btn ghost" href="/">Vissza a letöltő oldalra</a></p>
+</main></div></body></html>`;
+}
+
 export interface AppDeps {
   store: Store;
   push: PushSender;
@@ -94,6 +120,13 @@ export interface AppDeps {
   remoteConfig?: RemoteConfigSource;
   /** Detection log for threshold tuning; absent = `/debug/detections*` answer 404. */
   detections?: DetectionLog;
+  /**
+   * 1.9.0: the operator token that unlocks publishing a release from the website. Absent = the
+   * upload endpoints answer 404 and the site has no admin page.
+   */
+  adminToken?: string;
+  /** 1.9.0: an explicit directory for the site's static files (tests); default `web/`. */
+  webDir?: string;
 }
 
 declare module 'fastify' {
@@ -230,6 +263,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
+  // 1.9.0: release uploads (docs/RUNBOOK.md "Publishing from the website"). Attached only when the
+  // operator token is configured, so nothing changes on a relay that does not publish this way.
+  if (deps.adminToken) {
+    await app.register(multipart, {
+      limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 4, parts: 6 },
+    });
+  }
+
   await app.register(rateLimit, {
     max: deps.rateLimitPerMinute ?? 120,
     timeWindow: '1 minute',
@@ -237,6 +278,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const device = req.headers['x-sf-device'];
       return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
     },
+  });
+
+  // The website (relay 1.9.0): a static download page and the operator's upload page. Served from
+  // this service rather than a second one, so a release and the page that offers it cannot drift.
+  const webDir = deps.webDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
+  await app.register(fastifyStatic, {
+    root: webDir,
+    prefix: '/',
+    index: false,
+    // No directory listing, and no serving of anything outside these two files plus the assets.
+    serve: true,
+    // The pages are small and change with a deploy; the fonts and CSS are content-hashed by hand
+    // in the HTML (style.css), so a short cache keeps a release from needing a hard refresh.
+    maxAge: 0,
+  });
+  app.get('/', (req, reply) => reply.sendFile('index.html'));
+  app.get('/admin', async (req, reply) => {
+    // A relay without a token has no upload page: saying so is friendlier than a broken form.
+    if (!deps.adminToken) return reply.code(404).type('text/html; charset=utf-8').send(adminDisabledPage());
+    return reply.sendFile('admin.html');
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, req, reply) => {
@@ -312,6 +373,130 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     delete forPhones._comment;
     return sendCached(req, reply, forPhones, 'no-cache', etagOfVersion(version ?? 'none'));
   });
+
+  // --- the download page (relay 1.9.0, docs/RUNBOOK.md "Download page") ---
+  // The page's own build: all ABIs, so the link works on any phone and on an emulator.
+  app.get<{ Params: { versionCode: string } }>(
+    '/app/android/universal/:versionCode',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const code = /^\d{1,9}$/.test(req.params.versionCode) ? Number(req.params.versionCode) : -1;
+      const universal = code > 0 ? await deps.releases?.universalByVersionCode(code) : null;
+      if (!universal) throw new HttpError(404, 'no_release');
+      return reply
+        .header('content-type', 'application/vnd.android.package-archive')
+        .header('content-length', universal.size)
+        .header('content-disposition', `attachment; filename="${universal.file}"`)
+        .header('cache-control', 'public, max-age=31536000, immutable')
+        .send(deps.releases!.open(universal));
+    },
+  );
+
+  // What the download page shows. Public on purpose (the page is), and only what that page needs:
+  // a version, a size, a checksum. Never the canary, which is for listed test phones.
+  app.get('/app/android/download', async (req, reply) => {
+    const all = await deps.releases?.releases();
+    const stable = all?.stable;
+    if (!stable) throw new HttpError(404, 'no_release');
+    const universal = all?.universal ?? null;
+    // The universal APK carries the same version as the stable release, so the page can hand out
+    // either; without one (an older publish) it offers the self-update build.
+    const chosen = universal ?? stable;
+    return sendCached(
+      req,
+      reply,
+      {
+        versionCode: stable.versionCode,
+        versionName: stable.versionName,
+        notes: stable.notes ?? '',
+        file: chosen.file,
+        sha256: chosen.sha256,
+        size: chosen.size,
+        downloadPath: universal
+          ? `/app/android/universal/${stable.versionCode}`
+          : `/app/android/apk/${stable.versionCode}`,
+        abis: universal ? ['arm64-v8a', 'armeabi-v7a', 'x86_64'] : ['arm64-v8a', 'armeabi-v7a'],
+      },
+      'public, max-age=300',
+      etagOfVersion(`${stable.versionCode}-${chosen.sha256}`),
+    );
+  });
+
+  // --- publishing from the website (relay 1.9.0, docs/RUNBOOK.md "Publishing from the website") ---
+  // Everything under /admin needs the operator token. A missing token on the server disables the
+  // whole area (404), so a relay that never sets one is not an exposed upload endpoint.
+  async function requireAdmin(req: FastifyRequest) {
+    if (!deps.adminToken) throw new HttpError(404, 'admin_disabled');
+    const header = req.headers.authorization;
+    const given = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    // Constant-time even on a length mismatch: compare digests, never the raw strings.
+    const ok = timingSafeEqual(sha256(given), sha256(deps.adminToken));
+    if (!ok) throw new HttpError(401, 'unauthorized');
+  }
+
+  app.get('/admin/releases', async (req) => {
+    await requireAdmin(req);
+    const dir = deps.releases?.dir;
+    return { admin: true, current: dir ? await describeReleases(dir) : null };
+  });
+
+  app.post<{ Params: { channel: string } }>(
+    '/admin/releases/:channel',
+    {
+      // An APK is tens of megabytes; the global 64 KB body limit is for signed JSON requests.
+      bodyLimit: LIMITS.uploadBytes,
+      config: { rateLimit: { max: 6, timeWindow: '1 minute', groupId: 'admin' } },
+    },
+    async (req, reply) => {
+      await requireAdmin(req);
+      const dir = deps.releases?.dir;
+      if (!dir) throw new HttpError(404, 'no_release');
+      const channel = req.params.channel as Channel;
+      if (channel !== 'release' && channel !== 'universal') throw new HttpError(400, 'bad_channel');
+      if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
+
+      // The APK is read into memory (the universal build is ~155 MB, the cap is 300 MB): writing it
+      // to disk first would leave a half-written release behind on any later error, and the
+      // manifest is what makes a file visible to phones anyway.
+      let bytes: Buffer | null = null;
+      let fileName: string | undefined;
+      let notes: string | undefined;
+      for await (const part of req.parts()) {
+        if (part.type === 'file') {
+          if (part.fieldname !== 'apk') {
+            part.file.resume();
+            continue;
+          }
+          bytes = await part.toBuffer();
+          fileName = part.filename;
+        } else if (part.fieldname === 'notes' && typeof part.value === 'string') {
+          notes = part.value;
+        }
+      }
+      if (!bytes) throw new HttpError(400, 'empty_file');
+
+      try {
+        const published = await publishRelease(dir, {
+          channel,
+          bytes,
+          fileName,
+          notes: channel === 'release' ? notes : undefined,
+        });
+        return reply.status(201).send({
+          versionCode: published.versionCode,
+          versionName: published.versionName,
+          channel: published.channel,
+          file: published.file,
+          sha256: published.sha256,
+          size: published.size,
+          abis: published.abis,
+        });
+      } catch (e) {
+        if (e instanceof PublishError) throw new HttpError(e.status, e.code);
+        throw e;
+      }
+    },
+  );
 
   // --- signed-request auth ---
   async function checkSignature(req: FastifyRequest, ed25519Public: string): Promise<string> {

@@ -121,4 +121,39 @@ PATH_FIELD="$(json_field "$BODY" path)"
 [ "$PATH_FIELD" = "/app/android/apk/$APP_CODE" ] || fail "/app/android/latest path is '$PATH_FIELD', expected /app/android/apk/$APP_CODE"
 log "  ok  /app/android/latest 200, stable app $APP_NAME (versionCode $APP_CODE)"
 
+# --- 5. the website (relay 1.9.0) ---
+OUT="$(fetch "$BASE/")"
+CODE="$(printf '%s' "$OUT" | head -1)"
+BODY="$(printf '%s' "$OUT" | tail -n +2)"
+case "$CODE" in
+  200)
+    case "$BODY" in
+      *SafeFrame*) log "  ok  / 200, the download page is served" ;;
+      *) fail "/ answered 200 but it is not the download page: $(printf '%s' "$BODY" | head -c 120)" ;;
+    esac
+    ;;
+  404) log "  --  / 404: the relay predates 1.9.0 (no website in the image)" ;;
+  *)   fail "/ answered $CODE: $(printf '%s' "$BODY" | head -c 200)" ;;
+esac
+
+# --- 6. /app/android/download, the page's own JSON ---
+OUT="$(fetch "$BASE/app/android/download")"
+CODE="$(printf '%s' "$OUT" | head -1)"
+BODY="$(printf '%s' "$OUT" | tail -n +2)"
+case "$CODE" in
+  200)
+    DL_CODE="$(json_field "$BODY" versionCode)"
+    DL_PATH="$(json_field "$BODY" downloadPath)"
+    # The page and the self-update must offer the same version, or two people get two "latest"es.
+    [ "$DL_CODE" = "$APP_CODE" ] || fail "/app/android/download says versionCode $DL_CODE, /latest says $APP_CODE"
+    case "$DL_PATH" in
+      /app/android/universal/*|/app/android/apk/*) ;;
+      *) fail "/app/android/download downloadPath is '$DL_PATH'" ;;
+    esac
+    log "  ok  /app/android/download 200, versionCode $DL_CODE via $DL_PATH"
+    ;;
+  404) log "  --  /app/android/download 404: nothing published yet, or the relay predates 1.9.0" ;;
+  *)   fail "/app/android/download answered $CODE: $BODY" ;;
+esac
+
 log "all checks passed"
