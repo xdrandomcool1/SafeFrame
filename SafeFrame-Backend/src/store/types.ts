@@ -99,5 +99,7 @@ export interface Store {
 
   /** TTL purge: expired pairings, nonces, messages, and messages every recipient acked. */
   purge(now: number): Promise<{ pairings: number; nonces: number; messages: number }>;
+  /** Relay 1.7.0 (`GET /ready`): throws when the database cannot be reached. */
+  ping(): Promise<void>;
   close(): Promise<void>;
 }

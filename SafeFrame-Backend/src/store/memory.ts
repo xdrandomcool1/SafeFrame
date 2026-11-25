@@ -140,5 +140,6 @@ export class MemoryStore implements Store {
     return { pairings, nonces, messages: before - this.messages.length };
   }
 
+  async ping() {}
   async close() {}
 }

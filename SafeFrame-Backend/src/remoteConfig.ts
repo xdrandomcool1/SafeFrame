@@ -10,6 +10,8 @@ import { z } from 'zod';
  */
 export const remoteConfigSchema = z
   .object({
+    /** Relay 1.7.0: a note for whoever edits the file ("why TikTok +0.25"); the app ignores it. */
+    _comment: z.string().max(500).optional(),
     /** Added to the class threshold for boxes under smallBoxArea. App limit 0..0.3. */
     smallBoxBoost: z.number().min(0).max(0.3).optional(),
     /** Share of the screen under which a box is "small". App limit 0..0.02. */

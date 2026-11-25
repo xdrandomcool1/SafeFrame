@@ -1,15 +1,17 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import rateLimit from '@fastify/rate-limit';
-import { Counter, Registry, collectDefaultMetrics } from 'prom-client';
+import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
 import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
 import type { GoogleVerifier } from './google.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
 import type { RemoteConfigSource } from './remoteConfig.js';
-import { detectionBatchSchema, summaryText, type DetectionLog } from './telemetry.js';
+import { detectionBatchSchema, summaryCsv, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
+
+export const VERSION = '1.7.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -20,7 +22,30 @@ export const LIMITS = {
   bodyBytes: 64 * 1024,
   envelopeBytes: 16 * 1024,
   fetchLimit: 200,
+  /** 1.7.0: an envelope stamped further ahead than this is refused (a phone's clock gone wild). */
+  envelopeFutureMs: 24 * 3600_000,
+  /** 1.7.0: per device per minute on the pairing endpoints (code guessing is also capped per session). */
+  pairingPerMinute: 20,
 };
+
+/** 1.7.0: a weak ETag of a JSON body, so phones polling an unchanged answer get a 304. */
+export function etagOf(body: string): string {
+  return `W/"${sha256(body).toString('base64url').slice(0, 22)}"`;
+}
+
+/** Sends [body] as JSON with an ETag, or a bodiless 304 when the client already has it. */
+function sendCached(req: FastifyRequest, reply: FastifyReply, body: unknown, cacheControl: string) {
+  const json = JSON.stringify(body);
+  const tag = etagOf(json);
+  reply.header('etag', tag).header('cache-control', cacheControl);
+  if (req.headers['if-none-match'] === tag) return reply.code(304).send();
+  return reply.type('application/json; charset=utf-8').send(json);
+}
+
+/** An incoming x-request-id is kept when it is short and plain, otherwise a new one is made. */
+export function requestIdFrom(header: unknown): string {
+  return typeof header === 'string' && /^[A-Za-z0-9._-]{8,64}$/.test(header) ? header : randomUUID();
+}
 
 export interface AppDeps {
   store: Store;
@@ -44,6 +69,10 @@ declare module 'fastify' {
   interface FastifyRequest {
     rawBody?: Buffer;
     device?: DeviceRow;
+  }
+  interface FastifyInstance {
+    /** 1.7.0: counts what the TTL purge removed (safeframe_purged_total). */
+    recordPurge(result: Record<string, number>): void;
   }
 }
 
@@ -85,9 +114,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { store, push } = deps;
   const now = deps.now ?? Date.now;
 
+  const startedAt = now();
   const app = Fastify({
     bodyLimit: LIMITS.bodyBytes,
     trustProxy: deps.trustProxy ?? true,
+    // 1.7.0: one id per request, echoed back, so a phone's error can be found in the log.
+    genReqId: (req) => requestIdFrom(req.headers['x-request-id']),
     // Structured logs without bodies, headers or push tokens.
     logger: deps.logger
       ? {
@@ -115,9 +147,46 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registers: [registry],
   });
   const relayed = new Counter({ name: 'safeframe_messages_total', help: 'Envelopes accepted', registers: [registry] });
-  app.addHook('onResponse', async (req, reply) => {
-    requests.inc({ route: req.routeOptions?.url ?? 'unknown', status: reply.statusCode });
+  const durations = new Histogram({
+    name: 'safeframe_http_request_duration_seconds',
+    help: 'HTTP request duration by route',
+    labelNames: ['route'],
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+    registers: [registry],
   });
+  const pairings = new Counter({
+    name: 'safeframe_pairing_total',
+    help: 'Pairing steps by result',
+    labelNames: ['step', 'result'],
+    registers: [registry],
+  });
+  const purged = new Counter({
+    name: 'safeframe_purged_total',
+    help: 'Rows removed by the TTL purge, by kind',
+    labelNames: ['kind'],
+    registers: [registry],
+  });
+  // Exposed for server.ts, which runs the purge loop.
+  app.decorate('recordPurge', (r: Record<string, number>) => {
+    for (const [kind, n] of Object.entries(r)) if (n > 0) purged.inc({ kind }, n);
+  });
+  app.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions?.url ?? 'unknown';
+    requests.inc({ route, status: reply.statusCode });
+    durations.observe({ route }, reply.elapsedTime / 1000);
+  });
+
+  // 1.7.0: the API is never framed, sniffed or cached by a proxy unless a route says otherwise.
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('x-request-id', req.id);
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('x-frame-options', 'DENY');
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'not_found' }));
 
   // Keep the raw bytes: the signature covers the body hash.
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body: Buffer, done) => {
@@ -166,14 +235,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     const release = await deps.releases?.releaseFor(deviceId);
     if (!release) throw new HttpError(404, 'no_release');
-    return reply.header('cache-control', 'private, no-cache').send({
+    return sendCached(req, reply, {
       versionCode: release.versionCode,
       versionName: release.versionName,
       sha256: release.sha256,
       size: release.size,
       notes: release.notes ?? '',
       path: `/app/android/apk/${release.versionCode}`,
-    });
+    }, 'private, no-cache');
   });
 
   app.get<{ Params: { versionCode: string } }>(
@@ -197,7 +266,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/app/android/config', async (req, reply) => {
     const config = await deps.remoteConfig?.get();
     if (!config) throw new HttpError(404, 'no_config');
-    return reply.header('cache-control', 'no-cache').send(config);
+    // The operator's note stays on the server.
+    const { _comment: _note, ...forPhones } = config;
+    return sendCached(req, reply, forPhones, 'no-cache');
   });
 
   // --- signed-request auth ---
@@ -240,7 +311,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // --- public ---
-  app.get('/health', async () => ({ ok: true, version: '1.6.0' }));
+  app.get('/health', async () => ({ ok: true, version: VERSION, uptimeSeconds: Math.floor((now() - startedAt) / 1000) }));
+  // 1.7.0: ready = the database answers too (for Docker / Uptime Kuma); /health stays a pure liveness check.
+  app.get('/ready', async (req, reply) => {
+    try {
+      await store.ping();
+      return { ok: true };
+    } catch {
+      return reply.code(503).send({ ok: false, error: 'store_unavailable' });
+    }
+  });
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
@@ -265,12 +345,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         z.object({
           days: z.coerce.number().int().min(1).max(30).default(7),
           app: z.string().max(128).optional(),
-          format: z.enum(['json', 'text']).default('json'),
+          format: z.enum(['json', 'text', 'csv']).default('json'),
         }),
         req.query,
       );
       const summary = await deps.detections.summary(q.days, q.app, now());
       if (q.format === 'text') return reply.type('text/plain; charset=utf-8').send(summaryText(summary));
+      if (q.format === 'csv') return reply.type('text/csv; charset=utf-8').send(summaryCsv(summary));
       return summary;
     },
   );
@@ -323,8 +404,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // --- pairing ---
-  app.post('/pairing', async (req, reply) => {
+  const pairingLimit = { config: { rateLimit: { max: LIMITS.pairingPerMinute, timeWindow: '1 minute' } } };
+  app.post('/pairing', pairingLimit, async (req, reply) => {
     const child = await auth(req);
+    pairings.inc({ step: 'create', result: 'ok' });
     const sid = b64u.encode(randomBytes(16));
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const expiresAt = now() + LIMITS.pairingTtlMs;
@@ -351,7 +434,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return p;
   }
 
-  app.post<{ Params: { sid: string } }>('/pairing/:sid/claim', async (req, reply) => {
+  app.post<{ Params: { sid: string } }>('/pairing/:sid/claim', pairingLimit, async (req, reply) => {
     const parent = await auth(req);
     const body = parse(z.object({ code: z.string().regex(/^\d{6}$/), wrappedFamilyKey: b64uBlob.optional() }), req.body);
     const p = await livePairing(req.params.sid);
@@ -361,6 +444,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const expected = Buffer.from(p.codeHash, 'hex');
     const given = Buffer.from(codeHash(p.sid, body.code), 'hex');
     if (!timingSafeEqual(expected, given)) {
+      pairings.inc({ step: 'claim', result: 'wrong_code' });
       const attempts = p.attempts + 1;
       if (attempts >= LIMITS.pairingMaxAttempts) await store.deletePairing(p.sid);
       else await store.updatePairing(p.sid, { attempts });
@@ -393,6 +477,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
     });
     const child = await store.getDevice(p.childDeviceId);
+    pairings.inc({ step: 'claim', result: 'ok' });
     return reply.send({
       familyId,
       childSuppliesKey: !body.wrappedFamilyKey,
@@ -432,6 +517,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // Single use: once confirmed it can never be claimed or confirmed again; the row only
     // lingers (until its 10-minute TTL) so the parent can fetch a child-supplied key.
     await store.updatePairing(p.sid, { status: 'confirmed', wrappedKeyFromChild: body.wrappedFamilyKey ?? null });
+    pairings.inc({ step: 'confirm', result: 'ok' });
     return reply.send({ familyId: p.familyId });
   });
 
@@ -463,6 +549,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { members } = await requireMember(req.params.id, device.id);
     const env = parse(envelopeSchema, req.body);
     if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
+    // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
+    if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
     const envelopeJson = JSON.stringify(env);
     if (envelopeJson.length > LIMITS.envelopeBytes) throw new HttpError(413, 'too_large');
 
@@ -507,6 +595,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return {
         messages: rows.map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
         next: rows.at(-1)?.cursor ?? q.since,
+        // 1.7.0: a full page means there may be more; older apps ignore the field.
+        more: rows.length === q.limit,
       };
     },
   );

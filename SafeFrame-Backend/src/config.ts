@@ -30,6 +30,8 @@ const schema = z.object({
   releasesDir: z.string().optional(),
   /** Directory for the detection log (threshold tuning); unset = off. */
   detectionsDir: z.string().optional(),
+  /** 1.7.0: requests per device (or IP) per minute; 120 when unset. */
+  rateLimitPerMinute: z.coerce.number().int().min(10).max(10_000).default(120),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -56,6 +58,7 @@ export function loadConfig(env = process.env): Config {
     fcm: fcmJson ? { serviceAccountJson: fcmJson } : undefined,
     releasesDir: env.SAFEFRAME_RELEASES_DIR || undefined,
     detectionsDir: env.SAFEFRAME_DETECTIONS_DIR || undefined,
+    rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE || undefined,
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

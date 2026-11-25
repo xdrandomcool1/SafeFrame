@@ -140,6 +140,9 @@ export class PgStore implements Store {
     return { pairings: p.length, nonces: n.length, messages: m.length };
   }
 
+  async ping() {
+    await this.client`select 1`;
+  }
   async close() {
     await this.client.end({ timeout: 5 });
   }

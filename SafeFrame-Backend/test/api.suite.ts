@@ -34,7 +34,8 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
 
     it('serves health without auth', async () => {
       const res = await app.inject({ method: 'GET', url: '/health' });
-      expect(res.json()).toEqual({ ok: true, version: '1.6.0' });
+      expect(res.json()).toMatchObject({ ok: true, version: '1.7.0' });
+      expect(typeof res.json().uptimeSeconds).toBe('number');
     });
 
     it('serves metrics on the host only, not through Cloudflare', async () => {
