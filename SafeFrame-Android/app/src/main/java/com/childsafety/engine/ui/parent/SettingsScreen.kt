@@ -11,6 +11,9 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NotificationImportant
 import androidx.compose.material.icons.outlined.QueryStats
@@ -55,7 +58,7 @@ import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY }
+private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY, PROOF, LEDGER, INTEGRITY }
 
 @Composable
 fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
@@ -75,6 +78,10 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
         }
         SettingsPage.CODE -> { BackupCodeScreen(restoreCode, onDone = { restoreCode = ""; back() }); return }
         SettingsPage.RELAY -> { RelayTransparencyScreen(onBack = back); return }
+        // 2.10.0: the competition screens, all behind the parent PIN.
+        SettingsPage.PROOF -> { ProofRoomScreen(onClose = back); return }
+        SettingsPage.LEDGER -> { LedgerScreen(onClose = back); return }
+        SettingsPage.INTEGRITY -> { IntegrityScreen(onClose = back); return }
         SettingsPage.MAIN -> Unit
     }
 
@@ -261,6 +268,37 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
         if (state.role == DeviceRole.PARENT) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
 
         DiagnosticsSection(state)
+
+        // 2.10.0: the proof screens. They exist to make the on-device claim checkable, so they sit
+        // with the diagnostics, not buried under the privacy texts.
+        InsetGroup(
+            header = stringResource(R.string.comp10_header),
+            footer = stringResource(R.string.comp10_footer)
+        ) {
+            GroupRow(
+                title = stringResource(R.string.comp10_proof_row),
+                subtitle = stringResource(R.string.comp10_proof_sub),
+                icon = Icons.Outlined.Science,
+                showChevron = true,
+                onClick = { page = SettingsPage.PROOF }
+            )
+            RowDivider()
+            GroupRow(
+                title = stringResource(R.string.comp10_ledger_row),
+                subtitle = stringResource(R.string.comp10_ledger_sub),
+                icon = Icons.Outlined.GridView,
+                showChevron = true,
+                onClick = { page = SettingsPage.LEDGER }
+            )
+            RowDivider()
+            GroupRow(
+                title = stringResource(R.string.comp10_integrity_row),
+                subtitle = stringResource(R.string.comp10_integrity_sub),
+                icon = Icons.Outlined.VerifiedUser,
+                showChevron = true,
+                onClick = { page = SettingsPage.INTEGRITY }
+            )
+        }
 
         InsetGroup(header = stringResource(R.string.settings_access_header), footer = stringResource(R.string.settings_access_footer)) {
             GroupRow(

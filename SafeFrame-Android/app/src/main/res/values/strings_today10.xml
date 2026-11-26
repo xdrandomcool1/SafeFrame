@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 "Ma" as the competition hero: one calm sentence at the top, the protection first,
+     a daily digest and a shareable weekly report.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon, no exclamation marks.
+     Keys prefixed today10_. -->
+<resources>
+    <!-- The one-sentence summary under the title -->
+    <string name="today10_summary_none">Ma nem történt semmi, amiről tudnod kellene.</string>
+    <string name="today10_summary_one">Ma egy jelzés érkezett.</string>
+    <string name="today10_summary_many">Ma %1$d jelzés érkezett.</string>
+
+    <!-- Protection first: the parent phone, the child's phone -->
+    <string name="today10_protection_off_title">A védelem ki van kapcsolva</string>
+    <string name="today10_protection_off_body">Amíg nincs bekapcsolva, a gyerek telefonján semmi nem takaródik el.</string>
+    <string name="today10_protection_start">Védelem bekapcsolása</string>
+    <string name="today10_protection_stopped_title">A védelem leállt a gyerek telefonján</string>
+    <string name="today10_protection_stopped_body">A beállítás be van kapcsolva, de a gyerek telefonján most nem fut. Ha újraindul, itt látszik.</string>
+    <string name="today10_protection_resend">Beállítások újraküldése</string>
+    <string name="today10_protection_unknown_body">A védelem be van kapcsolva. Amint a gyerek telefonja jelentkezik, itt látszik, hogy fut-e.</string>
+
+    <!-- Protection first: the parent view on the child's own phone -->
+    <string name="today10_protection_local_off_title">A védelem ezen a telefonon nem fut</string>
+    <string name="today10_protection_local_off_body">Amíg nem fut, semmi nem takaródik el a képernyőn.</string>
+    <string name="today10_protection_local_start">Védelem beindítása</string>
+
+    <!-- Daily digest: what happened today, at most three lines -->
+    <string name="today10_digest_header">Ma történt</string>
+    <plurals name="today10_digest_counts">
+        <item quantity="one">Ma %1$d jelzés érkezett: %2$s.</item>
+        <item quantity="other">Ma %1$d jelzés érkezett: %2$s.</item>
+    </plurals>
+    <string name="today10_digest_high">%1$d magas kockázatú</string>
+    <string name="today10_digest_medium">%1$d figyelmet érdemlő</string>
+    <string name="today10_digest_low">%1$d tájékoztató</string>
+    <string name="today10_digest_latest">Legutóbb: %1$s, %2$s.</string>
+    <plurals name="today10_digest_covered">
+        <item quantity="one">A védelem ma %1$d alkalommal takart el valamit.</item>
+        <item quantity="other">A védelem ma %1$d alkalommal takart el valamit.</item>
+    </plurals>
+    <string name="today10_digest_a11y">Mai összefoglaló: %1$s</string>
+
+    <!-- Weekly report sharing (plain text, no image, no file) -->
+    <string name="today10_week_share">Megosztás</string>
+    <string name="today10_week_share_chooser">Heti jelentés megosztása</string>
+    <string name="today10_week_share_subject">SafeFrame heti jelentés</string>
+</resources>

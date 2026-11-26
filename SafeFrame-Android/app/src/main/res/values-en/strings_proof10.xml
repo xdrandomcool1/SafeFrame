@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 competition, Proof Room: the real on-device detector on one picked photo, with the
+     numbers that decided every candidate box. English.
+     Same keys, same order as values/strings_proof10.xml. -->
+<resources>
+    <!-- Header -->
+    <string name="proof10_title">Proof room</string>
+    <string name="proof10_subtitle">Pick a photo: the phone analyses it and writes next to every candidate box what decided about it.</string>
+    <string name="proof10_offline">offline</string>
+    <string name="proof10_online">online</string>
+    <string name="proof10_privacy">the photo never leaves the phone</string>
+
+    <!-- Picker and states -->
+    <string name="proof10_pick">Choose a photo</string>
+    <string name="proof10_pick_again">Another photo</string>
+    <string name="proof10_pick_hint">Pick a photo from the gallery. The image lives only in the phone\'s memory: no file, no upload.</string>
+    <string name="proof10_running">running the model…</string>
+    <string name="proof10_running_body">The phone is analysing the image with the same model and the same rules it uses for the screen.</string>
+    <string name="proof10_unreadable_title">The image cannot be read</string>
+    <string name="proof10_unreadable_body">I could not open this file. Try another photo.</string>
+    <string name="proof10_failed_title">The model did not run</string>
+    <string name="proof10_failed_body">I could not analyse the image, so there is no result here. That does not mean the photo is fine.</string>
+    <string name="proof10_empty_title">No candidates</string>
+    <string name="proof10_empty_body">The model found no boxes on this photo. That does not mean the image is safe: only that it found nothing here.</string>
+
+    <!-- Canvas -->
+    <string name="proof10_canvas_a11y">The picked photo with %1$d candidate boxes.</string>
+    <string name="proof10_legend_masked">would mask</string>
+    <string name="proof10_legend_skipped">skipped</string>
+    <string name="proof10_legend_selected">selected</string>
+
+    <!-- Summary strip -->
+    <string name="proof10_sum_boxes">boxes</string>
+    <string name="proof10_sum_masked">masked</string>
+    <string name="proof10_sum_skipped">skipped</string>
+    <string name="proof10_sum_meta">%1$s · %2$d tiles · %3$d ms</string>
+
+    <!-- Selected box detail -->
+    <string name="proof10_detail_header">Selected box</string>
+    <string name="proof10_detail_hint">Tap a box on the photo and the numbers that decided it appear here.</string>
+    <string name="proof10_detail_title">#%1$d %2$s</string>
+    <string name="proof10_verdict_mask">%1$s · score %2$s · needs %3$s → %4$s</string>
+    <string name="proof10_verdict_compare">%1$s · %2$s %3$s · needs %4$s → %5$s</string>
+    <string name="proof10_verdict_reason">%1$s · score %2$s → %3$s</string>
+    <string name="proof10_verdict_max">%1$s · area %2$s · at most %3$s → %4$s</string>
+    <string name="proof10_note_always">bare genitalia or anus: from this score it always masks</string>
+    <string name="proof10_facts">skin %1$s · area %2$s</string>
+    <string name="proof10_measured_score">score</string>
+    <string name="proof10_measured_skin">skin</string>
+    <string name="proof10_measured_aspect">aspect</string>
+    <string name="proof10_unknown_value">?</string>
+
+    <!-- Skip histogram -->
+    <string name="proof10_hist_header">Why it was skipped</string>
+    <string name="proof10_hist_empty">Every candidate box would be masked.</string>
+    <string name="proof10_hist_chip">%1$s %2$d</string>
+
+    <!-- Decision tokens (same strings the detection log sends to the relay) -->
+    <string name="proof10_token_mask">masked</string>
+    <string name="proof10_token_below">below threshold</string>
+    <string name="proof10_token_skin">too little skin</string>
+    <string name="proof10_token_size">small box</string>
+    <string name="proof10_token_wait">waiting for confirm</string>
+    <string name="proof10_token_shape">line-shaped</string>
+    <string name="proof10_token_huge">huge box</string>
+    <string name="proof10_token_aspect">too wide</string>
+    <string name="proof10_token_flat">flat surface</string>
+    <string name="proof10_token_edge">full of edges</string>
+    <string name="proof10_token_chrome">in a bar</string>
+    <string name="proof10_token_unknown">unknown reason</string>
+
+    <!-- Receipt -->
+    <string name="proof10_receipt">Share the receipt</string>
+    <string name="proof10_receipt_chooser">Share the receipt</string>
+    <string name="proof10_receipt_hint">The receipt is text: model name and checksum, image size, time and the decision for every box. No image.</string>
+</resources>

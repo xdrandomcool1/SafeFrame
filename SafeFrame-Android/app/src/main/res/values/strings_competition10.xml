@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 competition screens: the settings entries that open the Proof Room, the Decision Ledger
+     and the Integrity screen. Hungarian (default). Keys prefixed comp10_. -->
+<resources>
+    <string name="comp10_header">Bizonyíték</string>
+    <string name="comp10_footer">Ezek a képernyők nem marketingre valók: mindegyik mér, és azt mutatja, amit mért.</string>
+
+    <string name="comp10_proof_row">Bizonyító szoba</string>
+    <string name="comp10_proof_sub">Válassz egy fotót, és nézd meg, mit dönt a modell — számmal, okkal</string>
+
+    <string name="comp10_ledger_row">Döntés-főkönyv</string>
+    <string name="comp10_ledger_sub">A mai döntések mind, egyenként, okkal</string>
+
+    <string name="comp10_integrity_row">Mérés és ujjlenyomat</string>
+    <string name="comp10_integrity_sub">Melyik modell fut, és hány byte ment ki ma a telefonról</string>
+</resources>

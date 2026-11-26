@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.10.0, the child's side. Same keys in the same order as values/strings_child10.xml.
+
+  Tone rules for these strings: calm, plain, no jargon, no exclamation marks, no moralising.
+  The child is not the suspect. Never say that the child did something wrong.
+-->
+<resources>
+
+    <!-- A: the "protected" pill. What the protection does, in one plain sentence. -->
+    <string name="child10_banner_active_title">This phone is looking out for your screen</string>
+    <string name="child10_banner_active_sub">This phone checks the pictures on the screen and covers what is not meant for you. The picture goes nowhere.</string>
+    <string name="child10_banner_active_a11y">This phone is looking out for your screen. This phone checks the pictures on the screen and covers what is not meant for you. The picture goes nowhere.</string>
+
+    <!-- B: the no-shame explanation of a mask, on the transparency screen. -->
+    <string name="child10_explain_header">If something got covered</string>
+    <string name="child10_explain_title">This is not a punishment</string>
+    <string name="child10_explain_intro">Sometimes a black plate goes over a picture. It is not about you, and there is nothing to be ashamed of.</string>
+    <string name="child10_explain_what_title">What happened</string>
+    <string name="child10_explain_what_body">The phone looked at the picture on the screen and found something that is not meant for you. So it covered it.</string>
+    <string name="child10_explain_never_title">The picture was not kept</string>
+    <string name="child10_explain_never_body">No image was made of it, nothing left the phone, and nobody sees it. Only the cover is visible.</string>
+    <string name="child10_explain_next_title">If you want to keep watching</string>
+    <string name="child10_explain_next_body">You can ask your parent for a little time. One tap, and they see your request.</string>
+    <string name="child10_explain_cta">Ask for a little time</string>
+    <string name="child10_explain_cta_a11y">Ask for a little time: opens the time request sheet</string>
+
+    <!-- C: the ask-for-a-pass sheet (the existing time-request flow, framed calmly). -->
+    <string name="child10_pass_title">Ask for a little time</string>
+    <string name="child10_pass_intro">You do not have to explain why. Pick how much time you need and send it to your parent.</string>
+    <string name="child10_pass_minutes">How much time?</string>
+    <string name="child10_pass_reason">What for? (optional)</string>
+    <string name="child10_pass_send">Send request · %1$s</string>
+    <string name="child10_pass_send_a11y">Send request: %1$s to your parent</string>
+    <string name="child10_pass_close">Not now</string>
+    <string name="child10_pass_close_a11y">Not now: closes the sheet without a request</string>
+    <string name="child10_pass_note">The request is only about time. You do not have to say what was under the cover.</string>
+
+</resources>

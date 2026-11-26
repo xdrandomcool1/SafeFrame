@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
@@ -226,7 +227,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         }
 
         val protectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
-        // 2.8.0 (idea 101): say it out loud when the protection is weaker than the parent set it.
+        // 2.8.0 (idea 101): the strip. 2.10.0: it also runs while everything is fine, to say in
+        // plain words what the protection does, not only when it is weaker than the parent set it.
         val protectionWanted = state.protection.enabled || state.screenProtectionEnabled
         val protectionState = rememberProtectionState(protectionWanted, state.screenProtectionEnabled)
         if (protectionState != ProtectionState.Healthy) {
@@ -330,6 +332,11 @@ data class LastMaskInfo(
 /**
  * What SafeFrame watches, what it never sees, and what the parent gets. Always open to the child.
  * [lastMask] is null everywhere today: see [LastMaskInfo].
+ *
+ * 2.10.0: the page opens with [MaskExplanationBlock], the plain answer to "why was something
+ * covered?" — the child's first question after a mask, and the one the screen used to answer
+ * only with numbers. Its button opens [AskForPassSheet], which reuses the existing time-request
+ * flow; nothing here talks to the relay beyond that.
  */
 @Composable
 fun TransparencyScreen(
@@ -338,12 +345,19 @@ fun TransparencyScreen(
     onBack: (() -> Unit)? = null,
     lastMask: LastMaskInfo? = null
 ) {
+    var askingPass by rememberSaveable { mutableStateOf(false) }
     Page(
         title = stringResource(R.string.tab_transparency_long),
         subtitle = stringResource(R.string.transparency_subtitle),
         backLabel = backLabel,
         onBack = onBack
     ) {
+        // 2.10.0: the explanation is the child's. A parent's own phone (role PARENT) shows the
+        // same transparency page from Settings without it, so nobody can send a request as the
+        // child from there.
+        if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
+            MaskExplanationBlock(onAskForPass = { askingPass = true })
+        }
         InsetGroup(header = stringResource(R.string.watch_header)) {
             stringArrayResource(R.array.watch_items).forEachIndexed { i, item ->
                 if (i > 0) RowDivider()
@@ -434,6 +448,108 @@ fun TransparencyScreen(
                     value = stringResource(com.childsafety.engine.ui.parent.frequencyTitle(p.frequency))
                 )
             }
+        }
+    }
+    if (askingPass) {
+        // 2.10.0: the same request path as RequestTimeSheet, reached from the explanation.
+        AskForPassSheet(
+            onDismiss = { askingPass = false },
+            onRequest = { askingPass = false }
+        )
+    }
+}
+
+/**
+ * 2.10.0: "Ez nem büntetés" — the no-shame explanation of a mask, at the top of the transparency
+ * screen. It explains the mechanism (the phone looked at the picture and covered something), not
+ * the judgement: it never says the child did something wrong, it states that no image is kept or
+ * sent, and it offers the one next step there is, asking the parent for a little time through
+ * [AskForPassSheet]. Static: no animation, no counters, nothing that reads as a verdict.
+ *
+ * Everything is a plain sentence at 13 sp or above, wrapping freely, so nothing clips at 1.3x
+ * font scale; each point is one merged TalkBack stop.
+ */
+@Composable
+fun MaskExplanationBlock(onAskForPass: () -> Unit) {
+    val ctaA11y = stringResource(R.string.child10_explain_cta_a11y)
+    val title = stringResource(R.string.child10_explain_title)
+    val intro = stringResource(R.string.child10_explain_intro)
+    com.childsafety.engine.ui.components.SectionHeader(stringResource(R.string.child10_explain_header))
+    SurfaceCard(padding = PaddingValues(20.dp)) {
+        // The heading and the opening line are one TalkBack stop: they are one thought.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = "$title. $intro" },
+            verticalAlignment = Alignment.Top
+        ) {
+            com.childsafety.engine.ui.components.PlateMark()
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Sf.colors.ink,
+                    softWrap = true
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    intro,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Sf.colors.secondary,
+                    softWrap = true
+                )
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        ExplanationPoint(
+            icon = SfIcons.Eye,
+            title = stringResource(R.string.child10_explain_what_title),
+            body = stringResource(R.string.child10_explain_what_body)
+        )
+        Spacer(Modifier.height(14.dp))
+        ExplanationPoint(
+            icon = Icons.Outlined.Close,
+            title = stringResource(R.string.child10_explain_never_title),
+            body = stringResource(R.string.child10_explain_never_body)
+        )
+        Spacer(Modifier.height(14.dp))
+        ExplanationPoint(
+            icon = SfIcons.Clock,
+            title = stringResource(R.string.child10_explain_next_title),
+            body = stringResource(R.string.child10_explain_next_body)
+        )
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(
+            stringResource(R.string.child10_explain_cta),
+            onAskForPass,
+            icon = SfIcons.Clock,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = ctaA11y }
+        )
+    }
+    Spacer(Modifier.height(Sf.groupGap))
+}
+
+/** One fact of the explanation: an icon well, a title and a body, read as one TalkBack stop. */
+@Composable
+private fun ExplanationPoint(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = "$title. $body" },
+        verticalAlignment = Alignment.Top
+    ) {
+        com.childsafety.engine.ui.components.IconTile(icon)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = Sf.colors.ink,
+                softWrap = true
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary, softWrap = true)
         }
     }
 }

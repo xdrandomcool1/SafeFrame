@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 competition screens: the settings entries that open the Proof Room, the Decision Ledger
+     and the Integrity screen. English. Same keys as values/strings_competition10.xml. -->
+<resources>
+    <string name="comp10_header">Evidence</string>
+    <string name="comp10_footer">These screens are not marketing: each one measures, and shows what it measured.</string>
+
+    <string name="comp10_proof_row">Proof room</string>
+    <string name="comp10_proof_sub">Pick a photo and see what the model decides — with the number and the reason</string>
+
+    <string name="comp10_ledger_row">Decision ledger</string>
+    <string name="comp10_ledger_sub">Every decision from today, one by one, with its reason</string>
+
+    <string name="comp10_integrity_row">Measurement and fingerprint</string>
+    <string name="comp10_integrity_sub">Which model is running, and how many bytes left the phone today</string>
+</resources>

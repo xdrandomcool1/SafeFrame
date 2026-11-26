@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 competition, Proof Room: the real on-device detector on one picked photo, with the
+     numbers that decided every candidate box. Hungarian (default).
+     Tone: calm, plain, "te" form, no jargon. Keys prefixed proof10_. -->
+<resources>
+    <!-- Header -->
+    <string name="proof10_title">Bizonyító szoba</string>
+    <string name="proof10_subtitle">Válassz egy fotót: a telefon elemzi, és minden jelölt dobozhoz odaírja, mi döntött róla.</string>
+    <string name="proof10_offline">nincs hálózat</string>
+    <string name="proof10_online">van hálózat</string>
+    <string name="proof10_privacy">a kép nem hagyja el a telefont</string>
+
+    <!-- Picker and states -->
+    <string name="proof10_pick">Fotó kiválasztása</string>
+    <string name="proof10_pick_again">Másik fotó</string>
+    <string name="proof10_pick_hint">Válassz egy fotót a galériából. A kép csak a telefon memóriájában van, nem kerül fájlba, és nem megy sehova.</string>
+    <string name="proof10_running">fut a modell…</string>
+    <string name="proof10_running_body">A telefon most elemzi a képet ugyanazzal a modellel és ugyanazokkal a szabályokkal, amikkel a képernyőt nézi.</string>
+    <string name="proof10_unreadable_title">A kép nem olvasható</string>
+    <string name="proof10_unreadable_body">Ezt a fájlt nem tudtam megnyitni. Próbálj meg egy másik fotót.</string>
+    <string name="proof10_failed_title">A modell nem futott le</string>
+    <string name="proof10_failed_body">A képet nem tudtam elemezni, ezért itt nincs eredmény. Ez nem azt jelenti, hogy a fotó rendben van.</string>
+    <string name="proof10_empty_title">Nincs találat</string>
+    <string name="proof10_empty_body">A modell egyetlen dobozt sem talált ezen a fotón. Ez nem azt jelenti, hogy a kép biztos: csak azt, hogy itt nem talált semmit.</string>
+
+    <!-- Canvas -->
+    <string name="proof10_canvas_a11y">A kiválasztott fotó %1$d jelölt dobozzal.</string>
+    <string name="proof10_legend_masked">eltakarná</string>
+    <string name="proof10_legend_skipped">kihagyta</string>
+    <string name="proof10_legend_selected">kiválasztott</string>
+
+    <!-- Summary strip -->
+    <string name="proof10_sum_boxes">doboz</string>
+    <string name="proof10_sum_masked">eltakart</string>
+    <string name="proof10_sum_skipped">kihagyott</string>
+    <string name="proof10_sum_meta">%1$s · %2$d csempe · %3$d ms</string>
+
+    <!-- Selected box detail -->
+    <string name="proof10_detail_header">Kiválasztott doboz</string>
+    <string name="proof10_detail_hint">Koppints egy dobozra a képen, és itt látod a számokat, amik döntöttek.</string>
+    <string name="proof10_detail_title">#%1$d %2$s</string>
+    <string name="proof10_verdict_mask">%1$s · score %2$s · kell %3$s → %4$s</string>
+    <string name="proof10_verdict_compare">%1$s · %2$s %3$s · kell %4$s → %5$s</string>
+    <string name="proof10_verdict_reason">%1$s · score %2$s → %3$s</string>
+    <string name="proof10_verdict_max">%1$s · terület %2$s · legfeljebb %3$s → %4$s</string>
+    <string name="proof10_note_always">nemi szerv vagy anusz: ennyi ponttól mindig eltakarja</string>
+    <string name="proof10_facts">bőr %1$s · terület %2$s</string>
+    <string name="proof10_measured_score">score</string>
+    <string name="proof10_measured_skin">bőr</string>
+    <string name="proof10_measured_aspect">arány</string>
+    <string name="proof10_unknown_value">?</string>
+
+    <!-- Skip histogram -->
+    <string name="proof10_hist_header">Miért maradt ki</string>
+    <string name="proof10_hist_empty">Minden jelölt dobozt eltakarna.</string>
+    <string name="proof10_hist_chip">%1$s %2$d</string>
+
+    <!-- Decision tokens (same strings the detection log sends to the relay) -->
+    <string name="proof10_token_mask">eltakart</string>
+    <string name="proof10_token_below">küszöb alatt</string>
+    <string name="proof10_token_skin">kevés bőr</string>
+    <string name="proof10_token_size">kicsi doboz</string>
+    <string name="proof10_token_wait">megerősítésre vár</string>
+    <string name="proof10_token_shape">vonal alakú</string>
+    <string name="proof10_token_huge">túl nagy doboz</string>
+    <string name="proof10_token_aspect">túl széles</string>
+    <string name="proof10_token_flat">sík felület</string>
+    <string name="proof10_token_edge">tele élekkel</string>
+    <string name="proof10_token_chrome">sávban van</string>
+    <string name="proof10_token_unknown">ismeretlen ok</string>
+
+    <!-- Receipt -->
+    <string name="proof10_receipt">Bizonylat megosztása</string>
+    <string name="proof10_receipt_chooser">Bizonylat megosztása</string>
+    <string name="proof10_receipt_hint">A bizonylat szöveg: a modell neve és ellenőrző összege, a kép mérete, az idő és minden doboz döntése. Kép nélkül.</string>
+</resources>

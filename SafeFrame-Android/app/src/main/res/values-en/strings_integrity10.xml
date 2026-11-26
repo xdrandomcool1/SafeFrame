@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 Integrity screen: model fingerprint, egress meter, what leaves the phone, known issues.
+     English. Same keys, same order as values/strings_integrity10.xml. -->
+<resources>
+    <!-- Screen -->
+    <string name="integrity10_title">Measurement and fingerprint</string>
+    <string name="integrity10_subtitle">What we can measure, we measure. What we cannot, we do not guess.</string>
+    <string name="integrity10_refresh">Read again</string>
+    <string name="integrity10_measuring">measuring…</string>
+    <string name="integrity10_no_value">—</string>
+    <string name="integrity10_unreadable">cannot be read</string>
+
+    <!-- Model fingerprint -->
+    <string name="integrity10_model_header">Running model</string>
+    <string name="integrity10_model_int8">NudeNet 320n · INT8</string>
+    <string name="integrity10_model_fp32">NudeNet 320n · FP32</string>
+    <string name="integrity10_model_none">not running on this phone</string>
+    <string name="integrity10_model_none_footer">The model loads when the screen protection runs. Start it, then read this screen again.</string>
+    <string name="integrity10_model_file">File</string>
+    <string name="integrity10_model_choice">Why this one runs</string>
+    <string name="integrity10_choice_int8">INT8 won the measurement</string>
+    <string name="integrity10_choice_fp32_faster">FP32 was faster on this phone</string>
+    <string name="integrity10_choice_fp32_fallback">INT8 did not start, FP32 runs instead</string>
+    <string name="integrity10_choice_none">no data</string>
+    <string name="integrity10_threads">Threads (intra-op)</string>
+    <string name="integrity10_warmup">Warm-up (median)</string>
+    <string name="integrity10_ms">%1$d ms</string>
+    <string name="integrity10_ort">ONNX Runtime</string>
+
+    <!-- SHA-256 fingerprint and verification -->
+    <string name="integrity10_sha_header">Fingerprint</string>
+    <string name="integrity10_sha_measured">Measured SHA-256</string>
+    <string name="integrity10_sha_expected">Expected SHA-256 (burned into the APK)</string>
+    <string name="integrity10_sha_verify_ok">They match. This is the file that runs.</string>
+    <string name="integrity10_sha_verify_ok_idle">They match. The shipped file is the one we released.</string>
+    <string name="integrity10_sha_verify_mismatch">They do not match. This is not the file we released.</string>
+    <string name="integrity10_sha_verify_unknown">Cannot be verified: the file could not be read.</string>
+    <string name="integrity10_sha_verify_no_pin">This build has no expected fingerprint.</string>
+    <string name="integrity10_sha_copy">Copy fingerprint</string>
+    <string name="integrity10_sha_copied">Fingerprint on the clipboard</string>
+    <string name="integrity10_sha_long_press">You can long-press it to copy.</string>
+    <string name="integrity10_sha_how">At load time the app compares the file\'s fingerprint with the value burned into the APK, and refuses it if they differ.</string>
+
+    <!-- Egress meter -->
+    <string name="integrity10_egress_header">Outgoing traffic</string>
+    <string name="integrity10_egress_tx">Sent</string>
+    <string name="integrity10_egress_rx">Received</string>
+    <string name="integrity10_egress_unmeasurable">not measurable</string>
+    <string name="integrity10_egress_unmeasurable_why">This phone does not report the app\'s traffic from the system counter. We do not write a zero instead.</string>
+    <string name="integrity10_egress_since_boot">The system counts since the last boot, not a calendar day. Every network is included.</string>
+    <string name="integrity10_egress_raw_line">sent %1$s bytes · received %2$s bytes</string>
+    <string name="integrity10_egress_what">This is all of the app\'s network traffic: the encrypted sync, the update check, and the map on the parent\'s phone. Content is not in it, because content does not leave.</string>
+    <string name="integrity10_measure">Measure now</string>
+    <string name="integrity10_measure_running">measuring… %1$d s</string>
+    <string name="integrity10_measure_note">The button takes a sample, waits four seconds, takes another and shows the difference. If no sync happened in between, that is 0 bytes.</string>
+    <string name="integrity10_measure_result">Sent during the measurement</string>
+    <string name="integrity10_measure_result_line">sent %1$s · received %2$s</string>
+
+    <!-- What leaves the phone -->
+    <string name="integrity10_types_header">What leaves the phone</string>
+    <string name="integrity10_types_lead">There are twelve message types. All are encrypted, and none of them carries a picture, text or a screenshot.</string>
+    <string name="integrity10_chip_no_image">no picture</string>
+    <string name="integrity10_chip_no_text">no text</string>
+    <string name="integrity10_filter_all">All</string>
+    <string name="integrity10_filter_child">From child</string>
+    <string name="integrity10_filter_parent">From parent</string>
+    <string name="integrity10_types_footer">No picture, no text, no screenshot. The model analyses frames in memory and throws them away.</string>
+    <string name="integrity10_type_time_request">Time request</string>
+    <string name="integrity10_type_time_request_body">A request id, how many minutes, a reason from a fixed list, and the time.</string>
+    <string name="integrity10_type_time_answer">Answer to a request</string>
+    <string name="integrity10_type_time_answer_body">The request id, whether you approved it, and how many minutes you granted.</string>
+    <string name="integrity10_type_signal">Signal</string>
+    <string name="integrity10_type_signal_body">One category, one severity and the time. Without text.</string>
+    <string name="integrity10_type_limits_update">Limit change</string>
+    <string name="integrity10_type_limits_update_body">The daily limit, the downtime window, the blocked categories.</string>
+    <string name="integrity10_type_agreement_update">Agreement</string>
+    <string name="integrity10_type_agreement_update_body">The list of rules and when each side confirmed it.</string>
+    <string name="integrity10_type_quick_action">Quick action</string>
+    <string name="integrity10_type_quick_action_body">Which action: +15 minutes, pause or bedtime, and when.</string>
+    <string name="integrity10_type_heartbeat">Heartbeat</string>
+    <string name="integrity10_type_heartbeat_body">Today\'s minutes, the last seven days, the limit, the child\'s first name, and whether protection is running.</string>
+    <string name="integrity10_type_location">Location</string>
+    <string name="integrity10_type_location_body">Latitude, longitude, accuracy, speed and time. Only after the child allowed it.</string>
+    <string name="integrity10_type_pin_update">PIN record</string>
+    <string name="integrity10_type_pin_update_body">The salted, slowed hash of the PIN. The PIN itself never leaves.</string>
+    <string name="integrity10_type_protection_update">Protection setting</string>
+    <string name="integrity10_type_protection_update_body">On or off, which apps to watch, and how often.</string>
+    <string name="integrity10_type_app_list">App list</string>
+    <string name="integrity10_type_app_list_body">The home screen apps\' names and identifiers. Without usage or content.</string>
+    <string name="integrity10_type_app_list_request">App list request</string>
+    <string name="integrity10_type_app_list_request_body">Just this: send the list again.</string>
+
+    <!-- Known issues -->
+    <string name="integrity10_known_header">What it knowingly gets wrong</string>
+    <string name="integrity10_known_lead">These are known mistakes. We do not soften them.</string>
+    <string name="integrity10_known_skin_title">Skin-coloured clothing</string>
+    <string name="integrity10_known_skin_body">A skin-coloured shirt or trousers can look like skin. Then it covers something that was fine.</string>
+    <string name="integrity10_known_drawn_title">Drawn and anime content</string>
+    <string name="integrity10_known_drawn_body">With drawn or anime content it is often wrong, because it did not learn on that.</string>
+    <string name="integrity10_known_photo_title">A photo of a photo</string>
+    <string name="integrity10_known_photo_body">A photo or poster shown on a screen is sometimes not recognised.</string>
+    <string name="integrity10_known_small_title">A small spot on a busy screen</string>
+    <string name="integrity10_known_small_body">On a tiny, cluttered area the small boxes can be missed.</string>
+    <string name="integrity10_known_swim_title">Swimwear and sport</string>
+    <string name="integrity10_known_swim_body">Swimwear, sport or breastfeeding can raise a false alarm.</string>
+    <string name="integrity10_known_footer">The model works at 320x320, and the decision is made on the phone. The limits come from that.</string>
+
+    <!-- What this screen does not prove -->
+    <string name="integrity10_limit_header">What this screen does not prove</string>
+    <string name="integrity10_limit_traffic_title">The traffic is the system\'s counter</string>
+    <string name="integrity10_limit_traffic_body">The system measures all of the app\'s traffic and cannot say what it contained.</string>
+    <string name="integrity10_limit_screen_title">This screen can be changed too</string>
+    <string name="integrity10_limit_screen_body">If someone rewrites the phone\'s system, this screen can lie as well. That is why the real proof is the open code and a traffic measurement from outside.</string>
+</resources>

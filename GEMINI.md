@@ -252,3 +252,40 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   deploy script's file list.
 - **Tests**: `test/publish.test.ts` (11) builds real zips with a real AXML manifest, so the reader
   is exercised rather than stubbed.
+
+## 16. Provable protection (v2.10.0, relay 1.10.0)
+
+2.10.0 changes no detection rule, no threshold and no frame rate. It exists so the claim the app
+already makes can be **checked on the device**, by someone who does not trust it.
+
+- **`MaskRules.decide` already computed every number that decided a mask and threw it away** (only
+  the resulting `why` byte reached the detection log). 2.10.0 keeps the trace:
+  `ai/Explanation.kt` (`BoxExplanation`, `decisionToken`) and
+  `PreciseSpatialDetector.detect(bitmap, lab)`.
+- **Lab mode diverges from the live path in exactly three ways, all required:** it never writes the
+  detection log (a photo is not a screen and must not pollute the tuning statistics), it never
+  touches the temporal-confirm history (that belongs to the live screen — a photo confirming or
+  poisoning a live box would change real masking), and it admits candidates below the class
+  threshold (showing the skips is the point). Do not "unify" these; each one is load-bearing.
+- **`ModelRuntime.inferenceLock`** guards pack + run + collect for a whole tile, because the input
+  and output tensors are process-wide. The live capture path and `DetectorLab` both take it. This
+  was the blocking constraint that parked the Proof Room in 2.8.0 — a photo must never be analysed
+  concurrently with a frame.
+- **`telemetry/DecisionLedger`** is the deliberate opposite of `DetectionLog`: always on, in memory
+  only, no enable flag, **no upload path of any kind** and no persistence. It is the wall the parent
+  scrolls through in the Decision Ledger screen. Anything that gives it a network path or a file
+  breaks the privacy claim it exists to demonstrate.
+- **Screens** (all behind the parent PIN, under Beállítások → Bizonyíték): Proof Room
+  (`ui/parent/ProofRoomScreen.kt`), Decision Ledger (`LedgerScreen.kt`), Integrity
+  (`IntegrityScreen.kt`). The Proof Room's offline badge reads the real `ConnectivityManager` state;
+  the Integrity screen's byte counter reads real `TrafficStats` and says "nem mérhető" when the
+  platform refuses rather than showing a fake zero.
+- **Never fabricate a measurement.** Missing data is shown as missing. This applies to the digest
+  card, the download counter and the egress meter alike.
+- **Mask shape-following is built but NOT wired.** `ai/MaskOutline.kt` and `ai/BoxSmoothing.kt` are
+  pure, tested, and unused. `MaskPlateView` is one opaque window per plate sized to its box; drawing
+  a polygon needs one full-screen translucent window, which gives up the single-opaque-pass
+  optimisation and changes the touch and `FLAG_SECURE` behaviour. That is an owner decision, not an
+  integration detail — do not wire it without a phone measurement of latency and touch.
+- **Relay 1.10.0**: download counter (atomic file next to the manifest, memory-first), `GET
+  /status`, retention page. Deploy the relay before the app.

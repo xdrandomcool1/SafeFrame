@@ -9,15 +9,17 @@ import fastifyStatic from '@fastify/static';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
 import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
+import { downloadCounterIn } from './downloads.js';
 import type { GoogleVerifier } from './google.js';
 import { describeReleases, publishRelease, PublishError, type Channel } from './publish.js';
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
 import type { RemoteConfigSource } from './remoteConfig.js';
+import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.9.0';
+export const VERSION = '1.10.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -240,6 +242,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     durations.observe({ route }, reply.elapsedTime / 1000);
   });
 
+  // --- the download page's counter (see `src/downloads.ts`) ---
+  // Counted from the response, not from the request: only a GET that answered 2xx is a download
+  // (a HEAD probe, a 404 for a version that was never published, or a rate-limited retry is not).
+  // An APK transfer the phone cut off halfway still counts: this is "downloads started", which is
+  // what the page says. The counts live next to `latest.json`, so they survive a restart.
+  // Registered here, before the routes: Fastify binds the hooks an instance has when a route is
+  // added.
+  const downloads = downloadCounterIn(deps.releases?.dir ?? null);
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' || reply.statusCode < 200 || reply.statusCode >= 300) return;
+    const route = req.routeOptions?.url;
+    if (route === '/app/android/apk/:versionCode') downloads.record('release');
+    else if (route === '/app/android/universal/:versionCode') downloads.record('universal');
+  });
+  // The timer writes the file while the relay runs; this covers the last few seconds of a stop.
+  app.addHook('onClose', async () => {
+    await downloads.close();
+  });
+
   // 1.7.0: the API is never framed, sniffed or cached by a proxy unless a route says otherwise.
   app.addHook('onSend', async (req, reply, payload) => {
     reply.header('x-request-id', req.id);
@@ -294,6 +315,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     maxAge: 0,
   });
   app.get('/', (req, reply) => reply.sendFile('index.html'));
+  // The retention explainer (docs/PRIVACY.md, in plain language): what the relay stores and what it
+  // never stores. A page, not JSON, and it needs no script: the content is the HTML.
+  app.get('/adatvedelem', (req, reply) => reply.sendFile('adatvedelem.html'));
   app.get('/admin', async (req, reply) => {
     // A relay without a token has no upload page: saying so is friendlier than a broken form.
     if (!deps.adminToken) return reply.code(404).type('text/html; charset=utf-8').send(adminDisabledPage());
@@ -421,6 +445,37 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       etagOfVersion(`${stable.versionCode}-${chosen.sha256}`),
     );
   });
+
+  // --- the download page's status document and its counter (see `src/downloads.ts`) ---
+  // The download without JavaScript: the page's link points here, and this picks the build the page
+  // would have offered. A redirect, so the request that counts is still the APK route above.
+  app.get('/letoltes', async (req, reply) => {
+    const all = await deps.releases?.releases();
+    const stable = all?.stable;
+    if (!stable) {
+      // A person following the button gets a page; a script asking for JSON still gets the code.
+      if (!String(req.headers.accept ?? '').includes('text/html')) throw new HttpError(404, 'no_release');
+      return reply.code(404).type('text/html; charset=utf-8').send(noReleasePage());
+    }
+    return reply.redirect(
+      all?.universal ? `/app/android/universal/${stable.versionCode}` : `/app/android/apk/${stable.versionCode}`,
+    );
+  });
+
+  // The same document as a page, so the download page's count reads without JavaScript (its
+  // `<noscript>` points here). One source: the two answers cannot disagree.
+  app.get('/allapot', async (req, reply) => {
+    const doc = await buildStatusDocument({ version: VERSION, startedAt, now, releases: deps.releases, downloads });
+    return reply.type('text/html; charset=utf-8').send(statusPage(doc));
+  });
+
+  // A machine-readable health document: uptime, the relay's version, what app release is live and
+  // the download count. Public on purpose — it is what the download page already shows and nothing
+  // else: no secrets, no device or family data. `/health` stays the liveness probe the deploy
+  // script and Docker parse, `/ready` stays the readiness check that pings the store.
+  app.get('/status', async () =>
+    buildStatusDocument({ version: VERSION, startedAt, now, releases: deps.releases, downloads }),
+  );
 
   // --- publishing from the website (relay 1.9.0, docs/RUNBOOK.md "Publishing from the website") ---
   // Everything under /admin needs the operator token. A missing token on the server disables the

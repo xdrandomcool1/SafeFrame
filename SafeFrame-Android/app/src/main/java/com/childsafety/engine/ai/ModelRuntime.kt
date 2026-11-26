@@ -108,6 +108,18 @@ object ModelRuntime {
 
     fun isReady(): Boolean = session != null
 
+    /**
+     * 2.10.0: the input/output tensors and the session are process-wide, so exactly one thread may
+     * pack, run and read them at a time. The live capture path and the Proof Room both take this
+     * lock around a whole tile (pack + run + collect); a second detector instance has its own
+     * scratch buffers but must never touch these tensors concurrently.
+     *
+     * Uncontended (the normal case) this costs nothing measurable; when the Proof Room analyses a
+     * photo while the service is analysing a frame, the frame waits instead of reading a
+     * half-written tensor.
+     */
+    val inferenceLock = Any()
+
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

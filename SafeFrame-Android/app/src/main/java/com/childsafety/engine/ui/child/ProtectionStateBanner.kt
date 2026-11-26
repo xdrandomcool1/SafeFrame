@@ -33,14 +33,25 @@ import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfPalette
 
 /**
- * 2.8.0 (idea 101): what the protection is doing right now, when it is weaker than the parent
- * set it. Words only, no numbers: the child sees the same facts the parent's screen shows, and
- * nothing else. The two sources already exist ([PerformanceMonitor.metrics] and
- * [MediaProjectionService.isRunningFlow]); no new telemetry is created here.
+ * 2.8.0 (idea 101): what the protection is doing right now. Words only, no numbers: the child
+ * sees the same facts the parent's screen shows, and nothing else. The two sources already exist
+ * ([PerformanceMonitor.metrics] and [MediaProjectionService.isRunningFlow]); no new telemetry is
+ * created here.
+ *
+ * 2.10.0: the healthy case is no longer silent. [Active] says, in one plain sentence, what the
+ * protection does while it runs, so the child meets an explanation instead of a bare status;
+ * the weaker and stopped states keep their 2.8.0 wording and actions.
  */
 enum class ProtectionState {
-    /** Running at full strength, or not the parent's choice: nothing to say. */
+    /** Not the parent's choice, or nothing worth a strip: nothing to say. */
     Healthy,
+
+    /**
+     * 2.10.0: running at full strength. Shown as one plain sentence about what the protection
+     * does ("this phone looks at the screen and covers what is not meant for you"), so the child
+     * reads the meaning of the state instead of a technical status line. No action is offered.
+     */
+    Active,
 
     /** Running with one tile because the phone is warm (GEMINI.md §11 thermal guard). */
     DegradedHeat,
@@ -67,7 +78,7 @@ fun rememberProtectionState(protectionEnabled: Boolean, startedBefore: Boolean):
     return when {
         !protectionEnabled -> ProtectionState.Healthy
         !running -> if (startedBefore) ProtectionState.Stopped else ProtectionState.Healthy
-        metrics.tilesAllowed >= 2 -> ProtectionState.Healthy
+        metrics.tilesAllowed >= 2 -> ProtectionState.Active
         // One tile: the thermal guard dropped it. Warmth (battery or Android's own thermal
         // status) holds it down; otherwise a p90 over the guard's fast limit is the reason.
         metrics.batteryTempC >= ThermalGuard.COOL_C ||
@@ -83,6 +94,10 @@ fun rememberProtectionState(protectionEnabled: Boolean, startedBefore: Boolean):
  * A slim, static strip above the protection card: a status dot, one sentence and, when the
  * capture stopped, a "Restart" pill. Attention is shown with words as well as colour; the text
  * wraps (softWrap) and the row has no fixed height, so nothing clips at a larger font scale.
+ *
+ * 2.10.0: [ProtectionState.Active] uses the same strip to say what the protection *does* in one
+ * plain sentence instead of reporting a status. It keeps the calm "ok" dot and offers no action:
+ * nothing is wrong, and the child should read it as care rather than as a warning.
  */
 @Composable
 fun ProtectionStateBanner(
@@ -92,8 +107,10 @@ fun ProtectionStateBanner(
 ) {
     if (state == ProtectionState.Healthy) return
     val stopped = state == ProtectionState.Stopped
+    val active = state == ProtectionState.Active
     val title = stringResource(
         when (state) {
+            ProtectionState.Active -> R.string.child10_banner_active_title
             ProtectionState.Stopped -> R.string.child28_banner_stopped_title
             ProtectionState.DegradedSlow -> R.string.child28_banner_slow_title
             ProtectionState.Degraded -> R.string.child28_banner_weaker_title
@@ -102,6 +119,7 @@ fun ProtectionStateBanner(
     )
     val body = stringResource(
         when (state) {
+            ProtectionState.Active -> R.string.child10_banner_active_sub
             ProtectionState.Stopped -> R.string.child28_banner_stopped_sub
             ProtectionState.DegradedSlow -> R.string.child28_banner_slow_sub
             ProtectionState.Degraded -> R.string.child28_banner_weaker_sub
@@ -110,6 +128,7 @@ fun ProtectionStateBanner(
     )
     val spoken = stringResource(
         when (state) {
+            ProtectionState.Active -> R.string.child10_banner_active_a11y
             ProtectionState.Stopped -> R.string.child28_banner_stopped_a11y
             ProtectionState.DegradedSlow -> R.string.child28_banner_slow_a11y
             ProtectionState.Degraded -> R.string.child28_banner_weaker_a11y
@@ -128,7 +147,14 @@ fun ProtectionStateBanner(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        StatusDot(if (stopped) Sf.colors.serious else Sf.colors.attention, Modifier.padding(top = 6.dp))
+        StatusDot(
+            when {
+                stopped -> Sf.colors.serious
+                active -> Sf.colors.ok
+                else -> Sf.colors.attention
+            },
+            Modifier.padding(top = 6.dp)
+        )
         Column(
             Modifier
                 .weight(1f)

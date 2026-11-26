@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 (competition): the Decision Ledger, the parent's wall of live decisions.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon. Keys prefixed ledger10_. -->
+<resources>
+    <!-- Header -->
+    <string name="ledger10_title">Döntés-főkönyv</string>
+    <string name="ledger10_back">Vissza</string>
+    <string name="ledger10_subtitle">Minden döntés, ami ma ezen a telefonon született.</string>
+
+    <!-- Headline numbers -->
+    <string name="ledger10_today">Ma</string>
+    <string name="ledger10_headline_caption">döntés eddig ma</string>
+    <string name="ledger10_stat_masked">eltakart</string>
+    <string name="ledger10_stat_skipped">nem takart el</string>
+    <string name="ledger10_stat_frames">elemzett képkocka</string>
+
+    <!-- Privacy: the claim of the whole screen -->
+    <string name="ledger10_privacy">Ez a napló csak ezen a telefonon él. Semmi nem megy át a szerverre, és nem kerül felhőbe.</string>
+
+    <!-- The wall -->
+    <string name="ledger10_wall_header">A fal</string>
+    <string name="ledger10_wall_caption">Minden kis négyzet egy döntés. A legújabb lent, jobbra.</string>
+    <string name="ledger10_wall_a11y">Döntések fala: %1$d négyzet.</string>
+
+    <!-- Legend: one label per decision token -->
+    <string name="ledger10_token_mask">Eltakarta</string>
+    <string name="ledger10_token_below">Küszöb alatt</string>
+    <string name="ledger10_token_skin">Nem talált bőrt</string>
+    <string name="ledger10_token_size">Túl kicsi</string>
+    <string name="ledger10_token_wait">Megerősítésre várt</string>
+    <string name="ledger10_token_shape">Túl vékony</string>
+    <string name="ledger10_token_huge">Túl nagy</string>
+    <string name="ledger10_token_aspect">Rossz az aránya</string>
+    <string name="ledger10_token_flat">Sík felület</string>
+    <string name="ledger10_token_edge">Tele élekkel</string>
+    <string name="ledger10_token_chrome">Rendszersáv</string>
+
+    <!-- Histogram -->
+    <string name="ledger10_hist_header">Miért mondott nemet</string>
+    <string name="ledger10_hist_caption">Soronként egy ok, a leggyakoribbtól a legritkábbig.</string>
+
+    <!-- Reset -->
+    <string name="ledger10_reset">Napló törlése</string>
+    <string name="ledger10_reset_title">Törlöd a naplót?</string>
+    <string name="ledger10_reset_body">A mai döntések eltűnnek. A védelem ugyanúgy fut tovább, és holnap újra gyűjteni kezd.</string>
+    <string name="ledger10_reset_confirm">Törlés</string>
+    <string name="ledger10_reset_cancel">Mégsem</string>
+
+    <!-- Empty state -->
+    <string name="ledger10_empty_title">Még üres a napló</string>
+    <string name="ledger10_empty_body">A napló akkor töltődik, amikor a képernyővédelem fut. Amint elindul, ide visszatérve már látod a döntéseket.</string>
+</resources>

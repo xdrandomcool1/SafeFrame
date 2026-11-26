@@ -301,6 +301,15 @@ object SkinTone {
 
     fun minSkinFor(cls: Int, minSkin: Float = MIN_SKIN, minSkinTorso: Float = MIN_SKIN_TORSO): Float =
         if (cls == 5 || cls == 13) minSkinTorso else minSkin
+
+    /**
+     * 2.10.0: the pixel a grid cell centre samples, exactly as [ratio] and [spread] compute it, so
+     * [MaskOutline] rasterizes the very same points the skin share was measured on (one skin
+     * predicate, one sampling lattice). [origin] is the box start, [extent] its size in pixels,
+     * [index] the cell and [cells] the cells per side.
+     */
+    fun cellCentre(origin: Int, extent: Int, index: Int, cells: Int = GRID): Int =
+        origin + ((2 * index + 1) * extent) / (2 * cells)
 }
 
 /**

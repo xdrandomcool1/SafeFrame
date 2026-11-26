@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 (competition): the Decision Ledger, the parent's wall of live decisions.
+     English. Same keys, same order as values/strings_ledger10.xml. -->
+<resources>
+    <!-- Header -->
+    <string name="ledger10_title">Decision ledger</string>
+    <string name="ledger10_back">Back</string>
+    <string name="ledger10_subtitle">Every decision this phone made today.</string>
+
+    <!-- Headline numbers -->
+    <string name="ledger10_today">Today</string>
+    <string name="ledger10_headline_caption">decisions so far today</string>
+    <string name="ledger10_stat_masked">masked</string>
+    <string name="ledger10_stat_skipped">not masked</string>
+    <string name="ledger10_stat_frames">frames analysed</string>
+
+    <!-- Privacy: the claim of the whole screen -->
+    <string name="ledger10_privacy">This ledger lives only on this phone. Nothing is sent to the server or to any cloud.</string>
+
+    <!-- The wall -->
+    <string name="ledger10_wall_header">The wall</string>
+    <string name="ledger10_wall_caption">Each small square is one decision. The newest is at the bottom right.</string>
+    <string name="ledger10_wall_a11y">Decision wall: %1$d squares.</string>
+
+    <!-- Legend: one label per decision token -->
+    <string name="ledger10_token_mask">Masked</string>
+    <string name="ledger10_token_below">Below threshold</string>
+    <string name="ledger10_token_skin">No skin found</string>
+    <string name="ledger10_token_size">Too small</string>
+    <string name="ledger10_token_wait">Waited for confirmation</string>
+    <string name="ledger10_token_shape">Too thin</string>
+    <string name="ledger10_token_huge">Too large</string>
+    <string name="ledger10_token_aspect">Wrong proportions</string>
+    <string name="ledger10_token_flat">Flat surface</string>
+    <string name="ledger10_token_edge">Full of edges</string>
+    <string name="ledger10_token_chrome">System bar</string>
+
+    <!-- Histogram -->
+    <string name="ledger10_hist_header">Why it said no</string>
+    <string name="ledger10_hist_caption">One reason per row, most frequent first.</string>
+
+    <!-- Reset -->
+    <string name="ledger10_reset">Clear the ledger</string>
+    <string name="ledger10_reset_title">Clear the ledger?</string>
+    <string name="ledger10_reset_body">Today\'s decisions disappear. Protection keeps running and starts collecting again tomorrow.</string>
+    <string name="ledger10_reset_confirm">Clear</string>
+    <string name="ledger10_reset_cancel">Cancel</string>
+
+    <!-- Empty state -->
+    <string name="ledger10_empty_title">The ledger is still empty</string>
+    <string name="ledger10_empty_body">The ledger fills while screen protection runs. Once it starts, come back here and the decisions are waiting.</string>
+</resources>

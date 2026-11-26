@@ -155,6 +155,21 @@ h1 em { font-style: italic; color: var(--accent); }
   margin: 0 0 34px;
 }
 
+/* Prose links (the privacy page and the noscript hint). A link inside a card keeps the card's own
+   text colour; the default browser blue would be unreadable on navy and invisible on paper.
+   Buttons and chips keep their own styling. */
+main a:not(.btn):not(.chip) {
+  color: var(--ink);
+  text-decoration-color: rgb(255 255 255 / 0.35);
+  text-underline-offset: 2px;
+}
+main a:not(.btn):not(.chip):hover { color: #fff; }
+main .paper a:not(.btn):not(.chip) { color: var(--paper-ink); }
+main .paper a:not(.btn):not(.chip):hover { color: #000; }
+
+/* `.mono` is the on-navy code colour; on the paper frame it would be almost invisible. */
+.paper .mono, .paper code { color: var(--paper-2); }
+
 h2 {
   font-family: var(--serif);
   font-weight: 400;
@@ -218,6 +233,37 @@ h2 {
   font-size: 15px;
   margin: 12px 0 0;
   white-space: pre-wrap;
+}
+
+/* The one measured number on the page: APKs this relay served. Same type scale as the version
+   line above it, one step smaller, so the version stays the headline. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--raised-line);
+}
+.stat-value {
+  font-family: var(--serif);
+  font-size: 28px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stat-note {
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .btn {
@@ -296,6 +342,22 @@ h2 {
   color: var(--ink);
 }
 .steps b { color: var(--ink); font-weight: 600; }
+
+/* A plain list of statements, used by the privacy page inside a paper frame: no bullets, a rule
+   between items, and the same 15px body size as the rest of the site. */
+.plain {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  font-size: 15px;
+  color: var(--paper-2);
+}
+.plain li {
+  padding: 12px 0;
+  border-top: 1px solid rgb(33 20 12 / 0.14);
+}
+.plain li:first-child { border-top: 0; padding-top: 0; }
+.plain b { color: var(--paper-ink); font-weight: 600; }
 
 /* --- chips --- */
 

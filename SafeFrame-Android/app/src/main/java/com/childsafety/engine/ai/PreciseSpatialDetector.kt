@@ -2,6 +2,7 @@ package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.metrics.PerfBreakdown
+import com.childsafety.engine.telemetry.DecisionLedger
 import com.childsafety.engine.telemetry.DetectionLog
 import android.content.Context
 import android.graphics.Bitmap
@@ -225,7 +226,24 @@ class PreciseSpatialDetector(
      * is set so downstream policy can keep existing masks instead of treating the frame as safe.
      */
     @Synchronized
-    fun detect(srcBitmap: Bitmap): SpatialDetectionResult {
+    /**
+     * 2.10.0 (competition): the same analysis, but every NMS survivor's decision trace is appended
+     * to [lab] instead of being discarded. Used only by [DetectorLab] (the Proof Room).
+     *
+     * Lab mode deliberately diverges from the live path in three ways, all of them required:
+     *  - it never writes the detection log (a photo is not a screen, it must not pollute the tuning
+     *    statistics the relay collects);
+     *  - it never touches the temporal-confirm history (that history belongs to the live screen, and
+     *    a photo confirming or poisoning a live box would change real masking behaviour);
+     *  - it reports every candidate, including the ones under the class threshold, because the
+     *    point of the screen is to show the skips too.
+     */
+    fun detect(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult =
+        detectInternal(srcBitmap, lab)
+
+    fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
+
+    private fun detectInternal(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
         if (!ModelRuntime.isReady()) {
@@ -243,7 +261,10 @@ class PreciseSpatialDetector(
         // mirrors the runtime's choice before its first frame.
         if (!borrowed || activeModelName.isEmpty()) adoptRuntime()
 
-        val logging = DetectionLog.enabled
+        val logging = lab == null && DetectionLog.enabled
+        // 2.10.0: the local ledger counts every analysed screen frame, whether or not the tuning
+        // log is on. A Proof Room photo is not a screen frame, so it is excluded (lab != null).
+        if (lab == null) DecisionLedger.frame()
         if (logging) {
             DetectionLog.model = activeModelName
             DetectionLog.frame()
@@ -266,7 +287,9 @@ class PreciseSpatialDetector(
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
         faceCount = 0 // one face list per frame, shared by both tiles (deduplicated in collect)
-        temporal.begin(System.currentTimeMillis())
+        // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
+        // or reset the temporal state of the running screen (GEMINI.md §12).
+        if (lab == null) temporal.begin(System.currentTimeMillis())
         try {
             var count = 0
             // 2.8.0 stage timing (PerfBreakdown): the single "Latency" number cannot say whether a
@@ -281,28 +304,33 @@ class PreciseSpatialDetector(
                     else -> { val left = if (tile == 0) 0 else srcW - tileLen; tileRect.set(left, 0, left + tileLen, srcH) }
                 }
                 val g = prepareGeometry(tileRect.width(), tileRect.height())
-                var t0 = System.nanoTime()
-                packTile(srcBitmap, g)
-                packNs += System.nanoTime() - t0
-                t0 = System.nanoTime()
-                runInference()
-                inferNs += System.nanoTime() - t0
-                count = collect(
-                    g, count, logging,
-                    offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
-                    spanX = tileRect.width().toFloat() / srcW, spanY = tileRect.height().toFloat() / srcH
-                )
+                // 2.10.0: the tensors are process-wide, so pack + run + collect is one critical
+                // section. A second detector (the Proof Room) has its own scratch arrays but must
+                // never read these tensors while this frame is writing them.
+                synchronized(ModelRuntime.inferenceLock) {
+                    var t0 = System.nanoTime()
+                    packTile(srcBitmap, g)
+                    packNs += System.nanoTime() - t0
+                    t0 = System.nanoTime()
+                    runInference()
+                    inferNs += System.nanoTime() - t0
+                    count = collect(
+                        g, count, logging, admitLow = logging || lab != null,
+                        offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
+                        spanX = tileRect.width().toFloat() / srcW, spanY = tileRect.height().toFloat() / srcH
+                    )
+                }
             }
-            detections = finish(count, logging, tuning, tiles)
+            detections = finish(count, logging, tuning, tiles, lab)
             PerfBreakdown.pack(packNs / 1_000_000)
             PerfBreakdown.infer(inferNs / 1_000_000)
             PerfBreakdown.post((System.nanoTime() - postStart) / 1_000_000)
-            temporal.end()
+            if (lab == null) temporal.end()
             consecutiveFailures = 0
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
-            temporal.reset()
+            if (lab == null) temporal.reset()
             // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
             // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
             // also clears the ModelRuntime session and the remembered choice, so the retry races
@@ -365,7 +393,7 @@ class PreciseSpatialDetector(
      * (18 x 2100 floats) heap copy of 2.7.0 is gone (2.8.0).
      */
     private fun collect(
-        g: LetterboxGeometry, countIn: Int, logging: Boolean,
+        g: LetterboxGeometry, countIn: Int, logging: Boolean, admitLow: Boolean,
         offX: Float, offY: Float, spanX: Float, spanY: Float
     ): Int {
         val out = outputBuffer
@@ -402,7 +430,9 @@ class PreciseSpatialDetector(
                 if (s > best) { best = s; cls = c }
             }
             // With the detection log on, weaker candidates are kept too (logged, never masked).
-            if (cls == -1 || best < (if (logging) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
+            // The Proof Room (2.10.0) does the same without logging: showing the boxes the model
+            // nearly masked is the whole point of that screen.
+            if (cls == -1 || best < (if (admitLow) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
 
             val cx = out.get(col); val cy = out.get(n + col)
             val w = out.get(2 * n + col); val h = out.get(3 * n + col)
@@ -464,7 +494,10 @@ class PreciseSpatialDetector(
      * One NMS over every tile's candidates (overlap duplicates collapse), then per survivor the
      * class threshold, the size rule and the skin check (MaskRules), and the log.
      */
-    private fun finish(count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int): List<DetectedObject> {
+    private fun finish(
+        count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int,
+        lab: MutableList<BoxExplanation>? = null
+    ): List<DetectedObject> {
         if (count == 0) return emptyList()
         val app = foregroundApp
 
@@ -487,13 +520,30 @@ class PreciseSpatialDetector(
                 cls, score, area, candSkin[i], th, tuning, aspect,
                 spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
             )
-            if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
-            if (decision == MaskRules.MASK && temporal.mustWait(
-                    cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
-                    candL[i], candT[i], candR[i], candB[i]
-                )
-            ) decision = MaskRules.SKIP_UNCONFIRMED
+            if (lab == null) {
+                if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
+                if (decision == MaskRules.MASK && temporal.mustWait(
+                        cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
+                        candL[i], candT[i], candR[i], candB[i]
+                    )
+                ) decision = MaskRules.SKIP_UNCONFIRMED
+            }
             if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
+            // 2.10.0: the local decision ledger. Always on, never uploaded, never persisted — it is
+            // the wall the parent can scroll through in the Decision Ledger screen. The Proof Room
+            // (lab != null) is a photo, not the screen, so it stays out of the ledger.
+            if (lab == null) DecisionLedger.record(cls, score, area, candSkin[i], decision)
+            if (lab != null) {
+                // 2.10.0: the trace the live path throws away. Allocated only for a photo.
+                lab.add(
+                    BoxExplanation(
+                        classId = cls, score = score, area = area, skin = candSkin[i],
+                        threshold = th, required = SizeRule.threshold(th, area, tuning),
+                        aspect = aspect, decision = decision,
+                        box = RectF(candL[i], candT[i], candR[i], candB[i])
+                    )
+                )
+            }
             if (decision != MaskRules.MASK) continue
             val category = mapNudeNetClassToCategory(cls) ?: continue
             result.add(

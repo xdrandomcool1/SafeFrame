@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.10.0, the child's side: the protection explained in the child's own words.
+  Hungarian is the source language; values-en/strings_child10.xml has the same keys in the same
+  order. Every key carries the child10_ prefix so it cannot collide with strings.xml.
+
+  Tone rules for these strings: calm, "te" form, no jargon, no exclamation marks, no moralising.
+  The child is not the suspect. Never say that the child did something wrong.
+-->
+<resources>
+
+    <!-- A: the "protected" pill. What the protection does, in one plain sentence. -->
+    <string name="child10_banner_active_title">Ez a telefon vigyáz a képernyőre</string>
+    <string name="child10_banner_active_sub">A képernyőn futó képeket ez a telefon vizsgálja, és ami nem neked való, azt eltakarja. A kép nem megy sehova.</string>
+    <string name="child10_banner_active_a11y">Ez a telefon vigyáz a képernyőre. A képernyőn futó képeket ez a telefon vizsgálja, és ami nem neked való, azt eltakarja. A kép nem megy sehova.</string>
+
+    <!-- B: the no-shame explanation of a mask, on the transparency screen. -->
+    <string name="child10_explain_header">Ha valamit eltakart</string>
+    <string name="child10_explain_title">Ez nem büntetés</string>
+    <string name="child10_explain_intro">Néha fekete lap kerül egy kép fölé. Ez nem rólad szól, és nincs miért szégyellned magad miatta.</string>
+    <string name="child10_explain_what_title">Mi történt</string>
+    <string name="child10_explain_what_body">A telefon megnézte a képernyőn lévő képet, és úgy találta, hogy valami nem neked való. Ezért takarta el.</string>
+    <string name="child10_explain_never_title">A kép nem maradt meg</string>
+    <string name="child10_explain_never_body">Nem készült róla kép, nem ment el sehova, és nem látja senki. Csak a takarás látszik.</string>
+    <string name="child10_explain_next_title">Ha tovább szeretnéd nézni</string>
+    <string name="child10_explain_next_body">Kérhetsz egy kis időt a szülődtől. Egy koppintás, és már látja is a kérésedet.</string>
+    <string name="child10_explain_cta">Kérek egy kis időt</string>
+    <string name="child10_explain_cta_a11y">Kérek egy kis időt: megnyitja az időkérő lapot</string>
+
+    <!-- C: the ask-for-a-pass sheet (the existing time-request flow, framed calmly). -->
+    <string name="child10_pass_title">Kérj egy kis időt</string>
+    <string name="child10_pass_intro">Nem kell megindokolnod. Válaszd ki, mennyi időre van szükséged, és küldd el a szülődnek.</string>
+    <string name="child10_pass_minutes">Mennyi időre?</string>
+    <string name="child10_pass_reason">Mihez kell? (nem kötelező)</string>
+    <string name="child10_pass_send">Kérés küldése · %1$s</string>
+    <string name="child10_pass_send_a11y">Kérés küldése: %1$s a szülődnek</string>
+    <string name="child10_pass_close">Most nem</string>
+    <string name="child10_pass_close_a11y">Most nem: bezárja a lapot kérés nélkül</string>
+    <string name="child10_pass_note">A kérés csak az időről szól. Azt nem kell elmondanod, mi volt a takarás alatt.</string>
+
+</resources>

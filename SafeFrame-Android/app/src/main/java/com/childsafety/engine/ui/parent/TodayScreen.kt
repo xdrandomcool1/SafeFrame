@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import android.content.Intent
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.FamilyActions
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +63,7 @@ import com.childsafety.engine.ui.components.IconTile
 import com.childsafety.engine.ui.components.InfoChip
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
+import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.QuickTile
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.SectionHeader
@@ -82,14 +85,20 @@ import java.util.Date
 
 private val CardGap = 14.dp
 
-/** Parent "Ma" (Figma 10:15): time ring, pending request, quick actions, signals. */
+/** Parent "Ma" (Figma 10:15): protection first, the day's one number, then what happened. */
 @Composable
 fun TodayScreen(state: FamilyState, actions: AppActions) {
     val usage by actions.usage.collectAsStateWithLifecycle()
     val permissions by actions.permissions.collectAsStateWithLifecycle()
+    // 2.10.0: this phone's own capture state, so the protection card at the top is never a guess.
+    val localProtectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { actions.refresh() }
     val now = System.currentTimeMillis()
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
+    val needsPairing = state.role == DeviceRole.PARENT && !FamilySync.isPaired && !com.childsafety.engine.ui.DemoMode.active
+    // 2.10.0: one calm sentence above everything: what today actually brought. Not on a phone that
+    // has no child yet – there it would say "nothing happened" about a family it cannot see.
+    val summary = if (needsPairing) null else todaySummary(signalsSinceMidnight(state, now).size)
     var answering by remember { mutableStateOf<TimeRequest?>(null) }
     var pairing by remember { mutableStateOf(false) }
     var allSignals by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -116,9 +125,10 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
     Page(
         title = stringResource(R.string.tab_today),
         eyebrow = todayLabel(now),
+        subtitle = summary,
         trailing = if (state.childName.isNotBlank()) ({ Avatar(state.childName.take(1).uppercase()) }) else null
     ) {
-        if (state.role == DeviceRole.PARENT && !FamilySync.isPaired && !com.childsafety.engine.ui.DemoMode.active) {
+        if (needsPairing) {
             SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
                 IconTile(SfIcons.Phone, size = 40.dp, iconSize = 20.dp)
                 Spacer(Modifier.height(16.dp))
@@ -134,6 +144,20 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
         val limit = LimitPolicy.limitToday(state, now)
         val child = state.child
+
+        // 2.10.0: the protection comes first, above everything else. Running: the health row with
+        // status, battery and covers today. Off or stopped: that state is the most prominent thing
+        // on the screen, with the one action the parent has. "No answer yet" is a compact row – it
+        // is not a fault, and it is never shown as "off".
+        val protection = protectionStatus(state, localProtectionRunning)
+        when (protection) {
+            ProtectionStatus.OFF, ProtectionStatus.STOPPED -> ProtectionFirst(state, protection, actions)
+            ProtectionStatus.UNKNOWN -> ProtectionUnknownRow()
+            ProtectionStatus.RUNNING -> if (state.role == DeviceRole.PARENT) ProtectionHealthRow(state) else ProtectionRunningRow()
+        }
+        if (state.role == DeviceRole.PARENT) ChildPhoneStatus(state, name, now, protectionShown = protection != ProtectionStatus.RUNNING)
+
+        // The one number that matters: today's time against the limit.
         HeroCard(
             name = name,
             usedMinutes = usage.totalMinutes,
@@ -152,23 +176,36 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         )
         Spacer(Modifier.height(CardGap))
 
-        if (state.role == DeviceRole.PARENT) {
-            // 2.8.0 (idea 111): the protection's health at a glance, above the details.
-            ProtectionHealthRow(state)
-            ChildPhoneStatus(state, name, now)
-        }
-
+        // A waiting request is time-sensitive, so it stays above the digest.
         state.requests.firstOrNull { it.isOpen(now) }?.let { request ->
             RequestCard(request, name, onOpen = { answering = request })
             Spacer(Modifier.height(CardGap))
         }
+
+        // 2.10.0: what happened today, in at most three lines; nothing at all on a quiet day.
+        DailyDigestCard(state, now)
 
         QuickActions(state, now, onPause = { choosingPause = true })
         Spacer(Modifier.height(CardGap))
 
         if (state.role == DeviceRole.PARENT && child.week.isNotEmpty()) {
             // 2.8.0 (idea 118): the last 7 days from the heartbeat; hidden when there is no week.
-            WeeklyReportCard(state, child.week, now)
+            // 2.10.0: the same seven bars as plain text in the share sheet.
+            val context = LocalContext.current
+            val chooserTitle = stringResource(R.string.today10_week_share_chooser)
+            val subject = stringResource(R.string.today10_week_share_subject)
+            WeeklyReportCard(state, child.week, now, onShare = {
+                val text = weeklyReportText(state, child.week, now)
+                if (text.isNotBlank()) {
+                    // Plain text in the intent extra: nothing is written to disk, no permission.
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(send, chooserTitle)) }
+                }
+            })
         }
 
         if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
@@ -229,6 +266,154 @@ private fun todayLabel(now: Long): String {
     val locale = LocalConfiguration.current.locales[0]
     val text = SimpleDateFormat(stringResource(R.string.today_date_pattern), locale).format(Date(now))
     return text.replaceFirstChar { it.titlecase(locale) }
+}
+
+/**
+ * 2.10.0: the one sentence above everything. A quiet day is a feature, not an empty state, so it
+ * says so plainly instead of hiding the line.
+ */
+@Composable
+private fun todaySummary(count: Int): String = when {
+    count == 0 -> stringResource(R.string.today10_summary_none)
+    count == 1 -> stringResource(R.string.today10_summary_one)
+    else -> stringResource(R.string.today10_summary_many, count)
+}
+
+/** 2.10.0: whether the protection runs, as the top of "Ma" shows it. */
+private enum class ProtectionStatus { RUNNING, STOPPED, UNKNOWN, OFF }
+
+/**
+ * The status from what each phone really knows. On the child's own phone (the parent view there)
+ * the local capture state decides; on the parent phone the parent's setting plus the heartbeat's
+ * answer. A missing heartbeat answer is [ProtectionStatus.UNKNOWN], never "off".
+ */
+private fun protectionStatus(state: FamilyState, localRunning: Boolean): ProtectionStatus =
+    if (state.role == DeviceRole.CHILD) {
+        when {
+            localRunning -> ProtectionStatus.RUNNING
+            state.screenProtectionEnabled -> ProtectionStatus.STOPPED
+            else -> ProtectionStatus.OFF
+        }
+    } else {
+        when {
+            !state.protection.enabled -> ProtectionStatus.OFF
+            state.childProtectionRunning == true -> ProtectionStatus.RUNNING
+            state.childProtectionRunning == false -> ProtectionStatus.STOPPED
+            else -> ProtectionStatus.UNKNOWN
+        }
+    }
+
+/** The copy of the protection card at the top of "Ma"; all strings resolved by the caller. */
+private class ProtectionCopy(
+    val title: String,
+    val body: String,
+    val color: Color,
+    val actionLabel: String?,
+    val onAction: (() -> Unit)?
+)
+
+/**
+ * 2.10.0: the protection is off or stopped, so this is the most prominent card on "Ma": the status
+ * word at card-title size, one plain sentence, and the one action the parent actually has.
+ * Static only, no animation.
+ */
+@Composable
+private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, actions: AppActions) {
+    val local = state.role == DeviceRole.CHILD
+    val copy = when (status) {
+        ProtectionStatus.OFF -> ProtectionCopy(
+            title = stringResource(if (local) R.string.today10_protection_local_off_title else R.string.today10_protection_off_title),
+            body = stringResource(if (local) R.string.today10_protection_local_off_body else R.string.today10_protection_off_body),
+            color = Sf.colors.attention,
+            actionLabel = stringResource(if (local) R.string.today10_protection_local_start else R.string.today10_protection_start),
+            onAction = if (local) ({ actions.startScreenProtection() })
+            else ({ FamilyActions.updateProtection(state.protection.copy(enabled = true)) })
+        )
+        ProtectionStatus.STOPPED -> if (local) ProtectionCopy(
+            title = stringResource(R.string.today10_protection_local_off_title),
+            body = stringResource(R.string.today10_protection_local_off_body),
+            color = Sf.colors.attention,
+            actionLabel = stringResource(R.string.today10_protection_local_start),
+            onAction = { actions.startScreenProtection() }
+        ) else ProtectionCopy(
+            title = stringResource(R.string.today10_protection_stopped_title),
+            body = stringResource(R.string.today10_protection_stopped_body),
+            color = Sf.colors.attention,
+            // The setting is already on; re-sending it is the only lever this phone has.
+            actionLabel = stringResource(R.string.today10_protection_resend),
+            onAction = { FamilyActions.updateProtection(state.protection) }
+        )
+        // Handled by ProtectionUnknownRow / the health row; not this card's case.
+        ProtectionStatus.UNKNOWN, ProtectionStatus.RUNNING -> return
+    }
+    // One spoken sentence for the status: the word, then what it means. The button below stays its
+    // own node, so TalkBack can still reach it.
+    val description = "${copy.title}. ${copy.body}"
+    SectionHeader(stringResource(R.string.parent28_health_header))
+    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { contentDescription = description }
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(copy.color)
+                Spacer(Modifier.width(10.dp))
+                // Same size as the health card's status word, so "not running" is read first.
+                Text(
+                    copy.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp),
+                    color = Sf.colors.ink
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(copy.body, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+        }
+        // Locals, so the null checks below are real smart casts and not a compile-time guess.
+        val label = copy.actionLabel
+        val action = copy.onAction
+        if (label != null && action != null) {
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(label, onClick = action)
+        }
+    }
+    Spacer(Modifier.height(CardGap))
+}
+
+/**
+ * 2.10.0: on the child's own phone (the parent view there) the protection runs, so the top row
+ * says so with the same shape as the parent phone's health row: status word, nothing invented.
+ */
+@Composable
+private fun ProtectionRunningRow() {
+    val title = stringResource(R.string.parent28_health_row_title)
+    val status = stringResource(R.string.parent28_health_running_local)
+    InsetGroup {
+        GroupRow(
+            title = title,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "$title, $status" },
+            subtitle = status,
+            leading = { com.childsafety.engine.ui.components.PlateMark() },
+            trailing = { StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
+        )
+    }
+}
+
+/**
+ * 2.10.0: the protection is switched on but the child's phone has not reported yet. Not a fault,
+ * so it is a quiet row rather than an alarm – and no button, because there is nothing to fix yet.
+ */
+@Composable
+private fun ProtectionUnknownRow() {
+    val title = stringResource(R.string.parent28_health_row_title)
+    val body = stringResource(R.string.today10_protection_unknown_body)
+    InsetGroup {
+        GroupRow(
+            title = title,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "$title, $body" },
+            subtitle = body,
+            leading = { com.childsafety.engine.ui.components.PlateMark() },
+            trailing = { StatusDot(Sf.colors.muted, Modifier.padding(start = 8.dp)) }
+        )
+    }
 }
 
 @Composable
@@ -370,9 +555,12 @@ fun SignalRow(signal: SafetySignal, isNew: Boolean = false) {
  * 2.7.0: the child's phone as the heartbeat reports it: when it last reported, whether the
  * screen protection runs and has usage access, how often it covered something today, and
  * whether its SafeFrame is older than this one. Quiet when everything is fine.
+ *
+ * 2.10.0: [protectionShown] – the protection card at the top already says "not running", so the
+ * same sentence is not repeated here. The other warnings stay.
  */
 @Composable
-private fun ChildPhoneStatus(state: FamilyState, name: String, now: Long) {
+private fun ChildPhoneStatus(state: FamilyState, name: String, now: Long, protectionShown: Boolean = false) {
     val child = state.child
     val rows = ArrayList<@Composable () -> Unit>()
     if (child.isStale(now)) rows += {
@@ -383,7 +571,7 @@ private fun ChildPhoneStatus(state: FamilyState, name: String, now: Long) {
             iconTint = Sf.colors.attention
         )
     }
-    if (state.protection.enabled && state.childProtectionRunning == false) rows += {
+    if (!protectionShown && state.protection.enabled && state.childProtectionRunning == false) rows += {
         GroupRow(
             title = stringResource(R.string.today_protection_stopped, name),
             subtitle = stringResource(R.string.today_protection_stopped_sub),

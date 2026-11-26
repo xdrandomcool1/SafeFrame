@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 Integrity screen: model fingerprint, egress meter, what leaves the phone, known issues.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon, no marketing.
+     Keys prefixed integrity10_. Same keys, same order as values-en/strings_integrity10.xml. -->
+<resources>
+    <!-- Screen -->
+    <string name="integrity10_title">Mérés és ujjlenyomat</string>
+    <string name="integrity10_subtitle">Amit mérni tudunk, kimérjük. Amit nem, azt nem tippeljük.</string>
+    <string name="integrity10_refresh">Újraolvasás</string>
+    <string name="integrity10_measuring">mérés…</string>
+    <string name="integrity10_no_value">—</string>
+    <string name="integrity10_unreadable">nem olvasható</string>
+
+    <!-- Model fingerprint -->
+    <string name="integrity10_model_header">Futó modell</string>
+    <string name="integrity10_model_int8">NudeNet 320n · INT8</string>
+    <string name="integrity10_model_fp32">NudeNet 320n · FP32</string>
+    <string name="integrity10_model_none">nem fut ezen a telefonon</string>
+    <string name="integrity10_model_none_footer">A modell akkor töltődik be, amikor a képernyővédelem fut. Indítsd el, majd olvasd újra ezt a képernyőt.</string>
+    <string name="integrity10_model_file">Fájl</string>
+    <string name="integrity10_model_choice">Miért ez fut</string>
+    <string name="integrity10_choice_int8">INT8 nyerte a mérést</string>
+    <string name="integrity10_choice_fp32_faster">FP32 gyorsabb volt ezen a telefonon</string>
+    <string name="integrity10_choice_fp32_fallback">INT8 nem indult el, FP32 fut helyette</string>
+    <string name="integrity10_choice_none">nincs adat</string>
+    <string name="integrity10_threads">Szálak (intra-op)</string>
+    <string name="integrity10_warmup">Bemelegítés (medián)</string>
+    <string name="integrity10_ms">%1$d ms</string>
+    <string name="integrity10_ort">ONNX Runtime</string>
+
+    <!-- SHA-256 fingerprint and verification -->
+    <string name="integrity10_sha_header">Ujjlenyomat</string>
+    <string name="integrity10_sha_measured">Mért SHA-256</string>
+    <string name="integrity10_sha_expected">Elvárt SHA-256 (az APK-ba égetve)</string>
+    <string name="integrity10_sha_verify_ok">Egyezik. Ez a fájl fut.</string>
+    <string name="integrity10_sha_verify_ok_idle">Egyezik. A csomagolt fájl ugyanaz, mint amit kiadtunk.</string>
+    <string name="integrity10_sha_verify_mismatch">Nem egyezik. Ez nem az a fájl, amit kiadtunk.</string>
+    <string name="integrity10_sha_verify_unknown">Nem ellenőrizhető: a fájlt nem tudtuk kiolvasni.</string>
+    <string name="integrity10_sha_verify_no_pin">Ebben a buildben nincs elvárt ujjlenyomat.</string>
+    <string name="integrity10_sha_copy">Ujjlenyomat másolása</string>
+    <string name="integrity10_sha_copied">Ujjlenyomat a vágólapon</string>
+    <string name="integrity10_sha_long_press">Hosszan nyomva tarthatod, ha másolni akarod.</string>
+    <string name="integrity10_sha_how">Betöltéskor az app összeveti a fájl ujjlenyomatát az APK-ba égetett értékkel, és elutasítja, ha eltér.</string>
+
+    <!-- Egress meter -->
+    <string name="integrity10_egress_header">Kimenő forgalom</string>
+    <string name="integrity10_egress_tx">Küldött</string>
+    <string name="integrity10_egress_rx">Fogadott</string>
+    <string name="integrity10_egress_unmeasurable">nem mérhető</string>
+    <string name="integrity10_egress_unmeasurable_why">Ez a telefon nem adja ki az app forgalmát a rendszer számlálójából. Ilyenkor nem írunk nullát.</string>
+    <string name="integrity10_egress_since_boot">A rendszer az utolsó bekapcsolás óta számol, nem naptári napot. Minden hálózat benne van.</string>
+    <string name="integrity10_egress_raw_line">küldött %1$s byte · fogadott %2$s byte</string>
+    <string name="integrity10_egress_what">Ez az app összes hálózati forgalma: a titkosított szinkron, a frissítés-ellenőrzés, a szülő telefonján a térkép. A tartalom nincs benne, mert nem is megy ki.</string>
+    <string name="integrity10_measure">Mérés most</string>
+    <string name="integrity10_measure_running">mérés… %1$d s</string>
+    <string name="integrity10_measure_note">A gomb mintát vesz, vár négy másodpercet, újra mintát vesz, és a különbséget mutatja. Ha közben nem volt szinkron, 0 byte.</string>
+    <string name="integrity10_measure_result">A mérés alatt elment</string>
+    <string name="integrity10_measure_result_line">küldött %1$s · fogadott %2$s</string>
+
+    <!-- What leaves the phone -->
+    <string name="integrity10_types_header">Mi hagyja el a telefont</string>
+    <string name="integrity10_types_lead">Tizenkét üzenettípus van. Mind titkosított, és egyik sem tartalmaz képet, szöveget vagy képernyőképet.</string>
+    <string name="integrity10_chip_no_image">nincs kép</string>
+    <string name="integrity10_chip_no_text">nincs szöveg</string>
+    <string name="integrity10_filter_all">Mind</string>
+    <string name="integrity10_filter_child">Gyerektől</string>
+    <string name="integrity10_filter_parent">Szülőtől</string>
+    <string name="integrity10_types_footer">Nincs kép, nincs szöveg, nincs képernyőkép. A modell a képkockákat a memóriában elemzi, és eldobja őket.</string>
+    <string name="integrity10_type_time_request">Időkérés</string>
+    <string name="integrity10_type_time_request_body">Kérés azonosítója, hány percet kér, egy ok a fix listáról, és az idő.</string>
+    <string name="integrity10_type_time_answer">Válasz az időkérésre</string>
+    <string name="integrity10_type_time_answer_body">Kérés azonosítója, hogy elfogadtad-e, és hány percet adtál.</string>
+    <string name="integrity10_type_signal">Jelzés</string>
+    <string name="integrity10_type_signal_body">Egy kategória, egy súlyosság és az idő. Szöveg nélkül.</string>
+    <string name="integrity10_type_limits_update">Korlát módosítása</string>
+    <string name="integrity10_type_limits_update_body">Napi keret, kimaradási idő, tiltott kategóriák.</string>
+    <string name="integrity10_type_agreement_update">Megállapodás</string>
+    <string name="integrity10_type_agreement_update_body">A szabályok listája és a megerősítés ideje.</string>
+    <string name="integrity10_type_quick_action">Gyors művelet</string>
+    <string name="integrity10_type_quick_action_body">Melyik művelet: +15 perc, szünet vagy alvásidő, és mikor.</string>
+    <string name="integrity10_type_heartbeat">Életjel</string>
+    <string name="integrity10_type_heartbeat_body">Mai percek, az elmúlt hét nap, a keret, a gyerek keresztneve, és hogy fut-e a védelem.</string>
+    <string name="integrity10_type_location">Helyzet</string>
+    <string name="integrity10_type_location_body">Szélesség, hosszúság, pontosság, sebesség és idő. Csak ha a gyerek engedte.</string>
+    <string name="integrity10_type_pin_update">PIN lenyomata</string>
+    <string name="integrity10_type_pin_update_body">A PIN sózott, lassított hash-e. A PIN maga soha nem megy ki.</string>
+    <string name="integrity10_type_protection_update">Védelem beállítása</string>
+    <string name="integrity10_type_protection_update_body">Be vagy ki, mely appokat figyelje, és milyen sűrűn.</string>
+    <string name="integrity10_type_app_list">App-lista</string>
+    <string name="integrity10_type_app_list_body">A kezdőképernyő appjainak neve és azonosítója. Használat és tartalom nélkül.</string>
+    <string name="integrity10_type_app_list_request">App-lista kérése</string>
+    <string name="integrity10_type_app_list_request_body">Csak annyi: küldd újra a listát.</string>
+
+    <!-- Known issues -->
+    <string name="integrity10_known_header">Amit tudottan elront</string>
+    <string name="integrity10_known_lead">Ezek ismert hibák, nem szépítjük őket.</string>
+    <string name="integrity10_known_skin_title">Bőrszínű ruha</string>
+    <string name="integrity10_known_skin_body">Egy bőrszínű póló vagy nadrág úgy nézhet, mint a bőr. Ilyenkor tévesen takar.</string>
+    <string name="integrity10_known_drawn_title">Rajz és anime</string>
+    <string name="integrity10_known_drawn_body">Rajzolt vagy anime tartalomnál gyakran téved, mert nem ilyenen tanult.</string>
+    <string name="integrity10_known_photo_title">Fotó a fotón</string>
+    <string name="integrity10_known_photo_body">Egy képernyőn mutatott fotót vagy posztert néha nem ismer fel.</string>
+    <string name="integrity10_known_small_title">Kis folt a zsúfolt képernyőn</string>
+    <string name="integrity10_known_small_body">Apró, zavaros felületen a kis dobozok kimaradhatnak.</string>
+    <string name="integrity10_known_swim_title">Fürdőruha és sport</string>
+    <string name="integrity10_known_swim_body">Fürdőruhás, sportoló vagy szoptató jelenet téves riasztást adhat.</string>
+    <string name="integrity10_known_footer">A modell 320x320-on dolgozik, és a döntés a telefonon születik. A korlátok ebből jönnek.</string>
+
+    <!-- What this screen does not prove -->
+    <string name="integrity10_limit_header">Amit ez a képernyő nem bizonyít</string>
+    <string name="integrity10_limit_traffic_title">A forgalom a rendszer számlálója</string>
+    <string name="integrity10_limit_traffic_body">A rendszer az app teljes forgalmát méri, és nem mondja meg, mit tartalmazott.</string>
+    <string name="integrity10_limit_screen_title">Ez a képernyő is módosítható</string>
+    <string name="integrity10_limit_screen_body">Ha valaki a telefon rendszerét átírja, ez a képernyő is hazudhat. Ezért a valódi bizonyíték a nyílt kód és egy külső forgalommérés.</string>
+</resources>

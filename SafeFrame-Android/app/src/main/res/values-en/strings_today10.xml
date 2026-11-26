@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.0 "Ma" as the competition hero: one calm sentence at the top, the protection first,
+     a daily digest and a shareable weekly report.
+     English. Same keys, same order as values/strings_today10.xml. -->
+<resources>
+    <!-- The one-sentence summary under the title -->
+    <string name="today10_summary_none">Nothing happened today that you need to know about.</string>
+    <string name="today10_summary_one">One signal came in today.</string>
+    <string name="today10_summary_many">%1$d signals came in today.</string>
+
+    <!-- Protection first: the parent phone, the child's phone -->
+    <string name="today10_protection_off_title">Protection is switched off</string>
+    <string name="today10_protection_off_body">Until it is on, nothing is covered on the child\'s phone.</string>
+    <string name="today10_protection_start">Switch protection on</string>
+    <string name="today10_protection_stopped_title">Protection stopped on the child\'s phone</string>
+    <string name="today10_protection_stopped_body">The setting is on, but it is not running on the child\'s phone right now. Once it starts again, you will see it here.</string>
+    <string name="today10_protection_resend">Send the settings again</string>
+    <string name="today10_protection_unknown_body">Protection is switched on. Once the child\'s phone reports in, you will see here whether it runs.</string>
+
+    <!-- Protection first: the parent view on the child's own phone -->
+    <string name="today10_protection_local_off_title">Protection is not running on this phone</string>
+    <string name="today10_protection_local_off_body">While it is not running, nothing is covered on the screen.</string>
+    <string name="today10_protection_local_start">Start protection</string>
+
+    <!-- Daily digest: what happened today, at most three lines -->
+    <string name="today10_digest_header">Today</string>
+    <plurals name="today10_digest_counts">
+        <item quantity="one">%1$d signal today: %2$s.</item>
+        <item quantity="other">%1$d signals today: %2$s.</item>
+    </plurals>
+    <string name="today10_digest_high">%1$d high risk</string>
+    <string name="today10_digest_medium">%1$d worth attention</string>
+    <string name="today10_digest_low">%1$d notice</string>
+    <string name="today10_digest_latest">Last one: %1$s, %2$s.</string>
+    <plurals name="today10_digest_covered">
+        <item quantity="one">The protection covered something %1$d time today.</item>
+        <item quantity="other">The protection covered something %1$d times today.</item>
+    </plurals>
+    <string name="today10_digest_a11y">Today\'s summary: %1$s</string>
+
+    <!-- Weekly report sharing (plain text, no image, no file) -->
+    <string name="today10_week_share">Share</string>
+    <string name="today10_week_share_chooser">Share the weekly report</string>
+    <string name="today10_week_share_subject">SafeFrame weekly report</string>
+</resources>
