@@ -242,7 +242,7 @@ describe('/status', () => {
     const privacy = await app.inject({ method: 'GET', url: '/adatvedelem' });
     expect(privacy.statusCode).toBe(200);
     expect(privacy.headers['content-type']).toContain('text/html');
-    // The four things docs/PRIVACY.md promises, in the page's own words.
+    // The promises docs/PRIVACY.md makes, in the page's own words.
     expect(privacy.body).toContain('7 nap');
     expect(privacy.body).toContain('eszköz-azonosító');
     expect(privacy.body).toContain('Soha nem pixel');

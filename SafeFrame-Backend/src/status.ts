@@ -1,9 +1,9 @@
-import type { DownloadCounter } from './downloads.js';
+import type { DownloadCounter, DownloadTotals } from './downloads.js';
 import type { ReleaseSource } from './releases.js';
 
 /**
- * The relay's public status surface (relay 1.10.0): a JSON document for monitors and the download
- * page, and two small HTML pages built from the same values.
+ * The relay's public status surface: a JSON document for monitors and the download page, and two
+ * small HTML pages built from the same values.
  *
  * Kept out of `app.ts` on purpose: the route file only registers routes, and everything that turns
  * a number into HTML lives here. Nothing in this module reads a store, a secret or a device.
@@ -24,17 +24,8 @@ export interface StatusDocument {
     /** A percentage rollout of the canary is staged. */
     rollout: boolean;
   };
-  downloads: {
-    /** True when the count is on disk (a releases directory); false = this run only. */
-    persistent: boolean;
-    total: number;
-    /** APKs served to phones self-updating (`/app/android/apk/:versionCode`). */
-    release: number;
-    /** APKs served from the download page (`/app/android/universal/:versionCode`). */
-    universal: number;
-    /** ISO time of the first counted download, or null. */
-    since: string | null;
-  };
+  /** The same numbers the counter keeps (`src/downloads.ts`), one per channel plus the total. */
+  downloads: DownloadTotals;
 }
 
 export interface StatusInput {

@@ -106,7 +106,10 @@ export class DownloadCounter {
     }
   }
 
-  /** One APK served. Synchronous and allocation-free on purpose: it runs on the download path. */
+  /**
+   * One APK served. Synchronous and cheap on purpose: it runs on the download path. It touches no
+   * file; the only work is three integers and (at most) one timer.
+   */
   record(channel: DownloadChannel): void {
     this.total += 1;
     if (channel === 'universal') this.universal += 1;
