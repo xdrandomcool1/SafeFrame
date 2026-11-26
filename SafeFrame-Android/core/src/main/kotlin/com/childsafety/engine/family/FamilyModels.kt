@@ -11,7 +11,12 @@ enum class SignalCategory {
     /** Uninstall protection was switched off on the child's phone outside SafeFrame. */
     PROTECTION_OFF,
     /** The AI screen protection the parent turned on stopped running on the child's phone. */
-    SCREEN_PROTECTION_OFF;
+    SCREEN_PROTECTION_OFF,
+    /**
+     * 2.10.1 (from the family line): the child pressed SOS. The position, when the phone had a
+     * fresh one, travels with it. HIGH severity by construction.
+     */
+    SOS;
 
     companion object {
         fun from(risk: RiskCategory): SignalCategory = when (risk) {
@@ -62,11 +67,19 @@ data class Limits(
     /** 2.7.0: Saturday and Sunday limit; [SAME_AS_WEEKDAY] = the daily one, 0 = no limit. */
     val weekendLimitMinutes: Int = SAME_AS_WEEKDAY,
     /** 2.7.0: false = no downtime on the nights before Saturday and Sunday (Friday, Saturday). */
-    val downtimeWeekends: Boolean = true
+    val downtimeWeekends: Boolean = true,
+    /**
+     * 2.10.1 (from the family line): school time. On weekdays (Monday–Friday) only, the
+     * [schoolBlocked] categories are paused inside the window. Off by default and never on at the
+     * weekend, so a phone that never sets it behaves exactly as it did in 2.10.0.
+     */
+    val school: Schedule = Schedule(8 * 60, 14 * 60, enabled = false),
+    val schoolBlocked: Set<AppCategory> = DEFAULT_SCHOOL_BLOCKED
 ) {
     companion object {
         const val SAME_AS_WEEKDAY = -1
         const val MAX_LIMIT_MINUTES = 12 * 60
+        val DEFAULT_SCHOOL_BLOCKED = setOf(AppCategory.GAME, AppCategory.SOCIAL, AppCategory.VIDEO)
     }
 }
 
@@ -96,6 +109,12 @@ data class ScreenProtection(
     val allApps: Boolean = true,
     val watchedApps: Set<String> = emptySet(),
     val frequency: ScanFrequency = ScanFrequency.REALTIME,
+    /**
+     * 2.10.1 (from the family line): family DNS filter on the child's phone. "" = off, else a
+     * provider id ("cleanbrowsing", "adguard", "cloudflare"). Independent of [enabled]: the AI
+     * protection and the DNS filter are switched on separately.
+     */
+    val familyDns: String = "",
     /** Parent's edit time; the child keeps the newest one only. */
     val revision: Long = 0L
 ) {
@@ -208,7 +227,27 @@ data class FamilyState(
     /** Parent phone: notification preferences (2.7.0). */
     val notify: NotifyPrefs = NotifyPrefs(),
     /** This phone: short vibrations on taps and answers. */
-    val haptics: Boolean = true
+    val haptics: Boolean = true,
+    /**
+     * 2.10.1 (from the family line): parent phone only, the saved places (home, school) used for
+     * arrive/leave notices. Worked out on the parent's phone from the position the child already
+     * shares; a place is never sent anywhere.
+     */
+    val places: List<Place> = emptyList(),
+    /** Parent phone only: ids of the places the child was last seen inside. */
+    val insidePlaces: Set<String> = emptySet()
+)
+
+/**
+ * One saved place on the parent's phone (2.10.1). [radiusM] is the "is here" radius; leaving needs
+ * a little more than that, so a fix wobbling on the edge does not notify in and out.
+ */
+data class Place(
+    val id: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val radiusM: Double = Geofence.DEFAULT_RADIUS_M
 )
 
 /**

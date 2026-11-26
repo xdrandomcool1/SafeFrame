@@ -160,6 +160,36 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
         </service>
 
+        <!-- 2.10.1: SOS. Two taps (arm, then send) so a pocket touch cannot call for help. -->
+        <service
+            android:name=".tiles.SosTile"
+            android:exported="true"
+            android:icon="@drawable/sf_ic_phone"
+            android:label="@string/sos101_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
+
+        <!-- 2.10.1: the family DNS filter. A DNS-only VPN: one route to one resolver, no web
+             traffic. BIND_VPN_SERVICE means only the system may start it; the consent screen is
+             the only way in, and the user can revoke it at any time. -->
+        <service
+            android:name=".dns.FamilyDnsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".dns.DnsConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.ChildSafetyEngine" />
+
         <!-- Optional FCM wake-ups (sync/Push.kt). Firebase starts only when configured at build time. -->
         <service
             android:name=".sync.PushService"

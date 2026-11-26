@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
+import com.childsafety.engine.dns.FamilyDnsService
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 
@@ -39,10 +40,24 @@ object ProtectionController {
         return s.onboarded && s.role == DeviceRole.CHILD && (s.protection.enabled || s.screenProtectionEnabled)
     }
 
+    /**
+     * 2.10.1: the family DNS filter follows its own setting (ScreenProtection.familyDns) and
+     * nothing else. It runs in [FamilyDnsService], a VPN of its own, so switching the AI protection
+     * on or off never starts or stops it, and the other way round. Called after every protection
+     * change, at boot and by the watchdog, so a revoked consent or a killed process is caught up.
+     */
+    fun applyDns(context: Context) {
+        val s = FamilyStore.state.value
+        if (!s.onboarded || s.role != DeviceRole.CHILD) return
+        FamilyDnsService.apply(context)
+    }
+
     /** Called after a parent's change arrived (SyncRunner). */
     fun onParentChanged(context: Context) {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return
+        // Before the AI branch: the DNS filter is independent of that toggle.
+        applyDns(context)
         if (!s.protection.enabled) {
             cancelReminder(context)
             if (MediaProjectionService.isServiceRunning || s.screenProtectionEnabled) stop(context)
@@ -65,6 +80,9 @@ object ProtectionController {
 
     /** Boot, watchdog, a stopped capture: ask the child to allow screen capture again. */
     fun remindIfNeeded(context: Context) {
+        // 2.10.1: the same two moments keep the family DNS filter honest (off stays off, on is
+        // started again after a reboot or an OEM kill, or the consent is asked for once more).
+        applyDns(context)
         if (wanted() && !MediaProjectionService.isServiceRunning) remind(context)
     }
 

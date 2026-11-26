@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1 SOS: the child's row on "Ma" and the Quick Settings tile, the parent's notification
+     and the label the signal list shows.
+     English. Same keys, same order as values/strings_sos101.xml. -->
+<resources>
+    <!-- The child's row on "Ma" -->
+    <string name="sos101_title">SOS to the parent</string>
+    <string name="sos101_sub">If you are in trouble, you can reach your parent here. We ask once more before sending.</string>
+    <string name="sos101_sent_sub">Sent. Your parent has been notified.</string>
+
+    <!-- The confirmation dialog (an accidental SOS is worse than one tap of delay) -->
+    <string name="sos101_confirm_title">Send the SOS?</string>
+    <string name="sos101_confirm_body">Your parent\'s phone rings loudly and shows where you are. Nothing leaves your phone until you tap Send.</string>
+    <string name="sos101_send">Send</string>
+    <string name="sos101_cancel">Cancel</string>
+
+    <!-- Quick Settings tile on the child's phone: the first tap arms it, the second sends -->
+    <string name="sos101_tile">SOS</string>
+    <string name="sos101_tile_armed">Tap again to send</string>
+    <string name="sos101_sent">Sent</string>
+
+    <!-- The parent's notification: its own channel, never silent -->
+    <string name="sos101_channel">SOS</string>
+    <string name="sos101_notif_title">%1$s sent an SOS</string>
+    <string name="sos101_notif_body">Call them now. Their position could not be sent.</string>
+    <string name="sos101_notif_body_location">Call them now. Their position is on the Where? tab.</string>
+
+    <!-- The label in the parent's signal list -->
+    <string name="sos101_signal">SOS</string>
+</resources>

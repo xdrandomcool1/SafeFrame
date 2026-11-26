@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1 SOS: the child's row on "Ma" and the Quick Settings tile, the parent's notification
+     and the label the signal list shows.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon, no exclamation marks.
+     Keys prefixed sos101_. -->
+<resources>
+    <!-- The child's row on "Ma" -->
+    <string name="sos101_title">SOS a szülőnek</string>
+    <string name="sos101_sub">Ha bajban vagy, itt szólhatsz a szülődnek. Küldés előtt még egyszer rákérdezünk.</string>
+    <string name="sos101_sent_sub">Elküldve. A szülőd értesítést kapott.</string>
+
+    <!-- The confirmation dialog (an accidental SOS is worse than one tap of delay) -->
+    <string name="sos101_confirm_title">Elküldöd az SOS-t?</string>
+    <string name="sos101_confirm_body">A szülőd telefonja hangosan jelez, és látja, hol vagy. Amíg nem nyomod meg a Küldés gombot, semmi nem megy el.</string>
+    <string name="sos101_send">Küldés</string>
+    <string name="sos101_cancel">Mégse</string>
+
+    <!-- Quick Settings tile on the child's phone: the first tap arms it, the second sends -->
+    <string name="sos101_tile">SOS</string>
+    <string name="sos101_tile_armed">Koppints újra a küldéshez</string>
+    <string name="sos101_sent">Elküldve</string>
+
+    <!-- The parent's notification: its own channel, never silent -->
+    <string name="sos101_channel">SOS</string>
+    <string name="sos101_notif_title">%1$s SOS-t küldött</string>
+    <string name="sos101_notif_body">Hívd fel most. A helyzetét nem tudta elküldeni.</string>
+    <string name="sos101_notif_body_location">Hívd fel most. A helyzete a Hol van? fülön látszik.</string>
+
+    <!-- The label in the parent's signal list -->
+    <string name="sos101_signal">SOS</string>
+</resources>

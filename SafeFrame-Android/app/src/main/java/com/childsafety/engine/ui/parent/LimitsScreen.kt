@@ -14,12 +14,14 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Weekend
 import androidx.compose.foundation.layout.padding
 import com.childsafety.engine.family.Limits
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -28,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
+import com.childsafety.engine.family.AgePreset
 import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.AppUsage
 import com.childsafety.engine.family.DeviceRole
@@ -125,6 +129,8 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
                 )
             }
         }
+
+        if (state.role == DeviceRole.PARENT) AgePresetSection(state)
 
         InsetGroup(header = stringResource(R.string.limits_daily_header), footer = stringResource(R.string.limits_daily_footer)) {
             val valueText = if (limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none) else formatMinutes(limits.dailyLimitMinutes)
@@ -227,6 +233,64 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
             }
         }
 
+        // 2.10.1: school time. Weekdays only, an extra rule on top of the limit and the downtime.
+        InsetGroup(header = stringResource(R.string.school101_header), footer = stringResource(R.string.school101_footer)) {
+            ToggleRow(
+                title = stringResource(R.string.school101_toggle),
+                subtitle = stringResource(R.string.school101_toggle_sub),
+                icon = Icons.Outlined.School,
+                checked = limits.school.enabled,
+                onCheckedChange = { on ->
+                    FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(enabled = on))) }
+                }
+            )
+            if (limits.school.enabled) {
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.limits_downtime_from),
+                    value = formatClock(limits.school.startMinute),
+                    showChevron = true,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, m ->
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(startMinute = h * 60 + m))) }
+                        }, limits.school.startMinute / 60, limits.school.startMinute % 60, true).show()
+                    }
+                )
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.limits_downtime_to),
+                    value = formatClock(limits.school.endMinute),
+                    showChevron = true,
+                    onClick = {
+                        TimePickerDialog(context, { _, h, m ->
+                            FamilyActions.edit { it.copy(limits = it.limits.copy(school = it.limits.school.copy(endMinute = h * 60 + m))) }
+                        }, limits.school.endMinute / 60, limits.school.endMinute % 60, true).show()
+                    }
+                )
+            }
+        }
+
+        if (limits.school.enabled) {
+            InsetGroup(
+                header = stringResource(R.string.school101_categories_header),
+                footer = stringResource(R.string.school101_categories_footer)
+            ) {
+                AppCategory.entries.forEachIndexed { i, category ->
+                    if (i > 0) RowDivider(inset = false)
+                    ToggleRow(
+                        title = appCategoryLabel(category),
+                        checked = category in limits.schoolBlocked,
+                        onCheckedChange = { on ->
+                            FamilyActions.edit {
+                                val set = if (on) it.limits.schoolBlocked + category else it.limits.schoolBlocked - category
+                                it.copy(limits = it.limits.copy(schoolBlocked = set))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
         InsetGroup(footer = stringResource(R.string.limits_allowed_footer)) {
             GroupRow(
                 title = stringResource(R.string.limits_allowed_title),
@@ -268,6 +332,97 @@ private fun LimitPresets(current: Int, onPick: (Int) -> Unit) {
             com.childsafety.engine.ui.components.GlassChip(formatMinutes(m), selected = current == m, onClick = { onPick(m) })
         }
     }
+}
+
+/**
+ * 2.10.1: a starting point by age. The row says the daily limit and the bedtime; the dialog lists
+ * every value the preset will write before anything changes, and says what it leaves alone.
+ */
+@Composable
+private fun AgePresetSection(state: FamilyState) {
+    var confirm by remember { mutableStateOf<AgePreset?>(null) }
+    InsetGroup(
+        header = stringResource(R.string.school101_preset_header),
+        footer = stringResource(R.string.school101_preset_footer)
+    ) {
+        AgePreset.entries.forEachIndexed { i, preset ->
+            if (i > 0) RowDivider(inset = false)
+            GroupRow(
+                title = stringResource(presetTitle(preset)),
+                subtitle = stringResource(
+                    R.string.school101_preset_row_sub,
+                    formatMinutes(preset.dailyMinutes),
+                    formatClock(preset.bedtimeStart)
+                ),
+                showChevron = true,
+                onClick = { confirm = preset }
+            )
+        }
+    }
+
+    val picked = confirm
+    if (picked != null) {
+        // Everything below is worked out before the dialog opens, so the parent sees the outcome first.
+        val dailyLine = stringResource(R.string.school101_preset_change_daily, formatMinutes(picked.dailyMinutes))
+        val bedtimeLine = stringResource(
+            R.string.school101_preset_change_bedtime,
+            formatClock(picked.bedtimeStart),
+            formatClock(picked.bedtimeEnd)
+        )
+        // The preset keeps the parent's own school window and only switches it on.
+        val schoolLine = stringResource(
+            R.string.school101_preset_change_school,
+            formatClock(state.limits.school.startMinute),
+            formatClock(state.limits.school.endMinute)
+        )
+        val blockedNames = picked.blocked.sortedBy { it.ordinal }.map { appCategoryLabel(it) }.joinToString(", ")
+        val blockedLine = if (picked.blocked.isEmpty()) stringResource(R.string.school101_preset_change_blocked_none)
+        else stringResource(R.string.school101_preset_change_blocked, blockedNames)
+        val protectionLine = stringResource(
+            R.string.school101_preset_change_protection,
+            stringResource(frequencyTitle(picked.frequency))
+        )
+        val changes = listOf(dailyLine, bedtimeLine, schoolLine, blockedLine, protectionLine)
+
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            containerColor = SfPalette.Sheet,
+            title = { Text(stringResource(presetTitle(picked))) },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                ) {
+                    changes.forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.ink)
+                    }
+                    Text(
+                        stringResource(R.string.school101_preset_keeps),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Sf.colors.secondary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    FamilyActions.edit { it.copy(limits = picked.applyTo(it.limits)) }
+                    FamilyActions.updateProtection(picked.applyTo(state.protection))
+                }) { Text(stringResource(R.string.school101_preset_apply), color = Sf.colors.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = null }) {
+                    Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary)
+                }
+            }
+        )
+    }
+}
+
+private fun presetTitle(p: AgePreset): Int = when (p) {
+    AgePreset.AGE_6_9 -> R.string.school101_preset_6_9
+    AgePreset.AGE_10_12 -> R.string.school101_preset_10_12
+    AgePreset.AGE_13_15 -> R.string.school101_preset_13_15
+    AgePreset.AGE_16_PLUS -> R.string.school101_preset_16
 }
 
 @Composable

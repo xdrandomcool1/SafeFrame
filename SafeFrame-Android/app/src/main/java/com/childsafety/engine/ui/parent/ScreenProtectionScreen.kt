@@ -5,13 +5,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
+import com.childsafety.engine.capture.ProtectionController
+import com.childsafety.engine.dns.DnsConsent
+import com.childsafety.engine.dns.DnsProvider
+import com.childsafety.engine.dns.FamilyDnsService
+import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
@@ -25,6 +37,9 @@ import com.childsafety.engine.ui.theme.Sf
 /**
  * Optional on-device screen masking (MediaProjection + NudeNet). The engine and its
  * performance rules are unchanged (GEMINI.md §3); this is only its control surface.
+ *
+ * 2.10.1: the family DNS filter lives here too, as its own switch. It is off by default and
+ * independent of the AI protection: neither toggle touches the other.
  */
 @Composable
 fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
@@ -96,6 +111,16 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
             }
         }
 
+        FamilyDnsSection(
+            current = parent.familyDns,
+            isChild = family.role == com.childsafety.engine.family.DeviceRole.CHILD,
+            onChoose = { wire ->
+                if (parent.familyDns != wire) {
+                    FamilyActions.updateProtection(parent.copy(familyDns = wire))
+                }
+            }
+        )
+
         InsetGroup(header = stringResource(R.string.screen_how_header), footer = stringResource(R.string.screen_how_footer)) {
             GroupRow(title = stringResource(R.string.screen_how_1))
             RowDivider(inset = false)
@@ -140,6 +165,93 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 2.10.1: the family DNS filter — Off, CleanBrowsing, AdGuard or Cloudflare, one plain sentence
+ * each about what it blocks. Off is the default and a real choice, so it is a row like the others.
+ *
+ * The status below the picker reports what actually runs ([FamilyDnsService.runningFlow]), never
+ * what was asked for: a revoked VPN consent shows as "waiting for permission" or as off, and the
+ * consent can be given again from here. It is only shown on the child's phone, because that is the
+ * only phone the filter runs on: the parent never gets a VPN consent prompt of their own.
+ */
+@Composable
+private fun FamilyDnsSection(current: String, isChild: Boolean, onChoose: (String) -> Unit) {
+    val context = LocalContext.current
+    val running by FamilyDnsService.runningFlow.collectAsStateWithLifecycle()
+    // Applying on entry keeps the screen honest: a killed service, a reboot or a revoked consent
+    // is caught up here instead of showing a stale "on". No-op on a parent phone.
+    LaunchedEffect(current) { ProtectionController.applyDns(context) }
+    // Asked on every recomposition, never cached: a consent withdrawn in the system settings has to
+    // show up here without the parent having to reopen the screen.
+    val needsConsent = isChild && DnsConsent.needsConsent(context)
+
+    val options = listOf(
+        Triple("", R.string.dns101_off_title, R.string.dns101_off_sub),
+        Triple(DnsProvider.CLEANBROWSING.wire, R.string.dns101_cleanbrowsing_title, R.string.dns101_cleanbrowsing_sub),
+        Triple(DnsProvider.ADGUARD.wire, R.string.dns101_adguard_title, R.string.dns101_adguard_sub),
+        Triple(DnsProvider.CLOUDFLARE.wire, R.string.dns101_cloudflare_title, R.string.dns101_cloudflare_sub)
+    )
+
+    InsetGroup(header = stringResource(R.string.dns101_section_header), footer = stringResource(R.string.dns101_section_footer)) {
+        options.forEachIndexed { i, (wire, title, sub) ->
+            if (i > 0) RowDivider(inset = false)
+            GroupRow(
+                title = stringResource(title),
+                subtitle = stringResource(sub),
+                onClick = { onChoose(wire) },
+                trailing = {
+                    RadioButton(
+                        selected = current == wire,
+                        onClick = null,
+                        colors = RadioButtonDefaults.colors(selectedColor = Sf.colors.accent, unselectedColor = Sf.colors.secondary)
+                    )
+                }
+            )
+        }
+    }
+
+    // Only the child's phone runs the filter, so only it has a status and a consent to give.
+    if (!isChild) return
+    val chosen = DnsProvider.from(current) ?: return
+    InsetGroup(footer = stringResource(R.string.dns101_consent_footer)) {
+        GroupRow(
+            title = stringResource(dnsProviderTitle(chosen)),
+            subtitle = stringResource(
+                when {
+                    running -> R.string.dns101_status_running_sub
+                    needsConsent -> R.string.dns101_status_waiting_sub
+                    else -> R.string.dns101_status_not_running_sub
+                }
+            ),
+            value = stringResource(
+                when {
+                    running -> R.string.state_on
+                    needsConsent -> R.string.dns101_status_waiting
+                    else -> R.string.dns101_status_not_running
+                }
+            ),
+            icon = Icons.Outlined.Shield,
+            iconTint = if (running) Sf.colors.ok else Sf.colors.attention
+        )
+    }
+    if (needsConsent) {
+        val cta = stringResource(R.string.dns101_consent_button)
+        val ctaA11y = stringResource(R.string.dns101_consent_button_a11y)
+        PrimaryButton(
+            cta,
+            { DnsConsent.ask(context) },
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = ctaA11y }
+        )
+        Spacer(Modifier.height(Sf.groupGap))
+    }
+}
+
+private fun dnsProviderTitle(p: DnsProvider): Int = when (p) {
+    DnsProvider.CLEANBROWSING -> R.string.dns101_cleanbrowsing_title
+    DnsProvider.ADGUARD -> R.string.dns101_adguard_title
+    DnsProvider.CLOUDFLARE -> R.string.dns101_cloudflare_title
 }
 
 @Composable

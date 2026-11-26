@@ -1,0 +1,209 @@
+package com.childsafety.engine.dns
+
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.Severity
+import com.childsafety.engine.family.SignalCategory
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Family DNS filter on the child's phone (2.6.0): a VPN that carries only DNS. The tunnel claims
+ * one virtual DNS server ([DNS_ADDRESS]) and routes only that address, so every other packet
+ * stays on the normal network, untouched and unseen. Each lookup is forwarded as-is to the
+ * parent's chosen family resolver ([DnsProvider]) on a socket outside the tunnel, and the answer
+ * is written back. Nothing is logged or stored.
+ *
+ * 2.10.1: the tunnel is deliberately DNS-only. There is no `addRoute("0.0.0.0", 0)` and no
+ * `addAllowedApplication`, so the system sends only the lookups for [DNS_ADDRESS] into the tunnel;
+ * web traffic never passes through this process.
+ *
+ * Limits (docs/RUNBOOK.md "Family DNS"): apps with their own DNS-over-HTTPS (some browsers' "secure
+ * DNS") and the system's strict Private DNS bypass it; only one VPN can run at a time.
+ */
+class FamilyDnsService : VpnService() {
+    private var tun: ParcelFileDescriptor? = null
+    private var reader: Thread? = null
+    private val workers = Executors.newFixedThreadPool(4) { r -> Thread(r, "SafeFrame-Dns").apply { isDaemon = true } }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            shutdown()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        FamilyStore.init(this)
+        val provider = DnsProvider.from(FamilyStore.state.value.protection.familyDns)
+        if (provider == null || FamilyStore.state.value.role != DeviceRole.CHILD) {
+            shutdown()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (tunnelUp && provider == activeProvider) return START_STICKY
+        shutdown()
+        start(provider)
+        // Consent was taken away while we were not looking: no tunnel, so nothing to keep alive.
+        if (!tunnelUp) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun start(provider: DnsProvider) {
+        val pfd = try {
+            Builder()
+                .setSession("SafeFrame")
+                .addAddress(TUN_ADDRESS, 32)
+                // Only this one address is routed: name lookups. General traffic stays outside.
+                .addDnsServer(DNS_ADDRESS)
+                .addRoute(DNS_ADDRESS, 32)
+                .setBlocking(true)
+                .establish()
+        } catch (_: Exception) {
+            null
+        } ?: return
+        tun = pfd
+        activeProvider = provider
+        markRunning(true)
+        val upstream = provider.servers.map { InetAddress.getByName(it) }
+        reader = Thread({ loop(pfd, upstream) }, "SafeFrame-DnsTun").apply { isDaemon = true; start() }
+    }
+
+    private fun loop(pfd: ParcelFileDescriptor, upstream: List<InetAddress>) {
+        val input = FileInputStream(pfd.fileDescriptor)
+        val output = FileOutputStream(pfd.fileDescriptor)
+        val dnsIp = DnsPacket.ipv4(DNS_ADDRESS)
+        val buf = ByteArray(MTU)
+        while (tunnelUp) {
+            val n = try { input.read(buf) } catch (_: Exception) { -1 }
+            if (n < 0) break
+            val udp = DnsPacket.parse(buf, n) ?: continue
+            if (udp.dstIp != dnsIp || udp.dstPort != DnsPacket.DNS_PORT || udp.payloadLength <= 0) continue
+            val query = buf.copyOfRange(udp.payloadOffset, udp.payloadOffset + udp.payloadLength)
+            workers.execute { answer(output, upstream, query, udp) }
+        }
+        // The tunnel ended under us (closed, revoked, an I/O error): never report a dead filter as on.
+        if (tunnelUp) {
+            shutdown()
+            stopSelf()
+        }
+    }
+
+    /** One lookup: the first resolver, then the second on timeout; the answer back into the tunnel. */
+    private fun answer(output: FileOutputStream, upstream: List<InetAddress>, query: ByteArray, from: DnsPacket.Udp) {
+        for (server in upstream) {
+            try {
+                DatagramSocket().use { socket ->
+                    // Outside the tunnel: the lookup goes to the resolver over the real network.
+                    if (!protect(socket)) return
+                    socket.soTimeout = TIMEOUT_MS
+                    socket.send(DatagramPacket(query, query.size, server, DnsPacket.DNS_PORT))
+                    val response = ByteArray(MAX_ANSWER)
+                    val packet = DatagramPacket(response, response.size)
+                    socket.receive(packet)
+                    val out = ByteArray(28 + packet.length)
+                    val len = DnsPacket.build(out, from.dstIp, from.dstPort, from.srcIp, from.srcPort, response, packet.length)
+                    synchronized(output) { output.write(out, 0, len) }
+                }
+                return
+            } catch (_: Exception) {
+                // next server
+            }
+        }
+    }
+
+    private fun shutdown() {
+        markRunning(false)
+        activeProvider = null
+        try { tun?.close() } catch (_: Exception) {}
+        tun = null
+        reader?.interrupt()
+        reader = null
+    }
+
+    override fun onRevoke() {
+        // The consent was taken away (by the person holding the phone, or by another VPN app).
+        // Clear the setting, so the screens show the filter as off instead of on-but-dead, and
+        // tell the parent like a stopped protection. A newer parent setting asks for consent again.
+        FamilyStore.init(this)
+        if (DnsProvider.from(FamilyStore.state.value.protection.familyDns) != null) {
+            FamilyStore.update { it.copy(protection = it.protection.copy(familyDns = "")) }
+            FamilyStore.recordSignal(SignalCategory.PROTECTION_OFF, Severity.MEDIUM)
+        }
+        DnsConsent.cancel(this)
+        shutdown()
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        shutdown()
+        workers.shutdownNow()
+        try { workers.awaitTermination(1, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.childsafety.engine.dns.STOP"
+
+        /** Whether a tunnel is up in this process (cheap check; the UI uses [runningFlow]). */
+        @Volatile var isRunning = false
+            private set
+        /** The same fact for the UI: it must show what runs, not what was asked for. */
+        private val _running = MutableStateFlow(false)
+        val runningFlow: StateFlow<Boolean> = _running
+
+        /** Which provider the live tunnel forwards to; null while nothing runs. */
+        @Volatile private var activeProvider: DnsProvider? = null
+        /** Whether this process has a tunnel open. */
+        @Volatile private var tunnelUp = false
+
+        /** Private, link-local-like addresses only this tunnel uses. */
+        const val TUN_ADDRESS = "10.111.222.1"
+        const val DNS_ADDRESS = "10.111.222.2"
+        private const val MTU = 1500
+        private const val MAX_ANSWER = 4096
+        private const val TIMEOUT_MS = 3_000
+
+        private fun markRunning(value: Boolean) {
+            tunnelUp = value
+            isRunning = value
+            _running.value = value
+        }
+
+        /** Starts, switches or stops the filter for the current setting; asks for consent when needed. */
+        fun apply(context: Context) {
+            val app = context.applicationContext
+            FamilyStore.init(app)
+            val s = FamilyStore.state.value
+            val provider = DnsProvider.from(s.protection.familyDns)
+            if (s.role != DeviceRole.CHILD || !s.onboarded || provider == null) {
+                // Off (or not a child phone): close the tunnel for good. stopService works from the
+                // background too, so "off" is honoured even from the watchdog or a boot.
+                runCatching { app.stopService(Intent(app, FamilyDnsService::class.java)) }
+                DnsConsent.cancel(app)
+                return
+            }
+            if (tunnelUp && activeProvider == provider) return
+            if (DnsConsent.needsConsent(app)) {
+                DnsConsent.remind(app)
+                return
+            }
+            val started = runCatching { app.startService(Intent(app, FamilyDnsService::class.java)) }.isSuccess
+            // Android 8+ refuses a service start from the background. The reminder opens the
+            // consent screen, a foreground activity, where the start is allowed.
+            if (!started) DnsConsent.remind(app)
+        }
+    }
+}

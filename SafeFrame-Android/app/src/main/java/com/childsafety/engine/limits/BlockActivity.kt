@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,6 +86,7 @@ class BlockActivity : ComponentActivity() {
                                 LimitPolicy.Block.DOWNTIME -> Icons.Outlined.Bedtime
                                 LimitPolicy.Block.PAUSE -> Icons.Outlined.PauseCircle
                                 LimitPolicy.Block.CATEGORY -> Icons.Outlined.Block
+                                LimitPolicy.Block.SCHOOL -> Icons.Outlined.School
                                 else -> Icons.Outlined.HourglassBottom
                             },
                             contentDescription = null,
@@ -98,6 +100,7 @@ class BlockActivity : ComponentActivity() {
                                     LimitPolicy.Block.DOWNTIME -> R.string.block_downtime_title
                                     LimitPolicy.Block.PAUSE -> R.string.block_pause_title
                                     LimitPolicy.Block.CATEGORY -> R.string.block_category_title
+                                    LimitPolicy.Block.SCHOOL -> R.string.school101_block_title
                                     else -> R.string.block_limit_title
                                 }
                             ),
@@ -110,6 +113,8 @@ class BlockActivity : ComponentActivity() {
                         Text(
                             stringResource(
                                 when {
+                                    // 2.10.1: school time first, so an open request does not hide it.
+                                    reason == LimitPolicy.Block.SCHOOL -> R.string.school101_block_body
                                     pending -> R.string.block_request_sent
                                     reason == LimitPolicy.Block.CATEGORY -> R.string.block_category_body
                                     else -> R.string.block_body
@@ -131,7 +136,8 @@ class BlockActivity : ComponentActivity() {
                         }
                     }
                     BottomActions {
-                        if (!pending && reason != LimitPolicy.Block.CATEGORY) {
+                        // 2.10.1: during school time extra minutes would not help, so no ask pill.
+                        if (!pending && reason != LimitPolicy.Block.CATEGORY && reason != LimitPolicy.Block.SCHOOL) {
                             PrimaryButton(stringResource(R.string.child_ask_more), { asking = true })
                         }
                         SecondaryButton(stringResource(R.string.block_home), ::goHome)

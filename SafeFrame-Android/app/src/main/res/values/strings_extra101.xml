@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.10.1, ported from the family line: the three small honest additions (protection coverage, the
+  limit warning on the child's phone, the weekly summary).
+  Hungarian is the source language; values-en/strings_extra101.xml has the same keys in the same
+  order. Every key carries the extra101_ prefix so it cannot collide with strings.xml.
+
+  Tone rules: calm, "te" form, no jargon, no exclamation marks. The limit warning is for the child:
+  it says how much time is left and never that the child did something wrong.
+-->
+<resources>
+
+    <!-- The child's phone: "10 / 5 minutes left" (LimitWarnings), once per threshold per day. -->
+    <plurals name="extra101_limit_warn_title">
+        <item quantity="one">Még %1$d perc</item>
+        <item quantity="other">Még %1$d perc</item>
+    </plurals>
+    <string name="extra101_limit_warn_text">Ennyi van hátra mára. Ha kell, kérhetsz több időt.</string>
+
+    <!-- Today's protection coverage, on the child's own phone (null before a minute of screen time). -->
+    <string name="extra101_coverage_chip">Védelem ma: %1$d%%</string>
+
+    <!-- The weekly summary inside the week card: category and count only. -->
+    <string name="extra101_week_signals">Jelzések</string>
+    <string name="extra101_week_covered">Eltakart képek</string>
+    <string name="extra101_week_summary_none">Ezen a héten nem történt semmi, amiről tudnod kellene.</string>
+    <string name="extra101_week_summary_a11y">A hét összefoglalója. Jelzések: %1$d. Eltakart képek: %2$d.</string>
+
+</resources>

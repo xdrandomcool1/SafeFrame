@@ -59,6 +59,8 @@ fun signalLabel(category: SignalCategory): String = stringResource(
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
         SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
         SignalCategory.SCREEN_PROTECTION_OFF -> R.string.signal_screen_protection_off
+        // 2.10.1: the child's SOS has its own label, not the shared "Jelzés" wording.
+        SignalCategory.SOS -> R.string.sos101_signal
     }
 )
 
@@ -72,6 +74,9 @@ fun signalIcon(category: SignalCategory): ImageVector = when (category) {
     SignalCategory.LIMIT_REACHED -> SfIcons.Hourglass
     SignalCategory.PROTECTION_OFF -> Icons.Outlined.Shield
     SignalCategory.SCREEN_PROTECTION_OFF -> Icons.Outlined.Shield
+    // 2.10.1: a phone, the same glyph as the child's SOS row: the signal is a call for help, not
+    // a topic. Its dot is the serious colour through severityColor (an SOS is always HIGH).
+    SignalCategory.SOS -> SfIcons.Phone
 }
 
 @Composable

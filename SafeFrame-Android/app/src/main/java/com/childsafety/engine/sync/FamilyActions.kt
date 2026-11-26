@@ -9,8 +9,10 @@ import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.Geofence
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Limits
+import com.childsafety.engine.family.Place
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.ScanFrequency
@@ -32,6 +34,19 @@ import org.json.JSONObject
 object FamilyActions {
 
     enum class Quick(val wire: String) { PLUS_15("PLUS_15"), PAUSE_NOW("PAUSE_NOW"), PAUSE_END("PAUSE_END"), BEDTIME_NOW("BEDTIME_NOW"), BEDTIME_END("BEDTIME_END") }
+
+    /**
+     * 2.10.1 (from the family line): the app context, so [heartbeat] can read the battery with
+     * [BatteryState.read] without every caller having to pass one. Set by the child's limit guard
+     * ([com.childsafety.engine.limits.UsageGuardService.onCreate]); null until then, and a heartbeat
+     * without it simply leaves the battery out rather than guessing.
+     */
+    @Volatile
+    private var appContext: android.content.Context? = null
+
+    fun init(context: android.content.Context) {
+        appContext = context.applicationContext
+    }
 
     // --- child ---
 
@@ -58,14 +73,23 @@ object FamilyActions {
     /**
      * Today's minutes for the parent's "Ma". Sent only when something changed, or at most every
      * 15 minutes as a keep-alive; returns the fingerprint to remember.
+     *
+     * 2.10.1 (from the family line): the battery is read here with [BatteryState.read], from the
+     * context [init] stored or the one [context] passes. A refused read comes back as -1/false and
+     * then nothing is sent: the parent keeps the last real value instead of a made-up 0 %.
      */
     fun heartbeat(
         usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
         now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false,
-        usageAccess: Boolean = true, batteryPct: Int? = null, charging: Boolean? = null
+        usageAccess: Boolean = true, batteryPct: Int? = null, charging: Boolean? = null,
+        context: android.content.Context? = null
     ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
+        // BatteryState.read, never a second copy of that code; -1 and null both mean "unknown".
+        val read = (context ?: appContext)?.let { BatteryState.read(it) }
+        val pct = read?.first?.takeIf { it >= 0 } ?: batteryPct
+        val chargingNow = read?.second ?: charging
         val body = JSONObject().put("usedMinutes", usedMinutes).put("dayKey", LimitPolicy.dayKey(now)).put("week", JSONArray(week))
             .put("limitMinutes", s.limits.dailyLimitMinutes).put("bonusMinutes", s.bonusMinutes).put("bonusDay", s.bonusDay)
             .put("pauseUntil", s.pauseUntil).put("bedtimeFrom", s.bedtimeFrom).put("childName", s.childName)
@@ -75,8 +99,10 @@ object FamilyActions {
             .put("versionName", com.childsafety.engine.BuildConfig.VERSION_NAME)
             .put("coveredToday", FamilyStore.coveredToday(s, now))
             .apply {
-                batteryPct?.let { put("battery", (it.coerceIn(0, 100) / 5) * 5) }
-                charging?.let { put("charging", it) }
+                // Only a real percentage is sent: -1 (the platform refused) and null are left out.
+                val real = pct?.takeIf { it in 0..100 }
+                real?.let { put("battery", (it / 5) * 5) }
+                if (real != null) chargingNow?.let { put("charging", it) }
             }
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
@@ -92,6 +118,39 @@ object FamilyActions {
         FamilySync.send(
             WireMessage.LOCATION,
             JSONObject().put("lat", l.latitude).put("lon", l.longitude).put("accuracy", l.accuracy).put("speed", l.speed).put("at", l.atMillis)
+        )
+    }
+
+    /**
+     * Child phone: SOS (2.10.1). Recorded here as a HIGH signal and sent at once, with the
+     * freshest position the phone already has (a recent fix is better than a late one). A parent
+     * phone ignores it, so nobody can raise an SOS as the child from there.
+     *
+     * The signal is the ordinary `signal` envelope every other signal on this line sends, so an
+     * older parent app still shows and announces it. The position goes out first, as the
+     * `location` envelope this line's map already reads: the outbox is flushed in order and the
+     * parent applies messages in that order, so by the time the SOS is handled the pin is there
+     * and the notification can say where the child is instead of guessing.
+     */
+    fun sos(location: ChildLocation?, now: Long = System.currentTimeMillis()) {
+        if (FamilyStore.state.value.role != DeviceRole.CHILD) return
+        // Recorded first: whatever happens on the wire, the child's own list has it at once.
+        FamilyStore.recordSignal(SignalCategory.SOS, Severity.HIGH, now)
+        val fresh = location?.takeIf { it.isValid }
+        if (fresh != null) shareLocation(fresh)
+        FamilySync.send(
+            WireMessage.SIGNAL,
+            JSONObject()
+                .put("category", SignalCategory.SOS.name)
+                .put("severity", Severity.HIGH.name)
+                .put("atMillis", now)
+                .apply {
+                    // Repeated on the signal as well, for a parent build that reads it from here.
+                    if (fresh != null) {
+                        put("lat", fresh.latitude).put("lon", fresh.longitude).put("accuracy", fresh.accuracy)
+                            .put("speed", fresh.speed).put("locAt", fresh.atMillis)
+                    }
+                }
         )
     }
 
@@ -181,6 +240,80 @@ object FamilyActions {
         }
     }
 
+    // --- saved places (2.10.1) ---
+    //
+    // A place is the parent's own note about a spot on the map (home, school). It lives in
+    // FamilyStore, which is this phone's private SharedPreferences: it is never put into a
+    // WireMessage, never sent to the child's phone and never reaches the relay. The arrive/leave
+    // decision is worked out here, on the parent's phone, from the position the child already
+    // shares; the child's phone does not know that places exist.
+
+    /** The most places one parent phone keeps; the oldest one is dropped past this. */
+    const val MAX_PLACES = 8
+
+    /** A place name is short, hand-typed text; longer input is cut, not rejected. */
+    const val MAX_PLACE_NAME_CHARS = 40
+
+    private const val MIN_RADIUS_M = 50.0
+    private const val MAX_RADIUS_M = 1_000.0
+
+    /** Trimmed, single spaces, no control characters, at most [MAX_PLACE_NAME_CHARS]. */
+    fun cleanPlaceName(raw: String): String =
+        raw.filter { !it.isISOControl() }.trim().replace(Regex("\\s+"), " ").take(MAX_PLACE_NAME_CHARS)
+
+    /**
+     * Parent phone: saves a place at an already-known position (no new fix is requested). Returns
+     * the new place, or null when the name is empty or the coordinates are not usable.
+     */
+    fun addPlace(name: String, latitude: Double, longitude: Double, radiusM: Double = Geofence.DEFAULT_RADIUS_M): Place? {
+        val clean = cleanPlaceName(name)
+        if (clean.isEmpty() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        val now = System.currentTimeMillis()
+        val place = Place(
+            newPlaceId(FamilyStore.state.value.places.map { it.id }.toSet(), now),
+            clean, latitude, longitude, radiusM.coerceIn(MIN_RADIUS_M, MAX_RADIUS_M)
+        )
+        FamilyStore.update { s ->
+            val places = (s.places + place).takeLast(MAX_PLACES)
+            val ids = places.map { it.id }.toSet()
+            // The child may already be standing inside the new place: seed it as "inside", so
+            // saving a place where the child is right now does not ring an "arrived" notice.
+            val alreadyInside = s.location?.let { l -> Geofence.update(listOf(place), emptySet(), l).inside } ?: emptySet()
+            s.copy(places = places, insidePlaces = s.insidePlaces.filter { it in ids }.toSet() + alreadyInside)
+        }
+        return place
+    }
+
+    /** Parent phone: forgets a place; no more notices about it. */
+    fun removePlace(id: String) {
+        FamilyStore.update { s ->
+            s.copy(places = s.places.filter { it.id != id }, insidePlaces = s.insidePlaces - id)
+        }
+    }
+
+    private fun newPlaceId(taken: Set<String>, now: Long): String {
+        var id = "p$now"
+        var n = 1
+        while (id in taken) id = "p${now}_${n++}"
+        return id
+    }
+
+    /**
+     * Parent phone: stores a newer position and works out the arrive / leave notices from it.
+     * Called only for a position that passed the freshness checks in [handle].
+     *
+     * [Geofence.update] is the whole decision: an invalid fix, or one less accurate than
+     * [Geofence.MAX_ACCURACY_M], comes back with the previous set and no notices, so a bad fix
+     * never rings; leaving needs the extra margin, so a fix wobbling on a place's edge does not
+     * notify in and out repeatedly.
+     */
+    private fun applyLocation(l: ChildLocation): Effect {
+        val before = FamilyStore.state.value
+        val g = Geofence.update(before.places, before.insidePlaces, l)
+        FamilyStore.update { it.copy(location = l, insidePlaces = g.inside) }
+        return if (g.entered.isNotEmpty() || g.left.isNotEmpty()) Effect.PlacesChanged(g.entered, g.left) else Effect.LocationUpdated
+    }
+
     // --- rules shared with incoming messages ---
 
     /** Longest timed pause (2.7.0 "until tomorrow morning" is computed by the parent's phone). */
@@ -214,6 +347,8 @@ object FamilyActions {
         data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
         /** Parent phone (2.7.0): the child's battery dropped to [pct] % and it is not charging. */
         data class ChildBatteryLow(val pct: Int) : Effect
+        /** Parent phone (2.10.1): from one new position, the child arrived at / left saved places. */
+        data class PlacesChanged(val entered: List<Place>, val left: List<Place>) : Effect
         data object None : Effect
     }
 
@@ -296,8 +431,8 @@ object FamilyActions {
                 // position from the future (wrong clock) or older than a day is not shown (2.7.0).
                 val plausible = l.atMillis <= now + LOCATION_FUTURE_MS && now - l.atMillis < LOCATION_MAX_AGE_MS
                 if (l.isValid && plausible && l.atMillis > (FamilyStore.state.value.location?.atMillis ?: 0L)) {
-                    FamilyStore.update { it.copy(location = l) }
-                    effect = Effect.LocationUpdated
+                    // 2.10.1: the same point also feeds the saved places (applyLocation).
+                    effect = applyLocation(l)
                 }
             }
             WireMessage.PROTECTION_UPDATE -> if (role == DeviceRole.CHILD) {
@@ -378,15 +513,25 @@ object FamilyActions {
         // 2.7.0; an older app ignores both and keeps the weekday rules every day.
         .put("weekendLimitMinutes", l.weekendLimitMinutes)
         .put("downtimeWeekends", l.downtimeWeekends)
+        // 2.10.1: school time. An older app ignores these keys and simply has no school block,
+        // which is the safe direction (no unexpected blocking on an older phone).
+        .put("school", JSONObject().put("startMinute", l.school.startMinute).put("endMinute", l.school.endMinute).put("enabled", l.school.enabled))
+        .put("schoolBlocked", JSONArray(l.schoolBlocked.map { it.name }))
 
     fun parseLimits(o: JSONObject): Limits {
         val d = o.optJSONObject("downtime") ?: JSONObject()
+        val sc = o.optJSONObject("school") ?: JSONObject()
         val weekend = o.optInt("weekendLimitMinutes", Limits.SAME_AS_WEEKDAY)
         return Limits(
             dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120).coerceIn(0, Limits.MAX_LIMIT_MINUTES),
             weekendLimitMinutes = if (weekend < 0) Limits.SAME_AS_WEEKDAY else weekend.coerceAtMost(Limits.MAX_LIMIT_MINUTES),
             downtimeWeekends = o.optBoolean("downtimeWeekends", true),
             downtime = Schedule(d.optInt("startMinute", 21 * 60), d.optInt("endMinute", 7 * 60), d.optBoolean("enabled", true)),
+            // A parent app older than 2.10.1 sends no school keys: the defaults (off) are what it meant.
+            school = Schedule(sc.optInt("startMinute", 8 * 60), sc.optInt("endMinute", 14 * 60), sc.optBoolean("enabled", false)),
+            schoolBlocked = o.optJSONArray("schoolBlocked")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
+            } ?: Limits.DEFAULT_SCHOOL_BLOCKED,
             // App lists are device-bound (iOS tokens, Android package names); keep the local ones.
             alwaysAllowed = FamilyStore.state.value.limits.alwaysAllowed,
             blockedCategories = (o.optJSONArray("blockedCategories") ?: JSONArray()).let { a ->
@@ -400,6 +545,9 @@ object FamilyActions {
         .put("allApps", p.allApps)
         .put("apps", JSONArray(p.watchedApps.sorted()))
         .put("frequency", p.frequency.name)
+        // 2.10.1: the family DNS filter. Always written — an empty string is a real value ("off"),
+        // so a parent switching the filter off reaches the child's phone just like switching it on.
+        .put("familyDns", p.familyDns)
         .put("revision", p.revision)
 
     fun parseProtection(o: JSONObject): ScreenProtection {
@@ -409,9 +557,15 @@ object FamilyActions {
             allApps = o.optBoolean("allApps", true),
             watchedApps = (0 until apps.length()).map { apps.optString(it) }.filter { it.isNotBlank() }.toSet(),
             frequency = ScanFrequency.from(o.optString("frequency")),
+            // An unknown provider id means off: the child's phone must never open a tunnel to a
+            // resolver it does not know, and a newer parent must not break an older child app.
+            familyDns = o.optString("familyDns").takeIf { it in DNS_PROVIDER_IDS }.orEmpty(),
             revision = o.optLong("revision")
         )
     }
+
+    /** Provider ids `ScreenProtection.familyDns` may carry (see `dns/DnsPacket.kt`, `DnsProvider`). */
+    private val DNS_PROVIDER_IDS = setOf("cleanbrowsing", "adguard", "cloudflare")
 
     fun agreementJson(a: Agreement): JSONObject = JSONObject()
         .put("rules", JSONArray(a.rules))

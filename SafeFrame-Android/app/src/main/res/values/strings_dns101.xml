@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.10.1, the family DNS filter (port of the family line). Hungarian is the source language;
+  values-en/strings_dns101.xml has the same keys in the same order.
+
+  Every key carries the dns101_ prefix so it cannot collide with strings.xml, except the two the
+  copied consent code already asks for by name: dns_consent_title and dns_consent_text.
+
+  Tone rules: calm, "te" form, no jargon, no exclamation marks. "Névkeresés" is the plain word for
+  a DNS lookup; the provider names stay as they are (they are brand names).
+-->
+<resources>
+
+    <!-- The consent notification (DnsConsent.remind). Exact key names: the code uses them. -->
+    <string name="dns_consent_title">Családi szűrő</string>
+    <string name="dns_consent_text">A szülőd bekapcsolta a családi szűrőt ezen a telefonon. Koppints ide, és engedélyezd egyszer.</string>
+
+    <!-- The picker on the parent side. -->
+    <string name="dns101_section_header">Családi szűrő</string>
+    <string name="dns101_section_footer">A telefon névkereséseit viszi a szolgáltatóhoz, más forgalmat nem. Egyszerre csak egy VPN lehet bekapcsolva a telefonon, és a böngésző saját biztonságos névkeresése megkerülheti.</string>
+
+    <string name="dns101_off_title">Ki</string>
+    <string name="dns101_off_sub">Nincs szűrés. Minden oldal úgy nyílik meg, ahogy a telefon alapból engedi.</string>
+
+    <string name="dns101_cleanbrowsing_title">CleanBrowsing</string>
+    <string name="dns101_cleanbrowsing_sub">A felnőtt oldalakat tiltja, és a Google, a Bing meg a YouTube találatait is szűri.</string>
+
+    <string name="dns101_adguard_title">AdGuard</string>
+    <string name="dns101_adguard_sub">A felnőtt oldalakat tiltja, és a keresők meg a YouTube találatait is szűri.</string>
+
+    <string name="dns101_cloudflare_title">Cloudflare</string>
+    <string name="dns101_cloudflare_sub">A felnőtt oldalakat tiltja, a keresők találatait viszont nem szűri.</string>
+
+    <!-- What actually runs, on the child's phone only. -->
+    <string name="dns101_status_waiting">Engedélyre vár</string>
+    <string name="dns101_status_waiting_sub">A telefon még nem engedélyezte a szűrőt, ezért most nem szűr.</string>
+    <string name="dns101_status_running_sub">A szűrő fut ezen a telefonon.</string>
+    <string name="dns101_status_not_running">Nem fut</string>
+    <string name="dns101_status_not_running_sub">A szűrő be van kapcsolva, de most nem fut. Nyisd meg újra ezt a lapot, vagy indítsd újra a telefont.</string>
+    <string name="dns101_consent_button">Engedélyezés most</string>
+    <string name="dns101_consent_button_a11y">Engedélyezés most: megnyitja a telefon engedélykérő ablakát</string>
+    <string name="dns101_consent_footer">A telefon egyszer engedélyt kér a szűrőhöz. Ezt bármikor visszavonhatod a telefon beállításaiban, és akkor a szűrő itt is kikapcsoltnak látszik.</string>
+
+    <!-- The child's transparency screen: one honest row about the filter. The value is state_on /
+         state_off, like every other row there. -->
+    <string name="dns101_child_title">Családi szűrő</string>
+    <string name="dns101_child_sub_on">A telefon minden oldalnevet elkér a szolgáltatótól, és a felnőtt oldalakat nem engedi megnyitni.</string>
+    <string name="dns101_child_sub_off">Nincs bekapcsolva. Minden oldal úgy nyílik meg, ahogy a telefon alapból engedi.</string>
+
+</resources>

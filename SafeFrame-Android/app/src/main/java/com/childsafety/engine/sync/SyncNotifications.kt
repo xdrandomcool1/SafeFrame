@@ -29,13 +29,16 @@ object SyncNotifications {
     const val CHANNEL_REQUESTS = "requests"
     const val CHANNEL_SIGNALS = "signals"
     const val CHANNEL_SYSTEM = "system"
+    /** 2.10.1: the child's SOS has a channel of its own, so "Jelzések" can be quiet without it. */
+    const val CHANNEL_SOS = "sos"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannels(listOf(
             NotificationChannel(CHANNEL_REQUESTS, context.getString(R.string.channel_requests), NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CHANNEL_SIGNALS, context.getString(R.string.channel_signals), NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(CHANNEL_SYSTEM, context.getString(R.string.channel_system), NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_SYSTEM, context.getString(R.string.channel_system), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_SOS, context.getString(R.string.sos101_channel), NotificationManager.IMPORTANCE_HIGH)
         ))
     }
 
@@ -67,6 +70,13 @@ object SyncNotifications {
             }
             is FamilyActions.Effect.NewSignal -> {
                 val s = effect.signal
+                // 2.10.1: an SOS is never muted. It leaves through its own channel at the loudest
+                // priority and never reaches the quiet-hours / "csak magas" check below: a child
+                // asking for help is the one thing that always rings, also at 2 in the morning.
+                if (s.category == SignalCategory.SOS) {
+                    notifySos(context, nm, open, name)
+                    return
+                }
                 // 2.7.0: quiet hours / only high. A muted signal still lands in the list, it just does not ring.
                 val prefs = FamilyStore.state.value.notify
                 val rings = prefs.rings(s.severity, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))
@@ -92,6 +102,23 @@ object SyncNotifications {
                     .build()
                 nm.notify(7002, n)
             }
+            // 2.10.1: saved places (worked out on this phone from the position the child shares).
+            // Calm and informative: the default priority, one notification even when two places
+            // change at once.
+            is FamilyActions.Effect.PlacesChanged -> {
+                val lines = effect.entered.map { context.getString(R.string.places101_notif_arrived, name, it.name) } +
+                    effect.left.map { context.getString(R.string.places101_notif_left, name, it.name) }
+                if (lines.isEmpty()) return
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(lines.first())
+                    .apply { if (lines.size > 1) setContentText(lines.drop(1).joinToString(" · ")) }
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7103, n)
+            }
             is FamilyActions.Effect.Answered -> {
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
                     .setSmallIcon(R.drawable.sf_ic_check)
@@ -108,6 +135,34 @@ object SyncNotifications {
             else -> Unit
         }
     }
+
+    /**
+     * 2.10.1: the child pressed SOS. Its own channel at IMPORTANCE_HIGH, the loudest priority and
+     * [NotificationCompat.CATEGORY_ALARM], so it comes through even when "Jelzések" is set to
+     * silent or the phone is in a quiet period. The text stays calm; whether a fresh position is
+     * already on this phone decides which of the two lines it says, so it never promises a map
+     * that has nothing on it.
+     */
+    private fun notifySos(context: Context, nm: NotificationManagerCompat, open: PendingIntent, name: String) {
+        val location = FamilyStore.state.value.location
+        val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
+        val n = NotificationCompat.Builder(context, CHANNEL_SOS)
+            .setSmallIcon(R.drawable.sf_ic_phone)
+            .setContentTitle(context.getString(R.string.sos101_notif_title, name))
+            .setContentText(context.getString(if (hasLocation) R.string.sos101_notif_body_location else R.string.sos101_notif_body))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setSilent(false)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(SOS_NOTIFICATION_ID, n)
+    }
+
+    private const val SOS_NOTIFICATION_ID = 7101
+
+    /** A position older than this is not offered as "on the map" in the SOS notification. */
+    private const val SOS_LOCATION_MAX_AGE_MS = 30 * 60_000L
 
     private fun action(context: Context, id: Long, action: String, minutes: Int): PendingIntent {
         val intent = Intent(context, RequestActionReceiver::class.java)
@@ -134,6 +189,8 @@ object SyncNotifications {
         SignalCategory.LIMIT_REACHED -> R.string.signal_limit_reached
         SignalCategory.PROTECTION_OFF -> R.string.signal_protection_off
         SignalCategory.SCREEN_PROTECTION_OFF -> R.string.signal_screen_protection_off
+        // 2.10.1: the child's SOS, for a notification that goes out the generic way.
+        SignalCategory.SOS -> R.string.sos101_signal
     }
 
     fun severityRes(s: Severity) = when (s) {

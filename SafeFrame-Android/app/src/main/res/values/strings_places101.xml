@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1: saved places on the parent's phone (arrive / leave notices).
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon. Keys prefixed places101_. -->
+<resources>
+    <!-- The list on the "Hol van?" screen -->
+    <string name="places101_header">Helyek</string>
+    <string name="places101_footer">Szólunk, ha megérkezik vagy elmegy. A helyek csak a te telefonodon vannak, a gyerek telefonja nem látja őket.</string>
+    <string name="places101_inside">Itt van</string>
+    <string name="places101_outside">Nincs itt</string>
+
+    <!-- Quick names offered for the position already on the map -->
+    <string name="places101_home">Otthon</string>
+    <string name="places101_school">Iskola</string>
+    <string name="places101_save_here">Mentés ide: %1$s</string>
+    <string name="places101_save_custom">Új hely ezen a ponton</string>
+
+    <!-- Adding a place -->
+    <string name="places101_name_title">Mi legyen a hely neve?</string>
+    <string name="places101_name_placeholder">Például Nagyi</string>
+    <string name="places101_name_counter">%1$d / %2$d</string>
+
+    <!-- Removing a place -->
+    <string name="places101_remove_body">Erre a helyre nem kapsz több értesítést.</string>
+
+    <!-- When there is nothing to save yet -->
+    <string name="places101_need_location">Helyet akkor tudsz menteni, ha már látszik a gyerek a térképen.</string>
+
+    <!-- Notifications on the parent's phone -->
+    <string name="places101_notif_arrived">%1$s megérkezett: %2$s</string>
+    <string name="places101_notif_left">%1$s elhagyta: %2$s</string>
+</resources>

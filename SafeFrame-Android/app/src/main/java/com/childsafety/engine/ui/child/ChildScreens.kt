@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +56,7 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.sync.FamilyActions
+import com.childsafety.engine.sync.SosSender
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.GroupRow
@@ -265,6 +268,13 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             }
         }
 
+        // 2.10.1: SOS. Above the help line and below the day's cards: findable without shouting,
+        // the same frame and row as everything else, one calm sentence under the title.
+        if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
+            SosBlock()
+            Spacer(Modifier.height(10.dp))
+        }
+
         SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
             GroupRow(
                 title = stringResource(R.string.help_line_title),
@@ -310,6 +320,70 @@ fun greeting(name: String, now: Long): String? {
     val hello = stringResource(res)
     return if (name.isBlank()) hello else "$hello, $name"
 }
+
+/**
+ * 2.10.1: the SOS row on the child's "Ma" screen. Calm on purpose: the same glass frame and row as
+ * every other card, a phone glyph in the ordinary secondary tint, no red and nothing moving. It is
+ * still one tap away at any time, above the help line, so it is found by looking for it.
+ *
+ * A tap opens a confirmation first: an SOS sent by accident rings the parent's phone and moves
+ * their map, which is worse than one tap of delay. "Mégse" is the second button and the body says
+ * plainly that nothing leaves the phone until "Küldés".
+ *
+ * Sending goes through [SosSender], which takes the freshest position the phone already has (no
+ * waiting for a fix) and starts a sync right away; the row then says "Elküldve" for a few seconds
+ * and is a normal row again, so a second SOS is still one tap.
+ */
+@Composable
+private fun SosBlock() {
+    val context = LocalContext.current
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    // "Elküldve" is a moment, not a state: it clears itself instead of staying on the screen.
+    LaunchedEffect(sent) {
+        if (sent) {
+            kotlinx.coroutines.delay(SOS_SENT_MS)
+            sent = false
+        }
+    }
+    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+        GroupRow(
+            title = stringResource(R.string.sos101_title),
+            subtitle = stringResource(if (sent) R.string.sos101_sent_sub else R.string.sos101_sub),
+            icon = if (sent) Icons.Outlined.CheckCircle else SfIcons.Phone,
+            iconTint = if (sent) Sf.colors.ok else Sf.colors.secondary,
+            showChevron = !sent,
+            onClick = { confirming = true },
+            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+        )
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            containerColor = SfPalette.Sheet,
+            title = { Text(stringResource(R.string.sos101_confirm_title), color = Sf.colors.ink) },
+            text = { Text(stringResource(R.string.sos101_confirm_body), color = Sf.colors.secondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    sent = true
+                    // A plain thread, not a coroutine: the first send opens the Keystore and talks
+                    // to the relay, and leaving this screen must never cancel an SOS halfway.
+                    val app = context.applicationContext
+                    Thread({ SosSender.send(app) }, "SafeFrame-Sos").start()
+                }) { Text(stringResource(R.string.sos101_send), color = Sf.colors.ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) {
+                    Text(stringResource(R.string.sos101_cancel), color = Sf.colors.secondary)
+                }
+            }
+        )
+    }
+}
+
+/** How long "Elküldve" stays on the SOS row. */
+private const val SOS_SENT_MS = 8_000L
 
 /**
  * 2.8.0 (idea 99): the last mask as numbers only, for the transparency screen. Nothing fills

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1 (from the family line): school time and the age presets.
+     English. Same keys, same order as values/strings_school101.xml. -->
+<resources>
+    <!-- Child's phone: the block screen when school time is the reason -->
+    <string name="school101_block_title">It\'s school time</string>
+    <string name="school101_block_body">This app pauses during school time. It opens again after school.</string>
+
+    <!-- Child's phone: the heads-up before school time starts -->
+    <string name="school101_warn_title">School time in %1$d minutes</string>
+    <string name="school101_warn_text">You can still finish what you are doing.</string>
+
+    <!-- Parent phone: the age presets, with what each one will change -->
+    <string name="school101_preset_header">Start from an age</string>
+    <string name="school101_preset_footer">One tap sets the daily limit, bedtime, school time and protection. Everything stays editable afterwards.</string>
+    <string name="school101_preset_6_9">Ages 6–9</string>
+    <string name="school101_preset_10_12">Ages 10–12</string>
+    <string name="school101_preset_13_15">Ages 13–15</string>
+    <string name="school101_preset_16">Ages 16 and up</string>
+    <string name="school101_preset_row_sub">%1$s a day · bedtime from %2$s</string>
+    <string name="school101_preset_change_daily">Daily limit: %1$s</string>
+    <string name="school101_preset_change_bedtime">Bedtime: %1$s to %2$s</string>
+    <string name="school101_preset_change_school">School time on weekdays: %1$s to %2$s, on</string>
+    <string name="school101_preset_change_blocked">Blocked app types: %1$s</string>
+    <string name="school101_preset_change_blocked_none">Blocked app types: none</string>
+    <string name="school101_preset_change_protection">Screen protection: on every app, %1$s</string>
+    <string name="school101_preset_keeps">Always-allowed apps, the weekend limit and the weekend bedtime stay as you set them.</string>
+    <string name="school101_preset_apply">Set it</string>
+
+    <!-- Parent phone: the school time section -->
+    <string name="school101_header">School time</string>
+    <string name="school101_footer">On weekdays the app types you pick pause in this window. Saturday and Sunday stay free. The daily limit and bedtime are not shortened.</string>
+    <string name="school101_toggle">School time on weekdays</string>
+    <string name="school101_toggle_sub">Monday to Friday, in the window below</string>
+    <string name="school101_categories_header">Paused during school time</string>
+    <string name="school101_categories_footer">Everything else keeps working. An app with no type is never affected.</string>
+</resources>

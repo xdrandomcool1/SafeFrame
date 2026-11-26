@@ -289,3 +289,34 @@ already makes can be **checked on the device**, by someone who does not trust it
   integration detail — do not wire it without a phone measurement of latency and touch.
 - **Relay 1.10.0**: download counter (atomic file next to the manifest, memory-first), `GET
   /status`, retention page. Deploy the relay before the app.
+
+## 17. The family line merged in (v2.10.1)
+
+Until 2.10.0 the repository had **two divergent lines from 2.5.0** and neither contained the other:
+`origin/main` had the family features with a 2.6.0-level detector, the `feature/*` line had the
+modern detector without them. 2.10.1 ports the family subsystems onto the 2.10.0 engine.
+
+**It is a port, not a merge, on purpose.** A real merge is 33 conflicted files, and the decisive
+fact is that `origin/main`'s detector has **zero** occurrences of `TemporalConfirm`, `AppRules`,
+`candPart`, `confirmMargin`, `ModelRuntime`, `PerfBreakdown`, `MaskMerge`, `RegionMatcher`. Taking
+main as the base silently drops four detector generations. Do not attempt the merge; add modules.
+
+**Every new model field has a default that preserves 2.10.0 behaviour**, so an existing install
+behaves identically until a parent switches something on. Keep it that way:
+- `Limits.school` / `schoolBlocked` — off by default, weekdays only.
+- `ScreenProtection.familyDns` — `""` = off, independent of the AI protection toggle.
+- `FamilyState.places` / `insidePlaces` — parent's phone only, never sent anywhere.
+- `SignalCategory.SOS` — HIGH, bypasses quiet hours.
+
+**`LimitPolicy.Block.SCHOOL`** is an additional block reason, not a replacement: it never shortens
+the daily limit or the downtime, `alwaysAllowed` still wins, and it never applies at the weekend.
+`FamilyExtrasTest` is the acceptance spec for this.
+
+**`FamilyExtras.kt`** (`Geofence`, `AgePreset`, `CoverageCounter`, `LimitWarnings`, `WeeklySummary`)
+is pure Kotlin with no Android imports — keep it that way so it stays unit-testable.
+
+**FramePolicy / PlateMemory verdict.** Both were copied in from main and overlap with subsystems the
+2.10.0 engine already has (`FrameTiling`'s 320-px tiling, `TemporalConfirm`'s scroll tolerance). They
+are wired only where a phone measurement would not be needed to justify it; anything that would
+change masking behaviour stays unwired and is reported, exactly like `MaskOutline`/`BoxSmoothing` in
+§16. A wrong wiring here is a masking change, not a UI bug.

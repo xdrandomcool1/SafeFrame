@@ -18,9 +18,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
+import com.childsafety.engine.family.CoverageCounter
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.LimitWarnings
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.family.UsageRepository
@@ -51,6 +53,13 @@ class UsageGuardService : Service() {
     private var ignored: Set<String> = emptySet()
     private var syncedAt = 0L
     private var shownLeft: Int? = -1
+    // 2.10.1 (from the family line): how much of today's screen-on time the protection covered,
+    // and the child's own "10 / 5 minutes left" notices.
+    private var lastTickAt = 0L
+    private var cov: CoverageCounter? = null
+    private var covTicks = 0
+    private var earlyLimitWarnDay = 0L
+    private val earlyLimitWarned = HashSet<Int>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val tick = object : Runnable {
@@ -63,6 +72,9 @@ class UsageGuardService : Service() {
     override fun onCreate() {
         super.onCreate()
         FamilyStore.init(this)
+        // 2.10.1: the heartbeat reads the child's battery with BatteryState.read; the guard is the
+        // component that runs while the child's phone is in use, so it hands over the context.
+        com.childsafety.engine.sync.FamilyActions.init(this)
         repo = UsageRepository(this)
         ignored = repo.ignoredPackages()
         thread = HandlerThread("SafeFrame-UsageGuard", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
@@ -77,6 +89,8 @@ class UsageGuardService : Service() {
     }
 
     override fun onDestroy() {
+        // 2.10.1: the last partial minute of coverage is written before the process may go.
+        cov?.let { saveCoverage(this, it) }
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
         scope.cancel()
@@ -93,7 +107,15 @@ class UsageGuardService : Service() {
             return POLL_MS
         }
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!power.isInteractive) return IDLE_MS
+        if (!power.isInteractive) {
+            // 2.10.1: the screen is off, so the next tick starts a fresh coverage step instead of
+            // counting the time the phone slept.
+            lastTickAt = 0L
+            return IDLE_MS
+        }
+        // 2.10.1: the screen is on, so this tick's time goes to the coverage counter. It needs the
+        // protection, not the app in front, so it is fed before the usage-access check.
+        countCoverage(state, System.currentTimeMillis())
         if (!repo.hasAccess()) return IDLE_MS
 
         val now = System.currentTimeMillis()
@@ -102,6 +124,9 @@ class UsageGuardService : Service() {
             usageCheckedAt = now
             val left = LimitPolicy.minutesLeft(state, usedMinutes, now)
             showTimeLeft(left, LimitPolicy.limitToday(state, now))
+            // 2.10.1: the limit thresholds are decided first, so the 2.7.0 five-minute notice below
+            // never repeats what LimitWarnings.due already said.
+            warnLimitThresholds(left, now)
             warnAhead(state, left, now)
         }
         if (now - syncedAt > SYNC_MS && FamilySync.isPaired) {
@@ -132,6 +157,7 @@ class UsageGuardService : Service() {
     /**
      * 2.7.0: a heads-up once a day when [LIMIT_WARN_MINUTES] are left and [DOWNTIME_WARN_MINUTES]
      * before downtime starts, so neither comes as a surprise in the middle of something.
+     * 2.10.1: the same notice [SCHOOL_WARN_MINUTES] before school time starts.
      */
     private fun warnAhead(state: com.childsafety.engine.family.FamilyState, left: Int?, now: Long) {
         val day = LimitPolicy.dayKey(now)
@@ -148,6 +174,59 @@ class UsageGuardService : Service() {
                 getString(R.string.guard_warn_downtime_text)
             )
         }
+        // 2.10.1: school time pauses only the picked categories, so this is a heads-up, not a warning.
+        val untilSchool = LimitPolicy.minutesUntilSchool(state.limits, now)
+        if (untilSchool != null && untilSchool in 1..SCHOOL_WARN_MINUTES && schoolWarnDay != day) {
+            schoolWarnDay = day
+            notifyAhead(
+                WARN_SCHOOL_ID,
+                getString(R.string.school101_warn_title, untilSchool),
+                getString(R.string.school101_warn_text)
+            )
+        }
+    }
+
+    /**
+     * 2.10.1 (from the family line): screen-on time with and without the AI protection running,
+     * while the parent wants it on. [CoverageCounter] caps one step at [CoverageCounter.MAX_STEP_MS],
+     * so a long gap (the phone slept, the process was killed) can never invent coverage, and
+     * [CoverageCounter.percent] answers null before a minute of screen time.
+     */
+    private fun countCoverage(state: com.childsafety.engine.family.FamilyState, now: Long) {
+        val elapsed = if (lastTickAt == 0L) 0L else now - lastTickAt
+        lastTickAt = now
+        if (!state.protection.enabled || elapsed <= 0L) return
+        val c = cov ?: coverage(this).also { cov = it }
+        c.add(LimitPolicy.dayKey(now), elapsed, com.childsafety.engine.capture.MediaProjectionService.isServiceRunning)
+        // In memory every tick, on disk about once a minute: the prefs copy is what the UI reads.
+        if (++covTicks % 15 == 0) saveCoverage(this, c)
+    }
+
+    /**
+     * 2.10.1 (from the family line): the child's own calm notice when 10 and then 5 minutes are
+     * left ([LimitWarnings.due]), at most once per threshold per day. Runs before [warnAhead] and
+     * sets its day flag, so the 2.7.0 five-minute notice there cannot repeat the same five minutes
+     * as a second notification.
+     */
+    private fun warnLimitThresholds(left: Int?, now: Long) {
+        val day = LimitPolicy.dayKey(now)
+        if (day != earlyLimitWarnDay) {
+            earlyLimitWarnDay = day
+            earlyLimitWarned.clear()
+        }
+        val leftNow = left ?: return
+        if (LimitWarnings.due(leftNow, earlyLimitWarned) == null) return
+        // Every threshold the time left is already at or under is done: the child heard one calm
+        // notice about the closest one, so a later tick (left = 3, say) cannot repeat it.
+        LimitWarnings.THRESHOLDS.filter { leftNow <= it }.forEach { earlyLimitWarned.add(it) }
+        limitWarnDay = day
+        // The real minutes left, not the threshold: "Még 7 perc" when seven are left, never a
+        // rounded-up number the phone cannot stand behind.
+        notifyAhead(
+            WARN_LIMIT_EARLY_ID,
+            resources.getQuantityString(R.plurals.extra101_limit_warn_title, leftNow, leftNow),
+            getString(R.string.extra101_limit_warn_text)
+        )
     }
 
     private fun notifyAhead(id: Int, title: String, text: String) {
@@ -172,6 +251,7 @@ class UsageGuardService : Service() {
 
     private var limitWarnDay = 0L
     private var downtimeWarnDay = 0L
+    private var schoolWarnDay = 0L
 
     /** "Ma még 35 perc" with a bar: the counterpart of the iOS Live Activity, updated locally. */
     private fun showTimeLeft(left: Int?, limit: Int) {
@@ -227,12 +307,39 @@ class UsageGuardService : Service() {
         private const val NOTIFICATION_ID = 4201
         private const val WARN_LIMIT_ID = 4202
         private const val WARN_DOWNTIME_ID = 4203
+        private const val WARN_SCHOOL_ID = 4204
+        /** 2.10.1: the "10 / 5 minutes left" notice, a separate id so it never overwrites the others. */
+        private const val WARN_LIMIT_EARLY_ID = 4205
         const val LIMIT_WARN_MINUTES = 5
         const val DOWNTIME_WARN_MINUTES = 10
+
+        /** 2.10.1: how long before school time the heads-up comes. */
+        const val SCHOOL_WARN_MINUTES = 10
         private const val POLL_MS = 4_000L
         private const val IDLE_MS = 15_000L
         private const val USAGE_REFRESH_MS = 60_000L
         private const val SYNC_MS = 60_000L
+
+        /** 2.10.1: today's coverage, written here and read by the parent view and the heartbeat. */
+        private const val COVERAGE_PREFS = "safeframe_coverage"
+
+        private fun coverage(context: Context): CoverageCounter {
+            val p = context.getSharedPreferences(COVERAGE_PREFS, Context.MODE_PRIVATE)
+            return CoverageCounter(p.getLong("day", 0L), p.getLong("on", 0L), p.getLong("prot", 0L))
+        }
+
+        private fun saveCoverage(context: Context, c: CoverageCounter) {
+            context.getSharedPreferences(COVERAGE_PREFS, Context.MODE_PRIVATE).edit()
+                .putLong("day", c.day).putLong("on", c.screenOnMs).putLong("prot", c.protectedMs).apply()
+        }
+
+        /**
+         * 2.10.1: today's protection coverage (0..100), or null before a minute of screen-on time
+         * today (and on a phone that never ran the guard). Callers show nothing rather than a
+         * made-up 0 % or 100 %.
+         */
+        fun coveragePercent(context: Context, now: Long = System.currentTimeMillis()): Int? =
+            coverage(context).percent(LimitPolicy.dayKey(now))
 
         /** Starts the guard on a set-up child phone; a no-op elsewhere. */
         fun startIfNeeded(context: Context) {

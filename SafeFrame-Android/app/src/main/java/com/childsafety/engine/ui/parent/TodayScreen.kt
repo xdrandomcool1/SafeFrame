@@ -92,6 +92,8 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     // 2.10.0: this phone's own capture state, so the protection card at the top is never a guess.
     val localProtectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
+    // 2.10.1: the guard's coverage prefs are read through this context (the child's own phone only).
+    val coverageContext = LocalContext.current
     LaunchedEffect(Unit) { actions.refresh() }
     val now = System.currentTimeMillis()
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
@@ -144,6 +146,16 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
         val limit = LimitPolicy.limitToday(state, now)
         val child = state.child
+        // 2.10.1 (from the family line): today's protection coverage. Only the child's own phone has
+        // the guard that counts it, and UsageGuardService.coveragePercent is null until a minute of
+        // screen-on time, so a fresh phone shows no chip at all rather than a made-up 0 %. Read off
+        // the composition thread (SharedPreferences), re-read when today's minutes change.
+        var coveragePct by remember { mutableStateOf<Int?>(null) }
+        LaunchedEffect(state.role, usage.totalMinutes) {
+            coveragePct = if (state.role == DeviceRole.CHILD) {
+                com.childsafety.engine.limits.UsageGuardService.coveragePercent(coverageContext)
+            } else null
+        }
 
         // 2.10.0: the protection comes first, above everything else. Running: the health row with
         // status, battery and covers today. Off or stopped: that state is the most prominent thing
@@ -172,7 +184,8 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             downtime = state.limits.downtime.takeIf { it.enabled }?.let { formatClock(it.startMinute) },
             battery = child.batteryPct.takeIf { state.role == DeviceRole.PARENT },
             batteryLow = child.batteryLow,
-            charging = child.charging == true
+            charging = child.charging == true,
+            coveragePct = coveragePct
         )
         Spacer(Modifier.height(CardGap))
 
@@ -419,7 +432,9 @@ private fun ProtectionUnknownRow() {
 @Composable
 private fun HeroCard(
     name: String, usedMinutes: Int, limitMinutes: Int, detail: String, downtime: String?,
-    battery: Int? = null, batteryLow: Boolean = false, charging: Boolean = false
+    battery: Int? = null, batteryLow: Boolean = false, charging: Boolean = false,
+    /** 2.10.1: today's protection coverage (0..100), null when it is not known yet. */
+    coveragePct: Int? = null
 ) {
     val used = formatMinutes(usedMinutes)
     val limitText = if (limitMinutes > 0) formatMinutes(limitMinutes) else stringResource(R.string.limits_none)
@@ -441,6 +456,10 @@ private fun HeroCard(
                 Text(name, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
                 InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16)
+                // 2.10.1: only when the guard has counted at least a minute of screen-on time.
+                if (coveragePct != null) {
+                    InfoChip(stringResource(R.string.extra101_coverage_chip, coveragePct), SfIcons.Eye)
+                }
                 if (downtime != null && LocalConfiguration.current.screenWidthDp >= 420) {
                     InfoChip(stringResource(R.string.chip_downtime, downtime), Icons.Outlined.Bedtime)
                 }

@@ -126,6 +126,12 @@ object FamilyStore {
             put("blocked", JSONArray(s.limits.blockedCategories.map { it.name }))
             put("weekend", s.limits.weekendLimitMinutes)
             put("dtWeekends", s.limits.downtimeWeekends)
+            // 2.10.1: school time. Written unconditionally so an older build reading this file
+            // simply ignores the keys, and a newer build never loses a window a parent set.
+            put("schoolStart", s.limits.school.startMinute)
+            put("schoolEnd", s.limits.school.endMinute)
+            put("schoolOn", s.limits.school.enabled)
+            put("schoolBlocked", JSONArray(s.limits.schoolBlocked.map { it.name }))
         })
         put("agreement", JSONObject().apply {
             put("rules", JSONArray(s.agreement.rules))
@@ -157,6 +163,18 @@ object FamilyStore {
             put("loc", JSONObject().put("lat", it.latitude).put("lon", it.longitude).put("acc", it.accuracy).put("spd", it.speed).put("t", it.atMillis))
         }
         put("seenAt", s.signalsSeenAt)
+        // 2.10.1: the parent's saved places. They live only on this phone (never in an envelope,
+        // never on the relay), so this file is their only home — without these keys a restart
+        // silently loses them.
+        put("places", JSONArray().apply {
+            s.places.forEach {
+                put(
+                    JSONObject().put("id", it.id).put("n", it.name).put("lat", it.latitude)
+                        .put("lon", it.longitude).put("r", it.radiusM)
+                )
+            }
+        })
+        put("inside", JSONArray(s.insidePlaces.toList()))
         put("child", JSONObject().apply {
             val c = s.child
             put("seen", c.lastSeenAt)
@@ -187,7 +205,16 @@ object FamilyStore {
                 blockedCategories = l.optJSONArray("blocked").strings()
                     .mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }.toSet(),
                 weekendLimitMinutes = l.optInt("weekend", Limits.SAME_AS_WEEKDAY),
-                downtimeWeekends = l.optBoolean("dtWeekends", true)
+                downtimeWeekends = l.optBoolean("dtWeekends", true),
+                // 2.10.1: a file written before this release has no school keys; the defaults
+                // (off, 08:00–14:00, game/social/video) are exactly what such a file meant.
+                school = Schedule(
+                    l.optInt("schoolStart", 8 * 60), l.optInt("schoolEnd", 14 * 60),
+                    l.optBoolean("schoolOn", false)
+                ),
+                schoolBlocked = l.optJSONArray("schoolBlocked")?.strings()
+                    ?.mapNotNull { n -> AppCategory.entries.firstOrNull { it.name == n } }?.toSet()
+                    ?: Limits.DEFAULT_SCHOOL_BLOCKED
             ),
             agreement = Agreement(
                 rules = a.optJSONArray("rules").strings(),
@@ -236,7 +263,20 @@ object FamilyStore {
             coveredToday = o.optInt("covered"),
             coveredDay = o.optLong("coveredDay"),
             notify = o.optJSONObject("notify")?.let { NotifyPrefs(it.optBoolean("quiet"), it.optBoolean("high")) } ?: NotifyPrefs(),
-            haptics = o.optBoolean("haptics", true)
+            haptics = o.optBoolean("haptics", true),
+            // 2.10.1: the parent's saved places. A file from before this release has no keys and
+            // decodes to "no places", which is what it meant.
+            places = o.optJSONArray("places").objects().mapNotNull { p ->
+                val id = p.optString("id")
+                if (id.isBlank()) null else Place(
+                    id = id,
+                    name = p.optString("n"),
+                    latitude = p.optDouble("lat", Double.NaN),
+                    longitude = p.optDouble("lon", Double.NaN),
+                    radiusM = p.optDouble("r", Geofence.DEFAULT_RADIUS_M)
+                )
+            }.filter { it.latitude.isFinite() && it.longitude.isFinite() },
+            insidePlaces = o.optJSONArray("inside").strings().toSet()
         )
     }
 

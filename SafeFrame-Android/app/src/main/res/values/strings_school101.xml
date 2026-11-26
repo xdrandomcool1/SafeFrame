@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1 (from the family line): school time and the age presets.
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon, no exclamation marks.
+     Keys prefixed school101_. -->
+<resources>
+    <!-- Child's phone: the block screen when school time is the reason -->
+    <string name="school101_block_title">Iskolaidő van</string>
+    <string name="school101_block_body">Ez az app iskolaidő miatt szünetel. Tanítás után újra megy.</string>
+
+    <!-- Child's phone: the heads-up before school time starts -->
+    <string name="school101_warn_title">%1$d perc múlva iskolaidő</string>
+    <string name="school101_warn_text">Most még befejezheted, amin vagy.</string>
+
+    <!-- Parent phone: the age presets, with what each one will change -->
+    <string name="school101_preset_header">Kezdés kor szerint</string>
+    <string name="school101_preset_footer">Egy koppintás beállítja a napi keretet, az alvást, az iskolaidőt és a védelmet. Utána bármit átállíthatsz.</string>
+    <string name="school101_preset_6_9">6–9 év</string>
+    <string name="school101_preset_10_12">10–12 év</string>
+    <string name="school101_preset_13_15">13–15 év</string>
+    <string name="school101_preset_16">16 év felett</string>
+    <string name="school101_preset_row_sub">%1$s naponta · alvás %2$s-tól</string>
+    <string name="school101_preset_change_daily">Napi keret: %1$s</string>
+    <string name="school101_preset_change_bedtime">Alvásidő: %1$s-tól %2$s-ig</string>
+    <string name="school101_preset_change_school">Iskolaidő hétköznap: %1$s-tól %2$s-ig, bekapcsolva</string>
+    <string name="school101_preset_change_blocked">Letiltott apptípusok: %1$s</string>
+    <string name="school101_preset_change_blocked_none">Letiltott apptípusok: egy sem</string>
+    <string name="school101_preset_change_protection">Képernyővédelem: minden appon, %1$s</string>
+    <string name="school101_preset_keeps">A mindig engedélyezett appok, a hétvégi keret és a hétvégi alvásidő marad, ahogy beállítottad.</string>
+    <string name="school101_preset_apply">Beállítom</string>
+
+    <!-- Parent phone: the school time section -->
+    <string name="school101_header">Iskolaidő</string>
+    <string name="school101_footer">Hétköznap ebben az időben a kiválasztott apptípusok szünetelnek. Szombaton és vasárnap nem. A napi keretet és az alvásidőt nem rövidíti.</string>
+    <string name="school101_toggle">Iskolaidő hétköznap</string>
+    <string name="school101_toggle_sub">Hétfőtől péntekig, a lenti sávban</string>
+    <string name="school101_categories_header">Iskolaidő alatt szünetel</string>
+    <string name="school101_categories_footer">Minden más megy tovább. A típus nélküli appot ez nem érinti.</string>
+</resources>

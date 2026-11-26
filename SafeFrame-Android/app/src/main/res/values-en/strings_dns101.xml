@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2.10.1, the family DNS filter. Same keys in the same order as values/strings_dns101.xml.
+
+  Tone rules: calm, plain, no jargon, no exclamation marks. "Name lookup" is the plain word for a
+  DNS lookup; the provider names stay as they are (they are brand names).
+-->
+<resources>
+
+    <!-- The consent notification (DnsConsent.remind). Exact key names: the code uses them. -->
+    <string name="dns_consent_title">Family filter</string>
+    <string name="dns_consent_text">Your parent turned on the family filter on this phone. Tap here and allow it once.</string>
+
+    <!-- The picker on the parent side. -->
+    <string name="dns101_section_header">Family filter</string>
+    <string name="dns101_section_footer">It sends the phone\'s name lookups to the provider and nothing else. Only one VPN can be on at a time, and a browser\'s own secure DNS can go around it.</string>
+
+    <string name="dns101_off_title">Off</string>
+    <string name="dns101_off_sub">No filtering. Every site opens the way the phone allows by default.</string>
+
+    <string name="dns101_cleanbrowsing_title">CleanBrowsing</string>
+    <string name="dns101_cleanbrowsing_sub">It blocks adult sites and filters the results of Google, Bing and YouTube too.</string>
+
+    <string name="dns101_adguard_title">AdGuard</string>
+    <string name="dns101_adguard_sub">It blocks adult sites and filters the results of search engines and YouTube too.</string>
+
+    <string name="dns101_cloudflare_title">Cloudflare</string>
+    <string name="dns101_cloudflare_sub">It blocks adult sites but does not filter search results.</string>
+
+    <!-- What actually runs, on the child's phone only. -->
+    <string name="dns101_status_waiting">Waiting for permission</string>
+    <string name="dns101_status_waiting_sub">The phone has not allowed the filter yet, so nothing is filtered right now.</string>
+    <string name="dns101_status_running_sub">The filter is running on this phone.</string>
+    <string name="dns101_status_not_running">Not running</string>
+    <string name="dns101_status_not_running_sub">The filter is switched on but is not running now. Open this page again, or restart the phone.</string>
+    <string name="dns101_consent_button">Allow now</string>
+    <string name="dns101_consent_button_a11y">Allow now: opens the phone\'s permission dialog</string>
+    <string name="dns101_consent_footer">The phone asks once for permission for the filter. You can withdraw it in the phone\'s settings at any time, and then the filter shows as off here too.</string>
+
+    <!-- The child's transparency screen: one honest row about the filter. The value is state_on /
+         state_off, like every other row there. -->
+    <string name="dns101_child_title">Family filter</string>
+    <string name="dns101_child_sub_on">The phone asks the provider for every site name and does not open adult sites.</string>
+    <string name="dns101_child_sub_off">It is not on. Every site opens the way the phone allows by default.</string>
+
+</resources>

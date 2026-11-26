@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
 import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.FamilyState
+import com.childsafety.engine.family.Place
+import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.IconTile
@@ -108,8 +114,115 @@ fun LocationScreen(state: FamilyState) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             })
         }
+        Spacer(Modifier.height(Sf.groupGap))
+        Places(state)
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.location_footer), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+/**
+ * Saved places for the arrive / leave notices (2.10.1). A place is kept in this phone's own
+ * FamilyStore: it is never sent to the child's phone or to the relay, and the child's phone does
+ * not know that places exist. Saving uses the position the screen already shows, no new fix.
+ */
+@Composable
+private fun Places(state: FamilyState) {
+    val loc = state.location
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Place?>(null) }
+
+    InsetGroup(header = stringResource(R.string.places101_header), footer = stringResource(R.string.places101_footer)) {
+        var rows = 0
+        state.places.forEach { p ->
+            if (rows++ > 0) RowDivider()
+            val here = p.id in state.insidePlaces
+            GroupRow(
+                title = p.name,
+                icon = SfIcons.Pin,
+                iconTint = if (here) Sf.colors.ok else null,
+                value = stringResource(if (here) R.string.places101_inside else R.string.places101_outside),
+                onClick = { removing = p }
+            )
+        }
+        if (loc == null) {
+            // Nothing to save yet: the map has no position, so say so instead of offering rows.
+            if (state.places.isEmpty()) GroupRow(title = stringResource(R.string.places101_need_location))
+        } else {
+            val home = stringResource(R.string.places101_home)
+            val school = stringResource(R.string.places101_school)
+            listOf(home, school).filter { n -> state.places.none { it.name == n } }.forEach { n ->
+                if (rows++ > 0) RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.places101_save_here, n),
+                    icon = SfIcons.Plus,
+                    showChevron = true,
+                    onClick = { FamilyActions.addPlace(n, loc.latitude, loc.longitude) }
+                )
+            }
+            if (state.places.size < FamilyActions.MAX_PLACES) {
+                if (rows > 0) RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.places101_save_custom),
+                    icon = SfIcons.Plus,
+                    showChevron = true,
+                    onClick = { adding = true }
+                )
+            }
+        }
+    }
+
+    if (adding && loc != null) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            containerColor = SfPalette.Sheet,
+            title = { Text(stringResource(R.string.places101_name_title)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(FamilyActions.MAX_PLACE_NAME_CHARS) },
+                    placeholder = { Text(stringResource(R.string.places101_name_placeholder)) },
+                    supportingText = {
+                        Text(
+                            stringResource(R.string.places101_name_counter, name.length, FamilyActions.MAX_PLACE_NAME_CHARS),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = FamilyActions.cleanPlaceName(name).isNotEmpty(),
+                    onClick = {
+                        FamilyActions.addPlace(name, loc.latitude, loc.longitude)
+                        adding = false
+                    }
+                ) { Text(stringResource(R.string.action_save), color = Sf.colors.accent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { adding = false }) { Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary) }
+            }
+        )
+    }
+
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = SfPalette.Sheet,
+            title = { Text(p.name) },
+            text = { Text(stringResource(R.string.places101_remove_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = null
+                    FamilyActions.removePlace(p.id)
+                }) { Text(stringResource(R.string.action_delete), color = Sf.colors.serious) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary) }
+            }
+        )
     }
 }
 

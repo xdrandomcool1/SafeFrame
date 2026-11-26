@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.10.1: saved places on the parent's phone (arrive / leave notices).
+     English. Same keys, same order as values/strings_places101.xml. -->
+<resources>
+    <!-- The list on the "Where?" screen -->
+    <string name="places101_header">Places</string>
+    <string name="places101_footer">We\'ll tell you when your child arrives or leaves. The places stay on your phone only; your child\'s phone does not see them.</string>
+    <string name="places101_inside">Here now</string>
+    <string name="places101_outside">Not here</string>
+
+    <!-- Quick names offered for the position already on the map -->
+    <string name="places101_home">Home</string>
+    <string name="places101_school">School</string>
+    <string name="places101_save_here">Save as: %1$s</string>
+    <string name="places101_save_custom">New place at this point</string>
+
+    <!-- Adding a place -->
+    <string name="places101_name_title">What should this place be called?</string>
+    <string name="places101_name_placeholder">For example Grandma</string>
+    <string name="places101_name_counter">%1$d / %2$d</string>
+
+    <!-- Removing a place -->
+    <string name="places101_remove_body">You won\'t get any more notices about this place.</string>
+
+    <!-- When there is nothing to save yet -->
+    <string name="places101_need_location">You can save a place once your child shows up on the map.</string>
+
+    <!-- Notifications on the parent's phone -->
+    <string name="places101_notif_arrived">%1$s arrived: %2$s</string>
+    <string name="places101_notif_left">%1$s left: %2$s</string>
+</resources>

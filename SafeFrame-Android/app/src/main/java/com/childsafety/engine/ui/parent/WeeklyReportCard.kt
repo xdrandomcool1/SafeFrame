@@ -1,5 +1,7 @@
 package com.childsafety.engine.ui.parent
 
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,19 +12,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.WeeklySummary
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.SectionHeader
+import com.childsafety.engine.ui.components.StatTile
 import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.WeekBars
 import com.childsafety.engine.ui.formatMinutes
+import com.childsafety.engine.ui.signalLabel
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import java.text.DateFormatSymbols
@@ -38,6 +48,12 @@ import java.util.Locale
  * 2.10.0: [onShare] adds a "Megosztás" pill that hands the same seven bars to the app the parent
  * picks, as plain text ([weeklyReportText]). With [onShare] == null the card looks exactly as
  * before – no button. Nothing is written to disk and no permission is needed.
+ *
+ * 2.10.1 (from the family line): [WeeklySummary.of] adds the week's summary – how many signals of
+ * each category and how many images the protection covered. It appears when [WeeklySummary.isDue]
+ * says so (Sunday from 18:00) and the week key it was shown for is kept in [WeeklySummaryStore], so
+ * it does not re-show in the same week. Category and count only: nothing about the content is
+ * stored or shown.
  */
 @Composable
 fun WeeklyReportCard(
@@ -65,6 +81,19 @@ fun WeeklyReportCard(
     val totalText = formatMinutes(total)
     val averageText = formatMinutes(average)
     val description = stringResource(R.string.parent28_week_a11y, spokenDays, totalText, averageText)
+    // 2.10.1: the summary is a Sunday-evening card, once a week. [WeeklySummary.isDue] decides and
+    // the week key is stored the moment it is shown. The decision is fixed for this week key, so
+    // writing the key below does not make the card vanish under the parent's eyes; on the next
+    // visit the stored key equals this week's, so isDue is false and it does not re-show.
+    val context = LocalContext.current
+    val weekKey = WeeklySummary.weekKey(now)
+    val summary = remember(week, state.signals, weekKey) { WeeklySummary.of(week, state.signals, now) }
+    val showSummary = remember(weekKey) {
+        WeeklySummary.isDue(now, WeeklySummaryStore.lastShownWeek(context))
+    }
+    LaunchedEffect(weekKey) {
+        if (showSummary) WeeklySummaryStore.markShown(context, weekKey)
+    }
 
     SectionHeader(stringResource(R.string.parent28_week_header))
     SurfaceCard(padding = PaddingValues(20.dp)) {
@@ -98,6 +127,50 @@ fun WeeklyReportCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = Sf.colors.muted
             )
+        }
+        if (showSummary) {
+            // 2.10.1: the week in two numbers and, when there were any, the categories. Counts
+            // only – the same shape [WeeklySummary] computes, nothing about the content.
+            Spacer(Modifier.height(16.dp))
+            val signalsTotal = summary.signals.values.sum()
+            val a11y = stringResource(R.string.extra101_week_summary_a11y, signalsTotal, summary.coveredImages)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { contentDescription = a11y },
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile(
+                    label = stringResource(R.string.extra101_week_signals),
+                    value = signalsTotal.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+                StatTile(
+                    label = stringResource(R.string.extra101_week_covered),
+                    value = summary.coveredImages.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (summary.signals.isEmpty()) {
+                // Only a truly quiet week says so: a covered image with no signal is not "nothing".
+                if (summary.coveredImages == 0) {
+                    Text(
+                        stringResource(R.string.extra101_week_summary_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Sf.colors.muted
+                    )
+                }
+            } else {
+                // One line of category and count, e.g. "Bántalmazás 2 · Zaklatás 1". The labels are
+                // resolved first (map is inline, so stringResource works), then joined.
+                val parts = summary.signals.entries.map { (category, count) -> "${signalLabel(category)} $count" }
+                Text(
+                    parts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Sf.colors.muted
+                )
+            }
         }
         if (onShare != null) {
             Spacer(Modifier.height(16.dp))
@@ -158,5 +231,26 @@ private fun plainMinutes(minutes: Int, hungarian: Boolean): String {
         h == 0 -> if (hungarian) "$m perc" else "$m min"
         m == 0 -> if (hungarian) "$h óra" else "$h h"
         else -> if (hungarian) "$h ó $m p" else "$h h $m min"
+    }
+}
+
+/**
+ * 2.10.1: the week key the weekly summary was last shown for, so [WeeklySummary.isDue]'s "once per
+ * week" holds across restarts. Stored the same way as the other small parent-phone UI choices
+ * ([com.childsafety.engine.ui.parent.DigestStore]): one boolean-sized value in app-private
+ * SharedPreferences, no backup, nothing sent anywhere. A week key is an `Int` (year * 100 + week),
+ * so 0 means "never shown".
+ */
+object WeeklySummaryStore {
+    const val PREFS = "sf_weekly_summary"
+    private const val KEY_LAST_SHOWN_WEEK = "last_shown_week"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun lastShownWeek(context: Context): Int = prefs(context).getInt(KEY_LAST_SHOWN_WEEK, 0)
+
+    fun markShown(context: Context, weekKey: Int) {
+        prefs(context).edit().putInt(KEY_LAST_SHOWN_WEEK, weekKey).apply()
     }
 }
