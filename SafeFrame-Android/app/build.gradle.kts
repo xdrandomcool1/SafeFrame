@@ -246,7 +246,8 @@ afterEvaluate {
                 // Repository root (one level above this Gradle project)
                 into(rootDir.parentFile)
             }
-            val zApksDir = file("Z:/APKs")
+            // java.io.File, not Gradle's file(): off Windows file("Z:/…") throws (a URL scheme).
+            val zApksDir = File("Z:/APKs")
             if (zApksDir.exists() && zApksDir.isDirectory) {
                 copy {
                     from(outputs)
@@ -263,7 +264,8 @@ extra["rotatedApkName"] = KotlinClosure0({ "SafeFrame-v${android.defaultConfig.v
 // 2.9.0: the universal build is signed the same way and copied out by the same script.
 extra["rotatedUniversalApkName"] =
     KotlinClosure0({ "SafeFrame-v${android.defaultConfig.versionName}-universal.apk" })
-extra["apkCopyDirs"] = listOf(rootDir.parentFile, file("Z:/APKs"))
+// Z:\APKs is a Windows drive (AGENTS.md); on macOS/Linux (CI) Gradle's file("Z:/…") throws.
+extra["apkCopyDirs"] = listOfNotNull(rootDir.parentFile, File("Z:/APKs").takeIf { System.getProperty("os.name").startsWith("Windows") })
 apply(from = rootProject.file("gradle/rotate-signing.gradle"))
 
 // Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds

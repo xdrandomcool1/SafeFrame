@@ -104,7 +104,7 @@ afterEvaluate {
                     include("SafeFrame-Wear-*.apk")
                     into(rootDir.parentFile)
                 }
-                val zApksDir = file("Z:/APKs")
+                val zApksDir = File("Z:/APKs") // java.io.File: Gradle's file("Z:/…") throws off Windows
                 if (zApksDir.exists() && zApksDir.isDirectory) {
                     copy {
                         from(outputs)
