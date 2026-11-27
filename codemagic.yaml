@@ -91,9 +91,12 @@ workflows:
           # Use a preinstalled AVD if the machine has one, else create an arm64 one (Apple silicon).
           AVD=$(emulator -list-avds | head -1)
           if [ -z "$AVD" ]; then
+            # The command-line tools are in the SDK, not on PATH, on Codemagic's Macs.
+            SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+            BIN=$(dirname "$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | sort | tail -1)")
             IMG="system-images;android-34;google_apis;arm64-v8a"
-            yes | sdkmanager --install "$IMG" > /dev/null
-            echo no | avdmanager create avd -n sf -k "$IMG" -d pixel_7
+            yes | "$BIN/sdkmanager" --install "$IMG" > /dev/null
+            echo no | "$BIN/avdmanager" create avd -n sf -k "$IMG" -d pixel_7
             AVD=sf
           fi
           echo "AVD: $AVD"
