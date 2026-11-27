@@ -41,8 +41,6 @@ class PreciseSpatialDetector(
 
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
-        /** 2.8.0: the same face found in both overlapping tiles is collected once (IoU, normalized). */
-        private const val FACE_DEDUP_IOU = 0.5f
         private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
 
         fun getPerClassThreshold(classId: Int): Float {
@@ -76,6 +74,19 @@ class PreciseSpatialDetector(
         /** 2.7.0: this many failed runs in a row and the session is rebuilt (self-heal). */
         private const val MAX_CONSECUTIVE_FAILURES = 5
 
+        /**
+         * 2.13.1: longest wait for the two tile tasks of a frame (B3). The same 2 s ceiling the
+         * service's stop path uses (ScreenFrameProcessor.RELEASE_QUIESCE_TIMEOUT_MS): a native run
+         * that hangs makes the frame fail closed instead of hanging detect() forever.
+         */
+        internal const val TILE_JOIN_TIMEOUT_MS = 2_000L
+
+        /** Bounded wait in [close] for the lane tasks still running before the workers stop. */
+        private const val CLOSE_JOIN_TIMEOUT_MS = 2_000L
+
+        /** Self-heal: how long to wait for another detector's lane before giving up for now. */
+        private const val HEAL_LOCK_TIMEOUT_MS = 500L
+
         fun sha256Hex(bytes: ByteArray): String = ModelRuntime.sha256Hex(bytes)
     }
 
@@ -101,6 +112,9 @@ class PreciseSpatialDetector(
     // lane owns its letterbox bitmap, packed pixels and candidate/face scratch, so the pack + run
     // + collect of tile i never touches anything tile 1-i also touches; the tensors and the
     // direct buffers belong to [ModelRuntime.lanes] and are guarded by the per-lane lock.
+    //
+    // 2.13.1: the per-frame task parameters are plain fields of the lane (offX..admitLow), set by
+    // detect() before the lane workers start, so a two-tile frame allocates nothing (B4).
     private inner class TileLane(val index: Int) {
         val tileRect = Rect()
         val contentRect = Rect()
@@ -108,33 +122,34 @@ class PreciseSpatialDetector(
         var contentCanvas: Canvas? = null
         val contentPixels = IntArray(PLANE)
         val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val candScore = FloatArray(MAX_CANDIDATES)
-        val candL = FloatArray(MAX_CANDIDATES)
-        val candT = FloatArray(MAX_CANDIDATES)
-        val candR = FloatArray(MAX_CANDIDATES)
-        val candB = FloatArray(MAX_CANDIDATES)
-        val candCls = IntArray(MAX_CANDIDATES)
-        val candSkin = FloatArray(MAX_CANDIDATES)
-        val candSpread = FloatArray(MAX_CANDIDATES)
-        val candEdge = FloatArray(MAX_CANDIDATES)
-        val candPart = IntArray(MAX_CANDIDATES)
-        val faceL = FloatArray(MAX_FACES)
-        val faceT = FloatArray(MAX_FACES)
-        val faceR = FloatArray(MAX_FACES)
-        val faceB = FloatArray(MAX_FACES)
-        var candCount = 0
-        var faceCount = 0
+        /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
+        val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
+        var offX = 0f
+        var offY = 0f
+        var spanX = 1f
+        var spanY = 1f
+        var admitLow = false
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
+    private val laneSets = arrayOf(tileLanes[0].set, tileLanes[1].set)
 
-    /** Two daemon workers, one per lane; detect() submits one task per tile and joins them. */
-    private val tilePool = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
-        Thread(r).apply { isDaemon = true; name = "sf-tile" }
-    }
+    // Per-frame inputs every lane task reads (set before the workers start; the worker handoff
+    // is a monitor, so the writes are visible to them).
+    private var taskBitmap: Bitmap? = null
+    private var taskGeometry: LetterboxGeometry? = null
 
-    /** Set by [prepareGeometry] on a geometry change; each lane then resets its own padding. */
-    @Volatile private var paddingDirty = true
+    /**
+     * 2.13.1: one reusable worker thread per lane (replaces 2.13.0's never-shut-down fixed pool,
+     * B1). Each runs exactly [laneTask] for its lane; [close] stops them after the running tasks.
+     */
+    private val workers = LaneWorkers(ModelRuntime.LANE_COUNT, "sf-tile", LaneBody { i ->
+        val lane = tileLanes[i]
+        laneTask(lane, taskBitmap!!, taskGeometry!!)
+    })
+
+    /** True while a detect() call runs on this instance (close() then leaves the bitmaps alone). */
+    @Volatile private var detecting = false
 
     private val normLookup = FloatArray(256) { it * (1.0f / 255.0f) }
     private var geometry: LetterboxGeometry? = null
@@ -148,29 +163,21 @@ class PreciseSpatialDetector(
         private set
 
     // Frame-level candidate / face arrays: the merge target the NMS and the mask rules read.
-    // The per-lane scratch (TileLane) feeds them in mergeLanes() (2.13.0).
-    private val candScore = FloatArray(MAX_CANDIDATES)
-    private val candL = FloatArray(MAX_CANDIDATES)
-    private val candT = FloatArray(MAX_CANDIDATES)
-    private val candR = FloatArray(MAX_CANDIDATES)
-    private val candB = FloatArray(MAX_CANDIDATES)
-    private val candCls = IntArray(MAX_CANDIDATES)
-    /** Skin share in each candidate's box (SkinTone.ratio, -1 = colour cannot decide). */
-    private val candSkin = FloatArray(MAX_CANDIDATES)
-    /** 2.8.0: luma spread of the box (SkinTone.spread, -1 = no information): flat fill = clothing. */
-    private val candSpread = FloatArray(MAX_CANDIDATES)
-    /** 2.8.0: edge density of the box (EdgeDensity.ratio, -1 = no information): text and icons. */
-    private val candEdge = FloatArray(MAX_CANDIDATES)
-    /** Body part of each candidate (TemporalConfirm.part): the NMS groups by it (2.7.0). */
-    private val candPart = IntArray(MAX_CANDIDATES)
+    // The per-lane scratch (TileLane.set) feeds them in LaneMerge.merge (2.13.0; 2.13.1 moved
+    // the merge to LaneMerge.kt). The fields below alias the merged set's arrays (no copy).
+    private val merged = CandidateSet(MAX_CANDIDATES, MAX_FACES)
+    private val candScore = merged.score
+    private val candL = merged.l
+    private val candT = merged.t
+    private val candR = merged.r
+    private val candB = merged.b
+    private val candCls = merged.cls
+    private val candSkin = merged.skin
+    private val candSpread = merged.spread
+    private val candEdge = merged.edge
+    private val candPart = merged.part
     private val nmsOrder = IntArray(MAX_CANDIDATES)
     private val nmsKeep = IntArray(MAX_DETECTIONS)
-    // Faces of the current frame, collected from every tile (2.8.0: de-duplicated across tiles).
-    private var faceCount = 0
-    private val faceL = FloatArray(MAX_FACES)
-    private val faceT = FloatArray(MAX_FACES)
-    private val faceR = FloatArray(MAX_FACES)
-    private val faceB = FloatArray(MAX_FACES)
 
     fun isModelLoaded(): Boolean = ModelRuntime.isReady()
 
@@ -218,8 +225,8 @@ class PreciseSpatialDetector(
             lane.contentCanvas = Canvas(bmp)
             lane.contentRect.set(0, 0, g.drawWidth, g.drawHeight)
         }
-        // Letterbox gray is written by each lane inside its own lock (2.13.0), not here.
-        paddingDirty = true
+        // Letterbox gray is written by each lane inside its own lock (ModelRuntime.preparePadding,
+        // keyed by this geometry object), not here.
         geometry = g
         return g
     }
@@ -248,6 +255,15 @@ class PreciseSpatialDetector(
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
 
     private fun detectInternal(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
+        detecting = true
+        try {
+            return detectFrame(srcBitmap, lab)
+        } finally {
+            detecting = false
+        }
+    }
+
+    private fun detectFrame(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
         if (!ModelRuntime.isReady()) {
@@ -259,6 +275,11 @@ class PreciseSpatialDetector(
                 loadInProgress = true
                 Thread { try { ensureLoaded() } finally { loadInProgress = false } }.start()
             }
+            return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
+        }
+        // 2.13.1: a lane task of an earlier frame that timed out is still running (stuck native
+        // run). Its lane scratch, bitmap and tensors are in use: fail closed without touching them.
+        if (!workers.isIdle()) {
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
         // A detector built after the process-wide session was already loaded (service restart)
@@ -291,19 +312,19 @@ class PreciseSpatialDetector(
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
-        tileLanes.forEach { it.candCount = 0; it.faceCount = 0 }
         // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
         // or reset the temporal state of the running screen (GEMINI.md §12).
         if (lab == null) temporal.begin(System.currentTimeMillis())
 
-        // Both tiles have the same dimensions, so one geometry serves the whole frame; on a
-        // change each lane resets its own padding inside its lock (paddingDirty).
+        // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
+        // re-pads inside its lock when it was last padded for another layout (preparePadding).
         val tileW = if (tiles == 1) srcW else tileLen
         val tileH = if (tiles == 1) srcH else if (vertical) tileLen else srcH
         val g = prepareGeometry(tileW, tileH)
 
-        val futures = ArrayList<java.util.concurrent.Future<*>>(tiles)
+        var lanesStuck = false
         try {
+            val admitLow = logging || lab != null
             for (tile in 0 until tiles) {
                 val lane = tileLanes[tile]
                 when {
@@ -311,48 +332,60 @@ class PreciseSpatialDetector(
                     vertical -> { val top = if (tile == 0) 0 else srcH - tileLen; lane.tileRect.set(0, top, srcW, top + tileLen) }
                     else -> { val left = if (tile == 0) 0 else srcW - tileLen; lane.tileRect.set(left, 0, left + tileLen, srcH) }
                 }
-                val offX = lane.tileRect.left.toFloat() / srcW
-                val offY = lane.tileRect.top.toFloat() / srcH
-                val spanX = lane.tileRect.width().toFloat() / srcW
-                val spanY = lane.tileRect.height().toFloat() / srcH
-                val admitLow = logging || lab != null
-                if (tiles == 1) {
-                    // One tile: run inline on the analysis thread, no pool hop.
-                    laneTask(lane, srcBitmap, g, offX, offY, spanX, spanY, admitLow)
-                } else {
-                    futures.add(tilePool.submit { laneTask(lane, srcBitmap, g, offX, offY, spanX, spanY, admitLow) })
+                lane.offX = lane.tileRect.left.toFloat() / srcW
+                lane.offY = lane.tileRect.top.toFloat() / srcH
+                lane.spanX = lane.tileRect.width().toFloat() / srcW
+                lane.spanY = lane.tileRect.height().toFloat() / srcH
+                lane.admitLow = admitLow
+            }
+            if (tiles == 1) {
+                // One tile: run inline on the analysis thread, no worker hop.
+                laneTask(tileLanes[0], srcBitmap, g)
+            } else {
+                taskBitmap = srcBitmap
+                taskGeometry = g
+                // 2.13.1: both lanes at once on the reusable workers, bounded join (B3/B4).
+                val outcome = try {
+                    workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                } finally {
+                    taskBitmap = null
+                    taskGeometry = null
+                }
+                when (outcome) {
+                    LaneWorkers.OK -> Unit
+                    LaneWorkers.FAILED -> throw workers.lastError ?: IllegalStateException("tile task failed")
+                    else -> {
+                        // TIMED_OUT / BUSY: a lane task is still running; fail closed now and
+                        // leave its lane alone (the next frames fail closed until it returns).
+                        lanesStuck = true
+                        throw IllegalStateException("tile tasks did not finish")
+                    }
                 }
             }
-            // Join every submitted task even when one failed: a task may still hold its lane
-            // lock, and the self-heal below must never close a session that is mid-run.
-            var firstError: Throwable? = null
-            for (f in futures) {
-                try { f.get() } catch (e: Throwable) { if (firstError == null) firstError = e.cause ?: e }
-            }
-            firstError?.let { throw it }
 
-            val count = mergeLanes(tiles)
+            val count = LaneMerge.merge(laneSets, tiles, merged)
             detections = finish(count, logging, tuning, tiles, lab)
-            paddingDirty = false
             if (lab == null) temporal.end()
             consecutiveFailures = 0
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
-            // Wait out any still-running lane task before the self-heal can touch the sessions.
-            for (f in futures) { try { f.get() } catch (_: Throwable) { } }
             if (lab == null) temporal.reset()
             // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
             // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
             // also clears the ModelRuntime session and the remembered thread count; from 2.11.0
             // the reload reads the same single model again (re-verified by its SHA-256).
-            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                consecutiveFailures = 0
-                ModelRuntime.invalidate(context)
-                borrowed = false
-                activeModelName = ""
-                warmupMs = -1L
-                lastLoadAttemptMs = 0L
+            // 2.13.1: never while one of this detector's lane tasks is still running, and
+            // ModelRuntime.invalidate takes both lane locks (bounded) before it closes anything;
+            // when it cannot, the counter stays at the limit and the next failure tries again.
+            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !lanesStuck && workers.isIdle()) {
+                if (ModelRuntime.invalidate(context, HEAL_LOCK_TIMEOUT_MS)) {
+                    consecutiveFailures = 0
+                    borrowed = false
+                    activeModelName = ""
+                    warmupMs = -1L
+                    lastLoadAttemptMs = 0L
+                }
             }
         }
 
@@ -367,23 +400,26 @@ class PreciseSpatialDetector(
     }
 
     /**
-     * One tile's full critical section on its lane: padding reset (when the geometry changed),
-     * pack, run, collect into the lane's own scratch. Runs on a [tilePool] worker for two-tile
-     * frames (both lanes at once) or inline on the analysis thread for single-tile frames. The
-     * lane lock is the same object any other detector instance takes, so the live path and a
-     * Proof Room photo can never interleave on one lane's tensors (2.13.0).
+     * One tile's full critical section on its lane: padding (when the lane was last padded for
+     * another layout), pack, run, collect into the lane's own scratch. Runs on the lane's worker
+     * ([workers]) for two-tile frames (both lanes at once) or inline on the analysis thread for
+     * single-tile frames. The lane lock is the same object any other detector instance takes, so
+     * the live path and a Proof Room photo can never interleave on one lane's tensors (2.13.0).
+     * The per-frame parameters come from the lane's fields (2.13.1: no capturing lambda).
      */
-    private fun laneTask(
-        lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry,
-        offX: Float, offY: Float, spanX: Float, spanY: Float, admitLow: Boolean
-    ) {
-        synchronized(ModelRuntime.laneLock(lane.index)) {
-            if (paddingDirty) ModelRuntime.resetPadding(lane.index)
+    private fun laneTask(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
+        val lock = ModelRuntime.laneLock(lane.index)
+        lock.lock()
+        try {
+            lane.set.clear()
+            ModelRuntime.preparePadding(lane.index, g)
             packTile(lane, srcBitmap, g)
             // The runtime swallows the native exception and answers false; re-throwing keeps the
             // detect() failure path (fail-closed + self-heal counter) exactly as it was.
             if (!ModelRuntime.runLane(lane.index)) throw IllegalStateException("inference failed")
-            collectLane(lane, g, admitLow, offX, offY, spanX, spanY)
+            collectLane(lane, g, lane.admitLow, lane.offX, lane.offY, lane.spanX, lane.spanY)
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -420,37 +456,39 @@ class PreciseSpatialDetector(
      * the tile spans [offX, offX + spanX] x [offY, offY + spanY]). The raw output is read straight
      * from the lane's direct output buffer with absolute `get(index)` calls: an absolute get
      * neither moves the position nor copies anything, so the ~600 KB (18 x 2100 floats) heap copy
-     * of 2.7.0 is gone (2.8.0). Runs inside the lane lock, on a [tilePool] worker.
+     * of 2.7.0 is gone (2.8.0).
      *
      * The portrait false-alarm check is deliberately NOT here: it must see the faces of BOTH
-     * tiles, and the lanes run concurrently — it is applied in [mergeLanes] instead. Everything
-     * else is the exact per-tile logic the single-lane collect always did.
+     * tiles, and the lanes run concurrently — it is applied in [LaneMerge.merge] instead. Everything
+     * else is the exact per-tile logic the single-lane collect always did. Runs inside the lane
+     * lock, on that lane's worker (or inline for a single tile).
      */
     private fun collectLane(
         lane: TileLane, g: LetterboxGeometry, admitLow: Boolean,
         offX: Float, offY: Float, spanX: Float, spanY: Float
     ) {
         val out = ModelRuntime.lanes[lane.index].outputBuffer
+        val set = lane.set
         val n = NUM_ANCHORS
 
         // Pass 1: faces (for portrait false-alarm suppression), into the lane's list. The overlap
         // region shows the same face in both tiles; cross-tile duplicates are removed in
-        // [mergeLanes], this pass only removes the ones this tile collected twice.
+        // [LaneMerge.merge], this pass only removes the ones this tile collected twice.
         for (col in 0 until n) {
             val faceScore = max(out.get((4 + 1) * n + col), out.get((4 + 12) * n + col))
-            if (faceScore >= FACE_THRESHOLD && lane.faceCount < MAX_FACES) {
+            if (faceScore >= FACE_THRESHOLD && set.faceCount < MAX_FACES) {
                 val cx = out.get(col); val cy = out.get(n + col)
                 val w = out.get(2 * n + col); val h = out.get(3 * n + col)
                 val l = offX + g.toNormX(cx - w / 2f) * spanX
                 val t = offY + g.toNormY(cy - h / 2f) * spanY
                 val r = offX + g.toNormX(cx + w / 2f) * spanX
                 val b = offY + g.toNormY(cy + h / 2f) * spanY
-                if (isDuplicateFaceIn(lane, l, t, r, b)) continue
-                lane.faceL[lane.faceCount] = l
-                lane.faceT[lane.faceCount] = t
-                lane.faceR[lane.faceCount] = r
-                lane.faceB[lane.faceCount] = b
-                lane.faceCount++
+                if (set.hasFace(l, t, r, b, LaneMerge.FACE_DEDUP_IOU)) continue
+                set.faceL[set.faceCount] = l
+                set.faceT[set.faceCount] = t
+                set.faceR[set.faceCount] = r
+                set.faceB[set.faceCount] = b
+                set.faceCount++
             }
         }
 
@@ -477,19 +515,19 @@ class PreciseSpatialDetector(
             val bh = b - t
             if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
 
-            val count = lane.candCount
+            val count = set.candCount
             var slot = count
             if (count >= MAX_CANDIDATES) {
                 // Full: replace the weakest candidate if this one is stronger
                 var minIdx = 0
-                for (i in 1 until MAX_CANDIDATES) if (lane.candScore[i] < lane.candScore[minIdx]) minIdx = i
-                if (lane.candScore[minIdx] >= best) continue
+                for (i in 1 until MAX_CANDIDATES) if (set.score[i] < set.score[minIdx]) minIdx = i
+                if (set.score[minIdx] >= best) continue
                 slot = minIdx
             } else {
-                lane.candCount++
+                set.candCount++
             }
-            lane.candScore[slot] = best; lane.candCls[slot] = cls; lane.candPart[slot] = TemporalConfirm.part(cls)
-            lane.candL[slot] = l; lane.candT[slot] = t; lane.candR[slot] = r; lane.candB[slot] = b
+            set.score[slot] = best; set.cls[slot] = cls; set.part[slot] = TemporalConfirm.part(cls)
+            set.l[slot] = l; set.t[slot] = t; set.r[slot] = r; set.b[slot] = b
             // Box measures on this lane's letterbox content (contentPixels holds this tile's
             // pixels): model space minus the padding, stride drawWidth. The three measures share
             // the same clamped box, so skin, flatness and edge density describe the same pixels.
@@ -499,85 +537,10 @@ class PreciseSpatialDetector(
             val y0 = (cy - h / 2f - g.padY).toInt().coerceIn(0, dh)
             val x1 = (cx + w / 2f - g.padX).toInt().coerceIn(0, dw)
             val y1 = (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
-            lane.candSkin[slot] = SkinTone.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
-            lane.candSpread[slot] = SkinTone.spread(lane.contentPixels, dw, x0, y0, x1, y1)
-            lane.candEdge[slot] = EdgeDensity.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
+            set.skin[slot] = SkinTone.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
+            set.spread[slot] = SkinTone.spread(lane.contentPixels, dw, x0, y0, x1, y1)
+            set.edge[slot] = EdgeDensity.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
         }
-    }
-
-    /**
-     * 2.8.0: true when [l, t, r, b] (normalized) is the same face as one already collected for
-     * this frame. The two tiles overlap by 10% (FrameTiling), so the overlap's faces arrive twice;
-     * without this they would fill MAX_FACES and change the portrait rule's verdict. Pure
-     * arithmetic over at most MAX_FACES boxes, no allocation. Lane-local variant used by
-     * [collectLane]; the frame-level one below is used by [mergeLanes].
-     */
-    private fun isDuplicateFaceIn(lane: TileLane, l: Float, t: Float, r: Float, b: Float): Boolean {
-        for (f in 0 until lane.faceCount) {
-            if (DetectionMath.iou(lane.faceL[f], lane.faceT[f], lane.faceR[f], lane.faceB[f], l, t, r, b) > FACE_DEDUP_IOU) return true
-        }
-        return false
-    }
-
-    private fun isDuplicateFace(l: Float, t: Float, r: Float, b: Float): Boolean {
-        for (f in 0 until faceCount) {
-            if (DetectionMath.iou(faceL[f], faceT[f], faceR[f], faceB[f], l, t, r, b) > FACE_DEDUP_IOU) return true
-        }
-        return false
-    }
-
-    /**
-     * Merges the per-lane scratch into the frame-level arrays the NMS and the mask rules read
-     * (2.13.0). Faces first, in tile order, de-duplicated against the merged list (the 10% tile
-     * overlap shows the same face twice); then the candidates with the portrait false-alarm rule,
-     * which needs the full merged face list and therefore runs here, on the analysis thread,
-     * instead of inside the concurrent lane tasks. Insertion keeps the old replace-the-weakest
-     * cap at [MAX_CANDIDATES], so [finish] is unchanged. Returns the merged candidate count.
-     */
-    private fun mergeLanes(tileCount: Int): Int {
-        faceCount = 0
-        for (t in 0 until tileCount) {
-            val lane = tileLanes[t]
-            for (f in 0 until lane.faceCount) {
-                if (faceCount >= MAX_FACES) break
-                val l = lane.faceL[f]; val tp = lane.faceT[f]; val r = lane.faceR[f]; val b = lane.faceB[f]
-                if (t > 0 && isDuplicateFace(l, tp, r, b)) continue
-                faceL[faceCount] = l; faceT[faceCount] = tp; faceR[faceCount] = r; faceB[faceCount] = b
-                faceCount++
-            }
-        }
-        var count = 0
-        for (t in 0 until tileCount) {
-            val lane = tileLanes[t]
-            for (i in 0 until lane.candCount) {
-                val best = lane.candScore[i]
-                val cls = lane.candCls[i]
-                val l = lane.candL[i]; val tp = lane.candT[i]; val r = lane.candR[i]; val b = lane.candB[i]
-                // High-confidence detections are never suppressed as portrait false alarms: a
-                // missed explicit region is worse than an extra mask. From 2.7.0 bare
-                // genitalia/anus never are: a face in the same picture does not make them a
-                // portrait. (Deferred from collectLane: needs both tiles' faces.)
-                if (best < 0.55f && !MaskRules.isExplicitExposed(cls) &&
-                    isPortraitFalseAlarm(l, tp, r, b, cls, best, faceCount)
-                ) continue
-                var slot = count
-                if (count >= MAX_CANDIDATES) {
-                    // Full: replace the weakest candidate if this one is stronger
-                    var minIdx = 0
-                    for (k in 1 until MAX_CANDIDATES) if (candScore[k] < candScore[minIdx]) minIdx = k
-                    if (candScore[minIdx] >= best) continue
-                    slot = minIdx
-                } else {
-                    count++
-                }
-                candScore[slot] = best; candCls[slot] = cls; candPart[slot] = lane.candPart[i]
-                candL[slot] = l; candT[slot] = tp; candR[slot] = r; candB[slot] = b
-                candSkin[slot] = lane.candSkin[i]
-                candSpread[slot] = lane.candSpread[i]
-                candEdge[slot] = lane.candEdge[i]
-            }
-        }
-        return count
     }
 
     /**
@@ -646,25 +609,6 @@ class PreciseSpatialDetector(
         return result
     }
 
-    private fun isPortraitFalseAlarm(
-        l: Float, t: Float, r: Float, b: Float, cls: Int, score: Float, faceCount: Int
-    ): Boolean {
-        val cx = (l + r) / 2f
-        val cy = (t + b) / 2f
-        for (f in 0 until faceCount) {
-            if (DetectionMath.iou(faceL[f], faceT[f], faceR[f], faceB[f], l, t, r, b) > 0.12f) return true
-            val fw = faceR[f] - faceL[f]
-            val fh = faceB[f] - faceT[f]
-            val neckBottom = faceB[f] + fh * 1.25f
-            val neckLeft = faceL[f] - fw * 0.35f
-            val neckRight = faceR[f] + fw * 0.35f
-            if (cx in neckLeft..neckRight && cy in faceT[f]..neckBottom) {
-                if ((cls == 5 || cls == 13) && score < 0.50f) return true
-            }
-        }
-        return false
-    }
-
     /**
      * 2.7.0: forgets the previous frame's boxes, e.g. when another app comes to the front, so a
      * box in the old app can never "confirm" a weak one in the new app.
@@ -681,9 +625,17 @@ class PreciseSpatialDetector(
      * and the tensors belong to [ModelRuntime] and outlive MediaProjectionService restarts, which
      * is the whole point (a restart would otherwise re-read the model asset and re-run graph
      * optimization). Only a process teardown or a model-integrity failure frees them.
+     *
+     * 2.13.1 (B1): also stops this detector's two lane workers — after waiting (bounded) for a
+     * lane task that is still running, so no task is cut off mid-run. 2.13.0 never shut its pool
+     * down: every capture restart and every Proof Room detector leaked two threads. The letterbox
+     * bitmaps are only recycled when nothing can still be drawing into them (a stuck task, or a
+     * live detect() still running after the service's 2 s stop wait); otherwise the GC takes them.
+     * A closed detector stays usable: its next two-tile frame starts fresh workers.
      */
     @Synchronized
     fun close() {
+        val stopped = workers.close(CLOSE_JOIN_TIMEOUT_MS)
         if (borrowed) {
             ModelRuntime.releaseBorrow()
             borrowed = false
@@ -691,12 +643,16 @@ class PreciseSpatialDetector(
         activeModelName = ""
         warmupMs = -1L
         consecutiveFailures = 0
-        faceCount = 0
+        merged.clear()
+        val idle = stopped && !detecting
         tileLanes.forEach { lane ->
-            lane.contentBitmap?.let { if (!it.isRecycled) it.recycle() }
+            if (idle) lane.contentBitmap?.let { if (!it.isRecycled) it.recycle() }
             lane.contentBitmap = null
             lane.contentCanvas = null
         }
         geometry = null
     }
+
+    /** Live lane worker threads of this detector (tests/diagnostics; 0 after [close]). */
+    internal fun liveWorkerThreads(): Int = workers.liveThreads()
 }

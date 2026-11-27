@@ -1,5 +1,7 @@
 package com.childsafety.engine.logging
 
+import com.childsafety.engine.BuildConfig
+
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -116,7 +118,7 @@ object AppLogger {
             i("AppLogger", "SafeFrame session started: $sessionId")
             i("AppLogger", "Active launch log file: ${canonicalCurrentLogFile?.absolutePath}")
         } catch (e: Exception) {
-            Log.e("AppLogger", "Failed to initialize AppLogger: ${e.message}", e)
+            internalError("Failed to initialize AppLogger: ${e.message}", e)
         }
     }
 
@@ -133,7 +135,7 @@ object AppLogger {
                 }
             }
         } catch (e: Exception) {
-            Log.e("AppLogger", "Error rotating old logs: ${e.message}")
+            internalError("Error rotating old logs: ${e.message}")
         }
     }
 
@@ -184,7 +186,7 @@ object AppLogger {
                 canonicalFileWriter?.write(header)
                 canonicalFileWriter?.flush()
             } catch (e: Exception) {
-                Log.e("AppLogger", "Failed to write session header: ${e.message}")
+                internalError("Failed to write session header: ${e.message}")
             }
         }
     }
@@ -233,9 +235,18 @@ object AppLogger {
                 canonicalFileWriter?.newLine()
                 canonicalFileWriter?.flush()
             } catch (e: Exception) {
-                Log.e("AppLogger", "Disk logging failed: ${e.message}")
+                internalError("Disk logging failed: ${e.message}")
             }
         }
+    }
+
+    /**
+     * 2.13.1: the logger's own failures (disk full, rotation, a closed writer). AGENTS.md lets
+     * only `[METRIC] [PerfMetrics]` lines reach logcat, so these are printed in debug builds only;
+     * proguard-rules.pro also strips Log.v/d/w/e from release as a safety net.
+     */
+    private fun internalError(message: String, throwable: Throwable? = null) {
+        if (BuildConfig.DEBUG) Log.e("AppLogger", message, throwable)
     }
 
     fun d(tag: String, message: String) = addEntry(LogLevel.DEBUG, tag, message)
@@ -268,7 +279,7 @@ object AppLogger {
                 fileWriter = BufferedWriter(FileWriter(currentSessionLogFile!!, true))
                 canonicalFileWriter = BufferedWriter(FileWriter(canonicalCurrentLogFile!!, true))
             } catch (e: Exception) {
-                Log.e("AppLogger", "Error clearing log file: ${e.message}")
+                internalError("Error clearing log file: ${e.message}")
             }
         }
         i("AppLogger", "Log history cleared.")

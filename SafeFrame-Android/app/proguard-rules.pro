@@ -33,3 +33,15 @@
 # (osmdroid tiles, ORT JNI) resolve names through the package they were compiled in.
 -allowaccessmodification
 -optimizationpasses 5
+
+# 2.13.1: AGENTS.md lets only the [METRIC] [PerfMetrics] lines reach logcat. Safety net for
+# release/universal: R8 drops every Log.v/d/w/e/wtf call (and isLoggable answers nothing).
+# Log.i is deliberately NOT listed: AppLogger prints the METRIC lines through it.
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int w(...);
+    public static int e(...);
+    public static int wtf(...);
+}

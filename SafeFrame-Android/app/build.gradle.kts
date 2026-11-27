@@ -1,3 +1,4 @@
+import java.io.File
 import java.security.MessageDigest
 import java.util.Properties
 
@@ -14,8 +15,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 63
-        versionName = "2.13.0"
+        versionCode = 64
+        versionName = "2.13.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -247,7 +248,7 @@ afterEvaluate {
                 // Repository root (one level above this Gradle project)
                 into(rootDir.parentFile)
             }
-            val zApksDir = file("Z:/APKs")
+            val zApksDir = File("Z:/APKs") // not file(): "Z:" is a URL scheme off Windows
             if (zApksDir.exists() && zApksDir.isDirectory) {
                 copy {
                     from(outputs)
@@ -264,7 +265,9 @@ extra["rotatedApkName"] = KotlinClosure0({ "SafeFrame-v${android.defaultConfig.v
 // 2.9.0: the universal build is signed the same way and copied out by the same script.
 extra["rotatedUniversalApkName"] =
     KotlinClosure0({ "SafeFrame-v${android.defaultConfig.versionName}-universal.apk" })
-extra["apkCopyDirs"] = listOf(rootDir.parentFile, file("Z:/APKs"))
+// File, not file(): Gradle's file() reads "Z:/..." as a URL and fails on Linux/macOS
+// (CI, cloud agents). Off Windows the path is not absolute, so the Z: copy is simply skipped.
+extra["apkCopyDirs"] = listOfNotNull(rootDir.parentFile, File("Z:/APKs").takeIf { it.isAbsolute })
 apply(from = rootProject.file("gradle/rotate-signing.gradle"))
 
 // Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds

@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -16,8 +17,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 63
-        versionName = "2.13.0"
+        versionCode = 1000 + 64
+        versionName = "2.13.1"
         resourceConfigurations += listOf("hu", "en")
     }
 
@@ -104,7 +105,7 @@ afterEvaluate {
                     include("SafeFrame-Wear-*.apk")
                     into(rootDir.parentFile)
                 }
-                val zApksDir = file("Z:/APKs")
+                val zApksDir = File("Z:/APKs") // not file(): "Z:" is a URL scheme off Windows
                 if (zApksDir.exists() && zApksDir.isDirectory) {
                     copy {
                         from(outputs)
