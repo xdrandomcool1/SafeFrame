@@ -75,7 +75,7 @@ workflows:
 
   android-screens:
     name: Android · parent screens in demo state (design reference, manual)
-    instance_type: linux_x2
+    instance_type: mac_mini_m2   # the plan has no Linux instances; the arm64 emulator runs the debug APK's arm64 libs
     max_build_duration: 60
     environment:
       java: 17
