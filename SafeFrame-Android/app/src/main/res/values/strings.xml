@@ -688,9 +688,6 @@
         <item>Hétvégén több idő jár, ha kész a lecke.</item>
     </string-array>
     <string name="screen_perf_warmup">Bemelegítés</string>
-    <string name="screen_perf_choice_int8">INT8 modell (gyorsabb)</string>
-    <string name="screen_perf_choice_fp32_faster">FP32 modell: ezen a telefonon gyorsabb</string>
-    <string name="screen_perf_choice_fp32_fallback">FP32 modell: az INT8 nem indult el</string>
     <string name="screen_perf_tiles">Csempék</string>
     <string name="screen_perf_tiles_guard">Hővédelem: egy csempével elemez</string>
     <string name="screen_perf_thermal">A telefon hőállapota</string>

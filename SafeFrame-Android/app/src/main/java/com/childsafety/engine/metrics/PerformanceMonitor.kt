@@ -27,9 +27,8 @@ data class EngineMetricsSnapshot(
     val isRunning: Boolean = false,
     val skipRatioPercent: Float = 0f,
     val activeModel: String = "",
-    /** 2.7.0: median warm-up of the chosen model, why it was chosen, tiles and the thermal state. */
+    /** 2.7.0: median warm-up of the model, tiles and the thermal state (2.11.0: one model, no choice). */
     val warmupMs: Long = -1L,
-    val modelChoice: String = "",
     val tilesUsed: Int = 0,
     val tilesAllowed: Int = 2,
     val latencyP90Ms: Long = -1L,
@@ -164,7 +163,6 @@ object PerformanceMonitor {
                 skipRatioPercent = (skipRatio * 10).toInt() / 10f,
                 activeModel = activeModel,
                 warmupMs = warmupMs,
-                modelChoice = modelChoice,
                 tilesUsed = tilesUsed,
                 tilesAllowed = tilesAllowed,
                 latencyP90Ms = latencyP90Ms,
@@ -208,7 +206,6 @@ object PerformanceMonitor {
 
     @Volatile private var activeModel: String = ""
     @Volatile private var warmupMs: Long = -1L
-    @Volatile private var modelChoice: String = ""
 
     /** Android's thermal status from the last 1 s sample (0 = none or unknown), read by the thermal guard. */
     @Volatile var thermalStatus: Int = 0
@@ -254,11 +251,10 @@ object PerformanceMonitor {
         _metrics.value = _metrics.value.copy(isRunning = running)
     }
 
-    fun setActiveModel(assetPath: String, warmup: Long = -1L, choice: String = "") {
+    fun setActiveModel(assetPath: String, warmup: Long = -1L) {
         activeModel = assetPath.substringAfterLast('/')
         warmupMs = warmup
-        modelChoice = choice
-        _metrics.value = _metrics.value.copy(activeModel = activeModel, warmupMs = warmup, modelChoice = choice)
+        _metrics.value = _metrics.value.copy(activeModel = activeModel, warmupMs = warmup)
     }
 
     fun reset() {

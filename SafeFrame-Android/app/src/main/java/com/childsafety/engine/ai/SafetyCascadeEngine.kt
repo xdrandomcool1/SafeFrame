@@ -57,7 +57,7 @@ class SafetyCascadeEngine(
     /** Loads the model and runs warm-up inferences. Call once off the main thread. */
     fun warmUp(): Boolean {
         val ok = spatialDetector.ensureLoaded()
-        PerformanceMonitor.setActiveModel(spatialDetector.activeModelName, spatialDetector.warmupMs, spatialDetector.modelChoice.name)
+        PerformanceMonitor.setActiveModel(spatialDetector.activeModelName, spatialDetector.warmupMs)
         return ok
     }
 

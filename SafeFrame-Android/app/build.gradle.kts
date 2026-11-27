@@ -14,8 +14,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 60
-        versionName = "2.10.1"
+        versionCode = 61
+        versionName = "2.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -35,15 +35,16 @@ android {
             val value = System.getenv(key) ?: localProps.getProperty(key, "")
             buildConfigField("String", key, "\"$value\"")
         }
-        // 2.7.0: the model files are pinned by SHA-256 at build time (PreciseSpatialDetector checks
-        // them before loading); a missing file leaves the pin empty and the check is skipped.
-        fun modelSha(name: String): String {
-            val f = file("src/main/assets/models/$name")
-            if (!f.exists()) return ""
-            return MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        // 2.11.0: one detector model on every phone (ModelRuntime.MODEL_ASSET), pinned by SHA-256
+        // at build time; ModelRuntime refuses a session whose bytes do not match. With a single
+        // model a missing file would be a silent loss of protection, so the build stops instead.
+        val modelFile = file("src/main/assets/models/nudenet_320n.onnx")
+        if (!modelFile.isFile || modelFile.length() == 0L) {
+            throw GradleException("Detector model missing: ${modelFile.path} (GEMINI.md §3A)")
         }
-        buildConfigField("String", "MODEL_INT8_SHA256", "\"${modelSha("nudenet_320n_int8.onnx")}\"")
-        buildConfigField("String", "MODEL_FP32_SHA256", "\"${modelSha("nudenet_320n.onnx")}\"")
+        val modelSha = MessageDigest.getInstance("SHA-256").digest(modelFile.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        buildConfigField("String", "MODEL_SHA256", "\"$modelSha\"")
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {

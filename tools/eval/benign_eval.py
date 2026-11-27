@@ -14,8 +14,11 @@ Every mask on these images is a false mask. The images are never written to disk
 no images are saved, sent or committed); only the counts are printed.
 
     pip install onnxruntime pillow numpy
-    python tools/eval/benign_eval.py                 # 150 images, INT8 model
-    python tools/eval/benign_eval.py -n 300 --model fp32 --seed 7
+    python tools/eval/benign_eval.py                 # 150 images, the app's only model (FP32)
+    python tools/eval/benign_eval.py -n 300 --seed 7
+
+From 2.11.0 the app ships one model (models/nudenet_320n.onnx, FP32) on every phone, so this
+script only runs that one. --model fp32 is still accepted (codemagic.yaml passes it).
 
 Real harmless screenshots (2.6.0): put PNG/JPG screenshots of harmless screens (feeds, menus,
 chat, shops) into tools/eval/screens/ (git-ignored, never committed; tools/eval/collect_screens.sh
@@ -604,12 +607,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("-n", type=int, default=150, help="number of generated images (default 150, 0 = none)")
     p.add_argument("--seed", type=int, default=2026)
-    p.add_argument("--model", choices=["int8", "fp32"], default="int8")
+    p.add_argument("--model", choices=["fp32"], default="fp32",
+                   help="kept for old command lines; 2.11.0 has one model (FP32)")
     p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
     a = p.parse_args(argv)
-    model = os.path.join(MODELS, "nudenet_320n_int8.onnx" if a.model == "int8" else "nudenet_320n.onnx")
+    model = os.path.join(MODELS, "nudenet_320n.onnx")
     det = Detector(model)
 
     imgs = Counter()

@@ -292,6 +292,32 @@ A canary or a percentage rollout still needs `gradlew publishUpdate` (or editing
 the website publishes to everyone. A stable upload from the website clears any canary, like a
 stable `publishUpdate` does.
 
+## Single model (app 2.11.0+)
+
+From 2.11.0 every phone runs one model, `models/nudenet_320n.onnx` (FP32). The INT8 file and the
+per-phone model race are gone (GEMINI.md §3A, docs/CHANGES_2.11.0.md). The build stops with
+`Detector model missing` if the file is not in `app/src/main/assets/models/`.
+
+Check after a build that the APK holds exactly one model:
+
+```powershell
+tar -tf SafeFrame-v2.11.0.apk | Select-String '\.onnx$'
+```
+
+Where INT8 ran before, FP32 can be slower or warmer, mostly on weak and armv7 phones. So 2.11.0
+goes out as a **canary first** (below), never straight to everyone. On each canary phone, with the
+protection running for 15–30 minutes of normal use (TikTok, Instagram):
+
+1. `[METRIC] [PerfMetrics]` latency and p90 (logcat or the detection log summary), compared with
+   the same phone on 2.10.1.
+2. Battery temperature (Metrics screen or the log): should stay in the ~32–35 °C band.
+3. Tiles: Védelem → Teljesítmény "Csempék". `1 / 1` for long means `ThermalGuard` dropped to one
+   tile (over 38 °C or p90 over 170 ms): detection quality is lower there.
+4. Integrity screen: file `models/nudenet_320n.onnx`, SHA-256 "Egyezik".
+
+Only if those look acceptable: `./gradlew publishUpdate` (stable) or the website upload. If a phone
+type is clearly too hot or slow, roll back (below) and report the phone model.
+
 ## Canary release (app 2.5.0+, relay 1.5.0+)
 
 Ship a version to a few phones first. `latest.json` keeps its stable part and gets a `canary`
@@ -419,7 +445,8 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    python tools/eval/replay.py dist/detections/*.ndjson
    ```
    False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/benign_eval.py`
-   (`pip install onnxruntime pillow numpy`; images stay in memory).
+   (`pip install onnxruntime pillow numpy`; images stay in memory; from 2.11.0 always the app's one
+   FP32 model).
 5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
 
 ## Rotate APNs key

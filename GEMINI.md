@@ -44,11 +44,12 @@ This document is the authoritative project context and guidelines for AI coding 
 ## 3. AI Architecture, Latency & Thermal Management
 The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C thermal throttling. To ensure this, strictly follow these model execution guidelines:
 
-### A. Model Assets & Quantization
-- **Primary Model (Always First):** `models/nudenet_320n_int8.onnx` (~3.2 MB, INT8 quantized).
-  - Uses 8-bit integer SIMD instructions (NEON SDOT/UDOT/SMMLA).
-  - Slashes memory bandwidth by 75% compared to FP32.
-- **Fallback Model:** `models/nudenet_320n.onnx` (~12.1 MB, FP32). Loaded if INT8 fails to load/run, **or** if the INT8 warm-up median exceeds 80 ms - then FP32 is warmed up too and the faster session is kept. (The INT8 model is *dynamically* quantized; its `ConvInteger` kernels measured ~13x slower than FP32 on an x86 host. ARM behaviour must be confirmed on-device.) The active model is shown on the Metrics screen.
+### A. Model Asset (one model on every phone, v2.11.0)
+- **The only model:** `models/nudenet_320n.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
+- **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with ORT 1.17.0), never as a second file or a race.
+- **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
+- **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
+- **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90, battery temperature and the tile count (`ThermalGuard`: one tile over 38 °C or p90 170 ms) on a canary before a full release (docs/RUNBOOK.md "Single model").
 - **Unused models** (`fine_tuned_safety_detector.onnx`, the two `.tflite` files) are not shipped in the APK; they live in `models/unused_assets/`. The TFLite runtime dependency was removed (it was never instantiated).
 - **Warm-up:** model load + 1 untimed and 3 timed warm-up inferences run on the single inference lane when the service starts (frames are dropped meanwhile), never on the main thread.
 - **Execution Providers:**
@@ -168,7 +169,7 @@ Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
 - **Temporal check** also confirms a box moved by a scroll (`TemporalConfirm.scrolled`: size within 30 %, ≤ 1 box height vertically, ≤ ¼ width sideways). On a foreground-app change the cascade calls `onAppChanged()` (change detector + temporal reset, on the inference lane).
 - **Thermal guard** takes `PowerManager.currentThermalStatus`: ≥ SEVERE (3) → 1 tile, back to 2 only below MODERATE (2). Motion boost (8 FPS) also needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
 - **Blank frames** (`ChangeDetector.lastFrameBlank`, luma spread ≤ 3) skip the model only where it would have run (after the static short-cut), so a static black FLAG_SECURE frame still returns cached detections as before.
-- **Model pinning**: `BuildConfig.MODEL_INT8_SHA256` / `MODEL_FP32_SHA256` from the assets at build time; mismatch → that model is not loaded. **Self-heal**: 5 failed runs in a row drop the session, the retry loader rebuilds it.
+- **Model pinning**: SHA-256 of the model asset at build time; mismatch → the model is not loaded. From 2.11.0 there is one field, `BuildConfig.MODEL_SHA256`, for the one model (§3A), and a missing file fails the build. **Self-heal**: 5 failed runs in a row drop the session, the retry loader rebuilds it from the same model.
 - **Policy**: `PolicyEngine.isDense` (> 50 % of the screen, 3+ plates or explicit) → full-screen cover; 25 % padding (0.03–0.10) for 4/14/6.
 - **Plates** ≥ 140×56 dp draw a dark-gray "SafeFrame" mark (not with the debug label).
 - **Heartbeat** (child → parent) adds `versionCode`, `versionName`, `battery` (5 % steps), `charging`, `coveredToday` and a real 7-day `week` (cached 15 min in `SyncRunner`). Parent keeps it in `FamilyState.child` (`ChildStatus`); last seen = message `sentAt` (≤ now).
@@ -185,9 +186,10 @@ only through a defaulted parameter, so the 2.7.0 decisions remain the default.
   stage, one `[METRIC] [Breakdown]` line every 10 s. Measure before optimising; the split is the
   input of every latency decision below.
 - **`ModelRuntime`** (`ai/ModelRuntime.kt`): the `OrtEnvironment` + `OrtSession` + shared tensors live
-  for the process, so `PreciseSpatialDetector.close()` no longer re-reads the model. The winning
-  model, its thread count and a key of `Build.MODEL` + `versionCode` + model SHA are remembered in
-  `sf_model_runtime`; the warm-up race runs only when the key changes. ORT: `allow_spinning=0`,
+  for the process, so `PreciseSpatialDetector.close()` no longer re-reads the model. The thread
+  count and a key of `Build.MODEL` + `versionCode` + model SHA are remembered in
+  `sf_model_runtime`; the warm-up measurement runs only when the key changes (2.11.0: one model,
+  so only 2 vs 1 threads are measured, §3A). ORT: `allow_spinning=0`,
   `SEQUENTIAL`, NNAPI and XNNPACK behind `ENABLE_NNAPI` / `ENABLE_XNNPACK` (both **off** until
   measured on a phone). The model is memory-mapped from the uncompressed asset.
 - **Zero-copy tensors**: `packTile` writes into the input `FloatBuffer`; `collect` reads the pinned
@@ -320,3 +322,17 @@ is pure Kotlin with no Android imports — keep it that way so it stays unit-tes
 are wired only where a phone measurement would not be needed to justify it; anything that would
 change masking behaviour stays unwired and is reported, exactly like `MaskOutline`/`BoxSmoothing` in
 §16. A wrong wiring here is a masking change, not a UI bug.
+
+## 18. One detector model on every phone (v2.11.0)
+
+Full list: docs/CHANGES_2.11.0.md. No threshold, size/skin rule, `TemporalConfirm`, `FrameTiling`,
+letterbox, FPS target or `ThermalGuard` limit changed; the model weights are the same FP32 file
+that shipped before.
+- `ModelRuntime.ensureLoaded(context)` loads `MODEL_ASSET` only. The INT8/FP32 race,
+  `INT8_SLOW_THRESHOLD_MS`, the second-model path and the `ModelChoice` enum are gone (also from
+  `PreciseSpatialDetector`, `PerformanceMonitor`, the Metrics and Integrity screens).
+- Kept: 2 vs 1 thread measurement, the memo, SHA-256 check, the process-wide session,
+  `inferenceLock`, pinned output, the allocation-free hot path.
+- `tools/eval/benign_eval.py` runs FP32 only (`--model fp32` is still accepted for old command lines).
+- Release order: canary first (`gradlew publishUpdate -Pcanary=true`), then everyone, because FP32
+  can be slower or warmer where INT8 ran before (§3A, docs/RUNBOOK.md "Single model").

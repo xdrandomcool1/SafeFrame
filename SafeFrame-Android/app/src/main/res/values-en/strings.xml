@@ -673,9 +673,6 @@
         <item>More time at the weekend when homework is done.</item>
     </string-array>
     <string name="screen_perf_warmup">Warm-up</string>
-    <string name="screen_perf_choice_int8">INT8 model (faster)</string>
-    <string name="screen_perf_choice_fp32_faster">FP32 model: faster on this phone</string>
-    <string name="screen_perf_choice_fp32_fallback">FP32 model: INT8 did not start</string>
     <string name="screen_perf_tiles">Tiles</string>
     <string name="screen_perf_tiles_guard">Thermal guard: analysing with one tile</string>
     <string name="screen_perf_thermal">Phone temperature state</string>

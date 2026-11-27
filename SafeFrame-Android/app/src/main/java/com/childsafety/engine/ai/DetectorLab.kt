@@ -112,7 +112,7 @@ object DetectorLab {
 
     /** SHA-256 of the model actually in use, read from the asset (cached by the runtime). */
     private fun modelSha(context: Context): String {
-        val path = ModelRuntime.activeAssetPath.ifEmpty { "models/nudenet_320n_int8.onnx" }
+        val path = ModelRuntime.activeAssetPath.ifEmpty { ModelRuntime.MODEL_ASSET }
         return runCatching {
             context.assets.open(path).use { PreciseSpatialDetector.sha256Hex(it.readBytes()) }
         }.getOrDefault("")

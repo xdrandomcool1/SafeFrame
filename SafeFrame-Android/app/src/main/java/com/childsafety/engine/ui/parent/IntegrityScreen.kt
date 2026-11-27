@@ -89,8 +89,8 @@ import java.util.Locale
  * phone does not report is shown as "not measurable", never as a zero.
  */
 
-private const val INT8_ASSET = "models/nudenet_320n_int8.onnx"
-private const val FP32_ASSET = "models/nudenet_320n.onnx"
+/** 2.11.0: the one detector model every phone runs. */
+private const val MODEL_ASSET = ModelRuntime.MODEL_ASSET
 
 /** How long the "measure now" button waits between its two samples. */
 private const val MEASURE_WAIT_SECONDS = 4
@@ -186,8 +186,7 @@ fun IntegrityScreen(onClose: () -> Unit) {
                 Text(
                     when {
                         !fingerprint.running -> stringResource(R.string.integrity10_model_none)
-                        fingerprint.assetPath == FP32_ASSET -> stringResource(R.string.integrity10_model_fp32)
-                        else -> stringResource(R.string.integrity10_model_int8)
+                        else -> stringResource(R.string.integrity10_model_fp32)
                     },
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp),
                     color = Sf.colors.ink
@@ -202,11 +201,6 @@ fun IntegrityScreen(onClose: () -> Unit) {
             GroupRow(
                 title = stringResource(R.string.integrity10_model_file),
                 value = fingerprint.assetPath.ifBlank { noValue }
-            )
-            RowDivider(inset = false)
-            GroupRow(
-                title = stringResource(R.string.integrity10_model_choice),
-                value = stringResource(choiceLabel(fingerprint.choice))
             )
             RowDivider(inset = false)
             GroupRow(
@@ -494,8 +488,7 @@ private data class Fingerprint(
     val expectedSha: String = "",
     val ortVersion: String? = null,
     val threads: Int = 0,
-    val warmupMs: Long = -1L,
-    val choice: ModelRuntime.ModelChoice = ModelRuntime.ModelChoice.NONE
+    val warmupMs: Long = -1L
 )
 
 private enum class VerifyState { LOADING, MATCH_RUNNING, MATCH_IDLE, MISMATCH, NO_PIN, UNREADABLE }
@@ -509,12 +502,12 @@ private enum class VerifyState { LOADING, MATCH_RUNNING, MATCH_IDLE, MISMATCH, N
  * the model runs from.
  *
  * When no model is loaded (the protection is not running, or this is the parent's phone) the
- * packaged INT8 file is verified instead, and the screen says so.
+ * packaged model file is verified instead, and the screen says so.
  */
 private fun readFingerprint(context: Context): Fingerprint {
     val active = ModelRuntime.activeAssetPath
     val running = active.isNotBlank()
-    val path = if (running) active else INT8_ASSET
+    val path = if (running) active else MODEL_ASSET
     return Fingerprint(
         running = running,
         assetPath = path,
@@ -522,15 +515,14 @@ private fun readFingerprint(context: Context): Fingerprint {
         expectedSha = expectedHashFor(path),
         ortVersion = ortVersion(),
         threads = ModelRuntime.intraOpThreads,
-        warmupMs = ModelRuntime.warmupMs,
-        choice = ModelRuntime.modelChoice
+        warmupMs = ModelRuntime.warmupMs
     )
 }
 
 /**
  * SHA-256 of the asset, streamed in 64 KB chunks, or null when it cannot be read.
  *
- * Streaming on purpose: the FP32 model is 12 MB, and reading it into a `ByteArray` just to hash it
+ * Streaming on purpose: the model is 12 MB, and reading it into a `ByteArray` just to hash it
  * would spike the heap on a screen that may be opened while the detector holds its own copy. The
  * hex is identical to `ModelRuntime.sha256Hex` (same digest, same lowercase encoding).
  */
@@ -550,11 +542,8 @@ private fun hashAsset(context: Context, assetPath: String): String? = try {
 }
 
 /** The hash burned into the APK at build time (`modelSha` in app/build.gradle.kts); empty = not pinned. */
-private fun expectedHashFor(assetPath: String): String = when (assetPath) {
-    INT8_ASSET -> BuildConfig.MODEL_INT8_SHA256
-    FP32_ASSET -> BuildConfig.MODEL_FP32_SHA256
-    else -> ""
-}
+private fun expectedHashFor(assetPath: String): String =
+    if (assetPath == MODEL_ASSET) BuildConfig.MODEL_SHA256 else ""
 
 /**
  * The ONNX Runtime version actually loaded by this process (`OrtEnvironment.getVersion()`), not the
@@ -564,13 +553,6 @@ private fun ortVersion(): String? = try {
     OrtEnvironment.getEnvironment().version
 } catch (t: Throwable) {
     null
-}
-
-private fun choiceLabel(choice: ModelRuntime.ModelChoice): Int = when (choice) {
-    ModelRuntime.ModelChoice.INT8 -> R.string.integrity10_choice_int8
-    ModelRuntime.ModelChoice.FP32_FASTER -> R.string.integrity10_choice_fp32_faster
-    ModelRuntime.ModelChoice.FP32_FALLBACK -> R.string.integrity10_choice_fp32_fallback
-    ModelRuntime.ModelChoice.NONE -> R.string.integrity10_choice_none
 }
 
 /**

@@ -140,11 +140,11 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
                 GroupRow(title = stringResource(R.string.screen_perf_temp), value = "%.1f °C".format(metrics.batteryTempC))
                 RowDivider(inset = false)
                 GroupRow(title = stringResource(R.string.screen_perf_cpu), value = "%.0f %%".format(metrics.cpuUsagePercent))
-                // 2.7.0: why this model, its warm-up, the tiles the thermal guard allows, Android's heat state.
+                // 2.7.0: the model's warm-up, the tiles the thermal guard allows, Android's heat state
+                // (2.11.0: one model on every phone, so there is no "why this model" line any more).
                 RowDivider(inset = false)
                 GroupRow(
                     title = stringResource(R.string.screen_perf_warmup),
-                    subtitle = modelChoiceLabel(metrics.modelChoice),
                     value = if (metrics.warmupMs >= 0) "${metrics.warmupMs} ms" else "—"
                 )
                 RowDivider(inset = false)
@@ -252,14 +252,6 @@ private fun dnsProviderTitle(p: DnsProvider): Int = when (p) {
     DnsProvider.CLEANBROWSING -> R.string.dns101_cleanbrowsing_title
     DnsProvider.ADGUARD -> R.string.dns101_adguard_title
     DnsProvider.CLOUDFLARE -> R.string.dns101_cloudflare_title
-}
-
-@Composable
-private fun modelChoiceLabel(choice: String): String? = when (choice) {
-    "INT8" -> stringResource(R.string.screen_perf_choice_int8)
-    "FP32_FASTER" -> stringResource(R.string.screen_perf_choice_fp32_faster)
-    "FP32_FALLBACK" -> stringResource(R.string.screen_perf_choice_fp32_fallback)
-    else -> null
 }
 
 /** PowerManager.THERMAL_STATUS_*: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical. */

@@ -130,7 +130,7 @@ class FramePolicyTest {
 
     @Test
     fun engineChoiceRoundTripsAndRejectsGarbage() {
-        val c = EngineChoice("models/nudenet_320n_int8.onnx", EngineChoice.Provider.XNNPACK, 41)
+        val c = EngineChoice("models/nudenet_320n.onnx", EngineChoice.Provider.XNNPACK, 41)
         assertEquals(c, EngineChoice.parse(c.format()))
         assertNull(EngineChoice.parse(null))
         assertNull(EngineChoice.parse("x|NOPE|3"))

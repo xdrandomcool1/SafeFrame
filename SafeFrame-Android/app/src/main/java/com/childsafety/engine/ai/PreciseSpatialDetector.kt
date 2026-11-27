@@ -25,8 +25,6 @@ import kotlin.math.min
  */
 class PreciseSpatialDetector(
     private val context: Context,
-    private val primaryOnnxAssetPath: String = "models/nudenet_320n_int8.onnx",
-    private val fallbackOnnxAssetPath: String = "models/nudenet_320n.onnx",
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
@@ -91,13 +89,9 @@ class PreciseSpatialDetector(
     @Volatile var activeModelName: String = ""
         private set
 
-    /** 2.7.0: median warm-up latency of the chosen model, and why it was chosen. */
+    /** 2.7.0: median warm-up latency of the model (2.11.0: one model, ModelRuntime.MODEL_ASSET). */
     @Volatile var warmupMs: Long = -1L
         private set
-    @Volatile var modelChoice: ModelChoice = ModelChoice.NONE
-        private set
-
-    enum class ModelChoice { NONE, INT8, FP32_FASTER, FP32_FALLBACK }
 
     private var consecutiveFailures = 0
     // Frame size of the current detect() call, for the box shape in screen pixels.
@@ -107,8 +101,8 @@ class PreciseSpatialDetector(
     // Input/output: the direct buffers (and the tensors wrapping them) are process-wide in
     // ModelRuntime. packTile writes the tile straight into inputBuffer and collect reads the raw
     // output straight from outputBuffer with absolute gets, so neither side copies or allocates.
-    // ModelRuntime.run() lands the output in outputBuffer on both paths (pinned, and the fallback
-    // run copied from the result tensor), so there is no separate heap copy to keep in sync.
+    // ModelRuntime.run() lands the output in outputBuffer on both paths (pinned, and the copy
+    // path from the result tensor), so there is no separate heap copy to keep in sync.
     private val inputBuffer = ModelRuntime.inputBuffer
     private val outputBuffer = ModelRuntime.outputBuffer
 
@@ -158,9 +152,10 @@ class PreciseSpatialDetector(
     fun isModelLoaded(): Boolean = ModelRuntime.isReady()
 
     /**
-     * Borrows the process-wide model session (see [ModelRuntime]): the first call loads it — from
-     * the remembered choice when possible, otherwise with the INT8/FP32 race — and later calls
-     * (after a MediaProjectionService restart) return at once. Must be called off the main thread.
+     * Borrows the process-wide model session (see [ModelRuntime]): the first call loads the one
+     * model ([ModelRuntime.MODEL_ASSET]) — with the remembered thread count when possible,
+     * otherwise measuring 2 vs 1 threads — and later calls (after a MediaProjectionService
+     * restart) return at once. Must be called off the main thread.
      */
     @Synchronized
     fun ensureLoaded(): Boolean {
@@ -169,7 +164,7 @@ class PreciseSpatialDetector(
             return true
         }
         val ok = try {
-            ModelRuntime.ensureLoaded(context, primaryOnnxAssetPath, fallbackOnnxAssetPath)
+            ModelRuntime.ensureLoaded(context)
         } catch (t: Throwable) {
             false
         }
@@ -180,7 +175,7 @@ class PreciseSpatialDetector(
         return true
     }
 
-    /** Mirrors the runtime's choice into the public fields the Metrics screen reads. */
+    /** Mirrors the runtime's state into the public fields the Metrics screen reads. */
     private fun adoptRuntime() {
         if (!borrowed) {
             ModelRuntime.borrow()
@@ -188,12 +183,6 @@ class PreciseSpatialDetector(
         }
         activeModelName = ModelRuntime.activeAssetPath
         warmupMs = ModelRuntime.warmupMs
-        modelChoice = when (ModelRuntime.modelChoice) {
-            ModelRuntime.ModelChoice.INT8 -> ModelChoice.INT8
-            ModelRuntime.ModelChoice.FP32_FASTER -> ModelChoice.FP32_FASTER
-            ModelRuntime.ModelChoice.FP32_FALLBACK -> ModelChoice.FP32_FALLBACK
-            ModelRuntime.ModelChoice.NONE -> ModelChoice.NONE
-        }
     }
 
     /**
@@ -258,7 +247,7 @@ class PreciseSpatialDetector(
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
         // A detector built after the process-wide session was already loaded (service restart)
-        // mirrors the runtime's choice before its first frame.
+        // mirrors the runtime's state before its first frame.
         if (!borrowed || activeModelName.isEmpty()) adoptRuntime()
 
         val logging = lab == null && DetectionLog.enabled
@@ -333,15 +322,14 @@ class PreciseSpatialDetector(
             if (lab == null) temporal.reset()
             // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
             // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
-            // also clears the ModelRuntime session and the remembered choice, so the retry races
-            // again instead of pinning the same model that keeps failing.
+            // also clears the ModelRuntime session and the remembered thread count; from 2.11.0
+            // the reload reads the same single model again (re-verified by its SHA-256).
             if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                 consecutiveFailures = 0
                 ModelRuntime.invalidate(context)
                 borrowed = false
                 activeModelName = ""
                 warmupMs = -1L
-                modelChoice = ModelChoice.NONE
                 lastLoadAttemptMs = 0L
             }
         }
@@ -600,7 +588,6 @@ class PreciseSpatialDetector(
         }
         activeModelName = ""
         warmupMs = -1L
-        modelChoice = ModelChoice.NONE
         consecutiveFailures = 0
         faceCount = 0
         contentBitmap?.let { if (!it.isRecycled) it.recycle() }

@@ -31,7 +31,7 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 1. A szülő telefonján: **Korlátok → AI képernyővédelem**. Bekapcsolás, gyakoriság, appok.
 2. A gyerek telefonja ehhez elküldi az appjai listáját (csak a nevüket). A választás titkosítva megy vissza.
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
-4. A kiválasztott appokban a modell (NudeNet 320n, INT8, 320×320) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
+4. A kiválasztott appokban a modell (NudeNet 320n, FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
 5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. Melegedéskor (akku 38 °C fölött) vagy ha az elemzés túl lassú, a telefon két csempe helyett egyet elemez.
 6. 2.6.0-tól a gyenge találatot csak akkor takarja, ha az előző képkockán is ott volt (egy képkockás téves riasztás nem villan fel); az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
 7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
@@ -138,7 +138,7 @@ A Kotlin és a TypeScript ugyanazokat a tesztvektorokat használja (`docs/test-v
 Téves takarások ártalmatlan képernyőkön (a `main`-re menő PR-eken a Codemagic is futtatja):
 
 ```bash
-python tools/eval/benign_eval.py -n 150 --model fp32 --max-false-rate 0.13
+python tools/eval/benign_eval.py -n 150 --max-false-rate 0.13
 python tools/eval/benign_eval.py --dir tools/eval/screens -n 0   # valódi képernyőképek, nem kerülnek a repóba
 ```
 

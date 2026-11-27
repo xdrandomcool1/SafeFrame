@@ -46,7 +46,7 @@ object DetectionLog {
     @Volatile
     var currentApp: String = ""
 
-    /** The model in use (INT8 or FP32), set by the detector. */
+    /** The model in use (its asset path), set by the detector. */
     @Volatile
     var model: String = ""
 

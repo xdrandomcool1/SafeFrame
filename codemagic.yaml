@@ -68,7 +68,7 @@ workflows:
         script: |
           pip install onnxruntime pillow numpy
           python -m py_compile tools/eval/replay.py tools/eval/benign_eval.py
-          # 150 generated harmless screens, FP32 (INT8 is very slow on x86). 2.5.0 baseline: 10.7%.
+          # 150 generated harmless screens with the app's only model (FP32, 2.11.0). 2.5.0 baseline: 10.7%.
           python tools/eval/benign_eval.py -n 150 --model fp32 --seed 2026 --max-false-rate 0.13
     artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
