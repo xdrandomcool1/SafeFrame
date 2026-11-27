@@ -1,0 +1,209 @@
+import Foundation
+
+/// What a message or an action means for the screens and notifications.
+public enum ParentEffect: Equatable, Sendable {
+    case newRequest(TimeRequest)
+    case newSignal(SafetySignal)
+    case locationUpdated
+    case placesChanged(entered: [Place], left: [Place])
+    case childBatteryLow(Int)
+    /// A newer family PIN record arrived; the app stores it in the Keychain.
+    case pinUpdate(PinRecord)
+    case appListUpdated
+}
+
+/// An outgoing message: type and body, sealed and queued by the sync layer.
+public struct Outgoing: @unchecked Sendable {
+    public let type: String
+    public let body: [String: Any]
+    public init(_ type: String, _ body: [String: Any]) { self.type = type; self.body = body }
+}
+
+/// How the parent phone applies incoming messages and makes outgoing ones. Pure: the state goes
+/// in, the effects and messages come out, so it is unit-tested and shared with the demo child.
+/// Rules and shapes match Android `sync/FamilyActions.kt` for a phone in the PARENT role.
+public enum ParentReducer {
+    public static let batteryAlertPct = 10
+    public static let maxPauseMinutes = 24 * 60
+    static let locationFutureMs: Int64 = 5 * 60_000
+    static let locationMaxAgeMs: Int64 = 24 * 3_600_000
+
+    // MARK: Incoming
+
+    /// Applies one decrypted message. Idempotent: ids and grants are applied once. Types meant for
+    /// the child's phone (answers, limits, quick actions, protection, app list request) are ignored.
+    public static func handle(_ incoming: Incoming, state s: inout ParentState, now: Int64) -> [ParentEffect] {
+        let b = incoming.message.json
+        switch incoming.message.type {
+        case WireMessage.timeRequest:
+            guard let id = b.int64("id"), id != 0, !s.requests.contains(where: { $0.id == id }) else { return [] }
+            let r = TimeRequest(id: id, minutes: min(max(b.int("minutes") ?? 15, TimeRequest.minMinutes), TimeRequest.maxMinutes),
+                                requestedAt: b.int64("requestedAt") ?? now,
+                                reason: b.string("reason").flatMap(RequestReason.init(rawValue:)))
+            // The child's phone allows one open request: a new one replaces any older one still waiting.
+            let older = s.requests.map { r -> TimeRequest in var r = r; if r.status == .pending { r.status = .expired }; return r }
+            s.requests = Array(([r] + older).prefix(50))
+            return [.newRequest(r)]
+
+        case WireMessage.signal:
+            guard let c = b.string("category").flatMap(SignalCategory.init(rawValue:)),
+                  let sev = b.string("severity").flatMap(Severity.init(rawValue:)),
+                  let at = b.int64("atMillis"),
+                  !s.signals.contains(where: { $0.category == c && $0.atMillis == at }) else { return [] }
+            var loc: ChildLocation?
+            if c == .sos, let lat = b.double("lat"), let lon = b.double("lon") {
+                let l = ChildLocation(latitude: lat, longitude: lon, accuracy: b.double("accuracy") ?? 0,
+                                      speed: b.double("speed") ?? -1, atMillis: b.int64("locAt") ?? at)
+                if l.isValid { loc = l }
+            }
+            let signal = SafetySignal(category: c, severity: sev, atMillis: at, location: loc)
+            s.signals = Array(([signal] + s.signals).prefix(200))
+            return [.newSignal(signal)]
+
+        case WireMessage.agreementUpdate:
+            if let a = b.object("agreement") { s.agreement = WireCodec.parseAgreement(a) }
+            return []
+
+        case WireMessage.pinUpdate:
+            return WireCodec.parsePin(b).map { [.pinUpdate($0)] } ?? []
+
+        case WireMessage.location:
+            let l = ChildLocation(latitude: b.double("lat") ?? .nan, longitude: b.double("lon") ?? .nan,
+                                  accuracy: b.double("accuracy") ?? 0, speed: b.double("speed") ?? -1, atMillis: b.int64("at") ?? 0)
+            // Only the newest counts; one from the future (wrong clock) or older than a day is not shown.
+            let plausible = l.atMillis <= now + locationFutureMs && now - l.atMillis < locationMaxAgeMs
+            guard l.isValid, plausible, l.atMillis > (s.location?.atMillis ?? 0) else { return [] }
+            let g = Geofence.update(s.places, insideBefore: s.insidePlaces, l)
+            s.location = l
+            s.insidePlaces = g.inside
+            return g.entered.isEmpty && g.left.isEmpty ? [.locationUpdated] : [.placesChanged(entered: g.entered, left: g.left)]
+
+        case WireMessage.appList:
+            let apps = (b.array("apps") ?? []).compactMap { $0 as? [String: Any] }.compactMap { o -> ChildApp? in
+                let j = JSONBody(o)
+                guard let p = j.string("p"), !p.isEmpty else { return nil }
+                let label = j.string("l") ?? ""
+                return ChildApp(packageName: p, label: label.isEmpty ? p : label)
+            }
+            s.childApps = apps.sorted { $0.label.lowercased() < $1.label.lowercased() }
+            return [.appListUpdated]
+
+        case WireMessage.heartbeat:
+            let before = s.child
+            let week = (b.array("week") ?? []).compactMap { JSONBody.number($0).map { min(max(Int($0), 0), 24 * 60) } }
+            let sentAt = incoming.message.sentAt > 0 ? min(incoming.message.sentAt, now) : now
+            var st = before
+            st.lastSeenAt = max(before.lastSeenAt, sentAt)
+            if let p = b.int("battery") { st.batteryPct = min(max(p, 0), 100) }
+            if let c = b.bool("charging") { st.charging = c }
+            if let v = b.int("versionCode") { st.versionCode = v }
+            if let v = b.string("versionName"), !v.isEmpty { st.versionName = v }
+            if week.count == 7 { st.week = week }
+            if let c = b.int("coveredToday") { st.coveredToday = max(c, 0) }
+            var effects: [ParentEffect] = []
+            if let pct = st.batteryPct, pct <= batteryAlertPct, st.charging != true, (before.batteryPct ?? 100) > batteryAlertPct {
+                effects.append(.childBatteryLow(pct))
+            }
+            s.child = st
+            if let r = b.bool("screenProtection") { s.childProtectionRunning = r }
+            if let u = b.bool("usageAccess") { s.childUsageAccess = u }
+            let name = cleanChildName(b.string("childName") ?? "")
+            if !name.isEmpty { s.childName = name }
+            if let l = b.int("limitMinutes") { s.limits.dailyLimitMinutes = l }
+            if let v = b.int("bonusMinutes") { s.bonusMinutes = v }
+            if let v = b.int64("bonusDay") { s.bonusDay = v }
+            if let v = b.int64("pauseUntil") { s.pauseUntil = v }
+            if let v = b.int64("bedtimeFrom") { s.bedtimeFrom = v }
+            if let used = b.int("usedMinutes") {
+                s.usedMinutes = max(used, 0)
+                s.usedDayKey = b.int64("dayKey") ?? LimitPolicy.dayKey(now)
+            }
+            return effects
+
+        default:
+            return []
+        }
+    }
+
+    // MARK: Outgoing (local state first, then the message)
+
+    public static func answer(requestId: Int64, approve: Bool, granted: Int?, state s: inout ParentState) -> Outgoing? {
+        guard let i = s.requests.firstIndex(where: { $0.id == requestId }) else { return nil }
+        let minutes = min(max(granted ?? s.requests[i].minutes, TimeRequest.minMinutes), TimeRequest.maxMinutes)
+        if approve {
+            s.requests[i].status = .approved
+            s.requests[i].grantedMinutes = minutes
+        } else {
+            s.requests[i].status = .denied
+        }
+        return Outgoing(WireMessage.timeAnswer, WireCodec.timeAnswer(requestId: requestId, approved: approve, granted: minutes))
+    }
+
+    /// `minutes`: how long "Szünet" lasts; nil = until switched off (the child's phone caps it at 12 h).
+    public static func quick(_ a: WireCodec.QuickAction, minutes: Int? = nil, state s: inout ParentState, now: Int64) -> Outgoing {
+        apply(a, to: &s, now: now, minutes: minutes)
+        return Outgoing(WireMessage.quickAction, WireCodec.quick(a, at: now, minutes: minutes))
+    }
+
+    /// The same rule the child's phone applies (Android `FamilyActions.apply`).
+    public static func apply(_ a: WireCodec.QuickAction, to s: inout ParentState, now: Int64, minutes: Int?) {
+        switch a {
+        case .plus15:
+            let today = LimitPolicy.dayKey(now)
+            s.bonusMinutes = (s.bonusDay == today ? s.bonusMinutes : 0) + 15
+            s.bonusDay = today
+        case .pauseNow:
+            let ms = minutes.map { Int64(min(max($0, 5), maxPauseMinutes)) * 60_000 } ?? 12 * 3_600_000
+            s.pauseUntil = now + ms
+        case .pauseEnd: s.pauseUntil = 0
+        case .bedtimeNow: s.bedtimeFrom = now
+        case .bedtimeEnd: s.bedtimeFrom = 0
+        }
+    }
+
+    public static func updateLimits(_ l: Limits, state s: inout ParentState, now: Int64) -> Outgoing {
+        s.limits = l
+        return Outgoing(WireMessage.limitsUpdate, ["limits": WireCodec.limits(l, childName: s.childName), "revision": now])
+    }
+
+    public static func updateAgreement(_ a: Agreement, state s: inout ParentState, now: Int64) -> Outgoing {
+        let clean = a.sanitized()
+        s.agreement = clean
+        return Outgoing(WireMessage.agreementUpdate, ["agreement": WireCodec.agreement(clean), "revision": now])
+    }
+
+    public static func updateProtection(_ p: ScreenProtection, state s: inout ParentState, now: Int64) -> Outgoing {
+        var p = p
+        p.revision = now
+        s.protection = p
+        return Outgoing(WireMessage.protectionUpdate, ["protection": WireCodec.protection(p)])
+    }
+
+    public static func requestAppList(now: Int64) -> Outgoing { Outgoing(WireMessage.appListRequest, ["at": now]) }
+
+    public static func pin(_ r: PinRecord) -> Outgoing { Outgoing(WireMessage.pinUpdate, WireCodec.pin(r)) }
+
+    // MARK: Saved places (never leave this phone)
+
+    public static let maxPlaces = 8
+
+    public static func addPlace(name: String, latitude: Double, longitude: Double, radiusM: Double = Geofence.defaultRadiusM,
+                                state s: inout ParentState, now: Int64) -> Place? {
+        let clean = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40))
+        guard !clean.isEmpty, (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        var id = "p\(now)", n = 1
+        while s.places.contains(where: { $0.id == id }) { id = "p\(now)_\(n)"; n += 1 }
+        let place = Place(id: id, name: clean, latitude: latitude, longitude: longitude, radiusM: min(max(radiusM, 50), 1000))
+        s.places = Array((s.places + [place]).suffix(maxPlaces))
+        let ids = Set(s.places.map(\.id))
+        // The child may already be inside: seed it, so saving a place does not ring "arrived".
+        let already = s.location.map { Geofence.update([place], insideBefore: [], $0).inside } ?? []
+        s.insidePlaces = s.insidePlaces.intersection(ids).union(already)
+        return place
+    }
+
+    public static func removePlace(id: String, state s: inout ParentState) {
+        s.places.removeAll { $0.id == id }
+        s.insidePlaces.remove(id)
+    }
+}

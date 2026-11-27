@@ -9,9 +9,10 @@
 SafeFrame/
 ├── SafeFrame-Android/      :app (phone), :wear (Wear OS 3+), :core (shared Kotlin: models, crypto, classifier, sync, watch contract)
 ├── SafeFrame-Backend/      blind relay (TypeScript, Fastify, PostgreSQL)
-├── codemagic.yaml          android, backend
+├── SafeFrame-iOS-Parent/   SafeFrame Szülő: parent-only iPhone app (SwiftUI) + SafeFrameParentKit (Swift package)
+├── codemagic.yaml          android, ios-parent, backend
 └── docs/                   ARCHITECTURE, PRIVACY, DESIGN_SYSTEM, PAIRING_PROTOCOL, RUNBOOK, STORE_LISTING
-    └── test-vectors/       text-risk.json, envelope.json (shared by the Kotlin and TS tests)
+    └── test-vectors/       text-risk.json, envelope.json (shared by the Kotlin, Swift and TS tests)
 ```
 
 ## Components
@@ -19,7 +20,7 @@ SafeFrame/
 | Component | Runs on | Knows plaintext? | Responsibility |
 | --- | --- | --- | --- |
 | Child app | child phone | yes (own data only) | Enforces limits locally, runs the keyboard classifier and the AI screen protection (NudeNet on-device, black plates over other apps), emits `signal`, `time_request`, `heartbeat` and `app_list` envelopes, applies `limits_update` / `time_answer` / `quick_action` / `protection_update`. |
-| Parent app | parent phone | yes (family data) | Shows Ma / Hol van? / Korlátok / Megállapodás, answers requests, edits limits, chooses which of the child's apps the AI screen protection watches and how often, sends quick actions. |
+| Parent app | parent phone (Android parent role, or the iPhone app SafeFrame-iOS-Parent) | yes (family data) | Shows Ma / Hol van? / Korlátok / Megállapodás, answers requests, edits limits, chooses which of the child's apps the AI screen protection watches and how often, sends quick actions. |
 | Watch app | watch | yes, via phone | Mirror of the paired phone over the Wear Data Layer. Never talks to the backend. |
 | Widgets, tiles | phone | yes (local) | Read the local family state written by the app. |
 | Sync rounds | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min). Android adds FCM wake-ups when the build has a Firebase project (sync/Push.kt). |

@@ -1,0 +1,86 @@
+import BackgroundTasks
+import SafeFrameParentKit
+import SwiftUI
+import UIKit
+import UserNotifications
+
+@main
+struct SafeFrameParentApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(AppDelegate.model)
+                .onOpenURL { url in
+                    // The iPhone camera app opens safeframe://pair links from the child's QR code.
+                    if let invite = PairingInvite.parse(url.absoluteString) { AppDelegate.model.pendingInvite = invite }
+                }
+        }
+        .onChange(of: scenePhase) { _, p in AppDelegate.model.scenePhaseChanged(p) }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    @MainActor static let model = AppModel()
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        Notifier.registerCategories()
+        BackgroundRefresh.register()
+        return true
+    }
+
+    // Banners also while the app is open: a request should be seen even on another tab.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    /// "Mehet / +15 perc / Most nem" straight from the notification.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        guard let id = (info[Notifier.requestIdKey] as? NSNumber)?.int64Value else { return }
+        await MainActor.run {
+            let model = AppDelegate.model
+            switch response.actionIdentifier {
+            case Notifier.approveAction: model.answer(id, approve: true)
+            case Notifier.approve15Action: model.answer(id, approve: true, minutes: 15)
+            case Notifier.denyAction: model.answer(id, approve: false)
+            default: model.openRequestId = id
+            }
+        }
+        // Give the outbox a moment to reach the relay before iOS suspends the app again.
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+    }
+}
+
+/// A background refresh now and then (iOS decides when). Without APNs this is how requests
+/// and signals reach a closed app; while the app is open it syncs every 5 seconds.
+enum BackgroundRefresh {
+    static let id = "com.childsafety.parent.refresh"
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+            guard let task = task as? BGAppRefreshTask else { return }
+            schedule()
+            let work = Task { @MainActor in
+                await AppDelegate.model.backgroundRound()
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    static func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: id)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+enum Haptics {
+    @MainActor static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    @MainActor static func notify() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    @MainActor static func warn() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+}

@@ -1,6 +1,6 @@
 # SafeFrame — Agents & Model Context
 
-See [GEMINI.md](GEMINI.md) for full architecture details. Android only (the iOS app was removed in 2.0.0).
+See [GEMINI.md](GEMINI.md) for full architecture details. The child's app is Android only (the old iOS app was removed in 2.0.0). `SafeFrame-iOS-Parent/` is a separate, parent-only iPhone app ("SafeFrame Szülő", own version line from 1.0.0) that speaks the Android parent role's wire protocol; any change to a message body in `sync/FamilyActions.kt` must be mirrored in `SafeFrameParentKit` (`WireCodec`, `ParentReducer`) and its tests (`swift test`). See SafeFrame-iOS-Parent/README.md.
 
 ## Quick Summary for AI Assistants:
 1. **App Name:** `SafeFrame` (configured in `app/src/main/res/values/strings.xml`).
