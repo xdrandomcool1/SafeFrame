@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.9.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.9.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.13.1-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.10.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -32,15 +32,15 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 2. A gyerek telefonja ehhez elküldi az appjai listáját (csak a nevüket). A választás titkosítva megy vissza.
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
 4. A kiválasztott appokban a modell (NudeNet 320n, FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
-5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. Melegedéskor (akku 38 °C fölött) vagy ha az elemzés túl lassú, a telefon két csempe helyett egyet elemez.
+5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. A magas (vagy széles) képernyőt két átfedő csempében elemzi; 2.13.0-tól a két csempe párhuzamosan fut, két modell-példányon. 2.12.0 óta nincs hőmérséklet-kapu: mindig mindkét csempe fut (csak a távoli beállítás korlátozhatja egyre), az akku hőmérsékletét a „Ma” oldal és a teljesítménynapló mutatja.
 6. 2.6.0-tól a gyenge találatot csak akkor takarja, ha az előző képkockán is ott volt (egy képkockás téves riasztás nem villan fel); az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
 7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
-8. 2.7.0-tól a takarásról testrészenként dönt (egy erős „has” doboz nem nyelhet el egy átfedő csupasz nemi szervet), a hosszú, vékony doboz (szövegsor, banner) nem takar, a görgetett kép is megerősíti a gyenge találatot, és ha a képernyő nagy része takarva lenne, egy teljes takarás jön. Forró telefonon (Android hőállapot) és energiatakarékos módban kíméletesebben fut.
+8. 2.7.0-tól a takarásról testrészenként dönt (egy erős „has” doboz nem nyelhet el egy átfedő csupasz nemi szervet), a hosszú, vékony doboz (szövegsor, banner) nem takar, a görgetett kép is megerősíti a gyenge találatot, és ha a képernyő nagy része takarva lenne, egy teljes takarás jön. Energiatakarékos módban és alacsony akkunál nincs mozgás közbeni gyorsítás.
 9. 2.8.0-tól gyorsabban indul (a modell a telefon memóriájában marad a védelem újraindításakor), kevesebbet másol (a képernyő harmadán dolgozik), a takarások összevonva legfeljebb három ablakot nyitnak, és a fekete négyzet hosszú nyomására a gyerek megnézheti, mit takart el — és jelezheti, ha tévedés volt. A szülő a „Ma” oldalon látja, hogy a védelem valóban fut-e, milyen melegen és milyen gyorsan.
 
 | Gyakoriság | Mit jelent |
 | --- | --- |
-| Folyamatos | 5 kép/mp, mozgásnál 8 (ha az akku hűvös), állóképnél 2 |
+| Folyamatos | 5 kép/mp, mozgásnál 8 (energiatakarékos módban és alacsony akkunál nem), állóképnél 2 |
 | Kiegyensúlyozott | legfeljebb 2 kép/mp |
 | Takarékos | 1 kép/mp |
 | Ritka | 2 másodpercenként |
@@ -55,6 +55,13 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+## Újdonságok a 2.11–2.13-ban
+
+- **2.11.0:** egyetlen modell minden telefonon: `nudenet_320n.onnx` (FP32, 12,1 MB, SHA-256-tal rögzítve; a build elhasal, ha hiányzik). Telefononként csak az 1 vagy 2 szál dől el, ami a sebességet változtatja, a pontszámot soha.
+- **2.12.0:** a hővédő (`ThermalGuard`) megszűnt: mindkét csempe mindig fut, a 8 kép/mp-es mozgásgyorsítást csak az energiatakarékos mód és az alacsony akku tiltja. A hőmérsékletet kézzel kell figyelni a `[METRIC] [PerfMetrics]` sorban.
+- **2.13.0:** a két csempe párhuzamosan fut két ONNX-sessionön (PC-n 31,5 → 17,2 ms); a telefonos `p90` mérése a canary-n még hátravan. [docs/CHANGES_2.13.0.md](docs/CHANGES_2.13.0.md)
+- **2.13.1:** javítások a párhuzamos úthoz: nem szivárognak szálak a védelem újraindításakor, a beragadt futás 2 s után biztonságosan (takarva hagyva) hibára fut, a Proof Room nem zárhat le futó sessiont, és a képkockánkénti allokáció megszűnt. [docs/CHANGES_2.13.1.md](docs/CHANGES_2.13.1.md)
 
 ## Újdonságok a 2.9.0-ban
 
@@ -108,8 +115,8 @@ Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőné
 
 | Mi | Hogyan készül | Kimenet |
 | --- | --- | --- |
-| Android (önfrissítés) | `cd SafeFrame-Android && ./gradlew assembleRelease` (a kulcsok a repón kívül, utak és jelszavak a `local.properties`-ben; 2.6.0-tól kulcsrotáció, lásd [RUNBOOK.md](docs/RUNBOOK.md) „Signing keys”) | `SafeFrame-v2.9.0.apk` (csak ARM) és `SafeFrame-Wear-v2.9.0.apk` a repó gyökerében és a `Z:\APKs` mappában |
-| Android (letöltő oldal) | `cd SafeFrame-Android && ./gradlew :app:assembleUniversal` | `SafeFrame-v2.9.0-universal.apk` (arm64 + armv7 + x86_64), ugyanott |
+| Android (önfrissítés) | `cd SafeFrame-Android && ./gradlew assembleRelease` (a kulcsok a repón kívül, utak és jelszavak a `local.properties`-ben; 2.6.0-tól kulcsrotáció, lásd [RUNBOOK.md](docs/RUNBOOK.md) „Signing keys”) | `SafeFrame-v<verzió>.apk` (csak ARM) és `SafeFrame-Wear-v<verzió>.apk` a repó gyökerében és a `Z:\APKs` mappában |
+| Android (letöltő oldal) | `cd SafeFrame-Android && ./gradlew :app:assembleUniversal` | `SafeFrame-v<verzió>-universal.apk` (arm64 + armv7 + x86_64), ugyanott |
 | Relé (első telepítés) | `SafeFrame-Backend/scripts/setup-server.sh <URL>` | `https://<domain>/health` |
 | Relé (frissítés) | `SafeFrame-Backend/scripts/deploy-relay.sh` (mentés, health check, hiba esetén automatikus visszaállás) | `https://<domain>/health` |
 | Frissítés a telefonokra | [safeframe.csg.technology/admin](https://safeframe.csg.technology/admin): release APK, majd universal APK; vagy `cd SafeFrame-Android && ./gradlew publishUpdate -PupdateNotes="..."` (canary: `-Pcanary=true -PcanaryDevices=...`) | a relé `releases/` mappája (`dist/update/` a parancssori úton) |
@@ -118,8 +125,8 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a stabil, kipróbált állapot. Az utolsó telefonon kipróbált kiadás: app **2.5.0** (versionCode 53), tag: `v2.5.0`.
-- **`feature/2.7.0`**, **`feature/2.8.0`** és **`feature/2.9.0`**: a telefonos próba előtti ágak (2.9.0 versionCode 58, relé 1.9.0; 2.8.0 versionCode 57, relé 1.8.0). Nem kerülnek a `main`-re, amíg a teszttelefonon nem váltak be.
+- **`main`**: a fejlesztés feje: app **2.13.1** (versionCode 64, Wear 1064), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
+- **Stabil kiadás** (amit a telefonok a reléről kapnak): app **2.10.1** (versionCode 60). Új verzió előbb canaryként megy ki a tesztelőtelefonra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 

@@ -7,7 +7,7 @@ This document is the authoritative project context and guidelines for AI coding 
 ## 1. Project Overview & Identity
 - **Name:** **SafeFrame** (Android OS / launcher label: `@string/app_name` = `"SafeFrame"`).
 - **Purpose:** 100% on-device, offline real-time visual parental control and safety engine. Analyzes the screen via `MediaProjection` and dynamically covers adult, explicit, or inappropriate content using high-speed hardware overlays (`MaskPlateView`).
-- **Target OS:** Android 10+ (API 29–34).
+- **Target OS:** Android 10+ (minSdk 29). Built against API 34 (`compileSdk`/`targetSdk` 34); runs on every newer release, tested up to Android 16 (API 36).
 - **Target Devices Tested:**
   - Xiaomi Poco X8 Pro / modern Dimensity/Snapdragon devices (Android 16).
   - Samsung Galaxy A33 5G (Android 14, One UI 6, Exynos 1280).
@@ -17,8 +17,8 @@ This document is the authoritative project context and guidelines for AI coding 
 ## 2. Build & APK Artifact Rules
 - **Gradle Command:** `.\gradlew assembleDebug` (run from the repo root `D:\OTIO\SafeFrame`, Gradle project in `SafeFrame-Android/`).
 - **APK Output Locations:**
-  1. Default build directory: `app/build/outputs/apk/debug/SafeFrame-v<version>.apk`
-  2. Repository root: `<repo>/SafeFrame-v<version>.apk`
+  1. Default build directory: `app/build/outputs/apk/debug/SafeFrame-v<version>-debug.apk` (release: `SafeFrame-v<version>.apk`, universal: `-universal`; AGENTS.md 2, "Two builds")
+  2. Repository root: `<repo>/SafeFrame-v<version>[-debug|-universal].apk`
   3. **Mandatory Storage Destination:** **`Z:\APKs`**
      - Every build must produce the APK to `Z:\APKs\SafeFrame-v<version>.apk`.
      - The `app/build.gradle.kts` file includes an automated `afterEvaluate` task that copies the APK directly to `Z:\APKs`.
@@ -62,7 +62,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
-- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector submits one pack+run+collect task per tile and merges (`PreciseSpatialDetector.mergeLanes`, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/CHANGES_2.13.0.md).
+- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/CHANGES_2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/CHANGES_2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 
 ### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)

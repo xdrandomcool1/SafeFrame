@@ -44,3 +44,8 @@ keystore/
 *.jks
 *.keystore
 lineage.bin
+
+# 2.13.1: local scratch at the repository root (scripts, positives, experimental models) and
+# leftover iOS builds never belong in git. Already-tracked files (_tmp_models/) are not affected.
+_tmp_*/
+*.ipa
