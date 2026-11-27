@@ -134,3 +134,38 @@ public struct WeeklySummary: Equatable, Sendable {
                              signals: counts, coveredImages: covered)
     }
 }
+
+/// Starting points by age (Android `AgePreset`, 2.6.0): one tap sets the daily limit, bedtime,
+/// blocked categories, school time and the AI protection. Everything stays editable afterwards.
+public enum AgePreset: CaseIterable, Sendable {
+    case age6to9, age10to12, age13to15, age16plus
+
+    public var dailyMinutes: Int {
+        switch self { case .age6to9: 60; case .age10to12: 90; case .age13to15: 120; case .age16plus: 180 }
+    }
+    public var bedtimeStart: Int {
+        switch self { case .age6to9: 19 * 60 + 30; case .age10to12: 20 * 60 + 30; case .age13to15: 21 * 60 + 30; case .age16plus: 22 * 60 + 30 }
+    }
+    public var bedtimeEnd: Int {
+        switch self { case .age6to9, .age10to12: 7 * 60; case .age13to15, .age16plus: 6 * 60 + 30 }
+    }
+    public var blocked: Set<AppCategory> { self == .age6to9 ? [.social] : [] }
+    public var frequency: ScanFrequency { self == .age16plus ? .balanced : .realtime }
+
+    public func apply(to l: Limits) -> Limits {
+        var l = l
+        l.dailyLimitMinutes = dailyMinutes
+        l.downtime = Schedule(startMinute: bedtimeStart, endMinute: bedtimeEnd, enabled: true)
+        l.blockedCategories = blocked
+        l.school.enabled = true
+        return l
+    }
+
+    public func apply(to p: ScreenProtection) -> ScreenProtection {
+        var p = p
+        p.enabled = true
+        p.allApps = true
+        p.frequency = frequency
+        return p
+    }
+}

@@ -79,8 +79,10 @@ enum BackgroundRefresh {
     }
 }
 
+/// Short vibrations; Settings → Rezgés switches them off (Android `haptics`).
 enum Haptics {
-    @MainActor static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    @MainActor static func notify() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-    @MainActor static func warn() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    private static var on: Bool { UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true }
+    @MainActor static func tap() { if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+    @MainActor static func notify() { if on { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+    @MainActor static func warn() { if on { UINotificationFeedbackGenerator().notificationOccurred(.warning) } }
 }

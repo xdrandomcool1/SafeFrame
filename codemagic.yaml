@@ -140,6 +140,14 @@ workflows:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
             | xcpretty
+      - name: Simulator screenshots (demo mode, every tab)
+        script: |
+          cd SafeFrame-iOS-Parent
+          set -o pipefail
+          xcodebuild build -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO | xcpretty
+          python3 ../tools/screens/ios_screens.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens/ios
       - name: Package IPA
         script: |
           cd SafeFrame-iOS-Parent
@@ -152,6 +160,7 @@ workflows:
           ls -la build/ipa
     artifacts:
       - SafeFrame-iOS-Parent/build/ipa/*.ipa
+      - SafeFrame-iOS-Parent/build/screens/ios/*.png
 
   backend:
     name: Backend · lint, tests (Postgres), image

@@ -72,146 +72,114 @@ final class PairingFlow {
     static func message(_ error: Error) -> String {
         if let p = error as? PairingError {
             switch p {
-            case .qrKeyMismatch: return "A QR-kód nem egyezik azzal, amit a szerver mutat. Kérj új kódot a gyerek telefonján."
-            case .expired: return "A párosítás lejárt (10 perc). Kérj új kódot a gyerek telefonján."
+            case .qrKeyMismatch: return "A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra."
+            case .expired: return "A kód lejárt vagy már nem érvényes. Kérj új kódot a gyerek telefonján."
             default: return "A párosítás nem sikerült. Próbáld újra."
             }
         }
         if let r = error as? RelayError {
             switch r.code {
             case "wrong_code": return "Hibás kód. Kérj új kódot a gyerek telefonján."
-            case "already_claimed": return "Ezt a kódot már beolvasta egy másik telefon."
+            case "already_claimed": return "Ezt a kódot már beolvasta egy másik telefon. Kérj új kódot."
             case "pairing_not_found": return "A kód lejárt vagy már nem érvényes. Kérj újat a gyerek telefonján."
             case "different_families": return "A gyerek telefonja egy másik családhoz tartozik. Előbb ott bontsd a párosítást."
             case "not_parent": return "Ez az iPhone gyerekként van egy családban."
-            case "self_pairing": return "Saját magával nem párosítható a telefon."
+            case "self_pairing": return "Ez a telefon nem párosítható önmagával. A kódot a másik telefonnal olvasd be."
             case "key_mismatch": return "Ez az eszköz más kulccsal van regisztrálva. Telepítsd újra az appot."
             case "no_relay": return "Nincs beállítva a SafeFrame szerver címe."
             default: return "A szerver hibát adott (\(r.status)). Próbáld újra."
             }
         }
-        return "Nem érem el a SafeFrame szervert. Ellenőrizd az internetkapcsolatot."
+        return "Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra."
     }
 }
 
+/// Android ParentPairingScreen: "Kösd össze a telefonokat", the scanner, then the four emoji.
 struct PairingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var flow = PairingFlow()
-    @State private var manual = ""
-    @State private var showManual = false
+    @State private var pasteHint = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch flow.step {
-                case .scan: scanStep
-                case .claiming: ProgressView("Kapcsolódás…").controlSize(.large)
-                case .emoji(let e): emojiStep(e)
-                case .done: doneStep
-                case .failed(let msg): failedStep(msg)
+        ZStack {
+            CurtainBackground()
+            ScrollView {
+                VStack(spacing: 18) {
+                    HStack {
+                        Spacer()
+                        CapsuleButton(title: "Bezárás", height: 40) { flow.cancel(); dismiss() }
+                    }
+                    Text("Kösd össze a telefonokat").font(SfFont.serif(30)).foregroundStyle(SfPalette.ink)
+                        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    content
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Párosítás")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Bezárás", systemImage: "xmark") { flow.cancel(); dismiss() }
-                }
-            }
+            .scrollIndicators(.hidden)
         }
+        .preferredColorScheme(.dark)
         .onAppear(perform: takePending)
         .onChange(of: model.pendingInvite) { _, _ in takePending() }
         .onChange(of: model.phase) { _, p in if p == .ready { dismiss() } }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch flow.step {
+        case .scan, .claiming:
+            body16("Olvasd be a QR-kódot a gyerek telefonjáról.")
+            QRScanner { text in accept(text) }
+                .frame(maxWidth: .infinity)
+                .frame(height: 320)
+                .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+            CapsuleButton(title: "Link beillesztése", fullWidth: true) {
+                pasteHint = !accept(UIPasteboard.general.string ?? "")
+            }
+            if pasteHint {
+                Text("A vágólapon nincs párosító link. A gyerek telefonján koppints a „Link küldése” gombra, és küldd át ide.")
+                    .font(SfFont.bodySmall).foregroundStyle(SfPalette.ink2).multilineTextAlignment(.center)
+            }
+            if flow.step == .claiming { ProgressView().tint(SfPalette.primary).controlSize(.large) }
+        case .emoji(let emoji):
+            Text("Ugyanez a négy jel látszik a gyerek telefonján?").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            HStack(spacing: 12) {
+                ForEach(Array(emoji.enumerated()), id: \.offset) { pair in
+                    Text(pair.element).font(.system(size: 36))
+                        .frame(width: 64, height: 64)
+                        .background(SfPalette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(emoji.joined(separator: " "))
+            body16("Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján, és add meg ott a PIN-kódodat.")
+            ProgressView().tint(SfPalette.primary).controlSize(.large)
+        case .done:
+            SfIcon.check.image.resizable().renderingMode(.template).frame(width: 56, height: 56)
+                .foregroundStyle(SfPalette.onButton).padding(20).background(SfPalette.button, in: Circle())
+            Text("Összekötve").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
+        case .failed(let msg):
+            body16(msg, color: SfPalette.attention)
+            PrimaryButton(title: "Újra") { flow.retry() }
+        }
+    }
+
+    private func body16(_ text: String, color: Color = SfPalette.ink2) -> some View {
+        Text(text).font(SfFont.sans(16)).foregroundStyle(color).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+
+    @discardableResult
+    private func accept(_ text: String) -> Bool {
+        guard let invite = PairingInvite.parse(text) else { return false }
+        if flow.step == .scan { flow.start(with: invite, model: model) }
+        return true
     }
 
     private func takePending() {
         guard let invite = model.pendingInvite else { return }
         model.pendingInvite = nil
         flow.start(with: invite, model: model)
-    }
-
-    private var scanStep: some View {
-        VStack(spacing: 20) {
-            Text("A gyerek telefonján nyisd meg a SafeFrame-et, és válaszd a párosítást. Olvasd be a megjelenő QR-kódot.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
-            QRScanner { text in
-                if let invite = PairingInvite.parse(text) { flow.start(with: invite, model: model) }
-            }
-            .clipShape(.rect(cornerRadius: 28, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Brand.accent.opacity(0.6), lineWidth: 2) }
-            .aspectRatio(1, contentMode: .fit)
-            .padding(.horizontal, 24)
-            Button("Kód beillesztése", systemImage: "doc.on.clipboard") { showManual = true }
-                .buttonStyle(.glass)
-        }
-        .padding(.vertical)
-        .alert("Párosító link", isPresented: $showManual) {
-            TextField("safeframe://pair?…", text: $manual)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Mehet") {
-                if let invite = PairingInvite.parse(manual) { flow.start(with: invite, model: model) }
-                else { flow.step = .failed("Ez nem SafeFrame párosító link.") }
-            }
-            Button("Mégse", role: .cancel) {}
-        } message: {
-            Text("Ha a kamera nem működik, másold be a gyerek telefonján megosztott párosító linket.")
-        }
-    }
-
-    private func emojiStep(_ emoji: [String]) -> some View {
-        VStack(spacing: 28) {
-            Text("Ugyanez a négy jel látszik a gyerek telefonján?")
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-            HStack(spacing: 14) {
-                ForEach(Array(emoji.enumerated()), id: \.offset) { _, e in
-                    Text(e)
-                        .font(.system(size: 48))
-                        .frame(width: 72, height: 72)
-                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            VStack(spacing: 8) {
-                Text("Ha egyezik, a gyerek telefonján koppints az „Egyezik” gombra, és írd be ott a szülői PIN-t.")
-                Text("Ha nem egyezik, ne folytasd: zárd be, és kérj új kódot.")
-                    .foregroundStyle(Brand.danger)
-            }
-            .font(.subheadline)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal)
-            ProgressView("Várakozás a gyerek telefonjára…")
-        }
-        .padding()
-    }
-
-    private var doneStep: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 72))
-                .foregroundStyle(Brand.ok)
-                .symbolEffect(.bounce, value: flow.step)
-            Text("Párosítva").font(.title.bold())
-            Text("Innen irányíthatod a gyerek telefonját.").foregroundStyle(.secondary)
-        }
-    }
-
-    private func failedStep(_ msg: String) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(Brand.warn)
-            Text(msg)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            Button("Újra", systemImage: "arrow.clockwise") { flow.retry() }
-                .buttonStyle(.glassProminent)
-        }
     }
 }
 
@@ -225,7 +193,7 @@ struct QRScanner: View {
         } else {
             ContentUnavailableView("A kamera nem érhető el", systemImage: "camera.badge.ellipsis",
                                    description: Text("Engedélyezd a kamerát a Beállításokban, vagy olvasd be a QR-kódot az iPhone Kamera appjával."))
-                .background(Color(.secondarySystemGroupedBackground))
+                .background(SfPalette.card)
         }
     }
 }

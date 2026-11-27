@@ -261,3 +261,18 @@ final class LimitPolicyTests: XCTestCase {
         XCTAssertEqual(LimitPolicy.dayKey(millis(2026, 12, 31, 23, 59)), 2026_365)
     }
 }
+
+final class AgePresetTests: XCTestCase {
+    func testPresetsMatchAndroid() {
+        let l = AgePreset.age6to9.apply(to: Limits())
+        XCTAssertEqual(l.dailyLimitMinutes, 60)
+        XCTAssertEqual(l.downtime, Schedule(startMinute: 19 * 60 + 30, endMinute: 7 * 60, enabled: true))
+        XCTAssertEqual(l.blockedCategories, [.social])
+        XCTAssertTrue(l.school.enabled)
+        let p = AgePreset.age16plus.apply(to: ScreenProtection())
+        XCTAssertTrue(p.enabled)
+        XCTAssertTrue(p.allApps)
+        XCTAssertEqual(p.frequency, .balanced)
+        XCTAssertEqual(AgePreset.age13to15.apply(to: Limits()).downtime.endMinute, 6 * 60 + 30)
+    }
+}

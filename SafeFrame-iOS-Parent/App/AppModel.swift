@@ -39,7 +39,8 @@ final class AppModel {
     var hasPin: Bool { isDemo ? false : PinVault.isSet }
 
     init() {
-        if UserDefaults.standard.bool(forKey: "demo_active") {
+        // `-sfDemo YES` (CI screenshots) starts straight in the demo.
+        if UserDefaults.standard.bool(forKey: "demo_active") || UserDefaults.standard.bool(forKey: "sfDemo") {
             startDemo(announce: false)
         } else if relay.isPaired {
             state = StateFile.load() ?? ParentState()
@@ -211,6 +212,12 @@ final class AppModel {
     func markSignalsSeen() {
         guard state.unreadSignals() > 0 else { return }
         state.signalsSeenAt = now
+        save()
+    }
+
+    /// "Előzmények törlése": this phone's list only.
+    func clearSignals() {
+        state.signals = []
         save()
     }
 
