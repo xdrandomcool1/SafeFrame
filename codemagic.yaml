@@ -73,6 +73,36 @@ workflows:
     artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
 
+  android-screens:
+    name: Android · parent screens in demo state (design reference, manual)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      java: 17
+    # No triggering: started by hand or through the API. Debug build with the default debug key.
+    scripts:
+      - name: Debug APK
+        script: |
+          cd SafeFrame-Android
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --stacktrace
+      - name: Emulator
+        script: |
+          emulator -avd emulator -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 3; done
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size
+      - name: Install and capture
+        script: |
+          APK=$(find SafeFrame-Android/app/build/outputs/apk/debug -name "*.apk" | head -1)
+          adb install -r "$APK"
+          python3 tools/screens/android_screens.py build/screens/android
+    artifacts:
+      - build/screens/android/*.png
+
   ios-parent:
     name: iOS · SafeFrame Szülő – tests + unsigned IPA (Sideloadly / AltStore, free Apple ID)
     instance_type: mac_mini_m2
