@@ -73,54 +73,6 @@ workflows:
     artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
 
-  android-screens:
-    name: Android · parent screens in demo state (design reference, manual)
-    instance_type: mac_mini_m2   # the plan has no Linux instances; the arm64 emulator runs the debug APK's arm64 libs
-    max_build_duration: 40
-    environment:
-      java: 17
-    # No triggering: started by hand or through the API. Debug build with the default debug key.
-    scripts:
-      - name: Debug APK
-        script: |
-          cd SafeFrame-Android
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace
-      - name: Emulator
-        script: |
-          # Use a preinstalled AVD if the machine has one, else create an arm64 one (Apple silicon).
-          AVD=$(emulator -list-avds | head -1)
-          if [ -z "$AVD" ]; then
-            # The command-line tools are in the SDK, not on PATH, on Codemagic's Macs.
-            SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
-            BIN=$(dirname "$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | sort | tail -1)")
-            IMG="system-images;android-34;google_apis;arm64-v8a"
-            yes | "$BIN/sdkmanager" --install "$IMG" > /dev/null
-            echo no | "$BIN/avdmanager" create avd -n sf -k "$IMG" -d pixel_7
-            AVD=sf
-          fi
-          echo "AVD: $AVD"
-          emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot -gpu auto > /tmp/emulator.log 2>&1 &
-          # At most 10 minutes for the boot, then fail with the emulator's log instead of hanging.
-          for i in $(seq 1 120); do
-            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
-            sleep 5
-          done
-          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
-            tail -n 80 /tmp/emulator.log; exit 1
-          fi
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell wm size
-      - name: Install and capture
-        script: |
-          APK=$(find SafeFrame-Android/app/build/outputs/apk/debug -name "*.apk" | head -1)
-          adb install -r "$APK"
-          python3 tools/screens/android_screens.py build/screens/android
-    artifacts:
-      - build/screens/android/*.png
-
   ios-parent:
     name: iOS · SafeFrame Szülő – tests + unsigned IPA (Sideloadly / AltStore, free Apple ID)
     instance_type: mac_mini_m2

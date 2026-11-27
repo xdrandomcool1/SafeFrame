@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Screenshots of the Android parent screens in demo state, for design comparison (iOS parent app).
 
-Runs against a booted emulator with the debug APK installed (codemagic.yaml `android-screens`):
+Runs against any adb device (a phone on USB or an emulator) with the debug APK installed; it
+does not run on Codemagic's macOS machines (no nested virtualisation for the emulator):
 starts MainActivity with `--ez sf_demo true` (debug builds only, MainActivity.demoUsage), then
 walks the parent tabs and a few sub-pages by tapping accessibility labels found with uiautomator.
 Writes PNGs to the directory given as the first argument.
