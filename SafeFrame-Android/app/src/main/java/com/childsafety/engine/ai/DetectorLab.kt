@@ -16,8 +16,9 @@ import java.io.InputStream
  *  - **The photo never leaves the phone and never touches disk.** It is decoded from the picked
  *    [Uri] straight into memory, downscaled to at most [MAX_SIDE] px, analysed, and dropped. No
  *    cache file, no upload, no log line with pixel data.
- *  - **It does not disturb live protection.** The detector's tensors are process-wide, so the whole
- *    analysis runs inside [ModelRuntime.inferenceLock]; lab mode in [PreciseSpatialDetector] skips
+ *  - **It does not disturb live protection.** The detector's tensors are process-wide and guarded
+ *    per lane ([ModelRuntime.laneLock]); a lab photo takes the same lane locks around its tiles,
+ *    so it can never interleave with a live frame's run; lab mode in [PreciseSpatialDetector] skips
  *    the detection log and the temporal-confirm history.
  *  - **It uses the same thresholds as the live path** (the per-class table, the size rule, the skin
  *    filter, the remote tuning snapshot) — a photo is judged exactly like a screen frame. That is

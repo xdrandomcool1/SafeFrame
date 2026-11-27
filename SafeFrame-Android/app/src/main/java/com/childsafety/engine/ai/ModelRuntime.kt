@@ -22,18 +22,25 @@ import java.security.MessageDigest
  * start, for a session that then runs for hours. The session is the most reused native object of
  * the app, so it now lives as long as the process (GEMINI.md §3A) and the detector only borrows it.
  *
- * It also owns the shared input/output tensors and their direct buffers: the shapes are fixed
- * (1x3x320x320 in, 1x22x2100 out, GEMINI.md §3B), so one set per process is enough. The detector
- * writes the packed tile straight into [inputBuffer] and reads the raw output straight from
- * [outputBuffer] (absolute `get(index)`), so the hot path neither allocates nor copies.
+ * 2.13.0: TWO lanes instead of one. A tall frame is analysed as two tiles; running the two
+ * sessions at the same time finishes a tile pair in about the time of one run (measured on a
+ * desktop CPU: two sessions x 2 intra-op threads 17 ms vs 31 ms sequential, GEMINI.md §3B).
+ * A single session cannot do this — its intra-op thread pool serves concurrent Run calls
+ * serially, so parallel tiles need parallel sessions. Each [Lane] owns its session, its
+ * pinned input/output tensors and their direct buffers, and its own lock: the detector holds
+ * the lock around a whole tile (pack + run + collect), so the two tiles of a frame never
+ * touch one lane's buffers together and two detector instances (live capture and the Proof
+ * Room) can never interleave on the same lane. The extra RAM is one more optimized session
+ * (~a few tens of MB); the memoized thread count applies to both lanes.
  *
- * One detector runs at a time (single inference lane, ScreenFrameProcessor), so a single session
- * and buffer set is all this needs.
+ * The shapes are fixed (1x3x320x320 in, 1x22x2100 out, GEMINI.md §3B). The detector writes the
+ * packed tile straight into [Lane.inputBuffer] and reads the raw output straight from
+ * [Lane.outputBuffer] (absolute `get(index)`), so the hot path neither allocates nor copies.
  *
  * 2.11.0: one model on every phone. Until 2.10.x a per-phone race picked between a quantized
  * file and the FP32 file, so the same screen could be scored differently on two phones. Now only
- * [MODEL_ASSET] ships and runs; the one choice left per phone is 1 vs 2 intra-op threads, which
- * changes speed and heat but never a score.
+ * [MODEL_ASSET] ships and runs; the one choice left per phone is 1 vs 2 intra-op threads (per
+ * lane), which changes speed and heat but never a score.
  */
 object ModelRuntime {
     const val INPUT_SIZE = 320
@@ -41,6 +48,9 @@ object ModelRuntime {
     const val NUM_CLASSES = 18
     const val NUM_CHANNELS = 4 + NUM_CLASSES
     const val PLANE = INPUT_SIZE * INPUT_SIZE
+
+    /** 2.13.0: two lanes, one per tile of a two-tile frame (GEMINI.md §3B). */
+    const val LANE_COUNT = 2
 
     // YOLO letterbox gray (114/255), written once per geometry change.
     private const val PAD_VALUE = 114f / 255f
@@ -67,15 +77,32 @@ object ModelRuntime {
     private const val KEY_MEMO_WARMUP_MS = "memo_warmup_ms"
 
     /**
-     * Input tensor memory (CHW floats). The padding area is written by [resetPadding] once per
-     * geometry change, the content rect per tile; both are absolute puts, so the position never moves.
+     * One inference lane: its own session, tensors and direct buffers. [lock] guards pack + run +
+     * collect for exactly one tile; the detector takes it around a whole tile.
      */
-    val inputBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * PLANE * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
+    class Lane internal constructor(val index: Int) {
+        val inputBuffer: FloatBuffer = ByteBuffer.allocateDirect(3 * PLANE * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-    /** Raw model output (4 box + 18 class planes x 2100 anchors), read via absolute `get`. */
-    val outputBuffer: FloatBuffer = ByteBuffer.allocateDirect(NUM_CHANNELS * NUM_ANCHORS * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        /** Raw model output (4 box + 18 class planes x 2100 anchors), read via absolute `get`. */
+        val outputBuffer: FloatBuffer = ByteBuffer.allocateDirect(NUM_CHANNELS * NUM_ANCHORS * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+        internal var session: OrtSession? = null
+        internal var inputTensor: OnnxTensor? = null
+        internal var outputTensor: OnnxTensor? = null
+        internal var inputs: Map<String, OnnxTensor> = emptyMap()
+        internal var pinnedOutputs: Map<String, OnnxTensor> = emptyMap()
+        internal var usePinnedOutput = true
+
+        /** The per-lane critical-section lock (pack + run + collect for one tile). */
+        val lock = Any()
+    }
+
+    val lanes = Array(LANE_COUNT) { Lane(it) }
+
+    /** The lock guarding pack + run + collect on one lane (one tile of a frame). */
+    fun laneLock(index: Int): Any = lanes[index].lock
 
     @Volatile var activeAssetPath: String = ""
         private set
@@ -84,34 +111,16 @@ object ModelRuntime {
     @Volatile var warmupMs: Long = -1L
         private set
 
-    /** Intra-op threads of the running session (1 or 2, measured once per phone and build). */
+    /** Intra-op threads of each lane's session (1 or 2, measured once per phone and build). */
     @Volatile var intraOpThreads: Int = 2
         private set
 
     private var env: OrtEnvironment? = null
-    @Volatile private var session: OrtSession? = null
-    private var inputTensor: OnnxTensor? = null
-    private var outputTensor: OnnxTensor? = null
-    private var inputs: Map<String, OnnxTensor> = emptyMap()
-    private var pinnedOutputs: Map<String, OnnxTensor> = emptyMap()
-    private var usePinnedOutput = true
 
     // Detectors currently holding the session; releaseIfIdle() only frees it when this is 0.
     private var borrows = 0
 
-    fun isReady(): Boolean = session != null
-
-    /**
-     * 2.10.0: the input/output tensors and the session are process-wide, so exactly one thread may
-     * pack, run and read them at a time. The live capture path and the Proof Room both take this
-     * lock around a whole tile (pack + run + collect); a second detector instance has its own
-     * scratch buffers but must never touch these tensors concurrently.
-     *
-     * Uncontended (the normal case) this costs nothing measurable; when the Proof Room analyses a
-     * photo while the service is analysing a frame, the frame waits instead of reading a
-     * half-written tensor.
-     */
-    val inferenceLock = Any()
+    fun isReady(): Boolean = lanes[0].session != null && lanes[1].session != null
 
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -129,52 +138,53 @@ object ModelRuntime {
     }
 
     /**
-     * Frees the native session when no detector holds a borrow. Deliberately NOT called from the
-     * service stop path: the whole point of this object is that the session outlives
+     * Frees the native sessions when no detector holds a borrow. Deliberately NOT called from the
+     * service stop path: the whole point of this object is that the sessions outlive
      * MediaProjectionService restarts (GEMINI.md §3A). Only a caller that knows the process is
      * going away should use it (the tensors are cheap and stay until [shutdown]).
      */
     @Synchronized
     fun releaseIfIdle() {
         if (borrows > 0) return
-        closeSession()
+        closeAllLanes()
     }
 
     /**
-     * Process teardown only: drops the session and the tensors. The OrtEnvironment is a process
+     * Process teardown only: drops the sessions and the tensors. The OrtEnvironment is a process
      * singleton returned by [OrtEnvironment.getEnvironment] (shared with any other ORT user), so
      * it is only dereferenced here, never closed.
      */
     @Synchronized
     fun shutdown() {
-        closeSession()
+        closeAllLanes()
         closeTensors()
         env = null
         borrows = 0
     }
 
     /**
-     * Model integrity failure / self-heal: drops the session AND the memo, so the retry loader
+     * Model integrity failure / self-heal: drops the sessions AND the memo, so the retry loader
      * reloads the same model from the asset and measures the thread count again instead of
      * trusting a memo taken before the failure. Outstanding borrows are dropped with
      * it: the session they referred to is gone, and a detector that still wants one re-borrows on
-     * its next load.
+     * its next load. The caller must have joined every lane task first (no run mid-flight).
      */
     @Synchronized
     fun invalidate(context: Context?) {
-        closeSession()
+        closeAllLanes()
         borrows = 0
         if (context != null) clearMemo(context.applicationContext ?: context)
     }
 
     /**
-     * Loads [MODEL_ASSET] once per process. With a valid memo the remembered thread count is used
-     * and one untimed warm-up run is made; without one 2 and 1 threads are measured on the same
-     * model (GEMINI.md §3A) and the faster is remembered. Must be called off the main thread.
+     * Loads [MODEL_ASSET] once per process into both lanes. With a valid memo the remembered
+     * thread count is used and each lane makes one untimed warm-up run; without one 2 and 1
+     * threads are measured on the same model (GEMINI.md §3A) and the faster is remembered.
+     * Must be called off the main thread.
      */
     @Synchronized
     fun ensureLoaded(context: Context): Boolean {
-        if (session != null) return true
+        if (isReady()) return true
         val appContext = context.applicationContext ?: context
         val environment = env ?: try {
             OrtEnvironment.getEnvironment()
@@ -183,67 +193,45 @@ object ModelRuntime {
         }
         env = environment
         if (!ensureTensors(environment)) return false
-        fillWarmupPattern()
-        usePinnedOutput = true // new session: probe the pinned-output path once more
+        lanes.forEach { fillWarmupPattern(it.inputBuffer) }
 
-        val key = memoKey()
-        val memo = readMemo(appContext, key)
+        val bytes = readModelBytes(context) ?: return false
+        val memo = readMemo(appContext, memoKey())
         if (memo != null) {
-            val s = createSession(appContext, environment, memo.threads)
-            if (s != null && warmUp(s, timed = false) >= 0) {
-                adopt(s, memo.threads, memo.warmupMs)
+            if (buildLanes(environment, bytes, memo.threads)) {
+                adoptState(memo.threads, memo.warmupMs)
                 return true
             }
             // The remembered setup can no longer run (damaged file, OS/driver change): forget it
             // and measure again, so the memo can never pin a broken session.
-            closeQuietly(s)
+            closeAllLanes()
             clearMemo(appContext)
         }
-        return measureThreads(appContext, environment)
+        return measureAndBuild(appContext, environment, bytes)
     }
 
     /**
-     * Runs the session on the shared buffers. On success the raw output is in [outputBuffer]
-     * (pinned-output path, no copy at all) or was copied there from the result tensor (copy path).
-     * Returns false when the session is gone or the run threw.
+     * Runs lane [index]'s session. On success the raw output is in [Lane.outputBuffer]
+     * (pinned-output path, no copy at all) or was copied there from the result tensor (copy
+     * path). Returns false when the session is gone or the run threw. Reentrant with the lane
+     * lock: the detector holds [laneLock] around the whole tile and calls this inside it.
      */
-    @Synchronized
-    fun run(): Boolean {
-        val s = session ?: return false
-        if (usePinnedOutput && pinnedOutputs.isNotEmpty()) {
-            try {
-                s.run(inputs, pinnedOutputs).close()
-                return true
+    fun runLane(index: Int): Boolean {
+        val lane = lanes[index]
+        synchronized(lane.lock) {
+            val s = lane.session ?: return false
+            return try {
+                runOn(lane, s)
+                true
             } catch (t: Throwable) {
-                // Some EP/model combinations reject pre-bound outputs: use the copy path from now on.
-                usePinnedOutput = false
+                false
             }
-        }
-        return try {
-            s.run(inputs).use { results ->
-                copyOutputToBuffer((results[0] as OnnxTensor).floatBuffer)
-            }
-            true
-        } catch (t: Throwable) {
-            false
         }
     }
 
-    /**
-     * Copy path only (pinned outputs rejected): one bulk copy from the result tensor into the
-     * shared output buffer, so the detector reads the same place either way.
-     */
-    private fun copyOutputToBuffer(fb: FloatBuffer) {
-        fb.rewind()
-        if (fb.remaining() > outputBuffer.capacity()) fb.limit(outputBuffer.capacity())
-        outputBuffer.clear()
-        outputBuffer.put(fb)
-        outputBuffer.rewind()
-    }
-
-    /** Writes the letterbox gray into the whole input buffer (once per geometry change). */
-    fun resetPadding() {
-        val buf = inputBuffer
+    /** Writes the letterbox gray into lane [index]'s whole input buffer (once per geometry change). */
+    fun resetPadding(index: Int) {
+        val buf = lanes[index].inputBuffer
         val n = 3 * PLANE
         for (i in 0 until n) buf.put(i, PAD_VALUE)
     }
@@ -253,27 +241,29 @@ object ModelRuntime {
     /**
      * Measures the one model with 2 and with 1 intra-op threads and keeps the faster (GEMINI.md
      * §3A). A 320x320 graph is often as fast on one core, and leaving the second core asleep is
-     * what keeps the phone cool. The model bytes are read once and shared by both sessions; the
-     * array is dropped when this returns (the native session keeps its own copy).
+     * what keeps the phone cool. Measurement sessions are bound to lane 0's tensors (not yet in
+     * use); the winning session is adopted as lane 0 as-is, lane 1 is built with the same options.
      */
-    private fun measureThreads(context: Context, env: OrtEnvironment): Boolean {
-        val bytes = readModelBytes(context) ?: return false
+    private fun measureAndBuild(context: Context, env: OrtEnvironment, bytes: ByteArray): Boolean {
+        val probe = lanes[0]
         var best: OrtSession? = null
         var bestThreads = 2
         var bestMs = Long.MAX_VALUE
 
-        val two = createSession(context, env, 2, bytes)
+        val two = createSession(env, bytes, 2)
         if (two != null) {
-            val ms = warmUp(two, timed = true)
+            bindTo(probe, two)
+            val ms = warmUp(probe, two, timed = true)
             if (ms >= 0) {
                 best = two; bestMs = ms
             } else {
                 closeQuietly(two)
             }
         }
-        val one = createSession(context, env, 1, bytes)
+        val one = createSession(env, bytes, 1)
         if (one != null) {
-            val ms = warmUp(one, timed = true)
+            bindTo(probe, one)
+            val ms = warmUp(probe, one, timed = true)
             if (ms >= 0 && ms < bestMs) {
                 closeQuietly(best)
                 best = one; bestThreads = 1; bestMs = ms
@@ -283,24 +273,47 @@ object ModelRuntime {
         }
 
         val winner = best ?: return false
-        adopt(winner, bestThreads, bestMs)
+        // Lane 0 keeps the measured winner (already bound and warmed); lane 1 joins it.
+        probe.session = winner
+        if (!buildLane(env, bytes, bestThreads, lanes[1])) {
+            closeAllLanes()
+            return false
+        }
+        adoptState(bestThreads, bestMs)
         writeMemo(context, memoKey(), bestThreads, bestMs)
         return true
     }
 
-    private fun createSession(
-        context: Context,
-        env: OrtEnvironment,
-        intraOpThreads: Int,
-        modelBytes: ByteArray? = null
-    ): OrtSession? {
+    /** Builds both lanes with the remembered thread count (memo hit; each lane warms once). */
+    private fun buildLanes(env: OrtEnvironment, bytes: ByteArray, threads: Int): Boolean {
+        if (!buildLane(env, bytes, threads, lanes[0])) return false
+        if (!buildLane(env, bytes, threads, lanes[1])) {
+            closeAllLanes()
+            return false
+        }
+        return true
+    }
+
+    private fun buildLane(env: OrtEnvironment, bytes: ByteArray, threads: Int, lane: Lane): Boolean {
+        val s = createSession(env, bytes, threads) ?: return false
+        bindTo(lane, s)
+        lane.session = s
+        if (warmUp(lane, s, timed = false) < 0) {
+            closeQuietly(s)
+            lane.session = null
+            return false
+        }
+        return true
+    }
+
+    private fun createSession(env: OrtEnvironment, bytes: ByteArray, intraOpThreads: Int): OrtSession? {
         val options = OrtSession.SessionOptions()
         return try {
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             options.setMemoryPatternOptimization(true)
             options.setCPUArenaAllocator(true)
-            // One inference lane: the detector runs one tile at a time, and letting ORT split a
-            // single graph over threads only adds sync overhead at 320x320.
+            // One inference lane per session: the detector runs one tile per lane at a time, and
+            // letting ORT split a single graph over threads only adds sync overhead at 320x320.
             try {
                 options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
             } catch (_: Exception) {
@@ -322,7 +335,6 @@ object ModelRuntime {
             options.setIntraOpNumThreads(intraOpThreads)
             options.setInterOpNumThreads(1)
 
-            val bytes = modelBytes ?: readModelBytes(context) ?: return null
             // Pinned at build time (app/build.gradle.kts fails the build when the model is missing),
             // so the pin is never empty in a real APK; a mismatch refuses the session.
             val expected = BuildConfig.MODEL_SHA256
@@ -374,14 +386,16 @@ object ModelRuntime {
     }
 
     private fun ensureTensors(env: OrtEnvironment): Boolean {
-        if (inputTensor != null && outputTensor != null) return true
+        if (lanes[0].inputTensor != null) return true
         return try {
-            inputTensor = OnnxTensor.createTensor(
-                env, inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-            )
-            outputTensor = OnnxTensor.createTensor(
-                env, outputBuffer, longArrayOf(1, NUM_CHANNELS.toLong(), NUM_ANCHORS.toLong())
-            )
+            lanes.forEach { lane ->
+                lane.inputTensor = OnnxTensor.createTensor(
+                    env, lane.inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+                )
+                lane.outputTensor = OnnxTensor.createTensor(
+                    env, lane.outputBuffer, longArrayOf(1, NUM_CHANNELS.toLong(), NUM_ANCHORS.toLong())
+                )
+            }
             true
         } catch (t: Throwable) {
             closeTensors()
@@ -389,15 +403,14 @@ object ModelRuntime {
         }
     }
 
-    private fun bindIo(session: OrtSession) {
-        val inTensor = inputTensor ?: return
-        inputs = mapOf(session.inputNames.first() to inTensor)
-        pinnedOutputs = outputTensor?.let { mapOf(session.outputNames.first() to it) } ?: emptyMap()
+    /** Binds [session] to [lane]'s fixed input/output tensors. */
+    private fun bindTo(lane: Lane, session: OrtSession) {
+        lane.inputs = mapOf(session.inputNames.first() to lane.inputTensor!!)
+        lane.pinnedOutputs = lane.outputTensor?.let { mapOf(session.outputNames.first() to it) } ?: emptyMap()
+        lane.usePinnedOutput = true
     }
 
-    private fun adopt(session: OrtSession, threads: Int, ms: Long) {
-        bindIo(session)
-        this.session = session
+    private fun adoptState(threads: Int, ms: Long) {
         activeAssetPath = MODEL_ASSET
         intraOpThreads = threads
         warmupMs = ms
@@ -408,16 +421,14 @@ object ModelRuntime {
      * only made while measuring the thread count; on a memo hit one untimed run is enough
      * (graph/arena init).
      */
-    private fun warmUp(session: OrtSession, timed: Boolean): Long {
+    private fun warmUp(lane: Lane, session: OrtSession, timed: Boolean): Long {
         return try {
-            bindIo(session)
-            usePinnedOutput = true
-            runOn(session) // first run: graph/arena initialization, never timed
+            runOn(lane, session) // first run: graph/arena initialization, never timed
             if (!timed) return 0L
             val samples = LongArray(WARMUP_RUNS)
             for (i in 0 until WARMUP_RUNS) {
                 val t0 = System.nanoTime()
-                runOn(session)
+                runOn(lane, session)
                 samples[i] = (System.nanoTime() - t0) / 1_000_000
             }
             samples.sort()
@@ -427,19 +438,32 @@ object ModelRuntime {
         }
     }
 
-    /** One run on a candidate session (the winner is not [session] yet, so [run] cannot be used). */
-    private fun runOn(session: OrtSession) {
-        if (usePinnedOutput && pinnedOutputs.isNotEmpty()) {
+    /** One run of [session] writing into [lane]'s output buffer (pinned path, or copy path). */
+    private fun runOn(lane: Lane, session: OrtSession) {
+        if (lane.usePinnedOutput && lane.pinnedOutputs.isNotEmpty()) {
             try {
-                session.run(inputs, pinnedOutputs).close()
+                session.run(lane.inputs, lane.pinnedOutputs).close()
                 return
             } catch (t: Throwable) {
-                usePinnedOutput = false
+                // Some EP/model combinations reject pre-bound outputs: use the copy path from now on.
+                lane.usePinnedOutput = false
             }
         }
-        session.run(inputs).use { results ->
-            copyOutputToBuffer((results[0] as OnnxTensor).floatBuffer)
+        session.run(lane.inputs).use { results ->
+            copyOutputToBuffer((results[0] as OnnxTensor).floatBuffer, lane.outputBuffer)
         }
+    }
+
+    /**
+     * Copy path only (pinned outputs rejected): one bulk copy from the result tensor into the
+     * lane's output buffer, so the detector reads the same place either way.
+     */
+    private fun copyOutputToBuffer(fb: FloatBuffer, outputBuffer: FloatBuffer) {
+        fb.rewind()
+        if (fb.remaining() > outputBuffer.capacity()) fb.limit(outputBuffer.capacity())
+        outputBuffer.clear()
+        outputBuffer.put(fb)
+        outputBuffer.rewind()
     }
 
     /**
@@ -448,8 +472,7 @@ object ModelRuntime {
      * degenerate branch) and the first real frame is not the first non-uniform tensor. Absolute
      * puts, no allocation, written once per load.
      */
-    private fun fillWarmupPattern() {
-        val buf = inputBuffer
+    private fun fillWarmupPattern(buf: FloatBuffer) {
         for (y in 0 until INPUT_SIZE) {
             val row = y * INPUT_SIZE
             val gy = 0.70f * y / (INPUT_SIZE - 1)
@@ -480,20 +503,26 @@ object ModelRuntime {
         }
     }
 
-    private fun closeSession() {
-        try { session?.close() } catch (_: Throwable) { }
-        session = null
-        inputs = emptyMap()
-        pinnedOutputs = emptyMap()
+    /** Closes both lanes' sessions (the tensors stay until [shutdown], as before). */
+    private fun closeAllLanes() {
+        lanes.forEach { lane ->
+            try { lane.session?.close() } catch (_: Throwable) { }
+            lane.session = null
+            lane.inputs = emptyMap()
+            lane.pinnedOutputs = emptyMap()
+            lane.usePinnedOutput = true
+        }
         activeAssetPath = ""
         warmupMs = -1L
     }
 
     private fun closeTensors() {
-        try { inputTensor?.close() } catch (_: Throwable) { }
-        try { outputTensor?.close() } catch (_: Throwable) { }
-        inputTensor = null
-        outputTensor = null
+        lanes.forEach { lane ->
+            try { lane.inputTensor?.close() } catch (_: Throwable) { }
+            try { lane.outputTensor?.close() } catch (_: Throwable) { }
+            lane.inputTensor = null
+            lane.outputTensor = null
+        }
     }
 
     private fun closeQuietly(session: OrtSession?) {
