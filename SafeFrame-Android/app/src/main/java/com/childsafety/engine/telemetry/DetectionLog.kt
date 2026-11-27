@@ -23,7 +23,8 @@ import java.util.concurrent.TimeUnit
  * how many frames were analysed per app. From 2.5.0 also the phone type (manufacturer + model),
  * per detection the skin share in the box, the tiles and why it was not masked (skin filter or
  * size rule), and per minute the analysis latency p50/p90, the battery temperature and the tiles
- * the thermal guard allowed. Never pixels, screenshots or text.
+ * allowed (2.12.0: the remote config's cap — there is no thermal guard). Never pixels, screenshots
+ * or text.
  *
  * Recording is primitive arrays in a ring (no allocation per detection); the upload runs on its
  * own thread.
@@ -164,7 +165,7 @@ object DetectionLog {
         }
     }
 
-    /** One analysed frame's latency, the battery temperature and the tiles the thermal guard allows. */
+    /** One analysed frame's latency, the battery temperature and the tiles the config allows. */
     fun latency(ms: Long, batteryTempC: Float, tilesAllowed: Int) {
         if (!enabled) return
         val now = System.currentTimeMillis()

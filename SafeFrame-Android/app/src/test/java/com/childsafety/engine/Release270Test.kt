@@ -6,7 +6,6 @@ import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.MaskRules
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.ai.TemporalConfirm
-import com.childsafety.engine.ai.ThermalGuard
 import com.childsafety.engine.core.sync.Incoming
 import com.childsafety.engine.core.sync.WireMessage
 import com.childsafety.engine.family.DeviceRole
@@ -72,19 +71,10 @@ class Release270Test {
         assertTrue(tc.mustWait(16, 0.45f, 0.38f, 0.15f, 0.1f, 0.25f, 0.4f, 0.45f)) // forgotten after reset
     }
 
-    @Test fun androidThermalStatusDropsToOneTile() {
-        val g = ThermalGuard()
-        repeat(ThermalGuard.WINDOW) { g.addLatency(40, 2) }
-        assertEquals(2, g.update(30f, 0))
-        assertEquals(1, g.update(30f, ThermalGuard.STATUS_SEVERE))
-        assertEquals(1, g.update(30f, ThermalGuard.STATUS_MODERATE)) // hysteresis: not yet back
-        assertEquals(2, g.update(30f, 1))
-    }
-
     @Test fun motionBoostNeedsPermission() {
-        assertEquals(SafetyCascadeEngine.FPS_MOTION_BOOST, SafetyCascadeEngine.recommendedFps(0, 30f, boostAllowed = true))
-        assertEquals(SafetyCascadeEngine.FPS_DEFAULT, SafetyCascadeEngine.recommendedFps(0, 30f, boostAllowed = false))
-        assertEquals(SafetyCascadeEngine.FPS_STILL, SafetyCascadeEngine.recommendedFps(20, 30f, boostAllowed = false))
+        assertEquals(SafetyCascadeEngine.FPS_MOTION_BOOST, SafetyCascadeEngine.recommendedFps(0, boostAllowed = true))
+        assertEquals(SafetyCascadeEngine.FPS_DEFAULT, SafetyCascadeEngine.recommendedFps(0, boostAllowed = false))
+        assertEquals(SafetyCascadeEngine.FPS_STILL, SafetyCascadeEngine.recommendedFps(20, boostAllowed = false))
     }
 
     @Test fun flatFramesAreBlank() {

@@ -311,8 +311,9 @@ protection running for 15–30 minutes of normal use (TikTok, Instagram):
 1. `[METRIC] [PerfMetrics]` latency and p90 (logcat or the detection log summary), compared with
    the same phone on 2.10.1.
 2. Battery temperature (Metrics screen or the log): should stay in the ~32–35 °C band.
-3. Tiles: Védelem → Teljesítmény "Csempék". `1 / 1` for long means `ThermalGuard` dropped to one
-   tile (over 38 °C or p90 over 170 ms): detection quality is lower there.
+3. Tiles: Védelem → Teljesítmény "Csempék". `1 / 1` for long means the remote config allows only
+   one tile (since 2.12.0 there is no thermal guard to drop to one): detection quality is lower
+   there.
 4. Integrity screen: file `models/nudenet_320n.onnx`, SHA-256 "Egyezik".
 
 Only if those look acceptable: `./gradlew publishUpdate` (stable) or the website upload. If a phone
@@ -396,7 +397,7 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `tinyBoxMinScore` | least score for a tiny box | 0.80 | 0 … 0.90 |
 | `minSkin` | least skin share in the box | 0.20 | 0 … 0.40 |
 | `minSkinTorso` | the same for male chest and belly | 0.30 | 0 … 0.40 |
-| `tiles` | most tiles per frame (the thermal guard may use fewer) | 2 | 1 or 2 |
+| `tiles` | most tiles per frame (2.12.0: the only thing that can lower it) | 2 | 1 or 2 |
 | `confirmMargin` | 2.6.0: how far under the effective threshold a detection still needs a confirming previous frame | 0.15 | 0 … 0.30 (0 = off) |
 | `maxArea` | 2.8.0: largest share of the screen a box may cover (bare genitalia/anus ≥ 0.80 exempt) | 0.35 | 0.10 … 0.60 |
 | `apps` | 2.6.0: per package, extra threshold per NudeNet class number; only raises, capped at 0.90, never for 4/14/6 | – | +0 … +0.30 per class |

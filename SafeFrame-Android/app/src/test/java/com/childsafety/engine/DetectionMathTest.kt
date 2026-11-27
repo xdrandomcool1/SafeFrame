@@ -97,15 +97,14 @@ class DetectionMathTest {
     }
 
     @Test
-    fun fpsPolicyFollowsThermalBudget() {
+    fun fpsPolicyBoostsOnMotion() {
         // Still/reading
-        assertEquals(2, SafetyCascadeEngine.recommendedFps(11, 30f))
+        assertEquals(2, SafetyCascadeEngine.recommendedFps(11))
         // Settling
-        assertEquals(5, SafetyCascadeEngine.recommendedFps(5, 30f))
-        // Motion: boost only when cool, never when temperature unknown or hot
-        assertEquals(8, SafetyCascadeEngine.recommendedFps(0, 33f))
-        assertEquals(8, SafetyCascadeEngine.recommendedFps(0, 35f))
-        assertEquals(5, SafetyCascadeEngine.recommendedFps(0, 35.1f))
-        assertEquals(5, SafetyCascadeEngine.recommendedFps(0, 0f))
+        assertEquals(5, SafetyCascadeEngine.recommendedFps(5))
+        // Motion: always boosts — 2.12.0 removed the battery-temperature gate
+        assertEquals(8, SafetyCascadeEngine.recommendedFps(0))
+        // Battery saver / low battery keeps the default rate
+        assertEquals(5, SafetyCascadeEngine.recommendedFps(0, boostAllowed = false))
     }
 }

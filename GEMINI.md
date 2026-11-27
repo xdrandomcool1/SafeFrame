@@ -49,7 +49,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with ORT 1.17.0), never as a second file or a race.
 - **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
-- **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90, battery temperature and the tile count (`ThermalGuard`: one tile over 38 °C or p90 170 ms) on a canary before a full release (docs/RUNBOOK.md "Single model").
+- **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90 and battery temperature on a canary before a full release (docs/RUNBOOK.md "Single model"). Since 2.12.0 there is no thermal guard — nothing slows the phone down for you, so read these numbers deliberately.
 - **Unused models** (`fine_tuned_safety_detector.onnx`, the two `.tflite` files) are not shipped in the APK; they live in `models/unused_assets/`. The TFLite runtime dependency was removed (it was never instantiated).
 - **Warm-up:** model load + 1 untimed and 3 timed warm-up inferences run on the single inference lane when the service starts (frames are dropped meanwhile), never on the main thread.
 - **Execution Providers:**
@@ -107,9 +107,9 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - Discard all verbose `DEBUG`, `INFO`, `WARN`, and `ERROR` logs.
 - Only emit standardized `METRIC` lines:
   ```text
-  [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, hővédelem])
+  [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, 1 csempe])
   ```
-  (`Csempe` from 2.5.0: tiles on the last frame / tiles the thermal guard allows, §11.)
+  (`Csempe` from 2.5.0: tiles on the last frame / tiles allowed. From 2.12.0 the one-tile suffix reads "1 csempe"; the old "hővédelem" named the thermal guard, which 2.12.0 removed, §11.)
 
 ---
 
@@ -143,14 +143,14 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - Numbers only, never pixels (docs/PRIVACY.md). The child sees the state in "Mit lát?". The settings row shows how many were sent and when, or that sending fails. Frames whose app the phone cannot tell (no usage access) appear as `(unknown)` in the summary.
 - Relay: `SafeFrame-Backend/src/telemetry.ts`, NDJSON per day under `SAFEFRAME_DETECTIONS_DIR`, 30-day retention; `GET /debug/detections/summary?days=&app=&format=text` on the server only. See docs/RUNBOOK.md "Detection log".
 
-## 11. Skin filter, size rule, canary, remote config, thermal guard (v2.5.0)
+## 11. Skin filter, size rule, canary, remote config (v2.5.0; thermal guard removed in 2.12.0)
 Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 distinct boxes; 99% of the masks were under 1% of the screen; small boxes score lower (median 0.53 under 0.2% vs 0.73 at 0.5–1%); text on Instagram and men in T-shirts were masked. "Where there is no skin, do not mask."
 
 - **Skin filter** (`SkinTone` in `ai/DetectionMath.kt`): integer YCbCr rule, skin when `y > 40 && cb in 77..127 && cr in 133..173`; gray when `max-min < 16`. `collect()` samples each candidate's box on a 12×12 grid of the tile's letterbox content (`contentPixels`, model space minus `padX/padY`, stride `drawWidth`) into the pre-allocated `candSkin`. More than 70% gray samples or an empty box → `-1` (colour decides nothing, the mask stays). Minimum skin share: 0.20, male chest (5) and belly (13) 0.30.
 - **Size rule** (`SizeRule`): a box under 1% of the screen needs class threshold + 0.20 (max 0.90); under 0.3% at least 0.80.
 - **Decision** (`MaskRules.decide`, used by `finish()`): class threshold → (bare genitalia/anus 4, 14, 6 at ≥ 0.80: always mask) → size rule → skin filter. The result (`MASK`, `BELOW`, `SKIP_SKIN`, `SKIP_SIZE`) goes to the detection log as `why`. The per-class thresholds (§4) are unchanged.
 - **Remote config** (`config/RemoteConfig.kt`, `DetectionTuning`): `GET /app/android/config` (relay `releases/config.json`) at most hourly while the protection runs, own thread, cached in SharedPreferences. Fields `smallBoxBoost, smallBoxArea, tinyBoxArea, tinyBoxMinScore, minSkin, minSkinTorso, tiles`. `DetectionTuning.clamped()` holds them inside limits (skin ≤ 0.4, boost ≤ 0.3, tiny min score ≤ 0.9, areas ≤ 2× default, tiles 1|2, NaN → default) so a compromised relay cannot switch the protection off. Class thresholds are never remote. One snapshot (`DetectionTuning.current`) is read per frame.
-- **Thermal guard** (`ThermalGuard`): battery > 38 °C or analysis p90 > 170 ms → 1 tile; back to 2 only when < 35 °C and p90 < 130 ms (2.6.0; 2.5.0 used 120/80 ms, and a phone with one-tile p90 52 ms = 104 ms two-tile equivalent never came back to two tiles). Latencies are stored as two-tile equivalents (time / tiles × 2) so one tile does not look fast enough to flip back at once; unknown temperature lets the latency decide. State in the `PerfMetrics` line and, per minute, in the detection log.
+- **Thermal guard — REMOVED in 2.12.0** (owner decision for the demo build, docs/CHANGES_2.12.0.md): until 2.11.0 it ran one tile over 38 °C battery or a p90 over 170 ms and went back to two under 35 °C / 130 ms. Since 2.12.0 `ThermalGuard` does not exist: both tiles always run (the remote `tiles` cap can still force one), the 8 FPS boost is not temperature-gated, the guard's per-frame p90 sort is gone, `PerformanceMonitor` computes the display p90 from its own ring once per second (raw frame latency, no two-tile equivalence), and the child banner has no `DegradedHeat` state. Watch the battery temperature on real phones by hand — nothing intervenes any more.
 - **Canary** (`update/AppUpdater.kt`, relay `releases.ts`): paired phones ask `GET /app/android/latest` signed (`FamilySync.api`); the relay answers the `canary` block of `latest.json` to listed devices, stable to everyone else and to unsigned requests. `publishUpdate -Pcanary=true -PcanaryDevices=…` writes only the canary block. docs/RUNBOOK.md "Canary release", "Going back".
 - **Detection log 2.5.0**: batch `device` (manufacturer + model); per event `k` (skin share), `tl` (tiles), `why` (`skin`/`size`); per minute `perf` {p50, p90, temp, tl}. The relay learnt these first (1.5.0); its summary counts the same box once per 10 s and breaks down by phone type.
 - **Tools**: `tools/eval/replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/benign_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
@@ -167,7 +167,7 @@ Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
 - **Portrait rule** never applies to classes 4/14/6.
 - **Shape rule** (`MaskRules.SKIP_SHAPE`, log `why: "shape"`, relay 1.7.0+): box aspect in screen pixels > `MAX_ASPECT` (6) is not masked, except bare genitalia/anus ≥ 0.80. Checked after the size rule, before the skin filter.
 - **Temporal check** also confirms a box moved by a scroll (`TemporalConfirm.scrolled`: size within 30 %, ≤ 1 box height vertically, ≤ ¼ width sideways). On a foreground-app change the cascade calls `onAppChanged()` (change detector + temporal reset, on the inference lane).
-- **Thermal guard** takes `PowerManager.currentThermalStatus`: ≥ SEVERE (3) → 1 tile, back to 2 only below MODERATE (2). Motion boost (8 FPS) also needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
+- **Thermal guard — removed in 2.12.0** (it took `PowerManager.currentThermalStatus` ≥ SEVERE to one tile). Motion boost (8 FPS) still needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
 - **Blank frames** (`ChangeDetector.lastFrameBlank`, luma spread ≤ 3) skip the model only where it would have run (after the static short-cut), so a static black FLAG_SECURE frame still returns cached detections as before.
 - **Model pinning**: SHA-256 of the model asset at build time; mismatch → the model is not loaded. From 2.11.0 there is one field, `BuildConfig.MODEL_SHA256`, for the one model (§3A), and a missing file fails the build. **Self-heal**: 5 failed runs in a row drop the session, the retry loader rebuilds it from the same model.
 - **Policy**: `PolicyEngine.isDense` (> 50 % of the screen, 3+ plates or explicit) → full-screen cover; 25 % padding (0.03–0.10) for 4/14/6.
@@ -326,8 +326,8 @@ change masking behaviour stays unwired and is reported, exactly like `MaskOutlin
 ## 18. One detector model on every phone (v2.11.0)
 
 Full list: docs/CHANGES_2.11.0.md. No threshold, size/skin rule, `TemporalConfirm`, `FrameTiling`,
-letterbox, FPS target or `ThermalGuard` limit changed; the model weights are the same FP32 file
-that shipped before.
+letterbox, FPS target or thermal-guard limit changed in 2.11.0 (the guard itself was removed in
+2.12.0, §11); the model weights are the same FP32 file that shipped before.
 - `ModelRuntime.ensureLoaded(context)` loads `MODEL_ASSET` only. The INT8/FP32 race,
   `INT8_SLOW_THRESHOLD_MS`, the second-model path and the `ModelChoice` enum are gone (also from
   `PreciseSpatialDetector`, `PerformanceMonitor`, the Metrics and Integrity screens).

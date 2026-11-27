@@ -1,7 +1,6 @@
 package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
-import com.childsafety.engine.metrics.PerfBreakdown
 import com.childsafety.engine.telemetry.DecisionLedger
 import com.childsafety.engine.telemetry.DetectionLog
 import android.content.Context
@@ -117,8 +116,6 @@ class PreciseSpatialDetector(
 
     private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
 
-    /** One tile instead of two while the phone is hot or slow (GEMINI.md §11). */
-    val thermal = ThermalGuard()
     private val temporal = TemporalConfirm()
 
     /** Tiles used on the last analysed frame (1 or 2). */
@@ -263,12 +260,12 @@ class PreciseSpatialDetector(
         val tuning = DetectionTuning.current
 
         // Two overlapping tiles on a tall (or wide) screen, one on a squarer frame (FrameTiling).
-        // The remote config or the thermal guard may allow only one.
+        // 2.12.0: only the remote config may allow one; there is no thermal guard any more.
         val srcW = srcBitmap.width
         val srcH = srcBitmap.height
         frameW = srcW.coerceAtLeast(1)
         frameH = srcH.coerceAtLeast(1)
-        val tiles = min(FrameTiling.tileCount(srcW, srcH), min(tuning.tiles, thermal.tiles))
+        val tiles = min(FrameTiling.tileCount(srcW, srcH), tuning.tiles)
         lastTiles = tiles
         val vertical = srcH >= srcW
         val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
@@ -281,11 +278,6 @@ class PreciseSpatialDetector(
         if (lab == null) temporal.begin(System.currentTimeMillis())
         try {
             var count = 0
-            // 2.8.0 stage timing (PerfBreakdown): the single "Latency" number cannot say whether a
-            // slow frame is the pack or the model, and every optimisation needs that split.
-            var packNs = 0L
-            var inferNs = 0L
-            val postStart = System.nanoTime()
             for (tile in 0 until tiles) {
                 when {
                     tiles == 1 -> tileRect.set(0, 0, srcW, srcH)
@@ -297,12 +289,8 @@ class PreciseSpatialDetector(
                 // section. A second detector (the Proof Room) has its own scratch arrays but must
                 // never read these tensors while this frame is writing them.
                 synchronized(ModelRuntime.inferenceLock) {
-                    var t0 = System.nanoTime()
                     packTile(srcBitmap, g)
-                    packNs += System.nanoTime() - t0
-                    t0 = System.nanoTime()
                     runInference()
-                    inferNs += System.nanoTime() - t0
                     count = collect(
                         g, count, logging, admitLow = logging || lab != null,
                         offX = tileRect.left.toFloat() / srcW, offY = tileRect.top.toFloat() / srcH,
@@ -311,9 +299,6 @@ class PreciseSpatialDetector(
                 }
             }
             detections = finish(count, logging, tuning, tiles, lab)
-            PerfBreakdown.pack(packNs / 1_000_000)
-            PerfBreakdown.infer(inferNs / 1_000_000)
-            PerfBreakdown.post((System.nanoTime() - postStart) / 1_000_000)
             if (lab == null) temporal.end()
             consecutiveFailures = 0
         } catch (t: Throwable) {
@@ -336,11 +321,10 @@ class PreciseSpatialDetector(
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
         if (!inferenceFailed) {
-            val tempC = PerformanceMonitor.metrics.value.batteryTempC
-            thermal.addLatency(latencyMs, tiles)
-            val allowed = thermal.update(tempC, PerformanceMonitor.thermalStatus)
-            PerformanceMonitor.setTiles(tiles, allowed, thermal.p90Ms)
-            if (logging) DetectionLog.latency(latencyMs, tempC, allowed)
+            // 2.12.0: no thermal guard. "Allowed" is only the remote config's tile cap; the
+            // display p90 is computed in PerformanceMonitor from its own latency ring.
+            PerformanceMonitor.setTiles(tiles, tuning.tiles)
+            if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, tuning.tiles)
         }
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }

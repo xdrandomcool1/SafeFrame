@@ -29,24 +29,21 @@ class SafetyCascadeEngine(
         // persistence and the 10 s box-level dedupe in the relay keep this invisible to the parent.
         private const val FORCED_RESCAN_INTERVAL_MS = 4000L
 
-        // Frame-rate policy (see GEMINI.md section 3C)
+        // Frame-rate policy (see GEMINI.md section 3C). 2.12.0: the battery temperature no
+        // longer gates the boost (the thermal guard was removed; owner decision).
         const val FPS_STILL = 2
         const val FPS_DEFAULT = 5
         const val FPS_MOTION_BOOST = 8
-        // Motion boost is only allowed while the battery is at or below this temperature
-        const val BOOST_MAX_BATTERY_TEMP_C = 35f
 
         /**
          * [boostAllowed] (2.7.0): false in battery saver mode or on a low battery that is not
          * charging (PerformanceMonitor.boostAllowed); only the 8 FPS boost depends on it.
          */
-        fun recommendedFps(consecutiveStaticFrames: Int, batteryTempC: Float, boostAllowed: Boolean = true): Int = when {
+        fun recommendedFps(consecutiveStaticFrames: Int, boostAllowed: Boolean = true): Int = when {
             consecutiveStaticFrames > 10 -> FPS_STILL
             consecutiveStaticFrames > 3 -> FPS_DEFAULT
             !boostAllowed -> FPS_DEFAULT
-            // Unknown temperature (0 before the first sample) never boosts
-            batteryTempC in 1f..BOOST_MAX_BATTERY_TEMP_C -> FPS_MOTION_BOOST
-            else -> FPS_DEFAULT
+            else -> FPS_MOTION_BOOST
         }
 
         private val NO_CLASSIFICATION = ClassificationResult(
@@ -119,7 +116,9 @@ class SafetyCascadeEngine(
         val detections = spatialResult.detections
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
-        val categoryProbabilities = detections.associate { it.category to it.confidence }
+        // Most analysed frames end with no detection: skip the map allocation entirely then.
+        val categoryProbabilities =
+            if (detections.isEmpty()) emptyMap() else detections.associate { it.category to it.confidence }
         val classification = ClassificationResult(
             categoryProbabilities = categoryProbabilities,
             maxSuspiciousProbability = maxSuspicious?.confidence ?: 0f,
@@ -151,13 +150,12 @@ class SafetyCascadeEngine(
 
     /**
      * Still/reading (>10 static frames, ~2 s): 2 FPS. Settling: 5 FPS. Real motion: 5 FPS,
-     * boosted to 8 FPS only while the battery stays at or below 35 °C, is not low and battery
-     * saver is off. A single changed frame resets the static counter, so the next frame is
-     * already back at the higher rate.
+     * boosted to 8 FPS unless the battery is low and not charging or battery saver is on
+     * (2.12.0: the battery temperature no longer gates it). A single changed frame resets the
+     * static counter, so the next frame is already back at the higher rate.
      */
     fun computeRecommendedFps(): Int = recommendedFps(
         changeDetector.getConsecutiveStaticFrames(),
-        PerformanceMonitor.metrics.value.batteryTempC,
         PerformanceMonitor.boostAllowed()
     )
 

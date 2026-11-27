@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
-import com.childsafety.engine.ai.ThermalGuard
 import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.ui.components.CapsuleButton
@@ -53,10 +52,7 @@ enum class ProtectionState {
      */
     Active,
 
-    /** Running with one tile because the phone is warm (GEMINI.md §11 thermal guard). */
-    DegradedHeat,
-
-    /** Running with one tile because the analysis is slow (latency p90 over the guard's limit). */
+    /** Running with one tile because the analysis is slow (latency p90 over the display limit). */
     DegradedSlow,
 
     /** Running with one tile and neither reading explains it: said without a cause. */
@@ -79,13 +75,11 @@ fun rememberProtectionState(protectionEnabled: Boolean, startedBefore: Boolean):
         !protectionEnabled -> ProtectionState.Healthy
         !running -> if (startedBefore) ProtectionState.Stopped else ProtectionState.Healthy
         metrics.tilesAllowed >= 2 -> ProtectionState.Active
-        // One tile: the thermal guard dropped it. Warmth (battery or Android's own thermal
-        // status) holds it down; otherwise a p90 over the guard's fast limit is the reason.
-        metrics.batteryTempC >= ThermalGuard.COOL_C ||
-            metrics.thermalStatus >= ThermalGuard.STATUS_MODERATE -> ProtectionState.DegradedHeat
-        metrics.latencyP90Ms >= ThermalGuard.FAST_P90_MS -> ProtectionState.DegradedSlow
-        // One tile for a reason neither reading shows (a remote setting, or the guard waiting to
-        // recover): say that it is weaker, without inventing a cause.
+        // One tile: since 2.12.0 only the remote config can allow one (there is no thermal
+        // guard), or the measured analysis p90 is over the slow limit.
+        metrics.latencyP90Ms >= DEGRADED_SLOW_P90_MS -> ProtectionState.DegradedSlow
+        // One tile for a reason neither reading shows (a remote setting): say that it is
+        // weaker, without inventing a cause.
         else -> ProtectionState.Degraded
     }
 }
@@ -177,3 +171,6 @@ fun ProtectionStateBanner(
 }
 
 private val BannerShape = RoundedCornerShape(18.dp)
+
+/** One analysed frame's p90 (ms) above which the strip says the protection is slow (2.12.0). */
+private const val DEGRADED_SLOW_P90_MS = 170L

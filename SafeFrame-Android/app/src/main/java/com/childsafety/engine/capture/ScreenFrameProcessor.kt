@@ -13,7 +13,6 @@ import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
-import com.childsafety.engine.metrics.PerfBreakdown
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
@@ -214,11 +213,7 @@ class ScreenFrameProcessor(
 
         val bitmap = bufferPool.acquire()
         try {
-            // 2.8.0 stage timing: the Image -> Bitmap copy is a separate stage in PerfBreakdown,
-            // because on some compositors it costs more than the inference itself.
-            val copyStart = System.nanoTime()
             copyImageToBitmap(image, bitmap)
-            PerfBreakdown.capture((System.nanoTime() - copyStart) / 1_000_000)
         } catch (e: IllegalStateException) {
             // Image was invalidated concurrently during screen-off or display transition
             bufferPool.release(bitmap)

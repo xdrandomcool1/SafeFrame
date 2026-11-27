@@ -64,9 +64,6 @@ object PerformanceMonitor {
     /** Latency samples kept for the average: ~6 s at 5 FPS, the same window the old deque had. */
     private const val LATENCY_WINDOW = 30
 
-    /** The p90 is a display value; the guard's own update still runs per frame. */
-    private const val P90_REFRESH_MS = 1_000L
-
     /** 2.8.0 (idea 93): the PerfMetrics line every 10 s (was 2500 ms). */
     private const val LOG_INTERVAL_MS = 10_000L
 
@@ -84,11 +81,12 @@ object PerformanceMonitor {
     private var totalFramesMasked = 0L
 
     /**
-     * 2.8.0: the latency history is a fixed primitive ring (like ThermalGuard's) instead of an
-     * ArrayDeque<Long>: the old deque boxed every sample and removed the head every frame, which
-     * is allocation and GC pressure on the frame lane for a number shown once per second.
+     * 2.8.0: the latency history is a fixed primitive ring instead of an ArrayDeque<Long>: the
+     * old deque boxed every sample and removed the head every frame, which is allocation and
+     * GC pressure on the frame lane for a number shown once per second.
      */
     private val latencyRing = LongArray(LATENCY_WINDOW)
+    private val p90Scratch = LongArray(LATENCY_WINDOW)
     private var latencyHead = 0
     private var latencyCount = 0
     private var latencySum = 0L
@@ -132,6 +130,15 @@ object PerformanceMonitor {
             windowStartTimestamp = now
 
             val avgLatency = if (latencyCount > 0) latencySum.toFloat() / latencyCount else 0f
+
+            // 2.12.0: the p90 display value comes from this ring (raw total frame latency — the
+            // old thermal guard's two-tile equivalence is gone), computed here once per second,
+            // never per frame. -1 until ~10 samples, like the old guard's MIN_SAMPLES.
+            latencyP90Ms = if (latencyCount < 10) -1L else {
+                System.arraycopy(latencyRing, 0, p90Scratch, 0, latencyCount)
+                java.util.Arrays.sort(p90Scratch, 0, latencyCount)
+                p90Scratch[((latencyCount - 1) * 9) / 10]
+            }
 
             val skipRatio = if (totalFramesProcessed > 0) {
                 (totalFramesSkipped.toFloat() / totalFramesProcessed) * 100f
@@ -184,7 +191,7 @@ object PerformanceMonitor {
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
-                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", hővédelem" else ""}) | " +
+                            "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
                             "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}"
                 )
             }
@@ -207,7 +214,7 @@ object PerformanceMonitor {
     @Volatile private var activeModel: String = ""
     @Volatile private var warmupMs: Long = -1L
 
-    /** Android's thermal status from the last 1 s sample (0 = none or unknown), read by the thermal guard. */
+    /** Android's thermal status from the last 1 s sample (0 = none or unknown); display only since 2.12.0. */
     @Volatile var thermalStatus: Int = 0
         private set
 
@@ -223,28 +230,16 @@ object PerformanceMonitor {
         return m.charging || m.batteryPct <= 0f || m.batteryPct > LOW_BATTERY_PCT
     }
 
-    // Thermal guard state (GEMINI.md §11): tiles used on the last frame, tiles allowed, p90.
+    // Tile state (2.12.0): tiles used on the last frame and tiles the remote config allows.
+    // There is no thermal guard any more — nothing lowers the tile count on heat or slowness.
     @Volatile private var tilesUsed = 0
     @Volatile private var tilesAllowed = 2
     @Volatile private var latencyP90Ms = -1L
-    @Volatile private var latencyP90SampledAt = 0L
 
-    /**
-     * From the detector after every analysed frame (no allocation).
-     *
-     * 2.8.0: the p90 comes from ThermalGuard.p90(), which sorts 30 samples on every call. The
-     * displayed value only changes once per second (the snapshot), so the first sample of each
-     * second wins and the rest are cached: the tiles themselves are still taken every frame,
-     * because the guard's decision is immediate (GEMINI.md §11).
-     */
-    fun setTiles(used: Int, allowed: Int, p90Ms: Long) {
+    /** From the detector after every analysed frame (no allocation). */
+    fun setTiles(used: Int, allowed: Int) {
         tilesUsed = used
         tilesAllowed = allowed
-        val now = System.currentTimeMillis()
-        if (now - latencyP90SampledAt >= P90_REFRESH_MS) {
-            latencyP90SampledAt = now
-            latencyP90Ms = p90Ms
-        }
     }
 
     fun setEngineRunning(running: Boolean) {
@@ -269,8 +264,6 @@ object PerformanceMonitor {
         latencyHead = 0
         latencyCount = 0
         latencySum = 0L
-        latencyP90SampledAt = 0L
-        PerfBreakdown.reset()
         _metrics.value = EngineMetricsSnapshot()
     }
 }
