@@ -76,7 +76,7 @@ workflows:
   android-screens:
     name: Android · parent screens in demo state (design reference, manual)
     instance_type: mac_mini_m2   # the plan has no Linux instances; the arm64 emulator runs the debug APK's arm64 libs
-    max_build_duration: 60
+    max_build_duration: 40
     environment:
       java: 17
     # No triggering: started by hand or through the API. Debug build with the default debug key.
@@ -88,9 +88,24 @@ workflows:
           ./gradlew :app:assembleDebug --stacktrace
       - name: Emulator
         script: |
-          emulator -avd emulator -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
-          adb wait-for-device
-          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 3; done
+          # Use a preinstalled AVD if the machine has one, else create an arm64 one (Apple silicon).
+          AVD=$(emulator -list-avds | head -1)
+          if [ -z "$AVD" ]; then
+            IMG="system-images;android-34;google_apis;arm64-v8a"
+            yes | sdkmanager --install "$IMG" > /dev/null
+            echo no | avdmanager create avd -n sf -k "$IMG" -d pixel_7
+            AVD=sf
+          fi
+          echo "AVD: $AVD"
+          emulator -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot -gpu auto > /tmp/emulator.log 2>&1 &
+          # At most 10 minutes for the boot, then fail with the emulator's log instead of hanging.
+          for i in $(seq 1 120); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+            tail -n 80 /tmp/emulator.log; exit 1
+          fi
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
