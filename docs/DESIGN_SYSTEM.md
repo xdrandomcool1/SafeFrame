@@ -40,6 +40,15 @@ switch), `PrimaryButton` (white pill), `CapsuleButton` (white or glass pill), `G
 label), `Avatar` (serif initial), `TabBar` (floating pill nav, the selected tab a white pill),
 `PlateMark`, `ProtectionPreview`.
 
+## Feedback motion
+
+"No animated decoration" still holds: nothing moves on its own, loops or idles. The only motion is
+short, one-shot feedback to a tap or a state change (`ui/components/Motion.kt`): the `QuickTile`
+glyph morphs (pause ↔ play, moon ↔ sun), `CopyButton` turns into a check and "copied" for 1.5 s,
+both on one spring (`morphTransform`, stiffness 600, damping ratio 0.57, ~0.3 s), and a wrong PIN
+shakes the `PinPad` dots and message once (300 ms, ending at rest). With the system "Remove
+animations" setting (`rememberReduceMotion`) the swaps are a 150 ms fade and the PIN does not shake.
+
 ## Performance
 
 The curtain is drawn once per size (`drawWithCache`), never animated, so the app's own screens do

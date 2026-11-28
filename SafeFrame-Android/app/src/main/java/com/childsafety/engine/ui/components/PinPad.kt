@@ -1,5 +1,8 @@
 package com.childsafety.engine.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,9 +23,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,12 +41,19 @@ import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.Sf
+import kotlin.math.PI
+import kotlin.math.sin
 
 const val PIN_LENGTH = 4
+
+/** One wrong-PIN shake: two decaying swings of up to 10 dp, ending at rest. */
+private const val SHAKE_MS = 300
+private const val SHAKE_DP = 10f
 
 /**
  * Calm numeric keypad: title, dots, optional message, 3x4 keys (64dp circles).
  * The caller owns the entered digits so it can verify or confirm.
+ * [errorCount] counts rejected attempts: each increase shakes the dots and the message once.
  */
 @Composable
 fun PinPad(
@@ -50,11 +63,29 @@ fun PinPad(
     modifier: Modifier = Modifier,
     message: String? = null,
     messageIsError: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    errorCount: Int = 0
 ) {
     val haptics = rememberHaptics()
     // A wrong or mismatched PIN is felt as well as read.
     LaunchedEffect(message, messageIsError) { if (message != null && messageIsError) haptics.reject() }
+    // ... and seen: a short horizontal shake. Keyed on the counter, not the message, so a second
+    // identical "wrong PIN" shakes again and the lockout countdown does not. The count the pad
+    // starts with is taken as already shown, so opening or restoring the screen stays still.
+    val reduceMotion = rememberReduceMotion()
+    val shake = remember { Animatable(1f) }
+    val shownErrors = remember { mutableIntStateOf(errorCount) }
+    LaunchedEffect(errorCount) {
+        if (errorCount == shownErrors.intValue) return@LaunchedEffect
+        shownErrors.intValue = errorCount
+        if (reduceMotion) return@LaunchedEffect
+        shake.snapTo(0f)
+        shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
+    }
+    val shakeModifier = Modifier.graphicsLayer {
+        val p = shake.value
+        translationX = (SHAKE_DP * sin(p * 4f * PI.toFloat()) * (1f - p)).dp.toPx()
+    }
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -64,7 +95,7 @@ fun PinPad(
         val dotsLabel = stringResource(R.string.pin_dots_a11y, entered.length, PIN_LENGTH)
         Row(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.semantics { contentDescription = dotsLabel }
+            modifier = shakeModifier.semantics { contentDescription = dotsLabel }
         ) {
             repeat(PIN_LENGTH) { i ->
                 val filled = i < entered.length
@@ -83,7 +114,7 @@ fun PinPad(
             style = MaterialTheme.typography.bodySmall,
             color = if (messageIsError) Sf.colors.serious else Sf.colors.secondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier
+            modifier = shakeModifier
                 .padding(horizontal = 24.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
         )

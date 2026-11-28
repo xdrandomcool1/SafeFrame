@@ -4,7 +4,6 @@ import androidx.compose.ui.res.colorResource
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -117,6 +116,7 @@ import com.childsafety.engine.ui.components.PIN_LENGTH
 import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.edgeFade
 import com.childsafety.engine.ui.theme.Sf
@@ -633,6 +633,7 @@ private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) 
     var first by rememberSaveable { mutableStateOf<String?>(null) }
     var entered by rememberSaveable { mutableStateOf("") }
     var mismatch by rememberSaveable { mutableStateOf(false) }
+    var mismatches by rememberSaveable { mutableIntStateOf(0) }
     var saving by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -649,7 +650,7 @@ private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) 
                 if (code != null) onSaved(code) else { first = null; entered = "" }
             }
         } else {
-            first = null; entered = ""; mismatch = true
+            first = null; entered = ""; mismatch = true; mismatches++
         }
     }
 
@@ -672,7 +673,8 @@ private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) 
             onChange = { entered = it },
             message = if (mismatch) stringResource(R.string.pin_mismatch) else null,
             messageIsError = mismatch,
-            enabled = !saving
+            enabled = !saving,
+            errorCount = mismatches
         )
         Spacer(Modifier.height(32.dp))
     }
@@ -771,14 +773,5 @@ private fun BulletRow(icon: ImageVector, text: String, tint: Color) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
-    }
-}
-
-/** System "Remove animations": no sliding, turning or bouncing. */
-@Composable
-private fun rememberReduceMotion(): Boolean {
-    val context = LocalContext.current
-    return remember {
-        runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +50,8 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
     var lockedFor by rememberSaveable { mutableStateOf(0L) }
     var recovery by rememberSaveable { mutableStateOf(false) }
     var newPinAfterRecovery by rememberSaveable { mutableStateOf(false) }
+    // Rejected attempts, for the pad's shake (the message alone can repeat unchanged).
+    var rejected by rememberSaveable { mutableIntStateOf(0) }
     val wrong = stringResource(R.string.pin_wrong)
     val scope = rememberCoroutineScope()
 
@@ -70,8 +73,8 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
         scope.launch {
             when (val result = actions.checkPin(pin)) {
                 PinCheck.Ok -> onUnlocked()
-                PinCheck.Wrong -> { message = wrong; entered = "" }
-                is PinCheck.Locked -> { lockedFor = result.seconds; entered = "" }
+                PinCheck.Wrong -> { message = wrong; entered = ""; rejected++ }
+                is PinCheck.Locked -> { lockedFor = result.seconds; entered = ""; rejected++ }
             }
         }
     }
@@ -92,7 +95,8 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
             onChange = { entered = it; message = null },
             message = if (lockedFor > 0) stringResource(R.string.pin_locked, lockedFor) else message,
             messageIsError = lockedFor > 0 || message != null,
-            enabled = lockedFor == 0L
+            enabled = lockedFor == 0L,
+            errorCount = rejected
         )
         Spacer(Modifier.height(8.dp))
         BottomActions {
@@ -140,6 +144,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
     var first by rememberSaveable { mutableStateOf<String?>(null) }
     var entered by rememberSaveable { mutableStateOf("") }
     var mismatch by rememberSaveable { mutableStateOf(false) }
+    var mismatches by rememberSaveable { mutableIntStateOf(0) }
     var newCode by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -171,7 +176,7 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
         when {
             f == null -> { first = entered; entered = ""; mismatch = false }
             f == entered -> scope.launch { newCode = actions.setPin(entered) ?: run { first = null; entered = ""; null } }
-            else -> { first = null; entered = ""; mismatch = true }
+            else -> { first = null; entered = ""; mismatch = true; mismatches++ }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -187,7 +192,8 @@ fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?)
                 entered = entered,
                 onChange = { entered = it },
                 message = if (mismatch) stringResource(R.string.pin_mismatch) else null,
-                messageIsError = mismatch
+                messageIsError = mismatch,
+                errorCount = mismatches
             )
         }
     }

@@ -49,6 +49,7 @@ import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.R
 import com.childsafety.engine.ai.ModelRuntime
 import com.childsafety.engine.telemetry.EgressMeter
+import com.childsafety.engine.ui.components.CopyButton
 import com.childsafety.engine.ui.components.GlassChip
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InfoChip
@@ -153,11 +154,13 @@ fun IntegrityScreen(onClose: () -> Unit) {
     }
 
     val copiedText = stringResource(R.string.integrity10_sha_copied)
-    fun copyHash(hash: String) {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("SafeFrame", hash))
-        Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
+    // The copy button confirms in place (and to TalkBack); a long-pressed row keeps the Toast.
+    fun copyHash(hash: String, toast: Boolean = true): Boolean {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+        clipboard.setPrimaryClip(ClipData.newPlainText("SafeFrame", hash))
+        if (toast) Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
         haptics.confirm()
+        return true
     }
 
     val noValue = stringResource(R.string.integrity10_no_value)
@@ -246,9 +249,10 @@ fun IntegrityScreen(onClose: () -> Unit) {
             GroupRow(title = verifyText, icon = verifyIcon, iconTint = verifyColor)
         }
         if (measured != null) {
-            SecondaryButton(
+            CopyButton(
                 stringResource(R.string.integrity10_sha_copy),
-                onClick = { copyHash(measured) },
+                copiedText = copiedText,
+                onCopy = { copyHash(measured, toast = false) },
                 color = Sf.colors.secondary
             )
         }

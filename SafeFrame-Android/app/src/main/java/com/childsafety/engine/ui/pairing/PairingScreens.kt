@@ -124,6 +124,8 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var failed by remember { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
+    // Wrong PINs, for the pad's shake: a second wrong PIN leaves pinError unchanged.
+    var wrongPins by remember { mutableIntStateOf(0) }
     val session = remember(attempt) { FamilySync.api?.let { ChildPairing(it, FamilySync.identity, FamilySync.family) } }
     val wrongPin = stringResource(R.string.pin_wrong)
     val confirmFailed = stringResource(R.string.pairing_failed)
@@ -208,12 +210,13 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                 entered = pin,
                 message = pinError,
                 messageIsError = pinError != null,
+                errorCount = wrongPins,
                 onChange = { value ->
                     pin = value
                     if (value.length == 4) {
                         pin = ""
                         scope.launch {
-                            if (actions.checkPin(value) != PinCheck.Ok) { pinError = wrongPin; return@launch }
+                            if (actions.checkPin(value) != PinCheck.Ok) { pinError = wrongPin; wrongPins++; return@launch }
                             val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() }.getOrNull() }
                             if (secrets == null) { pinError = confirmFailed; return@launch }
                             step = Step.DONE

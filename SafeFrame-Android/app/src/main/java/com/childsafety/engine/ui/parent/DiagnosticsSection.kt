@@ -120,13 +120,16 @@ fun DiagnosticsSection(state: FamilyState) {
     // 2.7.0: a plain-text report for support: versions, states and times, never content or ids.
     val copied = stringResource(R.string.diag_copied)
     val report = diagnosticsReport(state, lastSync, pinAt, relayVersion, now)
-    com.childsafety.engine.ui.components.SecondaryButton(
+    // The button itself confirms (check + "copied", announced to TalkBack), so no Toast.
+    com.childsafety.engine.ui.components.CopyButton(
         stringResource(R.string.diag_copy),
-        onClick = {
+        copiedText = copied,
+        onCopy = {
             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SafeFrame", report))
-            android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+                ?: return@CopyButton false
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SafeFrame", report))
             haptics.confirm()
+            true
         },
         modifier = Modifier.padding(bottom = 4.dp),
         color = Sf.colors.secondary

@@ -1,12 +1,14 @@
 package com.childsafety.engine.ui.components
 
 import com.childsafety.engine.ui.rememberHaptics
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +41,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,6 +64,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +82,7 @@ import com.childsafety.engine.ui.theme.paper
 import com.childsafety.engine.ui.theme.PaperColors
 import com.childsafety.engine.ui.theme.LocalSf
 import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.delay
 
 /** Room at the end of a scrolling page (the tab bar is docked below the page, not over it). */
 val FloatingBarClearance = 24.dp
@@ -452,7 +464,59 @@ fun CapsuleButton(
 }
 
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Sf.colors.ink) {
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Sf.colors.ink, icon: ImageVector? = null) {
+    SecondaryButtonFrame(onClick, modifier) { SecondaryLabel(text, icon, color) }
+}
+
+/** How long [CopyButton] shows its check before it turns back. */
+private const val COPIED_MS = 1_500L
+
+/**
+ * A [SecondaryButton] that copies. When [onCopy] reports success the copy glyph and [text] morph
+ * into a check and [copiedText] for ~1.5 s, then back (one shot, see [morphTransform]). The
+ * confirmation is a polite live region, so TalkBack hears [copiedText] without a Toast.
+ */
+@Composable
+fun CopyButton(
+    text: String,
+    copiedText: String,
+    onCopy: () -> Boolean,
+    modifier: Modifier = Modifier,
+    color: Color = Sf.colors.ink
+) {
+    val reduceMotion = rememberReduceMotion()
+    var copies by remember { mutableIntStateOf(0) }
+    var copied by remember { mutableStateOf(false) }
+    // Every successful copy restarts the 1.5 s; nothing runs before the first tap.
+    LaunchedEffect(copies) {
+        if (copies == 0) return@LaunchedEffect
+        copied = true
+        delay(COPIED_MS)
+        copied = false
+    }
+    SecondaryButtonFrame(
+        onClick = { if (onCopy()) copies++ },
+        modifier = modifier.semantics {
+            if (copied) {
+                contentDescription = copiedText
+                liveRegion = LiveRegionMode.Polite
+            }
+        }
+    ) {
+        AnimatedContent(
+            targetState = copied,
+            transitionSpec = { morphTransform(reduceMotion) },
+            contentAlignment = Alignment.Center,
+            label = "copyButton"
+        ) { done ->
+            if (done) SecondaryLabel(copiedText, SfIcons.Check, color)
+            else SecondaryLabel(text, Icons.Outlined.ContentCopy, color)
+        }
+    }
+}
+
+@Composable
+private fun SecondaryButtonFrame(onClick: () -> Unit, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     val haptics = rememberHaptics()
     Box(
         modifier
@@ -460,8 +524,20 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
             .heightIn(min = Sf.minTouch)
             .clip(Sf.buttonShape)
             .clickable(role = Role.Button) { haptics.tick(); onClick() },
-        contentAlignment = Alignment.Center
-    ) {
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+@Composable
+private fun SecondaryLabel(text: String, icon: ImageVector?, color: Color) {
+    if (icon == null) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
     }
 }
@@ -589,11 +665,20 @@ fun QuickTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val reduceMotion = rememberReduceMotion()
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(if (active) SfPalette.Primary else SfPalette.Card),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = if (active) SfPalette.OnPrimary else SfPalette.Ink, modifier = Modifier.size(20.dp))
+            // Pause ↔ play, moon ↔ sun: the glyph morphs once when it changes, never on first show.
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = { morphTransform(reduceMotion) },
+                contentAlignment = Alignment.Center,
+                label = "quickTileIcon"
+            ) { glyph ->
+                Icon(glyph, contentDescription = null, tint = if (active) SfPalette.OnPrimary else SfPalette.Ink, modifier = Modifier.size(20.dp))
+            }
         }
         Text(
             label,
