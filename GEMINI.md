@@ -19,16 +19,19 @@ This document is the authoritative project context and guidelines for AI coding 
 - **APK Output Locations:**
   1. Default build directory: `app/build/outputs/apk/debug/SafeFrame-v<version>-debug.apk` (release: `SafeFrame-v<version>.apk`, universal: `-universal`; AGENTS.md 2, "Two builds")
   2. Repository root: `<repo>/SafeFrame-v<version>[-debug|-universal].apk`
-  3. **Mandatory Storage Destination:** **`Z:\APKs`**
-     - Every build must produce the APK to `Z:\APKs\SafeFrame-v<version>.apk`.
-     - The `app/build.gradle.kts` file includes an automated `afterEvaluate` task that copies the APK directly to `Z:\APKs`.
-     - Always verify that the file exists in `Z:\APKs` after building.
+  3. **Mandatory Storage Destination:** **`Z:\APKs`** when the drive is attached
+     - Every build copies the APK to `Z:\APKs\SafeFrame-v<version>.apk` if `Z:` exists.
+     - The copy is done by `gradle/rotate-signing.gradle` after signing, so it never carries the
+       old-key-only APK (AGENTS.md 2). The build does not fail when `Z:` is missing.
 - **Versioning Authority & Strategy (AI Decides Versioning):**
   - **The AI assistant is fully responsible for determining and advancing the version numbers** based on the scope of changes:
-    - **PATCH** (`0.1.x`): Bugfixes, minor threshold tweaks, logging adjustments.
-    - **MINOR** (`0.x.0`): New capabilities, AI engine optimizations, UI overhauls, hardware/system improvements.
-    - **MAJOR** (`1.0.0`): Production-ready release baseline.
-  - `versionCode` in `app/build.gradle.kts`: Strictly monotonically increasing integer (`10`, `11`, `12`...). Must be incremented on EVERY APK build to allow seamless overwriting/updating on target devices without uninstallation.
+  - **PATCH** (`x.y.z+1`): Bugfixes, minor threshold tweaks, logging adjustments.
+    - **MINOR** (`x.y+1.0`): New capabilities, AI engine optimizations, UI overhauls.
+    - **MAJOR** (`x+1.0.0`): Production-ready release baseline or a breaking protocol change.
+  - `versionCode` in `app/build.gradle.kts`: strictly monotonically increasing integer, one global
+    counter shared with `origin/main`. Bump it only after checking the remote — a rebase can collide
+    (2.13.1 took 64, so 2.14.0 is 65). Must be incremented on every APK build so a device can update
+    without uninstalling.
   - `versionName`: Semantic versioning `MAJOR.MINOR.PATCH` (e.g., `0.1.0`).
   - When releasing, synchronize version strings across:
     - `app/build.gradle.kts` (`versionCode`, `versionName`) and `wear/build.gradle.kts` (`1000 + versionCode`)
@@ -51,7 +54,9 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
 - **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90 and battery temperature on a canary before a full release (docs/RUNBOOK.md "Single model"). Since 2.12.0 there is no thermal guard — nothing slows the phone down for you, so read these numbers deliberately.
 - **Unused models** (`fine_tuned_safety_detector.onnx`, the two `.tflite` files) are not shipped in the APK; they live in `models/unused_assets/`. The TFLite runtime dependency was removed (it was never instantiated).
-- **Warm-up:** model load + 1 untimed and 3 timed warm-up inferences run on the single inference lane when the service starts (frames are dropped meanwhile), never on the main thread.
+- **Warm-up:** model load + 1 untimed and 3 timed warm-up inferences per lane when the service
+  starts (both lanes are built and warmed at load since 2.13.0; frames are dropped meanwhile), never
+  on the main thread.
 - **Execution Providers:**
   - Enable NNAPI (`sessionOptions.addNnapi()`) wrapped in `try/catch` to offload to NPU/DSP when available.
   - CPU Threading: `setIntraOpNumThreads(2)` (2 performance cores). Do not use 4+ threads as it causes core thrashing and thermal buildup.
@@ -69,7 +74,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **Active Motion / Scrolling:** Target **5 FPS** (`minFrameIntervalMs = 200ms`).
   - 40ms inference + 160ms CPU idle sleep = ~20% duty cycle.
   - Keeps battery temperature under 35°C even during prolonged use.
-  - **Motion boost:** 8 FPS only while the measured battery temperature is <= 35 °C (unknown temperature never boosts).
+  - **Motion boost:** 8 FPS while moving, gated only by battery saver / low battery (never by temperature since 2.12.0, §11).
 - **Settling (4-10 static frames):** 5 FPS.
 - **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8); a forced full rescan still runs every 2 s.
 
@@ -184,7 +189,8 @@ Full list: docs/CHANGES_2.8.0.md. Class thresholds unchanged. Every new detectio
 only through a defaulted parameter, so the 2.7.0 decisions remain the default.
 - **`PerfBreakdown`** (`metrics/PerfBreakdown.kt`): capture / pack / infer / post per frame, p50+p90 per
   stage, one `[METRIC] [Breakdown]` line every 10 s. Measure before optimising; the split is the
-  input of every latency decision below.
+  input of every latency decision below. **Removed in 2.12.0** along with the rest of the dead
+  telemetry (docs/CHANGES_2.12.0.md) — `PerfMetrics` is the surviving metric line (§5).
 - **`ModelRuntime`** (`ai/ModelRuntime.kt`): the `OrtEnvironment` + `OrtSession` + shared tensors live
   for the process, so `PreciseSpatialDetector.close()` no longer re-reads the model. The thread
   count and a key of `Build.MODEL` + `versionCode` + model SHA are remembered in
@@ -269,10 +275,12 @@ already makes can be **checked on the device**, by someone who does not trust it
   touches the temporal-confirm history (that belongs to the live screen — a photo confirming or
   poisoning a live box would change real masking), and it admits candidates below the class
   threshold (showing the skips is the point). Do not "unify" these; each one is load-bearing.
-- **`ModelRuntime.inferenceLock`** guards pack + run + collect for a whole tile, because the input
-  and output tensors are process-wide. The live capture path and `DetectorLab` both take it. This
-  was the blocking constraint that parked the Proof Room in 2.8.0 — a photo must never be analysed
-  concurrently with a frame.
+- **Per-lane locking (2.13.0+).** Each lane has its own `OrtSession`, its own pinned input/output
+  tensors and its own `ReentrantLock`; `laneLock(i)` guards pack + run + collect for one tile. The
+  live capture path and `DetectorLab` both take it, so a photo is never analysed concurrently with a
+  frame on the same lane. Every path that creates or closes a session takes the locks in one fixed
+  order — lane 0, lane 1, then the `ModelRuntime` monitor — each with a bounded wait (2.13.1, §19).
+  This was the blocking constraint that parked the Proof Room in 2.8.0.
 - **`telemetry/DecisionLedger`** is the deliberate opposite of `DetectionLog`: always on, in memory
   only, no enable flag, **no upload path of any kind** and no persistence. It is the wall the parent
   scrolls through in the Decision Ledger screen. Anything that gives it a network path or a file
@@ -317,11 +325,11 @@ the daily limit or the downtime, `alwaysAllowed` still wins, and it never applie
 **`FamilyExtras.kt`** (`Geofence`, `AgePreset`, `CoverageCounter`, `LimitWarnings`, `WeeklySummary`)
 is pure Kotlin with no Android imports — keep it that way so it stays unit-testable.
 
-**FramePolicy / PlateMemory verdict.** Both were copied in from main and overlap with subsystems the
-2.10.0 engine already has (`FrameTiling`'s 320-px tiling, `TemporalConfirm`'s scroll tolerance). They
-are wired only where a phone measurement would not be needed to justify it; anything that would
-change masking behaviour stays unwired and is reported, exactly like `MaskOutline`/`BoxSmoothing` in
-§16. A wrong wiring here is a masking change, not a UI bug.
+**FramePolicy / PlateMemory verdict.** `ai/FramePolicy.kt` was deleted in 2.12.0 — its five rules
+(`CaptureSize`, `ContentCrop`, `SkinGate`, `ScanPolicy`, `EngineChoice`) and `TileCache` had no
+production caller. `ai/PlateMemory.kt` still exists but has no production caller either (only its own
+tests); it is kept as the parked idea, exactly like `MaskOutline`/`BoxSmoothing` in §16. Wiring
+either one is a masking change, not a UI bug, and needs a phone measurement first.
 
 ## 18. One detector model on every phone (v2.11.0)
 
@@ -332,7 +340,44 @@ letterbox, FPS target or thermal-guard limit changed in 2.11.0 (the guard itself
   `INT8_SLOW_THRESHOLD_MS`, the second-model path and the `ModelChoice` enum are gone (also from
   `PreciseSpatialDetector`, `PerformanceMonitor`, the Metrics and Integrity screens).
 - Kept: 2 vs 1 thread measurement, the memo, SHA-256 check, the process-wide session,
-  `inferenceLock`, pinned output, the allocation-free hot path.
+  `laneLock` pair, pinned output, the allocation-free hot path.
 - `tools/eval/benign_eval.py` runs FP32 only (`--model fp32` is still accepted for old command lines).
 - Release order: canary first (`gradlew publishUpdate -Pcanary=true`), then everyone, because FP32
   can be slower or warmer where INT8 ran before (§3A, docs/RUNBOOK.md "Single model").
+
+## 19. Parallel tiles, and the 2.13.1 fix (v2.13.0 / v2.13.1)
+
+Full lists: docs/CHANGES_2.13.0.md, docs/CHANGES_2.13.1.md. No threshold, size/skin rule,
+`TemporalConfirm`, `FrameTiling`, letterbox, NMS, mask rule, detection log or Decision Ledger output
+changed. One model (`models/nudenet_320n.onnx`, FP32, SHA-256 pinned), no thermal guard (§11).
+
+- **2.13.0 — two lanes.** `ModelRuntime` holds two `Lane`s, each with its own `OrtSession`, its own
+  pinned input/output tensors and its own lock. The detector schedules one pack+run+collect task per
+  tile and merges the candidates (`LaneMerge.merge`) before the single NMS. PC measurement at phone
+  thread settings: parallel pair 17 ms vs 31 ms sequential; batch-2 gives no win. Phone-side p90 is
+  still unmeasured — check it on a canary before trusting the win.
+- **2.13.1 — three fixes.** (B1) the fixed 2-thread pool created per detector leaked two daemon
+  threads on every capture restart and every Proof Room detector; replaced by `LaneWorkers` (one
+  reusable thread per lane, no per-frame allocation, `TILE_JOIN_TIMEOUT_MS` = 2 s bounded join that
+  fails closed, workers stopped in `PreciseSpatialDetector.close()`; a closed detector restarts its
+  workers on the next two-tile frame). (B2) the lane locks are `ReentrantLock`s taken in one fixed
+  order — lane 0, lane 1, then the `ModelRuntime` monitor — so `invalidate()` can no longer close a
+  session mid-run; a busy lane makes it return `false` and the detector's self-heal retries. (B3)
+  each lane remembers which layout its padding was written for (`ModelRuntime.preparePadding`), so a
+  Proof Room photo can no longer leave pixels in the live padding.
+- Tests: `LaneMergeTest`, `LaneWorkersTest`, `ModelRuntimeTest` (two concurrent healers included).
+
+## 20. Feedback motion (v2.14.0)
+
+Full list: docs/CHANGES_2.14.0.md. Detection, thresholds, frame rate and relay protocol unchanged.
+This is the only animation in the app and it stays one-shot; "no animated decoration" (§7) still
+holds — nothing loops, idles or moves on its own.
+
+- `ui/components/Motion.kt` holds `rememberReduceMotion` (moved out of `OnboardingFlow`).
+- `QuickTile` morphs its icon when the state changes (pause/play, moon/sun).
+- `PinPad` shakes the dots and the message once on a rejected PIN; the `errorCount` parameter makes
+  a second identical wrong PIN shake again.
+- `CopyButton` (new) shows a check plus the "copied" text for 1.5 s and announces it through a live
+  region; it replaces the Toast on the fingerprint and diagnostics copy buttons.
+- With the system "Remove animations" setting on, the swaps become a 150 ms fade and the PIN does
+  not shake.

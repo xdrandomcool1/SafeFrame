@@ -2,7 +2,7 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.13.1-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.14.0-blue.svg?style=flat)](#kiadás)
 [![Relé](https://img.shields.io/badge/Rel%C3%A9-1.10.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
@@ -56,12 +56,13 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
-## Újdonságok a 2.11–2.13-ban
+## Újdonságok a 2.11–2.14-ben
 
 - **2.11.0:** egyetlen modell minden telefonon: `nudenet_320n.onnx` (FP32, 12,1 MB, SHA-256-tal rögzítve; a build elhasal, ha hiányzik). Telefononként csak az 1 vagy 2 szál dől el, ami a sebességet változtatja, a pontszámot soha.
 - **2.12.0:** a hővédő (`ThermalGuard`) megszűnt: mindkét csempe mindig fut, a 8 kép/mp-es mozgásgyorsítást csak az energiatakarékos mód és az alacsony akku tiltja. A hőmérsékletet kézzel kell figyelni a `[METRIC] [PerfMetrics]` sorban.
 - **2.13.0:** a két csempe párhuzamosan fut két ONNX-sessionön (PC-n 31,5 → 17,2 ms); a telefonos `p90` mérése a canary-n még hátravan. [docs/CHANGES_2.13.0.md](docs/CHANGES_2.13.0.md)
 - **2.13.1:** javítások a párhuzamos úthoz: nem szivárognak szálak a védelem újraindításakor, a beragadt futás 2 s után biztonságosan (takarva hagyva) hibára fut, a Proof Room nem zárhat le futó sessiont, és a képkockánkénti allokáció megszűnt. [docs/CHANGES_2.13.1.md](docs/CHANGES_2.13.1.md)
+- **2.14.0:** visszajelző mozgás — a gyorscsempék ikonja átvált, a rossz PIN egyszer megrázza a pontokat, a másolás pipát és „kimásolva” feliratot mutat. Csak egyszer lejátszódó animáció, a „Mozgás eltávolítása” beállítással 150 ms-os áttűnés. Detektálás, küszöbök, képsebesség változatlan. [docs/CHANGES_2.14.0.md](docs/CHANGES_2.14.0.md)
 
 ## Újdonságok a 2.9.0-ban
 
@@ -125,7 +126,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a fejlesztés feje: app **2.13.1** (versionCode 64, Wear 1064), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
+- **`main`**: a fejlesztés feje: app **2.14.0** (versionCode 65, Wear 1065), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
 - **Stabil kiadás** (amit a telefonok a reléről kapnak): app **2.10.1** (versionCode 60). Új verzió előbb canaryként megy ki a tesztelőtelefonra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
