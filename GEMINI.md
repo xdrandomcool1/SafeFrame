@@ -30,7 +30,7 @@ This document is the authoritative project context and guidelines for AI coding 
     - **MAJOR** (`x+1.0.0`): Production-ready release baseline or a breaking protocol change.
   - `versionCode` in `app/build.gradle.kts`: strictly monotonically increasing integer, one global
     counter shared with `origin/main`. Bump it only after checking the remote — a rebase can collide
-    (2.13.1 took 64, so 2.14.0 is 65). Must be incremented on every APK build so a device can update
+    (2.14.0 took 65, so 2.14.1 is 66). Must be incremented on every APK build so a device can update
     without uninstalling.
   - `versionName`: Semantic versioning `MAJOR.MINOR.PATCH` (e.g., `0.1.0`).
   - When releasing, synchronize version strings across:
@@ -382,3 +382,27 @@ holds — nothing loops, idles or moves on its own.
   region; it replaces the Toast on the fingerprint and diagnostics copy buttons.
 - With the system "Remove animations" setting on, the swaps become a 150 ms fade and the PIN does
   not shake.
+
+## 21. Robustness fixes (v2.14.1)
+
+Fourteen defects from a four-way code review, fixed without changing intended behaviour.
+Full list: docs/CHANGES_2.14.1.md. Relay 1.10.0 and the wire protocol unchanged.
+
+- **The family sync can no longer be wedged by malformed relay data.** `SyncEngine.pull` skips
+  a bad row (cursor still advances), `FileSyncStore.load` drops a damaged outbox row, a 2xx
+  with a non-JSON body becomes `RelayException(...,"parse")`, and `FamilySync.runSync` wraps
+  `flush`. Before, one bad row meant no SOS, no heartbeat, no limits — forever. Tests:
+  `SyncEngineRobustnessTest`.
+- **Enforcement survives a long-lived foreground app.** The usage guard remembers the last
+  app past `queryEvents`' 5-minute window (cleared on screen-off); the daily limit, downtime,
+  pause and category blocks keep applying to the app already on screen.
+- **Detection:** `TemporalConfirm.MAX_GAP_MS` 2500 → 4500 ms (the 2.8.0 4 s forced rescan
+  wiped the temporal history on every static frame, so weak detections were never confirmed);
+  `PreciseSpatialDetector.detect` is `@Synchronized` on both overloads; a failed image copy
+  drops the frame instead of re-analysing the previous one.
+- **Lifecycle:** the wipe runs on `ChildSafetyApplication.appScope` (an activity-scoped
+  coroutine could leave admin off with the family key still on the phone); a second projection
+  grant releases the old capture first; `RemoteConfig.maybeRefresh` uses compare-and-set.
+- **Small ones:** keyboard nudge no longer crashes without an input view, backspace repeat
+  dies with its key, DNS falls through to the second resolver, the watch bedtime chip mirrors
+  the 16-hour bound, heartbeat mirror fields are coerced, the streak counts calendar days.
