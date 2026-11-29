@@ -39,7 +39,7 @@ android {
         // 2.11.0: one detector model on every phone (ModelRuntime.MODEL_ASSET), pinned by SHA-256
         // at build time; ModelRuntime refuses a session whose bytes do not match. With a single
         // model a missing file would be a silent loss of protection, so the build stops instead.
-        val modelFile = file("src/main/assets/models/nudenet_320n.onnx")
+        val modelFile = file("src/main/assets/models/safeframe_vision_320.onnx")
         if (!modelFile.isFile || modelFile.length() == 0L) {
             throw GradleException("Detector model missing: ${modelFile.path} (GEMINI.md §3A)")
         }

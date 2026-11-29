@@ -17,7 +17,7 @@ no images are saved, sent or committed); only the counts are printed.
     python tools/eval/benign_eval.py                 # 150 images, the app's only model (FP32)
     python tools/eval/benign_eval.py -n 300 --seed 7
 
-From 2.11.0 the app ships one model (models/nudenet_320n.onnx, FP32) on every phone, so this
+From 2.11.0 the app ships one model (models/safeframe_vision_320.onnx, FP32) on every phone, so this
 script only runs that one. --model fp32 is still accepted (codemagic.yaml passes it).
 
 Real harmless screenshots (2.6.0): put PNG/JPG screenshots of harmless screens (feeds, menus,
@@ -613,7 +613,7 @@ def main(argv=None):
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
     a = p.parse_args(argv)
-    model = os.path.join(MODELS, "nudenet_320n.onnx")
+    model = os.path.join(MODELS, "safeframe_vision_320.onnx")
     det = Detector(model)
 
     imgs = Counter()

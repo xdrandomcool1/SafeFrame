@@ -122,7 +122,7 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 
 - **Android** – Kotlin + Compose (Material 3 Expressive, Liquid Glass tokens), `minSdk 29`.
   INTERNET is used only by the `:core` sync client. AI screen protection: MediaProjection +
-  NudeNet 320n (INT8 first, FP32 fallback) + opaque black `MaskPlateView` plates in
+  SafeFrame Vision (NudeNet 320n based, FP32) + opaque black `MaskPlateView` plates in
   `TYPE_APPLICATION_OVERLAY` windows (GEMINI.md §3). The parent's `protection_update` chooses
   the watched apps (foreground app from UsageStatsManager, `capture/ForegroundAppTracker.kt`;
   unknown app = watched, fail closed) and a scan-frequency floor on the adaptive 2/5/8 FPS policy

@@ -294,7 +294,8 @@ stable `publishUpdate` does.
 
 ## Single model (app 2.11.0+)
 
-From 2.11.0 every phone runs one model, `models/nudenet_320n.onnx` (FP32). The INT8 file and the
+From 2.11.0 every phone runs one model, `models/safeframe_vision_320.onnx` (FP32; named
+`nudenet_320n.onnx` up to 2.14.0, same bytes). The INT8 file and the
 per-phone model race are gone (GEMINI.md §3A, docs/CHANGES_2.11.0.md). The build stops with
 `Detector model missing` if the file is not in `app/src/main/assets/models/`.
 
@@ -314,7 +315,7 @@ protection running for 15–30 minutes of normal use (TikTok, Instagram):
 3. Tiles: Védelem → Teljesítmény "Csempék". `1 / 1` for long means the remote config allows only
    one tile (since 2.12.0 there is no thermal guard to drop to one): detection quality is lower
    there.
-4. Integrity screen: file `models/nudenet_320n.onnx`, SHA-256 "Egyezik".
+4. Integrity screen: file `models/safeframe_vision_320.onnx`, SHA-256 "Egyezik".
 
 Only if those look acceptable: `./gradlew publishUpdate` (stable) or the website upload. If a phone
 type is clearly too hot or slow, roll back (below) and report the phone model.

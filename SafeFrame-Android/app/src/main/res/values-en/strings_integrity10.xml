@@ -12,7 +12,8 @@
 
     <!-- Model fingerprint -->
     <string name="integrity10_model_header">Running model</string>
-    <string name="integrity10_model_fp32">NudeNet 320n · FP32</string>
+    <string name="integrity10_model_fp32">SafeFrame Vision · FP32</string>
+    <string name="integrity10_model_attribution">Model based on NudeNet 320n (Ultralytics YOLOv8). License: AGPL-3.0.</string>
     <string name="integrity10_model_none">not running on this phone</string>
     <string name="integrity10_model_none_footer">The model loads when the screen protection runs. Start it, then read this screen again.</string>
     <string name="integrity10_model_file">File</string>

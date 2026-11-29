@@ -1,0 +1,11 @@
+SafeFrame Vision (models/safeframe_vision_320.onnx)
+
+"SafeFrame Vision" is the name this app uses for a third-party detector model.
+The model file is distributed unmodified; only its file name was changed.
+
+Based on:  NudeNet 320n, https://github.com/notAI-tech/NudeNet
+Framework: Ultralytics YOLOv8 8.2.46, https://docs.ultralytics.com
+Exported:  2024-06-29
+SHA-256:   776773dd37d99aa2ffe63bec9f92a835d82f3e40d627ffb47d9c3455aec600aa
+License:   GNU Affero General Public License v3.0 (AGPL-3.0), as stated in the
+           model's own metadata. Full text: licenses/AGPL-3.0.txt

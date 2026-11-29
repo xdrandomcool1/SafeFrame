@@ -15,7 +15,7 @@ Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, am
 
 | | Gyerek telefonja | Szülő telefonja |
 | --- | --- | --- |
-| **AI képernyővédelem** | A NudeNet modell a telefonon nézi a képernyőt, és a felnőtt tartalmat egy átlátszatlan fekete négyzettel takarja el, más appok felett is. Kép soha nem megy ki a telefonról | Be- és kikapcsolja, kiválasztja, **mely appokat** nézze az AI (vagy mindet), és **milyen gyakran** (folyamatos, kiegyensúlyozott, takarékos, ritka). Látja, fut-e a védelem |
+| **AI képernyővédelem** | A SafeFrame Vision modell (NudeNet 320n alapú) a telefonon nézi a képernyőt, és a felnőtt tartalmat egy átlátszatlan fekete négyzettel takarja el, más appok felett is. Kép soha nem megy ki a telefonról | Be- és kikapcsolja, kiválasztja, **mely appokat** nézze az AI (vagy mindet), és **milyen gyakran** (folyamatos, kiegyensúlyozott, takarékos, ritka). Látja, fut-e a védelem |
 | **Időkeret** | Napi keret, alvásidő, appkategóriák tiltása; „Mára ennyi volt” képernyő | Beállítja a keretet, és a gyerek telefonja be is tartatja |
 | **Időkérés** | „Több időt kérek”: 5–120 perc, opcionális indokkal | Értesítés „Mehet / +15 / Most nem” gombokkal; más mennyiséget is adhat |
 | **Gyors gombok** | – | Szünet most, Alvásidő, +15 perc: appból, gyorsbeállítás-csempéből vagy widgetről |
@@ -31,7 +31,7 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 1. A szülő telefonján: **Korlátok → AI képernyővédelem**. Bekapcsolás, gyakoriság, appok.
 2. A gyerek telefonja ehhez elküldi az appjai listáját (csak a nevüket). A választás titkosítva megy vissza.
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
-4. A kiválasztott appokban a modell (NudeNet 320n, FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
+4. A kiválasztott appokban a modell (SafeFrame Vision: NudeNet 320n alapú, AGPL-3.0; FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
 5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. A magas (vagy széles) képernyőt két átfedő csempében elemzi; 2.13.0-tól a két csempe párhuzamosan fut, két modell-példányon. 2.12.0 óta nincs hőmérséklet-kapu: mindig mindkét csempe fut (csak a távoli beállítás korlátozhatja egyre), az akku hőmérsékletét a „Ma” oldal és a teljesítménynapló mutatja.
 6. 2.6.0-tól a gyenge találatot csak akkor takarja, ha az előző képkockán is ott volt (egy képkockás téves riasztás nem villan fel); az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
 7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
@@ -58,7 +58,7 @@ Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote c
 
 ## Újdonságok a 2.11–2.14-ben
 
-- **2.11.0:** egyetlen modell minden telefonon: `nudenet_320n.onnx` (FP32, 12,1 MB, SHA-256-tal rögzítve; a build elhasal, ha hiányzik). Telefononként csak az 1 vagy 2 szál dől el, ami a sebességet változtatja, a pontszámot soha.
+- **2.11.0:** egyetlen modell minden telefonon: `nudenet_320n.onnx` (a mai neve `safeframe_vision_320.onnx`; FP32, 12,1 MB, SHA-256-tal rögzítve; a build elhasal, ha hiányzik). Telefononként csak az 1 vagy 2 szál dől el, ami a sebességet változtatja, a pontszámot soha.
 - **2.12.0:** a hővédő (`ThermalGuard`) megszűnt: mindkét csempe mindig fut, a 8 kép/mp-es mozgásgyorsítást csak az energiatakarékos mód és az alacsony akku tiltja. A hőmérsékletet kézzel kell figyelni a `[METRIC] [PerfMetrics]` sorban.
 - **2.13.0:** a két csempe párhuzamosan fut két ONNX-sessionön (PC-n 31,5 → 17,2 ms); a telefonos `p90` mérése a canary-n még hátravan. [docs/CHANGES_2.13.0.md](docs/CHANGES_2.13.0.md)
 - **2.13.1:** javítások a párhuzamos úthoz: nem szivárognak szálak a védelem újraindításakor, a beragadt futás 2 s után biztonságosan (takarva hagyva) hibára fut, a Proof Room nem zárhat le futó sessiont, és a képkockánkénti allokáció megszűnt. [docs/CHANGES_2.13.1.md](docs/CHANGES_2.13.1.md)

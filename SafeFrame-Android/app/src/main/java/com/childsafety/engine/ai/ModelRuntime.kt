@@ -66,8 +66,12 @@ object ModelRuntime {
     // YOLO letterbox gray (114/255), written once per geometry change.
     private const val PAD_VALUE = 114f / 255f
 
-    /** 2.11.0: the only detector model (FP32, GEMINI.md §3A). Its SHA-256 is pinned at build time. */
-    const val MODEL_ASSET = "models/nudenet_320n.onnx"
+    /**
+     * 2.11.0: the only detector model (FP32, GEMINI.md §3A). Its SHA-256 is pinned at build time.
+     * "SafeFrame Vision" is the NudeNet 320n model under the app's name; origin and license are in
+     * assets/licenses/MODEL-NOTICE.txt.
+     */
+    const val MODEL_ASSET = "models/safeframe_vision_320.onnx"
 
     private const val WARMUP_RUNS = 3
 

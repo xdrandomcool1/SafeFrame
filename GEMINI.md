@@ -48,7 +48,8 @@ This document is the authoritative project context and guidelines for AI coding 
 The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C thermal throttling. To ensure this, strictly follow these model execution guidelines:
 
 ### A. Model Asset (one model on every phone, v2.11.0)
-- **The only model:** `models/nudenet_320n.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
+- **The only model:** `models/safeframe_vision_320.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
+- **Name and origin:** "SafeFrame Vision" is the app's name for NudeNet 320n (Ultralytics YOLOv8 export). Only the file name changed; the bytes and SHA-256 are the same. The model is AGPL-3.0 (its own ONNX metadata): keep `assets/licenses/MODEL-NOTICE.txt`, `assets/licenses/AGPL-3.0.txt`, the metadata and the attribution on the Integrity screen.
 - **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with ORT 1.17.0), never as a second file or a race.
 - **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
@@ -349,7 +350,7 @@ letterbox, FPS target or thermal-guard limit changed in 2.11.0 (the guard itself
 
 Full lists: docs/CHANGES_2.13.0.md, docs/CHANGES_2.13.1.md. No threshold, size/skin rule,
 `TemporalConfirm`, `FrameTiling`, letterbox, NMS, mask rule, detection log or Decision Ledger output
-changed. One model (`models/nudenet_320n.onnx`, FP32, SHA-256 pinned), no thermal guard (§11).
+changed. One model (`models/safeframe_vision_320.onnx`, FP32, SHA-256 pinned), no thermal guard (§11).
 
 - **2.13.0 — two lanes.** `ModelRuntime` holds two `Lane`s, each with its own `OrtSession`, its own
   pinned input/output tensors and its own lock. The detector schedules one pack+run+collect task per

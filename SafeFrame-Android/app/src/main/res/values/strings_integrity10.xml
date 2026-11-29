@@ -13,7 +13,8 @@
 
     <!-- Model fingerprint -->
     <string name="integrity10_model_header">Futó modell</string>
-    <string name="integrity10_model_fp32">NudeNet 320n · FP32</string>
+    <string name="integrity10_model_fp32">SafeFrame Vision · FP32</string>
+    <string name="integrity10_model_attribution">A modell alapja: NudeNet 320n (Ultralytics YOLOv8). Licenc: AGPL-3.0.</string>
     <string name="integrity10_model_none">nem fut ezen a telefonon</string>
     <string name="integrity10_model_none_footer">A modell akkor töltődik be, amikor a képernyővédelem fut. Indítsd el, majd olvasd újra ezt a képernyőt.</string>
     <string name="integrity10_model_file">Fájl</string>

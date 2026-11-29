@@ -76,7 +76,7 @@ export const detectionBatchSchema = z
 
 export type DetectionBatch = z.infer<typeof detectionBatchSchema>;
 
-/** NudeNet 320n class names (models/nudenet_320n*.onnx). */
+/** NudeNet 320n class names (models/safeframe_vision_320.onnx; older apps: nudenet_320n*.onnx). */
 export const CLASS_NAMES = [
   'FEMALE_GENITALIA_COVERED', 'FACE_FEMALE', 'BUTTOCKS_EXPOSED', 'FEMALE_BREAST_EXPOSED',
   'FEMALE_GENITALIA_EXPOSED', 'MALE_BREAST_EXPOSED', 'ANUS_EXPOSED', 'FEET_EXPOSED',

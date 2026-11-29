@@ -198,8 +198,13 @@ fun IntegrityScreen(onClose: () -> Unit) {
         }
         Spacer(Modifier.height(Sf.groupGap))
 
+        val attribution = stringResource(R.string.integrity10_model_attribution)
         InsetGroup(
-            footer = if (fingerprint.running) null else stringResource(R.string.integrity10_model_none_footer)
+            footer = if (fingerprint.running) {
+                attribution
+            } else {
+                stringResource(R.string.integrity10_model_none_footer) + "\n\n" + attribution
+            }
         ) {
             GroupRow(
                 title = stringResource(R.string.integrity10_model_file),
