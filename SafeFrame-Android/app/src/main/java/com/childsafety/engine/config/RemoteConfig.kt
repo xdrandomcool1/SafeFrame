@@ -26,7 +26,7 @@ object RemoteConfig {
 
     private lateinit var app: Context
     @Volatile private var nextFetchAt = Long.MAX_VALUE
-    @Volatile private var fetching = false
+    private val fetching = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val client by lazy {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
@@ -47,11 +47,11 @@ object RemoteConfig {
 
     /** Per analysed frame: one volatile compare; the fetch runs on its own thread when due. */
     fun maybeRefresh(now: Long) {
-        if (now < nextFetchAt || fetching) return
-        fetching = true
+        if (now < nextFetchAt) return
         nextFetchAt = now + RETRY_MS
+        if (!fetching.compareAndSet(false, true)) return
         Thread({
-            try { fetch() } catch (_: Exception) { } finally { fetching = false }
+            try { fetch() } catch (_: Exception) { } finally { fetching.set(false) }
         }, "SafeFrame-RemoteConfig").apply { isDaemon = true }.start()
     }
 

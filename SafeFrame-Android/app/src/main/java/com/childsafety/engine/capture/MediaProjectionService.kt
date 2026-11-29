@@ -175,6 +175,9 @@ class MediaProjectionService : Service() {
 
                 if (resultCode != 0 && resultData != null) {
                     try {
+                        // A second grant while capture is already up: release the old projection,
+                        // display, reader and processor first — startCapture would overwrite them.
+                        if (isServiceRunning) stopCapture()
                         startForegroundWithNotification()
                         startCapture(resultCode, resultData)
                         AppLogger.i("MediaProjectionService", "Started screen capture protection with profile: ${policyEngine.currentProfile.name}")

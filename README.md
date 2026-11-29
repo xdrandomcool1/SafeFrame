@@ -126,7 +126,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a fejlesztés feje: app **2.14.0** (versionCode 65, Wear 1065), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
+- **`main`**: a fejlesztés feje: app **2.14.1** (versionCode 66, Wear 1066), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
 - **Stabil kiadás** (amit a telefonok a reléről kapnak): app **2.10.1** (versionCode 60). Új verzió előbb canaryként megy ki a tesztelőtelefonra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.

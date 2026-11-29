@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -85,7 +86,13 @@ class RelayApi(
             }
         }
         if (!res.ok) throw RelayException(res.status, runCatching { res.json().optString("error") }.getOrDefault(""))
-        return res.json()
+        // A 2xx with a non-JSON body (proxy/CDN interstitial) must become a RelayException:
+        // raw JSONException is not an IOException and would escape every catch in SyncEngine.
+        return try {
+            res.json()
+        } catch (e: JSONException) {
+            throw RelayException(res.status, "parse")
+        }
     }
 
     private fun send(method: String, path: String, bytes: ByteArray?): HttpResponse {

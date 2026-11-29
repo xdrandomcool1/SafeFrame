@@ -107,7 +107,8 @@ class FamilyDnsService : VpnService() {
             try {
                 DatagramSocket().use { socket ->
                     // Outside the tunnel: the lookup goes to the resolver over the real network.
-                    if (!protect(socket)) return
+                    // A transient protect() failure must not abort both resolvers: try the next.
+                    if (!protect(socket)) return@use
                     socket.soTimeout = TIMEOUT_MS
                     socket.send(DatagramPacket(query, query.size, server, DnsPacket.DNS_PORT))
                     val response = ByteArray(MAX_ANSWER)

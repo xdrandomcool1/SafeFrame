@@ -617,8 +617,13 @@ class TemporalConfirm(private val capacity: Int = 64) {
     companion object {
         const val DEFAULT_MARGIN = 0.15f
         const val MATCH_IOU = 0.30f
-        /** Longer than the slowest scan frequency (one frame every 2 s) plus jitter. */
-        const val MAX_GAP_MS = 2_500L
+        /**
+         * Longer than the gap between two *analysed* frames. The slowest scan frequency is one
+         * frame every 2 s; on a static screen the 2.8.0 forced rescan makes that 4 s (2.14.1:
+         * raised from 2.5 s, which the 4 s rescan defeated — every analysed static frame looked
+         * "too far apart" and weak detections were never confirmed while the screen was still).
+         */
+        const val MAX_GAP_MS = 4_500L
 
         /** Sizes within this share of each other count as "the same box" for [scrolled]. */
         const val SCROLL_SIZE_TOLERANCE = 0.30f

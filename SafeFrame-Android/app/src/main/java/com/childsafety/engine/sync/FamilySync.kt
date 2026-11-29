@@ -140,7 +140,7 @@ object FamilySync {
     fun runSync(handle: (com.childsafety.engine.core.sync.Incoming) -> Unit): Boolean {
         ensureReady()
         val e = engine ?: return true
-        e.flush()
+        runCatching { e.flush() } // a malformed relay answer must not kill the worker
         if (family == null) return true
         return runCatching { e.pull(handle); true }.getOrDefault(false)
     }

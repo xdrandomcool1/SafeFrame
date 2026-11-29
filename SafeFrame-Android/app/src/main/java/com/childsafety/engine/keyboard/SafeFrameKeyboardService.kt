@@ -134,6 +134,10 @@ class SafeFrameKeyboardService : InputMethodService() {
             if (previous.category != category || previous.level < result.level) {
                 FamilyStore.recordSignal(SignalCategory.from(category), Severity.from(result.level))
             }
+            // The input view may not exist (selection moved with the IME hidden, hardware
+            // keyboard): the signal is still recorded, only the nudge UI is skipped. (2.14.1:
+            // touching nudgeText here used to crash the whole keyboard process.)
+            if (!::nudgeText.isInitialized) return
             val show = FamilyStore.state.value.keyboardNudges && acknowledgedText != textHash
             nudgeText.text = getString(nudgeMessage(category))
             showNudge(show)
@@ -265,11 +269,20 @@ class SafeFrameKeyboardService : InputMethodService() {
     }
 
     private inner class BackspaceRepeat : View.OnTouchListener {
+        private var key: View? = null
         private val repeat = object : Runnable {
-            override fun run() { deleteOne(); main.postDelayed(this, 60) }
+            override fun run() {
+                // 2.14.1: a rebuilt input view no longer ends the hold with ACTION_UP — the loop
+                // must not outlive the key it belongs to and delete from the next editor.
+                val k = key ?: return
+                if (!k.isAttachedToWindow) return
+                deleteOne()
+                main.postDelayed(this, 60)
+            }
         }
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, event: MotionEvent): Boolean {
+            key = v
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

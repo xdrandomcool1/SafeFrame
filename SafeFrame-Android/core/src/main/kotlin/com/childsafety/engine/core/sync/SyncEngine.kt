@@ -68,8 +68,13 @@ class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore {
     @Synchronized
     override fun load(): List<OutboxItem> {
         val a = read(outboxFile)?.optJSONArray("items") ?: return emptyList()
-        return (0 until a.length()).map { a.getJSONObject(it) }.map {
-            OutboxItem(envelopeFromJson(it.getJSONObject("envelope")), it.optInt("attempts"), it.optLong("nextAttemptAt"))
+        // A damaged row (truncated file, bad JSON) is dropped: it cannot be delivered anyway,
+        // and throwing here would wedge send/flush forever.
+        return (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val it = a.getJSONObject(i)
+                OutboxItem(envelopeFromJson(it.getJSONObject("envelope")), it.optInt("attempts"), it.optLong("nextAttemptAt"))
+            }.getOrNull()
         }
     }
 
@@ -178,18 +183,25 @@ class SyncEngine(
         var delivered = 0
         while (true) {
             val messages = api.fetch(s.familyId, cursor, PAGE).getJSONArray("messages")
+            var advanced = false
             for (i in 0 until messages.length()) {
-                val row = messages.getJSONObject(i)
-                cursor = maxOf(cursor, row.getLong("cursor"))
-                val env = envelopeFromJson(row.getJSONObject("envelope"))
-                if (env.id in seen || env.sender !in members || env.familyId != s.familyId) continue
-                val plain = runCatching { WireCrypto.open(s.familyKey, env) }.getOrNull() ?: continue
-                val message = runCatching { WireMessage.decode(plain) }.getOrNull() ?: continue
-                seen += env.id
-                handle(Incoming(env.id, env.sender, message))
-                delivered++
+                // One malformed row (bad cursor or envelope) must not wedge the family cursor:
+                // skip the row, keep the good ones — the same policy as an undecryptable envelope.
+                runCatching {
+                    val row = messages.getJSONObject(i)
+                    cursor = maxOf(cursor, row.getLong("cursor"))
+                    advanced = true
+                    val env = envelopeFromJson(row.getJSONObject("envelope"))
+                    if (env.id in seen || env.sender !in members || env.familyId != s.familyId) return@runCatching
+                    val plain = runCatching { WireCrypto.open(s.familyKey, env) }.getOrNull() ?: return@runCatching
+                    val message = runCatching { WireMessage.decode(plain) }.getOrNull() ?: return@runCatching
+                    seen += env.id
+                    handle(Incoming(env.id, env.sender, message))
+                    delivered++
+                }
             }
             if (messages.length() < PAGE) break
+            if (!advanced) break // a full page with no usable cursor: stop, not loop forever
         }
         state.setSeenIds(seen.toList().takeLast(MAX_SEEN).toSet())
         state.setCursor(cursor)

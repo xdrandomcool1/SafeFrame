@@ -51,6 +51,11 @@ class UsageGuardService : Service() {
     private var usageCheckedAt = 0L
     private var limitSignalDay = 0L
     private var ignored: Set<String> = emptySet()
+    // 2.14.1: the last app UsageStatsManager reported in front. queryEvents only looks back
+    // 5 minutes, so inside one app older than that no fresh ACTIVITY_RESUMED lands and the
+    // window goes empty — without this memory the daily limit, downtime, pause and category
+    // blocks would silently stop applying to the app already on screen.
+    private var lastForeground: String? = null
     private var syncedAt = 0L
     private var shownLeft: Int? = -1
     // 2.10.1 (from the family line): how much of today's screen-on time the protection covered,
@@ -109,8 +114,9 @@ class UsageGuardService : Service() {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (!power.isInteractive) {
             // 2.10.1: the screen is off, so the next tick starts a fresh coverage step instead of
-            // counting the time the phone slept.
+            // counting the time the phone slept. The app in front when it returns may differ.
             lastTickAt = 0L
+            lastForeground = null
             return IDLE_MS
         }
         // 2.10.1: the screen is on, so this tick's time goes to the coverage counter. It needs the
@@ -133,7 +139,9 @@ class UsageGuardService : Service() {
             syncedAt = now
             scope.launch { SyncRunner.run(this@UsageGuardService) }
         }
-        val pkg = repo.foregroundPackage(now) ?: return POLL_MS
+        val pkg = repo.foregroundPackage(now)?.also { lastForeground = it }
+            ?: lastForeground // 2.14.1: keep enforcing inside an app open longer than the 5-minute event window
+            ?: return POLL_MS
         if (pkg in ignored) return POLL_MS
 
         val block = LimitPolicy.decide(state, pkg, repo.categoryOf(pkg), usedMinutes, now)

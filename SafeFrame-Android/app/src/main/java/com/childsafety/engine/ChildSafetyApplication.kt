@@ -11,6 +11,14 @@ import java.io.StringWriter
 
 class ChildSafetyApplication : Application() {
 
+    /**
+     * Scope for work that must finish even if the screen that started it goes away (the
+     * "Minden adat törlése" wipe). Not tied to any activity's lifecycle.
+     */
+    val appScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+    )
+
     companion object {
         const val CHANNEL_ID = "child_safety_engine_channel"
         const val CHANNEL_NAME = "SafeFrame"

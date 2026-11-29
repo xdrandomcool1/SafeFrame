@@ -385,12 +385,15 @@ class MainActivity : ComponentActivity(), AppActions {
         LocationReporter.stop(this)
         // Erasing everything also lets SafeFrame be uninstalled again.
         com.childsafety.engine.security.UninstallProtection.deactivate(this)
-        lifecycleScope.launch {
+        // On the application scope: an activity-scoped coroutine would be cancelled if the user
+        // leaves mid-wipe, leaving admin off but the family key and signals still on the phone.
+        (application as ChildSafetyApplication).appScope.launch {
             // "Minden adat törlése": the relay forgets this device, then everything local goes.
             withContext(Dispatchers.IO) { FamilySync.eraseEverywhere() }
-            withContext(Dispatchers.Default) { securityManager.await().wipe() }
+            runCatching { securityManager.await().wipe() } // the activity's deferred may be cancelled
+                .onFailure { com.childsafety.engine.security.ParentalSecurityManager(applicationContext).wipe() }
             FamilyStore.wipe()
-            ChildSafetyApplication.clearLastCrash(this@MainActivity)
+            ChildSafetyApplication.clearLastCrash(applicationContext)
         }
     }
 }

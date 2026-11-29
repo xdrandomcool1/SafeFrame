@@ -60,7 +60,9 @@ object WatchBridge {
             pendingMinutes = pending?.minutes,
             pendingReason = pending?.reason?.let { app.getString(SyncNotifications.reasonRes(it)) },
             paused = s.pauseUntil > now,
-            bedtime = s.bedtimeFrom in 1..now,
+            // Same 16-hour bound as LimitPolicy.isDowntime: a pressed-early bedtime does not
+            // stay "active" on the watch forever after the phone has dropped it.
+            bedtime = s.bedtimeFrom in 1..now && now - s.bedtimeFrom < 16 * 3_600_000L,
             signalTitle = signal?.let { app.getString(SyncNotifications.signalRes(it.category)) + " · " + app.getString(SyncNotifications.severityRes(it.severity)) },
             signalTime = signal?.let { DateFormat.getTimeFormat(app).format(Date(it.atMillis)) },
             signalHigh = signal?.severity == Severity.HIGH,

@@ -153,9 +153,13 @@ object LimitPolicy {
      */
     fun streak(limits: Limits, week: List<Int>, now: Long): Int {
         var count = 0
+        val day = Calendar.getInstance().apply { timeInMillis = now }
         for (back in 1 until week.size) {
             val minutes = week[week.size - 1 - back]
-            val limit = dailyLimitFor(limits, now - back * 24 * 3_600_000L)
+            // Calendar days, not 24-hour steps: on the 25-hour DST day, now - back*24h can
+            // land on the same calendar date twice and judge a day by the wrong day's limit.
+            day.add(Calendar.DAY_OF_YEAR, -1)
+            val limit = dailyLimitFor(limits, day.timeInMillis)
             if (limit <= 0 || minutes > limit) break
             count++
         }

@@ -212,21 +212,25 @@ class ScreenFrameProcessor(
         }
 
         val bitmap = bufferPool.acquire()
-        try {
+        val copied = try {
             copyImageToBitmap(image, bitmap)
         } catch (e: IllegalStateException) {
             // Image was invalidated concurrently during screen-off or display transition
-            bufferPool.release(bitmap)
-            return
+            false
         } catch (e: Exception) {
-            bufferPool.release(bitmap)
-            return
+            false
         } finally {
             try {
                 image.close()
             } catch (e: Exception) {
                 // Ignore close exceptions
             }
+        }
+        if (!copied) {
+            // Nothing was copied: the bitmap still shows the previous frame. Drop it without
+            // advancing the throttle, so the next image is analysed at once.
+            bufferPool.release(bitmap)
+            return
         }
 
         lastProcessTimestamp = now
@@ -271,18 +275,23 @@ class ScreenFrameProcessor(
         return watched
     }
 
-    private fun copyImageToBitmap(image: Image, bitmap: Bitmap) {
+    /**
+     * Copies the image into [bitmap]. Returns false when nothing was copied: the pooled bitmap
+     * still holds the *previous* frame then, so the caller must drop it instead of analysing a
+     * stale screen (2.14.1 — a silent failure used to re-analyse the old frame as new).
+     */
+    private fun copyImageToBitmap(image: Image, bitmap: Bitmap): Boolean {
         val planes = try {
             image.planes
         } catch (e: Exception) {
-            return
+            return false
         }
-        if (planes.isNullOrEmpty()) return
-        val plane = planes[0] ?: return
+        if (planes.isNullOrEmpty()) return false
+        val plane = planes[0] ?: return false
         val buffer: ByteBuffer = try {
             plane.buffer
         } catch (e: Exception) {
-            return
+            return false
         }
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
@@ -313,6 +322,7 @@ class ScreenFrameProcessor(
             unpack.flip()
             bitmap.copyPixelsFromBuffer(unpack)
         }
+        return true
     }
 
     private fun processBitmap(bitmap: Bitmap, targetFps: Int) {

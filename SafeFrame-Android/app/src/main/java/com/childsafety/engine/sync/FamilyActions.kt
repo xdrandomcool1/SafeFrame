@@ -480,11 +480,16 @@ object FamilyActions {
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
                         childUsageAccess = if (b.has("usageAccess")) b.optBoolean("usageAccess") else s.childUsageAccess,
                         childName = cleanChildName(b.optString("childName")).ifBlank { s.childName },
-                        limits = s.limits.copy(dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)),
-                        bonusMinutes = b.optInt("bonusMinutes", s.bonusMinutes),
+                        // Mirror fields from the heartbeat, coerced like parseLimits: a buggy or
+                        // tampered child build cannot wedge the parent's mirror with absurd values.
+                        limits = s.limits.copy(
+                            dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)
+                                .coerceIn(0, Limits.MAX_LIMIT_MINUTES)
+                        ),
+                        bonusMinutes = b.optInt("bonusMinutes", s.bonusMinutes).coerceIn(0, Limits.MAX_LIMIT_MINUTES),
                         bonusDay = b.optLong("bonusDay", s.bonusDay),
-                        pauseUntil = b.optLong("pauseUntil", s.pauseUntil),
-                        bedtimeFrom = b.optLong("bedtimeFrom", s.bedtimeFrom)
+                        pauseUntil = b.optLong("pauseUntil", s.pauseUntil).coerceIn(0, now + 24 * 3_600_000L),
+                        bedtimeFrom = b.optLong("bedtimeFrom", s.bedtimeFrom).coerceIn(0, now + 3_600_000L)
                     )
                 }
                 usage(b.optInt("usedMinutes"), week)

@@ -235,9 +235,7 @@ class PreciseSpatialDetector(
      * Detects objects in the source bitmap.
      * Fail-closed: when inference or the model itself is unavailable, [SpatialDetectionResult.inferenceFailed]
      * is set so downstream policy can keep existing masks instead of treating the frame as safe.
-     */
-    @Synchronized
-    /**
+     *
      * 2.10.0 (competition): the same analysis, but every NMS survivor's decision trace is appended
      * to [lab] instead of being discarded. Used only by [DetectorLab] (the Proof Room).
      *
@@ -248,10 +246,15 @@ class PreciseSpatialDetector(
      *    a photo confirming or poisoning a live box would change real masking behaviour);
      *  - it reports every candidate, including the ones under the class threshold, because the
      *    point of the screen is to show the skips too.
+     *
+     * Both overloads are @Synchronized (2.14.1): close() can otherwise free the lane bitmaps while
+     * a caller is mid-frame — the lab path used to serialize while the live path did not.
      */
+    @Synchronized
     fun detect(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult =
         detectInternal(srcBitmap, lab)
 
+    @Synchronized
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
 
     private fun detectInternal(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
