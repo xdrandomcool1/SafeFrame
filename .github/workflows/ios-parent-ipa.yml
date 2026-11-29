@@ -1,0 +1,72 @@
+# SafeFrame Szülő (iOS parent app): package tests + unsigned IPA on a GitHub macOS runner.
+# Same steps as the Codemagic `ios-parent` workflow (codemagic.yaml), without the simulator screenshots.
+# The IPA is only ad-hoc signed; Sideloadly / AltStore re-sign it with the user's Apple ID.
+#
+# Optional repository secret SAFEFRAME_API_BASE_URL (the relay, same value as the Android build).
+# Without it the app asks for the relay address on the welcome screen.
+name: iOS parent IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "SafeFrame-iOS-Parent/**"
+      - "docs/test-vectors/**"
+      - ".github/workflows/ios-parent-ipa.yml"
+
+concurrency:
+  group: ios-parent-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version && swift --version
+
+      - name: SafeFrameParentKit tests
+        working-directory: SafeFrame-iOS-Parent/SafeFrameParentKit
+        run: swift test
+
+      - name: Generate Xcode project (XcodeGen)
+        working-directory: SafeFrame-iOS-Parent
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Archive for iPhone (unsigned)
+        working-directory: SafeFrame-iOS-Parent
+        env:
+          SAFEFRAME_API_BASE_URL: ${{ secrets.SAFEFRAME_API_BASE_URL }}
+        run: |
+          if [ -z "$SAFEFRAME_API_BASE_URL" ]; then
+            echo "::warning::SAFEFRAME_API_BASE_URL is empty - the app asks for the relay address on first start."
+          fi
+          set -o pipefail
+          xcodebuild archive -quiet \
+            -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/SafeFrameParent.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL"
+
+      - name: Package IPA
+        working-directory: SafeFrame-iOS-Parent
+        run: |
+          mkdir -p build/ipa && rm -rf build/Payload && mkdir -p build/Payload
+          cp -R build/SafeFrameParent.xcarchive/Products/Applications/SafeFrameParent.app build/Payload/
+          codesign -f -s - build/Payload/SafeFrameParent.app
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Payload/SafeFrameParent.app/Info.plist)
+          (cd build && zip -qry "ipa/SafeFrame-Szulo-v$VERSION.ipa" Payload)
+          ls -la build/ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SafeFrame-Szulo-ipa
+          path: SafeFrame-iOS-Parent/build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30

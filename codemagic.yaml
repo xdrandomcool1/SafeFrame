@@ -1,9 +1,9 @@
-# SafeFrame CI/CD (Android app + Wear OS app, relay backend). Secrets live only in Codemagic
-# environment groups (names below), never here.
+# SafeFrame CI/CD (Android app + Wear OS app, iOS parent app, relay backend). Secrets live only
+# in Codemagic environment groups (names below), never here.
 #
 # Environment groups:
-#   safeframe_ios     : SAFEFRAME_API_BASE_URL, read by app/build.gradle.kts (the group keeps its
-#                       historic name so the existing Codemagic setup keeps working)
+#   safeframe_ios     : SAFEFRAME_API_BASE_URL, read by app/build.gradle.kts and by the iOS parent
+#                       app (SafeFrame-iOS-Parent/project.yml); both must point at the same relay
 #   android_signing   : SAFEFRAME_KEYSTORE_BASE64, SAFEFRAME_KEYSTORE_PASSWORD,
 #                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD,
 #                       2.6.0 key rotation: SAFEFRAME_NEXT_KEYSTORE_BASE64, SAFEFRAME_NEXT_KEYSTORE_PASSWORD,
@@ -72,6 +72,65 @@ workflows:
           python tools/eval/benign_eval.py -n 150 --model fp32 --seed 2026 --max-false-rate 0.13
     artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
+
+  ios-parent:
+    name: iOS · SafeFrame Szülő – tests + unsigned IPA (Sideloadly / AltStore, free Apple ID)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      groups: [safeframe_ios]   # only SAFEFRAME_API_BASE_URL is needed here
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: "*"
+    when:
+      changeset:
+        includes:
+          - SafeFrame-iOS-Parent/
+          - docs/test-vectors/
+          - codemagic.yaml
+    scripts:
+      - name: SafeFrameParentKit tests (shared vectors, wire format, demo child)
+        script: cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test
+      - name: Generate Xcode project (XcodeGen)
+        script: |
+          brew install xcodegen
+          cd SafeFrame-iOS-Parent && xcodegen generate
+      - name: Archive for iPhone (unsigned)
+        script: |
+          cd SafeFrame-iOS-Parent
+          if [ -z "$SAFEFRAME_API_BASE_URL" ]; then
+            echo "WARNING: SAFEFRAME_API_BASE_URL is empty – the app asks for the relay address on first start."
+          fi
+          set -o pipefail
+          xcodebuild archive \
+            -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
+            -destination "generic/platform=iOS" -archivePath build/SafeFrameParent.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
+            | xcpretty
+      - name: Simulator screenshots (demo mode, every tab)
+        script: |
+          cd SafeFrame-iOS-Parent
+          set -o pipefail
+          xcodebuild build -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO | xcpretty
+          python3 ../tools/screens/ios_screens.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens/ios
+      - name: Package IPA
+        script: |
+          cd SafeFrame-iOS-Parent
+          mkdir -p build/ipa && rm -rf build/Payload && mkdir -p build/Payload
+          cp -R build/SafeFrameParent.xcarchive/Products/Applications/SafeFrameParent.app build/Payload/
+          # Ad-hoc signature only; Sideloadly / AltStore re-sign it with the user's Apple ID.
+          codesign -f -s - build/Payload/SafeFrameParent.app
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Payload/SafeFrameParent.app/Info.plist)
+          (cd build && zip -qry "ipa/SafeFrame-Szulo-v$VERSION.ipa" Payload)
+          ls -la build/ipa
+    artifacts:
+      - SafeFrame-iOS-Parent/build/ipa/*.ipa
+      - SafeFrame-iOS-Parent/build/screens/ios/*.png
 
   backend:
     name: Backend · lint, tests (Postgres), image

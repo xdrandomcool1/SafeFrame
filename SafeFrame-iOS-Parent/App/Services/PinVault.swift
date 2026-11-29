@@ -1,0 +1,71 @@
+import Foundation
+import LocalAuthentication
+import SafeFrameParentKit
+
+/// The family PIN on this iPhone. Only the PBKDF2 record is kept (Keychain); the child's Android
+/// phone sends it right after pairing, so the iPhone opens with the same PIN. Face ID can stand in
+/// for the PIN on this phone; changing the PIN always needs the PIN.
+enum PinVault {
+    static var record: PinRecord? { Keychain.get(PinRecord.self, .pin) }
+    static var isSet: Bool { record != nil }
+
+    enum Check: Equatable { case ok, wrong, locked(seconds: Int), noPin }
+
+    static func check(_ pin: String, now: Int64 = Date().millis) async -> Check {
+        guard let r = record else { return .noPin }
+        var lock = Keychain.get(PinLockout.self, .pinLockout) ?? PinLockout()
+        let left = lock.remainingSeconds(now: now)
+        if left > 0 { return .locked(seconds: left) }
+        let ok = await Task.detached(priority: .userInitiated) { r.matches(pin) }.value
+        if ok {
+            Keychain.put(PinLockout(), .pinLockout)
+            return .ok
+        }
+        lock.fail(now: now)
+        Keychain.put(lock, .pinLockout)
+        let wait = lock.remainingSeconds(now: now)
+        return wait > 0 ? .locked(seconds: wait) : .wrong
+    }
+
+    /// Sets a new PIN here; returns the record to send to the family.
+    static func set(_ pin: String) async -> PinRecord {
+        let r = await Task.detached(priority: .userInitiated) { PinRecord.make(pin: pin, now: Date().millis) }.value
+        Keychain.put(r, .pin)
+        Keychain.put(PinLockout(), .pinLockout)
+        return r
+    }
+
+    /// A PIN set on another family phone; kept only if it is newer.
+    @discardableResult
+    static func adopt(_ incoming: PinRecord) -> Bool {
+        guard let newest = PinRecord.newest(current: record, incoming: incoming) else { return false }
+        Keychain.put(newest, .pin)
+        Keychain.put(PinLockout(), .pinLockout)
+        return true
+    }
+
+    static func wipe() {
+        Keychain.delete(.pin)
+        Keychain.delete(.pinLockout)
+    }
+
+    // MARK: Face ID
+
+    static var biometryName: String? {
+        let ctx = LAContext()
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
+        switch ctx.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default: return nil
+        }
+    }
+
+    static func unlockWithBiometrics() async -> Bool {
+        let ctx = LAContext()
+        ctx.localizedFallbackTitle = "PIN-kód"
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return false }
+        return (try? await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "A szülői nézet megnyitása")) ?? false
+    }
+}
