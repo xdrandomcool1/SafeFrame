@@ -158,3 +158,5 @@ python tools/eval/benign_eval.py --dir tools/eval/screens -n 0   # valódi képe
 - A „Minden adat törlése” a telefonon és a relén is töröl.
 
 Részletek: [docs/PRIVACY.md](docs/PRIVACY.md).
+
+
