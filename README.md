@@ -11,7 +11,7 @@ Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, am
 
 ---
 
-## Mit tud?
+## Mit tud?.
 
 | | Gyerek telefonja | Szülő telefonja |
 | --- | --- | --- |
