@@ -224,6 +224,8 @@ disagree about what a version number means.
 `https://safeframe.csg.technology/` is served by the relay itself (`web/`, in the image). It shows
 the current version, the size and the SHA-256, and links to `/app/android/universal/<versionCode>`.
 `GET /app/android/download` is the JSON behind it.
+Since relay 1.11.1 the page and `/adatvedelem` use their own design and scripts (`web/static/site.css`,
+`site.js`, `img/`, fonts Inter and Anton under the OFL); see GEMINI.md §15.
 
 Deploy it like any relay change (`scripts/deploy-relay.sh`), then add a public hostname
 `safeframe.csg.technology` → `HTTP` → `api:8080` on the same tunnel. No new container: the site and
