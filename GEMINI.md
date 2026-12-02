@@ -238,11 +238,12 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   `gradle/rotate-signing.gradle` (`ext.apkCopyDirs`), because `doLast` runs *before*
   `rotateReleaseSigning`. Until 2.9.0 the copy handed to parents was an old-key-only APK, which a
   2.6.0+ phone refuses. Debug builds still copy from `assembleDebug`.
-- **Website** (`SafeFrame-Backend/web/`, served by the relay): `/` is the download page (version,
-  size, SHA-256, one button), `/admin` is the upload page (token in `localStorage`). Same design
-  system as the app (docs/DESIGN_SYSTEM.md): night navy, static curtain, glass frames, Instrument
-  Serif + JetBrains Mono, white pills, coral accent, no animation. Fonts are copied from
-  `app/src/main/res/font` into `web/static/fonts`.
+- **Website** (`SafeFrame-Backend/web/`, served by the relay): `/` is the landing and download page,
+  `/admin` is the upload page (token in `localStorage`). Since relay 1.11.1 `/` and `/adatvedelem`
+  have their own web design (`static/site.css`, `static/site.js`, `static/img/`): dark moss green,
+  sand and terracotta, Inter + Anton (self-hosted, OFL), scroll animations that switch off with
+  reduced motion or without JavaScript. This is deliberately not the app's design system. `/admin`,
+  `/allapot` and the no-release page still use `static/style.css` (the navy app style).
 - **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
   `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
   serves the all-ABI APK.

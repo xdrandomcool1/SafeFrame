@@ -5,181 +5,213 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SafeFrame — adatvédelem</title>
 <meta name="description" content="Mit tárol a SafeFrame szervere és mit nem: titkosított borítékok 7 napos élettartammal, eszköz-nyilvántartás. Üzenet, kép és képernyő soha.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#03050F">
-<link rel="stylesheet" href="/static/style.css">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#F8F6EE">
+<link rel="stylesheet" href="/static/site.css">
 </head>
-<body>
-<div class="wrap">
+<body class="doc">
 
-  <header class="top">
-    <a class="brand" href="/">
-      <span class="mark" aria-hidden="true"><span></span></span>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#tartalom">Ugrás a tartalomhoz</a>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="nav" aria-label="Fejléc">
+  <div class="container nav__in">
+    <a class="brand" href="/" aria-label="SafeFrame, kezdőlap">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
       <b>SafeFrame</b>
     </a>
-    <a class="chip" href="/">Letöltő oldal →</a>
-  </header>
+    <a class="chip nav__back" href="/">Letöltő oldal →</a>
+  </div>
+</header>
 
-  <main>
-    <p class="eyebrow">Adatvédelem</p>
-    <h1>A szerver <em>nem tudja</em>, mi van a borítékban.</h1>
-    <p class="lede">
-      A SafeFrame szervere egy továbbító: a család telefonjai között menő üzeneteket titkosítva
-      tárolja, és amint minden címzett letöltötte őket, törli. Ez az oldal pontosan felsorolja, mi
-      kerül a szerverre, és mi nem. A részletes, angol nyelvű leírás a
-      <code class="mono">docs/PRIVACY.md</code> fájlban van; ez a lap annak a magyar összefoglalója.
+<div class="deco" aria-hidden="true">
+  <img class="branch branch--h1" src="/static/img/shadow.webp" alt="" width="900" height="698" decoding="async">
+</div>
+
+<main id="tartalom" class="container doc__main">
+  <p class="label">Adatvédelem</p>
+  <h1 class="doc__title">A szerver <em>nem tudja</em>, mi van a borítékban.</h1>
+  <p class="doc__lede">
+    A SafeFrame szervere egy továbbító: a család telefonjai között menő üzeneteket titkosítva
+    tárolja, és amint minden címzett letöltötte őket, törli. Ez az oldal pontosan felsorolja, mi
+    kerül a szerverre, és mi nem. A részletes, angol nyelvű leírás a
+    <code class="mono">docs/PRIVACY.md</code> fájlban van; ez a lap annak a magyar összefoglalója.
+  </p>
+
+  <section class="doc-card doc-card--green" aria-labelledby="never-title">
+    <p class="label label--sm label--light">Ami soha nem megy fel</p>
+    <h2 id="never-title">A tartalom a telefonon marad.</h2>
+    <ul class="plain">
+      <li><b>Üzenetek és minden, amit beírtak.</b> A billentyűzet-ellenőrzés a készüléken fut, és
+        csak egy kategóriát, egy súlyosságot meg egy időpontot jegyez meg.</li>
+      <li><b>Képernyőkép, képernyő, fotó, videó.</b> A képernyővédelmi AI a készülék memóriájában
+        elemzi a képkockákat, majd eldobja őket: semmi nem mentődik el és nem megy fel.</li>
+      <li><b>Helyelőzmények.</b> Csak a legfrissebb pozíció megy át, a szerver semmit nem tart
+        meg belőle, és a szülő telefonja is csak a legutóbbit őrzi.</li>
+      <li><b>Jelszavak.</b> A jelszómezőket a billentyűzet kihagyja.</li>
+      <li><b>Melyik app van nyitva és mennyi ideig.</b> A szülő csak a mai összes percet kapja meg.</li>
+    </ul>
+    <p class="doc-card__after">
+      A családi telefonok között csak végponttól végpontig titkosított jelzések és kérések
+      mennek. Minden üzenetet a családi kulcs zár le (ChaCha20-Poly1305), amit kizárólag a
+      párosított készülékek ismernek. A kulcs párosításkor cserélődik (X25519 + HKDF), egy
+      négyemojis kód és a szülői PIN igazolja.
     </p>
+  </section>
 
-    <section class="frame paper" aria-labelledby="never-title">
-      <div class="inner">
-        <p class="card-label">Ami soha nem megy fel</p>
-        <h2 id="never-title">A tartalom a telefonon marad.</h2>
-        <ul class="plain">
-          <li><b>Üzenetek és minden, amit beírtak.</b> A billentyűzet-ellenőrzés a készüléken fut, és
-            csak egy kategóriát, egy súlyosságot meg egy időpontot jegyez meg.</li>
-          <li><b>Képernyőkép, képernyő, fotó, videó.</b> A képernyővédelmi AI a készülék memóriájában
-            elemzi a képkockákat, majd eldobja őket: semmi nem mentődik el és nem megy fel.</li>
-          <li><b>Helyelőzmények.</b> Csak a legfrissebb pozíció megy át, a szerver semmit nem tart
-            meg belőle, és a szülő telefonja is csak a legutóbbit őrzi.</li>
-          <li><b>Jelszavak.</b> A jelszómezőket a billentyűzet kihagyja.</li>
-          <li><b>Melyik app van nyitva és mennyi ideig.</b> A szülő csak a mai összes percet kapja meg.</li>
-        </ul>
-        <p style="color: var(--paper-2); font-size: 15px; margin: 18px 0 0;">
-          A családi telefonok között csak végponttól végpontig titkosított jelzések és kérések
-          mennek. Minden üzenetet a családi kulcs zár le (ChaCha20-Poly1305), amit kizárólag a
-          párosított készülékek ismernek. A kulcs párosításkor cserélődik (X25519 + HKDF), egy
-          négyemojis kód és a szülői PIN igazolja.
-        </p>
-      </div>
+  <section class="doc-card" aria-labelledby="stores-title">
+    <p class="label label--sm">Ami a szerveren van</p>
+    <h2 id="stores-title">Ennyi, és semmi több.</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Adat</th>
+            <th scope="col">Mi ez</th>
+            <th scope="col">Meddig él</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Eszköz</th>
+            <td>eszköz-azonosító (egy nyilvános kulcs hashtje), nyilvános kulcsok, platform,
+              push token</td>
+            <td>amíg az eszköz regisztrálva van; a törlés azonnal eltávolítja</td>
+          </tr>
+          <tr>
+            <th scope="row">Családtagság</th>
+            <td>mely eszköz-azonosítók tartoznak össze, és ki szülő, ki gyerek</td>
+            <td>amíg a tagság fennáll</td>
+          </tr>
+          <tr>
+            <th scope="row">Párosítás</th>
+            <td>a hatjegyű kód hashtje (nem a kód), egyszer használatos</td>
+            <td>10 perc</td>
+          </tr>
+          <tr>
+            <th scope="row">Titkosított boríték</th>
+            <td>a titkosított tartalom, család- és küldő-azonosító, üzenet-azonosító, időpont</td>
+            <td>amíg minden címzett le nem töltötte, de legkésőbb 7 nap</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="doc-card__after">
+      Az adatbázisban nincs név, nincs perc, nincs kategória, nincs szöveg és nincs IP-cím. A
+      naplók csak a metódust, az útvonalat és a státuszkódot tartalmazzák. Nincs fiók és nincs
+      jelszó, nincs analitika, nincs hirdetés és nincs harmadik féltől származó követő. Az
+      egyetlen kivétel a lenti, kikapcsolt szülői fiók: az is csak akkor jön létre, ha a szülő
+      bekapcsolja.
+    </p>
+    <p class="doc-card__after">
+      Értesítés csak akkor megy ki, ha a build tartalmaz Firebase-projektet: az ébresztő a család
+      azonosítóját, egy kurzort és a titkosított tartalmat viszi. Google a push tokent és az
+      ébresztések idejét látja, a tartalmat soha. Push nélkül az appok maguk kérdeznek, és semmi
+      nem megy Google-hoz vagy Apple-höz.
+    </p>
+    <p class="doc-card__after">
+      A letöltő oldalon látható szám egyetlen dologból jön: hányszor indult el innen egy APK
+      letöltése. Pár szám egyetlen fájlban (összesen, ebből önfrissítés és letöltő oldal, a
+      mérés kezdete és az utolsó írás ideje), személyhez nem köthető módon: nincs mögötte
+      látogató, eszköz vagy cím.
+    </p>
+    <p class="doc-card__after">
+      A „Hol van?” térképét a szülő telefonja rajzolja: az OpenStreetMap csempéit a
+      tile.openstreetmap.org-ról tölti le (az a szerver a megnézett területet látja, azt nem, ki
+      és miért). A gyerek telefonja soha nem tölt térképcsempét, és a Wear óra sem ér el
+      hálózatot: a párosított telefon adja át neki a saját képernyőjét.
+    </p>
+  </section>
+
+  <div class="doc-pair">
+    <section class="doc-card doc-card--sand">
+      <p class="label label--sm">Kikapcsolva, alapból</p>
+      <h2>Detekciós napló</h2>
+      <p>
+        Csak a szülő kapcsolhatja be, a gyerek telefonján, PIN mögött, a küszöbök
+        beállításához. A gyerek látja, hogy be van-e kapcsolva.
+      </p>
+      <p>
+        Ilyenkor 30 másodpercenként számok mennek fel: időpont, az elől lévő app csomagneve, a
+        modell osztálya és pontszáma, a keret mérete a képernyőhöz képest, hogy el lett-e
+        takarva, a bőrszín-arány egyetlen számként, hány csempében történt az elemzés, és hogy
+        miért nem történt takarás. Ezen felül a telefon típusa, és percenként az elemzési idő, az
+        akkumulátor hőmérséklete és hogy egy csempére váltott-e. A szerver a fájlokat 30 napig
+        őrzi, és az összesítést csak saját magán mutatja. <b>Soha nem pixel, képernyőkép, szöveg.</b>
+        Kikapcsolva a telefon abbahagyja a küldést, és eldobja, ami még nem ment el.
+      </p>
     </section>
-
-    <section class="section frame" aria-labelledby="stores-title">
-      <div class="inner">
-        <p class="card-label">Ami a szerveren van</p>
-        <h2 id="stores-title">Ennyi, és semmi több.</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Adat</th>
-              <th scope="col">Mi ez</th>
-              <th scope="col">Meddig él</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Eszköz</th>
-              <td>eszköz-azonosító (egy nyilvános kulcs hashtje), nyilvános kulcsok, platform,
-                push token</td>
-              <td>amíg az eszköz regisztrálva van; a törlés azonnal eltávolítja</td>
-            </tr>
-            <tr>
-              <th scope="row">Családtagság</th>
-              <td>mely eszköz-azonosítók tartoznak össze, és ki szülő, ki gyerek</td>
-              <td>amíg a tagság fennáll</td>
-            </tr>
-            <tr>
-              <th scope="row">Párosítás</th>
-              <td>a hatjegyű kód hashtje (nem a kód), egyszer használatos</td>
-              <td>10 perc</td>
-            </tr>
-            <tr>
-              <th scope="row">Titkosított boríték</th>
-              <td>a titkosított tartalom, család- és küldő-azonosító, üzenet-azonosító, időpont</td>
-              <td>amíg minden címzett le nem töltötte, de legkésőbb 7 nap</td>
-            </tr>
-          </tbody>
-        </table>
-        <p style="color: var(--ink-2); font-size: 15px; margin: 18px 0 0;">
-          Az adatbázisban nincs név, nincs perc, nincs kategória, nincs szöveg és nincs IP-cím. A
-          naplók csak a metódust, az útvonalat és a státuszkódot tartalmazzák. Nincs fiók és nincs
-          jelszó, nincs analitika, nincs hirdetés és nincs harmadik féltől származó követő. Az
-          egyetlen kivétel a lenti, kikapcsolt szülői fiók: az is csak akkor jön létre, ha a szülő
-          bekapcsolja.
-        </p>
-        <p style="color: var(--ink-2); font-size: 15px; margin: 12px 0 0;">
-          Értesítés csak akkor megy ki, ha a build tartalmaz Firebase-projektet: az ébresztő a család
-          azonosítóját, egy kurzort és a titkosított tartalmat viszi. Google a push tokent és az
-          ébresztések idejét látja, a tartalmat soha. Push nélkül az appok maguk kérdeznek, és semmi
-          nem megy Google-hoz vagy Apple-höz.
-        </p>
-        <p style="color: var(--ink-2); font-size: 15px; margin: 12px 0 0;">
-          A letöltő oldalon látható szám egyetlen dologból jön: hányszor indult el innen egy APK
-          letöltése. Pár szám egyetlen fájlban (összesen, ebből önfrissítés és letöltő oldal, a
-          mérés kezdete és az utolsó írás ideje), személyhez nem köthető módon: nincs mögötte
-          látogató, eszköz vagy cím.
-        </p>
-        <p style="color: var(--ink-2); font-size: 15px; margin: 12px 0 0;">
-          A „Hol van?” térképét a szülő telefonja rajzolja: az OpenStreetMap csempéit a
-          tile.openstreetmap.org-ról tölti le (az a szerver a megnézett területet látja, azt nem, ki
-          és miért). A gyerek telefonja soha nem tölt térképcsempét, és a Wear óra sem ér el
-          hálózatot: a párosított telefon adja át neki a saját képernyőjét.
-        </p>
-      </div>
+    <section class="doc-card doc-card--sand">
+      <p class="label label--sm">Szintén kikapcsolva, alapból</p>
+      <h2>Szülői fiók</h2>
+      <p>
+        Google-bejelentkezés, csak a szülő telefonján, egyetlen célra: hogy egy új szülői
+        telefonon visszakapjátok a családot. A gyerek soha nem jelentkezik be.
+      </p>
+      <p>
+        A szerver a Google-azonosító hashtjét, az eszköz kapcsolatát és családonként egy
+        biztonsági mentést tárol: a családi kulcsot, egy 12 karakteres visszaállító kódból
+        származtatott kulccsal lezárva (PBKDF2, 600 000 kör). A kód egyszer látszik a telefonon,
+        és nem hagyja el azt; a szerver a mentést nem tudja kinyitni. E-mail, név és fotó nem
+        kerül a szerverre. A „Kilépés és mentés törlése” és a „Minden adat törlése” törli a
+        fiók-kapcsolatot és a mentéseket.
+      </p>
     </section>
+  </div>
 
-    <section class="section grid two">
-      <div class="frame">
-        <div class="inner">
-          <p class="card-label">Kikapcsolva, alapból</p>
-          <h2>Detekciós napló</h2>
-          <p style="color: var(--ink-2); font-size: 15px; margin: 0 0 12px;">
-            Csak a szülő kapcsolhatja be, a gyerek telefonján, PIN mögött, a küszöbök
-            beállításához. A gyerek látja, hogy be van-e kapcsolva.
-          </p>
-          <p style="color: var(--ink-2); font-size: 15px; margin: 0;">
-            Ilyenkor 30 másodpercenként számok mennek fel: időpont, az elől lévő app csomagneve, a
-            modell osztálya és pontszáma, a keret mérete a képernyőhöz képest, hogy el lett-e
-            takarva, a bőrszín-arány egyetlen számként, hány csempében történt az elemzés, és hogy
-            miért nem történt takarás. Ezen felül a telefon típusa, és percenként az elemzési idő, az
-            akkumulátor hőmérséklete és hogy egy csempére váltott-e. A szerver a fájlokat 30 napig
-            őrzi, és az összesítést csak saját magán mutatja. <b>Soha nem pixel, képernyőkép, szöveg.</b>
-            Kikapcsolva a telefon abbahagyja a küldést, és eldobja, ami még nem ment el.
-          </p>
-        </div>
-      </div>
-      <div class="frame">
-        <div class="inner">
-          <p class="card-label">Szintén kikapcsolva, alapból</p>
-          <h2>Szülői fiók</h2>
-          <p style="color: var(--ink-2); font-size: 15px; margin: 0 0 12px;">
-            Google-bejelentkezés, csak a szülő telefonján, egyetlen célra: hogy egy új szülői
-            telefonon visszakapjátok a családot. A gyerek soha nem jelentkezik be.
-          </p>
-          <p style="color: var(--ink-2); font-size: 15px; margin: 0;">
-            A szerver a Google-azonosító hashtjét, az eszköz kapcsolatát és családonként egy
-            biztonsági mentést tárol: a családi kulcsot, egy 12 karakteres visszaállító kódból
-            származtatott kulccsal lezárva (PBKDF2, 600 000 kör). A kód egyszer látszik a telefonon,
-            és nem hagyja el azt; a szerver a mentést nem tudja kinyitni. E-mail, név és fotó nem
-            kerül a szerverre. A „Kilépés és mentés törlése” és a „Minden adat törlése” törli a
-            fiók-kapcsolatot és a mentéseket.
-          </p>
-        </div>
-      </div>
-    </section>
+  <section class="doc-card" aria-labelledby="erase-title">
+    <p class="label label--sm">Törlés</p>
+    <h2 id="erase-title">Egy gombbal eltűnik.</h2>
+    <p>
+      A „Minden adat törlése” a Beállításokban törli a szerverről az eszközt és a családtagságot,
+      utána a telefonon minden adatot, kulcsot, a PIN-t és a párosítást. A párosítás bontása
+      eltávolítja a tagságot a szerverről és a családi kulcsot a telefonról.
+    </p>
+    <p>
+      A részletes leírás: <code class="mono">docs/PRIVACY.md</code> a forráskódban.
+    </p>
+    <div class="actions">
+      <a class="btn btn--ghost" href="/">Vissza a letöltő oldalra</a>
+    </div>
+  </section>
+</main>
 
-    <section class="section frame" aria-labelledby="erase-title">
-      <div class="inner">
-        <p class="card-label">Törlés</p>
-        <h2 id="erase-title">Egy gombbal eltűnik.</h2>
-        <p style="color: var(--ink-2); font-size: 15px; margin-top: 0;">
-          A „Minden adat törlése” a Beállításokban törli a szerverről az eszközt és a családtagságot,
-          utána a telefonon minden adatot, kulcsot, a PIN-t és a párosítást. A párosítás bontása
-          eltávolítja a tagságot a szerverről és a családi kulcsot a telefonról.
-        </p>
-        <p style="color: var(--ink-2); font-size: 15px;">
-          A részletes leírás: <code class="mono">docs/PRIVACY.md</code> a forráskódban.
-        </p>
-        <div class="actions">
-          <a class="btn ghost" href="/">Vissza a letöltő oldalra</a>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
+<footer class="doc__foot">
+  <div class="container doc__foot-in">
     <span>© 2026 CSG Technology</span>
     <span><a href="/">Letöltés</a> · <a href="/allapot">Rendszerállapot</a></span>
-  </footer>
-</div>
+  </div>
+  <svg class="wordmark wordmark--doc" viewBox="0 -14 4882 1028" aria-hidden="true">
+    <defs>
+      <linearGradient id="wm-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="4882" y2="0">
+        <stop offset="0" stop-color="#1f2a22"/>
+        <stop offset=".36" stop-color="#2e3a2f"/>
+        <stop offset=".7" stop-color="#5a6d4d"/>
+        <stop offset="1" stop-color="#8b9c79"/>
+      </linearGradient>
+    </defs>
+    <!-- Letterforms: Anton by Vernon Adams (SIL Open Font License 1.1), converted to paths. -->
+    <g fill="url(#wm-grad)">
+      <g class="wm-l" style="--i:0"><path d="M258 1009.1Q121 1009.1 60.5 940.9Q0 872.7 0 723.9V626.1H197.7V751.1Q197.7 785.8 208.2 805.4Q218.8 825 244.9 825Q272.2 825 282.7 809.1Q293.2 793.2 293.2 756.8Q293.2 710.8 284.1 679.8Q275 648.9 252.6 620.7Q230.1 592.6 190.3 555.1L100.6 469.9Q0 375 0 252.8Q0 125 59.4 58Q118.8 -9.1 231.2 -9.1Q368.8 -9.1 426.4 64.2Q484.1 137.5 484.1 286.9H280.7V218.2Q280.7 197.7 269 186.4Q257.4 175 237.5 175Q213.6 175 202.6 188.4Q191.5 201.7 191.5 222.7Q191.5 243.7 202.8 268.2Q214.2 292.6 247.7 324.4L363.1 435.2Q397.7 468.2 426.7 504.8Q455.7 541.5 473.3 590.1Q490.9 638.6 490.9 708.5Q490.9 849.4 438.9 929.3Q386.9 1009.1 258 1009.1Z"/></g>
+      <g class="wm-l" style="--i:1"><path d="M524.1 1000 620.7 -0H959.9L1054.8 1000H865.6L851.4 838.6H730.9L718.4 1000ZM745.1 679H836L792.3 170.5H783.2Z"/></g>
+      <g class="wm-l" style="--i:2"><path d="M1110.2 1000V-0H1510.2V194.9H1311.3V354H1499.9V546.6H1311.3V1000Z"/></g>
+      <g class="wm-l" style="--i:3"><path d="M1568.4 1000V-0H1968.4V193.2H1771.8V388.1H1960.4V576.1H1771.8V805.1H1981.4V1000Z"/></g>
+      <g class="wm-l" style="--i:4"><path d="M2041.3 1000V-0H2441.3V194.9H2242.5V354H2431.1V546.6H2242.5V1000Z"/></g>
+      <g class="wm-l" style="--i:5"><path d="M2499.5 1000V-0H2806.4Q2883.1 -0 2922.3 34.9Q2961.5 69.9 2974.8 132.7Q2988.2 195.5 2988.2 280.1Q2988.2 361.9 2967.4 410.8Q2946.7 459.7 2889.3 478.4Q2936.5 488.1 2955.5 525.3Q2974.5 562.5 2974.5 621.6V1000H2777.4V608.5Q2777.4 564.8 2759.5 554.3Q2741.6 543.8 2701.8 543.8V1000ZM2703 370.5H2751.2Q2792.7 370.5 2792.7 280.1Q2792.7 221.6 2783.6 203.4Q2774.5 185.2 2749.5 185.2H2703Z"/></g>
+      <g class="wm-l" style="--i:6"><path d="M3020.8 1000 3117.4 -0H3456.6L3551.5 1000H3362.3L3348.1 838.6H3227.6L3215.1 1000ZM3241.8 679H3332.8L3289 170.5H3279.9Z"/></g>
+      <g class="wm-l" style="--i:7"><path d="M3606.9 1000V-0H3911.4L3995.5 609.7L4079 -0H4386.4V1000H4203.5V279.5L4088.7 1000H3909.1L3787.5 279.5V1000Z"/></g>
+      <g class="wm-l" style="--i:8"><path d="M4469 1000V-0H4869V193.2H4672.5V388.1H4861.1V576.1H4672.5V805.1H4882.1V1000Z"/></g>
+    </g>
+  </svg>
+</footer>
 </body>
 </html>

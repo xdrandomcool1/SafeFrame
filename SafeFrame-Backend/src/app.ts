@@ -19,7 +19,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.11.0';
+export const VERSION = '1.11.1';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
