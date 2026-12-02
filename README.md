@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.14.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.10.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.15.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.11.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -56,6 +56,22 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
+## Újdonságok a 2.15.0-ban (relé 1.11.0, iOS szülő 1.2.0)
+
+- **Új billentyűzet, Gboard-szerű:** magyar QWERTZ Gboard-arányokkal, több ujjas gyors gépelés
+  (egy betű sem vész el), felugró betű, hosszú nyomásra ékezetek és számok, választható ékezetes sor
+  és számsor, egyszeri nagybetű / nagybetűzár dupla koppintással, automatikus nagybetű, dupla szóköz
+  után pont, javaslatsor automatikus javítással és ékezet-pótlással (a javítást egy törlés
+  visszavonja), angol mint második nyelv, csúsztatásos gépelés, kurzormozgatás a szóközön, szótörlés
+  a törlés gombról balra húzva, emoji-panel, vágólap (csak memóriában), egykezes mód, magasság,
+  világos/sötét téma, beállítások a billentyűzetről és az appból, TalkBack. A biztonsági jelzés
+  és a küldés előtti figyelmeztetés változatlan. A beépített szólista még kicsi (kb. 1300 magyar és
+  480 angol szó). [docs/CHANGES_2.15.0.md](docs/CHANGES_2.15.0.md)
+- **Egy családi PIN:** a PIN-t a szülő a gyerek telefonján állítja be a telepítéskor; a szülő
+  telefonján nincs külön PIN-létrehozás, a QR-kód beolvasása után ugyanazt a PIN-t kell beírni, és a
+  relé ellenőrzi (5 próbálkozás, utána zárolás). A relé a PIN-t nem látja és nem tudja kitalálni.
+  **Kiadáskor előbb a relé 1.11.0, utána az appok.** [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md) §3a
+
 ## Újdonságok a 2.11–2.14-ben
 
 - **2.11.0:** egyetlen modell minden telefonon: `nudenet_320n.onnx` (a mai neve `safeframe_vision_320.onnx`; FP32, 12,1 MB, SHA-256-tal rögzítve; a build elhasal, ha hiányzik). Telefononként csak az 1 vagy 2 szál dől el, ami a sebességet változtatja, a pontszámot soha.
@@ -100,9 +116,10 @@ A relé csak titkosított borítékokat továbbít (7 nap után törli őket), �
 
 ## Párosítás
 
-1. A gyerek telefonján az első beállítás végén megjelenik egy QR-kód és egy 6 jegyű kód (10 percig érvényes, egyszer használható).
-2. A szülő telefonja beolvassa a kódot. Kamera nélkül a gyerek telefonján a „Link küldése/másolása”, a szülőén a „Link beillesztése” gomb is működik.
-3. Mindkét telefonon ugyanaz a 4 emoji jelenik meg. Ha egyeznek, a gyerek telefonján a szülő megadja a PIN-kódját.
+1. A gyerek telefonján a beállítás közben a szülő megadja a családi PIN-kódot (kétszer). A beállítás végén megjelenik egy QR-kód és egy 6 jegyű kód (10 percig érvényes, egyszer használható).
+2. A szülő telefonja (Android vagy iPhone) beolvassa a kódot, és a szülő **ugyanazt a PIN-kódot** írja be. A relé ellenőrzi; rossz PIN-nél kiírja, hány próbálkozás maradt, 5 után a gyerek telefonja egy ideig nem kérhet új kódot. Kamera nélkül a gyerek telefonján a „Link küldése”, a szülőén a „Link beillesztése” gomb is működik.
+3. Mindkét telefonon ugyanaz a 4 emoji jelenik meg. Ha egyeznek, a szülő a gyerek telefonján az „Egyezik” gombra koppint. Ezután mindkét telefonon ugyanaz a PIN van, és a későbbi PIN-csere is átmegy.
+4. Elfelejtett PIN: a gyerek telefonján a párosító képernyőn „PIN-kód módosítása vagy elfelejtett PIN” → helyreállító kód → új PIN.
 
 Párosítás nélkül egyik szerep sem enged tovább a párosító képernyőnél.
 
@@ -126,7 +143,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: a fejlesztés feje: app **2.14.1** (versionCode 66, Wear 1066), relé 1.10.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
+- **`main`**: a fejlesztés feje: app **2.14.1** (versionCode 66, Wear 1066), relé 1.10.0. A `feature/keyboard-family-pin` ágon: app **2.15.0** (versionCode 67, Wear 1067), relé 1.11.0, iOS szülő 1.2.0. A 2.13.x párhuzamos csempéit telefonon még nem mérték (canary).
 - **Stabil kiadás** (amit a telefonok a reléről kapnak): app **2.10.1** (versionCode 60). Új verzió előbb canaryként megy ki a tesztelőtelefonra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.

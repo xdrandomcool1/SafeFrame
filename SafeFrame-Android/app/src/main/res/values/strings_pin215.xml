@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.15.0 one family PIN: set on the child's phone during setup, typed on the parent's phone at
+     pairing and checked by the relay (docs/PAIRING_PROTOCOL.md §3a).
+     Hungarian (default). Tone: calm, plain, "te" form, no jargon, no exclamation marks. -->
+<resources>
+    <string name="pairing_pin_parent_title">Add meg a családi PIN-kódot</string>
+    <string name="pairing_pin_parent_body">Ugyanazt a PIN-kódot, amelyet a gyerek telefonján állítottál be a telepítéskor.</string>
+    <string name="pairing_pin_checking">PIN-kód ellenőrzése…</string>
+    <string name="pairing_pin_attempts">Még %1$d próbálkozás</string>
+    <string name="pairing_pin_wrong_left">Hibás PIN-kód. Még %1$d próbálkozás maradt.</string>
+    <string name="pairing_pin_locked">Túl sok hibás PIN-kód. A gyerek telefonján kb. %1$d perc múlva kérhetsz új kódot. Ha elfelejtetted a PIN-t, a gyerek telefonján a „PIN-kód módosítása” gombbal állíthatsz újat a helyreállító kóddal.</string>
+    <string name="pairing_pin_not_family">Ez nem a család PIN-kódja. Ezen a telefonon már a családi PIN van beállítva: azt add meg.</string>
+    <string name="pairing_pin_child_differs">Ha biztosan a családi PIN-t írtad be, akkor a gyerek telefonján más PIN van. Ott állítsd át a családira (PIN-kód módosítása), majd kérj új kódot.</string>
+    <string name="pairing_change_pin">PIN-kód módosítása vagy elfelejtett PIN</string>
+    <string name="pairing_set_pin">PIN-kód beállítása</string>
+    <string name="pairing_no_pin">Ezen a telefonon még nincs szülői PIN-kód. Állítsd be: a szülő telefonján is ezt kell majd megadni.</string>
+    <string name="pairing_err_relay_old">A SafeFrame szerver régebbi, és nem tudja ellenőrizni a PIN-kódot. Biztonsági okból így nem párosítunk. A szervert frissíteni kell (1.11.0 vagy újabb).</string>
+    <string name="pairing_err_child_old">A gyerek telefonján régi SafeFrame fut. Frissítsd ott a 2.15.0-s vagy újabb változatra, majd kérj új kódot.</string>
+    <string name="pairing_err_update">Az egyik telefonon régi SafeFrame fut. Frissítsd mindkét telefonon (2.15.0 vagy újabb), majd kérj új kódot.</string>
+    <string name="pairing_err_pin_unverified">A szülő telefonja nem igazolta a családi PIN-kódot. Biztonsági okból megszakítottuk. Kérj új kódot, és próbáljátok újra.</string>
+    <string name="onb2_sum_pin_parent">Párosításkor adod meg</string>
+</resources>

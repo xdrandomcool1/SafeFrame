@@ -49,7 +49,26 @@ class OkHttpTransport(
     }
 }
 
-class RelayException(val status: Int, val code: String) : IOException("relay $status $code")
+/**
+ * A refused relay call. [attemptsLeft] and [retryAfterSeconds] come with the family PIN check at
+ * pairing (relay 1.11.0, docs/PAIRING_PROTOCOL.md §3a): -1 when the answer did not carry them.
+ */
+class RelayException(
+    val status: Int,
+    val code: String,
+    val attemptsLeft: Int = -1,
+    val retryAfterSeconds: Long = -1L
+) : IOException("relay $status $code") {
+    companion object {
+        fun from(res: HttpResponse): RelayException {
+            val o = runCatching { res.json() }.getOrNull()
+            return RelayException(
+                res.status, o?.optString("error").orEmpty(),
+                o?.optInt("attemptsLeft", -1) ?: -1, o?.optLong("retryAfter", -1L) ?: -1L
+            )
+        }
+    }
+}
 
 /**
  * Ed25519-signed calls to the relay (docs/PAIRING_PROTOCOL.md §2). The server never sees
@@ -81,11 +100,11 @@ class RelayApi(
                 clockOffsetMs = serverTime - clock()
                 // A fresh nonce and timestamp: the rejected request never used its nonce.
                 val retry = send(method, path, bytes)
-                if (!retry.ok) throw RelayException(retry.status, runCatching { retry.json().optString("error") }.getOrDefault(""))
+                if (!retry.ok) throw RelayException.from(retry)
                 return retry.json()
             }
         }
-        if (!res.ok) throw RelayException(res.status, runCatching { res.json().optString("error") }.getOrDefault(""))
+        if (!res.ok) throw RelayException.from(res)
         // A 2xx with a non-JSON body (proxy/CDN interstitial) must become a RelayException:
         // raw JSONException is not an IOException and would escape every catch in SyncEngine.
         return try {
@@ -122,10 +141,18 @@ class RelayApi(
     fun eraseDevice() = call("DELETE", "/devices/${identity.deviceId}")
 
     // --- pairing ---
-    fun createPairing() = call("POST", "/pairing")
-    fun claimPairing(sid: String, code: String, wrappedFamilyKey: String?) = call(
+    /** [pin] = the family PIN check (relay 1.11.0); null only in tests of the 2.14.x flow. */
+    fun createPairing(pin: JSONObject? = null) =
+        call("POST", "/pairing", pin?.let { JSONObject().put("pin", it) })
+    /** 1.11.0: checks the code and returns the child's PBKDF2 salt/rounds and the attempts left. */
+    fun pinParams(sid: String, code: String) = call("POST", "/pairing/$sid/pin-params", JSONObject().put("code", code))
+    fun claimPairing(sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = null, pinConfirm: String? = null) = call(
         "POST", "/pairing/$sid/claim",
-        JSONObject().put("code", code).apply { if (wrappedFamilyKey != null) put("wrappedFamilyKey", wrappedFamilyKey) }
+        JSONObject().put("code", code).apply {
+            if (wrappedFamilyKey != null) put("wrappedFamilyKey", wrappedFamilyKey)
+            if (pinProof != null) put("pinProof", pinProof)
+            if (pinConfirm != null) put("pinConfirm", pinConfirm)
+        }
     )
     fun pairingState(sid: String) = call("GET", "/pairing/$sid")
     fun confirmPairing(sid: String, wrappedFamilyKey: String?) = call(

@@ -90,3 +90,24 @@ final class EnvelopeContractTests: XCTestCase {
         #endif
     }
 }
+
+/// docs/test-vectors/pin.json — the family PIN proof, byte-identical with Kotlin and TypeScript.
+final class PinProofContractTests: XCTestCase {
+    private func d(_ s: Any?) throws -> Data { try XCTUnwrap(Base64URL.decode(try XCTUnwrap(s as? String))) }
+
+    func testProofMatchesTheSharedVector() throws {
+        let v = try json(repoFile("docs/test-vectors/pin.json"))
+        let iter = UInt32(try XCTUnwrap(v["iterations"] as? Int))
+        let hash = PinProof.hash(pin: try XCTUnwrap(v["pin"] as? String), salt: try d(v["salt"]), iterations: iter)
+        XCTAssertEqual(Base64URL.encode(hash), v["hash"] as? String)
+        let key = try d(v["pinKey"])
+        XCTAssertEqual(Base64URL.encode(PinProof.verifier(pinKey: key, hash: hash)), v["verifier"] as? String)
+        XCTAssertEqual(Base64URL.encode(PinProof.confirm(pinKey: key, sid: try XCTUnwrap(v["sid"] as? String),
+                                                         parentX25519: try XCTUnwrap(v["parentX25519"] as? String), hash: hash)),
+                       v["confirm"] as? String)
+        let wrong = PinProof.hash(pin: try XCTUnwrap(v["wrongPin"] as? String), salt: try d(v["salt"]), iterations: iter)
+        XCTAssertEqual(Base64URL.encode(PinProof.verifier(pinKey: key, hash: wrong)), v["wrongVerifier"] as? String)
+        let invite = try XCTUnwrap(PairingInvite.parse(try XCTUnwrap(v["invite"] as? String)))
+        XCTAssertEqual(invite.pinKey, v["pinKey"] as? String)
+    }
+}

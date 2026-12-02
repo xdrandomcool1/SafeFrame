@@ -499,6 +499,21 @@ rejected only as an unknown field of an older schema. 2.8.0 also asks `/health/d
 for operators only — and the app tolerates a missing `rollout` block, so a 1.7.0 relay keeps serving
 2.8.0 phones correctly; only the new summary and the percentage rollout need 1.8.0.
 
+### Relay 1.11.0 / app 2.15.0 order (family PIN at pairing)
+
+1. Deploy the relay (`deploy-relay.sh`, then `scripts/verify-deploy.sh https://<domain>
+   --expect-version 1.11.0`). Migration `0002_family_pin.sql` runs at container start (new pairing
+   columns, `pin_locks` table); it only adds, so a rollback to 1.10.0 keeps working (the new columns
+   are ignored).
+2. Publish app 2.15.0 (canary first) and the iOS parent 1.2.0.
+3. Leave `SAFEFRAME_REQUIRE_PIN_PAIRING` unset while 2.14.x phones may still pair with each other.
+   Once the update counters show they are gone, set `SAFEFRAME_REQUIRE_PIN_PAIRING=true` and
+   restart: pairing sessions without the PIN check are then refused (`426 app_update_required`).
+
+A 2.15.0 phone never pairs through an older relay (it says the server must be updated), so step 1
+must come first. Wrong-PIN lockouts are per child device in `pin_locks`; to lift one by hand:
+`DELETE FROM pin_locks WHERE device_id = '…';`. Metric: `safeframe_pairing_total{step="claim",result="wrong_pin"}`.
+
 ## Erasure requests
 
 A device erases itself with `DELETE /devices/:id` ("Minden adat törlése" in the app). For a manual

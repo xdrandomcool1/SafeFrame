@@ -362,10 +362,10 @@
     <string name="severity_short_medium">közepes</string>
     <string name="severity_short_low">alacsony</string>
     <string name="pairing_title">Kösd össze a telefonokat</string>
-    <string name="pairing_child_body">Olvasd be anya vagy apa telefonjával. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.</string>
+    <string name="pairing_child_body">Olvasd be a szülő telefonjával, és ott add meg ugyanazt a PIN-kódot, amelyet itt beállítottál. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.</string>
     <string name="pairing_qr_a11y">Párosító QR-kód</string>
     <string name="pairing_code">Kód: %1$s</string>
-    <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható</string>
+    <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható. A szülő telefonján 2.15.0 vagy újabb SafeFrame kell.</string>
     <string name="pairing_compare_child">Ugyanez a négy jel látszik a szülő telefonján?</string>
     <string name="pairing_compare_parent">Ugyanez a négy jel látszik a gyerek telefonján?</string>
     <string name="pairing_compare_body">Ha mind a négy egyezik, a kapcsolat biztonságos. Ha nem, ne folytasd.</string>
@@ -374,7 +374,7 @@
     <string name="pairing_pin_title">A szülő adja meg a PIN-kódot ezen a telefonon</string>
     <string name="pairing_done">Összekötve</string>
     <string name="pairing_scan_body">Olvasd be a QR-kódot a gyerek telefonjáról.</string>
-    <string name="pairing_parent_wait">Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján, és add meg ott a PIN-kódodat.</string>
+    <string name="pairing_parent_wait">Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján.</string>
     <string name="pairing_no_server">Nincs beállítva szerver</string>
     <string name="pairing_failed">Nem sikerült kapcsolódni. Ellenőrizd az internetet, és próbáld újra.</string>
     <string name="pairing_parent_failed">Nem sikerült a párosítás. A kód lejárhatott – kérj újat a gyerek telefonján.</string>
@@ -464,7 +464,7 @@
     <string name="onb2_why_keyboard">Küldés előtt szól, ha valami bántó vagy túl személyes. Kapcsold be, majd válaszd ki.</string>
     <string name="onb2_battery_title">Futás a háttérben</string>
     <string name="onb2_why_battery">Hogy az Android ne állítsa le a korlátokat.</string>
-    <string name="onb2_pin_body_child">Ezt a szülő adja meg. Ezzel nyílik a szülői nézet ezen a telefonon, és ez kell a párosításhoz is. Ne a gyerek születésnapja legyen.</string>
+    <string name="onb2_pin_body_child">Ezt a szülő adja meg. Ez lesz a család PIN-kódja: ezzel nyílik a szülői nézet ezen a telefonon, és a szülő telefonján is ezt kell beírni a párosításkor. Ne a gyerek születésnapja legyen.</string>
     <string name="onb2_pin_body_parent">Ezzel véded a SafeFrame beállításait ezen a telefonon.</string>
     <string name="onb2_recovery_check">Felírtam, és eltettem</string>
     <string name="onb2_ready_title">Még a párosítás van hátra</string>

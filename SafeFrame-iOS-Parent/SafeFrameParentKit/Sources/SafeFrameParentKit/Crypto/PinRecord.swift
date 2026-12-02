@@ -44,6 +44,30 @@ public struct PinRecord: Codable, Hashable, Sendable {
     }
 }
 
+/// The family PIN proof at pairing (docs/PAIRING_PROTOCOL.md §3a, vectors in docs/test-vectors/pin.json).
+/// The relay stores `verifier` and compares the parent's proof with it; the child checks `confirm`
+/// itself. Both are HMAC-SHA256 keyed with the 16-byte secret that is only in the QR code, so the
+/// relay cannot brute-force the PIN from what it stores.
+public enum PinProof {
+    public static let keyBytes = 16
+
+    public static func hash(pin: String, salt: Data, iterations: UInt32) -> Data {
+        Pbkdf2.sha256(password: Data(pin.utf8), salt: salt, iterations: iterations)
+    }
+
+    public static func verifier(pinKey: Data, hash: Data) -> Data {
+        hmac(pinKey, "safeframe/pin-verifier/v1|\(Base64URL.encode(hash))")
+    }
+
+    public static func confirm(pinKey: Data, sid: String, parentX25519: String, hash: Data) -> Data {
+        hmac(pinKey, "safeframe/pin-confirm/v1|\(sid)|\(parentX25519)|\(Base64URL.encode(hash))")
+    }
+
+    private static func hmac(_ key: Data, _ message: String) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: key)))
+    }
+}
+
 /// Wrong-PIN lockout: after 5 failures 30 s, doubling up to an hour (Android rule).
 public struct PinLockout: Codable, Hashable, Sendable {
     public static let maxAttempts = 5

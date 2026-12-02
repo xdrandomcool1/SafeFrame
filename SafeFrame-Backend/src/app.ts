@@ -19,7 +19,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -40,7 +40,21 @@ export const LIMITS = {
   minFreeBytes: 64 * 1024 * 1024,
   /** 1.9.0: the largest APK the website accepts (the universal build is ~155 MB). */
   uploadBytes: 300 * 1024 * 1024,
+  /** 1.11.0: wrong family PINs per pairing session before it is deleted (docs/PAIRING_PROTOCOL.md §3a). */
+  pinMaxAttempts: 5,
+  /** 1.11.0: PBKDF2 rounds a child may announce (Android 100 000, iOS up to 210 000). */
+  pinMinIterations: 10_000,
+  pinMaxIterations: 2_000_000,
+  /** 1.11.0: first wrong-PIN lockout of a child device; doubles per exhausted session, at most a day. */
+  pinLockoutBaseMs: 15 * 60_000,
+  pinLockoutMaxMs: 24 * 3600_000,
 };
+
+/** 1.11.0: how long the n-th exhausted session (1-based) locks the child device out. */
+export function pinLockoutMs(lockouts: number): number {
+  const n = Math.max(1, Math.min(lockouts, 20));
+  return Math.min(LIMITS.pinLockoutMaxMs, LIMITS.pinLockoutBaseMs * 2 ** (n - 1));
+}
 
 /** 1.7.0: a weak ETag of a JSON body, so phones polling an unchanged answer get a 304. */
 export function etagOf(body: string): string {
@@ -129,6 +143,12 @@ export interface AppDeps {
   adminToken?: string;
   /** 1.9.0: an explicit directory for the site's static files (tests); default `web/`. */
   webDir?: string;
+  /**
+   * 1.11.0: refuse pairing sessions without the family PIN check (2.14.x children) with 426
+   * `app_update_required`. Off by default so two not-yet-updated phones can still pair during the
+   * rollout; switch on once every phone runs 2.15.0 (SAFEFRAME_REQUIRE_PIN_PAIRING=true).
+   */
+  requirePinPairing?: boolean;
 }
 
 declare module 'fastify' {
@@ -776,8 +796,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // --- pairing ---
   const pairingLimit = { config: { rateLimit: { max: LIMITS.pairingPerMinute, timeWindow: '1 minute' } } };
+
+  /** 1.11.0: a child device locked out after too many wrong PINs (docs/PAIRING_PROTOCOL.md §3a). */
+  async function assertNotPinLocked(childDeviceId: string) {
+    const lock = await store.getPinLock(childDeviceId);
+    if (lock && lock.lockedUntil > now()) {
+      throw new HttpError(429, 'pin_locked', { retryAfter: Math.ceil((lock.lockedUntil - now()) / 1000), attemptsLeft: 0 });
+    }
+  }
+
   app.post('/pairing', pairingLimit, async (req, reply) => {
     const child = await auth(req);
+    // 1.11.0: the child's phone sends the family PIN check with the session. Absent = a 2.14.x
+    // child, which still asks for the PIN on its own screen (accepted until requirePinPairing).
+    const body = parse(
+      z.object({
+        pin: z
+          .object({
+            salt: z.string().regex(/^[A-Za-z0-9_-]{22,86}$/, '16-64 byte salt'),
+            iter: z.number().int().min(LIMITS.pinMinIterations).max(LIMITS.pinMaxIterations),
+            verifier: b64uKey,
+          })
+          .strict()
+          .optional(),
+      }),
+      req.body ?? {},
+    );
+    if (!body.pin && deps.requirePinPairing) throw new HttpError(426, 'app_update_required');
+    await assertNotPinLocked(child.id);
     pairings.inc({ step: 'create', result: 'ok' });
     const sid = b64u.encode(randomBytes(16));
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -795,8 +841,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       attempts: 0,
       status: 'open',
       expiresAt,
+      pinSalt: body.pin?.salt ?? null,
+      pinIter: body.pin?.iter ?? null,
+      pinVerifier: body.pin?.verifier ?? null,
+      pinAttempts: 0,
+      pinConfirm: null,
     });
-    return reply.status(201).send({ sid, code, expiresAt, childFamilyId });
+    // `pinCheck` tells a 2.15.0+ child that this relay stored and will enforce its PIN check: an
+    // older relay ignores the body and never says so, and the child refuses to show the QR code.
+    return reply.status(201).send({ sid, code, expiresAt, childFamilyId, pinCheck: body.pin != null });
   });
 
   async function livePairing(sid: string) {
@@ -805,21 +858,86 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return p;
   }
 
-  app.post<{ Params: { sid: string } }>('/pairing/:sid/claim', pairingLimit, async (req, reply) => {
-    const parent = await auth(req);
-    const body = parse(z.object({ code: z.string().regex(/^\d{6}$/), wrappedFamilyKey: b64uBlob.optional() }), req.body);
-    const p = await livePairing(req.params.sid);
-    if (p.status !== 'open') throw new HttpError(409, 'already_claimed');
-    if (p.childDeviceId === parent.id) throw new HttpError(400, 'self_pairing');
-
+  /** The 6-digit code from the QR; wrong codes count against the session as before. */
+  async function checkCode(p: { sid: string; codeHash: string; attempts: number }, code: string) {
     const expected = Buffer.from(p.codeHash, 'hex');
-    const given = Buffer.from(codeHash(p.sid, body.code), 'hex');
+    const given = Buffer.from(codeHash(p.sid, code), 'hex');
     if (!timingSafeEqual(expected, given)) {
       pairings.inc({ step: 'claim', result: 'wrong_code' });
       const attempts = p.attempts + 1;
       if (attempts >= LIMITS.pairingMaxAttempts) await store.deletePairing(p.sid);
       else await store.updatePairing(p.sid, { attempts });
       throw new HttpError(403, 'wrong_code');
+    }
+  }
+
+  /**
+   * 1.11.0: step 1 for a 2.15.0+ parent. Checks the code and hands out what the parent needs to
+   * turn the typed PIN into a proof (the child's PBKDF2 salt and rounds; useless without the QR
+   * secret) and how many PIN attempts are left. Nothing is claimed yet.
+   */
+  app.post<{ Params: { sid: string } }>('/pairing/:sid/pin-params', pairingLimit, async (req, reply) => {
+    const parent = await auth(req);
+    const body = parse(z.object({ code: z.string().regex(/^\d{6}$/) }), req.body);
+    const p = await livePairing(req.params.sid);
+    if (p.status !== 'open') throw new HttpError(409, 'already_claimed');
+    if (p.childDeviceId === parent.id) throw new HttpError(400, 'self_pairing');
+    await checkCode(p, body.code);
+    if (!p.pinVerifier || !p.pinSalt || !p.pinIter) throw new HttpError(409, 'child_app_too_old');
+    await assertNotPinLocked(p.childDeviceId);
+    return reply.send({
+      salt: p.pinSalt,
+      iter: p.pinIter,
+      attemptsLeft: LIMITS.pinMaxAttempts - p.pinAttempts,
+      childHasFamily: p.childFamilyId != null,
+    });
+  });
+
+  app.post<{ Params: { sid: string } }>('/pairing/:sid/claim', pairingLimit, async (req, reply) => {
+    const parent = await auth(req);
+    const body = parse(
+      z.object({
+        code: z.string().regex(/^\d{6}$/),
+        wrappedFamilyKey: b64uBlob.optional(),
+        pinProof: b64uKey.optional(),
+        pinConfirm: b64uKey.optional(),
+      }),
+      req.body,
+    );
+    const p = await livePairing(req.params.sid);
+    if (p.status !== 'open') throw new HttpError(409, 'already_claimed');
+    if (p.childDeviceId === parent.id) throw new HttpError(400, 'self_pairing');
+    await checkCode(p, body.code);
+
+    // 1.11.0: the family PIN. A session that carries a verifier can only be claimed with the
+    // matching proof; a parent app that does not send one (2.14.x) is refused, never let through.
+    const pinChecked = p.pinVerifier != null;
+    if (pinChecked) {
+      await assertNotPinLocked(p.childDeviceId);
+      if (!body.pinProof || !body.pinConfirm) throw new HttpError(426, 'pin_required');
+      const expected = Buffer.from(p.pinVerifier!, 'base64url');
+      const given = Buffer.from(body.pinProof, 'base64url');
+      if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+        pairings.inc({ step: 'claim', result: 'wrong_pin' });
+        const used = p.pinAttempts + 1;
+        const left = LIMITS.pinMaxAttempts - used;
+        if (left > 0) {
+          await store.updatePairing(p.sid, { pinAttempts: used });
+          throw new HttpError(403, 'wrong_pin', { attemptsLeft: left });
+        }
+        // Out of attempts: the session dies and the child's phone is locked out of new ones for a
+        // while, so trying again with a fresh QR code does not reset the count.
+        await store.deletePairing(p.sid);
+        const lock = await store.getPinLock(p.childDeviceId);
+        const lockouts = (lock?.lockouts ?? 0) + 1;
+        const lockedUntil = now() + pinLockoutMs(lockouts);
+        await store.putPinLock({ deviceId: p.childDeviceId, lockouts, lockedUntil });
+        throw new HttpError(429, 'pin_locked', { retryAfter: Math.ceil((lockedUntil - now()) / 1000), attemptsLeft: 0 });
+      }
+    } else if (body.pinProof) {
+      // A 2.15.0 parent never sends a proof for a session without a verifier (it refuses the QR
+      // code first); answering clearly keeps a confused client from believing the PIN was checked.
+      throw new HttpError(409, 'child_app_too_old');
     }
 
     const parentFamily = await store.familyOf(parent.id);
@@ -846,13 +964,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       parentDeviceId: parent.id,
       familyId,
       wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
+      pinConfirm: pinChecked ? body.pinConfirm! : null,
     });
+    if (pinChecked) await store.clearPinLock(p.childDeviceId);
     const child = await store.getDevice(p.childDeviceId);
     pairings.inc({ step: 'claim', result: 'ok' });
     return reply.send({
       familyId,
       childSuppliesKey: !body.wrappedFamilyKey,
       child: { deviceId: p.childDeviceId, x25519Public: child?.x25519Public, ed25519Public: child?.ed25519Public },
+      // 1.11.0: a 2.15.0+ parent aborts unless the relay says it checked the PIN.
+      pinVerified: pinChecked,
     });
   });
 
@@ -870,6 +992,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       wrappedKeyFromParent: p.wrappedKeyFromParent,
       wrappedKeyFromChild: p.wrappedKeyFromChild,
       expiresAt: p.expiresAt,
+      // 1.11.0: the child checks the parent's PIN proof itself before it lets the user confirm.
+      pinCheck: p.pinVerifier != null,
+      pinConfirm: device.id === p.childDeviceId ? p.pinConfirm : null,
     };
   });
 

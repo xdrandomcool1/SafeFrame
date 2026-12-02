@@ -37,6 +37,8 @@ const app = await buildApp({
   detectionsRatePerMinute: cfg.detectionsRatePerMinute,
   // Relay 1.9.0: set, the website can publish a release; unset, it has no admin page at all.
   adminToken: cfg.adminToken,
+  // Relay 1.11.0: refuse pairing without the family PIN check once every phone runs 2.15.0.
+  requirePinPairing: cfg.requirePinPairing,
 });
 
 const purge = setInterval(() => {

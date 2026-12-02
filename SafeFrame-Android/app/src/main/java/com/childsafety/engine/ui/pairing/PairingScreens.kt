@@ -62,15 +62,16 @@ import com.childsafety.engine.R
 import com.childsafety.engine.core.sync.ChildPairing
 import com.childsafety.engine.core.sync.FamilySecrets
 import com.childsafety.engine.core.sync.PairingInvite
+import com.childsafety.engine.core.sync.PairingProblem
 import com.childsafety.engine.core.sync.ParentPairing
 import com.childsafety.engine.core.sync.RelayException
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.AppActions
-import com.childsafety.engine.ui.PinCheck
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.SurfaceCard
+import com.childsafety.engine.ui.components.PIN_LENGTH
 import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.theme.ScreenBackground
@@ -99,19 +100,49 @@ object PendingInvite {
 
 /** Why a pairing step failed, in words a parent can act on (same cases as the iOS app). */
 @Composable
-private fun failureMessage(e: Throwable?): String = stringResource(
-    when {
-        e is RelayException && e.code == "rate_limited" -> R.string.pairing_err_rate
-        e is RelayException && e.code == "already_claimed" -> R.string.pairing_err_claimed
-        e is RelayException && e.code == "self_pairing" -> R.string.pairing_err_self
-        e is RelayException && (e.status == 404 || e.status == 410 || e.code == "wrong_code" || e.code.startsWith("pairing_")) -> R.string.pairing_err_expired
-        e is RelayException -> R.string.pairing_parent_failed
-        e?.message?.contains("mismatch") == true -> R.string.pairing_qr_mismatch
-        else -> R.string.pairing_failed
+private fun failureMessage(e: Throwable?): String {
+    if (e is PairingProblem) {
+        return stringResource(
+            when (e.reason) {
+                PairingProblem.Reason.RELAY_TOO_OLD -> R.string.pairing_err_relay_old
+                PairingProblem.Reason.CHILD_APP_TOO_OLD -> R.string.pairing_err_child_old
+                PairingProblem.Reason.PIN_NOT_VERIFIED -> R.string.pairing_err_pin_unverified
+                PairingProblem.Reason.QR_KEY_MISMATCH -> R.string.pairing_qr_mismatch
+            }
+        )
     }
-)
+    if (e is RelayException && e.code == "pin_locked") {
+        val minutes = ((e.retryAfterSeconds.coerceAtLeast(60) + 59) / 60).toInt()
+        return stringResource(R.string.pairing_pin_locked, minutes)
+    }
+    if (e is RelayException && e.code == "wrong_pin") return stringResource(R.string.pairing_pin_wrong_left, e.attemptsLeft.coerceAtLeast(0))
+    return stringResource(
+        when {
+            e is RelayException && e.code == "rate_limited" -> R.string.pairing_err_rate
+            e is RelayException && e.code == "already_claimed" -> R.string.pairing_err_claimed
+            e is RelayException && e.code == "self_pairing" -> R.string.pairing_err_self
+            e is RelayException && e.code == "child_app_too_old" -> R.string.pairing_err_child_old
+            e is RelayException && (e.code == "pin_required" || e.code == "app_update_required") -> R.string.pairing_err_update
+            e is RelayException && (e.status == 404 || e.status == 410 || e.code == "wrong_code" || e.code.startsWith("pairing_")) -> R.string.pairing_err_expired
+            e is RelayException -> R.string.pairing_parent_failed
+            e is NoPinYet -> R.string.pairing_no_pin
+            e?.message?.contains("mismatch") == true -> R.string.pairing_qr_mismatch
+            else -> R.string.pairing_failed
+        }
+    )
+}
 
-/** Child's phone (Figma iOS 8:219): QR + code → four emoji → parent PIN → connected. */
+/** The child's phone has no parent PIN yet (setup interrupted before the PIN step, or wiped). */
+private class NoPinYet : Exception("no pin")
+
+/** Where the child's pairing screen is: the QR flow, or the PIN detour (change / forgot). */
+private enum class PinDetour { NONE, UNLOCK, CHANGE }
+
+/**
+ * Child's phone (Figma iOS 8:219): QR + code → the parent types the family PIN on their phone (the
+ * relay and this phone both check it) → four emoji → "Egyezik" → connected. The PIN itself was set
+ * here during setup (2.15.0); nothing is typed on this phone any more.
+ */
 @Composable
 fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boolean = true) {
     val context = LocalContext.current
@@ -120,16 +151,13 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
     var invite by remember { mutableStateOf<PairingInvite?>(null) }
     var emoji by remember { mutableStateOf<List<String>?>(null) }
     var step by remember { mutableStateOf(Step.QR) }
-    var pin by remember { mutableStateOf("") }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var pinError by remember { mutableStateOf<String?>(null) }
-    // Wrong PINs, for the pad's shake: a second wrong PIN leaves pinError unchanged.
-    var wrongPins by remember { mutableIntStateOf(0) }
-    val session = remember(attempt) { FamilySync.api?.let { ChildPairing(it, FamilySync.identity, FamilySync.family) } }
-    val wrongPin = stringResource(R.string.pin_wrong)
-    val confirmFailed = stringResource(R.string.pairing_failed)
-    fun restart() { invite = null; emoji = null; failure = null; failed = false; pinError = null; step = Step.QR; attempt++ }
+    var confirming by remember { mutableStateOf(false) }
+    var detour by remember { mutableStateOf(PinDetour.NONE) }
+    var session by remember { mutableStateOf<ChildPairing?>(null) }
+    val noServer = FamilySync.api == null
+    fun restart() { invite = null; emoji = null; failure = null; failed = false; confirming = false; step = Step.QR; session = null; attempt++ }
     val haptics = com.childsafety.engine.ui.rememberHaptics()
     LaunchedEffect(step) {
         when (step) {
@@ -140,20 +168,53 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
     }
     LaunchedEffect(failed) { if (failed) haptics.reject() }
 
+    // The PIN detour: change the PIN (it must be the family PIN), or recover a forgotten one. Both
+    // end with a fresh QR code, whose PIN check is made from the new PIN.
+    when (detour) {
+        PinDetour.UNLOCK -> {
+            ScreenBackground {
+                androidx.activity.compose.BackHandler { detour = PinDetour.NONE }
+                com.childsafety.engine.ui.parent.ParentUnlockScreen(
+                    actions = actions,
+                    onUnlocked = { detour = PinDetour.CHANGE },
+                    onCancel = { detour = PinDetour.NONE },
+                    onRecoveredWithNewPin = { detour = PinDetour.NONE; restart() }
+                )
+            }
+            return
+        }
+        PinDetour.CHANGE -> {
+            ScreenBackground {
+                com.childsafety.engine.ui.parent.ChangePinScreen(actions, onDone = { detour = PinDetour.NONE; restart() }, backLabel = null)
+            }
+            return
+        }
+        PinDetour.NONE -> Unit
+    }
+
     LaunchedEffect(attempt) {
-        val s = session ?: run { failed = true; return@LaunchedEffect }
-        runCatching { withContext(Dispatchers.IO) { FamilySync.register(); s.start() } }
-            .onSuccess { invite = it }
-            .onFailure { failure = it; failed = true; return@LaunchedEffect }
+        val api = FamilySync.api ?: run { failed = true; return@LaunchedEffect }
+        // The PIN record comes from the Keystore and the session from the relay: off the main thread.
+        val started = withContext(Dispatchers.IO) {
+            runCatching {
+                FamilySync.register()
+                val record = com.childsafety.engine.security.ParentalSecurityManager(context.applicationContext).pairingRecord() ?: throw NoPinYet()
+                ChildPairing(api, FamilySync.identity, FamilySync.family, record).also { it.start() }
+            }
+        }
+        val s = started.getOrElse { failure = it; failed = true; return@LaunchedEffect }
+        session = s
+        invite = s.invite
         var misses = 0
         while (step == Step.QR) {
             delay(2000)
             val r = withContext(Dispatchers.IO) { runCatching { s.poll() } }
             r.onSuccess { e -> misses = 0; if (e != null) { emoji = e; step = Step.COMPARE } }
             r.onFailure {
-                // An expired code never comes back; a flaky network gets a few more tries.
-                val gone = it is RelayException && (it.status == 404 || it.status == 410)
-                if (gone || ++misses >= 5) { failure = it; failed = true; return@LaunchedEffect }
+                // An expired code never comes back, a claim without a valid PIN proof is refused at
+                // once; a flaky network gets a few more tries.
+                val gone = it is PairingProblem || it is RelayException && (it.status == 404 || it.status == 410)
+                if (gone || ++misses >= 5) { failure = it; failed = true; invite = null; return@LaunchedEffect }
             }
         }
     }
@@ -195,6 +256,8 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                     }, modifier = Modifier.fillMaxWidth(), icon = SfIcons.Send)
                 }
                 Body(stringResource(R.string.pairing_code_rules), small = true)
+                // A forgotten PIN, or a PIN that differs from the family's: fix it here, then a new code.
+                CapsuleButton(stringResource(R.string.pairing_change_pin), onClick = { detour = PinDetour.UNLOCK }, modifier = Modifier.fillMaxWidth())
             }
             Step.COMPARE -> {
                 Title(stringResource(R.string.pairing_compare_child))
@@ -202,115 +265,203 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                 Body(stringResource(R.string.pairing_compare_body))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CapsuleButton(stringResource(R.string.pairing_no_match), onClick = { restart() }, modifier = Modifier.weight(1f))
-                    CapsuleButton(stringResource(R.string.pairing_match), onClick = { step = Step.PIN }, modifier = Modifier.weight(1f), filled = true, icon = SfIcons.Check)
-                }
-            }
-            Step.PIN -> PinPad(
-                title = stringResource(R.string.pairing_pin_title),
-                entered = pin,
-                message = pinError,
-                messageIsError = pinError != null,
-                errorCount = wrongPins,
-                onChange = { value ->
-                    pin = value
-                    if (value.length == 4) {
-                        pin = ""
+                    CapsuleButton(stringResource(R.string.pairing_match), onClick = {
+                        if (confirming) return@CapsuleButton
+                        confirming = true
                         scope.launch {
-                            if (actions.checkPin(value) != PinCheck.Ok) { pinError = wrongPin; wrongPins++; return@launch }
-                            val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() }.getOrNull() }
-                            if (secrets == null) { pinError = confirmFailed; return@launch }
+                            // The parent already proved the family PIN (relay + this phone checked it).
+                            val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() } }
+                            val family = secrets.getOrNull()
+                            if (family == null) {
+                                failure = secrets.exceptionOrNull(); failed = true; confirming = false
+                                step = Step.QR; invite = null
+                                return@launch
+                            }
                             step = Step.DONE
-                            FamilySync.savePairing(secrets)
+                            FamilySync.savePairing(family)
                             com.childsafety.engine.location.LocationReporter.start(context)
-                            // The parent's phone takes over this phone's parent PIN.
-                            // Shares this phone's PIN only if the parent's phone has none yet: the parent's PIN wins.
+                            // Same PIN on both phones already; the record keeps later changes in sync.
                             withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
                         }
-                    }
+                    }, modifier = Modifier.weight(1f), filled = true, icon = SfIcons.Check)
                 }
-            )
+            }
             Step.DONE -> Done(onClose)
         }
         if (failed && step == Step.QR) {
-            Body(if (session == null) stringResource(R.string.pairing_no_server) else failureMessage(failure), color = Sf.colors.attention)
-            PrimaryButton(stringResource(R.string.pairing_new_code), onClick = { restart() })
+            Body(if (noServer) stringResource(R.string.pairing_no_server) else failureMessage(failure), color = Sf.colors.attention)
+            if (failure is NoPinYet) {
+                PrimaryButton(stringResource(R.string.pairing_set_pin), onClick = { detour = PinDetour.CHANGE })
+            } else {
+                PrimaryButton(stringResource(R.string.pairing_new_code), onClick = { restart() })
+            }
         }
     }
 }
 
-/** Parent phone: scan the QR (or paste the link), show the emoji, wait until the child's phone confirms. */
+/** The parent's phone: where it is in the flow. */
+private enum class ParentStep { SCAN, PIN, CLAIMING, EMOJI, DONE }
+
+/**
+ * Parent phone: scan the QR (or paste the link) → type the family PIN set on the child's phone
+ * (2.15.0: checked by the relay with a wrong-PIN limit, and again by the child's phone) → show the
+ * emoji → wait until the child's phone confirms. This phone then holds the same PIN.
+ */
 @Composable
 fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var hasCamera by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCamera = it }
+    var step by remember { mutableStateOf(ParentStep.SCAN) }
     var emoji by remember { mutableStateOf<List<String>?>(null) }
-    var done by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var failed by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf<PairingInvite?>(null) }
+    var session by remember { mutableStateOf<ParentPairing?>(null) }
+    var attemptsLeft by remember { mutableIntStateOf(-1) }
+    // The typed PIN lives only in memory (never in saved state) and is dropped once paired.
+    var pin by remember { mutableStateOf("") }
+    var provenPin by remember { mutableStateOf<String?>(null) }
+    var pinMessage by remember { mutableStateOf<String?>(null) }
+    var pinErrors by remember { mutableIntStateOf(0) }
     // The scanner reports the same code many times a second: one claim per code, and a failed
     // code is not tried again (that flood used to hit the relay's rate limit).
     var rejected by remember { mutableStateOf(setOf<String>()) }
     var pasteHint by remember { mutableStateOf(false) }
+    val notFamilyPin = stringResource(R.string.pairing_pin_not_family)
+    val childDiffers = stringResource(R.string.pairing_pin_child_differs)
+    val wrongLeftFormat = stringResource(R.string.pairing_pin_wrong_left)
+
+    fun fail(e: Throwable?) {
+        failure = e; failed = e != null
+        scanned?.let { rejected = rejected + it.sid }
+        scanned = null; session = null; attemptsLeft = -1; pin = ""; provenPin = null; pinMessage = null
+        step = ParentStep.SCAN
+    }
 
     LaunchedEffect(Unit) { if (!hasCamera) launcher.launch(Manifest.permission.CAMERA) }
     // A tapped pairing link counts like a scanned QR code.
     val linked by PendingInvite.flow.collectAsState()
     LaunchedEffect(linked) {
-        linked?.let { PendingInvite.value = null; if (scanned == null && emoji == null && it.sid !in rejected) scanned = it }
+        linked?.let { PendingInvite.value = null; if (scanned == null && step == ParentStep.SCAN && it.sid !in rejected) scanned = it }
     }
+    // Scanned: check the code and fetch the child's PIN parameters, then ask for the PIN.
     LaunchedEffect(scanned) {
         val invite = scanned ?: return@LaunchedEffect
         val api = FamilySync.api ?: return@LaunchedEffect
         failed = false
-        val session = ParentPairing(api, FamilySync.identity, FamilySync.family)
-        val result = withContext(Dispatchers.IO) {
-            runCatching { FamilySync.register(); session.claim(invite) }
-        }
-        result.onFailure {
-            failure = it; failed = true
-            rejected = rejected + invite.sid
-            scanned = null
-            return@LaunchedEffect
-        }
-        emoji = result.getOrNull()
+        val p = ParentPairing(api, FamilySync.identity, FamilySync.family)
+        val result = withContext(Dispatchers.IO) { runCatching { FamilySync.register(); p.prepare(invite) } }
+        val ch = result.getOrElse { fail(it); return@LaunchedEffect }
+        session = p
+        attemptsLeft = ch.attemptsLeft
+        step = ParentStep.PIN
+    }
+    // Paired: wait for the child's phone to confirm the emoji.
+    LaunchedEffect(step) {
+        if (step != ParentStep.EMOJI) return@LaunchedEffect
+        val p = session ?: return@LaunchedEffect
         while (true) {
             delay(2000)
-            val secrets: FamilySecrets? = withContext(Dispatchers.IO) { runCatching { session.finish() }.getOrNull() }
-            if (secrets != null) {
-                FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
-                done = true
-                FamilySync.savePairing(secrets)
-                // Everything is set on the parent's phone: its PIN and the child's name go across.
-                withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = true) }
-                com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)
-                return@LaunchedEffect
+            val r = withContext(Dispatchers.IO) { runCatching { p.finish() } }
+            val err = r.exceptionOrNull()
+            if (err is RelayException && (err.status == 404 || err.status == 410)) { fail(err); return@LaunchedEffect }
+            val secrets: FamilySecrets = r.getOrNull() ?: continue
+            val typed = provenPin.orEmpty()
+            provenPin = null
+            FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
+            withContext(Dispatchers.IO) {
+                // This phone takes the family PIN it just proved (unless it already holds it).
+                runCatching {
+                    val vault = com.childsafety.engine.security.ParentalSecurityManager(context.applicationContext)
+                    if (typed.isNotEmpty() && !vault.matchesQuietly(typed)) vault.setPin(typed)
+                }
             }
+            step = ParentStep.DONE
+            FamilySync.savePairing(secrets)
+            // The child's name goes across; the PIN record keeps both phones in step later.
+            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
+            com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)
+            return@LaunchedEffect
         }
     }
     val haptics = com.childsafety.engine.ui.rememberHaptics()
-    LaunchedEffect(emoji != null) { if (emoji != null) haptics.tick() }
-    LaunchedEffect(done) { if (done) haptics.success() }
+    LaunchedEffect(step) {
+        when (step) {
+            ParentStep.EMOJI -> haptics.tick()
+            ParentStep.DONE -> haptics.success()
+            else -> Unit
+        }
+    }
     LaunchedEffect(failed) { if (failed) haptics.reject() }
     fun accept(text: String): Boolean {
         val invite = PairingInvite.parse(text.trim()) ?: return false
-        if (scanned == null && emoji == null && invite.sid !in rejected) scanned = invite
+        if (scanned == null && step == ParentStep.SCAN && invite.sid !in rejected) scanned = invite
         return true
     }
 
+    fun submitPin(value: String) {
+        val invite = scanned ?: return
+        val p = session ?: return
+        step = ParentStep.CLAIMING
+        scope.launch {
+            // Already in a family: the typed PIN must be the family PIN this phone holds. Saying so
+            // here costs no attempt on the relay.
+            val alreadyFamily = FamilySync.family != null
+            val localOk = !alreadyFamily || withContext(Dispatchers.IO) {
+                runCatching { com.childsafety.engine.security.ParentalSecurityManager(context.applicationContext).matchesQuietly(value) }.getOrDefault(true)
+            }
+            if (!localOk) {
+                pinMessage = notFamilyPin; pinErrors++; pin = ""; step = ParentStep.PIN
+                return@launch
+            }
+            val r = withContext(Dispatchers.IO) { runCatching { p.claim(invite, value) } }
+            r.onSuccess { emoji = it; provenPin = value; pin = ""; pinMessage = null; step = ParentStep.EMOJI }
+            r.onFailure { e ->
+                if (e is RelayException && e.code == "wrong_pin" && e.attemptsLeft > 0) {
+                    pinMessage = String.format(wrongLeftFormat, e.attemptsLeft) + if (alreadyFamily) "\n" + childDiffers else ""
+                    attemptsLeft = e.attemptsLeft
+                    pinErrors++; pin = ""; step = ParentStep.PIN
+                } else {
+                    fail(e)
+                }
+            }
+        }
+    }
+
     PairingFrame(onClose, closable) {
-        when {
-            done -> Done(onClose)
-            emoji != null -> {
+        when (step) {
+            ParentStep.DONE -> Done(onClose)
+            ParentStep.EMOJI -> {
                 Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
                 Body(stringResource(R.string.pairing_parent_wait))
                 CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
-            else -> {
+            ParentStep.PIN, ParentStep.CLAIMING -> {
+                Body(stringResource(R.string.pairing_pin_parent_body))
+                PinPad(
+                    title = stringResource(R.string.pairing_pin_parent_title),
+                    entered = pin,
+                    message = pinMessage ?: when {
+                        step == ParentStep.CLAIMING -> stringResource(R.string.pairing_pin_checking)
+                        attemptsLeft in 1..4 -> stringResource(R.string.pairing_pin_attempts, attemptsLeft)
+                        else -> null
+                    },
+                    messageIsError = pinMessage != null,
+                    errorCount = pinErrors,
+                    enabled = step == ParentStep.PIN,
+                    onChange = { value ->
+                        pin = value
+                        if (value.length == PIN_LENGTH) submitPin(value)
+                    }
+                )
+                CapsuleButton(stringResource(R.string.action_cancel), onClick = { fail(null) }, modifier = Modifier.fillMaxWidth())
+            }
+            ParentStep.SCAN -> {
                 Body(stringResource(R.string.pairing_scan_body))
                 if (hasCamera) {
                     QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp))) { text -> accept(text) }
@@ -328,7 +479,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     }
 }
 
-private enum class Step { QR, COMPARE, PIN, DONE }
+private enum class Step { QR, COMPARE, DONE }
 
 @Composable
 private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {

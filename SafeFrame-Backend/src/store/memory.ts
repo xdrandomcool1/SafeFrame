@@ -1,4 +1,4 @@
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './types.js';
 
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {
@@ -7,6 +7,7 @@ export class MemoryStore implements Store {
   private families = new Set<string>();
   private memberRows: MemberRow[] = [];
   private pairings = new Map<string, PairingRow>();
+  private pinLocks = new Map<string, PinLockRow>();
   private messages: MessageRow[] = [];
   private nextCursor = 1;
   private accounts = new Set<string>();
@@ -27,6 +28,7 @@ export class MemoryStore implements Store {
     for (const m of this.memberRows.filter((m) => m.deviceId === id)) await this.removeMember(m.familyId, id);
     for (const key of [...this.nonces.keys()]) if (key.startsWith(`${id}|`)) this.nonces.delete(key);
     for (const [sid, p] of this.pairings) if (p.childDeviceId === id || p.parentDeviceId === id) this.pairings.delete(sid);
+    this.pinLocks.delete(id);
     this.devices.delete(id);
     this.accountOfDevice.delete(id);
   }
@@ -78,6 +80,17 @@ export class MemoryStore implements Store {
   }
   async deletePairing(sid: string) {
     this.pairings.delete(sid);
+  }
+
+  async getPinLock(deviceId: string) {
+    const r = this.pinLocks.get(deviceId);
+    return r ? { ...r } : null;
+  }
+  async putPinLock(row: PinLockRow) {
+    this.pinLocks.set(row.deviceId, { ...row });
+  }
+  async clearPinLock(deviceId: string) {
+    this.pinLocks.delete(deviceId);
   }
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {

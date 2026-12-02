@@ -7,14 +7,25 @@ import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
-/** Contents of the child's QR code: `safeframe://pair?sid=…&k=…&c=…`. */
-data class PairingInvite(val sid: String, val childX25519: String, val code: String) {
-    fun toUri(): String = "safeframe://pair?sid=${enc(sid)}&k=${enc(childX25519)}&c=${enc(code)}"
+/**
+ * Contents of the child's QR code: `safeframe://pair?sid=…&k=…&c=…&p=…`. [pinKey] (`p`, 16 random
+ * bytes, 2.15.0+) is the secret the family PIN proof is keyed with; it is only ever in the QR code
+ * and on the two phones, never on the relay (docs/PAIRING_PROTOCOL.md §3a). A 2.14.x child's QR has
+ * no `p`.
+ */
+data class PairingInvite(val sid: String, val childX25519: String, val code: String, val pinKey: String? = null) {
+    fun toUri(): String = "safeframe://pair?sid=${enc(sid)}&k=${enc(childX25519)}&c=${enc(code)}" +
+        (pinKey?.let { "&p=${enc(it)}" } ?: "")
 
     companion object {
         fun parse(uri: String): PairingInvite? = runCatching {
-            val u = URI(uri)
+            val u = URI(uri.trim())
             if (u.scheme != "safeframe" || u.host != "pair") return null
             val q = u.rawQuery.split('&').associate {
                 val (k, v) = it.split('=', limit = 2)
@@ -22,14 +33,75 @@ data class PairingInvite(val sid: String, val childX25519: String, val code: Str
             }
             val code = q.getValue("c")
             if (!code.matches(Regex("\\d{6}"))) return null
-            PairingInvite(q.getValue("sid"), q.getValue("k"), code)
+            if (unb64u(q.getValue("k")).size != 32) return null
+            // A present but malformed `p` is a broken code, not an old one.
+            val p = q["p"]
+            if (p != null && (!p.matches(Regex("[A-Za-z0-9_-]{22}")) || unb64u(p).size != PinProof.KEY_BYTES)) return null
+            PairingInvite(q.getValue("sid"), q.getValue("k"), code, p)
         }.getOrNull()
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     }
 }
 
-/** What both screens show: four emoji the parent compares before entering the PIN. */
+/** The family PIN's PBKDF2 record as the child's phone keeps it (never the PIN itself). */
+class PinRecordData(val salt: ByteArray, val hash: ByteArray, val iterations: Int)
+
+/**
+ * The family PIN proof at pairing (docs/PAIRING_PROTOCOL.md §3a, vectors in
+ * docs/test-vectors/pin.json). Standard primitives only: PBKDF2-HMAC-SHA256 and HMAC-SHA256.
+ *
+ * - `hash` = PBKDF2(PIN, salt, rounds) — the record every family phone already keeps.
+ * - `verifier` = HMAC(pinKey, "safeframe/pin-verifier/v1|" + b64u(hash)) — the relay stores it and
+ *   compares the parent's proof with it. Without `pinKey` (only in the QR code) it is not a
+ *   brute-forceable PIN hash.
+ * - `confirm` = HMAC(pinKey, "safeframe/pin-confirm/v1|sid|parentX25519|" + b64u(hash)) — the
+ *   child checks it itself, so a relay that skipped its check (or an old relay) cannot pass.
+ */
+object PinProof {
+    const val KEY_BYTES = 16
+
+    fun hash(pin: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, 256)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    fun verifier(pinKey: ByteArray, hash: ByteArray): ByteArray = hmac(pinKey, "safeframe/pin-verifier/v1|${b64u(hash)}")
+
+    fun confirm(pinKey: ByteArray, sid: String, parentX25519: String, hash: ByteArray): ByteArray =
+        hmac(pinKey, "safeframe/pin-confirm/v1|$sid|$parentX25519|${b64u(hash)}")
+
+    fun same(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
+
+    private fun hmac(key: ByteArray, message: String): ByteArray =
+        Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(message.toByteArray(Charsets.UTF_8)) }
+}
+
+/**
+ * Why a 2.15.0 pairing stopped for a reason the user has to act on (as opposed to a relay error,
+ * which stays a [RelayException]). The screens turn each into a Hungarian sentence.
+ */
+class PairingProblem(val reason: Reason) : Exception(reason.name) {
+    enum class Reason {
+        /** The relay does not know the PIN check (older than 1.11.0): never pair without it. */
+        RELAY_TOO_OLD,
+        /** The child's QR code has no PIN secret: the child's phone runs 2.14.x. */
+        CHILD_APP_TOO_OLD,
+        /** The parent's PIN proof is missing or wrong on the child's own check. */
+        PIN_NOT_VERIFIED,
+        /** The relay returned a different child key than the QR code holds (MITM check). */
+        QR_KEY_MISMATCH
+    }
+}
+
+/** What the parent needs before the PIN pad: the child's PBKDF2 parameters and the attempts left. */
+class PinChallenge(val salt: ByteArray, val iterations: Int, val attemptsLeft: Int, val childHasFamily: Boolean)
+
+/** What both screens show: four emoji the parent compares. */
 class PairingSecrets(val pairKey: ByteArray, val sasEmoji: List<String>)
 
 object Pairing {
@@ -51,31 +123,51 @@ object Pairing {
 }
 
 /**
- * Child side. [start] → show QR; [poll] until the parent claimed; show emoji; after the parent
- * confirms the match and enters the PIN on this phone, [confirm].
+ * Child side. [start] → show QR; [poll] until a parent claimed with the right family PIN (checked
+ * by the relay and again here); show emoji; after the parent taps "Egyezik" on this phone,
+ * [confirm]. [pin] is this phone's PIN record, snapshotted when the session starts.
  */
-class ChildPairing(private val api: RelayApi, private val identity: DeviceIdentity, private val existing: FamilySecrets?) {
+class ChildPairing(
+    private val api: RelayApi,
+    private val identity: DeviceIdentity,
+    private val existing: FamilySecrets?,
+    private val pin: PinRecordData
+) {
     lateinit var invite: PairingInvite
         private set
     private var secrets: PairingSecrets? = null
-    private var parentDeviceId: String? = null
+    private var pinKey: ByteArray? = null
 
     fun start(): PairingInvite {
-        val r = api.createPairing()
-        invite = PairingInvite(r.getString("sid"), identity.x25519Public, r.getString("code"))
+        val key = WireCrypto.randomBytes(PinProof.KEY_BYTES)
+        val r = api.createPairing(
+            JSONObject().put("salt", b64u(pin.salt)).put("iter", pin.iterations).put("verifier", b64u(PinProof.verifier(key, pin.hash)))
+        )
+        // An older relay ignores the PIN check and would let any parent claim: no QR code then.
+        if (!r.optBoolean("pinCheck", false)) throw PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD)
+        pinKey = key
+        invite = PairingInvite(r.getString("sid"), identity.x25519Public, r.getString("code"), b64u(key))
         return invite
     }
 
-    /** Returns the emoji once a parent has claimed the session, else null. */
+    /**
+     * Returns the emoji once a parent has claimed the session with the family PIN, else null.
+     * Throws [PairingProblem] (PIN_NOT_VERIFIED) when the claim carries no valid proof.
+     */
     fun poll(): List<String>? {
         val s = api.pairingState(invite.sid)
         if (s.getString("status") != "claimed") return null
         val parent = s.getJSONObject("parent")
-        parentDeviceId = parent.getString("deviceId")
-        return Pairing.secrets(identity.agreement, parent.getString("x25519Public"), invite.sid).also { secrets = it }.sasEmoji
+        val parentX = parent.getString("x25519Public")
+        val given = s.optString("pinConfirm").takeIf { it.isNotEmpty() && it != "null" }
+        val expected = PinProof.confirm(checkNotNull(pinKey), invite.sid, parentX, pin.hash)
+        if (!s.optBoolean("pinCheck", false) || given == null || !PinProof.same(expected, runCatching { unb64u(given) }.getOrDefault(ByteArray(0)))) {
+            throw PairingProblem(PairingProblem.Reason.PIN_NOT_VERIFIED)
+        }
+        return Pairing.secrets(identity.agreement, parentX, invite.sid).also { secrets = it }.sasEmoji
     }
 
-    /** Call only after the emoji matched and the parent PIN was entered here. */
+    /** Call only after the emoji matched. */
     fun confirm(now: Long = System.currentTimeMillis()): FamilySecrets {
         val sec = checkNotNull(secrets) { "poll() first" }
         val state = api.pairingState(invite.sid)
@@ -91,26 +183,58 @@ class ChildPairing(private val api: RelayApi, private val identity: DeviceIdenti
     }
 }
 
-/** Parent side: scan → [claim] (shows emoji) → wait for the child to confirm → [finish]. */
+/**
+ * Parent side: scan → [prepare] (checks the code, fetches the child's PBKDF2 parameters) → the
+ * parent types the family PIN → [claim] (shows emoji) → wait for the child to confirm → [finish].
+ */
 class ParentPairing(private val api: RelayApi, private val identity: DeviceIdentity, private val existing: FamilySecrets?) {
     private var secrets: PairingSecrets? = null
     private var invite: PairingInvite? = null
+    private var challenge: PinChallenge? = null
     private var familyKey: ByteArray? = null
     private var familyId: String? = null
 
-    fun claim(invite: PairingInvite, now: Long = System.currentTimeMillis()): List<String> {
+    /** Throws [PairingProblem] for an old child app or an old relay, [RelayException] otherwise. */
+    fun prepare(invite: PairingInvite): PinChallenge {
+        if (invite.pinKey == null) throw PairingProblem(PairingProblem.Reason.CHILD_APP_TOO_OLD)
+        val r = try {
+            api.pinParams(invite.sid, invite.code)
+        } catch (e: RelayException) {
+            throw when {
+                // Before 1.11.0 the route does not exist (the generic not_found, not pairing_not_found).
+                e.status == 404 && e.code == "not_found" -> PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD)
+                e.code == "child_app_too_old" -> PairingProblem(PairingProblem.Reason.CHILD_APP_TOO_OLD)
+                else -> e
+            }
+        }
+        return PinChallenge(unb64u(r.getString("salt")), r.getInt("iter"), r.optInt("attemptsLeft", -1), r.optBoolean("childHasFamily"))
+            .also { this.invite = invite; challenge = it }
+    }
+
+    /**
+     * Proves [pin] and claims the session. Slow (PBKDF2): call off the main thread. A wrong PIN is
+     * a [RelayException] `wrong_pin` with [RelayException.attemptsLeft], or `pin_locked`.
+     */
+    fun claim(invite: PairingInvite, pin: String, now: Long = System.currentTimeMillis()): List<String> {
+        val ch = challenge?.takeIf { this.invite == invite } ?: prepare(invite)
+        val pinKey = unb64u(checkNotNull(invite.pinKey))
+        val hash = PinProof.hash(pin, ch.salt, ch.iterations)
+        val proof = b64u(PinProof.verifier(pinKey, hash))
+        val confirm = b64u(PinProof.confirm(pinKey, invite.sid, identity.x25519Public, hash))
         val sec = Pairing.secrets(identity.agreement, invite.childX25519, invite.sid)
         val key = existing?.familyKey ?: WireCrypto.randomBytes(32)
-        // The child supplies the key only if it already has a family and we do not; the server
-        // then answers child_supplies_key (the code was accepted, the session stays open).
+        // The child supplies the key only if it already has a family and we do not.
+        val childSupplies = ch.childHasFamily && existing == null
         val r = try {
-            api.claimPairing(invite.sid, invite.code, Pairing.wrap(sec.pairKey, key, invite.sid, identity.deviceId, now))
+            api.claimPairing(invite.sid, invite.code, if (childSupplies) null else Pairing.wrap(sec.pairKey, key, invite.sid, identity.deviceId, now), proof, confirm)
         } catch (e: RelayException) {
             if (e.code != "child_supplies_key") throw e
-            api.claimPairing(invite.sid, invite.code, null)
+            api.claimPairing(invite.sid, invite.code, null, proof, confirm)
         }
+        // An older relay drops the proof without a word: never treat that as a checked PIN.
+        if (!r.optBoolean("pinVerified", false)) throw PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD)
         // The server returns the child's key; it must be the one in the QR (MITM check).
-        check(r.getJSONObject("child").getString("x25519Public") == invite.childX25519) { "QR key mismatch" }
+        if (r.getJSONObject("child").getString("x25519Public") != invite.childX25519) throw PairingProblem(PairingProblem.Reason.QR_KEY_MISMATCH)
         this.invite = invite
         secrets = sec
         familyId = r.getString("familyId")

@@ -15,6 +15,13 @@
       "when": 1793550000000,
       "tag": "0001_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0002_family_pin",
+      "breakpoints": true
     }
   ]
 }

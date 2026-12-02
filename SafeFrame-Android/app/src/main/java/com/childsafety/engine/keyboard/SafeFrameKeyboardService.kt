@@ -1,28 +1,59 @@
 package com.childsafety.engine.keyboard
 
-import com.childsafety.engine.ui.theme.Sf
-import android.annotation.SuppressLint
-import android.content.res.Configuration
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.keyboard.emoji.EmojiCatalog
+import com.childsafety.engine.keyboard.glide.GlideDecoder
+import com.childsafety.engine.keyboard.logic.ClipHistory
+import com.childsafety.engine.keyboard.logic.ShiftState
+import com.childsafety.engine.keyboard.logic.TextRules
+import com.childsafety.engine.keyboard.model.FieldKind
+import com.childsafety.engine.keyboard.model.Key
+import com.childsafety.engine.keyboard.model.KeyCode
+import com.childsafety.engine.keyboard.model.KeyIcon
+import com.childsafety.engine.keyboard.model.KeyKind
+import com.childsafety.engine.keyboard.model.LayoutKind
+import com.childsafety.engine.keyboard.model.LayoutOptions
+import com.childsafety.engine.keyboard.model.Layouts
+import com.childsafety.engine.keyboard.suggest.Proximity
+import com.childsafety.engine.keyboard.suggest.Suggester
+import com.childsafety.engine.keyboard.suggest.Suggestions
+import com.childsafety.engine.keyboard.suggest.WordList
+import com.childsafety.engine.keyboard.ui.ClipboardPanel
+import com.childsafety.engine.keyboard.ui.EmojiPanel
+import com.childsafety.engine.keyboard.ui.GlyphButton
+import com.childsafety.engine.keyboard.ui.KeyIcons
+import com.childsafety.engine.keyboard.ui.KeyboardTheme
+import com.childsafety.engine.keyboard.ui.KeyboardView
+import com.childsafety.engine.keyboard.ui.PopupLayer
+import com.childsafety.engine.keyboard.ui.SuggestionStrip
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskAssessment
 import com.childsafety.engine.text.RiskCategory
@@ -30,85 +61,816 @@ import com.childsafety.engine.text.TextRiskClassifier
 import java.util.concurrent.Executors
 
 /**
- * SafeFrame keyboard: a plain Hungarian QWERTZ keyboard that classifies the text being typed,
- * on-device and off the main thread, and shows a gentle nudge before a risky message is sent.
- * The child can always continue. The parent only gets category + time + severity
+ * SafeFrame keyboard (2.15.0): a Gboard-style Hungarian/English keyboard — suggestions with
+ * autocorrect and accent restoration, glide typing, long-press accents, emoji and clipboard panels,
+ * one-handed mode — that still does what it was built for: it classifies the text being typed,
+ * on-device and off the main thread, and shows a gentle nudge before a risky message is sent. The
+ * child can always continue. The parent only gets category + time + severity
  * (FamilyStore.recordSignal); the text itself is never stored, logged or sent anywhere.
+ *
+ * Private fields (passwords, and fields that ask for IME_FLAG_NO_PERSONALIZED_LEARNING) get no
+ * suggestions, no glide, no learning and no clipboard capture; password fields are not classified.
+ * Logic lives in pure, unit-tested classes (keyboard/model, logic, suggest, glide); this class wires
+ * them to the editor.
  */
-class SafeFrameKeyboardService : InputMethodService() {
+class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private val classifier: TextRiskClassifier = LexiconTextRiskClassifier()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "SafeFrame-TextRisk").apply { isDaemon = true } }
+    /** Dictionary loading and glide decoding: never on the main thread. */
+    private val typing = Executors.newSingleThreadExecutor { r -> Thread(r, "SafeFrame-Typing").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
 
-    private var shifted = true
-    private var capsLock = false
-    private var symbols = false
+    private lateinit var prefs: KeyboardPrefs
+    private var theme = KeyboardTheme.LIGHT
+
+    // --- safety ---
     private var classifyEnabled = true
     private var assessment: RiskAssessment = RiskAssessment.NONE
     private var acknowledgedText: Int = 0
     private var generation = 0
+    private val classifyRunnable = Runnable { classifyNow() }
 
-    private lateinit var root: LinearLayout
+    // --- views ---
+    private lateinit var root: FrameLayout
     private lateinit var nudge: LinearLayout
     private lateinit var nudgeText: TextView
-    private lateinit var keys: LinearLayout
-    private val colors get() = com.childsafety.engine.ui.theme.NightColors
+    private lateinit var strip: SuggestionStrip
+    private lateinit var body: FrameLayout
+    private lateinit var keysRow: LinearLayout
+    private lateinit var keyboard: KeyboardView
+    private lateinit var popups: PopupLayer
+    private var emojiPanel: EmojiPanel? = null
+    private var clipPanel: ClipboardPanel? = null
+    private var oneHandedPanel: LinearLayout? = null
+    private var voiceButton: GlyphButton? = null
 
-    private val classifyRunnable = Runnable { classifyNow() }
+    // --- typing state ---
+    private val shift = ShiftState()
+    private var field = FieldKind.TEXT
+    private var page = LayoutKind.LETTERS
+    private var privateField = false
+    private var suggestionsOn = false
+    private var autocorrectOn = false
+    private var autoCapOn = false
+    private val word = StringBuilder()
+    private var suggestions: Suggestions = Suggestions.NONE
+    private var slots: List<String> = emptyList()
+    private var lastSpaceAt = 0L
+    /** A space the keyboard added after a picked suggestion; punctuation pulls it in. */
+    private var autoSpace = false
+    /** The last autocorrection, undone by an immediate backspace: typed → corrected + separator. */
+    private var correction: Triple<String, String, String>? = null
+    /** Words the user took back from autocorrect in this field: not corrected again. */
+    private val keepAsTyped = HashSet<String>()
+    /** The last glided word and its alternatives (the strip offers them until the next key). */
+    private var glided: String? = null
+    private var glideAlternatives: List<String> = emptyList()
+    private var deleteAnchor = -1
+    /**
+     * Edits sent to the editor whose selection update has not come back yet. A late update from
+     * before the current word must not be mistaken for the user moving the cursor away from it.
+     */
+    private var pendingEdits = 0
+    private var inUpdate = false
+    private var deleteText = ""
+
+    // --- dictionaries ---
+    @Volatile private var suggester: Suggester? = null
+    @Volatile private var huList: WordList? = null
+    @Volatile private var enList: WordList? = null
+    private var glideDecoder: GlideDecoder? = null
+    private var glideGeometry: com.childsafety.engine.keyboard.model.KeyGeometry? = null
+    private var glideGeneration = 0
+
+    // --- clipboard (memory only) ---
+    private val clips = ClipHistory()
+    private var clipboard: ClipboardManager? = null
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClip() }
+
+    private val colors get() = com.childsafety.engine.ui.theme.NightColors
 
     override fun onCreate() {
         super.onCreate()
         FamilyStore.init(this)
+        prefs = KeyboardPrefs(this)
+        clipboard = getSystemService(ClipboardManager::class.java)
+        runCatching { clipboard?.addPrimaryClipChangedListener(clipListener) }
+        loadDictionaries()
     }
 
     override fun onDestroy() {
+        runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) }
+        clips.clear()
         worker.shutdownNow()
+        typing.shutdownNow()
         super.onDestroy()
     }
 
-    override fun onCreateInputView(): View {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(argb(colors.background))
-            setPadding(dp(4), dp(6), dp(4), dp(8))
+    private fun loadDictionaries() {
+        typing.execute {
+            val hu = runCatching { WordList.parse("hu", assets.open("keyboard/hu.txt").bufferedReader().readText()) }.getOrNull()
+            val en = runCatching { WordList.parse("en", assets.open("keyboard/en.txt").bufferedReader().readText()) }.getOrNull()
+            huList = hu
+            enList = en
+            main.post { rebuildSuggester() }
         }
+    }
+
+    private fun rebuildSuggester() {
+        val hu = huList ?: return
+        val english = currentLanguage() == "en"
+        val primary = if (english) enList ?: hu else hu
+        val secondary = if (english) hu else if (prefs.english) enList else null
+        suggester = Suggester(primary, secondary, if (english) Proximity.EN else Proximity.HU) {
+            if (prefs.learnWords) prefs.userWords() else emptyMap()
+        }
+    }
+
+    private fun currentLanguage(): String {
+        val sub: InputMethodSubtype? = runCatching { getSystemService(InputMethodManager::class.java)?.currentInputMethodSubtype }.getOrNull()
+        @Suppress("DEPRECATION")
+        val tag = (if (Build.VERSION.SDK_INT >= 24) sub?.languageTag?.takeIf { it.isNotEmpty() } else null) ?: sub?.locale ?: "hu"
+        return if (tag.startsWith("en")) "en" else "hu"
+    }
+
+    // ================= views =================
+
+    override fun onCreateInputView(): View {
+        theme = KeyboardTheme.resolve(this, prefs)
+        root = FrameLayout(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nudge = buildNudge()
-        keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(nudge)
-        root.addView(keys)
-        renderKeys()
+        column.addView(nudge)
+        strip = SuggestionStrip(this) { pick(it) }
+        column.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+        body = FrameLayout(this)
+        keysRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        keyboard = KeyboardView(this, this).apply { setPadding(0, dp(2), 0, dp(6)) }
+        keyboard.describe = ::describeKey
+        keysRow.addView(keyboard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        body.addView(keysRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        popups = PopupLayer(this)
+        root.addView(popups, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        keyboard.popupLayer = popups
+        buildToolbar()
+        applyPrefs()
+        applyTheme()
+        setLayoutPage(page)
         return root
     }
 
+    private fun buildToolbar() {
+        val clip = GlyphButton(this, KeyIcons.Glyph.CLIPBOARD, getString(R.string.kb_clipboard)) { toggleClipboard() }
+        val emoji = GlyphButton(this, KeyIcons.Glyph.EMOJI, getString(R.string.kb_emoji)) { showEmoji() }
+        val oneHand = GlyphButton(this, KeyIcons.Glyph.ONE_HANDED, getString(R.string.kb_one_handed)) { toggleOneHanded() }
+        val settings = GlyphButton(this, KeyIcons.Glyph.SETTINGS, getString(R.string.kb_settings)) { openSettings() }
+        val voice = GlyphButton(this, KeyIcons.Glyph.MIC, getString(R.string.kb_voice)) { switchToVoice() }
+        voiceButton = voice
+        val hide = GlyphButton(this, KeyIcons.Glyph.HIDE, getString(R.string.kb_hide)) { requestHideSelf(0) }
+        strip.setTools(listOf(clip, emoji, oneHand), listOf(settings, voice, hide))
+    }
+
+    private fun applyPrefs() {
+        val scale = prefs.heightScale
+        keyboard.rowHeightPx = 54f * resources.displayMetrics.density * scale
+        keyboard.keyPreview = prefs.keyPreview
+        keyboard.glideTrail = prefs.glideTrail
+        keyboard.spaceCursor = prefs.spaceCursor
+        keyboard.deleteSwipe = prefs.deleteSwipe
+        keyboard.longPressMs = prefs.longPressMs.toLong()
+        applyOneHanded()
+    }
+
+    private fun applyTheme() {
+        theme = KeyboardTheme.resolve(this, prefs)
+        root.setBackgroundColor(theme.background)
+        keyboard.theme = theme
+        popups.theme = theme
+        strip.applyTheme(theme)
+        nudge.background = rounded(theme.nudge, 14f)
+        nudgeText.setTextColor(theme.nudgeText)
+        emojiPanel?.applyTheme(theme, getString(R.string.kb_emoji_empty))
+        clipPanel?.applyTheme(theme)
+        oneHandedPanel?.let { p -> for (i in 0 until p.childCount) (p.getChildAt(i) as? GlyphButton)?.color = theme.label }
+    }
+
+    // ================= editor lifecycle =================
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        val flags = info.inputType and InputType.TYPE_MASK_FLAGS
         val isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         classifyEnabled = !isPassword
-        symbols = (info.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER ||
-            (info.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_PHONE
-        shifted = (info.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 || info.initialCapsMode != 0
-        capsLock = false
+        privateField = isPassword || noLearning
+        field = when {
+            cls == InputType.TYPE_CLASS_NUMBER -> when {
+                (flags and InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0 -> FieldKind.DECIMAL
+                (flags and InputType.TYPE_NUMBER_FLAG_SIGNED) != 0 -> FieldKind.SIGNED
+                else -> FieldKind.NUMBER
+            }
+            cls == InputType.TYPE_CLASS_PHONE -> FieldKind.PHONE
+            cls == InputType.TYPE_CLASS_DATETIME -> FieldKind.NUMBER
+            isPassword -> FieldKind.PASSWORD
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.EMAIL
+            variation == InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.URL
+            else -> FieldKind.TEXT
+        }
+        val plainText = cls == InputType.TYPE_CLASS_TEXT && field == FieldKind.TEXT
+        suggestionsOn = prefs.suggestions && !privateField && plainText && (flags and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0
+        autocorrectOn = suggestionsOn && prefs.autocorrect && variation != InputType.TYPE_TEXT_VARIATION_PERSON_NAME &&
+            variation != InputType.TYPE_TEXT_VARIATION_FILTER
+        autoCapOn = prefs.autoCap && cls == InputType.TYPE_CLASS_TEXT && field != FieldKind.EMAIL && field != FieldKind.URL && !isPassword
+        page = Layouts.initialKind(field)
+        resetWord()
+        pendingEdits = 0
+        keepAsTyped.clear()
+        shift.reset()
         assessment = RiskAssessment.NONE
         acknowledgedText = 0
+        rebuildSuggester()
         if (::root.isInitialized) {
-            root.setBackgroundColor(argb(colors.background))
+            applyPrefs()
+            applyTheme()
+            keyboard.glideEnabled = prefs.glide && suggestionsOn
+            keyboard.enterIcon = enterIconFor(info)
+            showKeys()
+            setLayoutPage(page)
+            updateVoiceButton()
             showNudge(false)
-            renderKeys()
+            showStrip()
         }
+        updateAutoCap()
         scheduleClassify()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (::keyboard.isInitialized) keyboard.cancelAll()
+        resetWord()
+        super.onFinishInputView(finishingInput)
     }
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // The cursor left the word being typed (tap elsewhere, app changed the text): drop it.
+        val ours = pendingEdits > 0
+        if (ours) pendingEdits--
+        // The editor may run in this process and answer an edit with a nested, synchronous update
+        // (seen on the emulator: a stack overflow). State is reset before any editor call, and a
+        // nested update never edits again.
+        if (!inUpdate && !ours && word.isNotEmpty() && (candidatesEnd < 0 || newSelStart != newSelEnd || newSelEnd != candidatesEnd)) {
+            inUpdate = true
+            try {
+                resetWord()
+                currentInputConnection?.finishComposingText()
+                showStrip()
+            } finally {
+                inUpdate = false
+            }
+        }
+        if (deleteAnchor < 0) updateAutoCap()
         scheduleClassify()
     }
 
-    // --- Classification (debounced, background) ---
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    // ================= KeyboardView.Listener =================
+
+    override fun onText(text: String, key: Key?) {
+        val ic = currentInputConnection ?: return
+        val c = text.firstOrNull() ?: return
+        pendingEdits = (pendingEdits + 1).coerceAtMost(3)
+        correction = null
+        if (text == " ") { space(); return }
+        val letter = text.length == 1 && (c.isLetter() || ((c == '\'' || c == '-' || c == '’') && word.isNotEmpty()))
+        if (letter && suggestionsOn) {
+            // After a glide the next tapped word starts with its own space (Gboard).
+            if (glided != null && word.isEmpty()) ic.commitText(" ", 1)
+            glided = null
+            autoSpace = false
+            word.append(text)
+            ic.setComposingText(word, 1)
+            refreshSuggestions()
+        } else {
+            val hugging = text.length == 1 && c in TextRules.HUGGING
+            if (word.isNotEmpty()) finishWord(autocorrect = hugging && text.length == 1 && c in ".,!?;:", separator = text)
+            glided = null
+            if (hugging && autoSpace) {
+                val before = ic.getTextBeforeCursor(1, 0)
+                if (before == " ") ic.deleteSurroundingText(1, 0)
+                ic.commitText(text, 1)
+                if (c in TextRules.SPACE_AFTER) ic.commitText(" ", 1)
+                autoSpace = c in TextRules.SPACE_AFTER
+            } else {
+                ic.commitText(text, 1)
+                autoSpace = false
+            }
+            showStrip()
+        }
+        // Shift held down while typing (a chord) keeps capitals until it is lifted.
+        if (text.length == 1 && c.isLetter() && !keyboard.isShiftHeld()) shift.afterChar()
+        if (page != LayoutKind.LETTERS && c == '\'' ) setLayoutPage(LayoutKind.LETTERS) // Gboard: an apostrophe returns to letters
+        updateAutoCap()
+    }
+
+    private fun space() {
+        val ic = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        glided = null
+        if (word.isNotEmpty()) {
+            finishWord(autocorrect = true, separator = " ")
+            ic.commitText(" ", 1)
+        } else if (autoSpace) {
+            // A picked suggestion already added its space: this press counts as that space, so a
+            // second one makes ". " but a single press never doubles the gap.
+        } else {
+            val before = ic.getTextBeforeCursor(3, 0) ?: ""
+            if (prefs.doubleSpacePeriod && field == FieldKind.TEXT && TextRules.doubleSpacePeriod(before, lastSpaceAt, now)) {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(". ", 1)
+            } else {
+                ic.commitText(" ", 1)
+            }
+        }
+        autoSpace = false
+        lastSpaceAt = now
+        showStrip()
+        updateAutoCap()
+        if (page != LayoutKind.LETTERS && field == FieldKind.TEXT) setLayoutPage(LayoutKind.LETTERS)
+    }
+
+    /** Commits the word being typed, autocorrected when [autocorrect] allows and the engine is sure. */
+    private fun finishWord(autocorrect: Boolean, separator: String) {
+        val ic = currentInputConnection ?: return
+        val typed = word.toString()
+        if (typed.isEmpty()) return
+        val target = suggestions.takeIf { it.typed == typed }?.autocorrect
+        val final = if (autocorrect && autocorrectOn && target != null && typed.lowercase() !in keepAsTyped) target else typed
+        resetWord()
+        correction = if (final != typed) Triple(typed, final, separator) else null
+        ic.commitText(final, 1)
+        if (final == typed && !privateField && suggester?.knows(typed) == false) prefs.learn(typed)
+    }
+
+    override fun onFunction(code: Int) {
+        if (code != KeyCode.SHIFT && code != KeyboardView.SHIFT_CHORD_END) correction = null
+        when (code) {
+            KeyCode.SHIFT -> { shift.tap(SystemClock.uptimeMillis()); keyboard.shiftMode = shift.mode }
+            KeyboardView.SHIFT_CHORD_END -> { if (shift.mode == ShiftState.Mode.ONE_SHOT) { shift.reset(); keyboard.shiftMode = shift.mode; updateAutoCap() } }
+            KeyCode.SYMBOLS -> setLayoutPage(LayoutKind.SYMBOLS)
+            KeyCode.SYMBOLS_2 -> setLayoutPage(LayoutKind.SYMBOLS_2)
+            KeyCode.LETTERS -> setLayoutPage(if (field == FieldKind.NUMBER || field == FieldKind.DECIMAL || field == FieldKind.SIGNED) LayoutKind.NUMBER else LayoutKind.LETTERS)
+            KeyCode.EMOJI -> showEmoji()
+            KeyCode.GLOBE -> { commitWordAsTyped(); if (Build.VERSION.SDK_INT >= 28) switchToNextInputMethod(false) }
+            KeyCode.SETTINGS -> openSettings()
+            KeyCode.ENTER -> { commitWordAsTyped(); sendOrNewline(force = false); updateAutoCap() }
+        }
+    }
+
+    override fun onDeleteRepeat(step: Int) {
+        val ic = currentInputConnection ?: return
+        pendingEdits = (pendingEdits + 1).coerceAtMost(3)
+        // An immediate backspace after an autocorrection puts back what was typed (Gboard).
+        correction?.let { (typed, corrected, sep) ->
+            correction = null
+            val tail = corrected + sep
+            val before = ic.getTextBeforeCursor(tail.length, 0)?.toString()
+            if (step == 0 && before == tail) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(tail.length, 0)
+                ic.commitText(typed + sep, 1)
+                ic.endBatchEdit()
+                keepAsTyped += typed.lowercase()
+                if (!privateField) prefs.learn(typed)
+                return
+            }
+        }
+        // A glided word goes in one press.
+        glided?.let { g ->
+            glided = null
+            val before = ic.getTextBeforeCursor(g.length, 0)?.toString()
+            if (step == 0 && before == g) { ic.deleteSurroundingText(g.length, 0); showStrip(); updateAutoCap(); return }
+        }
+        autoSpace = false
+        if (word.isNotEmpty()) {
+            val n = Character.charCount(word.codePointBefore(word.length))
+            word.setLength(word.length - n)
+            if (word.isEmpty()) { resetWord(); ic.setComposingText("", 1); ic.finishComposingText() } else ic.setComposingText(word, 1)
+            refreshSuggestions()
+            updateAutoCap()
+            return
+        }
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) { ic.commitText("", 1); return }
+        val before = ic.getTextBeforeCursor(64, 0) ?: ""
+        if (before.isEmpty()) {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+            return
+        }
+        // Held long enough: whole words (accelerating repeat, then word by word).
+        val n = if (step > 20) TextRules.charsForWords(before, 1) else TextRules.lastGraphemeLength(before)
+        ic.deleteSurroundingText(n.coerceAtLeast(1), 0)
+        updateAutoCap()
+    }
+
+    override fun onDeleteSwipe(words: Int, done: Boolean) {
+        val ic = currentInputConnection ?: return
+        if (deleteAnchor < 0) {
+            commitWordAsTyped()
+            deleteAnchor = ic.getExtractedText(ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd } ?: -1
+            if (deleteAnchor < 0) return
+            // The text before the cursor when the swipe began (the selection grows over it).
+            deleteText = ic.getTextBeforeCursor(1000, 0)?.toString() ?: ""
+        }
+        val n = if (words <= 0) 0 else TextRules.charsForWords(deleteText, words)
+        ic.setSelection(deleteAnchor - n, deleteAnchor)
+        if (done) {
+            if (n > 0) ic.commitText("", 1)
+            deleteAnchor = -1
+            updateAutoCap()
+        }
+    }
+
+    override fun onCursorMove(chars: Int) {
+        val ic = currentInputConnection ?: return
+        commitWordAsTyped()
+        val et = ic.getExtractedText(ExtractedTextRequest(), 0)
+        if (et != null && et.text != null) {
+            val pos = (et.startOffset + et.selectionEnd + chars).coerceIn(et.startOffset, et.startOffset + et.text.length)
+            ic.setSelection(pos, pos)
+        } else {
+            val code = if (chars < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            repeat(kotlin.math.abs(chars)) { sendDownUpKeyEvents(code) }
+        }
+        if (prefs.haptics) keyboard.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    override fun onGlide(xs: FloatArray, ys: FloatArray, n: Int) {
+        // Key centres change with every measure (window height, one-handed, number row): a decoder
+        // built from an earlier geometry decoded the first glide on the emulator wrongly.
+        val decoder = glideDecoder?.takeIf { glideGeometry === keyboard.geometry } ?: buildGlideDecoder() ?: return
+        val lists = listOfNotNull(if (currentLanguage() == "en") enList else huList, if (currentLanguage() == "en") huList else if (prefs.english) enList else null)
+        if (lists.isEmpty()) return
+        val px = xs.copyOf(n)
+        val py = ys.copyOf(n)
+        val gen = ++glideGeneration
+        val caps = shift.mode
+        typing.execute {
+            val results = runCatching { decoder.decode(px, py, n, lists) }.getOrDefault(emptyList())
+            main.post { if (gen == glideGeneration) onGlided(results.map { it.word }, caps) }
+        }
+    }
+
+    private fun onGlided(words: List<String>, caps: ShiftState.Mode) {
+        val ic = currentInputConnection ?: return
+        if (words.isEmpty()) return
+        correction = null
+        commitWordAsTyped()
+        val shape: (String) -> String = { w ->
+            when (caps) {
+                ShiftState.Mode.LOCKED -> w.uppercase()
+                ShiftState.Mode.ONE_SHOT -> w.replaceFirstChar { it.uppercaseChar() }
+                ShiftState.Mode.OFF -> w
+            }
+        }
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (before.isNotEmpty() && TextRules.isWordChar(before[0])) ic.commitText(" ", 1)
+        val best = shape(words[0])
+        ic.commitText(best, 1)
+        glided = best
+        glideAlternatives = words.map(shape)
+        shift.afterChar()
+        autoSpace = false
+        val alt = glideAlternatives
+        slots = listOfNotNull(alt.getOrNull(1), alt[0], alt.getOrNull(2))
+        strip.show(slots, strong = slots.indexOf(alt[0]), quoted = -1) { getString(R.string.kb_suggestion, it) }
+        updateAutoCap()
+    }
+
+    override fun onSpaceLongPress() {
+        getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+    }
+
+    override fun feedback(code: Int) {
+        if (prefs.haptics) keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (prefs.sound) {
+            val am = getSystemService(AudioManager::class.java) ?: return
+            am.playSoundEffect(
+                when (code) {
+                    KeyCode.DELETE -> AudioManager.FX_KEYPRESS_DELETE
+                    KeyCode.ENTER -> AudioManager.FX_KEYPRESS_RETURN
+                    KeyCode.SPACE -> AudioManager.FX_KEYPRESS_SPACEBAR
+                    else -> AudioManager.FX_KEYPRESS_STANDARD
+                },
+                -1f
+            )
+        }
+    }
+
+    // ================= suggestions =================
+
+    private fun refreshSuggestions() {
+        val s = suggester
+        if (!suggestionsOn || s == null || word.isEmpty()) {
+            suggestions = Suggestions.NONE
+            showStrip()
+            return
+        }
+        suggestions = s.suggest(word.toString(), allowAutocorrect = autocorrectOn && word.toString().lowercase() !in keepAsTyped)
+        slots = suggestions.slots()
+        val typed = suggestions.typed
+        val strong = slots.indexOf(suggestions.autocorrect ?: typed).coerceAtLeast(0)
+        val quoted = if (suggestions.autocorrect != null) slots.indexOf(typed) else -1
+        strip.show(slots, strong, quoted) { getString(R.string.kb_suggestion, it) }
+    }
+
+    private fun showStrip() {
+        if (!::strip.isInitialized) return
+        if (word.isEmpty() && glided == null) { slots = emptyList(); strip.show(emptyList(), -1, -1) { it } }
+    }
+
+    private fun pick(slot: Int) {
+        val ic = currentInputConnection ?: return
+        val choice = slots.getOrNull(slot) ?: return
+        val g = glided
+        if (g != null && word.isEmpty()) {
+            // Replace the glided word with the chosen alternative.
+            val before = ic.getTextBeforeCursor(g.length, 0)?.toString()
+            if (before == g) { ic.deleteSurroundingText(g.length, 0); ic.commitText(choice, 1); glided = choice }
+            return
+        }
+        if (word.isEmpty()) return
+        val typed = word.toString()
+        if (choice == typed) { keepAsTyped += typed.lowercase(); if (!privateField) prefs.learn(typed) }
+        resetWord()
+        ic.commitText(choice, 1)
+        ic.commitText(" ", 1)
+        autoSpace = true
+        correction = null
+        shift.afterChar()
+        showStrip()
+        updateAutoCap()
+    }
+
+    private fun commitWordAsTyped() {
+        if (word.isEmpty()) return
+        val typed = word.toString()
+        resetWord()
+        currentInputConnection?.commitText(typed, 1)
+        showStrip()
+    }
+
+    private fun resetWord() {
+        word.setLength(0)
+        suggestions = Suggestions.NONE
+        glided = null
+        deleteAnchor = -1
+        deleteText = ""
+    }
+
+    private fun buildGlideDecoder(): GlideDecoder? {
+        val g = keyboard.geometry ?: return null
+        if (g.layout.kind != LayoutKind.LETTERS) return null
+        val map = HashMap<Char, Pair<Float, Float>>()
+        for (i in 0 until g.keyCount) {
+            val k = g.key(i)
+            if (k.isLetter && k.code in 'a'.code..'z'.code) map[k.code.toChar()] = g.centerX(i) to g.centerY(i)
+        }
+        glideGeometry = g
+        return GlideDecoder(map, g.unit).also { glideDecoder = it }
+    }
+
+    // ================= pages and panels =================
+
+    private fun layoutOptions() = LayoutOptions(
+        language = currentLanguage(),
+        numberRow = prefs.numberRow,
+        accentRow = prefs.accentRow,
+        globe = Build.VERSION.SDK_INT >= 28 && shouldOfferSwitchingToNextInputMethod(),
+        field = field
+    )
+
+    private fun setLayoutPage(kind: LayoutKind) {
+        page = kind
+        if (!::keyboard.isInitialized) return
+        val o = layoutOptions()
+        keyboard.setLayout(Layouts.build(kind, o))
+        keyboard.spaceLabel = if (o.language == "en") "English" else if (prefs.english) getString(R.string.kb_space_hu_en) else getString(R.string.kb_space_hu)
+        keyboard.shiftMode = shift.mode
+        glideDecoder = null
+        keyboard.post { if (kind == LayoutKind.LETTERS) buildGlideDecoder() }
+    }
+
+    private fun showKeys() {
+        body.removeAllViews()
+        body.addView(keysRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        strip.toolButtons.forEach { it.isOn = false }
+    }
+
+    private fun showEmoji() {
+        commitWordAsTyped()
+        val panel = emojiPanel ?: buildEmojiPanel().also { emojiPanel = it }
+        panel.applyTheme(theme, getString(R.string.kb_emoji_empty))
+        val h = keyboard.height.takeIf { it > 0 } ?: dp(260)
+        body.removeAllViews()
+        body.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        val recents = if (privateField) emptyList() else prefs.emojiRecents()
+        panel.select(if (recents.isEmpty()) 1 else 0)
+    }
+
+    private fun buildEmojiPanel(): EmojiPanel {
+        val cats = listOf(
+            KeyIcons.Glyph.CLOCK to getString(R.string.kb_emoji_recent),
+            KeyIcons.Glyph.EMOJI to getString(R.string.kb_emoji_smileys),
+            KeyIcons.Glyph.PERSON to getString(R.string.kb_emoji_people),
+            KeyIcons.Glyph.LEAF to getString(R.string.kb_emoji_nature),
+            KeyIcons.Glyph.FOOD to getString(R.string.kb_emoji_food),
+            KeyIcons.Glyph.BALL to getString(R.string.kb_emoji_activity),
+            KeyIcons.Glyph.CAR to getString(R.string.kb_emoji_travel),
+            KeyIcons.Glyph.BULB to getString(R.string.kb_emoji_objects),
+            KeyIcons.Glyph.HEART to getString(R.string.kb_emoji_symbols),
+            KeyIcons.Glyph.FLAG to getString(R.string.kb_emoji_flags)
+        )
+        val content = listOf(
+            { if (privateField) emptyList() else prefs.emojiRecents() },
+            { EmojiCatalog.SMILEYS }, { EmojiCatalog.PEOPLE }, { EmojiCatalog.NATURE }, { EmojiCatalog.FOOD },
+            { EmojiCatalog.ACTIVITY }, { EmojiCatalog.TRAVEL }, { EmojiCatalog.OBJECTS }, { EmojiCatalog.SYMBOLS }, { EmojiCatalog.FLAGS }
+        )
+        return EmojiPanel(
+            this, cats, { i -> content.getOrNull(i)?.invoke().orEmpty() },
+            onEmoji = { e ->
+                feedback(0)
+                currentInputConnection?.commitText(e, 1)
+                if (!privateField) prefs.addEmojiRecent(e)
+            },
+            onAbc = { showKeys(); setLayoutPage(LayoutKind.LETTERS) },
+            onDelete = { feedback(KeyCode.DELETE); onDeleteRepeat(0) },
+            abcLabel = getString(R.string.kb_letters), deleteLabel = getString(R.string.kb_delete)
+        )
+    }
+
+    private fun toggleClipboard() {
+        if (clipPanel?.parent != null) { showKeys(); return }
+        commitWordAsTyped()
+        val panel = clipPanel ?: ClipboardPanel(
+            this,
+            onPaste = { text -> currentInputConnection?.commitText(text, 1); showKeys() },
+            onClear = { clips.clear(); clipPanel?.show(clips.all, !privateField && prefs.clipboard) },
+            onBack = { showKeys() },
+            labels = ClipboardPanel.Labels(
+                getString(R.string.kb_clip_title), getString(R.string.kb_clip_empty), getString(R.string.kb_clip_clear),
+                getString(R.string.kb_clip_back), getString(R.string.kb_clip_paste), getString(R.string.kb_clip_off)
+            )
+        ).also { clipPanel = it }
+        panel.applyTheme(theme)
+        panel.show(clips.all, !privateField && prefs.clipboard)
+        val h = keyboard.height.takeIf { it > 0 } ?: dp(260)
+        body.removeAllViews()
+        body.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h))
+        strip.toolButtons.firstOrNull()?.isOn = true
+    }
+
+    private fun captureClip() {
+        if (!isInputViewShown || privateField || !prefs.clipboard) return
+        val cm = clipboard ?: return
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
+        val desc = clip.description
+        // Android 13+: apps mark passwords and codes they copy as sensitive; never keep those.
+        val sensitive = desc?.extras?.getBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE") == true
+        if (sensitive || clip.itemCount == 0) return
+        clips.add(clip.getItemAt(0).coerceToText(this))
+        clipPanel?.takeIf { it.parent != null }?.show(clips.all, true)
+    }
+
+    private fun toggleOneHanded() {
+        prefs.oneHanded = if (prefs.oneHanded == KeyboardPrefs.OneHanded.OFF) KeyboardPrefs.OneHanded.RIGHT else KeyboardPrefs.OneHanded.OFF
+        applyOneHanded()
+    }
+
+    private fun applyOneHanded() {
+        if (!::keysRow.isInitialized) return
+        oneHandedPanel?.let { keysRow.removeView(it) }
+        oneHandedPanel = null
+        val mode = prefs.oneHanded
+        val lp = keyboard.layoutParams as LinearLayout.LayoutParams
+        if (mode == KeyboardPrefs.OneHanded.OFF) {
+            lp.weight = 1f
+            keyboard.layoutParams = lp
+            return
+        }
+        lp.weight = 0.82f
+        keyboard.layoutParams = lp
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(GlyphButton(context, KeyIcons.Glyph.EXPAND, getString(R.string.kb_full_width)) {
+                prefs.oneHanded = KeyboardPrefs.OneHanded.OFF; applyOneHanded()
+            }.apply { color = theme.label })
+            val other = if (mode == KeyboardPrefs.OneHanded.RIGHT) KeyIcons.Glyph.ARROW_LEFT else KeyIcons.Glyph.ARROW_RIGHT
+            addView(GlyphButton(context, other, getString(R.string.kb_move_side)) {
+                prefs.oneHanded = if (mode == KeyboardPrefs.OneHanded.RIGHT) KeyboardPrefs.OneHanded.LEFT else KeyboardPrefs.OneHanded.RIGHT
+                applyOneHanded()
+            }.apply { color = theme.label })
+        }
+        oneHandedPanel = panel
+        val plp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.18f)
+        if (mode == KeyboardPrefs.OneHanded.RIGHT) keysRow.addView(panel, 0, plp) else keysRow.addView(panel, plp)
+        glideDecoder = null
+        keyboard.post { buildGlideDecoder() }
+    }
+
+    private fun openSettings() {
+        commitWordAsTyped()
+        runCatching {
+            startActivity(Intent(this, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    // Voice typing: only by handing over to a voice keyboard that is already installed (no microphone here).
+    private fun voiceIme(): Pair<String, InputMethodSubtype>? {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return null
+        for (imi in runCatching { imm.enabledInputMethodList }.getOrDefault(emptyList())) {
+            if (imi.packageName == packageName) continue
+            for (st in runCatching { imm.getEnabledInputMethodSubtypeList(imi, true) }.getOrDefault(emptyList())) {
+                if (st.mode == "voice") return imi.id to st
+            }
+        }
+        return null
+    }
+
+    private fun updateVoiceButton() {
+        voiceButton?.visibility = if (Build.VERSION.SDK_INT >= 28 && voiceIme() != null) View.VISIBLE else View.GONE
+    }
+
+    private fun switchToVoice() {
+        val (id, subtype) = voiceIme() ?: return
+        commitWordAsTyped()
+        if (Build.VERSION.SDK_INT >= 28) runCatching { switchInputMethod(id, subtype) }
+    }
+
+    // ================= shift and enter =================
+
+    private fun updateAutoCap() {
+        if (!::keyboard.isInitialized) return
+        val ic = currentInputConnection
+        val info = currentInputEditorInfo
+        val cap = autoCapOn && page == LayoutKind.LETTERS && word.isEmpty() && ic != null && info != null &&
+            ic.getCursorCapsMode(info.inputType) != 0
+        shift.applyAuto(cap)
+        keyboard.shiftMode = shift.mode
+    }
+
+    private fun enterIconFor(info: EditorInfo): KeyIcon {
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 || (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 &&
+            (info.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND) return KeyIcon.ENTER
+        return when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEARCH -> KeyIcon.SEARCH
+            EditorInfo.IME_ACTION_SEND -> KeyIcon.SEND
+            EditorInfo.IME_ACTION_GO -> KeyIcon.GO
+            EditorInfo.IME_ACTION_NEXT -> KeyIcon.NEXT
+            EditorInfo.IME_ACTION_PREVIOUS -> KeyIcon.PREVIOUS
+            EditorInfo.IME_ACTION_DONE -> KeyIcon.DONE
+            else -> KeyIcon.ENTER
+        }
+    }
+
+    private fun describeKey(k: Key, shifted: Boolean): String = when (k.code) {
+        KeyCode.SHIFT -> when (shift.mode) {
+            ShiftState.Mode.OFF -> getString(R.string.kb_shift)
+            ShiftState.Mode.ONE_SHOT -> getString(R.string.kb_shift_on)
+            ShiftState.Mode.LOCKED -> getString(R.string.kb_caps_lock)
+        }
+        KeyCode.DELETE -> getString(R.string.kb_delete)
+        KeyCode.SPACE -> getString(R.string.kb_space)
+        KeyCode.SYMBOLS -> getString(R.string.kb_symbols)
+        KeyCode.SYMBOLS_2 -> getString(R.string.kb_more_symbols)
+        KeyCode.LETTERS -> getString(R.string.kb_letters)
+        KeyCode.EMOJI -> getString(R.string.kb_emoji)
+        KeyCode.GLOBE -> getString(R.string.kb_switch)
+        KeyCode.ENTER -> getString(
+            when (keyboard.enterIcon) {
+                KeyIcon.SEARCH -> R.string.kb_enter_search
+                KeyIcon.SEND -> R.string.kb_enter_send
+                KeyIcon.GO -> R.string.kb_enter_go
+                KeyIcon.NEXT -> R.string.kb_enter_next
+                KeyIcon.PREVIOUS -> R.string.kb_enter_previous
+                KeyIcon.DONE -> R.string.kb_enter_done
+                else -> R.string.kb_enter_newline
+            }
+        )
+        else -> if (shifted && k.kind == KeyKind.CHAR) k.label.uppercase() else k.label
+    }
+
+    // ================= classification (unchanged behaviour since 2.14.1) =================
 
     private fun scheduleClassify() {
         main.removeCallbacks(classifyRunnable)
@@ -153,8 +915,6 @@ class SafeFrameKeyboardService : InputMethodService() {
         RiskCategory.SELF_HARM -> R.string.nudge_self_harm
     }
 
-    // --- Views ---
-
     private fun buildNudge(): LinearLayout {
         val c = colors
         val box = LinearLayout(this).apply {
@@ -163,11 +923,10 @@ class SafeFrameKeyboardService : InputMethodService() {
             setPadding(dp(14), dp(10), dp(14), dp(6))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { setMargins(dp(4), 0, dp(4), dp(8)) }
+                .apply { setMargins(dp(8), dp(6), dp(8), dp(4)) }
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         nudgeText = TextView(this).apply {
-            setTextColor(argb(c.ink))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setLineSpacing(0f, 1.15f)
         }
@@ -176,7 +935,7 @@ class SafeFrameKeyboardService : InputMethodService() {
             gravity = Gravity.END
         }
         actions.addView(textAction(getString(R.string.nudge_rewrite)) { showNudge(false); acknowledgeCurrent() })
-        actions.addView(textAction(getString(R.string.nudge_send)) { acknowledgeCurrent(); showNudge(false); sendOrNewline(force = true) })
+        actions.addView(textAction(getString(R.string.nudge_send)) { acknowledgeCurrent(); showNudge(false); commitWordAsTyped(); sendOrNewline(force = true) })
         box.addView(nudgeText)
         box.addView(actions)
         return box
@@ -184,7 +943,7 @@ class SafeFrameKeyboardService : InputMethodService() {
 
     private fun textAction(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        setTextColor(argb(colors.accent))
+        setTextColor(0xFFE5703F.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         typeface = Typeface.DEFAULT_BOLD
         minHeight = dp(48)
@@ -203,122 +962,6 @@ class SafeFrameKeyboardService : InputMethodService() {
         acknowledgedText = currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString()?.hashCode() ?: 0
     }
 
-    private fun renderKeys() {
-        keys.removeAllViews()
-        val rows = if (symbols) SYMBOL_ROWS else LETTER_ROWS
-        rows.forEach { row ->
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            row.forEach { key -> line.addView(keyView(key)) }
-            keys.addView(line)
-        }
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bottom.addView(keyView(if (symbols) KEY_LETTERS else KEY_SYMBOLS, weight = 1.5f))
-        bottom.addView(keyView(KEY_GLOBE, weight = 1f))
-        bottom.addView(keyView(",", weight = 1f))
-        bottom.addView(keyView(KEY_SPACE, weight = 4.5f))
-        bottom.addView(keyView(".", weight = 1f))
-        bottom.addView(keyView(KEY_ENTER, weight = 2f))
-        keys.addView(bottom)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun keyView(key: String, weight: Float = 1f): View {
-        val c = colors
-        val special = key.length > 1 || key == KEY_SHIFT || key == KEY_BACKSPACE
-        val label = when (key) {
-            KEY_SHIFT -> if (capsLock) "⇪" else "⇧"
-            KEY_BACKSPACE -> "⌫"
-            KEY_SPACE -> getString(R.string.kb_space)
-            KEY_ENTER -> "⏎"
-            KEY_GLOBE -> "🌐"
-            KEY_SYMBOLS -> "123"
-            KEY_LETTERS -> "ABC"
-            else -> if (shifted || capsLock) key.uppercase() else key
-        }
-        return TextView(this).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(argb(if (key == KEY_ENTER) c.onAccent else c.ink))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (special) 16f else 21f)
-            background = rounded(
-                when {
-                    key == KEY_ENTER -> c.accent
-                    special || key == KEY_GLOBE -> c.separator
-                    else -> c.surface
-                },
-                9f
-            )
-            contentDescription = when (key) {
-                KEY_SHIFT -> getString(R.string.kb_shift)
-                KEY_BACKSPACE -> getString(R.string.kb_delete)
-                KEY_SPACE -> getString(R.string.kb_space)
-                KEY_ENTER -> getString(R.string.kb_enter)
-                KEY_GLOBE -> getString(R.string.kb_switch)
-                KEY_SYMBOLS -> getString(R.string.kb_symbols)
-                KEY_LETTERS -> getString(R.string.kb_letters)
-                else -> label
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), weight).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
-            if (key == KEY_BACKSPACE) {
-                setOnTouchListener(BackspaceRepeat())
-            } else {
-                setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onKey(key) }
-            }
-            if (key == KEY_SHIFT) setOnLongClickListener { capsLock = !capsLock; shifted = capsLock; renderKeys(); true }
-        }
-    }
-
-    private inner class BackspaceRepeat : View.OnTouchListener {
-        private var key: View? = null
-        private val repeat = object : Runnable {
-            override fun run() {
-                // 2.14.1: a rebuilt input view no longer ends the hold with ACTION_UP — the loop
-                // must not outlive the key it belongs to and delete from the next editor.
-                val k = key ?: return
-                if (!k.isAttachedToWindow) return
-                deleteOne()
-                main.postDelayed(this, 60)
-            }
-        }
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
-            key = v
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    deleteOne()
-                    main.postDelayed(repeat, 400)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> main.removeCallbacks(repeat)
-            }
-            return true
-        }
-    }
-
-    private fun onKey(key: String) {
-        val ic = currentInputConnection ?: return
-        when (key) {
-            KEY_SHIFT -> { shifted = !shifted; capsLock = false; renderKeys() }
-            KEY_SYMBOLS -> { symbols = true; renderKeys() }
-            KEY_LETTERS -> { symbols = false; renderKeys() }
-            KEY_GLOBE -> switchToNextInputMethod(false)
-            KEY_SPACE -> ic.commitText(" ", 1)
-            KEY_ENTER -> sendOrNewline(force = false)
-            else -> {
-                ic.commitText(if (shifted || capsLock) key.uppercase() else key, 1)
-                if (shifted && !capsLock) { shifted = false; renderKeys() }
-            }
-        }
-        scheduleClassify()
-    }
-
-    private fun deleteOne() {
-        val ic = currentInputConnection ?: return
-        val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) ic.commitText("", 1) else ic.deleteSurroundingText(1, 0)
-        scheduleClassify()
-    }
-
     /** Enter: the nudge gate. A risky, unacknowledged message is not sent on the first press. */
     private fun sendOrNewline(force: Boolean) {
         val ic = currentInputConnection ?: return
@@ -332,7 +975,7 @@ class SafeFrameKeyboardService : InputMethodService() {
             return
         }
         if (!force && action == EditorInfo.IME_ACTION_SEND && assessment.shouldNudge &&
-            FamilyStore.state.value.keyboardNudges && nudge.visibility == View.VISIBLE
+            FamilyStore.state.value.keyboardNudges && ::nudge.isInitialized && nudge.visibility == View.VISIBLE
         ) {
             nudge.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             nudge.announceForAccessibility(nudgeText.text)
@@ -351,32 +994,12 @@ class SafeFrameKeyboardService : InputMethodService() {
     private fun argb(color: androidx.compose.ui.graphics.Color): Int = android.graphics.Color.argb(
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
     )
-    private fun rounded(color: androidx.compose.ui.graphics.Color, radiusDp: Float) = GradientDrawable().apply {
-        setColor(argb(color)); cornerRadius = radiusDp * resources.displayMetrics.density
+    private fun rounded(color: androidx.compose.ui.graphics.Color, radiusDp: Float) = rounded(argb(color), radiusDp)
+    private fun rounded(color: Int, radiusDp: Float) = GradientDrawable().apply {
+        setColor(color); cornerRadius = radiusDp * resources.displayMetrics.density
     }
 
     companion object {
         private const val DEBOUNCE_MS = 300L
-        private const val KEY_SHIFT = "SHIFT"
-        private const val KEY_BACKSPACE = "BKSP"
-        private const val KEY_SPACE = "SPACE"
-        private const val KEY_ENTER = "ENTER"
-        private const val KEY_GLOBE = "GLOBE"
-        private const val KEY_SYMBOLS = "SYM"
-        private const val KEY_LETTERS = "ABC"
-
-        // Hungarian QWERTZ; accents get their own row so every letter is one tap away.
-        private val LETTER_ROWS = listOf(
-            listOf("ö", "ü", "ó", "ő", "ú", "é", "á", "ű", "í"),
-            listOf("q", "w", "e", "r", "t", "z", "u", "i", "o", "p"),
-            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-            listOf(KEY_SHIFT, "y", "x", "c", "v", "b", "n", "m", KEY_BACKSPACE)
-        )
-        private val SYMBOL_ROWS = listOf(
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-            listOf("@", "#", "€", "%", "&", "-", "+", "(", ")", "/"),
-            listOf("*", "\"", "'", ":", ";", "!", "?", "_", "="),
-            listOf(KEY_SHIFT, "<", ">", "[", "]", "{", "}", "~", KEY_BACKSPACE)
-        )
     }
 }

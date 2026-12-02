@@ -2,7 +2,7 @@ import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './schema.js';
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, Store } from './types.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './types.js';
 
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
@@ -79,6 +79,20 @@ export class PgStore implements Store {
   }
   async deletePairing(sid: string) {
     await this.db.delete(s.pairings).where(eq(s.pairings.sid, sid));
+  }
+
+  async getPinLock(deviceId: string) {
+    const [row] = await this.db.select().from(s.pinLocks).where(eq(s.pinLocks.deviceId, deviceId));
+    return (row as PinLockRow | undefined) ?? null;
+  }
+  async putPinLock(row: PinLockRow) {
+    await this.db
+      .insert(s.pinLocks)
+      .values(row)
+      .onConflictDoUpdate({ target: s.pinLocks.deviceId, set: { lockouts: row.lockouts, lockedUntil: row.lockedUntil } });
+  }
+  async clearPinLock(deviceId: string) {
+    await this.db.delete(s.pinLocks).where(eq(s.pinLocks.deviceId, deviceId));
   }
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {

@@ -45,6 +45,11 @@ const schema = z.object({
    * behaves exactly as before.
    */
   adminToken: z.string().min(32).optional(),
+  /**
+   * 1.11.0: refuse pairing sessions without the family PIN check (2.14.x child apps). Off until
+   * every phone runs 2.15.0 (docs/PAIRING_PROTOCOL.md §3a "Migration").
+   */
+  requirePinPairing: z.boolean().default(false),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -75,6 +80,7 @@ export function loadConfig(env = process.env): Config {
     detectionsRatePerMinute: env.SAFEFRAME_DETECTIONS_RATE_PER_MINUTE || undefined,
     detectionsRetentionDays: env.SAFEFRAME_DETECTIONS_RETENTION_DAYS || undefined,
     adminToken: secret('SAFEFRAME_ADMIN_TOKEN'),
+    requirePinPairing: env.SAFEFRAME_REQUIRE_PIN_PAIRING === 'true',
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   });
 }

@@ -2,6 +2,8 @@
 // deviceIdFor / verifyRequest; seal/open/hkdf/sas exist so the cross-language contract test
 // can check that Kotlin, Swift and TypeScript produce byte-identical envelopes.
 import {
+  createHmac,
+  pbkdf2Sync,
   createCipheriv,
   createDecipheriv,
   createHash,
@@ -130,3 +132,19 @@ export function sasIndices(shared: Uint8Array, sid: string): number[] {
   const bits = (b[0]! << 16) | (b[1]! << 8) | b[2]!;
   return [18, 12, 6, 0].map((shift) => (bits >> shift) & 0x3f);
 }
+
+// --- Family PIN proof at pairing (docs/PAIRING_PROTOCOL.md §3a) ---
+// The relay never computes these: it only compares the parent's proof with the child's verifier.
+// They exist for the cross-language contract test and the API tests.
+
+/** PBKDF2-HMAC-SHA256(pin, salt, iterations) → 32 bytes, the same record the phones keep. */
+export const pinHash = (pin: string, salt: Uint8Array, iterations: number): Buffer =>
+  pbkdf2Sync(Buffer.from(pin, 'utf8'), salt, iterations, 32, 'sha256');
+
+/** HMAC-SHA256(QR secret, "safeframe/pin-verifier/v1|" + b64u(hash)): stored by the relay. */
+export const pinVerifier = (pinKey: Uint8Array, hash: Uint8Array): Buffer =>
+  createHmac('sha256', pinKey).update(`safeframe/pin-verifier/v1|${b64u.encode(hash)}`, 'utf8').digest();
+
+/** HMAC-SHA256(QR secret, "safeframe/pin-confirm/v1|sid|parentX25519|" + b64u(hash)): checked by the child. */
+export const pinConfirm = (pinKey: Uint8Array, sid: string, parentX25519: string, hash: Uint8Array): Buffer =>
+  createHmac('sha256', pinKey).update(`safeframe/pin-confirm/v1|${sid}|${parentX25519}|${b64u.encode(hash)}`, 'utf8').digest();

@@ -32,10 +32,11 @@ export function signedHeaders(d: TestDevice, method: string, url: string, body: 
   };
 }
 
-export function client(app: FastifyInstance) {
+/** [now] signs with the test's fake clock (a test that moves the relay's clock past the 5-minute skew). */
+export function client(app: FastifyInstance, now: () => number = Date.now) {
   return async function call(d: TestDevice, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) {
     const body = payload === undefined ? '' : JSON.stringify(payload);
-    const headers = signedHeaders(d, method, url, body);
+    const headers = signedHeaders(d, method, url, body, now());
     if (!body) delete (headers as Partial<typeof headers>)['content-type'];
     const res = await app.inject({ method, url, headers, payload: body || undefined });
     return { status: res.statusCode, json: res.body ? res.json() : undefined };

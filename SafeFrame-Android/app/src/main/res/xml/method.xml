@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.childsafety.engine.MainActivity"
+    android:settingsActivity="com.childsafety.engine.keyboard.KeyboardSettingsActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
         android:imeSubtypeLocale="hu_HU"
         android:imeSubtypeMode="keyboard"
-        android:label="@string/keyboard_subtype_hu" />
+        android:label="@string/keyboard_subtype_hu"
+        android:languageTag="hu-HU" />
     <subtype
         android:imeSubtypeLocale="en_US"
         android:imeSubtypeMode="keyboard"
-        android:label="@string/keyboard_subtype_en" />
+        android:label="@string/keyboard_subtype_en"
+        android:languageTag="en-US" />
 </input-method>

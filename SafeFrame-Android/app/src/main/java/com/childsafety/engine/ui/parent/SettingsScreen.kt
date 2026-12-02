@@ -132,6 +132,17 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     onClick = actions::openKeyboardSettings
                 )
                 RowDivider()
+                // 2.15.0: the keyboard's own typing settings (also behind the gear on the keyboard).
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                GroupRow(
+                    title = stringResource(R.string.settings_keyboard_prefs),
+                    subtitle = stringResource(R.string.settings_keyboard_prefs_sub),
+                    showChevron = true,
+                    onClick = {
+                        runCatching { ctx.startActivity(android.content.Intent(ctx, com.childsafety.engine.keyboard.KeyboardSettingsActivity::class.java)) }
+                    }
+                )
+                RowDivider()
                 ToggleRow(
                     title = stringResource(R.string.settings_nudges),
                     subtitle = stringResource(R.string.settings_nudges_sub),

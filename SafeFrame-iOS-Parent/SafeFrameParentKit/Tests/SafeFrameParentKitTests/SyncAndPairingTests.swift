@@ -14,6 +14,12 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
     var pairing: [String: Any] = [:]
     var claimBody: [String: Any] = [:]
     var childX25519 = ""
+    // Relay 1.11.0 family PIN check: the child's PBKDF2 parameters and verifier.
+    var pinSalt = Data(repeating: 3, count: 32)
+    var pinIter = 10_000
+    var pinVerifier: Data?
+    var pinAttempts = 0
+    var oldRelay = false
 
     func send(method: String, url: URL, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         lock.withLock { handle(method: method, url: url, headers: headers, body: body) }
@@ -39,9 +45,22 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
         }
         if method == "POST", path.hasSuffix("/ack") { acked[headers["x-sf-device"]!] = JSONBody(bodyObj).int64("cursor"); return json(200, [:]) }
         if method == "GET", path.hasPrefix("/families/") { return json(200, ["members": members.map { ["deviceId": $0] }]) }
+        if method == "POST", path.hasSuffix("/pin-params") {
+            if oldRelay { return json(404, ["error": "not_found"]) }
+            return json(200, ["salt": Base64URL.encode(pinSalt), "iter": pinIter, "attemptsLeft": 5 - pinAttempts, "childHasFamily": false])
+        }
         if method == "POST", path.hasSuffix("/claim") {
             claimBody = bodyObj
-            return json(200, ["familyId": "f_test", "childSuppliesKey": false, "child": ["deviceId": "child", "x25519Public": childX25519]])
+            if !oldRelay, let v = pinVerifier {
+                let given = (bodyObj["pinProof"] as? String).flatMap { Base64URL.decode($0) }
+                if given != v {
+                    pinAttempts += 1
+                    return json(403, ["error": "wrong_pin", "attemptsLeft": 5 - pinAttempts])
+                }
+            }
+            var r: [String: Any] = ["familyId": "f_test", "childSuppliesKey": false, "child": ["deviceId": "child", "x25519Public": childX25519]]
+            if !oldRelay { r["pinVerified"] = pinVerifier != nil }
+            return json(200, r)
         }
         if method == "GET", path.hasPrefix("/pairing/") { return json(200, pairing) }
         return json(404, ["error": "not_found"])
@@ -107,13 +126,23 @@ final class SyncAndPairingTests: XCTestCase {
         XCTAssertEqual(relay.seenTimestamps, [1_000_000, 5_000_000])
     }
 
+    /// The child's side of the PIN check for the fake relay: the verifier for `pin`; returns the QR secret.
+    private func childPin(_ relay: FakeRelay, _ pin: String) -> Data {
+        let key = Data(repeating: 9, count: 16)
+        relay.pinVerifier = PinProof.verifier(pinKey: key, hash: PinProof.hash(pin: pin, salt: relay.pinSalt, iterations: UInt32(relay.pinIter)))
+        return key
+    }
+
     func testParentPairingClaimAndFinish() async throws {
         let relay = FakeRelay()
         let parent = DeviceIdentity.generate(), child = DeviceIdentity.generate()
         relay.childX25519 = child.x25519Public
-        let invite = try XCTUnwrap(PairingInvite.parse("safeframe://pair?sid=abc123&k=\(child.x25519Public)&c=012345"))
+        let key = childPin(relay, "2580")
+        let invite = try XCTUnwrap(PairingInvite.parse("safeframe://pair?sid=abc123&k=\(child.x25519Public)&c=012345&p=\(Base64URL.encode(key))"))
         let pairing = ParentPairing(api: RelayClient(baseURL: base, identity: parent, transport: relay), existing: nil)
-        let emoji = try await pairing.claim(invite, now: 1)
+        let challenge = try await pairing.prepare(invite)
+        XCTAssertEqual(challenge.attemptsLeft, 5)
+        let emoji = try await pairing.claim(invite, pin: "2580", now: 1)
         XCTAssertEqual(emoji.count, 4)
         // The child computes the same emoji from its side.
         let childSide = try Pairing.secrets(own: child.agreement, peerX25519: parent.x25519Public, sid: "abc123")
@@ -122,6 +151,12 @@ final class SyncAndPairingTests: XCTestCase {
         let wrapped = try XCTUnwrap(relay.claimBody["wrappedFamilyKey"] as? String)
         let familyKey = try Pairing.unwrap(pairKey: childSide.pairKey, wrapped: wrapped)
         XCTAssertEqual(relay.claimBody["code"] as? String, "012345")
+        // The confirmation the child checks is bound to this parent's key; the PIN never travels.
+        let hash = PinProof.hash(pin: "2580", salt: relay.pinSalt, iterations: 10_000)
+        XCTAssertEqual(relay.claimBody["pinConfirm"] as? String,
+                       Base64URL.encode(PinProof.confirm(pinKey: key, sid: "abc123", parentX25519: parent.x25519Public, hash: hash)))
+        let sent = String(data: try JSONSerialization.data(withJSONObject: relay.claimBody), encoding: .utf8) ?? ""
+        XCTAssertFalse(sent.contains("2580"))
 
         relay.pairing = ["status": "claimed"]
         let notYet = try await pairing.finish()
@@ -131,16 +166,55 @@ final class SyncAndPairingTests: XCTestCase {
         XCTAssertEqual(done, FamilySecrets(familyId: "f_test", familyKey: familyKey))
     }
 
+    func testWrongPinReportsAttemptsLeft() async throws {
+        let relay = FakeRelay()
+        let child = DeviceIdentity.generate()
+        relay.childX25519 = child.x25519Public
+        let key = childPin(relay, "2580")
+        let invite = PairingInvite(sid: "s", childX25519: child.x25519Public, code: "111111", pinKey: Base64URL.encode(key))
+        let pairing = ParentPairing(api: RelayClient(baseURL: base, identity: .generate(), transport: relay), existing: nil)
+        do {
+            _ = try await pairing.claim(invite, pin: "1111")
+            XCTFail("accepted a wrong PIN")
+        } catch let e as RelayError {
+            XCTAssertEqual(e.code, "wrong_pin")
+            XCTAssertEqual(e.attemptsLeft, 4)
+        }
+        let emoji = try await pairing.claim(invite, pin: "2580")
+        XCTAssertEqual(emoji.count, 4)
+    }
+
+    func testNeverPairsWithoutTheRelayCheckingThePin() async throws {
+        let relay = FakeRelay()
+        let child = DeviceIdentity.generate()
+        relay.childX25519 = child.x25519Public
+        let key = childPin(relay, "2580")
+        let pairing = ParentPairing(api: RelayClient(baseURL: base, identity: .generate(), transport: relay), existing: nil)
+        // A 2.14.x child: no PIN secret in the QR code.
+        let old = PairingInvite(sid: "s", childX25519: child.x25519Public, code: "111111")
+        do { _ = try await pairing.prepare(old); XCTFail("old child accepted") } catch { XCTAssertEqual(error as? PairingError, .childAppTooOld) }
+        // A relay older than 1.11.0: no pin-params route, and a claim answer without pinVerified.
+        relay.oldRelay = true
+        let invite = PairingInvite(sid: "s", childX25519: child.x25519Public, code: "111111", pinKey: Base64URL.encode(key))
+        do { _ = try await pairing.prepare(invite); XCTFail("old relay accepted") } catch { XCTAssertEqual(error as? PairingError, .relayTooOld) }
+        relay.oldRelay = false
+        _ = try await pairing.prepare(invite)
+        relay.oldRelay = true
+        do { _ = try await pairing.claim(invite, pin: "2580"); XCTFail("unchecked claim accepted") } catch { XCTAssertEqual(error as? PairingError, .relayTooOld) }
+    }
+
     func testPairingRejectsMismatchedKeyAndBadQr() async throws {
         let relay = FakeRelay()
         relay.childX25519 = DeviceIdentity.generate().x25519Public
+        let key = childPin(relay, "2580")
         let child = DeviceIdentity.generate()
-        let invite = PairingInvite(sid: "s", childX25519: child.x25519Public, code: "111111")
+        let invite = PairingInvite(sid: "s", childX25519: child.x25519Public, code: "111111", pinKey: Base64URL.encode(key))
         let pairing = ParentPairing(api: RelayClient(baseURL: base, identity: .generate(), transport: relay), existing: nil)
-        do { _ = try await pairing.claim(invite); XCTFail("accepted a different key") } catch { XCTAssertEqual(error as? PairingError, .qrKeyMismatch) }
+        do { _ = try await pairing.claim(invite, pin: "2580"); XCTFail("accepted a different key") } catch { XCTAssertEqual(error as? PairingError, .qrKeyMismatch) }
         XCTAssertNil(PairingInvite.parse("safeframe://pair?sid=s&k=\(child.x25519Public)&c=12345"))
         XCTAssertNil(PairingInvite.parse("https://pair?sid=s&k=\(child.x25519Public)&c=123456"))
         XCTAssertNil(PairingInvite.parse("safeframe://pair?sid=s&k=short&c=123456"))
+        XCTAssertNil(PairingInvite.parse("safeframe://pair?sid=s&k=\(child.x25519Public)&c=123456&p=short"))
     }
 }
 
