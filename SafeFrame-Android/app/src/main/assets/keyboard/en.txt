@@ -1,0 +1,37 @@
+# SafeFrame keyboard — English word list (2.15.0), the second language.
+# Written for SafeFrame by hand (no external source): common everyday and chat words, most frequent
+# first. Format as in hu.txt (keyboard/suggest/WordList.kt); replace with a licensed list for real coverage.
+the i you to a and it is that of in my me we he she they this what for on be have do not no yes so
+are was with your but just like can it's i'm don't get go know if all at about up out what's that's
+can't won't didn't isn't aren't wasn't doesn't i'll i've i'd you're you'll we're they're let's there's
+one there will would could should want need think see look come make take say tell give find feel
+good great nice cool fine okay ok yeah yep nope sure please thanks thank sorry hi hey hello bye
+lol omg btw idk tbh brb ttyl lmao haha hahaha wow oh ah hmm
+love miss hate wait call text send message chat phone home school class homework teacher test game play
+today tomorrow yesterday tonight now later soon morning night day week weekend time minute hour
+mom mum dad bro sis brother sister friend friends family grandma grandpa baby kid kids guys guy girl boy
+when where why how who which because or then than too very really so much many more most some any
+here there again still already never always maybe also only even back well right left down over
+new old big small little long short best better bad worse happy sad tired hungry bored funny scared angry
+watch movie show video song music party birthday christmas summer winter school bus car train bike
+eat drink sleep work study learn read write talk walk run help stop start finish try use play win lose
+going doing having being getting making looking coming saying thinking feeling playing watching waiting
+went did had got made said came saw thought told gave took knew felt left found sent called texted
+him her them us his their our its yours mine
+from into with without about after before during between under above around through until while
+first last next other another same different every each few both either neither
+something nothing everything anything someone everyone anyone nobody somewhere everywhere
+really actually probably definitely literally honestly basically seriously totally
+water food pizza burger fries chocolate ice cream cake coffee tea milk bread apple
+dog cat bird fish horse
+red blue green yellow black white pink purple orange brown grey gray
+monday tuesday wednesday thursday friday saturday sunday
+january february march april may june july august september october november december
+math english science history art music sport sports football soccer basketball swim swimming dance
+book pen pencil bag computer laptop tablet internet wifi battery charger picture photo pic
+youtube tiktok instagram snapchat discord whatsapp google
+question answer problem idea plan help secret truth lie
+amazing awesome perfect beautiful cute weird crazy stupid boring interesting important ready done free busy
+congrats congratulations welcome excuse please thank you
+two three four five six seven eight nine ten hundred thousand
+house room bed door window table kitchen garden street city town park shop store mall cinema

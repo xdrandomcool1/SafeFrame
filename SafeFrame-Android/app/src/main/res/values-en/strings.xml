@@ -347,10 +347,10 @@
     <string name="severity_short_medium">medium</string>
     <string name="severity_short_low">low</string>
     <string name="pairing_title">Connect the phones</string>
-    <string name="pairing_child_body">Scan it with Mum\'s or Dad\'s phone. Requests and signals then reach them too – encrypted, without content.</string>
+    <string name="pairing_child_body">Scan it with the parent\'s phone and enter the same PIN you set here. Requests and signals then reach them too – encrypted, without content.</string>
     <string name="pairing_qr_a11y">Pairing QR code</string>
     <string name="pairing_code">Code: %1$s</string>
-    <string name="pairing_code_rules">The code is valid for 10 minutes and works only once</string>
+    <string name="pairing_code_rules">The code is valid for 10 minutes and works only once. The parent\'s phone needs SafeFrame 2.15.0 or newer.</string>
     <string name="pairing_compare_child">Does the parent\'s phone show the same four symbols?</string>
     <string name="pairing_compare_parent">Does your child\'s phone show the same four symbols?</string>
     <string name="pairing_compare_body">If all four match, the connection is safe. If not, don\'t continue.</string>
@@ -359,7 +359,7 @@
     <string name="pairing_pin_title">A parent enters the PIN on this phone</string>
     <string name="pairing_done">Connected</string>
     <string name="pairing_scan_body">Scan the QR code from your child\'s phone.</string>
-    <string name="pairing_parent_wait">If they match, tap “They match” on your child\'s phone and enter your PIN there</string>
+    <string name="pairing_parent_wait">If they match, tap “They match” on your child\'s phone.</string>
     <string name="pairing_no_server">No server is configured</string>
     <string name="pairing_failed">Couldn\'t connect. Check the internet connection and try again.</string>
     <string name="pairing_parent_failed">Pairing failed. The code may have expired – get a new one on your child\'s phone.</string>
@@ -449,7 +449,7 @@
     <string name="onb2_why_keyboard">Speaks up before sending something hurtful or too personal. Turn it on, then pick it.</string>
     <string name="onb2_battery_title">Run in the background</string>
     <string name="onb2_why_battery">So Android does not stop the limits.</string>
-    <string name="onb2_pin_body_child">A parent sets this. It opens the parent view on this phone and is needed for pairing. Not your child\'s birthday.</string>
+    <string name="onb2_pin_body_child">A parent sets this. It becomes the family PIN: it opens the parent view on this phone, and you enter the same PIN on the parent\'s phone when pairing. Not your child\'s birthday.</string>
     <string name="onb2_pin_body_parent">It protects SafeFrame\'s settings on this phone.</string>
     <string name="onb2_recovery_check">I wrote it down and put it away</string>
     <string name="onb2_ready_title">Only pairing is left</string>

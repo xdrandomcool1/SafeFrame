@@ -34,11 +34,17 @@ class LiveRelayTest {
         childApi.register()
         parentApi.register("ios")
 
-        val child = ChildPairing(childApi, childId, existing = null)
+        val salt = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+        val record = com.childsafety.engine.core.sync.PinRecordData(salt, com.childsafety.engine.core.sync.PinProof.hash("2580", salt, 10_000), 10_000)
+        val child = ChildPairing(childApi, childId, existing = null, pin = record)
         val parent = ParentPairing(parentApi, parentId, existing = null)
         val invite = child.start()
         val scanned = PairingInvite.parse(invite.toUri())!!
-        val parentEmoji = parent.claim(scanned)
+        // 1.11.0: a wrong family PIN is refused with the attempts left; the right one pairs.
+        val wrong = runCatching { parent.claim(scanned, "1111") }.exceptionOrNull() as com.childsafety.engine.core.sync.RelayException
+        assertEquals("wrong_pin", wrong.code)
+        assertEquals(4, wrong.attemptsLeft)
+        val parentEmoji = parent.claim(scanned, "2580")
         val childEmoji = child.poll()
         assertEquals("both phones show the same four emoji", parentEmoji, childEmoji)
         val childFamily = child.confirm()

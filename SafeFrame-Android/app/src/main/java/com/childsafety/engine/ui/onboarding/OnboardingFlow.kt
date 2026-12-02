@@ -127,7 +127,7 @@ import kotlinx.coroutines.launch
 
 /**
  * First-run setup: welcome → role → name (child) → promise → permissions (one checklist) → PIN →
- * recovery code → ready. A progress bar and a back button sit on top of every step; the app icon
+ * recovery code (child's phone only, 2.15.0) → ready. A progress bar and a back button sit on top of every step; the app icon
  * switches to the chosen role's icon at the end, and the pairing screen follows.
  */
 private enum class Step { WELCOME, ROLE, NAME, PROMISE, PERMISSIONS, PIN, RECOVERY, READY, RESTORE }
@@ -139,22 +139,10 @@ private const val KEY_ONB_STEP = "sf_onboarding_step"
 private const val KEY_ONB_ROLE = "sf_onboarding_role"
 private const val KEY_ONB_NAME = "sf_onboarding_name"
 
-/**
- * The step to resume at, or [Step.WELCOME]. [Step.RECOVERY] is the one that cannot come back: the
- * recovery code is kept as a hash only, so the screen would show an empty code. It resumes at
- * [Step.PIN] instead (a fresh PIN and code, nothing is lost). READY is safe: the PIN is already
- * stored by then.
- */
-private fun resumedStep(prefs: SharedPreferences): Step = when (prefs.getString(KEY_ONB_STEP, null)) {
-    Step.ROLE.name -> Step.ROLE
-    Step.NAME.name -> Step.NAME
-    Step.PROMISE.name -> Step.PROMISE
-    Step.PERMISSIONS.name -> Step.PERMISSIONS
-    Step.PIN.name, Step.RECOVERY.name -> Step.PIN
-    Step.READY.name -> Step.READY
-    // Restoring a parent on a new phone: the role choice is the step that leads there again.
-    Step.RESTORE.name -> Step.ROLE
-    else -> Step.WELCOME
+/** The step to resume at (OnboardingPlan.resume: 2.15.0 has no PIN step on the parent's phone). */
+private fun resumedStep(prefs: SharedPreferences): Step {
+    val parent = prefs.getString(KEY_ONB_ROLE, null) == DeviceRole.PARENT.name
+    return Step.valueOf(OnboardingPlan.resume(prefs.getString(KEY_ONB_STEP, null), parent))
 }
 
 @Composable
@@ -185,11 +173,8 @@ fun OnboardingFlow(actions: AppActions) {
         resume.edit().remove(KEY_ONB_STEP).remove(KEY_ONB_ROLE).remove(KEY_ONB_NAME).apply()
     }
 
-    val steps = buildList {
-        add(Step.WELCOME); add(Step.ROLE)
-        add(Step.NAME) // the parent names the child too; the name goes to the child's phone
-        add(Step.PROMISE); add(Step.PERMISSIONS); add(Step.PIN); add(Step.RECOVERY); add(Step.READY)
-    }
+    // 2.15.0: the PIN is set on the child's phone only (OnboardingPlan).
+    val steps = OnboardingPlan.steps(parent = role == DeviceRole.PARENT).map(Step::valueOf)
     var forward by remember { mutableStateOf(true) }
     fun go(to: Step) { forward = steps.indexOf(to) >= steps.indexOf(step); step = to }
     fun next() = go(steps.getOrElse(steps.indexOf(step) + 1) { Step.READY })
@@ -749,7 +734,7 @@ private fun ReadyStep(role: DeviceRole, name: String, p: Permissions, reduceMoti
                 Summary(stringResource(R.string.onb2_perms_title), stringResource(R.string.onb2_perms_done, granted, total))
                 RowDivider(inset = false)
             }
-            Summary(stringResource(R.string.onb_pin_title), stringResource(R.string.onb2_sum_pin_ok))
+            Summary(stringResource(R.string.onb_pin_title), stringResource(if (role == DeviceRole.CHILD) R.string.onb2_sum_pin_ok else R.string.onb2_sum_pin_parent))
             RowDivider(inset = false)
             Summary(stringResource(R.string.pairing_row), stringResource(R.string.onb2_sum_next))
         }

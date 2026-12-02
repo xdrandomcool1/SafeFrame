@@ -101,7 +101,7 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `app_list` | `{"apps": [{"p": package, "l": name}], "at": ms}` – child → parent, at most 400 launcher apps, sent when the list changed (checked every 10 min) or on request |
 | `app_list_request` | `{"at": ms}` – parent → child |
 | `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |
-| `pin_update` | `{"salt", "hash", "iter", "at"}` – the parent PIN's PBKDF2-HMAC-SHA256 record (base64url, 32-byte hash), never the PIN; both directions, newest `at` wins; sent after setting/changing the PIN and by the child right after pairing (restamped, so the child's PIN becomes the family's) |
+| `pin_update` | `{"salt", "hash", "iter", "at"}` – the parent PIN's PBKDF2-HMAC-SHA256 record (base64url, 32-byte hash), never the PIN; both directions, newest `at` wins; sent after setting/changing the PIN and by both phones right after pairing. Since 2.15.0 the PIN is set on the child's phone and proven by the parent at pairing (PAIRING_PROTOCOL.md §3a), so both records are the same PIN; the parent's (newer) one wins |
 
 Receivers apply them idempotently: a request id is added once, an answer only changes a
 `PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by

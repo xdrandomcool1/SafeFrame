@@ -36,6 +36,30 @@ export interface PairingRow {
   attempts: number;
   status: PairingStatus;
   expiresAt: number;
+  /**
+   * 1.11.0: the family PIN check (docs/PAIRING_PROTOCOL.md §3a). The child's PBKDF2 salt and
+   * rounds, and `verifier` = HMAC-SHA256(QR secret, PBKDF2 hash). The QR secret never reaches the
+   * relay, so these three cannot be brute-forced here. All null = a legacy (2.14.x) session.
+   */
+  pinSalt: string | null;
+  pinIter: number | null;
+  pinVerifier: string | null;
+  /** Wrong PINs in this session; the session is deleted at `LIMITS.pinMaxAttempts`. */
+  pinAttempts: number;
+  /** The parent's proof for the child's own check (bound to the parent's key); opaque here. */
+  pinConfirm: string | null;
+}
+
+/**
+ * 1.11.0: wrong-PIN lockout per child device, across sessions. A session dies after
+ * `LIMITS.pinMaxAttempts` wrong PINs; each death locks the child device out of new sessions for
+ * 15 min, doubling up to 24 h. A correct PIN clears the row.
+ */
+export interface PinLockRow {
+  deviceId: string;
+  /** Sessions that ran out of PIN attempts since the last correct PIN. */
+  lockouts: number;
+  lockedUntil: number;
 }
 
 export interface MessageRow {
@@ -83,6 +107,11 @@ export interface Store {
   getPairing(sid: string): Promise<PairingRow | null>;
   updatePairing(sid: string, patch: Partial<PairingRow>): Promise<void>;
   deletePairing(sid: string): Promise<void>;
+
+  /** 1.11.0: the child device's wrong-PIN lockout, or null. */
+  getPinLock(deviceId: string): Promise<PinLockRow | null>;
+  putPinLock(row: PinLockRow): Promise<void>;
+  clearPinLock(deviceId: string): Promise<void>;
 
   /** Returns the new cursor, or null when the id already exists (idempotent retry). */
   insertMessage(row: Omit<MessageRow, 'cursor'>): Promise<number | null>;

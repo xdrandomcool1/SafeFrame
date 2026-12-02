@@ -48,7 +48,13 @@ public struct URLSessionTransport: HTTPTransport {
 public struct RelayError: Error, Sendable, Equatable {
     public let status: Int
     public let code: String
-    public init(status: Int, code: String) { self.status = status; self.code = code }
+    /// Relay 1.11.0 family PIN check: wrong PINs left in this session, and how long a locked-out
+    /// child phone has to wait (seconds). nil when the answer did not carry them.
+    public let attemptsLeft: Int?
+    public let retryAfter: Int?
+    public init(status: Int, code: String, attemptsLeft: Int? = nil, retryAfter: Int? = nil) {
+        self.status = status; self.code = code; self.attemptsLeft = attemptsLeft; self.retryAfter = retryAfter
+    }
 
     /// The relay no longer has this phone in the family (erased, replaced, stale install).
     public var meansUnpaired: Bool { (status == 403 && code == "not_member") || (status == 401 && code == "unknown_device") }
@@ -96,7 +102,9 @@ public struct RelayClient: Sendable {
             }
         }
         let json = JSONBody(data: res.body)
-        guard res.ok else { throw RelayError(status: res.status, code: json.string("error") ?? "") }
+        guard res.ok else {
+            throw RelayError(status: res.status, code: json.string("error") ?? "", attemptsLeft: json.int("attemptsLeft"), retryAfter: json.int("retryAfter"))
+        }
         return json
     }
 
@@ -126,9 +134,15 @@ public struct RelayClient: Sendable {
     public func eraseDevice() async throws { try await call("DELETE", "/devices/\(identity.deviceId)") }
 
     // MARK: Pairing
-    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?) async throws -> JSONBody {
+    /// Relay 1.11.0: checks the code and returns the child's PBKDF2 salt/rounds and the PIN attempts left.
+    public func pinParams(sid: String, code: String) async throws -> JSONBody {
+        try await call("POST", "/pairing/\(sid)/pin-params", body: ["code": code])
+    }
+    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = nil, pinConfirm: String? = nil) async throws -> JSONBody {
         var body: [String: Any] = ["code": code]
         if let wrappedFamilyKey { body["wrappedFamilyKey"] = wrappedFamilyKey }
+        if let pinProof { body["pinProof"] = pinProof }
+        if let pinConfirm { body["pinConfirm"] = pinConfirm }
         return try await call("POST", "/pairing/\(sid)/claim", body: body)
     }
     public func pairingState(sid: String) async throws -> JSONBody { try await call("GET", "/pairing/\(sid)") }

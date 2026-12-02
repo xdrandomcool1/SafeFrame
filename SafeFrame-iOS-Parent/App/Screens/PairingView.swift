@@ -2,38 +2,78 @@ import SafeFrameParentKit
 import SwiftUI
 import VisionKit
 
-/// Pairing with the child's Android phone (docs/PAIRING_PROTOCOL.md §3):
-/// scan its QR → claim → both phones show four emoji → the parent taps "Egyezik" and types the PIN
-/// on the child's phone → this phone receives the family key.
+/// Pairing with the child's Android phone (docs/PAIRING_PROTOCOL.md §3, §3a):
+/// scan its QR → type the family PIN that was set on the child's phone (the relay checks it, with a
+/// wrong-PIN limit; the child's phone checks it again) → both phones show four emoji → the parent
+/// taps "Egyezik" on the child's phone → this phone receives the family key and keeps the same PIN.
 @MainActor
 @Observable
 final class PairingFlow {
     enum Step: Equatable {
         case scan
-        case claiming
+        case preparing
+        case pin(attemptsLeft: Int, message: String?)
+        case checking
         case emoji([String])
         case done
         case failed(String)
     }
 
     var step: Step = .scan
+    /// Bumped on every rejected PIN so the pad shakes again for a second identical mistake.
+    var pinErrors = 0
     @ObservationIgnored private var pairing: ParentPairing?
+    @ObservationIgnored private var invite: PairingInvite?
+    @ObservationIgnored private var provenPin: String?
     @ObservationIgnored private var polling: Task<Void, Never>?
 
     func start(with invite: PairingInvite, model: AppModel) {
-        guard step != .claiming else { return }
-        step = .claiming
+        guard step == .scan else { return }
+        step = .preparing
         let relay = RelayService.shared
         guard let api = relay.api else { step = .failed("Nincs beállítva a SafeFrame szerver címe."); return }
         let p = ParentPairing(api: api, existing: RelayService.family)
         pairing = p
+        self.invite = invite
         Task {
             do {
                 try await relay.register()
-                let emoji = try await p.claim(invite)
+                let ch = try await p.prepare(invite)
+                step = .pin(attemptsLeft: ch.attemptsLeft, message: nil)
+            } catch {
+                step = .failed(Self.message(error))
+            }
+        }
+    }
+
+    func submit(pin: String, model: AppModel) {
+        guard case .pin(let left, _) = step, let pairing, let invite else { return }
+        step = .checking
+        Task {
+            // Already in a family: the typed PIN must be the family PIN this iPhone holds. Saying so
+            // here costs no attempt on the relay.
+            let alreadyFamily = RelayService.family != nil
+            if alreadyFamily, let record = PinVault.record {
+                let ok = await Task.detached(priority: .userInitiated) { record.matches(pin) }.value
+                if !ok {
+                    pinErrors += 1
+                    Haptics.warn()
+                    step = .pin(attemptsLeft: left, message: "Ez nem a család PIN-kódja. Ezen az iPhone-on már a családi PIN van beállítva: azt add meg.")
+                    return
+                }
+            }
+            do {
+                let emoji = try await pairing.claim(invite, pin: pin)
+                provenPin = pin
                 Haptics.tap()
                 step = .emoji(emoji)
                 poll(model: model)
+            } catch let e as RelayError where e.code == "wrong_pin" && (e.attemptsLeft ?? 0) > 0 {
+                pinErrors += 1
+                Haptics.warn()
+                var msg = "Hibás PIN-kód. Még \(e.attemptsLeft ?? 0) próbálkozás maradt."
+                if alreadyFamily { msg += " Ha biztosan a családi PIN-t írtad be, a gyerek telefonján más PIN van: ott állítsd át, majd kérj új kódot." }
+                step = .pin(attemptsLeft: e.attemptsLeft ?? 0, message: msg)
             } catch {
                 step = .failed(Self.message(error))
             }
@@ -49,8 +89,10 @@ final class PairingFlow {
                     if let secrets = try await pairing?.finish() {
                         Haptics.notify()
                         step = .done
+                        let pin = provenPin
+                        provenPin = nil
                         try? await Task.sleep(nanoseconds: 1_200_000_000)
-                        model.paired(with: secrets)
+                        await model.paired(with: secrets, familyPin: pin)
                         return
                     }
                 } catch {
@@ -61,11 +103,13 @@ final class PairingFlow {
         }
     }
 
-    func cancel() { polling?.cancel() }
+    func cancel() { polling?.cancel(); provenPin = nil }
 
     func retry() {
         polling?.cancel()
         pairing = nil
+        invite = nil
+        provenPin = nil
         step = .scan
     }
 
@@ -74,6 +118,8 @@ final class PairingFlow {
             switch p {
             case .qrKeyMismatch: return "A QR-kód nem egyezik a szerver adataival. Ne folytasd, és kezdjétek újra."
             case .expired: return "A kód lejárt vagy már nem érvényes. Kérj új kódot a gyerek telefonján."
+            case .relayTooOld: return "A SafeFrame szerver régebbi, és nem tudja ellenőrizni a PIN-kódot. Biztonsági okból így nem párosítunk. A szervert frissíteni kell (1.11.0 vagy újabb)."
+            case .childAppTooOld: return "A gyerek telefonján régi SafeFrame fut. Frissítsd ott a 2.15.0-s vagy újabb változatra, majd kérj új kódot."
             default: return "A párosítás nem sikerült. Próbáld újra."
             }
         }
@@ -87,6 +133,11 @@ final class PairingFlow {
             case "self_pairing": return "Ez a telefon nem párosítható önmagával. A kódot a másik telefonnal olvasd be."
             case "key_mismatch": return "Ez az eszköz más kulccsal van regisztrálva. Telepítsd újra az appot."
             case "no_relay": return "Nincs beállítva a SafeFrame szerver címe."
+            case "wrong_pin": return "Hibás PIN-kód. Kérj új kódot a gyerek telefonján."
+            case "pin_locked":
+                let minutes = max(1, ((r.retryAfter ?? 60) + 59) / 60)
+                return "Túl sok hibás PIN-kód. A gyerek telefonján kb. \(minutes) perc múlva kérhetsz új kódot. Ha elfelejtetted a PIN-t, a gyerek telefonján a „PIN-kód módosítása” gombbal állíthatsz újat a helyreállító kóddal."
+            case "child_app_too_old": return "A gyerek telefonján régi SafeFrame fut. Frissítsd ott a 2.15.0-s vagy újabb változatra, majd kérj új kódot."
             default: return "A szerver hibát adott (\(r.status)). Próbáld újra."
             }
         }
@@ -94,12 +145,13 @@ final class PairingFlow {
     }
 }
 
-/// Android ParentPairingScreen: "Kösd össze a telefonokat", the scanner, then the four emoji.
+/// Android ParentPairingScreen: "Kösd össze a telefonokat", the scanner, the family PIN, then the four emoji.
 struct PairingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var flow = PairingFlow()
     @State private var pasteHint = false
+    @State private var pin = ""
 
     var body: some View {
         ZStack {
@@ -123,11 +175,16 @@ struct PairingView: View {
         .onAppear(perform: takePending)
         .onChange(of: model.pendingInvite) { _, _ in takePending() }
         .onChange(of: model.phase) { _, p in if p == .ready { dismiss() } }
+        .onChange(of: pin) { _, p in
+            guard p.count == PinPad.length else { return }
+            pin = ""
+            flow.submit(pin: p, model: model)
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch flow.step {
-        case .scan, .claiming:
+        case .scan, .preparing:
             body16("Olvasd be a QR-kódot a gyerek telefonjáról.")
             QRScanner { text in accept(text) }
                 .frame(maxWidth: .infinity)
@@ -140,7 +197,16 @@ struct PairingView: View {
                 Text("A vágólapon nincs párosító link. A gyerek telefonján koppints a „Link küldése” gombra, és küldd át ide.")
                     .font(SfFont.bodySmall).foregroundStyle(SfPalette.ink2).multilineTextAlignment(.center)
             }
-            if flow.step == .claiming { ProgressView().tint(SfPalette.primary).controlSize(.large) }
+            if flow.step == .preparing { ProgressView().tint(SfPalette.primary).controlSize(.large) }
+        case .pin(let left, let message):
+            body16("Ugyanazt a PIN-kódot add meg, amelyet a gyerek telefonján állítottál be a telepítéskor.")
+            PinPad(title: "Add meg a családi PIN-kódot", entered: $pin,
+                   message: message ?? ((1...4).contains(left) ? "Még \(left) próbálkozás" : nil),
+                   isError: message != nil)
+            CapsuleButton(title: "Mégse", fullWidth: true) { pin = ""; flow.retry() }
+        case .checking:
+            body16("PIN-kód ellenőrzése…")
+            ProgressView().tint(SfPalette.primary).controlSize(.large)
         case .emoji(let emoji):
             Text("Ugyanez a négy jel látszik a gyerek telefonján?").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
                 .multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -153,7 +219,7 @@ struct PairingView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(emoji.joined(separator: " "))
-            body16("Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján, és add meg ott a PIN-kódodat.")
+            body16("Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján.")
             ProgressView().tint(SfPalette.primary).controlSize(.large)
         case .done:
             SfIcon.check.image.resizable().renderingMode(.template).frame(width: 56, height: 56)

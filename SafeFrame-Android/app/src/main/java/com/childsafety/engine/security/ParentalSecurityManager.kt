@@ -31,6 +31,8 @@ import javax.crypto.spec.PBEKeySpec
  * 6. One PIN for the family: the PBKDF2 record (salt, hash, iterations, time; never the PIN)
  *    travels E2E-encrypted as `pin_update` and the newest wins, so an iOS record (210 000
  *    iterations) verifies here too. The recovery code stays on the phone that made it.
+ * 7. 2.15.0: the PIN is set once, on the child's phone during setup; the parent's phone proves it
+ *    at pairing through the relay ([pairingRecord], docs/PAIRING_PROTOCOL.md §3a).
  */
 class ParentalSecurityManager(context: Context) {
 
@@ -274,6 +276,32 @@ class ParentalSecurityManager(context: Context) {
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * 2.15.0: the record the child's phone proves at pairing (docs/PAIRING_PROTOCOL.md §3a). Only
+     * the PBKDF2 salt, hash and rounds; the hash never leaves the phone (the relay gets an HMAC of
+     * it keyed with a secret that is only in the QR code).
+     */
+    fun pairingRecord(): com.childsafety.engine.core.sync.PinRecordData? =
+        exportRecord()?.let { com.childsafety.engine.core.sync.PinRecordData(it.salt, it.hash, it.iterations) }
+
+    /**
+     * 2.15.0: whether [pin] is this phone's PIN, without touching the wrong-PIN counter. Only for
+     * the parent's own phone at pairing (is the typed PIN the family PIN it already holds?), where
+     * the parent view is not behind the PIN anyway. The PIN gate keeps using [verifyPin].
+     */
+    @Synchronized
+    fun matchesQuietly(pin: String): Boolean {
+        val r = exportRecord() ?: return false
+        val spec = PBEKeySpec(pin.toCharArray(), r.salt, r.iterations, PBKDF2_KEY_LENGTH)
+        return try {
+            MessageDigest.isEqual(r.hash, SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+        } catch (_: Exception) {
+            false
+        } finally {
+            spec.clearPassword()
         }
     }
 

@@ -31,7 +31,8 @@ class ParentSimulatorTest {
         val api = RelayApi(base!!, id)
         api.register("ios")
         val pairing = ParentPairing(api, id, existing = null)
-        val emoji = pairing.claim(PairingInvite.parse(inviteText!!)!!)
+        // SAFEFRAME_TEST_PIN: the family PIN set on the child's phone (default 2580).
+        val emoji = pairing.claim(PairingInvite.parse(inviteText!!)!!, System.getenv("SAFEFRAME_TEST_PIN") ?: "2580")
         println("PARENT_EMOJI=" + emoji.joinToString(""))
 
         val family = (0 until 90).firstNotNullOfOrNull { Thread.sleep(2000); pairing.finish() }

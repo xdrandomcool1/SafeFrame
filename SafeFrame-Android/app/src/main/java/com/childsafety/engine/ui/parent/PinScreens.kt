@@ -42,9 +42,13 @@ import com.childsafety.engine.ui.theme.Sf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** PIN gate for the parent view on the child's phone. Lockout comes from ParentalSecurityManager. */
+/**
+ * PIN gate for the parent view on the child's phone. Lockout comes from ParentalSecurityManager.
+ * [onRecoveredWithNewPin]: where to go after "forgot PIN" → recovery code → new PIN (default: as
+ * if unlocked); the pairing screen uses it so a recovered PIN is not asked to be changed twice.
+ */
 @Composable
-fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: () -> Unit) {
+fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: () -> Unit, onRecoveredWithNewPin: (() -> Unit)? = null) {
     var entered by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var lockedFor by rememberSaveable { mutableStateOf(0L) }
@@ -56,7 +60,7 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
     val scope = rememberCoroutineScope()
 
     if (newPinAfterRecovery) {
-        ChangePinScreen(actions, onDone = onUnlocked, backLabel = null)
+        ChangePinScreen(actions, onDone = onRecoveredWithNewPin ?: onUnlocked, backLabel = null)
         return
     }
     if (recovery) {

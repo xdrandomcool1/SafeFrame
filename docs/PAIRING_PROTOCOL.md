@@ -1,4 +1,4 @@
-# SafeFrame pairing & wire protocol (v1)
+# SafeFrame pairing & wire protocol (v1; family PIN check from relay 1.11.0)
 
 All binary values on the wire are **base64url without padding**. All hashes are SHA-256.
 Shared fixtures for every primitive live in `docs/test-vectors/envelope.json`; the Kotlin,
@@ -53,19 +53,27 @@ or was changed on purpose, keeps syncing (since relay 1.2.0 / app 2.1.0).
 
 ```
 child phone                          relay                              parent phone
-1. POST /pairing ─────────────────▶ session {sid, code(6), exp=10 min}
-   show QR safeframe://pair?sid=…&k=<child x25519>&c=<code>   + the 6 digits
-                                                         ◀──────────── 2. scan QR (or type code)
+0. setup: the parent sets the family PIN here (with confirmation); the phone keeps only the
+   PBKDF2 record (salt, hash, rounds) — the same record `pin_update` carries.
+1. POST /pairing {pin:{salt,iter,verifier}} ▶ session {sid, code(6), exp=10 min, pinCheck:true}
+   show QR safeframe://pair?sid=…&k=<child x25519>&c=<code>&p=<pinKey>   + the 6 digits
+                                                         ◀──────────── 2. scan QR (or paste link)
+                                                                          POST /pairing/:sid/pin-params {code}
+                                                                          ← {salt, iter, attemptsLeft, childHasFamily}
+                                                                          parent types the family PIN
                                                                           POST /pairing/:sid/claim
-                                                                          {code, wrappedFamilyKey?, familyId?}
-                                     verifies code (5 tries max), stores parent keys
-3. GET /pairing/:sid (poll / push) ─▶ {parent x25519, parent ed25519, wrappedFamilyKey}
+                                                                          {code, wrappedFamilyKey?, pinProof, pinConfirm}
+                                     verifies code (5 tries), PIN proof (5 tries, then lockout),
+                                     stores parent keys
+3. GET /pairing/:sid (poll / push) ─▶ {parent x25519, parent ed25519, wrappedFamilyKey, pinConfirm}
+   child checks pinConfirm itself (§3a)
    both sides: shared = X25519(own, peer)
                pairKey = HKDF(shared, salt=UTF-8(sid), info="safeframe/pair/v1", 32)
                sas     = HKDF(shared, salt=UTF-8(sid), info="safeframe/sas/v1", 3) → 4 emoji
 4. parent reads its 4 emoji aloud, child phone shows its 4 emoji → parent taps "Egyezik"
-   on the child's phone, then enters the **parent PIN** there
+   on the child's phone (no PIN is typed there any more)
 5. POST /pairing/:sid/confirm ──────▶ child joins family, session deleted (single use)
+   both phones now hold the same family PIN; later changes travel as `pin_update` (newest wins)
 ```
 
 - **Code**: 6 random digits; the session dies after 5 wrong attempts or 10 minutes. Claimed once.
@@ -79,7 +87,101 @@ child phone                          relay                              parent p
   A man in the middle would have to make two independent X25519 results collide in 24 bits on
   the first try.
 - **Multiple parents / children**: every additional device pairs with any existing parent the
-  same way and receives the same family key.
+  same way and receives the same family key. A second parent scans the QR of a child that is
+  already in the family and must type the existing family PIN. A second child's phone must be set
+  up with the family PIN: a parent already in a family is told locally when the typed PIN is not
+  the one it holds (no relay attempt is spent), and is told to change the child's PIN when the
+  relay rejects the family PIN.
+
+## 3a. The family PIN check (relay 1.11.0, Android 2.15.0, iOS parent 1.2.0)
+
+Until 2.14.x each phone set its own PIN during setup and the newest record won after pairing; two
+different PINs could be typed. From 2.15.0 there is one family PIN, set once on the child's phone,
+and the parent must prove it at pairing. Vectors: `docs/test-vectors/pin.json` (Kotlin
+`PairingPinTest`, Swift `PinProofContractTests`, TypeScript `contract.test.ts`).
+
+### Values
+
+| Name | Definition | Who has it |
+| --- | --- | --- |
+| `hash` | PBKDF2-HMAC-SHA256(PIN, salt, rounds, 32 bytes) — the record the phones already keep (Android 100 000 rounds, 32-byte salt) | both phones |
+| `pinKey` | 16 random bytes, new for every session, in the QR code as `p` (base64url) | the child, the QR code, the parent after scanning |
+| `verifier` | HMAC-SHA256(pinKey, `"safeframe/pin-verifier/v1\|" + b64u(hash)`) | the relay (stored with the session) |
+| `pinProof` | the same formula, computed by the parent from the typed PIN and the relay's `salt`/`iter` | parent → relay |
+| `pinConfirm` | HMAC-SHA256(pinKey, `"safeframe/pin-confirm/v1\|" + sid + "\|" + parentX25519 + "\|" + b64u(hash)`) | parent → relay → child |
+
+Only standard primitives (PBKDF2, HMAC-SHA256), no home-made construction and no new library.
+
+### Who checks what
+
+1. **The relay** compares `pinProof` with the stored `verifier` in constant time. A wrong proof
+   answers `403 {"error":"wrong_pin","attemptsLeft":n}` and does not claim the session. The fifth
+   wrong proof deletes the session and locks the **child's device** out of new sessions:
+   `429 {"error":"pin_locked","retryAfter":s,"attemptsLeft":0}` for 15 minutes, doubling with every
+   further exhausted session up to 24 hours (`pin_locks` table; cleared by a correct PIN). A fresh
+   QR code therefore does not reset the count. A session that has a verifier cannot be claimed
+   without `pinProof` + `pinConfirm` (`426 pin_required`): a modified or old parent app cannot skip
+   the check, because the relay never moves the session to `claimed` without it.
+2. **The child's phone** recomputes `pinConfirm` from its own `pinKey` and `hash` and the parent key
+   the relay reports, and refuses to show the emoji unless it matches. A relay that skipped its
+   check (bug, old version, compromise) cannot produce `pinConfirm`: it never sees `pinKey`.
+   Binding it to the parent's x25519 key means a confirmation cannot be replayed for another
+   parent device.
+3. **The parent's phone** refuses a QR code without `p` (child app too old), a relay without
+   `/pin-params` (too old), and a claim answer without `"pinVerified": true`.
+
+### Why the relay cannot brute-force the PIN
+
+A 4-digit PIN has 10 000 values; a plain PBKDF2 hash on the server would fall in minutes. The relay
+stores `salt`, `iter` and `verifier`, but `verifier` is keyed with `pinKey`, 128 random bits that
+exist only in the QR code and on the two phones. Without `pinKey` the relay cannot test a single
+PIN offline. `pinKey`, `verifier` and `pinConfirm` are per session and die with it (10 minutes).
+
+### Migration and mixed versions
+
+| Child app | Parent app | Relay | Result |
+| --- | --- | --- | --- |
+| 2.15.0 | 2.15.0 / iOS 1.2.0 | 1.11.0 | PIN checked by relay and child |
+| 2.15.0 | any | ≤ 1.10.0 | child refuses to show a QR code: the create answer lacks `pinCheck` ("A SafeFrame szerver régebbi…") |
+| any | 2.15.0 / iOS 1.2.0 | ≤ 1.10.0 | parent stops: `/pin-params` is 404 `not_found`, or the claim lacks `pinVerified` |
+| 2.14.x | 2.15.0 / iOS 1.2.0 | 1.11.0 | parent stops: no `p` in the QR ("frissítsd a gyerek telefonját") |
+| 2.15.0 | 2.14.x / iOS ≤ 1.1 | 1.11.0 | relay refuses the claim (`426 pin_required`); the old app shows its generic failure; the child's QR screen says the parent needs 2.15.0 |
+| 2.14.x | 2.14.x | 1.11.0 | legacy session without verifier, PIN typed on the child's phone as before — until `SAFEFRAME_REQUIRE_PIN_PAIRING=true`, which answers `426 app_update_required` |
+
+- **Already paired families** keep working unchanged: pairing happens once; sync, envelopes and
+  `pin_update` are the same messages. No wire message in `sync/FamilyActions.kt` changed.
+- **Deploy order**: relay 1.11.0 (with migration `0002_family_pin.sql`) first, then the apps.
+  Turn on `SAFEFRAME_REQUIRE_PIN_PAIRING` only when the update counter shows the old apps are gone.
+- **Setup interrupted** on the child: the PIN is stored when confirmed; a restart at the recovery
+  step goes back to the PIN step (new PIN, new recovery code). A 2.14.x parent that stopped at its
+  PIN step resumes at the end of setup (`OnboardingPlan.resume`). A QR session made before a PIN
+  change still carries the old verifier; the child's own check then fails and asks for a new code.
+- **Forgot the PIN** before pairing: on the child's pairing screen, "PIN-kód módosítása vagy
+  elfelejtett PIN" → "Elfelejtettem" → the recovery code from setup → a new PIN → a new QR code.
+  After pairing the parent's phone can set a new family PIN in Beállítások → PIN-kód; it reaches
+  the child's phone as `pin_update`. Without the recovery code and without a paired parent phone
+  the only way is to reinstall SafeFrame on the child's phone (a fresh, unpaired setup).
+- **Re-pair** (after unpairing, or a new parent phone): the same flow; the parent types the family
+  PIN the child's phone holds.
+
+### Residual risks
+
+- **Whoever sees the QR code** (photo over a shoulder, a forwarded pairing link) gets `pinKey`. To
+  use it they need the 6-digit code too (it is in the QR) and still have 5 online guesses per
+  session against the relay, with the child-device lockout after each exhausted session (a
+  4-digit PIN: 0.05 % per session, and the lockout grows to a day). The pairing link sent through
+  a messenger carries `pinKey`: someone holding both that message and a copy of the relay's
+  database could brute-force the PIN offline while the session lives (10 minutes). Use the QR code
+  where possible.
+- **A compromised relay** can refuse or stall pairing (denial of service), but cannot accept a
+  wrong PIN without the child's phone noticing (`pinConfirm`), and cannot learn the PIN.
+- **Someone holding the unlocked child phone** can start sessions; the lockout is keyed to that
+  device, and clearing the app's data wipes the PIN and the family key with it. A rooted child phone
+  holds the PBKDF2 record locally and could brute-force it there; that was already true before.
+- **4-digit PINs** are short by design (the PIN pad is 4 digits). The online limit is what makes
+  them acceptable; the relay's lockout is the control, not the hash.
+- **Two parents, two PINs from before 2.15.0**: families paired earlier keep the newest record
+  (2.14.x rule), so they already share one PIN.
 
 SAS emoji list (index 0–63):
 

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  b64u, canonicalRequest, deviceIdFor, ed25519PrivateKey, open, pairKey, sasIndices, SAS_EMOJI, seal, signRequest, verifyRequest, x25519Shared,
+  b64u, canonicalRequest, deviceIdFor, ed25519PrivateKey, open, pairKey, pinConfirm, pinHash, pinVerifier, sasIndices, SAS_EMOJI, seal, signRequest, verifyRequest, x25519Shared,
 } from '../src/crypto.js';
 
 const v = JSON.parse(readFileSync(new URL('../../docs/test-vectors/envelope.json', import.meta.url), 'utf8'));
@@ -51,5 +51,18 @@ describe('envelope contract (docs/test-vectors/envelope.json)', () => {
     const key = ed25519PrivateKey(d(v.identity.ed25519Seed), d(v.identity.ed25519Public));
     expect(signRequest(key, canonical)).toBe(r.signature);
     expect(verifyRequest(d(v.identity.ed25519Public), canonical, r.signature)).toBe(true);
+  });
+});
+
+const pv = JSON.parse(readFileSync(new URL('../../docs/test-vectors/pin.json', import.meta.url), 'utf8'));
+
+describe('family PIN proof contract (docs/test-vectors/pin.json)', () => {
+  it('derives the PBKDF2 hash, the verifier and the confirmation byte for byte', () => {
+    const hash = pinHash(pv.pin, d(pv.salt), pv.iterations);
+    expect(b64u.encode(hash)).toBe(pv.hash);
+    expect(b64u.encode(pinVerifier(d(pv.pinKey), hash))).toBe(pv.verifier);
+    expect(b64u.encode(pinConfirm(d(pv.pinKey), pv.sid, pv.parentX25519, hash))).toBe(pv.confirm);
+    const wrong = pinHash(pv.wrongPin, d(pv.salt), pv.iterations);
+    expect(b64u.encode(pinVerifier(d(pv.pinKey), wrong))).toBe(pv.wrongVerifier);
   });
 });

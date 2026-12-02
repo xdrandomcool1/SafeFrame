@@ -52,9 +52,22 @@ export const pairings = pgTable(
     attempts: integer('attempts').notNull().default(0),
     status: text('status', { enum: ['open', 'claimed', 'confirmed'] }).notNull(),
     expiresAt: ms('expires_at').notNull(),
+    // 1.11.0 (drizzle/0002_family_pin.sql): the family PIN check, docs/PAIRING_PROTOCOL.md §3a.
+    pinSalt: text('pin_salt'),
+    pinIter: integer('pin_iter'),
+    pinVerifier: text('pin_verifier'),
+    pinAttempts: integer('pin_attempts').notNull().default(0),
+    pinConfirm: text('pin_confirm'),
   },
   (t) => [index('pairings_expires').on(t.expiresAt)],
 );
+
+/** 1.11.0: wrong-PIN lockout per child device (survives the 10-minute pairing sessions). */
+export const pinLocks = pgTable('pin_locks', {
+  deviceId: text('device_id').primaryKey().references(() => devices.id, { onDelete: 'cascade' }),
+  lockouts: integer('lockouts').notNull().default(0),
+  lockedUntil: ms('locked_until').notNull(),
+});
 
 export const accounts = pgTable('accounts', {
   id: text('id').primaryKey(),

@@ -406,3 +406,33 @@ Full list: docs/CHANGES_2.14.1.md. Relay 1.10.0 and the wire protocol unchanged.
 - **Small ones:** keyboard nudge no longer crashes without an input view, backspace repeat
   dies with its key, DNS falls through to the second resolver, the watch bedtime chip mirrors
   the 16-hour bound, heartbeat mirror fields are coerced, the streak counts calendar days.
+
+## 22. Gboard-style keyboard and one family PIN (v2.15.0, relay 1.11.0, iOS parent 1.2.0)
+
+Full list: docs/CHANGES_2.15.0.md. Detection, thresholds, frame rate and the family wire messages
+are unchanged. **Deploy relay 1.11.0 before the apps.**
+
+- **Keyboard** (`keyboard/`): pure logic in `model/` (`Layouts`, `KeyGeometry` — gap-free hit
+  areas), `logic/` (`ShiftState`, `TextRules`, `ClipHistory`), `suggest/` (`WordList`, `Suggester`
+  — accent folding, proximity edit distance, autocorrect rules) and `glide/GlideDecoder` (shape
+  matching); all JVM-tested (`KeyboardLayoutTest`, `KeyboardSuggestTest`). `ui/KeyboardView` draws
+  every key on one canvas and tracks 10 pointers (rollover: a key types on lift, or when the next
+  finger lands); `ui/PopupLayer` draws previews, long-press choices and the glide trail over the
+  strip. Nothing allocates per touch or frame. Keep the safety path exactly as in 2.14.1:
+  classification debounced on `SafeFrame-TextRisk`, `recordSignal` with category + severity only,
+  no classification in password fields, the Enter gate, no repeat/long press outliving its key.
+- **Private fields** (password variations, `IME_FLAG_NO_PERSONALIZED_LEARNING`): no suggestions,
+  glide, learning, clipboard capture or emoji recents. Personal words are off by default, on this
+  phone only (`sf_keyboard`), clearable. The clipboard history is memory only.
+- **Word lists** `assets/keyboard/{hu,en}.txt` are small and hand-written (1 319 / 482 words);
+  the format is a plain frequency list so a licensed list can replace them (recommendation in the
+  changelog). Do not download dictionaries into the build.
+- **Voice**: only a hand-over to an installed voice IME (`switchInputMethod`); no RECORD_AUDIO.
+- **Family PIN** (docs/PAIRING_PROTOCOL.md §3a): set once on the child's phone (setup), proven by
+  the parent at pairing. QR carries `p` (16 random bytes); the relay stores
+  HMAC(p, PBKDF2 hash) and checks the parent's proof (5 per session, then a doubling child-device
+  lockout from 15 min to 24 h); the child checks a second HMAC bound to the parent's x25519 key.
+  The relay never sees the PIN or `p`. The parent's phone (Android, iOS) has no PIN-create step
+  (`OnboardingPlan`); it keeps the proven PIN. Old relay / old child / old parent combinations fail
+  with a message, never pair without the check; 2.14.x ↔ 2.14.x pairing keeps working until
+  `SAFEFRAME_REQUIRE_PIN_PAIRING=true`.

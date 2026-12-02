@@ -249,8 +249,18 @@ final class AppModel {
 
     // MARK: Pairing
 
-    func paired(with secrets: FamilySecrets) {
+    /// `familyPin`: the PIN the parent just proved at pairing (relay 1.11.0). This iPhone keeps it as
+    /// the family PIN (unless it already holds it) and sends its record, so every phone agrees.
+    func paired(with secrets: FamilySecrets, familyPin: String? = nil) async {
         relay.savePairing(secrets)
+        if let pin = familyPin, !pin.isEmpty {
+            let current = PinVault.record
+            let same = await Task.detached(priority: .userInitiated) { current?.matches(pin) ?? false }.value
+            if !same {
+                let r = await PinVault.set(pin)
+                await relay.send(ParentReducer.pin(r))
+            }
+        }
         UserDefaults.standard.set(false, forKey: "demo_active")
         isDemo = false
         demo = nil

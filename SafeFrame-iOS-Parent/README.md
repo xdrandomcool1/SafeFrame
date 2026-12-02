@@ -8,15 +8,18 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.0.0 (own line; independent of the Android 2.x versions) |
-| Child side | SafeFrame Android 2.10.1 (any 2.x with pairing works; newer fields are optional) |
-| Relay | unchanged (relay 1.10.0 already accepts `platform: "ios"`) |
+| Version | 1.2.0 (own line; independent of the Android 2.x versions) |
+| Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
+| Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message |
 
 ## What it does
 
-- **Pairing**: scan the child's QR (VisionKit, or the iPhone Camera app via the `safeframe://pair`
-  link) → claim → four emoji on both phones → "Egyezik" + parent PIN on the child's phone. The
-  family PIN then arrives from the child's phone (`pin_update`); Face ID can stand in for it.
+- **Pairing** (1.2.0): scan the child's QR (VisionKit, or the iPhone Camera app via the
+  `safeframe://pair` link) → type the **family PIN that was set on the child's phone** (the relay
+  checks it with a wrong-PIN limit, the child's phone checks it again; docs/PAIRING_PROTOCOL.md §3a)
+  → four emoji on both phones → "Egyezik" on the child's phone. This iPhone then keeps the same PIN;
+  later changes travel as `pin_update`. Face ID can stand in for it. There is no "create a PIN"
+  step on the iPhone.
 - **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
   school status, pending time request (Mehet / +15 / Most nem / custom), SOS card with a map link,
   quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), AI protection status and today's cover

@@ -1,0 +1,15 @@
+{
+  "_comment": "Family PIN proof at pairing (docs/PAIRING_PROTOCOL.md §3a). Kotlin (core PinProof), Swift (PinProof) and TypeScript (test/contract.test.ts) must reproduce these bytes.",
+  "pin": "2580",
+  "salt": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "iterations": 10000,
+  "hash": "iamc2i_dbhYhfxpS7JiRz7WOyZDADZRq7nqJk_j0hTM",
+  "pinKey": "yL-2raSbkomAd25lXFNKQQ",
+  "sid": "c2lkLXZlY3Rvci0wMDAwMQ",
+  "parentX25519": "NnFlMlZr2vH0fM2YvFv1E7x7nQx4m3S9kQ2lYw8c4lE",
+  "verifier": "U1swv9pi9YHkNls0YsQD4aMV7JY46BBrWg6XWJB3-4A",
+  "confirm": "jZq1Sm82vNeKOV9SLMUCfVFWb2O05vyU2yj08kw4py4",
+  "wrongPin": "2581",
+  "wrongVerifier": "tXX1kMOKBTfte8_x4nW4eafP5EQhKO7uwJUZa19h9vE",
+  "invite": "safeframe://pair?sid=c2lkLXZlY3Rvci0wMDAwMQ&k=NnFlMlZr2vH0fM2YvFv1E7x7nQx4m3S9kQ2lYw8c4lE&c=123456&p=yL-2raSbkomAd25lXFNKQQ"
+}

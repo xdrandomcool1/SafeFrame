@@ -1,0 +1,149 @@
+# SafeFrame keyboard — Hungarian word list (2.15.0).
+# Written for SafeFrame by hand (no external source). Small on purpose: about 1 300 common words and
+# forms, ranked roughly by how often they appear in everyday chat and school text; most frequent first.
+# Format (keyboard/suggest/WordList.kt): whitespace-separated words; a whole number after a word is
+# its count ("alma 1234"), so a licensed frequency list can replace this file unchanged.
+# Limits: Hungarian is agglutinative, so most inflected forms are missing; the ranking is a guess.
+a az és hogy nem is egy meg de ez van csak már még mi ha mint vagy volt itt ott most akkor
+igen jó jól nagyon el le fel ki be sem se kell lehet lesz nincs igaz persze oké ok
+én te ő mi ti ők engem téged őt minket titeket őket nekem neked neki nekünk nektek nekik
+velem veled vele velünk veletek velük tőlem tőled tőle rólam rólad róla nálam nálad nála
+hozzám hozzád hozzá enyém tiéd övé magam magad maga mindenki senki valaki valami semmi minden
+mert azt ezt amit ami aki ahol amikor mikor miért hogyan hol mit kit kinek kivel mivel minek melyik mennyi hány
+szia sziasztok hali helló hello csá csumi szevasz szerusz hahó jó reggelt napot estét éjt éjszakát viszlát pá puszi puszik
+köszi köszönöm köszönjük kösz szívesen bocsi bocs bocsánat sajnálom elnézést
+okés rendben naná ja jaja aha nemtom mizu újság hogy vagy vagyok jól rosszul baj semmi
+haha hahaha lol xd tényleg komolyan durva király szuper tök totál annyira mindegy hát hmm na naa jaa jah
+vagyunk vagytok vannak voltam voltál voltunk voltatok voltak leszek leszel leszünk lesztek lesznek legyen lenne lennék lennél
+kellene kéne kellett megy megyek mész megyünk mentek mennek ment mentem mentél mentünk menni menj menjünk
+jön jövök jössz jövünk jöttök jönnek jött jöttem jöttél jönni gyere gyertek gyerünk
+csinál csinálok csinálsz csinálunk csinálni csinálod csinálja csinált csináltam csináltál csinálj
+mond mondom mondod mondja mondta mondtam mondtad mondani mondd mondtál mondjuk
+tud tudok tudsz tudunk tudtok tudnak tudom tudod tudja tudjuk tudni tudtam tudtad tudta tudnál tudnád
+akar akarok akarsz akarunk akartok akarnak akarom akarod akarja akartam akarta akartál
+szeret szeretem szereted szereti szeretlek szeretnék szeretnéd szeretne szeretünk szerettem szeretnénk
+lát látom látod látja láttam láttad láttál látni látsz látok látjuk látod
+néz nézem nézed nézd nézni néztem nézzük nézz nézek nézel
+hall hallom hallod hallottam hallottad hallottál
+ír írok írsz írj írd írta írtam írni írtál írjál írom
+olvas olvasok olvasni olvastam olvasd olvastad
+beszél beszélünk beszélni beszéltem beszélj beszéltünk beszélek beszélsz
+hív hívlak hívj hívott hívtam hívni hívsz hívd felhívlak felhívtál hívjál
+játszik játszunk játszani játszottam játszol játszom játszik játsszunk játszol
+tanul tanulok tanulni tanultam tanulsz tanulunk tanulj
+alszik alszom aludni aludtam aludj alszol aludtál aludni
+eszik eszem enni ettem eszel ettél eszünk együnk
+iszik iszom inni ittam iszol
+kér kérek kérsz kérem kérlek kérni kértem kérd kérdezem kérdezni kérdeztem kérdezd kérdés kérdésem
+válasz válaszolj válaszolt válaszolni válaszoltam
+ad adok adj add adni adtam adta adtál adod
+kap kapok kapsz kaptam kapni kapott kaptál kapjuk kapod
+vesz veszek venni vettem vegyél vetted vettél
+hoz hozok hozz hozni hoztam hozd hozol
+visz viszek vinni vittem vidd viszel
+marad maradok maradj maradni maradt maradunk
+vár várok várj várni vártam várlak várunk vársz
+segít segítek segíts segíteni segített segítség segítesz segítenél
+gondol gondolok gondolom gondolod gondoltam gondolni gondolj gondolsz
+érez érzem érzed érzés éreztem érzi érzed érzem
+fáj fájt fáj fáradt hiányzol hiányzik hiányoztál
+indul indulok indulunk indulni indultam elindultam
+érkezik érkezem érkeztem megérkeztem megérkeztünk
+találkozunk találkozni találkozzunk találkoztam
+kezd kezdődik kezdünk kezdtem kezdeni
+vége befejeztem elfelejtettem elfelejtem emlékszem emlékszel emlékszik
+sikerült nyertem nyertünk vesztettem vesztettünk
+küld küldöm küldd küldtem küldött küldeni küldj küldöd elküldtem elküldöm
+mutat mutasd mutatom mutatta megmutatom megmutatod
+megnéz megnézem megnézed megnéztem megcsinálom megcsináltam megvan megvagyok megvárlak megkérdezem megkérdezted
+hazamegyek hazaértem hazaértél hazajössz otthon úton mindjárt máris rögtön azonnal sietek sietni
+anya apa anyu apu anyukám apukám mama papa tesó tesóm testvér testvérem öcsém bátyám húgom nővérem nagymama nagypapa mami papi
+család családom barát barátom barátnőm barátok barátaim barátnő barátja barátnője
+osztály osztálytárs osztálytársam tanár tanárnő tanárom tanító tanítónéni tanárbácsi igazgató
+suli suliba suliban suliból iskola iskolába iskolában iskolából óra órán órák órára szünet szünetben szünetre
+dolgozat dolgozatot felelés jegy jegyet ötös négyes hármas kettes egyes karó
+lecke leckét házi házit házifeladat feladat feladatot
+matek matekot magyar angol angolt német németet töri történelem biosz biológia fizika kémia földrajz tesi testnevelés rajz ének informatika nyelvtan irodalom
+könyv könyvet füzet füzetet toll tollat ceruza táska táskám tolltartó
+telefon telefonom telefont mobil gép gépen laptop tablet net neten internet wifi akku töltő töltőt
+kép képet képek videó videót videók zene zenét zenék dal
+játék játékot játékok meccs meccset edzés edzésre edzésen foci focizni kosár kosarazni úszás úszni tánc táncolni
+film filmet sorozat sorozatot rész részt
+youtube tiktok instagram insta snapchat snap discord messenger whatsapp viber facebook google
+chat üzenet üzenetet üzenetem üzeneted üzenj írj csoport csoportba poszt posztot sztori sztorit like lájk követő követők
+ma holnap tegnap holnapután tegnapelőtt később korábban reggel délelőtt délben délután este éjjel éjszaka
+hétfő kedd szerda csütörtök péntek szombat vasárnap hétfőn kedden szerdán csütörtökön pénteken szombaton vasárnap
+hétvége hétvégén hét héten jövő múlt hónap hónapban év évben idő időben perc percet percig percre órát órakor másodperc nap napot napig napra
+nyár nyáron tél télen tavasz tavasszal ősz ősszel karácsony karácsonyra húsvét szülinap szülinapod szülinapom születésnap születésnapod buli bulit bulin bulira
+ház házban haza hazafelé szoba szobában szobámban kert kertben utca utcán város városban falu bolt boltba boltban boltból pláza plázában mozi moziba moziban
+park parkban játszótér busz buszon buszra villamos villamoson metró metrón vonat vonaton autó autóban kocsi kocsiban bicikli biciklivel roller megálló megállóban állomás
+strand strandon balaton balatonon budapest budapesten pest buda debrecen szeged pécs győr miskolc nyíregyháza kecskemét
+étel kaja kaját vacsora vacsorát ebéd ebédet reggeli uzsonna pizza pizzát hamburger sültkrumpli krumpli csoki csokit fagyi fagyit sütemény süti sütit
+víz vizet kóla kólát tea teát kakaó tej tejet kenyér alma almát banán narancs leves
+rossz szép csúnya kerek nagy kicsi kis hosszú rövid gyors lassú könnyű nehéz meleg hideg forró
+vicces szomorú boldog dühös mérges éhes szomjas beteg unalmas izgalmas érdekes fontos biztos hamis kész szabad foglalt zárva nyitva
+új régi fiatal öreg okos buta kedves aranyos cuki menő béna gáz fura furcsa ijesztő gyönyörű tökéletes ügyes ügyi
+egy kettő két három négy öt hat hét nyolc kilenc tíz tizenegy tizenkettő húsz harminc negyven ötven száz ezer millió
+első második harmadik negyedik ötödik utolsó következő előző
+után előtt alatt fölött felett mellett között mögött körül felé miatt helyett nélkül szerint óta múlva ellen át keresztül együtt egyedül
+majd talán biztosan valószínűleg inkább elég túl kevés több kevesebb legjobb jobban jobb rosszabb legalább legfeljebb főleg
+pedig viszont hanem tehát szóval amúgy egyébként különben ugyanis ezért azért ugye vajon bárcsak bár szerintem szerinted szerinte
+egyszer kétszer valamit valakit valamikor valahol valahogy mindent semmit senkit mindenhol sehol mindenhogy bárhol bármikor bármit
+légyszi légyszíves kérhetem megengeded megengedi lehetne szabad-e
+imádlak imádom utálom unom unatkozom félek izgulok örülök örülnék remélem remélhetőleg
+mindig soha néha gyakran sokszor ritkán általában éppen épp pont pontosan teljesen egészen kicsit nagyon-nagyon
+ember emberek gyerek gyerekek fiú lány fiúk lányok férfi nő úr néni bácsi srác srácok csaj csajok
+dolog dolgot dolgok kérdés gond gondom probléma hiba igazság hazugság titok titkot terv tervem ötlet ötletem
+pénz pénzt pénzem forint euró ár ára drága olcsó ingyen
+fej kéz láb szem fül száj haj orr has hát szív
+kutya kutyát kutyám macska macskát macskám cica ló madár hal nyuszi
+kék piros zöld sárga fekete fehér szürke barna lila rózsaszín narancssárga
+hideg eső esik havazik süt nap szél vihar
+igen-igen nem-nem jövök-megyek
+ilyen olyan ugyanolyan milyen amilyen ennyi annyi mennyi ekkora akkora mekkora
+így úgy hogy-hogy valahogy sehogy mindenhogy
+mióta meddig mettől hánykor hányra hánykor
+holnapra mára tegnapra reggelre estére hétvégére
+szeretnél szeretnétek szeretnénk akarsz-e jössz-e mész-e
+leszel-e vagy-e van-e lesz-e kell-e
+hiszem hiszed hiszi hiszek elhiszem elhiszed
+biztos vagyok nem tudom szerintem igen
+amúgy is úgyis különben is akár akkor is
+mindketten mindannyian valamennyien
+sok kevés néhány pár egy-két
+probléma rendben van minden rendben
+gratulálok gratula boldog szülinapot boldog karácsonyt boldog új évet
+siess sietek mindjárt ott vagyok várj meg
+segítesz segítenél tudsz segíteni
+mit csinálsz mit csináltok mi a helyzet minden oké
+fáradt vagyok éhes vagyok unatkozom
+megyek aludni jó éjt álmodj szépeket
+nagyon szeretlek én is téged is
+hívj fel majd hívlak írj ha odaértél
+otthon vagyok suliban vagyok edzésen vagyok úton vagyok
+holnap találkozunk holnap suli holnap dolgozat
+kész vagyok kész a lecke megcsináltam a leckét
+anyának apának anyával apával anyától apától anyáéknál apáéknál nagyiéknál nagyinál
+nagyi nagyiék tesók tesóval tesómmal barátommal barátnőmmel osztálytársammal
+tanárnőnek tanárnővel tanárnőtől tanárnak tanárral
+neked is nekem is te is én is
+vagyis illetve például stb pl ill
+fontos sürgős azonnal rögtön gyorsan lassan óvatosan halkan hangosan
+otthonról suliból edzésről boltból moziból városból
+sajnos szerencsére végre persze-persze hát igen
+mindjárt jövök egy perc egy pillanat pillanat
+oda ide onnan innen arra erre amarra
+fent lent bent kint elöl hátul közel messze
+reggelt estét napot hetet
+működik működött nem működik elromlott lemerült feltöltöm
+letöltöm letöltöttem feltöltöttem posztoltam lájkoltam követlek követsz
+játszol-e játszunk-e
+nevem neved neve hívnak hívnak hívják
+éves vagyok hány éves vagy hol laksz hol vagy
+ismerem ismered ismeri ismerős ismerősöm
+tetszik tetszett nem tetszik jó ötlet rossz ötlet
+igazad van nincs igazad mindegy nekem
+értem érted érti nem értem nem érted megértem
+figyelj figyelek figyeltem vigyázz vigyázok
+hagyd hagyjál hagyj békén elég volt
+segítség baj van gyere ide

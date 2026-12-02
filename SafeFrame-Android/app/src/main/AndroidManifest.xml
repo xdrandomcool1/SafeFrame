@@ -273,6 +273,16 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- 2.15.0: keyboard typing settings (the keyboard's gear, the system's IME settings link and
+             the app). Exported because the system Settings app opens it; typing preferences only. -->
+        <activity
+            android:name=".keyboard.KeyboardSettingsActivity"
+            android:exported="true"
+            android:label="@string/kbs_title"
+            android:taskAffinity="com.childsafety.engine.keyboard"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.ChildSafetyEngine" />
+
         <!-- PackageInstaller result of a self-update -->
         <receiver
             android:name=".update.InstallResultReceiver"

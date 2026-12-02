@@ -9,12 +9,18 @@
 ## What stays on the child's phone, always
 
 - Messages and everything typed (the keyboard classifier runs on the device and stores nothing
-  but a category, a severity and a time).
+  but a category, a severity and a time). Since 2.15.0 the keyboard also suggests and corrects
+  words and decodes glide typing — all in memory, with word lists inside the app; it has no network
+  code. Its clipboard history (the last 10 copies) lives in memory only and is never filled from
+  password fields, fields that ask for no personalised learning, or clips Android marks sensitive.
+  Learning the child's own words is off by default; when switched on, the words (and the recent
+  emoji) stay on the phone and "Saját szavak és emoji-előzmények törlése" removes them.
 - Screenshots, screen frames, photos and video (the AI screen protection analyses frames in
   memory on the phone and discards them; nothing is saved or sent).
 - Location history (only the latest position is sent, see `location` below; nothing is kept on
   the server, and the parent phone keeps only the newest one).
-- Passwords (password fields are skipped by the keyboard).
+- Passwords (password fields are skipped by the keyboard: no classification, no suggestions, no
+  learning, no clipboard history).
 - Which app is open and for how long, per app (only today's total minutes go to the parent).
 
 ## What travels between family devices (encrypted)
@@ -36,7 +42,9 @@
 
 Each message is sealed with ChaCha20-Poly1305 under a family key that only paired devices hold
 (created and exchanged during pairing with X25519 + HKDF, verified by a 4-emoji code and the
-parent PIN). See [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
+family PIN). Since relay 1.11.0 the relay checks the family PIN at pairing without ever receiving
+it: it stores, for the 10 minutes a pairing code lives, the PIN record's salt and an HMAC keyed
+with a secret that exists only in the QR code, so it cannot work the PIN out (docs/PAIRING_PROTOCOL.md §3a). See [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 
 ## What the server stores
 

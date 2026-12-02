@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.15.0 one family PIN (English). -->
+<resources>
+    <string name="pairing_pin_parent_title">Enter the family PIN</string>
+    <string name="pairing_pin_parent_body">The same PIN you set on your child\'s phone during setup.</string>
+    <string name="pairing_pin_checking">Checking the PIN…</string>
+    <string name="pairing_pin_attempts">%1$d attempts left</string>
+    <string name="pairing_pin_wrong_left">Wrong PIN. %1$d attempts left.</string>
+    <string name="pairing_pin_locked">Too many wrong PINs. You can ask for a new code on your child\'s phone in about %1$d minutes. If you forgot the PIN, set a new one on your child\'s phone with “Change PIN” and the recovery code.</string>
+    <string name="pairing_pin_not_family">This is not the family PIN. This phone already holds the family PIN: enter that one.</string>
+    <string name="pairing_pin_child_differs">If you are sure you typed the family PIN, your child\'s phone has a different one. Change it there to the family PIN (Change PIN), then ask for a new code.</string>
+    <string name="pairing_change_pin">Change PIN or forgotten PIN</string>
+    <string name="pairing_set_pin">Set the PIN</string>
+    <string name="pairing_no_pin">This phone has no parent PIN yet. Set one: you will enter the same PIN on the parent\'s phone.</string>
+    <string name="pairing_err_relay_old">The SafeFrame server is older and cannot check the PIN, so pairing stops here for safety. The server needs an update (1.11.0 or newer).</string>
+    <string name="pairing_err_child_old">Your child\'s phone runs an old SafeFrame. Update it to 2.15.0 or newer, then ask for a new code.</string>
+    <string name="pairing_err_update">One of the phones runs an old SafeFrame. Update both (2.15.0 or newer), then ask for a new code.</string>
+    <string name="pairing_err_pin_unverified">The parent\'s phone did not prove the family PIN, so pairing was stopped for safety. Ask for a new code and try again.</string>
+    <string name="onb2_sum_pin_parent">You enter it when pairing</string>
+</resources>
