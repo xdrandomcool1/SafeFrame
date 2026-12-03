@@ -1,11 +1,24 @@
 package com.childsafety.engine.ui.components
 
-import com.childsafety.engine.ui.rememberHaptics
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -15,6 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,74 +36,103 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.family.Severity
+import com.childsafety.engine.ui.rememberHaptics
+import com.childsafety.engine.ui.theme.LocalBackdrop
+import com.childsafety.engine.ui.theme.LocalSf
+import com.childsafety.engine.ui.theme.NightColors
+import com.childsafety.engine.ui.theme.PaperColors
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
-import com.childsafety.engine.ui.theme.surface
-import com.childsafety.engine.ui.theme.frame
 import com.childsafety.engine.ui.theme.paper
-import com.childsafety.engine.ui.theme.PaperColors
-import com.childsafety.engine.ui.theme.LocalSf
-import androidx.compose.runtime.CompositionLocalProvider
+import com.childsafety.engine.ui.theme.surface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 /** Room at the end of a scrolling page (the tab bar is docked below the page, not over it). */
-val FloatingBarClearance = 24.dp
+val FloatingBarClearance = 28.dp
+
+/** A label in the site's style: upper case in the phone's language. */
+@Composable
+fun eyebrowText(text: String): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    return text.uppercase(locale)
+}
 
 /**
- * Scrollable page with a large title on the aurora (drawn by AppRoot behind everything).
- * [eyebrow] is the small line above the title ("Péntek, okt. 31."), [trailing] sits beside it.
+ * A scrolling page (2.16): the site's section opening. An upper-case label ([eyebrow]), the title
+ * as a tight Inter headline that rises in word by word, a lede ([subtitle]), then the content,
+ * whose blocks rise in one after another ([entrance]). Scrolling moves the header up at a
+ * slower pace and fades it, the backdrop's branch shadow drifts with it, and a compact bar with
+ * the title fades in at the top. Sub-pages ([onBack]) follow the predictive back gesture: the page
+ * shrinks and slides with the finger before it closes.
  */
 @Composable
 fun Page(
@@ -97,90 +140,215 @@ fun Page(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     eyebrow: String? = null,
-    titleSize: Int = 44,
+    titleSize: Int = 38,
     /** Space between the header and the first item. */
-    headerGap: Dp = 20.dp,
+    headerGap: Dp = 22.dp,
     trailing: (@Composable () -> Unit)? = null,
-    /** Sub-pages show a back row ("‹ Beállítások") above the title. */
+    /** Sub-pages show a back pill ("‹ Beállítások") above the title. */
     backLabel: String? = null,
     onBack: (() -> Unit)? = null,
     bottomPadding: PaddingValues = PaddingValues(bottom = FloatingBarClearance),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .padding(bottomPadding)
-    ) {
-        Column(
-            Modifier
-                .widthIn(max = 640.dp)
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = Sf.gutter)
-        ) {
-            if (onBack != null) {
-                Row(
+    val scroll = rememberScrollState()
+    val backdrop = LocalBackdrop.current
+    LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { backdrop.scroll = it.toFloat() } }
+    val entrance = rememberEntranceClock(title)
+    var headerBottom by remember { mutableFloatStateOf(0f) }
+    val back = rememberPredictiveBack(onBack)
+
+    Box(modifier.fillMaxSize().then(back.modifier)) {
+        CompositionLocalProvider(LocalEntrance provides entrance) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .statusBarsPadding()
+                    .padding(bottomPadding)
+            ) {
+                Column(
                     Modifier
-                        .padding(top = 4.dp)
-                        .heightIn(min = Sf.minTouch)
-                        .clip(Sf.buttonShape)
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .padding(end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .widthIn(max = 640.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = Sf.gutter)
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Sf.colors.ink)
-                    Text(backLabel ?: "", style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
-                }
-            } else {
-                Spacer(Modifier.height(24.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    if (eyebrow != null) {
-                        Text(eyebrow, style = Sf.label, color = Sf.colors.secondary)
-                        Spacer(Modifier.height(4.dp))
+                    Column(
+                        Modifier
+                            .onPlaced { headerBottom = it.positionInParent().y + it.size.height }
+                            .graphicsLayer {
+                                val s = scroll.value.toFloat()
+                                translationY = s * 0.35f
+                                alpha = (1f - s / (headerBottom.coerceAtLeast(1f) * 0.9f)).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        if (onBack != null) {
+                            BackPill(backLabel, onBack)
+                        } else {
+                            Spacer(Modifier.height(26.dp))
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(Modifier.weight(1f)) {
+                                if (eyebrow != null) {
+                                    Text(eyebrowText(eyebrow), style = Sf.eyebrow, color = Sf.colors.secondary, modifier = Modifier.entrance(distance = 10f))
+                                    Spacer(Modifier.height(12.dp))
+                                }
+                                // A little smaller on narrow phones (< 360 dp), so long titles do not wrap.
+                                val size = if (LocalConfiguration.current.screenWidthDp < 360) titleSize * 0.84f else titleSize.toFloat()
+                                RevealHeadline(
+                                    title,
+                                    style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.06f).sp),
+                                    color = Sf.colors.ink
+                                )
+                            }
+                            if (trailing != null) {
+                                Spacer(Modifier.width(12.dp))
+                                Box(Modifier.entrance()) { trailing() }
+                            }
+                        }
+                        if (subtitle != null) {
+                            Spacer(Modifier.height(14.dp))
+                            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary, modifier = Modifier.entrance())
+                        }
                     }
-                    // 2.7.0: a little smaller on narrow phones (< 360 dp), so long titles do not wrap.
-                    val size = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360) titleSize * 0.82f else titleSize.toFloat()
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.08f).sp, letterSpacing = (-size * 0.015f).sp),
-                        color = Sf.colors.ink,
-                        modifier = Modifier.semantics { heading() }
-                    )
+                    Spacer(Modifier.height(headerGap))
+                    content()
                 }
-                trailing?.invoke()
             }
-            if (subtitle != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = com.childsafety.engine.ui.theme.SfMono, fontSize = 13.sp, lineHeight = 21.sp), color = Sf.colors.secondary)
-            }
-            Spacer(Modifier.height(headerGap))
-            content()
         }
+        CompactBar(title, scroll, { headerBottom }, onBack)
+    }
+}
+
+/** "‹ Beállítások": the way back on a sub-page, a quiet pill. */
+@Composable
+private fun BackPill(label: String?, onBack: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .padding(top = 6.dp, bottom = 10.dp)
+            .heightIn(min = Sf.minTouch)
+            .pressScale(interaction)
+            .clip(Sf.buttonShape)
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button, onClick = onBack)
+            .padding(end = 14.dp, start = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Sf.colors.ink)
+        Text(label ?: "", style = MaterialTheme.typography.titleSmall, color = Sf.colors.ink)
     }
 }
 
 /**
- * Section label in burner's style: "• Jelzések", mono, with a small dot. [large] keeps the same
- * label but a little brighter (it was a big title in 1.x).
+ * The compact top bar that fades in once the big title has scrolled away (site `.nav.is-scrolled`):
+ * solid night with a hairline. Composed only past the threshold; its alpha is read in the layer.
+ */
+@Composable
+private fun BoxScope.CompactBar(title: String, scroll: ScrollState, headerBottom: () -> Float, onBack: (() -> Unit)?) {
+    val show by remember { derivedStateOf { scroll.value > headerBottom() * 0.55f } }
+    AnimatedVisibility(
+        visible = show,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180)),
+        modifier = Modifier.align(Alignment.TopCenter)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                // Opaque: without a blur behind it, any see-through reads as a smudge.
+                .background(Brush.verticalGradient(listOf(SfPalette.Page, SfPalette.Deep)))
+        ) {
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Sf.colors.ink)
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = com.childsafety.engine.ui.theme.SfDisplay),
+                    color = Sf.colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = SfPalette.Hairline)
+        }
+    }
+}
+
+/** State of a predictive back gesture on a sub-page: 0 at rest, 1 at the commit point. */
+private class PredictiveBack(val modifier: Modifier)
+
+@Composable
+private fun rememberPredictiveBack(onBack: (() -> Unit)?): PredictiveBack {
+    val reduce = rememberReduceMotion()
+    val progress = remember { Animatable(0f) }
+    val edgeLeft = remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    if (onBack != null) {
+        PredictiveBackHandler { events ->
+            try {
+                events.collect { e ->
+                    edgeLeft.value = e.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
+                    if (!reduce) progress.snapTo(e.progress)
+                }
+                onBack()
+                progress.snapTo(0f)
+            } catch (c: CancellationException) {
+                scope.launch { progress.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                throw c
+            }
+        }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return remember(onBack != null) {
+        PredictiveBack(
+            if (onBack == null) Modifier else Modifier.graphicsLayer {
+                val p = EaseSoft.transform(progress.value)
+                if (p > 0f) {
+                    val s = 1f - 0.09f * p
+                    scaleX = s; scaleY = s
+                    val dir = if (edgeLeft.value != rtl) 1f else -1f
+                    translationX = dir * 22.dp.toPx() * p
+                    transformOrigin = TransformOrigin(if (dir > 0) 0.8f else 0.2f, 0.5f)
+                    shape = RoundedCornerShape((30 * p).dp)
+                    clip = true
+                    alpha = 1f - 0.15f * p
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Section label in the site's style ("JELZÉSEK"): Inter 500, upper case, tracked 0.16 em, with a
+ * short terracotta rule; [large] keeps the rule longer for the page's main sections.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, large: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+            .entrance(distance = 12f)
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp)
+            .heightIn(min = 24.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(if (large) SfPalette.Primary else SfPalette.Ink))
-        Spacer(Modifier.width(8.dp))
+        Box(Modifier.width(if (large) 18.dp else 10.dp).height(2.dp).clip(CircleShape).background(SfPalette.Terra))
+        Spacer(Modifier.width(10.dp))
         Text(
-            text,
-            style = Sf.label,
-            color = SfPalette.Ink,
+            eyebrowText(text),
+            style = Sf.eyebrow,
+            color = SfPalette.Ink2,
             modifier = Modifier
                 .weight(1f)
                 .semantics { heading() }
@@ -190,8 +358,8 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier, large: Boolean = 
 }
 
 /**
- * A burner card: a glass frame (radius 28, 8 dp padding) around a night-navy card, or around a
- * paper card when [paper] is true (brown ink, for lists like the signals).
+ * A card: forest green (site `.note-card--green`) by default, or a sand "light moment" (site
+ * `.scard`) when [paper] is true, with green ink inside. Rises in with the page.
  */
 @Composable
 fun SurfaceCard(
@@ -199,23 +367,22 @@ fun SurfaceCard(
     shape: androidx.compose.ui.graphics.Shape = Sf.cardShape,
     raised: Boolean = false,
     paper: Boolean = false,
-    padding: PaddingValues = PaddingValues(20.dp),
+    padding: PaddingValues = PaddingValues(22.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(modifier.fillMaxWidth().frame().padding(8.dp)) {
-        CompositionLocalProvider(LocalSf provides if (paper) PaperColors else com.childsafety.engine.ui.theme.NightColors) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (paper) Modifier.paper(shape) else Modifier.surface(shape, raised))
-                    .padding(padding),
-                content = content
-            )
-        }
+    CompositionLocalProvider(LocalSf provides if (paper) PaperColors else NightColors) {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .entrance()
+                .then(if (paper) Modifier.paper(shape) else Modifier.surface(shape, raised))
+                .padding(padding),
+            content = content
+        )
     }
 }
 
-/** Grouped list in a frame: label above, rows on one card, footer below. */
+/** Grouped list on one card: label above, rows inside, footer below. */
 @Composable
 fun InsetGroup(
     modifier: Modifier = Modifier,
@@ -226,22 +393,22 @@ fun InsetGroup(
 ) {
     Column(modifier.fillMaxWidth()) {
         if (header != null) SectionHeader(header)
-        Box(Modifier.fillMaxWidth().frame().padding(8.dp)) {
-            CompositionLocalProvider(LocalSf provides if (paper) PaperColors else com.childsafety.engine.ui.theme.NightColors) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (paper) Modifier.paper(Sf.groupShape) else Modifier.surface(Sf.groupShape)),
-                    content = content
-                )
-            }
+        CompositionLocalProvider(LocalSf provides if (paper) PaperColors else NightColors) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .entrance()
+                    .then(if (paper) Modifier.paper(Sf.groupShape) else Modifier.surface(Sf.groupShape))
+                    .padding(vertical = 4.dp),
+                content = content
+            )
         }
         if (footer != null) {
             Text(
                 footer,
                 style = MaterialTheme.typography.bodySmall,
                 color = Sf.colors.muted,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp)
             )
         }
         Spacer(Modifier.height(Sf.groupGap))
@@ -251,29 +418,31 @@ fun InsetGroup(
 @Composable
 fun RowDivider(inset: Boolean = true) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = if (inset) 64.dp else Sf.rowPadding),
+        modifier = Modifier.padding(start = if (inset) 68.dp else Sf.rowPadding, end = Sf.rowPadding),
         thickness = 1.dp,
         color = Sf.colors.separator
     )
 }
 
 /**
- * Icon well: the glyph in a text colour on the raised surface (32 dp, r10). [tint] colours the
- * glyph only, and only for meaning (attention, the lamp, an error); the well always stays neutral.
+ * Icon well (site `.kid__ico`): the glyph on a soft square. [tint] colours the glyph only, and only
+ * for meaning (attention, an error); the well stays neutral.
  */
 @Composable
 fun IconTile(
     icon: ImageVector,
-    tint: Color = Sf.colors.secondary,
-    size: Dp = 32.dp,
+    tint: Color = Sf.colors.ink,
+    size: Dp = 36.dp,
     shape: androidx.compose.ui.graphics.Shape = Sf.iconTileShape,
-    iconSize: Dp = 18.dp
+    iconSize: Dp = 19.dp
 ) {
+    val onPaper = !Sf.colors.isDark
     Box(
         Modifier
             .size(size)
             .clip(shape)
-            .background(Sf.colors.raised),
+            .background(if (onPaper) Color(0xFFECE4D4) else SfPalette.Raised)
+            .then(if (onPaper) Modifier else Modifier.border(1.dp, SfPalette.Hairline, shape)),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
@@ -307,7 +476,7 @@ fun GroupRow(
             leading()
             Spacer(Modifier.width(16.dp))
         } else if (icon != null) {
-            IconTile(icon, tint = iconTint ?: Sf.colors.secondary)
+            IconTile(icon, tint = iconTint ?: Sf.colors.ink)
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -356,10 +525,11 @@ fun ToggleRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = Sf.rowHeight)
-            .clickable(enabled = enabled, role = Role.Switch) {
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch) {
                 if (checked) haptics.tick() else haptics.confirm()
-                onCheckedChange(!checked)
+                onCheckedChange(it)
             }
+            .alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = Sf.rowPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -375,23 +545,50 @@ fun ToggleRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null, // the whole row is the touch target
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = SfPalette.Primary,
-                checkedThumbColor = Color.White,
-                checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = SfPalette.Raised,
-                uncheckedBorderColor = SfPalette.Line2,
-                uncheckedThumbColor = SfPalette.Ink2
-            )
-        )
+        SfSwitch(checked)
     }
 }
 
-/** The one primary action of a screen: a white pill with navy text (burner `.btn.wide`). */
+/**
+ * The site's toggle (`.pill-chip__ok`): a sage track with a warm-white knob that springs across and
+ * a check that appears on it. Off: a hairline track. Drawn, so the knob moves in the draw phase.
+ */
+@Composable
+fun SfSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    val reduce = rememberReduceMotion()
+    val p by animateFloatAsState(
+        if (checked) 1f else 0f,
+        if (reduce) tween(0) else spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "switch"
+    )
+    val onPaper = !Sf.colors.isDark
+    val offTrack = if (onPaper) Color(0x1F2E3A2F) else SfPalette.Raised
+    val offLine = if (onPaper) Color(0x332E3A2F) else SfPalette.Line2
+    val onTrack = SfPalette.Sage
+    Canvas(modifier.size(width = 52.dp, height = 32.dp)) {
+        val h = size.height
+        val w = size.width
+        val r = CornerRadius(h / 2)
+        val c = p.coerceIn(0f, 1f)
+        drawRoundRect(offTrack, cornerRadius = r)
+        drawRoundRect(onTrack.copy(alpha = c), cornerRadius = r)
+        if (c < 1f) drawRoundRect(offLine.copy(alpha = offLine.alpha * (1f - c)), cornerRadius = r, style = Stroke(1.dp.toPx()))
+        val knobR = h / 2 - 4.dp.toPx()
+        val x = h / 2 + (w - h) * p
+        drawCircle(Color.Black.copy(alpha = 0.18f), knobR, Offset(x, h / 2 + 1.5.dp.toPx()))
+        drawCircle(if (c > 0.5f || onPaper) Color(0xFFFBF8F1) else SfPalette.Ink2, knobR, Offset(x, h / 2))
+        if (c > 0.05f) {
+            val s = knobR * 0.5f
+            drawLine(onTrack.copy(alpha = c), Offset(x - s * 0.9f, h / 2), Offset(x - s * 0.2f, h / 2 + s * 0.7f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(onTrack.copy(alpha = c), Offset(x - s * 0.2f, h / 2 + s * 0.7f), Offset(x + s, h / 2 - s * 0.6f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * The one primary action of a screen: the site's terracotta pill (`.btn--terra`) with a soft
+ * warm shadow under it; it presses in on a spring.
+ */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -399,30 +596,40 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    height: Dp = 52.dp
+    height: Dp = 54.dp
 ) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(if (enabled) SfPalette.Button else SfPalette.Raised, tween(240), label = "primaryFill")
+    val fg = if (enabled) SfPalette.OnButton else SfPalette.Muted
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = height)
-            .alpha(if (enabled) 1f else 0.4f)
+            .pressScale(interaction, 0.97f)
+            .then(
+                if (enabled) Modifier.shadow(12.dp, Sf.buttonShape, clip = false, ambientColor = SfPalette.Terra, spotColor = SfPalette.Terra)
+                else Modifier
+            )
             .clip(Sf.buttonShape)
-            .background(SfPalette.Button)
-            .clickable(enabled = enabled, role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .background(fill)
+            .drawBehind {
+                if (enabled) drawLine(Color.White.copy(alpha = 0.18f), Offset(size.height / 2, 0.5.dp.toPx()), Offset(size.width - size.height / 2, 0.5.dp.toPx()), 1.dp.toPx())
+            }
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(color = Color.White), enabled = enabled, role = Role.Button) { haptics.tap(); onClick() }
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = SfPalette.OnButton, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = SfPalette.OnButton, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, textAlign = TextAlign.Center)
     }
 }
 
-/** Pill button: white fill ("Mehet"), or white 6 % with a hairline ring ("Most nem"). */
+/** Pill button: off-white fill ("Mehet"; green ink on a sand card), or a hairline ring ("Most nem"). */
 @Composable
 fun CapsuleButton(
     text: String,
@@ -430,34 +637,36 @@ fun CapsuleButton(
     modifier: Modifier = Modifier,
     filled: Boolean = false,
     icon: ImageVector? = null,
-    height: Dp = 44.dp
+    height: Dp = 48.dp
 ) {
     val onPaper = !Sf.colors.isDark
     val fg = when {
-        filled && onPaper -> Color.White
-        filled -> SfPalette.OnButton
+        filled && onPaper -> SfPalette.Paper
+        filled -> SfPalette.OnPill
         else -> Sf.colors.ink
     }
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier
             .heightIn(min = height)
+            .pressScale(interaction)
             .clip(Sf.buttonShape)
             .then(
                 when {
                     filled && onPaper -> Modifier.background(SfPalette.PaperInk)
-                    filled -> Modifier.background(SfPalette.Button)
-                    else -> Modifier.background(Sf.colors.raised).border(1.dp, if (onPaper) Color(0x2921140C) else SfPalette.Line2, Sf.buttonShape)
+                    filled -> Modifier.background(SfPalette.Pill)
+                    else -> Modifier.background(Sf.colors.raised).border(1.dp, if (onPaper) Color(0x332E3A2F) else SfPalette.Line2, Sf.buttonShape)
                 }
             )
-            .clickable(role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.tap(); onClick() }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
     }
@@ -509,7 +718,7 @@ fun CopyButton(
             contentAlignment = Alignment.Center,
             label = "copyButton"
         ) { done ->
-            if (done) SecondaryLabel(copiedText, SfIcons.Check, color)
+            if (done) SecondaryLabel(copiedText, SfIcons.Check, Sf.colors.ok)
             else SecondaryLabel(text, Icons.Outlined.ContentCopy, color)
         }
     }
@@ -518,12 +727,14 @@ fun CopyButton(
 @Composable
 private fun SecondaryButtonFrame(onClick: () -> Unit, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = Sf.minTouch)
+            .pressScale(interaction, 0.98f)
             .clip(Sf.buttonShape)
-            .clickable(role = Role.Button) { haptics.tick(); onClick() },
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.tick(); onClick() },
         contentAlignment = Alignment.Center,
         content = content
     )
@@ -537,12 +748,12 @@ private fun SecondaryLabel(text: String, icon: ImageVector?, color: Color) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
     }
 }
 
-/** Choice chip: pill with a hairline ring; selected = white pill with navy text. */
+/** Choice chip: a hairline pill; selected = a sand pill with green ink and a check. */
 @Composable
 fun GlassChip(
     text: String,
@@ -552,18 +763,19 @@ fun GlassChip(
     icon: ImageVector? = null
 ) {
     val haptics = rememberHaptics()
-    val fg = if (selected) SfPalette.OnButton else SfPalette.Ink
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(if (selected) SfPalette.Sand2 else SfPalette.Raised, tween(220), label = "chipBg")
+    val fg by animateColorAsState(if (selected) SfPalette.PaperInk else SfPalette.Ink, tween(220), label = "chipFg")
     Row(
         modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 40.dp)
+            .pressScale(interaction)
             .clip(Sf.chipShape)
-            .then(
-                if (selected) Modifier.background(SfPalette.Button)
-                else Modifier.background(SfPalette.Raised).border(1.dp, SfPalette.Line2, Sf.chipShape)
-            )
-            .clickable(role = Role.Checkbox) { haptics.tick(); onClick() }
+            .background(bg)
+            .then(if (selected) Modifier else Modifier.border(1.dp, SfPalette.Line2, Sf.chipShape))
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Checkbox) { haptics.tick(); onClick() }
             .semantics { this.selected = selected }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 15.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val leading = if (selected) SfIcons.Check16 else icon
@@ -571,18 +783,19 @@ fun GlassChip(
             Icon(leading, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = fg)
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.5.sp), color = fg)
     }
 }
 
-/** Quiet fact inside a card ("Keret: 2 óra"): mono on a raised pill, not interactive. */
+/** Quiet fact inside a card ("Keret: 2 óra"): a soft pill (site `.pcard--ring em`), not interactive. */
 @Composable
 fun InfoChip(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    val onPaper = !Sf.colors.isDark
     Row(
         modifier
             .heightIn(min = 30.dp)
             .clip(Sf.chipShape)
-            .background(Sf.colors.raised)
+            .background(if (onPaper) Color(0xFFECE4D5) else SfPalette.Raised)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -593,9 +806,10 @@ fun InfoChip(text: String, icon: ImageVector, modifier: Modifier = Modifier) {
 }
 
 /**
- * The day ring, the parent's and the child's one rich moment: a dial of 48 quarter-hour ticks,
- * a hairline track and the used time as a lamp arc from 12 o'clock with a round end. Over the
- * limit the arc turns red. [progress] is used / limit.
+ * The day ring (site `.kid__ring`): a soft track and the used time as a terracotta arc with a
+ * round end and a small lamp at its head; twelve faint hour ticks outside. On first show the arc
+ * sweeps from zero (1.2 s); later changes glide. Amber in the last tenth, red at the limit.
+ * [progress] is used / limit.
  */
 @Composable
 fun TimeRing(
@@ -605,48 +819,58 @@ fun TimeRing(
     content: @Composable () -> Unit
 ) {
     val over = progress >= 1f
-    val p = progress.coerceIn(0f, 1f)
-    // 2.7.0: amber in the last tenth, so "almost over" is seen before it is red.
+    val target = progress.coerceIn(0f, 1f)
+    val reduce = rememberReduceMotion()
+    val sweep = remember { Animatable(if (reduce) target else 0f) }
+    LaunchedEffect(target, reduce) {
+        if (reduce) sweep.snapTo(target) else sweep.animateTo(target, tween(1200, easing = EaseOutExpo))
+    }
     val arcColor = when {
         over -> SfPalette.Negative
-        p >= WARN_AT -> SfPalette.Attention
+        target >= WARN_AT -> SfPalette.Attention
         else -> SfPalette.Primary
     }
+    val onPaper = !Sf.colors.isDark
+    val track = if (onPaper) Color(0xFFE7DDCB) else Color.White.copy(alpha = 0.09f)
+    val tick = if (onPaper) Color(0x552E3A2F) else Color.White.copy(alpha = 0.22f)
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val d = this.size.minDimension
-            val stroke = d * 0.055f
+            val stroke = d * 0.072f
             val tickOuter = d / 2
-            val tickZone = d * 0.05f
-            val ringRadius = tickOuter - tickZone - stroke
+            val tickLen = d * 0.035f
+            val ringRadius = tickOuter - tickLen - d * 0.03f - stroke / 2
             val c = center
-            // Dial: 48 ticks, every 4th (hours of a 12-hour face) a little longer and brighter.
-            for (i in 0 until 48) {
-                val major = i % 4 == 0
-                val a = Math.toRadians(i * 7.5 - 90.0)
-                val len = if (major) tickZone else tickZone * 0.55f
+            for (i in 0 until 12) {
+                val a = Math.toRadians(i * 30.0 - 90.0)
                 val cos = kotlin.math.cos(a).toFloat()
                 val sin = kotlin.math.sin(a).toFloat()
                 drawLine(
-                    color = Color.White.copy(alpha = if (major) 0.40f else 0.16f),
-                    start = Offset(c.x + cos * (tickOuter - len), c.y + sin * (tickOuter - len)),
-                    end = Offset(c.x + cos * tickOuter, c.y + sin * tickOuter),
+                    tick,
+                    Offset(c.x + cos * (tickOuter - tickLen), c.y + sin * (tickOuter - tickLen)),
+                    Offset(c.x + cos * tickOuter, c.y + sin * tickOuter),
                     strokeWidth = d * 0.008f,
                     cap = StrokeCap.Round
                 )
             }
             val topLeft = Offset(c.x - ringRadius, c.y - ringRadius)
             val arcSize = Size(ringRadius * 2, ringRadius * 2)
-            drawArc(Color.White.copy(alpha = 0.10f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
-            if (p > 0f) {
+            drawArc(track, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            val p = sweep.value
+            if (p > 0.001f) {
                 drawArc(arcColor, -90f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                // The lamp at the arc's head.
+                val a = Math.toRadians(360.0 * p - 90.0)
+                val head = Offset(c.x + kotlin.math.cos(a).toFloat() * ringRadius, c.y + kotlin.math.sin(a).toFloat() * ringRadius)
+                drawCircle(Brush.radialGradient(listOf(arcColor.copy(alpha = 0.45f), Color.Transparent), center = head, radius = stroke * 1.6f), radius = stroke * 1.6f, center = head)
+                drawCircle(if (onPaper) Color(0xFFFBF8F1) else SfPalette.Ink, radius = stroke * 0.22f, center = head)
             }
         }
         content()
     }
 }
 
-/** Quick action ("+15 perc"): a small frame with a glass well; active = coral icon. */
+/** Quick action ("+15 perc"): a dark tile with a disc; active = a terracotta disc. Presses in. */
 @Composable
 fun QuickTile(
     icon: ImageVector,
@@ -656,18 +880,22 @@ fun QuickTile(
     active: Boolean = false
 ) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val disc by animateColorAsState(if (active) SfPalette.Primary else SfPalette.Raised, tween(260), label = "tileDisc")
     Column(
         modifier
-            .frame(Sf.tileShape)
-            .clickable(role = Role.Button) { haptics.confirm(); onClick() }
+            .entrance()
+            .pressScale(interaction, 0.94f)
+            .surface(Sf.tileShape)
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.confirm(); onClick() }
             .semantics { if (active) stateDescription = "●" }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         val reduceMotion = rememberReduceMotion()
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (active) SfPalette.Primary else SfPalette.Card),
+            Modifier.size(46.dp).clip(CircleShape).background(disc).border(1.dp, if (active) Color.Transparent else SfPalette.Hairline, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             // Pause ↔ play, moon ↔ sun: the glyph morphs once when it changes, never on first show.
@@ -682,7 +910,7 @@ fun QuickTile(
         }
         Text(
             label,
-            style = Sf.label.copy(fontSize = 12.sp),
+            style = MaterialTheme.typography.labelMedium,
             color = SfPalette.Ink,
             textAlign = TextAlign.Center,
             maxLines = 2
@@ -690,33 +918,35 @@ fun QuickTile(
     }
 }
 
-/** A stat in burner's style: a serif figure over a mono label. */
+/** A stat (site `.kid__stats`): a heavy figure over a small label, on a soft well. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val onPaper = !Sf.colors.isDark
     Column(
         modifier
-            .surface(Sf.cardShape, raised = true)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (onPaper) Color(0xFFEFE8DA) else SfPalette.Raised)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
             .semantics(mergeDescendants = true) {}
     ) {
-        Text(value, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = Sf.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Sf.colors.secondary)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
     }
 }
 
-/** The child's initial on the raised surface (44 dp, r12). */
+/** The child's initial on a sand disc (44 dp). */
 @Composable
 fun Avatar(initial: String, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(44.dp)
+            .size(46.dp)
             .clip(CircleShape)
-            .background(SfPalette.Raised)
-            .border(1.dp, SfPalette.Line2, CircleShape),
+            .background(Brush.linearGradient(listOf(SfPalette.Sand2, SfPalette.Sand)))
+            .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Sf.colors.ink)
+        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 21.sp, lineHeight = 24.sp), color = SfPalette.PaperInk)
     }
 }
 
@@ -725,21 +955,25 @@ fun Avatar(initial: String, modifier: Modifier = Modifier) {
  * wherever SafeFrame talks about covering something (signals, the protection card).
  */
 @Composable
-fun PlateMark(size: Dp = 32.dp, modifier: Modifier = Modifier) {
+fun PlateMark(size: Dp = 36.dp, modifier: Modifier = Modifier) {
+    val onPaper = !Sf.colors.isDark
     Box(
         modifier
             .size(size)
             .clip(Sf.iconTileShape)
-            .background(Sf.colors.raised),
+            .background(if (onPaper) Color(0xFFECE4D4) else SfPalette.Raised),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier
-                .size(width = size * 0.56f, height = size * 0.40f)
+                .size(width = size * 0.58f, height = size * 0.40f)
                 .clip(RoundedCornerShape(3.dp))
                 .background(SfPalette.Plate)
-                .border(1.dp, SfPalette.Ink.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
-        )
+                .border(1.dp, SfPalette.Sand.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            ShieldMark(Modifier.size(width = size * 0.13f, height = size * 0.15f), color = SfPalette.Sand.copy(alpha = 0.75f))
+        }
     }
 }
 
@@ -755,9 +989,11 @@ fun severityColor(severity: Severity): Color = when (severity) {
 fun StatusDot(color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(8.dp)
-            .clip(CircleShape)
-            .background(color)
+            .size(10.dp)
+            .drawBehind {
+                drawCircle(color.copy(alpha = 0.22f), radius = size.minDimension * 0.5f)
+                drawCircle(color, radius = size.minDimension * 0.3f)
+            }
     )
 }
 
@@ -766,11 +1002,14 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = Sf.colors.muted, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Sf.colors.raised), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Sf.colors.secondary, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(4.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary, textAlign = TextAlign.Center)
     }
@@ -789,15 +1028,15 @@ fun SummaryCard(
     SurfaceCard(
         modifier.semantics(mergeDescendants = true) { if (stateText != null) stateDescription = stateText }
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
-        Spacer(Modifier.height(4.dp))
+        Text(eyebrowText(label), style = Sf.eyebrow, color = Sf.colors.secondary)
+        Spacer(Modifier.height(8.dp))
         Text(value, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
         if (progress != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             ProgressBar(progress)
         }
         if (detail != null) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
         }
     }
@@ -806,7 +1045,7 @@ fun SummaryCard(
 /** Share of the limit from which rings and bars turn amber (2.7.0). */
 const val WARN_AT = 0.9f
 
-/** Lamp bar on the raised track; amber near the limit, red at it. */
+/** Lamp bar on the soft track; fills in on first show; amber near the limit, red at it. */
 @Composable
 fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
     val p = progress.coerceIn(0f, 1f)
@@ -815,71 +1054,75 @@ fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.d
         p >= WARN_AT -> SfPalette.Attention
         else -> SfPalette.Primary
     }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(CircleShape)
-            .background(Sf.colors.raised)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(p)
-                .height(height)
-                .clip(CircleShape)
-                .background(color)
-        )
+    val reduce = rememberReduceMotion()
+    val fill = remember { Animatable(if (reduce) p else 0f) }
+    LaunchedEffect(p, reduce) { if (reduce) fill.snapTo(p) else fill.animateTo(p, tween(900, easing = EaseOutExpo)) }
+    val track = Sf.colors.raised
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = r)
+        val w = size.width * fill.value
+        if (w > 0f) drawRoundRect(color, size = Size(w.coerceAtLeast(size.height), size.height), cornerRadius = r)
     }
 }
 
-/** Bottom area for a screen's single primary action (onboarding, PIN). */
+/** Bottom area for a screen's single primary action (onboarding, PIN), over a soft night fade. */
 @Composable
 fun BottomActions(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = Sf.gutter, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = Sf.gutter, vertical = 12.dp)
+            .widthIn(max = 640.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         content = content
     )
 }
 
-/** Item for [TabBar]; [badge] puts a coral dot on the icon (2.7.0: new signals). */
+/** Item for [TabBar]; [badge] puts a terracotta dot on the icon (2.7.0: new signals). */
 data class TabItem(val label: String, val icon: ImageVector, val badge: Boolean = false, val badgeDescription: String? = null)
 
 /**
  * 2.7.0: the week as seven bars, oldest first, today last and in the accent colour. A day over
- * its limit is red; [limits] holds each day's limit (0 = none). Day names in mono under the bars.
+ * its limit is red; [limits] holds each day's limit (0 = none). The bars grow in once, one after
+ * another (2.16).
  */
 @Composable
 fun WeekBars(week: List<Int>, limits: List<Int>, dayLabels: List<String>, description: String, modifier: Modifier = Modifier) {
     if (week.isEmpty()) return
     val top = maxOf(week.max(), limits.maxOrNull() ?: 0, 60).toFloat()
+    val reduce = rememberReduceMotion()
+    val grow = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!reduce) grow.animateTo(1f, tween(1400, easing = LinearEasing)) }
+    val onPaper = !Sf.colors.isDark
+    val rest = if (onPaper) Color(0x552E3A2F) else SfPalette.Sand.copy(alpha = 0.38f)
+    val trackColor = if (onPaper) Color(0x142E3A2F) else Color.White.copy(alpha = 0.05f)
+    val limitColor = if (onPaper) Color(0x662E3A2F) else Color.White.copy(alpha = 0.35f)
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description }) {
-        Canvas(Modifier.fillMaxWidth().height(96.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(104.dp)) {
             val n = week.size
             val slot = size.width / n
             val barW = slot * 0.46f
             for (i in 0 until n) {
                 val limit = limits.getOrElse(i) { 0 }
-                val h = (week[i] / top).coerceIn(0f, 1f) * size.height
+                val local = ((grow.value * 1400f - i * 70f) / 820f).coerceIn(0f, 1f)
+                val h = (week[i] / top).coerceIn(0f, 1f) * size.height * EaseOutExpo.transform(local)
                 val color = when {
                     limit > 0 && week[i] > limit -> SfPalette.Negative
                     i == n - 1 -> SfPalette.Primary
-                    else -> SfPalette.Ink2.copy(alpha = 0.45f)
+                    else -> rest
                 }
                 val x = slot * i + (slot - barW) / 2
-                // The track shows the whole column; the limit as a hairline tick.
-                drawRoundRect(Color.White.copy(alpha = 0.06f), Offset(x, 0f), Size(barW, size.height), androidx.compose.ui.geometry.CornerRadius(barW / 2))
-                if (h > 0f) drawRoundRect(color, Offset(x, size.height - h), Size(barW, h), androidx.compose.ui.geometry.CornerRadius(barW / 2))
+                drawRoundRect(trackColor, Offset(x, 0f), Size(barW, size.height), CornerRadius(barW / 2))
+                if (h > 0f) drawRoundRect(color, Offset(x, size.height - h), Size(barW, h), CornerRadius(barW / 2))
                 if (limit > 0) {
                     val y = size.height - (limit / top).coerceIn(0f, 1f) * size.height
-                    drawLine(Color.White.copy(alpha = 0.35f), Offset(x - 3f, y), Offset(x + barW + 3f, y), strokeWidth = 2f)
+                    drawLine(limitColor, Offset(x - 3f, y), Offset(x + barW + 3f, y), strokeWidth = 2f)
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth()) {
             dayLabels.forEachIndexed { i, d ->
                 Text(
@@ -895,7 +1138,7 @@ fun WeekBars(week: List<Int>, limits: List<Int>, dayLabels: List<String>, descri
     }
 }
 
-/** 2.7.0: a small coral "ÚJ" pill next to something the parent has not seen yet. */
+/** 2.7.0: a small terracotta "ÚJ" pill next to something the parent has not seen yet. */
 @Composable
 fun NewPill(text: String, modifier: Modifier = Modifier) {
     Box(
@@ -904,16 +1147,26 @@ fun NewPill(text: String, modifier: Modifier = Modifier) {
             .background(SfPalette.Primary)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = SfPalette.OnPrimary)
+        Text(eyebrowText(text), style = MaterialTheme.typography.labelSmall, color = SfPalette.OnPrimary)
     }
 }
 
 /**
- * Tab bar as burner's pill nav: a floating pill (white hairline ring on night navy), the selected
- * tab a white pill with icon and label, the others icon only (their labels are for TalkBack).
+ * The tab bar: a floating night pill with a hairline (site `.kid__nav`). The selected tab is an
+ * off-white pill that springs from tab to tab and widens to show its label; the others are icons
+ * (their labels are for TalkBack). The pill moves in the draw phase: a tap animates one layer.
  */
 @Composable
 fun TabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val reduce = rememberReduceMotion()
+    val lefts = remember(items.size) { FloatArray(items.size) }
+    val widths = remember(items.size) { FloatArray(items.size) }
+    var measured by remember { mutableIntStateOf(0) }
+    val spec = if (reduce) tween<Float>(0) else spring(dampingRatio = 0.74f, stiffness = 420f)
+    val targetLeft = if (measured > 0) lefts.getOrElse(selected) { 0f } else 0f
+    val targetWidth = if (measured > 0) widths.getOrElse(selected) { 0f } else 0f
+    val left by animateFloatAsState(targetLeft, spec, label = "tabLeft")
+    val width by animateFloatAsState(targetWidth, spec, label = "tabWidth")
     Box(
         modifier
             .fillMaxWidth()
@@ -921,52 +1174,68 @@ fun TabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifie
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             Modifier
-                .clip(RoundedCornerShape(32.dp))
-                .background(SfPalette.Deep.copy(alpha = 0.92f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(32.dp))
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(34.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF21C2620), Color(0xF2121914))))
+                .border(1.dp, SfPalette.Line2, RoundedCornerShape(34.dp))
+                .padding(6.dp)
         ) {
-            items.forEachIndexed { i, item -> TabCell(item, i == selected) { onSelect(i) } }
+            Canvas(Modifier.matchParentSize()) {
+                if (width > 0f) {
+                    drawRoundRect(SfPalette.Pill, Offset(left, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { i, item ->
+                    TabCell(item, i == selected, reduce, onPlacedX = { x, w ->
+                        if (lefts[i] != x || widths[i] != w) { lefts[i] = x; widths[i] = w; measured++ }
+                    }) { onSelect(i) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun RowScope.TabCell(item: TabItem, selected: Boolean, onClick: () -> Unit) {
+private fun RowScope.TabCell(item: TabItem, selected: Boolean, reduce: Boolean, onPlacedX: (Float, Float) -> Unit, onClick: () -> Unit) {
     val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val fg by animateColorAsState(if (selected) SfPalette.OnPill else SfPalette.Ink.copy(alpha = 0.78f), tween(200), label = "tabFg")
     Row(
         Modifier
             .heightIn(min = 48.dp)
+            .onPlaced { onPlacedX(it.positionInParent().x, it.size.width.toFloat()) }
+            .pressScale(interaction, 0.92f)
             .clip(RoundedCornerShape(24.dp))
-            .then(if (selected) Modifier.background(SfPalette.Button) else Modifier)
-            .clickable(role = Role.Tab) { if (!selected) haptics.tick(); onClick() }
+            .clickable(interaction, null, role = Role.Tab) { if (!selected) haptics.tick(); onClick() }
             .semantics {
                 this.selected = selected
                 contentDescription = listOfNotNull(item.label, item.badgeDescription.takeIf { item.badge }).joinToString(", ")
             }
+            .then(if (reduce) Modifier else Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f)))
             .padding(horizontal = if (selected) 18.dp else 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            Icon(item.icon, contentDescription = null, tint = if (selected) SfPalette.OnButton else Color.White.copy(alpha = 0.78f), modifier = Modifier.size(20.dp))
+            Icon(item.icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
             if (item.badge) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .size(8.dp)
+                        .size(9.dp)
                         .clip(CircleShape)
                         .background(SfPalette.Primary)
-                        .border(1.dp, SfPalette.Deep, CircleShape)
+                        .border(1.5.dp, SfPalette.Deep, CircleShape)
                 )
             }
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))
-            Text(item.label, style = Sf.label, color = SfPalette.OnButton, maxLines = 1)
+            Text(item.label, style = Sf.label, color = fg, maxLines = 1)
         }
     }
 }
@@ -974,5 +1243,5 @@ private fun RowScope.TabCell(item: TabItem, selected: Boolean, onClick: () -> Un
 /** Mirrors a directional icon (chevron) in right-to-left layouts. */
 @Composable
 private fun Modifier.mirrorInRtl(): Modifier =
-    if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl)
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl)
         this.then(Modifier.graphicsLayer { scaleX = -1f }) else this

@@ -7,8 +7,8 @@
     android:viewportHeight="1024">
     <group android:pivotX="512" android:pivotY="529" android:scaleX="0.8" android:scaleY="0.8">
         <path android:fillColor="#FF0B0D14" android:pathData="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" />
-        <path android:fillColor="#FFFF8A5C" android:pathData="M380 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
-        <path android:fillColor="#FFFF8A5C" android:pathData="M564 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
-        <path android:strokeColor="#FFFF8A5C" android:strokeWidth="46" android:strokeLineCap="round" android:pathData="M396 600 Q512 712 628 600" />
+        <path android:fillColor="#FFC96F4F" android:pathData="M380 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
+        <path android:fillColor="#FFC96F4F" android:pathData="M564 480a40 40 0 1 0 80 0a40 40 0 1 0 -80 0z" />
+        <path android:strokeColor="#FFC96F4F" android:strokeWidth="46" android:strokeLineCap="round" android:pathData="M396 600 Q512 712 628 600" />
     </group>
 </vector>

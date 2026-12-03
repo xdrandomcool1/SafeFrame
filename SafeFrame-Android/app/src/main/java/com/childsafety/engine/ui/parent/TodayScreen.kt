@@ -443,11 +443,13 @@ private fun HeroCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeRing(
                 progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,
-                size = 136.dp,
+                size = 146.dp,
                 modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = a11y }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp, lineHeight = 32.sp), color = Sf.colors.ink)
+                    // 2.16: the minutes count up as the ring sweeps in (one shot).
+                    val shown = com.childsafety.engine.ui.components.rememberCountUp(usedMinutes)
+                    Text("%d:%02d".format(shown / 60, shown % 60), style = Sf.numeral.copy(fontSize = 38.sp, lineHeight = 42.sp), color = Sf.colors.ink)
                     Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodySmall, color = Sf.colors.muted)
                 }
             }

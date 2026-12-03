@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mirrors ui/theme/Theme.kt (night navy, coral accent, dark only) -->
-    <color name="sf_background">#FF03050F</color>
-    <color name="sf_accent">#FFFF8A5C</color>
-    <!-- Launcher icons: flat, one colour each (parent night navy, child coral) -->
-    <color name="ic_launcher_parent_bg">#FF0B0D14</color>
-    <color name="ic_launcher_child_bg">#FFFF8A5C</color>
+    <!-- Mirrors ui/theme/Theme.kt (2.16: the site's forest night, terracotta accent, dark only) -->
+    <color name="sf_background">#FF0E1310</color>
+    <color name="sf_accent">#FFC96F4F</color>
+    <!-- Launcher icons: flat, one colour each (parent forest, child terracotta) -->
+    <color name="ic_launcher_parent_bg">#FF18211B</color>
+    <color name="ic_launcher_child_bg">#FFC96F4F</color>
 </resources>

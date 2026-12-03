@@ -1,6 +1,18 @@
 package com.childsafety.engine.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import com.childsafety.engine.ui.components.EaseOutExpo
+import com.childsafety.engine.ui.components.rememberReduceMotion
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.LightMode
@@ -137,13 +149,34 @@ private fun TabbedApp(
     ScreenBackground(fadeTop = false) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).edgeFade(top = true, bottom = 24.dp)) {
-                when (selected) {
-                    Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
-                    Tab.LIMITS -> LimitsScreen(state, actions)
-                    Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
-                    Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
-                    Tab.TRANSPARENCY -> TransparencyScreen(state)
-                    Tab.LOCATION -> LocationScreen(state)
+                // 2.16: tabs change with a short fade-through: the old page sinks back and fades,
+                // the new one comes up from slightly smaller in the tab's direction (≈ 0.35 s).
+                val reduce = rememberReduceMotion()
+                AnimatedContent(
+                    targetState = selected,
+                    transitionSpec = {
+                        if (reduce) {
+                            fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                        } else {
+                            val dir = if (tabs.indexOf(targetState) > tabs.indexOf(initialState)) 1 else -1
+                            (fadeIn(tween(320, delayMillis = 70, easing = EaseOutExpo)) +
+                                scaleIn(tween(420, delayMillis = 70, easing = EaseOutExpo), initialScale = 0.965f) +
+                                slideInHorizontally(tween(420, delayMillis = 70, easing = EaseOutExpo)) { dir * it / 14 }) togetherWith
+                                (fadeOut(tween(110)) + slideOutHorizontally(tween(180)) { -dir * it / 24 })
+                        }.using(SizeTransform(clip = false))
+                    },
+                    label = "tabs"
+                ) { tab ->
+                    Box(Modifier.fillMaxSize()) {
+                        when (tab) {
+                            Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
+                            Tab.LIMITS -> LimitsScreen(state, actions)
+                            Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
+                            Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
+                            Tab.TRANSPARENCY -> TransparencyScreen(state)
+                            Tab.LOCATION -> LocationScreen(state)
+                        }
+                    }
                 }
             }
             // 2.7.0: a dot on "Ma" while there are signals the parent has not seen.

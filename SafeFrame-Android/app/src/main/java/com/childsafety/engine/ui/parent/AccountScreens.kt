@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -115,7 +114,7 @@ fun AccountSection(onShowCode: (String) -> Unit) {
                         onShowCode(ParentAccount.enableBackup(context))
                     }
                 }),
-                trailing = { if (busy) CircularProgressIndicator(color = SfPalette.Primary, strokeWidth = 2.dp, modifier = Modifier.padding(start = 8.dp).height(20.dp)) }
+                trailing = { if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.padding(start = 8.dp)) }
             )
         } else {
             GroupRow(
@@ -235,7 +234,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                 })
             }
         }
-        if (busy) CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.align(Alignment.CenterHorizontally))
         accountError(error)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.attention) }
         CapsuleButton(stringResource(R.string.restore_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))

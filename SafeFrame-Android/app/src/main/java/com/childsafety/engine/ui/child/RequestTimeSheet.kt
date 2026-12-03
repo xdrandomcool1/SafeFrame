@@ -175,21 +175,25 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
                     Modifier
                         .size(32.dp, 4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(SfPalette.Ink.copy(alpha = 0.16f))
+                        .background(SfPalette.Terra.copy(alpha = 0.7f))
                 )
             }
         },
         // Edge to edge: the sheet runs under the navigation bar; the content pads itself.
         windowInsets = WindowInsets(0)
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 20.dp, bottom = 36.dp),
-            content = content
-        )
+        // 2.16: the sheet's blocks rise in after it slides up (one entrance clock per sheet).
+        val entrance = com.childsafety.engine.ui.components.rememberEntranceClock()
+        androidx.compose.runtime.CompositionLocalProvider(com.childsafety.engine.ui.components.LocalEntrance provides entrance) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 20.dp, bottom = 36.dp),
+                content = content
+            )
+        }
     }
 }
 

@@ -89,22 +89,22 @@ class MaskPlateView(context: Context) : View(context) {
         style = Paint.Style.FILL
     }
     private val sheetStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(0x3A, 0xEF, 0xE9, 0xDE)
+        color = Color.argb(0x3A, 0xF1, 0xED, 0xE3)
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
     }
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(0x1A, 0xEF, 0xE9, 0xDE)
+        color = Color.argb(0x1A, 0xF1, 0xED, 0xE3)
         style = Paint.Style.FILL
     }
     private val sheetTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0xEF, 0xE9, 0xDE)
+        color = Color.rgb(0xF1, 0xED, 0xE3)
         textSize = 11f * resources.displayMetrics.scaledDensity
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
     }
     private val sheetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0xEF, 0xE9, 0xDE)
+        color = Color.rgb(0xF1, 0xED, 0xE3)
         textSize = 11f * resources.displayMetrics.scaledDensity
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.LEFT
@@ -364,7 +364,8 @@ class MaskPlateView(context: Context) : View(context) {
         /** 2.8.0: a plate over this share of the screen gets the coral line (idea 108). */
         const val LARGE_PLATE_PERCENT = 40L
         const val CORAL_HEIGHT_DP = 2f
-        const val CORAL = 0xFFFF8A5C.toInt()
+        /** 2.16: the site's terracotta (was coral); the name is kept for the callers. */
+        const val CORAL = 0xFFC96F4F.toInt()
 
         const val SHEET_PAD_DP = 9f
         const val LONG_PRESS_MS = 500L

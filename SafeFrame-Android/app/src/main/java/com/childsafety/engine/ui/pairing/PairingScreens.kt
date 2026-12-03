@@ -1,6 +1,9 @@
 package com.childsafety.engine.ui.pairing
 
 import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.surface
+import com.childsafety.engine.ui.components.entrance
+import androidx.compose.material.icons.outlined.QrCode2
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,7 +32,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import com.childsafety.engine.ui.components.SettlingDots
+import com.childsafety.engine.ui.components.SuccessMark
+import com.childsafety.engine.ui.components.RevealHeadline
+import com.childsafety.engine.ui.components.LocalEntrance
+import com.childsafety.engine.ui.components.rememberEntranceClock
+import com.childsafety.engine.ui.components.rememberReduceMotion
+import com.childsafety.engine.ui.theme.paper
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -223,7 +234,7 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
         when (step) {
             Step.QR -> {
                 Body(stringResource(R.string.pairing_child_body))
-                SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp)) {
+                SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp), paper = true) {
                     val qr = remember(invite) { invite?.let { qrBitmap(it.toUri()) } }
                     Box(Modifier.align(Alignment.CenterHorizontally).size(220.dp), contentAlignment = Alignment.Center) {
                         if (qr != null) {
@@ -236,7 +247,7 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                                 androidx.compose.material3.Icon(SfIcons.Id, null, tint = SfPalette.Primary, modifier = Modifier.size(20.dp))
                             }
                         } else if (!failed) {
-                            CircularProgressIndicator(color = SfPalette.Primary)
+                            SettlingDots(color = SfPalette.Sage)
                         }
                     }
                     invite?.let {
@@ -439,7 +450,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
                 Body(stringResource(R.string.pairing_parent_wait))
-                CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
+                SettlingDots(Modifier.align(Alignment.CenterHorizontally))
             }
             ParentStep.PIN, ParentStep.CLAIMING -> {
                 Body(stringResource(R.string.pairing_pin_parent_body))
@@ -465,6 +476,10 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 Body(stringResource(R.string.pairing_scan_body))
                 if (hasCamera) {
                     QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp))) { text -> accept(text) }
+                } else {
+                    // 2.16: without the camera the scanner's place stays a quiet viewfinder (decoration
+                    // only) instead of an empty page; pasting the link below still works.
+                    ScanPlaceholder(Modifier.fillMaxWidth().height(260.dp))
                 }
                 CapsuleButton(stringResource(R.string.pairing_paste_link), onClick = {
                     val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
@@ -472,7 +487,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                     pasteHint = !accept(text)
                 }, modifier = Modifier.fillMaxWidth())
                 if (pasteHint) Body(stringResource(R.string.pairing_paste_hint), small = true)
-                if (scanned != null) CircularProgressIndicator(color = SfPalette.Primary, modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (scanned != null) SettlingDots(Modifier.align(Alignment.CenterHorizontally))
             }
         }
         if (failed) Body(failureMessage(failure), color = Sf.colors.attention)
@@ -481,11 +496,48 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
 
 private enum class Step { QR, COMPARE, DONE }
 
+/** A still viewfinder: four sand corner brackets around a QR glyph, on a dark card. Decoration only. */
+@Composable
+private fun ScanPlaceholder(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(32.dp)
+    Box(
+        modifier.clip(shape).surface(shape).entrance(),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(170.dp)) {
+            val len = size.minDimension * 0.24f
+            val w = 3.dp.toPx()
+            val c = SfPalette.Sand.copy(alpha = 0.85f)
+            val r = size.width
+            val b = size.height
+            // top left, top right, bottom left, bottom right
+            drawLine(c, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(len, 0f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, len), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(r, 0f), androidx.compose.ui.geometry.Offset(r - len, 0f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(r, 0f), androidx.compose.ui.geometry.Offset(r, len), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(0f, b), androidx.compose.ui.geometry.Offset(len, b), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(0f, b), androidx.compose.ui.geometry.Offset(0f, b - len), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(r, b), androidx.compose.ui.geometry.Offset(r - len, b), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(r, b), androidx.compose.ui.geometry.Offset(r, b - len), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Outlined.QrCode2,
+            contentDescription = null,
+            tint = SfPalette.Ink2,
+            modifier = Modifier.size(64.dp)
+        )
+    }
+}
+
 @Composable
 private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    // 2.16: the pairing opens like every other screen: the title rises in, the blocks follow.
+    val entrance = rememberEntranceClock("pairing")
     ScreenBackground {
+        androidx.compose.runtime.CompositionLocalProvider(LocalEntrance provides entrance) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+            Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
+                .widthIn(max = 640.dp).align(Alignment.TopCenter),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (closable) {
@@ -495,12 +547,13 @@ private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Compo
             } else {
                 Spacer(Modifier.height(24.dp))
             }
-            Text(
+            RevealHeadline(
                 stringResource(R.string.pairing_title), color = Sf.colors.ink, textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 36.sp),
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, lineHeight = 36.sp),
                 modifier = Modifier.fillMaxWidth()
             )
             content()
+        }
         }
     }
 }
@@ -523,9 +576,23 @@ private fun EmojiCode(emoji: List<String>) {
         Modifier.fillMaxWidth().semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
     ) {
-        emoji.forEach {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(SfPalette.Raised), contentAlignment = Alignment.Center) {
-                Text(it, fontSize = 36.sp)
+        // 2.16: the four symbols pop in one after another (a spring, once), on sand tiles.
+        val reduce = rememberReduceMotion()
+        emoji.forEachIndexed { i, symbol ->
+            val pop = remember(symbol) { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+            androidx.compose.runtime.LaunchedEffect(symbol) {
+                if (!reduce) {
+                    kotlinx.coroutines.delay(180L + i * 110L)
+                    pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 420f))
+                }
+            }
+            Box(
+                Modifier.size(66.dp)
+                    .graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f) }
+                    .paper(RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(symbol, fontSize = 36.sp)
             }
         }
     }
@@ -533,10 +600,11 @@ private fun EmojiCode(emoji: List<String>) {
 
 @Composable
 private fun Done(onClose: () -> Unit) {
+    // 2.16: the success moment: a ring draws itself, the check writes in, sand bursts out (once).
+    val haptics = com.childsafety.engine.ui.rememberHaptics()
+    androidx.compose.runtime.LaunchedEffect(Unit) { haptics.success() }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(96.dp).clip(RoundedCornerShape(48.dp)).background(SfPalette.Raised).border(1.dp, SfPalette.Hairline, RoundedCornerShape(48.dp)), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Icon(SfIcons.Check, null, tint = SfPalette.Positive, modifier = Modifier.size(40.dp))
-        }
+        SuccessMark(120.dp)
     }
     Title(stringResource(R.string.pairing_done))
     PrimaryButton(stringResource(R.string.done), onClick = onClose)

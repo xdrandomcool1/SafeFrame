@@ -1,55 +1,101 @@
-# SafeFrame design system: burner style (v2.0)
+# SafeFrame design system: the site's forest style (v2.16)
 
 Code: `SafeFrame-Android/app/src/main/java/com/childsafety/engine/ui/theme/` (`Theme.kt`,
-`Surfaces.kt`) and `ui/components/` (`Components.kt`, `ProtectionPreview.kt`). Dark only.
+`Surfaces.kt`, `SfImages.kt`) and `ui/components/` (`Components.kt`, `Hero.kt`, `Motion.kt`,
+`ProtectionPreview.kt`, `PinPad.kt`). Dark only.
 
-The look follows burner.njszg.com (BurnerMail): night navy with a blue light curtain and a warm
-glow at the bottom, glass frames around cards, Instrument Serif for big words and numbers, mono
-for labels, white pill buttons and one coral accent. Values are taken from its stylesheet.
+The app now looks like the website (safeframe.csg.technology, `SafeFrame-Backend/web/`): a dark,
+cinematic near-black forest green, off-white text, sand light, sage, a little terracotta, warm
+"light moments" on sand cards, the sandstone arch, olive-branch shadows, film grain, tight heavy
+Inter headlines and the giant condensed Anton wordmark. Values are taken from `web/static/site.css`.
+The 2.0 "burner" look (night navy, blue curtain, Instrument Serif, white pills, coral) is gone.
 
 ## Colour
 
-| Token | Value | Use |
+| Token (`SfPalette`) | Value | Use |
 | --- | --- | --- |
-| Page | `#03050F` | Base under the curtain |
-| Curtain | `#3B6CFF`, `#8DB4FF` streaks, fading out by 60 % of the height | Background, static |
-| Glow | `#FF8A5C` radial from the bottom edge | Background |
-| Frame | white 26 % → 10 % with a 1 dp white 40 % line, radius 28, 8 dp padding | Around every card |
-| Card | `#0D1530` | Dark card inside a frame (burner `.inner.dark`) |
-| Paper | `#FFF8F2` cream, ink `#21140C`, secondary `#6E4A35`, stamp `#B0380C` | Light cards: signals, the time request, the protection status |
-| Raised | white 10 %, line white 18 % | Wells, inputs, secondary buttons |
-| Ink / Ink2 / Muted | `#EEF0F5` / `#C5CCE0` / `#8A93A8` | Text on navy |
-| Accent | `#FF8A5C` (text on it `#2A1006`) | Selection, switches, the used-time arc, section dots |
-| Button | white, text `#0B0D14` | Primary pill buttons, the selected tab |
-| Positive / Attention / Negative | `#7BE0B0` / `#FFB86B` / `#FF7B7B` | Status |
-| Plate | `#000000` | The protection plate (signature) |
+| Page / Deep / Forest | `#0E1310` / `#121914` / `#18211B` | The page (site `--night`, `--night-2`, `--forest`) |
+| CardTop → CardBottom | `#1F2A23` → `#151C17`, 1 dp off-white 14 % hairline | Dark cards (`Modifier.surface`) |
+| Paper (sand card) | `#F7F3EA` → `#F4EFE4` → `#EDE5D5`, ink `#2E3A2F`, secondary `#4A574A`, muted `#5C6A55` | The light moment (`Modifier.paper`): the child's day ring, the time request, signals, the selected role, the recovery code, the QR |
+| Ink / Ink2 / Muted | `#F1EDE3` / `#BDBAB0` / `#97968E` | Text on the forest |
+| Sage / SageLight | `#6B7F5B` / `#A3B58F` | "On", success, switches |
+| Sand / Sand2 / Sand3 / SandLight | `#D9C9B2` / `#E9DFCF` / `#F1EBDF` / `#E9D3AA` | Light, selected chips, the wordmark, sand grains |
+| Terra | `#C96F4F` | The accent: the used-time arc, the PIN dots, section rules, badges |
+| TerraButton | `#A8543A`, text `#FFFAF3` (4.9 : 1) | The one primary action per screen (site `.btn--terra`) |
+| Pill | `#F1EDE3`, text `#0E1310` | Secondary filled pills, the selected tab |
+| Attention / Negative | `#E2B56A` / `#E8806E` (on paper `#8A5A12` / `#A3321F`) | Status, always with a word |
+| Plate | `#000000` | The protection plate (signature, unchanged) |
+
+The page background (`Modifier.screenBackground`) is the night gradient with three soft pools of
+light (sage top left, sand top right, terracotta low) and the site's grain tile at 7.5 %. The
+branch shadow (`BranchShadow`, the site's `shadow.webp` tinted near-black at 42 %, mirrored) lies
+over the top right.
 
 ## Type
 
-Instrument Serif (regular and italic) for page titles (44), card titles (28) and big figures;
-JetBrains Mono for section labels ("• Jelzések"), subtitles, meta and codes; the phone's own sans
-for row titles and buttons. Serif and mono are OFL, bundled in `res/font`, licences in
-`assets/licenses`.
+Inter (variable, `res/font/inter.ttf`, opsz 14–32, wght 100–900) for everything: display titles
+at weight 650 with −0.045 em tracking (`displaySmall` 38 sp, page titles), titles and body at
+400–600; labels in upper case at 500 with 0.16 em tracking (`Sf.eyebrow`). Anton
+(`res/font/anton.ttf`) only for big figures (`Sf.numeral`: the minutes left, the ring time) and the
+`SAFEFRAME` wordmark. JetBrains Mono stays for codes (recovery code, the proof room). Inter and
+Anton were converted locally from the site's own WOFF files (OFL; licences in
+`assets/licenses/OFL-inter.txt`, `OFL-anton.txt`); Hungarian ő/ű are covered.
 
 ## Components
 
-`Page` (serif title, mono eyebrow and subtitle), `SectionHeader` (mono label with a dot),
-`SurfaceCard` / `InsetGroup` (frame + navy or paper card), `GroupRow`, `ToggleRow` (coral
-switch), `PrimaryButton` (white pill), `CapsuleButton` (white or glass pill), `GlassChip`,
-`InfoChip`, `TimeRing` (48-tick dial, coral arc), `QuickTile`, `StatTile` (serif figure, mono
-label), `Avatar` (serif initial), `TabBar` (floating pill nav, the selected tab a white pill),
-`PlateMark`, `ProtectionPreview`.
+`Page` (upper-case eyebrow, word-by-word headline, lede, staggered blocks, collapsing compact bar,
+predictive back on sub-pages), `SectionHeader` (terracotta rule + tracked label), `SurfaceCard` /
+`InsetGroup` (forest or `paper = true` sand), `GroupRow`, `ToggleRow` + `SfSwitch` (sage track,
+spring knob), `PrimaryButton` (terracotta pill with a warm shadow), `CapsuleButton` (off-white or
+hairline pill), `GlassChip` (selected = sand), `InfoChip`, `TimeRing` (twelve ticks, a sweeping
+terracotta arc with a lamp at its head), `QuickTile`, `StatTile`, `Avatar` (sand disc), `TabBar`
+(night pill; the off-white indicator springs between tabs), `WeekBars`, `ProgressBar`, `PlateMark`.
 
-## Feedback motion
+Hero pieces (`Hero.kt`): `ArchStage` (the site's arch with glow, floor, rising content and a
+one-shot light sheen — AGSL `RuntimeShader` on Android 13+, a gradient band before),
+`PhoneMock` (metal frame, bezel, island, glass reflection), `ProtectionPreview` (the site's hero
+feed with the opaque plate sweeping over one picture), `SandDust` (sand grains: beam, burst,
+orbit), `RevealHeadline`, `Wordmark` / `ScrollWordmark`, `SuccessMark` (ring, check, sand burst),
+`rememberCountUp`, `SettlingDots` (replaces indeterminate spinners).
 
-"No animated decoration" still holds: nothing moves on its own, loops or idles. The only motion is
-short, one-shot feedback to a tap or a state change (`ui/components/Motion.kt`): the `QuickTile`
-glyph morphs (pause ↔ play, moon ↔ sun), `CopyButton` turns into a check and "copied" for 1.5 s,
-both on one spring (`morphTransform`, stiffness 600, damping ratio 0.57, ~0.3 s), and a wrong PIN
-shakes the `PinPad` dots and message once (300 ms, ending at rest). With the system "Remove
-animations" setting (`rememberReduceMotion`) the swaps are a 150 ms fade and the PIN does not shake.
+## Motion (2.16)
 
-## Performance
+The owner asked for a lot of motion, so "no animated decoration" (2.0–2.15) is replaced by one
+rule: **nothing loops**. Every animation ends within a few seconds, or follows a finger or the
+scroll position. On a still screen the app's window produces no new frames.
 
-The curtain is drawn once per size (`drawWithCache`), never animated, so the app's own screens do
-not wake the screen protection's change detector (GEMINI.md §3).
+| Moment | What moves | Length |
+| --- | --- | --- |
+| Screen entrance | Headline words rise out of their line box (80 ms apart); blocks rise 22 dp and fade in, 55 ms apart (`EntranceClock`, one per screen) | ≤ 3.6 s |
+| Welcome / block screen | Arch rises with its glow, phone rises into it, one sheen; sand drifts through the light (5.2 s, fades out); the plate sweeps over a feed picture, the shield pops | ≤ 5.2 s |
+| Tabs | Fade-through with a slight scale and slide in the tab's direction; the tab pill springs | ~0.4 s |
+| Rings, bars, figures | The arc sweeps from zero, the minutes count up, week bars grow one after another | 0.9–1.4 s |
+| Success (pairing, setup, approving time) | `SuccessMark`: ring draws, check writes in, sand bursts | ~2.6 s |
+| Press | Buttons, keys, tiles and cards sink on a spring | touch |
+| Scroll | Header moves up slower and fades; branch shadow parallax; compact bar fades in; the Settings wordmark assembles | scroll only |
+| Predictive back (sub-pages) | The page shrinks and slides with the gesture | gesture only |
+| Waiting | `SettlingDots` breathe for 6 s, then rest | 6 s |
+
+Rules for new motion:
+
+- Read animated values in `graphicsLayer {}` or draw lambdas, never in composition. Static layers
+  are cached (`drawWithCache`, their own `graphicsLayer`), and nothing is allocated per frame
+  (particles use preallocated float arrays).
+- Ambient clocks (`rememberSettlingClock`) run only while the screen is RESUMED and stop for good.
+- `rememberReduceMotion()` is true with the system "Remove animations" setting **or battery
+  saver**: entrances, sand, sheen, sweeps and count-ups show their final state at once, swaps are a
+  150 ms fade. Content is always fully visible.
+- Use the site's easings: `EaseOutExpo` (0.16, 1, 0.3, 1), `EaseSoft` (0.2, 0.7, 0.2, 1),
+  `EaseInOut` (0.65, 0, 0.35, 1).
+
+## Performance and the screen protection
+
+The protection never analyses the app's own screens when usage access is granted
+(`ScreenFrameProcessor.isWatched`: `foreground != ownPackage`); the frame is acquired and closed
+at once. Without usage access the foreground is unknown and the protection fails closed, so the
+app's own screens are analysed like any other. That is why every effect settles: after at most a
+few seconds the window is still, the change detector sees static frames and the capture drops to
+its still rate. See GEMINI.md §23.
+
+Images (`SfImages`) are decoded once at half resolution off the main thread and held as soft
+references (≈ 3.2 MB in all).

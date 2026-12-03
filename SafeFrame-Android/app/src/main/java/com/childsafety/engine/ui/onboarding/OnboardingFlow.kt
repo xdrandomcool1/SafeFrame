@@ -123,6 +123,22 @@ import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.ui.theme.surface
+import com.childsafety.engine.ui.theme.paper
+import com.childsafety.engine.ui.theme.LocalSf
+import com.childsafety.engine.ui.theme.NightColors
+import com.childsafety.engine.ui.theme.PaperColors
+import com.childsafety.engine.ui.theme.SfDisplay
+import com.childsafety.engine.ui.components.ArchStage
+import com.childsafety.engine.ui.components.DustMode
+import com.childsafety.engine.ui.components.LocalEntrance
+import com.childsafety.engine.ui.components.RevealHeadline
+import com.childsafety.engine.ui.components.SandDust
+import com.childsafety.engine.ui.components.ShieldMark
+import com.childsafety.engine.ui.components.SuccessMark
+import com.childsafety.engine.ui.components.entrance
+import com.childsafety.engine.ui.components.pressScale
+import com.childsafety.engine.ui.components.rememberEntranceClock
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.launch
 
 /**
@@ -293,6 +309,10 @@ private fun StepPage(
     top: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // 2.16: each step opens like a section of the site: the title rises in word by word, then the
+    // body and the blocks one after another; the button comes last.
+    val entrance = rememberEntranceClock(title)
+    CompositionLocalProvider(LocalEntrance provides entrance) {
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState())
@@ -300,21 +320,20 @@ private fun StepPage(
         ) {
             Spacer(Modifier.height(24.dp))
             top()
-            Text(
+            RevealHeadline(
                 title,
-                style = MaterialTheme.typography.displaySmall,
-                color = Sf.colors.ink,
-                modifier = Modifier.semantics { heading() }
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 37.sp),
+                color = Sf.colors.ink
             )
             if (body != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(body, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary)
+                Spacer(Modifier.height(12.dp))
+                Text(body, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary, modifier = Modifier.entrance(extraDelayMs = 160f))
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(26.dp))
             content()
             Spacer(Modifier.height(16.dp))
         }
-        BottomActions {
+        BottomActions(Modifier.entrance(extraDelayMs = 260f, distance = 12f)) {
             PrimaryButton(primary, onPrimary, enabled = primaryEnabled)
             if (footnote != null) {
                 Text(
@@ -324,39 +343,61 @@ private fun StepPage(
             }
         }
     }
+    }
 }
 
 // --- steps ---
 
 @Composable
 private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
+    // 2.16: the site's hero. The sandstone arch rises with its warm glow, the phone comes up into it,
+    // sand drifts through the light, the plate sweeps over one picture of the feed, the shield
+    // settles; then the headline rises word by word. About 4 s, then everything stands still.
+    val entrance = rememberEntranceClock("welcome")
+    CompositionLocalProvider(LocalEntrance provides entrance) {
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState()).statusBarsPadding()
                 .padding(horizontal = 20.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(32.dp))
-            com.childsafety.engine.ui.components.ProtectionPreview(
-                label = stringResource(R.string.preview_covered),
-                description = stringResource(R.string.preview_a11y),
-                width = 184.dp
-            )
-            Spacer(Modifier.height(32.dp))
-            Text(
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.entrance(distance = 8f)) {
+                ShieldMark(Modifier.size(width = 15.dp, height = 17.dp), color = SfPalette.Ink)
+                Spacer(Modifier.width(8.dp))
+                Text("SafeFrame", style = MaterialTheme.typography.titleMedium.copy(fontFamily = SfDisplay, letterSpacing = (-0.3).sp), color = Sf.colors.ink)
+            }
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                val archW = (maxWidth * 0.84f).coerceAtMost(330.dp)
+                Box(Modifier.size(width = maxWidth, height = archW * 1.42f), contentAlignment = Alignment.BottomCenter) {
+                    ArchStage(archW, Modifier.padding(bottom = 6.dp), contentDelayMs = 700) {
+                        com.childsafety.engine.ui.components.ProtectionPreview(
+                            label = stringResource(R.string.preview_covered),
+                            description = stringResource(R.string.preview_a11y),
+                            width = archW * 0.46f,
+                            startDelayMs = 1_900,
+                            modifier = Modifier.padding(bottom = archW * 0.05f)
+                        )
+                    }
+                    SandDust(Modifier.fillMaxSize(), mode = DustMode.BEAM, count = 54, durationMs = 5_200L)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            RevealHeadline(
                 stringResource(R.string.onb_welcome_title),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 42.sp),
                 color = Sf.colors.ink, textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() }
+                delayMs = 900
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 stringResource(R.string.onb2_welcome_body),
                 style = MaterialTheme.typography.bodyLarge,
-                color = Sf.colors.secondary, textAlign = TextAlign.Center
+                color = Sf.colors.secondary, textAlign = TextAlign.Center,
+                modifier = Modifier.entrance(extraDelayMs = 1_100f)
             )
-            Spacer(Modifier.height(32.dp))
-            Column(Modifier.fillMaxWidth().surface(Sf.groupShape)) {
+            Spacer(Modifier.height(30.dp))
+            Column(Modifier.fillMaxWidth().entrance(extraDelayMs = 1_200f).surface(Sf.groupShape).padding(vertical = 4.dp)) {
                 Point(SfIcons.Clock, R.string.onb2_point1, R.string.onb2_point1_sub)
                 RowDivider()
                 Point(SfIcons.Chat, R.string.onb2_point2, R.string.onb2_point2_sub)
@@ -364,13 +405,14 @@ private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
                 Point(Icons.Outlined.Lock, R.string.onb2_point3, R.string.onb2_point3_sub)
             }
         }
-        BottomActions {
+        BottomActions(Modifier.entrance(extraDelayMs = 1_300f, distance = 12f)) {
             PrimaryButton(stringResource(R.string.onb_welcome_cta), onStart)
             Text(
                 stringResource(R.string.onb2_welcome_footer), style = MaterialTheme.typography.bodySmall,
                 color = Sf.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             )
         }
+    }
     }
 }
 
@@ -390,7 +432,10 @@ private fun Point(icon: ImageVector, title: Int, sub: Int) {
 @Composable
 fun AppIconBadge(role: DeviceRole, size: Dp) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(colorResource(
+        // 2.16: a hairline keeps the forest parent icon visible on the forest cards.
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
+            .border(1.dp, SfPalette.Line2, RoundedCornerShape(size * 0.24f))
+            .background(colorResource(
             if (role == DeviceRole.PARENT) R.color.ic_launcher_parent_bg else R.color.ic_launcher_child_bg
         )),
         contentAlignment = Alignment.Center
@@ -428,11 +473,19 @@ private fun RoleStep(role: DeviceRole?, onSelect: (DeviceRole) -> Unit, onNext: 
 
 @Composable
 private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, selected: Boolean, onSelect: () -> Unit) {
+    // 2.16: the chosen card turns into the site's sand "light moment" and lifts a little; a press
+    // sinks it. One spring, on the tap only.
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val reduce = rememberReduceMotion()
+    val lift by animateFloatAsState(if (selected && !reduce) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 380f), label = "roleLift")
+    CompositionLocalProvider(LocalSf provides if (selected) PaperColors else NightColors) {
     Row(
         Modifier.fillMaxWidth()
-            .surface(Sf.groupShape, raised = selected)
-            .then(if (selected) Modifier.border(1.dp, SfPalette.Primary, Sf.groupShape) else Modifier)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .entrance()
+            .graphicsLayer { translationY = -lift * 3.dp.toPx(); shadowElevation = lift * 10.dp.toPx(); shape = Sf.groupShape }
+            .pressScale(interaction, 0.97f)
+            .then(if (selected) Modifier.paper(Sf.groupShape) else Modifier.surface(Sf.groupShape))
+            .selectable(selected = selected, interactionSource = interaction, indication = androidx.compose.material.ripple.rememberRipple(), role = Role.RadioButton, onClick = onSelect)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -455,12 +508,19 @@ private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, sele
         }
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(24.dp).clip(CircleShape)
-                .then(if (selected) Modifier.background(SfPalette.Primary) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), CircleShape)),
+            Modifier.size(26.dp).clip(CircleShape)
+                .then(if (selected) Modifier.background(SfPalette.TerraButton) else Modifier.border(1.5.dp, SfPalette.Ink.copy(alpha = 0.3f), CircleShape)),
             contentAlignment = Alignment.Center
         ) {
-            if (selected) Icon(Icons.Outlined.Check, null, tint = SfPalette.OnPrimary, modifier = Modifier.size(16.dp))
+            androidx.compose.animation.AnimatedVisibility(
+                selected,
+                enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = 600f), initialScale = 0.3f) + fadeIn(),
+                exit = fadeOut(tween(100))
+            ) {
+                Icon(Icons.Outlined.Check, null, tint = SfPalette.OnButton, modifier = Modifier.size(16.dp))
+            }
         }
+    }
     }
 }
 
@@ -475,14 +535,17 @@ private fun NameStep(role: DeviceRole, name: String, onChange: (String) -> Unit,
     ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.size(96.dp).clip(CircleShape).background(SfPalette.Raised).border(1.dp, SfPalette.Hairline, CircleShape),
+                Modifier.entrance().size(104.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(SfPalette.Sand2, SfPalette.Sand)))
+                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(name.trim().take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp, lineHeight = 44.sp), color = Sf.colors.ink)
+                Text(name.trim().take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp, lineHeight = 48.sp), color = SfPalette.PaperInk)
             }
         }
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
+            modifier = Modifier.fillMaxWidth().entrance(),
             value = name,
             onValueChange = onChange,
             placeholder = { Text(stringResource(R.string.onb2_name_hint), color = Sf.colors.secondary) },
@@ -497,8 +560,7 @@ private fun NameStep(role: DeviceRole, name: String, onChange: (String) -> Unit,
                 focusedContainerColor = SfPalette.Raised,
                 unfocusedContainerColor = SfPalette.Card,
                 cursorColor = SfPalette.Primary
-            ),
-            modifier = Modifier.fillMaxWidth()
+            )
         )
     }
 }
@@ -564,7 +626,7 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
         },
         onPrimary = onNext
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.entrance()) {
             Text(stringResource(R.string.onb2_perms_done, done, items.size), style = Sf.figure.copy(fontSize = 13.sp), color = Sf.colors.secondary)
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(SfPalette.Raised)) {
@@ -573,7 +635,7 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
             }
         }
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth().surface(Sf.groupShape)) {
+        Column(Modifier.fillMaxWidth().entrance().surface(Sf.groupShape)) {
             items.forEachIndexed { i, item ->
                 if (i > 0) RowDivider()
                 PermissionRow(item)
@@ -606,8 +668,8 @@ private fun PermissionRow(item: Perm) {
                 Text(stringResource(R.string.onb2_perm_ok), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
             }
         } else {
-            Box(Modifier.clip(Sf.chipShape).background(SfPalette.Raised).border(1.dp, SfPalette.Hairline, Sf.chipShape).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(stringResource(R.string.onb2_perm_go), style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = Sf.colors.ink)
+            Box(Modifier.clip(Sf.chipShape).background(SfPalette.Pill).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text(stringResource(R.string.onb2_perm_go), style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = SfPalette.OnPill)
             }
         }
     }
@@ -641,10 +703,10 @@ private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) 
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(24.dp))
-        Text(
+        RevealHeadline(
             stringResource(R.string.onb_pin_title),
-            style = MaterialTheme.typography.displaySmall,
-            color = Sf.colors.ink, modifier = Modifier.semantics { heading() }
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 37.sp),
+            color = Sf.colors.ink
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -678,13 +740,13 @@ private fun RecoveryStep(code: String?, onNext: () -> Unit) {
     ) {
         Text(
             code ?: "—",
-            style = Sf.figure.copy(fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = 4.sp),
-            color = Sf.colors.ink, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().surface(Sf.groupShape, raised = true).padding(vertical = 28.dp)
+            style = Sf.figure.copy(fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = 3.sp),
+            color = SfPalette.PaperInk, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().entrance().paper(Sf.groupShape).padding(vertical = 30.dp)
         )
         Spacer(Modifier.height(16.dp))
         Row(
-            Modifier.fillMaxWidth().clip(Sf.groupShape)
+            Modifier.fillMaxWidth().entrance().clip(Sf.groupShape)
                 .toggleable(saved, role = Role.Checkbox) { saved = it; if (it) haptics.confirm() else haptics.tick() }
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -712,19 +774,15 @@ private fun ReadyStep(role: DeviceRole, name: String, p: Permissions, reduceMoti
         primary = stringResource(R.string.onb2_ready_cta),
         onPrimary = onFinish,
         top = {
-            Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-                AppIconBadge(role, 104.dp)
-                Box(
-                    Modifier.padding(start = 88.dp, top = 80.dp).size(36.dp).clip(CircleShape)
-                        .background(SfPalette.Positive).border(3.dp, SfPalette.Page, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Outlined.Check, null, tint = SfPalette.Page, modifier = Modifier.size(20.dp))
-                }
+            // 2.16: the success moment: the role's icon, a ring that draws itself round it, a check
+            // and a burst of sand (one shot, ~2.6 s).
+            Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+                SuccessMark(150.dp)
+                Box(Modifier.entrance(extraDelayMs = 200f)) { AppIconBadge(role, 92.dp) }
             }
         }
     ) {
-        Column(Modifier.fillMaxWidth().surface(Sf.groupShape)) {
+        Column(Modifier.fillMaxWidth().entrance().surface(Sf.groupShape).padding(vertical = 4.dp)) {
             Summary(stringResource(R.string.onb2_sum_role), stringResource(if (role == DeviceRole.CHILD) R.string.app_name else R.string.app_name_parent))
             RowDivider(inset = false)
             if (role == DeviceRole.CHILD) {
