@@ -1,0 +1,59 @@
+# SafeFrame Szülő (iOS parent app): simulator screenshots of every screen in demo mode, so the UI
+# can be seen without a Mac. Builds the XcodeGen project for the simulator (Debug, unsigned), runs
+# tools/screens/ios_screens.py and uploads the PNGs as the `ios-screens` artifact.
+#
+# Demo data only (the simulated child, no relay, no secrets). macOS minutes are not free on a
+# private repository: it runs only on the iOS rework branches or by hand, one run per branch at a
+# time (a newer push cancels the older run), with a hard time limit.
+name: iOS parent screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/ios-rework", "ci/ios-screens/**"]
+    paths:
+      - "SafeFrame-iOS-Parent/**"
+      - "tools/screens/ios_screens.py"
+      - ".github/workflows/ios-parent-screens.yml"
+
+concurrency:
+  group: ios-parent-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode and simulators
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -30
+
+      - name: Generate Xcode project (XcodeGen)
+        working-directory: SafeFrame-iOS-Parent
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the simulator
+        working-directory: SafeFrame-iOS-Parent
+        run: |
+          set -o pipefail
+          xcodebuild build -quiet -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Screenshots (demo mode)
+        working-directory: SafeFrame-iOS-Parent
+        run: python3 ../tools/screens/ios_screens.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: SafeFrame-iOS-Parent/build/screens/
+          if-no-files-found: warn
+          retention-days: 14

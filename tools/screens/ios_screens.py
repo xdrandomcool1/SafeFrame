@@ -2,8 +2,12 @@
 """Screenshots of SafeFrame Szülő (iOS) in demo mode on a simulator, for comparing with the
 Android parent screens (android_screens.py). Usage: ios_screens.py <App.app> <out dir>.
 
-The app reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab picks
-the tab, -sfPage ai opens the AI protection page, -sfPage child the child's phone page, -sfScrollBottom YES shows the end of a page.
+The app (1.4.0+) reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab
+picks the tab (today, location, protection, limits, settings), -sfPage pushes a page (signals,
+watchedApps, allowedApps, agreement, childPhone, notifications, connection, pairing, changePin; on
+the welcome screen `pairing` opens the pairing flow), -sfSheet request opens the time request sheet
+when the demo child asks (20 s), -sfLock YES shows the lock screen, -sfScrollBottom YES starts a page
+scrolled to its end. Demo data only.
 """
 import json
 import subprocess
@@ -22,7 +26,9 @@ def run(*args, check=True):
 
 devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j").stdout)["devices"]
 phones = [d for runtime, ds in devices.items() if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")]
-pick = next((d for d in phones if "Pro Max" in d["name"]), None) or next((d for d in phones if "Pro" in d["name"]), phones[0])
+# The owner's phone is a 6.3" Pro with a Dynamic Island: prefer the newest plain "Pro".
+pros = [d for d in phones if d["name"].endswith(" Pro")]
+pick = (sorted(pros, key=lambda d: d["name"])[-1] if pros else None) or next((d for d in phones if "Pro" in d["name"]), phones[0])
 udid = pick["udid"]
 print("simulator:", pick["name"], udid)
 run("xcrun", "simctl", "boot", udid, check=False)
@@ -31,25 +37,42 @@ run("xcrun", "simctl", "status_bar", udid, "override", "--time", "9:41", "--batt
 run("xcrun", "simctl", "install", udid, APP)
 
 
-def shot(name, wait, *args):
+def shot(name, wait, *args, demo=True):
     run("xcrun", "simctl", "terminate", udid, BUNDLE, check=False)
-    run("xcrun", "simctl", "launch", udid, BUNDLE, "-sfDemo", "YES", *args)
+    flags = ("-sfDemo", "YES") if demo else ("-sfDemo", "NO", "-demo_active", "NO")
+    run("xcrun", "simctl", "launch", udid, BUNDLE, *flags, *args)
     time.sleep(wait)
     run("xcrun", "simctl", "io", udid, "screenshot", str(OUT / f"{name}.png"))
     print("saved", name)
 
 
-shot("01-ma", 6, "-sfTab", "today")
-shot("02-ma-keres", 26, "-sfTab", "today")
-shot("03-ma-vege", 8, "-sfTab", "today", "-sfScrollBottom", "YES")
-shot("10-hol_van", 8, "-sfTab", "location")
-shot("11-hol_van-vege", 8, "-sfTab", "location", "-sfScrollBottom", "YES")
-shot("12-korlatok", 6, "-sfTab", "limits")
-shot("13-korlatok-vege", 6, "-sfTab", "limits", "-sfScrollBottom", "YES")
-shot("14-megallapodas", 6, "-sfTab", "agreement")
-shot("15-beallitasok", 6, "-sfTab", "settings")
-shot("16-beallitasok-vege", 6, "-sfTab", "settings", "-sfScrollBottom", "YES")
-shot("20-ai-vedelem", 6, "-sfTab", "limits", "-sfPage", "ai")
-shot("21-ai-vedelem-vege", 6, "-sfTab", "limits", "-sfPage", "ai", "-sfScrollBottom", "YES")
-shot("22-gyerek-telefonja", 6, "-sfTab", "settings", "-sfPage", "child")
+shot("00-udvozlo", 6, demo=False)
+shot("01-udvozlo-vege", 6, "-sfScrollBottom", "YES", demo=False)
+shot("02-parositas", 6, "-sfPage", "pairing", demo=False)
+shot("10-ma", 7, "-sfTab", "today")
+shot("11-ma-keres", 25, "-sfTab", "today")
+shot("12-ma-keres-lap", 25, "-sfTab", "today", "-sfSheet", "request")
+shot("13-ma-vege", 7, "-sfTab", "today", "-sfScrollBottom", "YES")
+shot("14-jelzesek", 55, "-sfPage", "signals")
+shot("20-hol-van", 9, "-sfTab", "location")
+shot("21-hol-van-vege", 9, "-sfTab", "location", "-sfScrollBottom", "YES")
+shot("30-vedelem", 6, "-sfTab", "protection")
+shot("31-vedelem-vege", 6, "-sfTab", "protection", "-sfScrollBottom", "YES")
+shot("32-kivalasztott-appok", 8, "-sfPage", "watchedApps")
+shot("40-korlatok", 6, "-sfTab", "limits")
+shot("41-korlatok-vege", 6, "-sfTab", "limits", "-sfScrollBottom", "YES")
+shot("42-mindig-engedelyezett", 8, "-sfPage", "allowedApps")
+shot("43-megallapodas", 6, "-sfPage", "agreement")
+shot("50-beallitasok", 6, "-sfTab", "settings")
+shot("51-beallitasok-vege", 6, "-sfTab", "settings", "-sfScrollBottom", "YES")
+shot("52-gyerek-telefonja", 6, "-sfPage", "childPhone")
+shot("53-gyerek-telefonja-vege", 6, "-sfPage", "childPhone", "-sfScrollBottom", "YES")
+shot("54-kapcsolat", 6, "-sfPage", "connection")
+shot("55-ertesitesek", 6, "-sfPage", "notifications")
+shot("56-parositas-allapot", 6, "-sfPage", "pairing")
+shot("57-pin-modositas", 6, "-sfPage", "changePin")
+shot("60-zarolas", 6, "-sfLock", "YES")
+# Accessibility: a large Dynamic Type size, and Reduce Motion is not needed for stills.
+shot("70-ma-nagy-betu", 7, "-sfTab", "today", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+shot("71-korlatok-nagy-betu", 7, "-sfTab", "limits", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
 print("done")

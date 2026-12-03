@@ -1,46 +1,80 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// "Megállapodás" (Android AgreementScreen): the parent writes the rules, both accept. Any edit
-/// clears both acceptances, so nobody is held to rules they did not see.
+/// "Családi megállapodás": the parent writes the rules, both accept. Any edit clears both
+/// acceptances, so nobody is held to rules they did not see.
 struct AgreementScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var editing: Int?   // -1 = new rule
+    @State private var editing: RuleIndex?
 
     var body: some View {
         let a = model.state.agreement
-        Page(title: "Megállapodás", subtitle: "Közösen írjátok meg, és mindketten elfogadjátok") {
-            InsetGroup(header: "Szabályok", footer: "Ha módosítasz egy szabályt, mindkettőtöknek újra el kell fogadnia.") {
+        List {
+            Section {
+                if a.rules.isEmpty {
+                    Text("Még nincs szabály. Írjátok le együtt, mire figyeltek: vacsoránál nincs telefon, lefekvés előtt leteszitek.")
+                        .font(.subheadline).foregroundStyle(SfPalette.ink2)
+                }
                 ForEach(Array(a.rules.enumerated()), id: \.offset) { pair in
-                    if pair.offset > 0 { RowDivider(inset: false) }
-                    GroupRow("\(pair.offset + 1). \(pair.element)", action: { editing = pair.offset })
+                    Button { editing = RuleIndex(index: pair.offset) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("\(pair.offset + 1).").sfNumeral(18, relativeTo: .body).foregroundStyle(SfPalette.terra)
+                                .frame(minWidth: 22, alignment: .trailing)
+                            Text(pair.element).foregroundStyle(SfPalette.ink).multilineTextAlignment(.leading)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .swipeActions {
+                        Button("Törlés", systemImage: "trash", role: .destructive) {
+                            var r = a.rules
+                            r.remove(at: pair.offset)
+                            model.updateAgreement(Agreement(rules: r))
+                        }
+                    }
                 }
                 if a.rules.count < Agreement.maxRules {
-                    if !a.rules.isEmpty { RowDivider(inset: false) }
-                    GroupRow("Szabály hozzáadása", glyph: .symbol("plus"), titleColor: SfPalette.primary, action: { editing = -1 })
+                    Button { editing = RuleIndex(index: -1) } label: {
+                        RowLabel(title: "Szabály hozzáadása", symbol: "plus", tint: SfPalette.terra, titleColor: SfPalette.terra)
+                    }
                 }
+            } header: {
+                SfHeader("Szabályok")
+            } footer: {
+                SfFooter("Ha módosítasz egy szabályt, mindkettőtöknek újra el kell fogadnia.")
             }
-            InsetGroup(header: "Elfogadás") {
+            .sfRows()
+
+            Section {
                 confirmRow("Szülő", a.parentConfirmedAt)
-                RowDivider()
                 confirmRow("Gyerek", a.childConfirmedAt)
+            } header: {
+                SfHeader("Elfogadás")
+            } footer: {
+                if a.isConfirmedByBoth { SfFooter("Mindketten elfogadtátok. Bármikor újra leülhettek módosítani.") }
             }
+            .sfRows()
+        }
+        .sfPageBackground(branch: false)
+        .navigationTitle("Megállapodás")
+        .safeAreaInset(edge: .bottom) {
             if a.parentConfirmedAt == nil && !a.rules.isEmpty {
-                PrimaryButton(title: "Elfogadom szülőként") { model.confirmAgreement() }
-                Spacer().frame(height: 12)
-            }
-            if a.isConfirmedByBoth {
-                Text("Mindketten elfogadtátok. Bármikor újra leülhettek módosítani.").font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
+                PrimaryButton(title: "Elfogadom szülőként", symbol: "signature") { model.confirmAgreement() }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .sheet(item: Binding(get: { editing.map(RuleIndex.init) }, set: { editing = $0?.index })) { box in
-            RuleEditor(index: box.index)
-        }
+        .animation(SfEase.arrive, value: a.parentConfirmedAt == nil)
+        .sheet(item: $editing) { box in RuleEditor(index: box.index) }
     }
 
     private func confirmRow(_ who: String, _ at: Int64?) -> some View {
-        GroupRow(who, subtitle: at.map { "Elfogadta: \(Fmt.date($0))" } ?? "Még nem fogadta el",
-                 glyph: .symbol(at != nil ? "checkmark.circle" : "clock"), iconTint: at != nil ? SfPalette.positive : nil)
+        LabeledContent {
+            Text(at.map { Fmt.date($0) } ?? "Még nem").foregroundStyle(at != nil ? SfPalette.positive : SfPalette.ink2)
+        } label: {
+            RowLabel(title: who, symbol: at != nil ? "checkmark.seal.fill" : "clock", tint: at != nil ? SfPalette.positive : SfPalette.ink2)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -54,52 +88,68 @@ private struct RuleEditor: View {
     @Environment(\.dismiss) private var dismiss
     let index: Int
     @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         let rules = model.state.agreement.rules
         let isNew = index < 0 || index >= rules.count
         let suggestions = Labels.agreementSuggestions.filter { s in !rules.contains { $0.caseInsensitiveCompare(s) == .orderedSame } }
-        SfSheet {
-            Text(isNew ? "Szabály hozzáadása" : "Szabály módosítása").font(SfFont.serif(24)).foregroundStyle(SfPalette.ink)
-            Spacer().frame(height: 16)
-            TextField("", text: $text, prompt: Text("Például: Vacsoránál nincs telefon").foregroundStyle(SfPalette.muted), axis: .vertical)
-                .lineLimit(2...5)
-                .font(SfFont.bodyLarge)
-                .foregroundStyle(SfPalette.ink)
-                .padding(16)
-                .background(SfPalette.card, in: RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous).strokeBorder(SfPalette.ink.opacity(0.16), lineWidth: 1) }
-                .onChange(of: text) { _, t in if t.count > Agreement.maxRuleChars { text = String(t.prefix(Agreement.maxRuleChars)) } }
-            Text("\(text.count) / \(Agreement.maxRuleChars)").font(SfFont.labelSmall).foregroundStyle(SfPalette.muted).padding(.top, 6)
-            if isNew && !suggestions.isEmpty {
-                Spacer().frame(height: 12)
-                Text("Ötletek").font(SfFont.labelMedium).foregroundStyle(SfPalette.ink2)
-                Spacer().frame(height: 8)
-                FlowLayout {
-                    ForEach(Array(suggestions.prefix(4)), id: \.self) { s in GlassChip(title: s, selected: text == s) { text = s } }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Például: Vacsoránál nincs telefon.", text: $text, axis: .vertical)
+                        .lineLimit(2...5)
+                        .focused($focused)
+                        .onChange(of: text) { _, t in if t.count > Agreement.maxRuleChars { text = String(t.prefix(Agreement.maxRuleChars)) } }
+                } footer: {
+                    Text("\(text.count) / \(Agreement.maxRuleChars)").font(.caption).foregroundStyle(SfPalette.muted).monospacedDigit()
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+                if isNew && !suggestions.isEmpty {
+                    Section {
+                        ForEach(Array(suggestions.prefix(4)), id: \.self) { s in
+                            Button { Haptics.selection(); text = s } label: {
+                                Label(s, systemImage: "lightbulb").foregroundStyle(SfPalette.ink)
+                            }
+                        }
+                    } header: {
+                        SfHeader("Ötletek")
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
+                }
+                if !isNew {
+                    Section {
+                        Button("Szabály törlése", systemImage: "trash", role: .destructive) {
+                            var r = rules
+                            r.remove(at: index)
+                            model.updateAgreement(Agreement(rules: r))
+                            dismiss()
+                        }
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
                 }
             }
-            Spacer().frame(height: 24)
-            PrimaryButton(title: "Mentés", enabled: !text.trimmingCharacters(in: .whitespaces).isEmpty) {
-                var r = rules
-                let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if isNew { r.append(t) } else { r[index] = t }
-                model.updateAgreement(Agreement(rules: r))
-                dismiss()
-            }
-            Spacer().frame(height: 8)
-            if isNew {
-                SecondaryButton(title: "Mégse", color: SfPalette.ink2) { dismiss() }
-            } else {
-                SecondaryButton(title: "Törlés", color: SfPalette.negative) {
-                    var r = rules
-                    r.remove(at: index)
-                    model.updateAgreement(Agreement(rules: r))
-                    dismiss()
+            .scrollContentBackground(.hidden)
+            .navigationTitle(isNew ? "Új szabály" : "Szabály módosítása")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Mégse", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Mentés", systemImage: "checkmark") {
+                        var r = rules
+                        if isNew { r.append(clean) } else { r[index] = clean }
+                        model.updateAgreement(Agreement(rules: r))
+                        dismiss()
+                    }
+                    .disabled(clean.isEmpty)
                 }
             }
         }
         .presentationDetents([.medium, .large])
-        .onAppear { if !isNew { text = rules[index] } }
+        .onAppear {
+            if !isNew { text = rules[index] }
+            focused = true
+        }
     }
 }

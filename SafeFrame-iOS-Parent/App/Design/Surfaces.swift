@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The site's own textures (SafeFrame-Backend/web, also in the Android app as res/drawable-nodpi),
-/// bundled in Resources/Images. Loaded once; a missing file draws nothing, never a placeholder.
+/// The site's own textures (SafeFrame-Backend/web/static/img, also in the Android app), bundled at
+/// the app bundle root by both builds (XcodeGen `Resources/`, xtool.yml `resources`). Loaded once;
+/// a missing file draws nothing, never a placeholder.
 enum SfImages {
     static let grain = load("sf_grain", "png")
     static let branch = load("sf_branch", "webp")
@@ -14,9 +15,9 @@ enum SfImages {
     }
 }
 
-/// The page (Android `Modifier.screenBackground`): the night gradient, three soft pools of light
-/// (sage top left, sand top right, terracotta low), the olive-branch shadow over the top right and
-/// the film grain at 7.5 %. Static: drawn once, never animated.
+/// The page: the night gradient, three soft pools of light (sage top left, sand top right, terra
+/// low), the olive-branch shadow over the top right and the film grain. Static and rasterised once;
+/// it sits behind the navigation bar and the tab bar so their Liquid Glass has something to refract.
 struct ForestBackground: View {
     var branch = true
 
@@ -25,75 +26,129 @@ struct ForestBackground: View {
             let w = geo.size.width, h = geo.size.height
             ZStack(alignment: .topTrailing) {
                 LinearGradient(colors: [SfPalette.forest, SfPalette.deep, SfPalette.page], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [SfPalette.sage.opacity(0.22), .clear], center: UnitPoint(x: 0.05, y: 0.0),
-                               startRadius: 0, endRadius: w * 0.9)
-                RadialGradient(colors: [SfPalette.sand.opacity(0.10), .clear], center: UnitPoint(x: 0.95, y: 0.08),
-                               startRadius: 0, endRadius: w * 0.75)
-                RadialGradient(colors: [SfPalette.terra.opacity(0.14), .clear], center: UnitPoint(x: 0.5, y: 1.05),
-                               startRadius: 0, endRadius: w * 1.0)
+                RadialGradient(colors: [SfPalette.sage.opacity(0.24), .clear], center: UnitPoint(x: 0.0, y: 0.0),
+                               startRadius: 0, endRadius: w * 0.95)
+                RadialGradient(colors: [SfPalette.sand.opacity(0.10), .clear], center: UnitPoint(x: 1.0, y: 0.06),
+                               startRadius: 0, endRadius: w * 0.8)
+                RadialGradient(colors: [SfPalette.terra.opacity(0.13), .clear], center: UnitPoint(x: 0.5, y: 1.05),
+                               startRadius: 0, endRadius: w * 1.05)
                 if branch, let img = SfImages.branch {
                     Image(uiImage: img).resizable().renderingMode(.template).scaledToFit()
-                        .foregroundStyle(Color.black.opacity(0.42))
-                        .frame(width: w * 0.95)
+                        .foregroundStyle(Color.black.opacity(0.40))
+                        .frame(width: w * 1.0)
                         .scaleEffect(x: -1, y: 1)
-                        .offset(x: w * 0.18, y: -h * 0.02)
-                        .blur(radius: 2)
+                        .offset(x: w * 0.22, y: -h * 0.015)
+                        .blur(radius: 2.5)
                 }
                 if let g = SfImages.grain {
-                    Image(uiImage: g).resizable(resizingMode: .tile).opacity(0.075).blendMode(.overlay)
+                    Image(uiImage: g).resizable(resizingMode: .tile).opacity(0.07).blendMode(.overlay)
                 }
             }
             .frame(width: w, height: h)
         }
-        .ignoresSafeArea()
         .drawingGroup()
+        .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 }
 
-/// Kept name from 1.2 (the blue curtain): now the forest.
-typealias CurtainBackground = ForestBackground
+extension View {
+    /// A list or scroll page on the forest: the system's own content background off, the forest behind.
+    func sfPageBackground(branch: Bool = true) -> some View {
+        self.scrollContentBackground(.hidden)
+            .background { ForestBackground(branch: branch) }
+            // Simulator screenshots: `-sfScrollBottom YES` starts every page at its end.
+            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "sfScrollBottom") ? .bottom : nil)
+    }
 
-/// The sandstone arch (site hero) with a warm glow and a floor, behind the "Ma" hero.
+    /// Rows of one inset grouped section on the forest.
+    func sfRows() -> some View {
+        self.listRowBackground(SfPalette.row)
+            .listRowSeparatorTint(SfPalette.hairline)
+    }
+
+    /// A free-standing forest card (same fill and corner as the list sections around it).
+    func sfCard(padding: CGFloat = 18) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
+        return self
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(SfPalette.row, in: shape)
+            .environment(\.sfInk, .forest)
+    }
+
+    /// Sand paper (site `.paper`): the light moment, with a warm shadow.
+    func sfPaper(padding: CGFloat = 18) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
+        return self
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom],
+                                       startPoint: .top, endPoint: .bottom), in: shape)
+            .shadow(color: Color(hex: 0x1A1208).opacity(0.35), radius: 18, y: 10)
+            .environment(\.sfInk, .paper)
+            .environment(\.sfButtonSurface, .solid)
+            .environment(\.colorScheme, .light)
+    }
+}
+
+/// The sandstone arch (site `.stage-arch`) with its glow, the dark floor and whatever stands inside
+/// it. [inner] is sized to the arch's opening (58 % of its width), so content never covers the legs.
+/// The arch rises once on first appearance; with Reduce Motion it is simply there.
 struct ArchStage<Content: View>: View {
     var height: CGFloat = 300
-    @ViewBuilder var content: Content
+    @ViewBuilder var inner: (_ openingWidth: CGFloat) -> Content
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var risen = false
 
+    private static var aspect: CGFloat { 900.0 / 1266.0 }
+
     var body: some View {
         let still = reduce || MotionPolicy.shared.lowPower
+        let archW = height * Self.aspect
+        let opening = archW * 0.56
         ZStack(alignment: .bottom) {
-            RadialGradient(colors: [SfPalette.sandLight.opacity(0.30), SfPalette.terra.opacity(0.10), .clear],
-                           center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: height * 0.75)
-            if let arch = SfImages.arch {
-                Image(uiImage: arch).resizable().scaledToFit()
-                    .frame(height: height * 0.98)
-                    .opacity(0.92)
-                    .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-            } else {
-                ArchShape().fill(LinearGradient(colors: [SfPalette.sand.opacity(0.55), SfPalette.sand.opacity(0.08)],
-                                                startPoint: .top, endPoint: .bottom))
-                    .frame(width: height * 0.72, height: height * 0.9)
+            Group {
+                if let arch = SfImages.arch {
+                    Image(uiImage: arch).resizable().interpolation(.high).scaledToFit()
+                        .shadow(color: SfPalette.sandLight.opacity(0.16), radius: 22)
+                        .shadow(color: .black.opacity(0.45), radius: 16, x: 12, y: 14)
+                } else {
+                    ArchShape().stroke(SfPalette.sand.opacity(0.7), lineWidth: archW * 0.2)
+                }
             }
-            // The floor: a soft sand line the content stands on.
-            Ellipse().fill(RadialGradient(colors: [SfPalette.sand.opacity(0.28), .clear], center: .center, startRadius: 0, endRadius: height * 0.5))
-                .frame(height: 40).offset(y: 14)
-            content
-                .offset(y: still || risen ? 0 : 24)
-                .opacity(still || risen ? 1 : 0)
-                .padding(.bottom, 18)
+            .frame(width: archW, height: height)
+            .offset(y: still || risen ? 0 : 26)
+            .opacity(still || risen ? 1 : 0)
+            inner(opening)
+                .frame(width: opening)
+                .padding(.bottom, height * 0.02)
         }
-        .frame(height: height)
+        .frame(width: archW, height: height)
+        // Glow (site `.glow`) and the dark floor are wider than the arch: drawn as a background so
+        // they never widen the layout around the stage.
+        .background(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
+                RadialGradient(colors: [SfPalette.sandLight.opacity(0.28), SfPalette.terra.opacity(0.08), .clear],
+                               center: .center, startRadius: 0, endRadius: height * 0.8)
+                    .frame(width: archW * 2.4, height: height * 1.3)
+                    .offset(y: -height * 0.08)
+                    .opacity(still || risen ? 1 : 0)
+                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.6), .clear], center: .center, startRadius: 0, endRadius: archW * 0.9))
+                    .frame(width: archW * 1.8, height: 44).offset(y: 20)
+            }
+            .frame(width: archW, height: height, alignment: .bottom)
+            .allowsHitTesting(false)
+        }
         .frame(maxWidth: .infinity)
         .onAppear {
             guard !still, !risen else { return }
-            withAnimation(SfEase.outExpo(1.0).delay(0.1)) { risen = true }
+            withAnimation(SfEase.outExpo(1.1).delay(0.05)) { risen = true }
         }
     }
 }
 
-/// A round-topped arch, the fallback when the arch image is missing.
+/// A round-topped arch outline, the fallback when the arch image is missing.
 struct ArchShape: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
@@ -102,58 +157,25 @@ struct ArchShape: Shape {
         p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
         p.addArc(center: CGPoint(x: r.midX, y: r.minY + radius), radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
         p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        p.closeSubpath()
         return p
     }
 }
 
-extension View {
-    /// Forest card (site `.card`): a top-lit green gradient with a 1 pt off-white hairline.
-    func sfFrame(radius: CGFloat = Sf.frameRadius) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return self
-            .background(LinearGradient(colors: [SfPalette.cardTop, SfPalette.card], startPoint: .top, endPoint: .bottom), in: shape)
-            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
-            .clipShape(shape)
-            .shadow(color: .black.opacity(0.28), radius: 18, y: 10)
-    }
-
-    /// A raised well inside a card, or the plain forest card.
-    func sfSurface(radius: CGFloat = Sf.cardRadius, raised: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return self
-            .background(raised ? AnyShapeStyle(SfPalette.raised) : AnyShapeStyle(LinearGradient(colors: [SfPalette.cardTop, SfPalette.card], startPoint: .top, endPoint: .bottom)), in: shape)
-            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
-            .clipShape(shape)
-    }
-
-    /// Sand paper card (site `.paper`): the light moment, with a warm shadow.
-    func sfPaper(radius: CGFloat = Sf.cardRadius) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom], startPoint: .top, endPoint: .bottom), in: shape)
-            .clipShape(shape)
-            .shadow(color: Color(hex: 0x3A2A12).opacity(0.35), radius: 22, y: 12)
-    }
-
-    /// Scrolled content fades out under the status bar and above the tab bar instead of a hard cut.
-    func sfEdgeFade(top: CGFloat = 0, bottom: CGFloat = 24) -> some View {
-        mask {
-            VStack(spacing: 0) {
-                if top > 0 { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top) }
-                Rectangle().fill(.black)
-                if bottom > 0 { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom) }
-            }
+/// The SafeFrame shield (site `#sf-logo`, viewBox 200 180 624 704).
+struct ShieldShape: Shape {
+    func path(in r: CGRect) -> Path {
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: r.minX + (x - 200) / 624 * r.width, y: r.minY + (y - 180) / 704 * r.height)
         }
-    }
-
-    /// iOS 26 Liquid Glass where available, a dark material fallback before it.
-    @ViewBuilder func sfGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(interactive ? Glass.regular.tint(tint).interactive() : Glass.regular.tint(tint), in: shape)
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
-                .background(SfPalette.deep.opacity(0.7), in: shape)
-                .overlay { shape.stroke(SfPalette.line2, lineWidth: 1) }
-        }
+        var p = Path()
+        p.move(to: pt(512, 196))
+        p.addCurve(to: pt(796, 272), control1: pt(624, 250), control2: pt(716, 268))
+        p.addLine(to: pt(796, 516))
+        p.addCurve(to: pt(512, 862), control1: pt(796, 690), control2: pt(676, 800))
+        p.addCurve(to: pt(228, 516), control1: pt(348, 800), control2: pt(228, 690))
+        p.addLine(to: pt(228, 272))
+        p.addCurve(to: pt(512, 196), control1: pt(308, 268), control2: pt(400, 250))
+        p.closeSubpath()
+        return p
     }
 }

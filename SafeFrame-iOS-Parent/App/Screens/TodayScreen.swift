@@ -1,132 +1,219 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// Parent "Ma" (Android TodayScreen): protection first, the day's one number, the request, what
-/// happened today, quick actions, the week and the signals.
+/// "Ma": what needs the parent first (SOS, a time request, protection trouble), then the day's one
+/// number on sand paper, the quick actions, the signals and the week. Pull down to sync.
 struct TodayScreen: View {
     @Environment(AppModel.self) private var model
     @State private var answering: TimeRequest?
-    @State private var choosingPause = false
-    @State private var allSignals = false
     @State private var seenBefore: Int64 = 0
 
     var body: some View {
-        if allSignals {
-            SignalsScreen(seenBefore: seenBefore) { allSignals = false }
-        } else {
-            page
-        }
-    }
-
-    private var page: some View {
         let s = model.state
         let now = model.now
         let name = model.childName
-        return Page(title: "Ma", subtitle: summary(s, now), eyebrow: Fmt.todayLabel(now)) {
-            if !s.childName.isEmpty { Avatar(initial: String(s.childName.prefix(1)).uppercased()) }
-        } content: {
-            if model.isDemo { DemoBar() }
-            if let sos = s.signals.first(where: { $0.category == .sos && now - $0.atMillis < 3_600_000 }) {
-                SosCard(signal: sos, name: name)
-            }
-
-            ProtectionTop(state: s).sfEntrance(0)
-            ChildPhoneStatus(state: s, name: name, now: now).sfEntrance(1)
-
-            HeroCard(state: s, name: name, now: now)
-            Spacer().frame(height: 14)
-
-            if let r = s.openRequest(now: now) {
-                RequestCard(request: r, name: name) { answering = r }
-                Spacer().frame(height: 14)
-            }
-
-            DailyDigestCard(state: s, now: now).sfEntrance(3)
-
-            QuickActions(state: s, now: now) { choosingPause = true }.sfEntrance(4)
-            Spacer().frame(height: 14)
-
-            if s.child.week.count > 0 { WeeklyReportCard(state: s, now: now).sfEntrance(5) }
-
-            SectionHeader(text: "Jelzések", large: true) {
-                if !s.signals.isEmpty {
-                    Button("Összes (\(s.signals.count))") { seenBefore = s.signalsSeenAt; allSignals = true }
-                        .font(SfFont.label).foregroundStyle(SfPalette.primary).buttonStyle(.plain)
+        let request = s.openRequest(now: now)
+        let sos = s.signals.first { $0.category == .sos && now - $0.atMillis < 3_600_000 }
+        ScrollView {
+            VStack(spacing: Sf.gap) {
+                if model.isDemo { DemoBanner().sfReveal(0) }
+                if let sos {
+                    SosCard(signal: sos, name: name)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
-            }
-            SurfaceCard(paper: true, padding: .vertical(4)) {
-                if s.signals.isEmpty {
-                    EmptyState(glyph: .symbol("bell"), title: "Nincs jelzés",
-                               text: "Ha a SafeFrame valami fontosat észlel, itt látod: témát, időpontot, súlyosságot.")
-                } else {
-                    ForEach(Array(s.signals.prefix(5))) { sig in SignalRow(signal: sig, isNew: sig.atMillis > seenBefore) }
+                if let request {
+                    RequestCard(request: request, name: name) { answering = request }
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
+                ProtectionAlert(state: s)
+                DayCard(state: s, name: name, now: now).sfReveal(1)
+                QuickActions(state: s, now: now).sfReveal(2)
+                ChildPhoneAlerts(state: s, name: name, now: now)
+                SignalsCard(state: s, seenBefore: seenBefore).sfReveal(3).sfScrollSettle()
+                if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(4).sfScrollSettle() }
             }
-            Spacer().frame(height: Sf.groupGap)
+            .padding(.horizontal, Sf.gutter)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .animation(SfEase.arrive, value: request?.id)
+            .animation(SfEase.arrive, value: sos?.id)
+        }
+        .scrollIndicators(.hidden)
+        .refreshable { await model.syncOnce() }
+        .sfPageBackground()
+        .navigationTitle("Ma")
+        .navigationSubtitle(subtitle(s, now))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { ChildMenu() }
         }
         .onAppear {
             seenBefore = s.signalsSeenAt
             model.markSignalsSeen()
         }
         .onChange(of: s.signals.first?.atMillis) { _, _ in model.markSignalsSeen() }
-        .onChange(of: model.openRequestId) { _, id in
-            if let id, let r = model.state.requests.first(where: { $0.id == id && $0.status == .pending }) { answering = r }
-            model.openRequestId = nil
+        .onChange(of: model.openRequestId) { _, id in openFromNotification(id) }
+        .onChange(of: request?.id) { _, id in
+            // Simulator screenshots: `-sfSheet request` opens the sheet once the demo child asks.
+            if id != nil, let r = request, UserDefaults.standard.string(forKey: "sfSheet") == "request" { answering = r }
         }
+        .onAppear { openFromNotification(model.openRequestId) }
         .sheet(item: $answering) { r in ApproveRequestSheet(request: r) }
-        .sheet(isPresented: $choosingPause) { PauseChooser().presentationDetents([.medium]) }
     }
 
-    private func summary(_ s: ParentState, _ now: Int64) -> String {
+    private func openFromNotification(_ id: Int64?) {
+        guard let id else { return }
+        if let r = model.state.requests.first(where: { $0.id == id && $0.status == .pending }) { answering = r }
+        model.openRequestId = nil
+    }
+
+    private func subtitle(_ s: ParentState, _ now: Int64) -> String {
         let midnight = Calendar.current.startOfDay(for: Date(millis: now)).millis
-        let n = s.signals.filter { $0.atMillis >= midnight }.count
+        let n = s.signals.filter { $0.atMillis >= midnight && $0.category != .sos }.count
+        let day = Fmt.todayLabel(now)
         switch n {
-        case 0: return "Ma nem történt semmi, amiről tudnod kellene."
-        case 1: return "Ma egy jelzés érkezett."
-        default: return "Ma \(n) jelzés érkezett."
+        case 0: return day
+        case 1: return "\(day) · 1 jelzés"
+        default: return "\(day) · \(n) jelzés"
         }
     }
 }
 
-/// Demo mode only: the simulated child's two buttons for a presentation.
-private struct DemoBar: View {
+/// The child's initial in the navigation bar: a menu with what concerns the child's phone (and, in
+/// demo mode, the simulated child's buttons).
+private struct ChildMenu: View {
     @Environment(AppModel.self) private var model
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(text: "Bemutató mód", large: true) {}
-            HStack(spacing: 8) {
-                CapsuleButton(title: "Időkérés", glyph: .sf(.clock), fullWidth: true) { model.demoAskForTime() }
-                CapsuleButton(title: "SOS", glyph: .sf(.phone), fullWidth: true) { model.demoSOS() }
+        Menu {
+            if model.isDemo {
+                Section("Bemutató: \(DemoChild.childName) telefonja") {
+                    Button("Időt kér", systemImage: "clock.badge.questionmark") { model.demoAskForTime() }
+                    Button("SOS-t küld", systemImage: "sos") { model.demoSOS() }
+                    Button("Bemutató újraindítása", systemImage: "arrow.counterclockwise") { model.restartDemo() }
+                    Button("Kilépés a bemutatóból", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { model.exitDemo() }
+                }
             }
-            Spacer().frame(height: Sf.groupGap)
+            Button("A gyerek telefonja", systemImage: "iphone.gen3") { model.open(.childPhone) }
+            Button("Szinkronizálás most", systemImage: "arrow.triangle.2.circlepath") { Task { await model.syncOnce() } }
+        } label: {
+            Avatar(name: model.childName, size: 32)
         }
+        .accessibilityLabel("\(model.childName): menü")
+    }
+}
+
+/// Demo mode, said once at the top with the two things a presenter needs.
+private struct DemoBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "theatermasks").font(.title3).foregroundStyle(SfPalette.sand)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                Text("\(DemoChild.childName) telefonját az app szimulálja.").font(.footnote).foregroundStyle(SfPalette.ink2)
+            }
+            Spacer(minLength: 8)
+            GlassEffectContainer(spacing: 2) {
+                HStack(spacing: 8) {
+                    Button { model.demoAskForTime() } label: { Image(systemName: "clock.badge.questionmark") }
+                        .accessibilityLabel("Időkérés a gyerektől")
+                    Button { model.demoSOS() } label: { Image(systemName: "sos") }
+                        .accessibilityLabel("SOS a gyerektől")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+            }
+        }
+        .sfCard(padding: 14)
     }
 }
 
 private struct SosCard: View {
     let signal: SafetySignal
     let name: String
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SurfaceCard(paper: true, padding: .all(20)) {
-                HStack(spacing: 10) {
-                    StatusDot(color: SfColors.paper.serious)
-                    Text("\(name) segítséget kért").font(SfFont.serif(24)).foregroundStyle(SfPalette.paperInk)
-                }
-                Spacer().frame(height: 8)
-                Text("SOS · \(Fmt.signalTime(signal.atMillis))").font(SfFont.bodySmall).foregroundStyle(SfPalette.paperSec)
-                if let l = signal.location, let url = mapsURL(l, name) {
-                    Spacer().frame(height: 16)
-                    CapsuleButton(title: "Megnyitás térképen", filled: true, glyph: .sf(.pin), fullWidth: true) { UIApplication.shared.open(url) }
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "sos.circle.fill").font(.title2).foregroundStyle(SfPalette.paperSerious)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: signal.atMillis)
+                Text("\(name) segítséget kért").sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
             }
-            Spacer().frame(height: 14)
+            Text("SOS · \(Fmt.signalTime(signal.atMillis))").font(.subheadline).foregroundStyle(SfPalette.paperSec)
+            if let l = signal.location, let url = mapsURL(l, name) {
+                Link(destination: url) {
+                    Label("Megnyitás a Térképben", systemImage: "map").fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(SfPalette.paperSerious)
+                .controlSize(.large)
+                .padding(.top, 4)
+            }
         }
+        .sfPaper()
+        .accessibilityElement(children: .contain)
     }
 }
 
 func mapsURL(_ l: ChildLocation, _ name: String) -> URL? {
     URL(string: "https://maps.apple.com/?ll=\(l.latitude),\(l.longitude)&q=\(name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")
+}
+
+/// A waiting request on sand: "Bence 25 percet kér", Most nem / Mehet, the card opens the details.
+private struct RequestCard: View {
+    @Environment(AppModel.self) private var model
+    let request: TimeRequest
+    let name: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button(action: onOpen) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(spacing: -2) {
+                        Text("+\(request.minutes)").sfNumeral(34, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
+                        Text("perc").font(.caption.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
+                    }
+                    .frame(minWidth: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(name) több időt kér").font(.headline).foregroundStyle(SfPalette.paperInk)
+                        Text(meta).font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Részletek és más időtartam")
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.tap()
+                    model.answer(request.id, approve: false)
+                } label: { Text("Most nem").fontWeight(.medium).frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .tint(SfPalette.paperInk)
+                Button {
+                    Haptics.notify()
+                    model.answer(request.id, approve: true)
+                } label: { Label("Mehet", systemImage: "checkmark").fontWeight(.semibold).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(SfPalette.terraButton)
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+        }
+        .sfPaper()
+    }
+
+    private var meta: String {
+        let t = model.now - request.requestedAt < 2 * 60_000 ? "épp most" : Fmt.signalTime(request.requestedAt)
+        return [request.reason.map(Labels.reason), t].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 private enum ProtectionStatus { case running, stopped, unknown, off }
@@ -140,61 +227,44 @@ private func protectionStatus(_ s: ParentState) -> ProtectionStatus {
     }
 }
 
-/// The protection at the top of "Ma": off or stopped is the most prominent card; running is a
-/// health row; no answer yet is a quiet row.
-private struct ProtectionTop: View {
+/// Only when the protection is off or stopped: the card says so and offers the fix. When it runs,
+/// the day card's status line says it quietly.
+private struct ProtectionAlert: View {
     @Environment(AppModel.self) private var model
     let state: ParentState
 
     var body: some View {
         switch protectionStatus(state) {
         case .off:
-            first(title: "A védelem ki van kapcsolva", body: "Amíg nincs bekapcsolva, a gyerek telefonján semmi nem takaródik el.",
-                  action: "Védelem bekapcsolása") { var p = state.protection; p.enabled = true; model.updateProtection(p) }
+            card(title: "A védelem ki van kapcsolva",
+                 text: "Amíg nincs bekapcsolva, a gyerek telefonján semmi nem takaródik el.",
+                 action: "Védelem bekapcsolása") { var p = state.protection; p.enabled = true; model.updateProtection(p) }
         case .stopped:
-            first(title: "A védelem leállt a gyerek telefonján",
-                  body: "A beállítás be van kapcsolva, de a gyerek telefonján most nem fut. Ha újraindul, itt látszik.",
-                  action: "Beállítások újraküldése") { model.updateProtection(state.protection) }
-        case .unknown:
-            InsetGroup {
-                GroupRow("Védelem állapota", subtitle: "A védelem be van kapcsolva. Amint a gyerek telefonja jelentkezik, itt látszik, hogy fut-e.",
-                         leading: { PlateMark() })
-            }
-        case .running:
-            InsetGroup {
-                GroupRow(title: "Védelem állapota", subtitle: healthLine, leading: { PlateMark() },
-                         trailing: { StatusDot(color: SfPalette.positive).padding(.leading, 8) })
-            }
+            card(title: "A védelem leállt a gyerek telefonján",
+                 text: "Be van kapcsolva, de a gyerek telefonján most nem fut. Ott egyszer újra engedélyezni kell a képernyő elemzését.",
+                 action: "Beállítás újraküldése") { model.updateProtection(state.protection) }
+        case .running, .unknown:
+            EmptyView()
         }
     }
 
-    private var healthLine: String {
-        var parts = ["Fut a gyerek telefonján"]
-        if let b = state.child.batteryPct { parts.append("Akku \(b)%") }
-        if let c = state.child.coveredToday { parts.append(c > 0 ? "Ma \(c) alkalommal takart" : "Ma még nem takart el semmit") }
-        return parts.joined(separator: " · ")
-    }
-
-    private func first(title: String, body: String, action: String, run: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Védelem állapota")
-            SurfaceCard {
-                HStack(spacing: 10) {
-                    StatusDot(color: SfPalette.attention)
-                    Text(title).font(SfFont.serif(24)).foregroundStyle(SfPalette.ink)
-                }
-                Spacer().frame(height: 8)
-                Text(body).font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
-                Spacer().frame(height: 16)
-                PrimaryButton(title: action, action: run)
+    private func card(title: String, text: String, action: String, run: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(SfPalette.attention).font(.title3)
+                Text(title).sfDisplay(21, relativeTo: .title2).foregroundStyle(SfPalette.ink)
             }
-            Spacer().frame(height: 14)
+            Text(text).font(.subheadline).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
+            PrimaryButton(title: action, action: run).padding(.top, 2)
         }
+        .sfCard()
+        .sfReveal(0)
     }
 }
 
-/// The child's phone as its heartbeat reports it; quiet when everything is fine.
-private struct ChildPhoneStatus: View {
+/// The child's phone as its heartbeat reports it, only when something is wrong.
+private struct ChildPhoneAlerts: View {
+    @Environment(AppModel.self) private var model
     let state: ParentState
     let name: String
     let now: Int64
@@ -203,32 +273,52 @@ private struct ChildPhoneStatus: View {
         let stale = state.child.isStale(now: now)
         let noUsage = state.childUsageAccess == false
         let outdated = (state.child.versionCode ?? Int.max) < 60
-        if stale || noUsage || outdated {
-            InsetGroup {
+        let todo = state.childNeedsAttentionCount
+        if stale || noUsage || outdated || todo > 0 {
+            VStack(alignment: .leading, spacing: 14) {
                 if stale {
-                    GroupRow("\(name) telefonja régóta nem jelentkezett",
-                             subtitle: "Utoljára \(Fmt.relative(state.child.lastSeenAt, now: now)). Lehet, hogy ki van kapcsolva vagy nincs neten.",
-                             glyph: .symbol("info.circle"), iconTint: SfPalette.attention)
+                    line("wifi.slash", "\(name) telefonja régóta nem jelentkezett",
+                         "Utoljára \(Fmt.relative(state.child.lastSeenAt, now: now)). Lehet, hogy ki van kapcsolva vagy nincs neten.")
                 }
                 if noUsage {
-                    if stale { RowDivider() }
-                    GroupRow("\(name) telefonján nincs használati hozzáférés",
-                             subtitle: "Így nem működnek a korlátok, és a védelem minden appot néz.",
-                             glyph: .symbol("chart.bar"), iconTint: SfPalette.attention)
+                    line("chart.bar.xaxis", "Nincs használati hozzáférés",
+                         "Így nem működnek a korlátok, és a védelem minden appot néz. A gyerek telefonján, a szülői módban kapcsolható be.")
                 }
                 if outdated {
-                    if stale || noUsage { RowDivider() }
-                    GroupRow("\(name) telefonján régebbi SafeFrame fut",
-                             subtitle: "Verzió: \(state.child.versionName ?? "?"). Megnyitáskor magától frissül.", glyph: .symbol("info.circle"))
+                    line("arrow.down.app", "Régebbi SafeFrame a gyerek telefonján",
+                         "Verzió: \(state.child.versionName ?? "?"). Megnyitáskor magától frissül.")
+                }
+                if todo > 0 && !noUsage {
+                    Button { model.open(.childPhone) } label: {
+                        HStack {
+                            line("checklist", "\(todo) dolog vár beállításra", "A gyerek telefonján kell bekapcsolni. Megnézem, mi.")
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.muted)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .sfCard()
         }
+    }
+
+    private func line(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            RowIcon(symbol: symbol, tint: SfPalette.attention)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                Text(text).font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// The one number that matters, on the site's hero: the sandstone arch with the day ring standing
-/// in it on a sand disc, the minutes counting up once, then the name, what is left and two chips.
-private struct HeroCard: View {
+/// The day's one number on sand: the ring with the used time counting up, the name, what is left,
+/// and one line with the phone's state.
+private struct DayCard: View {
     let state: ParentState
     let name: String
     let now: Int64
@@ -237,148 +327,203 @@ private struct HeroCard: View {
         let used = state.usedToday(now: now)
         let limit = LimitPolicy.limitToday(state, now: now)
         let left = LimitPolicy.minutesLeft(state, now: now)
-        let detail = left == nil ? "Ma nincs időkeret" : left == 0 ? "A mai időkeret elfogyott" : "Még \(left ?? 0) perc van mára"
-        VStack(spacing: 0) {
-            ArchStage(height: 290) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [SfPalette.cream, SfPalette.creamBottom], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 196, height: 196)
-                        .shadow(color: Color(hex: 0x3A2A12).opacity(0.45), radius: 24, y: 14)
-                    TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 176) {
-                        VStack(spacing: 2) {
-                            CountUpText(value: used, format: { String(format: "%d:%02d", $0 / 60, $0 % 60) },
-                                        font: SfFont.numeral(44), color: SfPalette.paperInk)
-                            Text("MA").font(SfFont.labelSmall).tracking(2).foregroundStyle(SfPalette.paperMuted)
-                        }
+        let waiting = state.child.lastSeenAt == 0
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 18) {
+                TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 128) {
+                    VStack(spacing: 0) {
+                        CountUpText(value: used, format: { String(format: "%d:%02d", $0 / 60, $0 % 60) })
+                            .sfNumeral(30, relativeTo: .title1)
+                            .foregroundStyle(SfPalette.paperInk)
+                        Text("ma").font(.caption.weight(.medium)).foregroundStyle(SfPalette.paperMuted)
                     }
-                    .environment(\.sf, .paper)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(Fmt.minutes(used)) használva, keret: \(limit > 0 ? Fmt.minutes(limit) : "Nincs")")
-            }
-            VStack(spacing: 8) {
-                Text(name).font(SfFont.display(30)).tracking(-1.2).foregroundStyle(SfPalette.ink)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Text(detail).font(SfFont.bodyLarge).foregroundStyle(SfPalette.ink2)
-                HStack(spacing: 8) {
-                    InfoChip(text: "Keret: \(limit > 0 ? Fmt.minutes(limit) : "Nincs")", glyph: .sf(.hourglass16))
-                    if let b = state.child.batteryPct {
-                        InfoChip(text: state.child.charging == true ? "Tölt · \(b)%" : "Akku \(b)%",
-                                 glyph: .symbol(state.child.charging == true ? "battery.100percent.bolt" : state.child.batteryLow ? "battery.25percent" : "battery.75percent"))
+                .accessibilityLabel("Ma \(Fmt.minutes(used)) használva, keret: \(limit > 0 ? Fmt.minutes(limit) : "nincs")")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).sfDisplay(26, relativeTo: .title1).foregroundStyle(SfPalette.paperInk)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(headline(left: left, waiting: waiting))
+                        .font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let mode = modeLine {
+                        Label(mode.text, systemImage: mode.symbol)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(SfPalette.terraButton)
+                            .padding(.top, 2)
                     }
                 }
-                .padding(.top, 4)
+                Spacer(minLength: 0)
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .sfEntrance(2)
+            Divider().overlay(SfPalette.paperInk.opacity(0.12))
+            FlowLayout(spacing: 16, lineSpacing: 8) { facts }
+            .font(.footnote)
+            .foregroundStyle(SfPalette.paperSec)
         }
-        .padding(.bottom, 8)
+        .sfPaper()
     }
-}
 
-/// A waiting request on paper: "Bence +25 percet kér", Most nem / Mehet.
-private struct RequestCard: View {
-    @Environment(AppModel.self) private var model
-    let request: TimeRequest
-    let name: String
-    let onOpen: () -> Void
-
-    var body: some View {
-        SurfaceCard(paper: true, padding: .all(16)) {
-            Button(action: onOpen) {
-                HStack(spacing: 12) {
-                    IconTile(glyph: .sf(.clock), tint: SfColors.paper.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(name) +\(request.minutes) percet kér").font(SfFont.titleMedium).foregroundStyle(SfPalette.paperInk)
-                        Text(meta).font(SfFont.bodyMedium).foregroundStyle(SfPalette.paperSec)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            Spacer().frame(height: 16)
-            HStack(spacing: 8) {
-                CapsuleButton(title: "Most nem", fullWidth: true) { model.answer(request.id, approve: false) }
-                CapsuleButton(title: "Mehet", filled: true, glyph: .sf(.check), fullWidth: true) { model.answer(request.id, approve: true) }
-            }
+    @ViewBuilder private var facts: some View {
+        let limit = LimitPolicy.limitToday(state, now: now)
+        Label(limit > 0 ? "Keret \(Fmt.minutes(limit))" : "Nincs keret", systemImage: "hourglass")
+        if let b = state.child.batteryPct {
+            Label(state.child.charging == true ? "Tölt · \(b)%" : "\(b)%",
+                  systemImage: state.child.charging == true ? "battery.100percent.bolt" : state.child.batteryLow ? "battery.25percent" : "battery.75percent")
+                .foregroundStyle(state.child.batteryLow ? SfPalette.paperSerious : SfPalette.paperSec)
+        }
+        if state.child.lastSeenAt > 0 {
+            Label(Fmt.relative(state.child.lastSeenAt, now: now), systemImage: "dot.radiowaves.left.and.right")
+        }
+        if state.protection.enabled && state.childProtectionRunning == true {
+            Label("Védelem fut", systemImage: "checkmark.shield").foregroundStyle(SfPalette.paperOk)
         }
     }
 
-    private var meta: String {
-        let t = model.now - request.requestedAt < 2 * 60_000 ? "most" : Fmt.signalTime(request.requestedAt)
-        return [request.reason.map(Labels.reason), t].compactMap { $0 }.joined(separator: " · ")
+    private func headline(left: Int?, waiting: Bool) -> String {
+        if waiting { return "Várjuk az első jelentést a telefonjáról." }
+        guard let left else { return "Ma nincs időkeret." }
+        return left == 0 ? "A mai idő elfogyott." : "Még \(Fmt.minutes(left)) van mára."
     }
-}
 
-/// "Ma történt": signals by severity, the latest one, the covers today. Nothing on a quiet day.
-private struct DailyDigestCard: View {
-    let state: ParentState
-    let now: Int64
-
-    var body: some View {
-        let midnight = Calendar.current.startOfDay(for: Date(millis: now)).millis
-        let today = state.signals.filter { $0.atMillis >= midnight }
-        let covers = state.child.coveredToday
-        if !today.isEmpty || (covers ?? 0) > 0 {
-            VStack(alignment: .leading, spacing: 0) {
-                SectionHeader("Ma történt")
-                SurfaceCard {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if !today.isEmpty {
-                            Text(counts(today)).font(SfFont.titleMedium).foregroundStyle(SfPalette.ink)
-                            if let latest = today.max(by: { $0.atMillis < $1.atMillis }) {
-                                Text("Legutóbb: \(Labels.signal(latest.category)), \(Fmt.signalTime(latest.atMillis)).")
-                                    .font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
-                            }
-                        }
-                        if let c = covers {
-                            Text(c > 0 ? "A védelem ma \(c) alkalommal takart el valamit." : "Ma még nem takart el semmit")
-                                .font(SfFont.bodySmall).foregroundStyle(SfPalette.muted)
-                        }
-                    }
-                }
-                Spacer().frame(height: Sf.groupGap)
-            }
+    private var modeLine: (text: String, symbol: String)? {
+        if state.pauseUntil > now {
+            return ("Szünet \(Fmt.time(state.pauseUntil))-ig", "pause.circle.fill")
         }
-    }
-
-    private func counts(_ today: [SafetySignal]) -> String {
-        var parts: [String] = []
-        let high = today.filter { $0.severity == .high }.count
-        let medium = today.filter { $0.severity == .medium }.count
-        let low = today.filter { $0.severity == .low }.count
-        if high > 0 { parts.append("\(high) magas kockázatú") }
-        if medium > 0 { parts.append("\(medium) figyelmet érdemlő") }
-        if low > 0 { parts.append("\(low) tájékoztató") }
-        return "Ma \(today.count) jelzés érkezett: \(parts.joined(separator: ", "))."
+        if state.bedtimeFrom > 0 && LimitPolicy.isDowntime(state, now: now) { return ("Alvásidő", "moon.fill") }
+        if LimitPolicy.isSchoolTime(state.limits, now: now) { return ("Iskolaidő", "graduationcap.fill") }
+        return nil
     }
 }
 
+/// +15 perc, Szünet (a menu of durations), Alvásidő: three glass buttons in one container (they
+/// sample the forest together but stay separate: the container spacing is below the gap).
 private struct QuickActions: View {
     @Environment(AppModel.self) private var model
     let state: ParentState
     let now: Int64
-    let onPause: () -> Void
 
     var body: some View {
         let paused = state.pauseUntil > now
         let bedtime = state.bedtimeFrom > 0 && LimitPolicy.isDowntime(state, now: now)
-        HStack(spacing: 8) {
-            QuickTile(glyph: .sf(.plus), label: "+15 perc") { model.quick(.plus15) }
-            QuickTile(glyph: paused ? .symbol("play") : .sf(.pause), label: paused ? "Szünet vége" : "Szünet", active: paused) {
-                if paused { model.quick(.pauseEnd) } else { onPause() }
-            }
-            QuickTile(glyph: bedtime ? .sf(.sun) : .sf(.moon), label: bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime) {
-                model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
+        GlassEffectContainer(spacing: 2) {
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.notify()
+                    model.quick(.plus15)
+                } label: { tile("plus", "+15 perc", active: false) }
+                    .buttonStyle(.glass)
+
+                if paused {
+                    Button {
+                        Haptics.notify()
+                        model.quick(.pauseEnd)
+                    } label: { tile("play.fill", "Szünet vége", active: true) }
+                        .buttonStyle(.glass)
+                        .tint(SfPalette.terraButton)
+                } else {
+                    Menu {
+                        ForEach(pauseOptions, id: \.0) { option in
+                            Button(option.0) { Haptics.notify(); model.quick(.pauseNow, minutes: option.1) }
+                        }
+                    } label: { tile("pause.fill", "Szünet", active: false) }
+                        .buttonStyle(.glass)
+                        .accessibilityHint("Meddig tartson")
+                }
+
+                Button {
+                    Haptics.notify()
+                    model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
+                } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime) }
+                    .buttonStyle(.glass)
+                    .tint(bedtime ? SfPalette.terraButton : nil)
             }
         }
+        .controlSize(.large)
+    }
+
+    private var pauseOptions: [(String, Int?)] {
+        let s = model.state
+        let morning = s.limits.downtime.enabled ? s.limits.downtime.endMinute : 7 * 60
+        let m = LimitPolicy.minuteOfDay(model.now)
+        let untilMorning = min(max(m < morning ? morning - m : 24 * 60 - m + morning, 5), ParentReducer.maxPauseMinutes)
+        return [("30 percig", 30), ("1 óráig", 60), ("2 óráig", 120), ("Reggel \(Fmt.clock(morning))-ig", untilMorning), ("Amíg ki nem kapcsolom", nil)]
+    }
+
+    private func tile(_ symbol: String, _ label: String, active: Bool) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.title3.weight(.medium))
+                .symbolEffect(.bounce, options: .nonRepeating, value: active)
+                .contentTransition(.symbolEffect(.replace))
+            Text(label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(SfPalette.ink)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
     }
 }
 
-/// "Heti jelentés": total, average, seven bars, the busiest day, share as text.
-private struct WeeklyReportCard: View {
+/// The latest signals, and the way to all of them.
+private struct SignalsCard: View {
+    let state: ParentState
+    let seenBefore: Int64
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SfHeader("Jelzések")
+                Spacer()
+                if !state.signals.isEmpty {
+                    NavigationLink(value: Route.signals) {
+                        Text("Összes (\(state.signals.count))").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.terra)
+                    }
+                }
+            }
+            if state.signals.isEmpty {
+                HStack(alignment: .top, spacing: 12) {
+                    RowIcon(symbol: "bell.slash")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nincs jelzés").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                        Text("Ha a SafeFrame valami fontosat észlel, itt látod: a témát, az időpontot és a súlyosságot, a tartalmat soha.")
+                            .font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                ForEach(Array(state.signals.prefix(3).enumerated()), id: \.element.id) { pair in
+                    if pair.offset > 0 { Divider().overlay(SfPalette.hairline) }
+                    SignalLine(signal: pair.element, isNew: pair.element.atMillis > seenBefore)
+                }
+            }
+        }
+        .sfCard()
+    }
+}
+
+struct SignalLine: View {
+    let signal: SafetySignal
+    var isNew = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if signal.category == .explicitImage { PlateMark() } else { RowIcon(symbol: Labels.signalSymbol(signal.category), tint: severityColor(signal.severity)) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Labels.signal(signal.category)).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                Text("\(Labels.severity(signal.severity)) · \(Fmt.signalTime(signal.atMillis))").font(.footnote).foregroundStyle(SfPalette.ink2)
+            }
+            Spacer(minLength: 8)
+            if isNew {
+                Text("Új").font(.caption.weight(.bold)).foregroundStyle(SfPalette.onTerra)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(SfPalette.terraButton, in: Capsule())
+            }
+            StatusDot(color: severityColor(signal.severity))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The week: total and average, seven bars, the busiest day, share as text.
+private struct WeekCard: View {
     let state: ParentState
     let now: Int64
 
@@ -389,125 +534,105 @@ private struct WeeklyReportCard: View {
         let total = week.reduce(0, +)
         let average = week.isEmpty ? 0 : total / week.count
         let busiest = week.indices.max(by: { week[$0] < week[$1] }) ?? 0
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Heti jelentés")
-            SurfaceCard {
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text(Fmt.minutes(total)).font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
-                    Text("Összesen").font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
+        let labels = Fmt.weekLabels(count: week.count, now: now)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                SfHeader("Az elmúlt 7 nap")
+                Spacer()
+                ShareLink(item: shareText(week: week, labels: labels, total: total, average: average)) {
+                    Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.medium))
                 }
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text(Fmt.minutes(average)).font(SfFont.titleMedium).foregroundStyle(SfPalette.ink)
-                    Text("Átlag / nap").font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
-                }
-                .padding(.top, 2)
-                Spacer().frame(height: 16)
-                WeekBars(week: week, limits: limits, dayLabels: Fmt.weekLabels(count: week.count, now: now))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Heti jelentés. Összesen \(Fmt.minutes(total)), átlag \(Fmt.minutes(average)) naponta.")
-                if week.indices.contains(busiest), week[busiest] > 0 {
-                    Text("Legtöbb: \(Fmt.weekdayName(dates[busiest])), \(Fmt.minutes(week[busiest]))")
-                        .font(SfFont.bodySmall).foregroundStyle(SfPalette.muted).padding(.top, 12)
-                }
-                Spacer().frame(height: 16)
-                ShareLink(item: shareText(week: week, dates: dates, total: total, average: average)) {
-                    HStack(spacing: 6) {
-                        Image(systemName: SfIcon.send.symbol).font(.system(size: 15, weight: .medium))
-                        Text("Megosztás").font(SfFont.labelLarge)
-                    }
-                    .foregroundStyle(SfPalette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(SfPalette.raised, in: Capsule())
-                    .overlay { Capsule().strokeBorder(SfPalette.line2, lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Heti összesítő megosztása")
             }
-            Spacer().frame(height: Sf.groupGap)
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Fmt.minutes(total)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                    Text("összesen").font(.footnote).foregroundStyle(SfPalette.ink2)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Fmt.minutes(average)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                    Text("átlag naponta").font(.footnote).foregroundStyle(SfPalette.ink2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            WeekChart(week: week, limits: limits, labels: labels)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Napi képernyőidő: " + week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: ", "))
+            if week.indices.contains(busiest), week[busiest] > 0 {
+                Text("Legtöbb: \(Fmt.weekdayName(dates[busiest])), \(Fmt.minutes(week[busiest])). A vonás a napi keret.")
+                    .font(.footnote).foregroundStyle(SfPalette.muted)
+            }
         }
+        .sfCard()
     }
 
-    private func shareText(week: [Int], dates: [Int64], total: Int, average: Int) -> String {
-        let labels = Fmt.weekLabels(count: week.count, now: now)
+    private func shareText(week: [Int], labels: [String], total: Int, average: Int) -> String {
         let days = week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: " · ")
-        let head = state.childName.isEmpty ? "SafeFrame – heti jelentés" : "SafeFrame – heti jelentés: \(state.childName)"
+        let head = state.childName.isEmpty ? "SafeFrame – heti összesítő" : "SafeFrame – heti összesítő: \(state.childName)"
         return [head, days, "Összesen \(Fmt.minutes(total)), átlag \(Fmt.minutes(average)) naponta."].joined(separator: "\n")
     }
 }
 
-struct SignalRow: View {
-    let signal: SafetySignal
-    var isNew = false
-    @Environment(\.sf) private var sf
-
-    var body: some View {
-        if signal.category == .explicitImage {
-            GroupRow(title: Labels.signal(signal.category), subtitle: subtitle, leading: { PlateMark() }, trailing: { trailing })
-        } else {
-            GroupRow(Labels.signal(signal.category), subtitle: subtitle, glyph: Labels.signalGlyph(signal.category), trailing: { trailing })
-        }
-    }
-
-    private var subtitle: String { "\(Labels.severity(signal.severity)) · \(Fmt.signalTime(signal.atMillis))" }
-
-    @ViewBuilder private var trailing: some View {
-        if isNew { NewPill().padding(.leading, 8) }
-        StatusDot(color: severityColor(signal.severity, sf)).padding(.leading, 8)
-    }
-}
-
-/// "Jelzések": every signal, filtered by topic; the history can be cleared on this phone.
+/// "Jelzések": every signal of the last 30 days, filtered by topic from the toolbar.
 struct SignalsScreen: View {
     @Environment(AppModel.self) private var model
-    let seenBefore: Int64
-    let onBack: () -> Void
     @State private var filter: SignalCategory?
     @State private var confirmClear = false
+    @State private var seenBefore: Int64 = 0
 
     var body: some View {
         let signals = model.state.signals
         let present = SignalCategory.allCases.filter { c in signals.contains { $0.category == c } }
         let shown = signals.filter { filter == nil || $0.category == filter }
-        Page(title: "Jelzések", subtitle: "Az elmúlt 30 nap. Csak téma, időpont és súlyosság; a régebbieket a telefon magától elfelejti.",
-             backLabel: "Ma", onBack: onBack) {
-            if present.count > 1 {
-                FlowLayout {
-                    GlassChip(title: "Mind", selected: filter == nil) { filter = nil }
-                    ForEach(present, id: \.self) { c in
-                        GlassChip(title: Labels.signal(c), selected: filter == c) { filter = filter == c ? nil : c }
-                    }
-                }
-                Spacer().frame(height: Sf.groupGap)
-            }
-            SurfaceCard(paper: true, padding: .vertical(4)) {
+        List {
+            Section {
                 if shown.isEmpty {
-                    EmptyState(glyph: .symbol("bell"), title: "Nincs jelzés",
-                               text: "Ha a SafeFrame valami fontosat észlel, itt látod: témát, időpontot, súlyosságot.")
+                    ContentUnavailableView("Nincs jelzés", systemImage: "bell.slash",
+                                           description: Text("Ha a SafeFrame valami fontosat észlel, itt látod: témát, időpontot, súlyosságot."))
+                        .foregroundStyle(SfPalette.ink2)
                 } else {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { pair in
-                        if pair.offset > 0 { RowDivider() }
-                        SignalRow(signal: pair.element, isNew: pair.element.atMillis > seenBefore)
+                    ForEach(shown) { SignalLine(signal: $0, isNew: $0.atMillis > seenBefore) }
+                }
+            } footer: {
+                SfFooter("Csak téma, időpont és súlyosság, a tartalom soha. A 30 napnál régebbieket a telefon magától elfelejti.")
+            }
+            .sfRows()
+        }
+        .sfPageBackground(branch: false)
+        .navigationTitle("Jelzések")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if present.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Téma", selection: $filter) {
+                            Text("Mind").tag(SignalCategory?.none)
+                            ForEach(present, id: \.self) { Text(Labels.signal($0)).tag(SignalCategory?.some($0)) }
+                        }
+                    } label: {
+                        Image(systemName: filter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
+                    .accessibilityLabel("Szűrés téma szerint")
                 }
             }
-            Spacer().frame(height: Sf.groupGap)
             if !signals.isEmpty {
-                InsetGroup(footer: "Csak ezen a telefonon törlődnek. Az új jelzések ugyanúgy megérkeznek.") {
-                    GroupRow("Előzmények törlése", glyph: .symbol("trash"), iconTint: SfPalette.negative, titleColor: SfPalette.negative, action: {
-                        confirmClear = true
-                    })
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Előzmények törlése", systemImage: "trash", role: .destructive) { confirmClear = true }
                 }
             }
         }
-        .alert("Törlöd a jelzéseket?", isPresented: $confirmClear) {
-            Button("Törlés", role: .destructive) { model.clearSignals() }
-            Button("Mégse", role: .cancel) {}
+        .onAppear { seenBefore = model.state.signalsSeenAt }
+        .confirmationDialog("Törlöd a jelzéseket erről az iPhone-ról?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Jelzések törlése", role: .destructive) { model.clearSignals() }
         } message: {
-            Text("Az összes eddigi jelzés eltűnik erről a telefonról. Ez nem vonható vissza.")
+            Text("Csak ezen a telefonon törlődnek; az újak ugyanúgy megérkeznek. Ez nem vonható vissza.")
         }
     }
 }
 
-/// Android ApproveRequestSheet: avatar, "Bence kérése", +minutes stepper, chips, context, approve / deny.
+/// A time request in detail: grant what was asked or another amount, or say not now.
 struct ApproveRequestSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -522,81 +647,88 @@ struct ApproveRequestSheet: View {
     var body: some View {
         let s = model.state
         let now = model.now
-        let smaller = max(request.minutes / 2 / TimeRequest.stepMinutes * TimeRequest.stepMinutes, TimeRequest.minMinutes)
-        let options = [request.minutes - 10, request.minutes, request.minutes + 5]
-            .filter { (TimeRequest.minMinutes...TimeRequest.maxMinutes).contains($0) && $0 != smaller }
-        let chips = Array(Set(options + [granted])).filter { $0 != smaller }.sorted() + [smaller]
         let limit = LimitPolicy.limitToday(s, now: now)
-        let limitText = s.limits.dailyLimitMinutes == 0 ? "Nincs" : Fmt.minutes(limit)
+        let limitText = s.limits.dailyLimitMinutes == 0 ? "nincs" : Fmt.minutes(limit)
         let used = Fmt.minutes(s.usedToday(now: now))
-        SfSheet {
-            HStack(spacing: 14) {
-                Avatar(initial: String(model.childName.prefix(1)).uppercased())
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(model.childName) kérése").font(SfFont.serif(24)).foregroundStyle(SfPalette.ink)
-                    Text([Fmt.signalTime(request.requestedAt), request.reason.map(Labels.reason)].compactMap { $0 }.joined(separator: " · "))
-                        .font(SfFont.sans(16)).foregroundStyle(SfPalette.ink2)
+        let presets = Array(Set([max(request.minutes / 2 / 5 * 5, TimeRequest.minMinutes), request.minutes, min(request.minutes + 15, TimeRequest.maxMinutes)])).sorted()
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    VStack(spacing: 4) {
+                        Text([Fmt.signalTime(request.requestedAt), request.reason.map(Labels.reason)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(SfPalette.ink2)
+                        Text("Ma eddig \(used) · keret \(limitText)").font(.footnote).foregroundStyle(SfPalette.muted)
+                    }
+                    HStack(spacing: 18) {
+                        stepButton("minus", "Kevesebb", enabled: granted > TimeRequest.minMinutes) {
+                            granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
+                        }
+                        VStack(spacing: 0) {
+                            Text("+\(granted)").sfNumeral(72, relativeTo: .largeTitle).foregroundStyle(SfPalette.ink)
+                                .contentTransition(.numericText(value: Double(granted)))
+                                .monospacedDigit()
+                            Text("perc ma").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
+                        }
+                        .frame(minWidth: 130)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(granted) perc")
+                        .accessibilityAdjustableAction { dir in
+                            switch dir {
+                            case .increment: granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
+                            case .decrement: granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
+                            @unknown default: break
+                            }
+                        }
+                        stepButton("plus", "Több", enabled: granted < TimeRequest.maxMinutes) {
+                            granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
+                        }
+                    }
+                    .animation(SfEase.spring, value: granted)
+                    Picker("Gyors választás", selection: $granted) {
+                        ForEach(presets, id: \.self) { m in Text(m == request.minutes ? "\(m) (kért)" : "\(m)").tag(m) }
+                        if !presets.contains(granted) { Text("\(granted)").tag(granted) }
+                    }
+                    .pickerStyle(.segmented)
+                    VStack(spacing: 10) {
+                        PrimaryButton(title: "Jóváhagyom · +\(granted) perc", symbol: "checkmark") {
+                            model.answer(request.id, approve: true, minutes: granted)
+                            dismiss()
+                        }
+                        SecondaryButton(title: "Most nem") {
+                            model.answer(request.id, approve: false)
+                            dismiss()
+                        }
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
             }
-            Spacer().frame(height: 24)
-            MinuteStepper(minutes: $granted, prefix: "+", unit: "perc ma")
-            Spacer().frame(height: 20)
-            FlowLayout {
-                ForEach(chips, id: \.self) { m in
-                    GlassChip(title: m == smaller ? "Csak \(m)" : "\(m)", selected: granted == m) { granted = m }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle("\(model.childName) kérése")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Bezárás", systemImage: "xmark") { dismiss() }
                 }
-            }
-            Spacer().frame(height: 16)
-            HStack(spacing: 10) {
-                Image(systemName: SfIcon.hourglass.symbol).font(.system(size: 15)).foregroundStyle(SfPalette.ink2)
-                Text(s.limits.downtime.enabled
-                     ? "Ma eddig \(used) · keret \(limitText) · pihenőidő \(Fmt.clock(s.limits.downtime.startMinute))"
-                     : "Ma eddig \(used) · keret \(limitText)")
-                    .font(SfFont.sans(14)).foregroundStyle(SfPalette.ink2)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .overlay { Capsule().strokeBorder(SfPalette.ink.opacity(0.16), lineWidth: 1) }
-            Spacer().frame(height: 16)
-            PrimaryButton(title: "Jóváhagyom · +\(granted) perc", glyph: .sf(.check)) {
-                model.answer(request.id, approve: true, minutes: granted)
-                dismiss()
-            }
-            Spacer().frame(height: 12)
-            CapsuleButton(title: "Most nem", height: 56, fullWidth: true) {
-                model.answer(request.id, approve: false)
-                dismiss()
             }
         }
-        .presentationDetents([.large])
+        .environment(\.sfButtonSurface, .solid)
+        .presentationDetents([.fraction(0.72), .large])
+        .presentationDragIndicator(.visible)
     }
-}
 
-/// "Meddig tartson a szünet?": 30 min, 1 h, 2 h, until the morning, until switched off.
-private struct PauseChooser: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let s = model.state
-        let morning = s.limits.downtime.enabled ? s.limits.downtime.endMinute : 7 * 60
-        let m = LimitPolicy.minuteOfDay(model.now)
-        let untilMorning = min(max(m < morning ? morning - m : 24 * 60 - m + morning, 5), ParentReducer.maxPauseMinutes)
-        let options: [(String, Int?)] = [("30 percig", 30), ("1 óráig", 60), ("2 óráig", 120),
-                                         ("Reggel \(Fmt.clock(morning))-ig", untilMorning), ("Amíg ki nem kapcsolom", nil)]
-        SfSheet {
-            Text("Meddig tartson a szünet?").font(SfFont.serif(24)).foregroundStyle(SfPalette.ink)
-            Spacer().frame(height: 16)
-            InsetGroup {
-                ForEach(Array(options.enumerated()), id: \.offset) { pair in
-                    if pair.offset > 0 { RowDivider(inset: false) }
-                    GroupRow(pair.element.0, action: {
-                        model.quick(.pauseNow, minutes: pair.element.1)
-                        dismiss()
-                    })
-                }
-            }
-            SecondaryButton(title: "Mégse", color: SfPalette.ink2) { dismiss() }
+    private func stepButton(_ symbol: String, _ label: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Image(systemName: symbol).font(.title2.weight(.medium)).frame(width: 40, height: 40)
         }
+        .buttonStyle(.bordered)
+        .tint(SfPalette.ink)
+        .buttonBorderShape(.circle)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 }

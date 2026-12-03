@@ -1,184 +1,283 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// "Beállítások" (Android SettingsScreen, parent role): name, this phone, pairing, notifications,
-/// vibration, connection, PIN, privacy, version — plus the demo controls in demo mode.
+/// "Beállítások": the child (name, their phone), this iPhone (notifications, vibration, PIN, lock),
+/// the connection and pairing, the demo controls in demo mode, and erasing everything.
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var page: SubPage?
     @State private var editingName = false
     @State private var name = ""
     @State private var confirmWipe = false
     @AppStorage("lock_enabled") private var lockEnabled = true
     @AppStorage("haptics") private var haptics = true
 
-    enum SubPage { case pairing, pin, childPhone }
-
     var body: some View {
-        switch page {
-        case .pairing: PairingStatusScreen { page = nil }
-        case .pin: ChangePinScreen { page = nil }
-        case .childPhone: ChildPhoneScreen { page = nil }
-        case nil: main
+        let s = model.state
+        let todo = s.childNeedsAttentionCount
+        List {
+            if model.isDemo {
+                Section {
+                    Button { model.demoAskForTime() } label: { RowLabel(title: "Időkérés a gyerektől", symbol: "clock.badge.questionmark") }
+                    Button { model.demoSOS() } label: { RowLabel(title: "SOS a gyerektől", symbol: "sos", tint: SfPalette.negative) }
+                    Button { model.restartDemo() } label: { RowLabel(title: "Bemutató újraindítása", symbol: "arrow.counterclockwise") }
+                } header: {
+                    SfHeader("Bemutató mód")
+                } footer: {
+                    SfFooter("A szimulált gyerek telefon ugyanazokat az üzeneteket küldi és fogadja, mint egy valódi androidos SafeFrame. 20 mp után időt kér, 50 mp után zaklatást jelez.")
+                }
+                .sfRows()
+            }
+
+            Section {
+                Button {
+                    name = s.childName
+                    editingName = true
+                } label: {
+                    LabeledContent {
+                        Text(s.childName.isEmpty ? "Nincs megadva" : s.childName).foregroundStyle(SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "A gyerek neve", symbol: "person")
+                    }
+                }
+                NavigationLink(value: Route.childPhone) {
+                    LabeledContent {
+                        if todo > 0 {
+                            Text("\(todo) teendő").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.attention)
+                        }
+                    } label: {
+                        RowLabel(title: "A gyerek telefonja", subtitle: "Billentyűzet, rezgés, hibakeresés, engedélyek",
+                                 symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
+                    }
+                }
+            } header: {
+                SfHeader(model.childName)
+            } footer: {
+                SfFooter("Amit eddig a gyerek telefonján, a szülői módban kellett állítani, innen megy, titkosítva.")
+            }
+            .sfRows()
+
+            Section {
+                NavigationLink(value: Route.notifications) {
+                    LabeledContent {
+                        Text(s.notify.onlyHigh ? "Csak magas kockázat" : s.notify.quietHours ? "Csendes órák" : "Minden").foregroundStyle(SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "Értesítések", symbol: "bell.badge")
+                    }
+                }
+                Toggle(isOn: $haptics) { RowLabel(title: "Rezgés", symbol: "iphone.radiowaves.left.and.right") }
+                if !model.isDemo {
+                    NavigationLink(value: Route.changePin) { RowLabel(title: "Családi PIN-kód módosítása", symbol: "lock") }
+                    Toggle(isOn: $lockEnabled) {
+                        RowLabel(title: "Zárolás megnyitáskor", subtitle: PinVault.biometryName.map { "\($0)-szel is feloldható" }, symbol: "faceid")
+                    }
+                }
+            } header: {
+                SfHeader("Ez az iPhone")
+            }
+            .sfRows()
+
+            Section {
+                NavigationLink(value: Route.connection) {
+                    LabeledContent {
+                        Text(model.offline ? "Nincs kapcsolat" : s.lastSyncAt > 0 ? Fmt.relative(s.lastSyncAt, now: model.now) : "Még nem")
+                            .foregroundStyle(model.offline ? SfPalette.attention : SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "Kapcsolat", symbol: "arrow.triangle.2.circlepath", tint: model.offline ? SfPalette.attention : SfPalette.sageLight)
+                    }
+                }
+                NavigationLink(value: Route.pairing) {
+                    LabeledContent {
+                        Text(model.isDemo ? "Bemutató" : "Összekötve").foregroundStyle(SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "Párosítás", symbol: "link")
+                    }
+                }
+            } header: {
+                SfHeader("Kapcsolat")
+            }
+            .sfRows()
+
+            Section {
+                Button(role: .destructive) { confirmWipe = true } label: {
+                    RowLabel(title: model.isDemo ? "Kilépés a bemutatóból" : "Minden adat törlése",
+                             symbol: model.isDemo ? "rectangle.portrait.and.arrow.right" : "trash", tint: SfPalette.negative, titleColor: SfPalette.negative)
+                }
+            } footer: {
+                Text("SafeFrame Szülő \(Self.version)")
+                    .font(.footnote).foregroundStyle(SfPalette.muted)
+                    .frame(maxWidth: .infinity).padding(.top, 12)
+            }
+            .sfRows()
+        }
+        .sfPageBackground()
+        .navigationTitle("Beállítások")
+        .alert("A gyerek neve", isPresented: $editingName) {
+            TextField("Név", text: $name).textInputAutocapitalization(.words)
+            Button("Mentés") { model.setChildName(name) }
+            Button("Mégse", role: .cancel) {}
+        } message: {
+            Text("A gyerek telefonján is ez a név jelenik meg.")
+        }
+        .confirmationDialog(model.isDemo ? "Kilépsz a bemutatóból?" : "Minden adat törlése?", isPresented: $confirmWipe, titleVisibility: .visible) {
+            Button(model.isDemo ? "Kilépés" : "Párosítás bontása és törlés", role: .destructive) { Task { await model.unpair() } }
+        } message: {
+            Text(model.isDemo ? "A szimulált adatok eltűnnek." : "A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről. Ez nem vonható vissza.")
         }
     }
 
-    private var main: some View {
-        let s = model.state
-        return Page(title: "Beállítások") {
-            if model.isDemo {
-                InsetGroup(header: "Bemutató mód",
-                           footer: "A szimulált gyerek telefon ugyanazokat az üzeneteket küldi és fogadja, mint egy valódi androidos SafeFrame. 20 mp után időt kér, 50 mp után zaklatást jelez.") {
-                    GroupRow("Időkérés a gyerektől", glyph: .sf(.clock), action: { model.demoAskForTime() })
-                    RowDivider()
-                    GroupRow("SOS a gyerektől", glyph: .sf(.phone), action: { model.demoSOS() })
-                    RowDivider()
-                    GroupRow("Bemutató újraindítása", glyph: .symbol("arrow.counterclockwise"), action: { model.restartDemo() })
-                    RowDivider()
-                    GroupRow("Kilépés a bemutatóból", glyph: .symbol("rectangle.portrait.and.arrow.right"),
-                             iconTint: SfPalette.negative, titleColor: SfPalette.negative, action: { model.exitDemo() })
-                }
-            }
-
-            InsetGroup {
-                GroupRow("A gyerek neve", glyph: .symbol("pencil"), value: s.childName.isEmpty ? "—" : s.childName, showChevron: true,
-                         action: { name = s.childName; editingName = true })
-                RowDivider()
-                GroupRow("Ez a telefon", glyph: .symbol("lightbulb"), value: "Szülő telefonja")
-            }
-
-            InsetGroup(footer: "Amit eddig a gyerek telefonján, a szülői módban kellett állítani, innen megy, titkosítva.") {
-                let todo = s.childNeedsAttentionCount
-                GroupRow("A gyerek telefonja", subtitle: todo > 0 ? "\(todo) dolog vár beállításra a gyerek telefonján" : "Billentyűzet, rezgés, hibakeresés, engedélyek",
-                         glyph: .sf(.phone), iconTint: todo > 0 ? SfPalette.attention : nil, showChevron: true, action: { page = .childPhone })
-            }
-
-            InsetGroup {
-                GroupRow("Párosítás", subtitle: model.isDemo ? "Bemutató mód" : "Összekötve, titkosítva", glyph: .sf(.phone),
-                         showChevron: true, action: { page = .pairing })
-            }
-
-            InsetGroup(header: "Értesítések",
-                       footer: "A magas kockázatú jelzés csendes órákban is mindig megérkezik. A többi csendben a listába kerül. Ez a beállítás ezen a telefonon érvényes.") {
-                ToggleRow(title: "Csendes órák", subtitle: "22:00 és 07:00 között csak a magas kockázatú jelzés szól",
-                          glyph: .symbol("moon.zzz"), isOn: s.notify.quietHours) { v in var n = s.notify; n.quietHours = v; model.setNotify(n) }
-                RowDivider()
-                ToggleRow(title: "Csak magas kockázat", subtitle: "Csak a magas kockázatú jelzésekről kapsz értesítést",
-                          glyph: .symbol("bell.badge"), isOn: s.notify.onlyHigh) { v in var n = s.notify; n.onlyHigh = v; model.setNotify(n) }
-            }
-
-            InsetGroup {
-                ToggleRow(title: "Rezgés", subtitle: "Rövid, halk rezgés gombnyomásra és válaszra", glyph: .symbol("iphone.radiowaves.left.and.right"),
-                          isOn: haptics) { haptics = $0 }
-            }
-
-            InsetGroup(header: "Kapcsolat") {
-                HealthLine(label: "Frissítve", value: s.lastSyncAt > 0 ? Fmt.relative(s.lastSyncAt) : "még nem")
-                if !model.isDemo {
-                    RowDivider(inset: false)
-                    HealthLine(label: "Szerver", value: RelayService.shared.baseURL?.host ?? "nincs beállítva")
-                    RowDivider(inset: false)
-                    HealthLine(label: "Küldésre vár", value: "\(model.queued)")
-                    RowDivider(inset: false)
-                    HealthLine(label: "Eszköz", value: String(RelayService.shared.identity.deviceId.prefix(8)))
-                }
-                RowDivider(inset: false)
-                GroupRow("Szinkronizálás most", glyph: .symbol("arrow.triangle.2.circlepath"), action: { Task { await model.syncOnce() } })
-            }
-
-            if !model.isDemo {
-                InsetGroup(header: "Szülői hozzáférés", footer: "5 hibás próbálkozás után a PIN egy időre zárolódik.") {
-                    GroupRow("PIN-kód módosítása", glyph: .symbol("lock"), showChevron: true, action: { page = .pin })
-                    RowDivider()
-                    ToggleRow(title: "Zárolás megnyitáskor", subtitle: PinVault.biometryName.map { "\($0)-szel is feloldható" },
-                              glyph: .symbol("faceid"), isOn: lockEnabled) { lockEnabled = $0 }
-                }
-            }
-
-            InsetGroup(header: "Adatvédelem") {
-                GroupRow(model.isDemo ? "Kilépés a bemutatóból" : "Minden adat törlése", glyph: .symbol("trash"),
-                         iconTint: SfPalette.negative, titleColor: SfPalette.negative, action: { confirmWipe = true })
-            }
-
-            Text("SafeFrame Szülő \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (iOS)")
-                .font(SfFont.bodySmall).foregroundStyle(SfPalette.ink2)
-                .frame(maxWidth: .infinity).padding(.top, 4)
-        }
-        .onAppear { if UserDefaults.standard.string(forKey: "sfPage") == "child" { page = .childPhone } } // CI screenshots: `-sfPage child`
-        .alert("A gyerek neve", isPresented: $editingName) {
-            TextField("Név", text: $name)
-            Button("Mentés") { model.setChildName(name) }
-            Button("Mégse", role: .cancel) {}
-        }
-        .alert(model.isDemo ? "Kilépsz a bemutatóból?" : "Minden adat törlése?", isPresented: $confirmWipe) {
-            Button(model.isDemo ? "Kilépés" : "Törlés", role: .destructive) { Task { await model.unpair() } }
-            Button("Mégse", role: .cancel) {}
-        } message: {
-            Text(model.isDemo ? "A szimulált adatok eltűnnek." : "A párosítás megszűnik, és minden adat törlődik erről a telefonról. Ez nem vonható vissza.")
-        }
+    static var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return b.isEmpty ? v : "\(v) (\(b))"
     }
 }
 
-/// Settings → Párosítás: the connection, and unpairing.
-private struct PairingStatusScreen: View {
+/// Beállítások → Értesítések: what may ring on this iPhone.
+struct NotificationsScreen: View {
     @Environment(AppModel.self) private var model
-    let onBack: () -> Void
+
+    var body: some View {
+        let n = model.state.notify
+        List {
+            Section {
+                Toggle(isOn: Binding(get: { n.quietHours }, set: { v in var x = n; x.quietHours = v; model.setNotify(x) })) {
+                    RowLabel(title: "Csendes órák", subtitle: "22:00 és 7:00 között csak a magas kockázatú jelzés szól", symbol: "moon.zzz")
+                }
+                Toggle(isOn: Binding(get: { n.onlyHigh }, set: { v in var x = n; x.onlyHigh = v; model.setNotify(x) })) {
+                    RowLabel(title: "Csak magas kockázat", subtitle: "A többi jelzés csendben a listába kerül", symbol: "exclamationmark.triangle")
+                }
+            } footer: {
+                SfFooter("A magas kockázatú jelzés és az időkérés mindig megérkezik. Ez a beállítás csak ezen az iPhone-on érvényes. Ingyenes Apple ID-vel nincs push: az értesítések nyitott appnál vagy háttérfrissítéskor jönnek.")
+            }
+            .sfRows()
+        }
+        .sfPageBackground(branch: false)
+        .navigationTitle("Értesítések")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Beállítások → Kapcsolat: when the last sync was, the relay, the outbox, sync now.
+struct ConnectionScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var syncing = false
+
+    var body: some View {
+        let s = model.state
+        List {
+            Section {
+                FactRow(title: "Frissítve", value: s.lastSyncAt > 0 ? Fmt.relative(s.lastSyncAt, now: model.now) : "Még nem", symbol: "clock")
+                FactRow(title: "Állapot", value: model.offline ? "A szerver nem érhető el" : "Rendben", symbol: "dot.radiowaves.left.and.right",
+                        tint: model.offline ? SfPalette.attention : SfPalette.sageLight,
+                        valueColor: model.offline ? SfPalette.attention : SfPalette.ink2)
+                if !model.isDemo {
+                    FactRow(title: "Szerver", value: RelayService.shared.baseURL?.host ?? "Nincs beállítva", symbol: "server.rack")
+                    FactRow(title: "Küldésre vár", value: "\(model.queued)", symbol: "tray.and.arrow.up")
+                    FactRow(title: "Eszköz", value: String(RelayService.shared.identity.deviceId.prefix(8)), symbol: "number")
+                }
+            } footer: {
+                SfFooter("Nyitott appnál 5 másodpercenként frissül. Az üzenetek végponttól végpontig titkosítva mennek.")
+            }
+            .sfRows()
+
+            Section {
+                Button {
+                    Task {
+                        syncing = true
+                        await model.syncOnce()
+                        syncing = false
+                    }
+                } label: {
+                    HStack {
+                        RowLabel(title: "Szinkronizálás most", symbol: "arrow.triangle.2.circlepath", tint: SfPalette.terra, titleColor: SfPalette.terra)
+                        Spacer()
+                        if syncing { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(syncing)
+            }
+            .sfRows()
+        }
+        .sfPageBackground(branch: false)
+        .navigationTitle("Kapcsolat")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Beállítások → Párosítás: the connection, and unpairing.
+struct PairingStatusScreen: View {
+    @Environment(AppModel.self) private var model
     @State private var confirm = false
 
     var body: some View {
-        Page(title: "Párosítás", subtitle: "A kérések, jelzések és beállítások végponttól végpontig titkosítva mennek a két telefon között.",
-             backLabel: "Beállítások", onBack: onBack) {
-            SurfaceCard {
-                IconTile(glyph: .sf(.phone), size: 40, iconSize: 20)
-                Spacer().frame(height: 16)
-                Text(model.isDemo ? "Bemutató mód" : "Összekötve").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
-                Spacer().frame(height: 8)
-                Text(model.isDemo ? "\(DemoChild.childName) telefonját az app szimulálja." : "\(model.childName) androidos telefonjával. A szerver csak titkosított csomagokat lát.")
-                    .font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "iphone.gen3").font(.title2)
+                        Image(systemName: "lock.fill").font(.footnote).foregroundStyle(SfPalette.terraButton)
+                        Image(systemName: "iphone.gen3").font(.title2)
+                    }
+                    .foregroundStyle(SfPalette.paperInk)
+                    .accessibilityHidden(true)
+                    Text(model.isDemo ? "Bemutató mód" : "Összekötve").sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
+                    Text(model.isDemo ? "\(DemoChild.childName) telefonját az app szimulálja."
+                         : "\(model.childName) androidos telefonjával. A kérések, jelzések és beállítások végponttól végpontig titkosítva mennek; a szerver csak titkosított csomagokat lát.")
+                        .font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .sfPaper()
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
-            Spacer().frame(height: Sf.groupGap)
-            InsetGroup(footer: "A bontás után ez az iPhone nem kap több adatot, és nem irányíthatja a gyerek telefonját.") {
-                GroupRow("Párosítás bontása", glyph: .symbol("link.badge.plus"), iconTint: SfPalette.negative, titleColor: SfPalette.negative,
-                         action: { confirm = true })
+            if !model.isDemo {
+                Section {
+                    Button(role: .destructive) { confirm = true } label: {
+                        RowLabel(title: "Párosítás bontása", symbol: "link.badge.plus", tint: SfPalette.negative, titleColor: SfPalette.negative)
+                    }
+                } footer: {
+                    SfFooter("A bontás után ez az iPhone nem kap több adatot, és nem irányíthatja a gyerek telefonját.")
+                }
+                .sfRows()
             }
         }
-        .alert("Bontod a párosítást?", isPresented: $confirm) {
+        .sfPageBackground(branch: false)
+        .navigationTitle("Párosítás")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Bontod a párosítást?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Bontás", role: .destructive) { Task { await model.unpair() } }
-            Button("Mégse", role: .cancel) {}
+        } message: {
+            Text("Minden adat törlődik erről a telefonról. Ez nem vonható vissza.")
         }
     }
 }
 
-/// Settings → PIN-kód módosítása: current PIN, new PIN, again (Android ChangePinScreen).
-private struct ChangePinScreen: View {
+/// Beállítások → PIN-kód módosítása: current PIN, new PIN, again. The new PIN is the family's: it
+/// travels to the child's phone as `pin_update`.
+struct ChangePinScreen: View {
     @Environment(AppModel.self) private var model
-    let onBack: () -> Void
+    @Environment(\.dismiss) private var dismiss
     enum Step { case current, new, again }
     @State private var step: Step = .current
     @State private var pin = ""
     @State private var first = ""
     @State private var message: String?
+    @State private var errors = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button(action: onBack) {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
-                        Text("Beállítások").font(SfFont.bodyLarge)
-                    }
-                    .foregroundStyle(SfPalette.ink)
-                    .frame(minHeight: Sf.minTouch)
-                }
-                .buttonStyle(.plain)
-                Spacer()
-            }
-            .padding(.horizontal, Sf.gutter)
-            Text("PIN-kód módosítása").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink).padding(.top, 24)
-            Spacer()
-            PinPad(title: title, entered: $pin, message: message, isError: message != nil)
-            Spacer().frame(height: 24)
+        VStack {
+            Spacer(minLength: 8)
+            PinPad(title: title, entered: $pin, message: message, isError: message != nil, errors: errors)
+                .id(step)
+                .transition(.push(from: .trailing))
+            Spacer(minLength: 8)
         }
+        .padding(.horizontal, Sf.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { ForestBackground(branch: false) }
+        .animation(.smooth, value: step)
+        .navigationTitle("PIN-kód módosítása")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !PinVault.isSet { step = .new } }
         .onChange(of: pin) { _, p in
             guard p.count == PinPad.length else { if !p.isEmpty { message = nil }; return }
@@ -188,8 +287,8 @@ private struct ChangePinScreen: View {
 
     private var title: String {
         switch step {
-        case .current: "Add meg a PIN-kódot"
-        case .new: "Új PIN-kód"
+        case .current: "Add meg a mostani PIN-kódot"
+        case .new: "Új családi PIN-kód"
         case .again: "Írd be még egyszer"
         }
     }
@@ -201,19 +300,24 @@ private struct ChangePinScreen: View {
             Task {
                 switch await PinVault.check(p) {
                 case .ok, .noPin: step = .new; message = nil
-                case .wrong: message = "Hibás PIN-kód"; Haptics.warn()
-                case .locked(let s): message = "Túl sok próbálkozás. Próbáld újra \(s) mp múlva."; Haptics.warn()
+                case .wrong: message = "Hibás PIN-kód"; errors += 1; Haptics.warn()
+                case .locked(let s): message = "Túl sok próbálkozás. Próbáld újra \(s) mp múlva."; errors += 1; Haptics.warn()
                 }
             }
         case .new:
             first = p
+            message = nil
             step = .again
         case .again:
             if p == first {
-                Task { await model.changePin(p); onBack() }
+                Task {
+                    await model.changePin(p)
+                    dismiss()
+                }
             } else {
-                message = "A két kód nem egyezik. Próbáld újra."
+                message = "A két kód nem egyezik. Kezdd újra."
                 first = ""
+                errors += 1
                 step = .new
                 Haptics.warn()
             }

@@ -1,335 +1,150 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// Android `AppRoot` for the parent role: the curtain behind everything, the page with its edge
-/// fade, and the floating pill tab bar (Ma, Hol van?, Korlátok, Megállapodás, Beállítások).
+/// Welcome → (lock) → the tabs. The forest is drawn by each page itself, behind its own navigation
+/// bar, so the system's Liquid Glass bars always have the forest to refract.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
         ZStack {
-            CurtainBackground()
             switch model.phase {
             case .welcome: WelcomeScreen().transition(.opacity)
-            case .ready: TabbedApp().transition(.opacity)
+            case .ready: MainTabs().transition(.opacity)
             }
             if model.locked {
-                UnlockScreen().transition(.opacity).zIndex(1)
+                UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04))).zIndex(1)
             }
         }
+        .background(SfPalette.page)
         .overlay(alignment: .top) { Toast(text: $model.toast) }
-        .animation(.smooth, value: model.phase)
-        .animation(.smooth, value: model.locked)
-        .tint(SfPalette.primary)
+        .animation(.smooth(duration: 0.35), value: model.phase)
+        .animation(.smooth(duration: 0.3), value: model.locked)
+        .tint(SfPalette.terra)
         .preferredColorScheme(.dark)
     }
 }
 
-enum AppTab: Int, CaseIterable {
-    case today, location, limits, agreement, settings
+enum AppTab: Hashable, CaseIterable {
+    case today, location, protection, limits, settings
 
-    var label: String {
-        switch self {
-        case .today: "Ma"
-        case .location: "Hol van?"
-        case .limits: "Korlátok"
-        case .agreement: "Megállapodás"
-        case .settings: "Beállítások"
-        }
-    }
-
-    var glyph: Glyph {
-        switch self {
-        case .today: .sf(.sun)
-        case .location: .sf(.pin)
-        case .limits: .sf(.hourglass)
-        case .agreement: .sf(.doc)
-        case .settings: .sf(.gear)
+    init?(launchName: String) {
+        switch launchName {
+        case "today": self = .today
+        case "location": self = .location
+        case "protection", "ai": self = .protection
+        case "limits": self = .limits
+        case "settings": self = .settings
+        default: return nil
         }
     }
 }
 
-struct TabbedApp: View {
+/// Every page that is pushed onto a tab's navigation stack.
+enum Route: String, Hashable {
+    case signals, agreement, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection
+
+    var tab: AppTab {
+        switch self {
+        case .signals: .today
+        case .watchedApps: .protection
+        case .agreement, .allowedApps: .limits
+        case .childPhone, .pairing, .changePin, .notifications, .connection: .settings
+        }
+    }
+
+    @MainActor @ViewBuilder var destination: some View {
+        switch self {
+        case .signals: SignalsScreen()
+        case .agreement: AgreementScreen()
+        case .allowedApps: AllowedAppsScreen()
+        case .watchedApps: WatchedAppsScreen()
+        case .childPhone: ChildPhoneScreen()
+        case .pairing: PairingStatusScreen()
+        case .changePin: ChangePinScreen()
+        case .notifications: NotificationsScreen()
+        case .connection: ConnectionScreen()
+        }
+    }
+}
+
+/// The native tab bar (Liquid Glass on iOS 26), one navigation stack per tab. The tab bar shrinks
+/// while scrolling down and comes back on the way up.
+struct MainTabs: View {
     @Environment(AppModel.self) private var model
-    @State private var selected = AppTab.today.rawValue
 
     var body: some View {
-        let unread = selected != AppTab.today.rawValue && model.state.unreadSignals() > 0
-        VStack(spacing: 0) {
-            Group {
-                switch AppTab(rawValue: selected) ?? .today {
-                case .today: TodayScreen()
-                case .location: LocationScreen()
-                case .limits: LimitsScreen()
-                case .agreement: AgreementScreen()
-                case .settings: SettingsScreen()
+        @Bindable var model = model
+        let s = model.state
+        let unread = s.unreadSignals()
+        let attention = s.childNeedsAttentionCount
+        TabView(selection: $model.tab) {
+            Tab("Ma", systemImage: "sun.max", value: AppTab.today) {
+                NavigationStack(path: $model.todayPath) {
+                    TodayScreen().navigationDestination(for: Route.self) { $0.destination }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .sfEdgeFade(top: 20, bottom: 24)
-            TabBar(items: AppTab.allCases.map { TabBar.Item(label: $0.label, glyph: $0.glyph, badge: unread && $0 == .today) },
-                   selected: $selected)
-        }
-        .onAppear(perform: applyLaunchTab)
-        .onChange(of: model.openRequestId) { _, id in if id != nil { selected = AppTab.today.rawValue } }
-    }
+            .badge(model.tab == .today ? 0 : unread)
 
-    /// Screenshots on CI: `-sfTab limits` opens that tab.
-    private func applyLaunchTab() {
-        guard let name = UserDefaults.standard.string(forKey: "sfTab") else { return }
-        let map: [String: AppTab] = ["today": .today, "location": .location, "limits": .limits, "agreement": .agreement, "settings": .settings]
-        if let t = map[name] { selected = t.rawValue }
+            Tab("Hol van?", systemImage: "location", value: AppTab.location) {
+                NavigationStack(path: $model.locationPath) {
+                    LocationScreen().navigationDestination(for: Route.self) { $0.destination }
+                }
+            }
+
+            Tab("Védelem", systemImage: "checkmark.shield", value: AppTab.protection) {
+                NavigationStack(path: $model.protectionPath) {
+                    ProtectionScreen().navigationDestination(for: Route.self) { $0.destination }
+                }
+            }
+
+            Tab("Korlátok", systemImage: "hourglass", value: AppTab.limits) {
+                NavigationStack(path: $model.limitsPath) {
+                    LimitsScreen().navigationDestination(for: Route.self) { $0.destination }
+                }
+            }
+
+            Tab("Beállítások", systemImage: "gearshape", value: AppTab.settings) {
+                NavigationStack(path: $model.settingsPath) {
+                    SettingsScreen().navigationDestination(for: Route.self) { $0.destination }
+                }
+            }
+            .badge(attention)
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .onChange(of: model.tab) { _, _ in Haptics.selection() }
+        .onChange(of: model.openRequestId) { _, id in if id != nil { model.tab = .today; model.todayPath = [] } }
     }
 }
 
-/// One-line message after an action, a white pill under the status bar.
+/// One-line confirmation after an action: a glass capsule under the Dynamic Island that slides in,
+/// stays 2.6 s and leaves. VoiceOver reads it as an announcement.
 struct Toast: View {
     @Binding var text: String?
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         Group {
             if let text {
-                Text(text)
-                    .font(SfFont.labelLarge)
-                    .foregroundStyle(SfPalette.onButton)
-                    .multilineTextAlignment(.center)
+                Label(text, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SfPalette.ink)
+                    .symbolRenderingMode(.hierarchical)
+                    .multilineTextAlignment(.leading)
                     .padding(.horizontal, 18).padding(.vertical, 12)
-                    .background(SfPalette.button, in: Capsule())
-                    .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+                    .glassEffect(.regular.tint(SfPalette.deep.opacity(0.5)), in: Capsule())
                     .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.top, 6)
+                    .transition(reduce ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .onAppear { UIAccessibility.post(notification: .announcement, argument: text) }
                     .task(id: text) {
                         try? await Task.sleep(nanoseconds: 2_600_000_000)
-                        withAnimation { self.text = nil }
+                        withAnimation(.smooth) { self.text = nil }
                     }
+                    .onTapGesture { withAnimation(.smooth) { self.text = nil } }
             }
         }
-        .animation(.spring(duration: 0.35), value: text)
-    }
-}
-
-/// Android `ParentUnlockScreen`: "Szülői mód", the keypad, Face ID as a shortcut on the iPhone.
-struct UnlockScreen: View {
-    @Environment(AppModel.self) private var model
-    @State private var pin = ""
-    @State private var message: String?
-    @State private var lockedFor = 0
-
-    var body: some View {
-        ZStack {
-            CurtainBackground()
-            VStack(spacing: 0) {
-                Spacer().frame(height: 48)
-                Text("Szülői mód").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
-                    .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
-                Spacer()
-                PinPad(title: "Add meg a PIN-kódot", entered: $pin,
-                       message: lockedFor > 0 ? "Túl sok próbálkozás. Próbáld újra \(lockedFor) mp múlva." : message,
-                       isError: lockedFor > 0 || message != nil, enabled: lockedFor == 0)
-                Spacer().frame(height: 8)
-                VStack(spacing: 4) {
-                    if let bio = PinVault.biometryName {
-                        SecondaryButton(title: "Feloldás \(bio)-szel") { Task { await biometry() } }
-                    }
-                }
-                .padding(.horizontal, Sf.gutter)
-                .padding(.vertical, 12)
-            }
-        }
-        .task { await biometry() }
-        .task(id: lockedFor) {
-            guard lockedFor > 0 else { return }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            lockedFor -= 1
-        }
-        .onChange(of: pin) { _, p in
-            if p.count == PinPad.length { check(p) } else if !p.isEmpty { message = nil }
-        }
-    }
-
-    private func biometry() async {
-        if await PinVault.unlockWithBiometrics() { model.locked = false }
-    }
-
-    private func check(_ p: String) {
-        Task {
-            switch await PinVault.check(p) {
-            case .ok, .noPin: model.locked = false
-            case .wrong: message = "Hibás PIN-kód"; Haptics.warn()
-            case .locked(let s): lockedFor = s; Haptics.warn()
-            }
-            pin = ""
-        }
-    }
-}
-
-/// Android `PinPad`: title, four dots, message, 3×4 keys (72 pt circles on the navy card colour).
-struct PinPad: View {
-    static let length = 4
-    let title: String
-    @Binding var entered: String
-    var message: String?
-    var isError = false
-    var enabled = true
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title).font(SfFont.titleMedium).foregroundStyle(SfPalette.ink).multilineTextAlignment(.center)
-            Spacer().frame(height: 20)
-            HStack(spacing: 18) {
-                ForEach(0..<Self.length, id: \.self) { i in
-                    let filled = i < entered.count
-                    Circle()
-                        .fill(filled ? SfPalette.ink : SfPalette.card)
-                        .overlay { Circle().strokeBorder(SfPalette.ink.opacity(filled ? 1 : 0.35), lineWidth: 1.5) }
-                        .frame(width: 14, height: 14)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(entered.count) / \(Self.length) számjegy")
-            Spacer().frame(height: 14)
-            Text(message ?? " ")
-                .font(SfFont.bodySmall)
-                .foregroundStyle(isError ? SfPalette.negative : SfPalette.ink2)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Spacer().frame(height: 18)
-            ForEach([["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "<"]], id: \.self) { row in
-                HStack(spacing: 24) {
-                    ForEach(row, id: \.self) { key in keyView(key) }
-                }
-                .padding(.vertical, 7)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder private func keyView(_ key: String) -> some View {
-        switch key {
-        case "": Color.clear.frame(width: 72, height: 72)
-        case "<":
-            Button {
-                Haptics.tap()
-                if !entered.isEmpty { entered.removeLast() }
-            } label: {
-                Image(systemName: "delete.backward").font(.system(size: 22)).foregroundStyle(SfPalette.ink)
-                    .frame(width: 72, height: 72).contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!enabled || entered.isEmpty)
-            .accessibilityLabel("Törlés")
-        default:
-            Button {
-                guard entered.count < Self.length else { return }
-                Haptics.tap()
-                entered.append(key)
-            } label: {
-                Text(key).font(.system(size: 28)).foregroundStyle(SfPalette.ink)
-                    .frame(width: 72, height: 72)
-                    .background(SfPalette.card, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!enabled)
-        }
-    }
-}
-
-/// First start: what this app is, then pair or start the demo. Burner style like Android's onboarding.
-struct WelcomeScreen: View {
-    @Environment(AppModel.self) private var model
-    @State private var pairing = false
-    @State private var relayText = ""
-    @State private var relayError = false
-
-    private var needsRelay: Bool { !RelayService.shared.isConfigured }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    WelcomeHero()
-                    Spacer().frame(height: 8)
-                    InsetGroup(header: "Mit tud?") {
-                        GroupRow("Időkérések egy koppintással", subtitle: "Mehet, +15 perc vagy Most nem, akár az értesítésből", glyph: .sf(.clock))
-                        RowDivider()
-                        GroupRow("AI képernyővédelem", subtitle: "Mely appokat nézze és milyen gyakran", leading: { PlateMark() })
-                        RowDivider()
-                        GroupRow("Hol van?", subtitle: "A gyerek utolsó helye, érkezés és indulás", glyph: .sf(.pin))
-                        RowDivider()
-                        GroupRow("A gyerek telefonja innen", subtitle: "Engedélyek állapota, engedélyezett appok, billentyűzet", glyph: .sf(.phone))
-                        RowDivider()
-                        GroupRow("Végponttól végpontig titkosítva", subtitle: "A szerver csak titkosított csomagokat lát", glyph: .symbol("lock"))
-                    }
-                    if needsRelay {
-                        InsetGroup(header: "A SafeFrame szerver címe", footer: "Ugyanaz a cím, amit a gyerek telefonja használ.") {
-                            TextField("", text: $relayText, prompt: Text("https://api.pelda.hu").foregroundStyle(SfPalette.muted))
-                                .font(SfFont.mono(14, .regular))
-                                .foregroundStyle(SfPalette.ink)
-                                .textInputAutocapitalization(.never)
-                                .keyboardType(.URL)
-                                .autocorrectionDisabled()
-                                .padding(Sf.rowPadding)
-                                .frame(minHeight: Sf.rowHeight)
-                            if relayError {
-                                RowDivider(inset: false)
-                                GroupRow("Ez nem érvényes cím.", titleColor: SfPalette.negative)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, Sf.gutter)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-            VStack(spacing: 12) {
-                PrimaryButton(title: "QR-kód beolvasása", glyph: .symbol("qrcode.viewfinder")) {
-                    if needsRelay {
-                        relayError = !RelayService.shared.setCustomURL(relayText)
-                        if relayError { return }
-                    }
-                    pairing = true
-                }
-                CapsuleButton(title: "Bemutató mód", glyph: .symbol("play"), height: 52, fullWidth: true) { model.startDemo() }
-            }
-            .padding(.horizontal, Sf.gutter)
-            .padding(.vertical, 12)
-        }
-        .fullScreenCover(isPresented: $pairing) { PairingView() }
-        .onChange(of: model.pendingInvite) { _, invite in if invite != nil { pairing = true } }
-        .task { await Notifier.requestPermission() }
-    }
-}
-
-/// The welcome hero: the arch with the Anton wordmark standing in it, the eyebrow and the lede.
-private struct WelcomeHero: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            ArchStage(height: 300) {
-                VStack(spacing: 6) {
-                    Text("SAFEFRAME")
-                        .font(SfFont.numeral(64))
-                        .tracking(1)
-                        .foregroundStyle(SfPalette.ink)
-                        .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityLabel("SafeFrame")
-                    Eyebrow(text: "Szülő", color: SfPalette.sand)
-                }
-            }
-            Text("Szülői app iPhone-ra. A gyerek androidos telefonján futó SafeFrame-et irányítod innen, végponttól végpontig titkosítva.")
-                .font(SfFont.inter(16)).lineSpacing(4)
-                .foregroundStyle(SfPalette.ink2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 8)
-                .sfEntrance(2)
-            Spacer().frame(height: 22)
-        }
+        .animation(reduce ? .easeOut(duration: 0.15) : SfEase.arrive, value: text)
     }
 }

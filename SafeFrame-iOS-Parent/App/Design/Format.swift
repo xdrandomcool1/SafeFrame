@@ -45,7 +45,7 @@ enum Fmt {
     /// "3 perce", "2 órája", like DateUtils.getRelativeTimeSpanString in Hungarian.
     static func relative(_ millis: Int64, now: Int64 = Date().millis) -> String {
         let s = max(0, now - millis) / 1000
-        if s < 60 { return "most" }
+        if s < 60 { return "épp most" }
         if s < 3600 { return "\(s / 60) perce" }
         if s < 86_400 { return "\(s / 3600) órája" }
         if s < 2 * 86_400 { return "tegnap" }
@@ -79,16 +79,17 @@ enum Labels {
         }
     }
 
-    static func signalGlyph(_ c: SignalCategory) -> Glyph {
+    static func signalSymbol(_ c: SignalCategory) -> String {
         switch c {
-        case .bullying: .sf(.chat)
-        case .grooming: .symbol("person.crop.circle.badge.exclamationmark")
-        case .personalData: .sf(.id)
-        case .selfHarm: .symbol("person.wave.2")
-        case .explicitImage: .symbol("photo.badge.exclamationmark")
-        case .limitReached: .sf(.hourglass)
-        case .protectionOff, .screenProtectionOff: .symbol("shield")
-        case .sos: .sf(.phone)
+        case .bullying: "bubble.left.and.exclamationmark.bubble.right"
+        case .grooming: "person.crop.circle.badge.exclamationmark"
+        case .personalData: "person.text.rectangle"
+        case .selfHarm: "heart.text.square"
+        case .explicitImage: "eye.slash"
+        case .limitReached: "hourglass.bottomhalf.filled"
+        case .protectionOff: "lock.open"
+        case .screenProtectionOff: "shield.slash"
+        case .sos: "sos"
         }
     }
 
