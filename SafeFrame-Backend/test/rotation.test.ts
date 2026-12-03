@@ -142,7 +142,7 @@ describe('summary formats (relay 1.8.0)', () => {
     expect(chest.medianArea).toBe(0.01);
 
     // Why not masked: 1 under threshold, 1 size, 1 skin, 0 wait, 0 shape.
-    expect(json.byWhy).toEqual({ below: 1, size: 1, skin: 1, wait: 0, shape: 0 });
+    expect(json.byWhy).toEqual({ below: 1, size: 1, skin: 1, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 });
 
     // Per day, from digest.ts: the same frames and masked counts. Grouped by the server receive
     // time (rt), which is the day file the lines went into.
@@ -152,7 +152,7 @@ describe('summary formats (relay 1.8.0)', () => {
   });
 
   it('has null skin and null heat where there is no data', () => {
-    const json = summaryJson({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 } });
+    const json = summaryJson({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 }, appsSeen: [], lastSeenByType: {} });
     expect(json.byClass).toEqual([]);
     expect(json.byDay).toEqual([]);
     expect(json.heatRatio).toBeNull();

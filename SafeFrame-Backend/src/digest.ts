@@ -19,6 +19,17 @@ export const REPEAT_AREA_TOLERANCE = 0.02;
 /** The phone could not tell which app was in front (no usage access, or nothing switched yet). */
 export const UNKNOWN_APP = '(unknown)';
 
+/**
+ * Why a detection over its class threshold was not masked. Every reason the app can send must be
+ * listed here: the upload schema is strict, so one unknown value refuses the whole batch and the
+ * phone keeps resending it (the five app 2.8.0 reasons were missing until relay 1.11.2).
+ * The app's list is in DetectionLog.flush.
+ */
+export const SKIP_REASONS = ['skin', 'size', 'wait', 'shape', 'huge', 'aspect', 'flat', 'edge', 'chrome'] as const;
+export type SkipReason = (typeof SKIP_REASONS)[number];
+export type SkipCounts = Record<SkipReason, number>;
+export const noSkips = (): SkipCounts => Object.fromEntries(SKIP_REASONS.map((r) => [r, 0])) as SkipCounts;
+
 /** One line of `detections-YYYY-MM-DD.ndjson`, as telemetry.ts writes it. */
 export interface DetectionLine {
   type: 'det' | 'frames' | 'perf';
@@ -41,7 +52,7 @@ export interface DetectionLine {
   m?: boolean;
   k?: number;
   tl?: number;
-  why?: 'skin' | 'size' | 'wait' | 'shape';
+  why?: SkipReason;
   /** Frames analysed in this batch, for a `frames` line. */
   n?: number;
   p50?: number;
