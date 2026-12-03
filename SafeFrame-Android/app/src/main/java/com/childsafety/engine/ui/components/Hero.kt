@@ -1,6 +1,10 @@
 package com.childsafety.engine.ui.components
 
+import android.content.Context
 import android.graphics.RuntimeShader
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
@@ -219,10 +223,21 @@ fun ArchStage(
     val arch by rememberSfImage(SfImages.Img.ARCH)
     val reduce = rememberReduceMotion()
     val clock = remember { Animatable(if (reduce) ARCH_END else 0f) }
-    LaunchedEffect(Unit) { if (!reduce) clock.animateTo(ARCH_END, tween(ARCH_END.toInt(), easing = LinearEasing)) }
+    val context = LocalContext.current.applicationContext
+    val sheen = rememberSheen(context)
+    LaunchedEffect(Unit) {
+        if (reduce) return@LaunchedEffect
+        val agsl = sheen.usesGpuShader
+        // 2.16.1: crash-loop breaker for the GPU shader (see SheenGuard).
+        if (agsl) withContext(Dispatchers.IO) { SheenGuard.markTried(context) }
+        try {
+            clock.animateTo(ARCH_END, tween(ARCH_END.toInt(), easing = LinearEasing))
+        } finally {
+            if (agsl && clock.value >= SHEEN_DONE) SheenGuard.markOk(context)
+        }
+    }
     fun phase(delay: Float, dur: Float) = ((clock.value - delay) / dur).coerceIn(0f, 1f)
     val height = width * (1266f / 900f)
-    val sheen = rememberSheen()
     Box(modifier.size(width, height), contentAlignment = Alignment.BottomCenter) {
         // Glow and floor, outside the arch's own box (drawn larger than it, never clipped).
         Box(
@@ -290,12 +305,44 @@ private const val ARCH_END = 2_700f
 
 /** A one-shot warm light band over the stone; AGSL with sand glints on API 33+, a gradient before. */
 private interface Sheen {
+    /** True for the AGSL one (checked without touching the API 33 class on older phones). */
+    val usesGpuShader: Boolean get() = false
     fun draw(scope: DrawScope, progress: Float)
 }
 
+/** The sheen has swept past the stone (1.5 s + 1.1 s into the arch's clock). */
+private const val SHEEN_DONE = 2_600f
+
 @Composable
-private fun rememberSheen(): Sheen = remember {
-    if (Build.VERSION.SDK_INT >= 33) runCatching { AgslSheen() }.getOrNull() ?: GradientSheen() else GradientSheen()
+private fun rememberSheen(context: Context): Sheen = remember {
+    if (Build.VERSION.SDK_INT >= 33 && SheenGuard.allowed(context)) runCatching { AgslSheen() }.getOrNull() ?: GradientSheen() else GradientSheen()
+}
+
+/**
+ * 2.16.1: the AGSL sheen runs on the phone's GPU driver, where a failure can kill the process
+ * natively (no exception to catch). Before the first AGSL sweep a flag is written; it is confirmed
+ * once a sweep finished. If the process died in between, every later sweep uses the gradient, so a
+ * bad driver costs one crash, never a crash loop. Any storage error means "no AGSL".
+ */
+private object SheenGuard {
+    private const val PREFS = "sf_ui_guard"
+    private const val TRIED = "agsl_sheen_tried"
+    private const val OK = "agsl_sheen_ok"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun allowed(context: Context): Boolean = runCatching {
+        val p = prefs(context)
+        p.getBoolean(OK, false) || !p.getBoolean(TRIED, false)
+    }.getOrDefault(false)
+
+    fun markTried(context: Context) {
+        runCatching { if (!prefs(context).getBoolean(OK, false)) prefs(context).edit().putBoolean(TRIED, true).commit() }
+    }
+
+    fun markOk(context: Context) {
+        runCatching { prefs(context).edit().putBoolean(OK, true).apply() }
+    }
 }
 
 private class GradientSheen : Sheen {
@@ -315,13 +362,23 @@ private class GradientSheen : Sheen {
 
 @RequiresApi(33)
 private class AgslSheen : Sheen {
+    override val usesGpuShader: Boolean get() = true
     private val shader = RuntimeShader(SHEEN_AGSL)
     private val brush = ShaderBrush(shader)
+    private val fallback = GradientSheen()
+    /** 2.16.1: an error while drawing switches this sheen to the gradient for good. */
+    private var failed = false
 
-    override fun draw(scope: DrawScope, progress: Float) = with(scope) {
-        shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("progress", progress)
-        drawRect(brush, blendMode = BlendMode.SrcAtop)
+    override fun draw(scope: DrawScope, progress: Float) {
+        if (failed || scope.size.width < 1f || scope.size.height < 1f) return fallback.draw(scope, progress)
+        try {
+            shader.setFloatUniform("size", scope.size.width, scope.size.height)
+            shader.setFloatUniform("progress", progress)
+            scope.drawRect(brush, blendMode = BlendMode.SrcAtop)
+        } catch (e: RuntimeException) {
+            failed = true
+            fallback.draw(scope, progress)
+        }
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -140,6 +141,10 @@ val LocalSf = staticCompositionLocalOf { NightColors }
 @OptIn(ExperimentalTextApi::class)
 private fun inter(weight: Int, opsz: Float) = Font(
     R.font.inter, FontWeight(weight),
+    // 2.16.1: OptionalLocal, not the default Blocking. A Blocking font that fails to load throws
+    // "Unable to load font" from every Text on the screen; an optional one falls back to the system
+    // font instead. Nothing changes where the font loads (all phones we could test).
+    loadingStrategy = FontLoadingStrategy.OptionalLocal,
     variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.Setting("opsz", opsz))
 )
 
@@ -150,11 +155,11 @@ val SfSans = FontFamily(inter(400, 14f), inter(500, 14f), inter(600, 14f), inter
 val SfDisplay = FontFamily(inter(500, 32f), inter(600, 32f), inter(650, 32f), inter(700, 32f))
 
 /** Anton (Vernon Adams, OFL): the giant wordmark and step numbers ("01 / 03"). */
-val SfCondensed = FontFamily(Font(R.font.anton, FontWeight.Normal))
+val SfCondensed = FontFamily(Font(R.font.anton, FontWeight.Normal, loadingStrategy = FontLoadingStrategy.OptionalLocal))
 
 @OptIn(ExperimentalTextApi::class)
 private fun mono(weight: Int) =
-    Font(R.font.jetbrains_mono, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+    Font(R.font.jetbrains_mono, FontWeight(weight), loadingStrategy = FontLoadingStrategy.OptionalLocal, variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
 /** JetBrains Mono: only codes, hashes and fingerprints (OFL, assets/licenses). */
 val SfMono = FontFamily(mono(400), mono(500), mono(600))

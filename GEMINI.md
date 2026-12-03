@@ -439,7 +439,7 @@ are unchanged. **Deploy relay 1.11.0 before the apps.**
 
 ## 23. Redesign and motion system (v2.16.0)
 
-Full list: docs/CHANGES_2.16.0.md. Detection, thresholds, model, frame rate, protection logic,
+Full list: docs/CHANGES_2.16.0.md (hotfix: docs/CHANGES_2.16.1.md — app fonts load OptionalLocal, the AGSL sheen has a crash-loop guard, crop math is clamped; keep it that way for new device-dependent paths). Detection, thresholds, model, frame rate, protection logic,
 sync message bodies, privacy and logging are unchanged; this is a UI release.
 
 - Every screen follows the site (§7, docs/DESIGN_SYSTEM.md). Keyboard, mask/block overlays, widget

@@ -311,16 +311,35 @@ private fun DrawScope.sceneOpenBook(r: Rect) = inBox(r, 70f) { k ->
     for (y in intArrayOf(27, 33)) drawLine(line, Offset(56 * k, y * k), Offset(80 * k, (y - 1) * k), 1.2f * k)
 }
 
+/**
+ * object-fit: cover — the source length (in image pixels) of an [iw]×[ih] image shown in an
+ * [rw]×[rh] box, on the [horizontal] axis. Never larger than the image, 0 for empty or invalid sizes.
+ */
+internal fun coverSourceLength(iw: Float, ih: Float, rw: Float, rh: Float, horizontal: Boolean): Float {
+    if (!(iw > 0f && ih > 0f && rw > 0f && rh > 0f)) return 0f
+    val k = maxOf(rw / iw, rh / ih)
+    return if (horizontal) (rw / k).coerceAtMost(iw) else (rh / k).coerceAtMost(ih)
+}
+
+/** Where a [cropLen] window starts in an [imageLen] image at position [pos] (0..1); never outside it. */
+internal fun coverOffset(imageLen: Float, cropLen: Float, pos: Float): Float {
+    val room = (imageLen - cropLen).coerceAtLeast(0f)
+    return (room * pos).coerceIn(0f, room)
+}
+
 /** A crop of the site's feed photo (object-fit: cover at [px], [py]). */
 private fun DrawScope.photo(rect: Rect, img: ImageBitmap?, px: Float, py: Float) {
     if (img == null) return
     val iw = img.width.toFloat()
     val ih = img.height.toFloat()
-    val k = maxOf(rect.width / iw, rect.height / ih)
-    val sw = rect.width / k
-    val sh = rect.height / k
-    val sx = ((iw - sw) * px).coerceIn(0f, iw - sw)
-    val sy = ((ih - sh) * py).coerceIn(0f, ih - sh)
+    // 2.16.1: the crop is clamped to the image. In 2.16.0, `rect.width / (rect.width / iw)` could
+    // come out one float step larger than iw for some tile sizes (they follow the screen size), and
+    // `coerceIn(0f, iw - sw)` then threw "Cannot coerce value to an empty range" while drawing.
+    val sw = coverSourceLength(iw, ih, rect.width, rect.height, horizontal = true)
+    val sh = coverSourceLength(iw, ih, rect.width, rect.height, horizontal = false)
+    if (sw <= 0f || sh <= 0f || rect.width < 1f || rect.height < 1f) return
+    val sx = coverOffset(iw, sw, px)
+    val sy = coverOffset(ih, sh, py)
     drawImage(
         img,
         srcOffset = IntOffset(sx.toInt(), sy.toInt()),

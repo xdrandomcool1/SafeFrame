@@ -160,9 +160,11 @@ private fun DrawScope.drawBranch(img: ImageBitmap, alpha: Float, mirrored: Boole
 /**
  * Fades scrolled content out under the status bar and, with [bottom], above a docked bar, so
  * nothing runs under the status icons and pages never end in a hard cut. One offscreen layer.
+ * [bottomClear] (2.16.1): the last part of [bottom] that is fully hidden, so a card edge resting just
+ * above the bar disappears instead of showing as a faint sliver.
  */
 @Composable
-fun Modifier.edgeFade(top: Boolean = true, bottom: Dp = 0.dp): Modifier {
+fun Modifier.edgeFade(top: Boolean = true, bottom: Dp = 0.dp, bottomClear: Dp = 0.dp): Modifier {
     val topInset = if (top) WindowInsets.statusBars.getTop(LocalDensity.current).toFloat() else 0f
     return this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -170,6 +172,7 @@ fun Modifier.edgeFade(top: Boolean = true, bottom: Dp = 0.dp): Modifier {
             val h = size.height.coerceAtLeast(1f)
             val ramp = 20.dp.toPx()
             val bottomPx = bottom.toPx()
+            val clearPx = bottomClear.toPx().coerceIn(0f, bottomPx)
             val stops = buildList {
                 if (top) {
                     add(0f to Color.Transparent)
@@ -180,6 +183,7 @@ fun Modifier.edgeFade(top: Boolean = true, bottom: Dp = 0.dp): Modifier {
                 }
                 if (bottomPx > 0f) {
                     add(((h - bottomPx) / h).coerceIn(0f, 1f) to Color.Black)
+                    if (clearPx > 0f) add(((h - clearPx) / h).coerceIn(0f, 1f) to Color.Transparent)
                     add(1f to Color.Transparent)
                 } else {
                     add(1f to Color.Black)

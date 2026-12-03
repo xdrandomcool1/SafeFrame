@@ -357,7 +357,9 @@ private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
     CompositionLocalProvider(LocalEntrance provides entrance) {
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState()).statusBarsPadding()
+            // 2.16.1: a longer fade, so the top edge of the points card no longer shows as a hard
+            // sliver above the button before the page is scrolled.
+            Modifier.weight(1f).edgeFade(top = false, bottom = 76.dp, bottomClear = 30.dp).verticalScroll(rememberScrollState()).statusBarsPadding()
                 .padding(horizontal = 20.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -404,6 +406,8 @@ private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
                 RowDivider()
                 Point(Icons.Outlined.Lock, R.string.onb2_point3, R.string.onb2_point3_sub)
             }
+            // Room for the fade: scrolled to the end, the card stays fully visible.
+            Spacer(Modifier.height(80.dp))
         }
         BottomActions(Modifier.entrance(extraDelayMs = 1_300f, distance = 12f)) {
             PrimaryButton(stringResource(R.string.onb_welcome_cta), onStart)
