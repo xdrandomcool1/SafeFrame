@@ -116,6 +116,6 @@ describe('relay 1.7.0', () => {
     const [head, row] = summary.body.trim().split('\n');
     expect(head).toContain('shape');
     expect(row!.split(',')[9]).toBe('1');
-    expect(summaryCsv({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 } }).trim().split('\n')).toHaveLength(1);
+    expect(summaryCsv({ days: 1, devices: 0, frames: 0, detections: 0, repeats: 0, apps: [], classes: [], devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 }, appsSeen: [], lastSeenByType: {} }).trim().split('\n')).toHaveLength(1);
   });
 });

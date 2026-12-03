@@ -50,7 +50,21 @@ const schema = z.object({
    * every phone runs 2.15.0 (docs/PAIRING_PROTOCOL.md §3a "Migration").
    */
   requirePinPairing: z.boolean().default(false),
+  /**
+   * 1.12.0: hostnames that serve the telemetry page through Cloudflare (docs/RUNBOOK.md
+   * "Telemetry page"). Comma-separated; `none` = host-only.
+   */
+  telemetryHosts: z.array(z.string()).default([]),
+  /**
+   * 1.12.0: the telemetry page's login password (docs/RUNBOOK.md "Telemetry page"). The operator
+   * types it once and the relay hands back a signed, HttpOnly session cookie. Unset = the page is
+   * disabled; it never falls back to a token in the browser.
+   */
+  telemetryPassword: z.string().min(12).optional(),
 });
+
+/** The public telemetry hostname when SAFEFRAME_TELEMETRY_HOSTS is unset. */
+export const DEFAULT_TELEMETRY_HOST = 'api.safeframe.csg.technology';
 
 export type Config = z.infer<typeof schema>;
 
@@ -82,5 +96,10 @@ export function loadConfig(env = process.env): Config {
     adminToken: secret('SAFEFRAME_ADMIN_TOKEN'),
     requirePinPairing: env.SAFEFRAME_REQUIRE_PIN_PAIRING === 'true',
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    telemetryHosts: (env.SAFEFRAME_TELEMETRY_HOSTS ?? DEFAULT_TELEMETRY_HOST)
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s && s !== 'none'),
+    telemetryPassword: secret('SAFEFRAME_TELEMETRY_PASSWORD'),
   });
 }

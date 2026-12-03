@@ -15,11 +15,12 @@ import { describeReleases, publishRelease, PublishError, type Channel } from './
 import { pushPayloadFor, type PushSender } from './push.js';
 import type { ReleaseSource } from './releases.js';
 import type { RemoteConfigSource } from './remoteConfig.js';
+import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from './dashboard.js';
 import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.11.1';
+export const VERSION = '1.12.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -149,6 +150,46 @@ export interface AppDeps {
    * rollout; switch on once every phone runs 2.15.0 (SAFEFRAME_REQUIRE_PIN_PAIRING=true).
    */
   requirePinPairing?: boolean;
+  /**
+   * 1.12.0: the hostnames that serve the telemetry page (`/` and `/telemetria`) through Cloudflare.
+   * Any other public hostname answers 404 there; a request on the host itself (no
+   * cf-connecting-ip) always may. Empty = the page is host-only.
+   */
+  telemetryHosts?: string[];
+  /**
+   * 1.12.0: the telemetry page's login password. The page asks for it once; the relay answers with
+   * a signed, HttpOnly session cookie, so the password never lives in the browser and never rides
+   * on every request. Unset (and no admin token) = the page is disabled.
+   */
+  telemetryPassword?: string;
+}
+
+/**
+ * 1.12.0: the telemetry page on a relay with neither a telemetry password nor an admin token. Fail
+ * closed: there is no credential to check against, so the page does not exist.
+ */
+function telemetryDisabledPage(): string {
+  return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>SafeFrame — telemetria kikapcsolva</title>
+<link rel="stylesheet" href="/static/telemetria.css"></head>
+<body><main class="wrap"><p class="eyebrow">Telemetria</p>
+<h1>Ez az oldal itt <em>ki van kapcsolva</em>.</h1>
+<p class="lede">A szerveren nincs beállítva telemetria-jelszó (<code>SAFEFRAME_TELEMETRY_PASSWORD</code>),
+ezért a detekciós napló nem nézhető meg innen. Az összesítő a szerveren továbbra is elérhető
+(docs/RUNBOOK.md, „Detection log”).</p></main></body></html>`;
+}
+
+/** 1.12.0: the telemetry page reached over plain HTTP through Cloudflare. The password never goes over it. */
+function httpsRequiredPage(): string {
+  return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>SafeFrame — csak HTTPS</title>
+<link rel="stylesheet" href="/static/telemetria.css"></head>
+<body><main class="wrap"><p class="eyebrow">Telemetria</p>
+<h1>Csak <em>HTTPS</em>-en.</h1>
+<p class="lede">Ez az oldal jelszót kér, ezért titkosítatlan kapcsolaton nem nyílik meg.
+Nyisd meg <code>https://</code> előtaggal.</p></main></body></html>`;
 }
 
 declare module 'fastify' {
@@ -333,8 +374,74 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // The pages are small and change with a deploy; the fonts and CSS are content-hashed by hand
     // in the HTML (style.css), so a short cache keeps a release from needing a hard refresh.
     maxAge: 0,
+    // 1.12.0: the telemetry page goes out only through its own routes (host gate, no-store, CSP).
+    allowedPath: (pathName) => pathName !== '/telemetria.html',
   });
-  app.get('/', (req, reply) => reply.sendFile('index.html'));
+
+  // --- telemetry page (relay 1.12.0, docs/RUNBOOK.md "Telemetry page") ---
+  const telemetryHosts = new Set((deps.telemetryHosts ?? []).map((h) => hostOf(h)).filter(Boolean));
+  /**
+   * 1.12.0: password login. The operator types the password once; the relay answers with a signed,
+   * HttpOnly session cookie scoped to /telemetria. The cookie's signing key is derived from the
+   * password, so a restart does not log anyone out and there is no second secret to keep.
+   */
+  const sessions = deps.telemetryPassword ? new SessionSigner(deps.telemetryPassword) : null;
+  const SESSION_COOKIE = 'sf_tel';
+  /** The telemetry login cookie, if the request carries one. */
+  function sessionCookie(req: FastifyRequest): string | undefined {
+    const raw = req.headers.cookie;
+    if (typeof raw !== 'string') return undefined;
+    for (const part of raw.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === SESSION_COOKIE) return part.slice(eq + 1).trim();
+    }
+    return undefined;
+  }
+  /**
+   * Where the page and its data may answer. Through Cloudflare: only on a telemetry hostname, and
+   * only over HTTPS (the password must never cross the internet in clear text). On the host itself:
+   * always, for checks with curl or an SSH tunnel.
+   */
+  function telemetryGate(req: FastifyRequest): 'ok' | 'not_found' | 'https_required' {
+    if (!req.headers['cf-connecting-ip']) return 'ok';
+    if (!telemetryHosts.has(hostOf(req.headers.host))) return 'not_found';
+    return visitorScheme(req.headers) === 'https' ? 'ok' : 'https_required';
+  }
+  /** Who a failed login belongs to: the address Cloudflare saw, else the socket's (never X-Forwarded-For). */
+  const clientKey = (req: FastifyRequest) => {
+    const cf = req.headers['cf-connecting-ip'];
+    return typeof cf === 'string' && cf ? `cf:${cf}` : `ip:${req.socket.remoteAddress ?? 'unknown'}`;
+  };
+  function telemetryHeaders(req: FastifyRequest, reply: FastifyReply) {
+    reply.header('cache-control', 'no-store');
+    reply.header('x-robots-tag', 'noindex, nofollow');
+    if (req.headers['cf-connecting-ip'] && visitorScheme(req.headers) === 'https') {
+      reply.header('strict-transport-security', 'max-age=31536000');
+    }
+  }
+  async function telemetryPage(req: FastifyRequest, reply: FastifyReply) {
+    telemetryHeaders(req, reply);
+    // Own assets only; the data comes from the same origin with the session cookie.
+    reply.header(
+      'content-security-policy',
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    const gate = telemetryGate(req);
+    if (gate === 'not_found') return reply.code(404).send({ error: 'not_found' });
+    if (gate === 'https_required') return reply.code(403).type('text/html; charset=utf-8').send(httpsRequiredPage());
+    // Fail closed: with no password there is nothing to log in against.
+    if (!deps.telemetryPassword) return reply.code(404).type('text/html; charset=utf-8').send(telemetryDisabledPage());
+    return reply.sendFile('telemetria.html', { cacheControl: false });
+  }
+
+  app.get('/', (req, reply) => {
+    // The telemetry hostname's front page is the telemetry page; every other host keeps the
+    // download page exactly as before.
+    if (req.headers['cf-connecting-ip'] && telemetryHosts.has(hostOf(req.headers.host))) return telemetryPage(req, reply);
+    return reply.sendFile('index.html');
+  });
+  app.get('/telemetria', telemetryPage);
   // The retention explainer (docs/PRIVACY.md, in plain language): what the relay stores and what it
   // never stores. A page, not JSON, and it needs no script: the content is the HTML.
   app.get('/adatvedelem', (req, reply) => reply.sendFile('adatvedelem.html'));
@@ -500,14 +607,118 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- publishing from the website (relay 1.9.0, docs/RUNBOOK.md "Publishing from the website") ---
   // Everything under /admin needs the operator token. A missing token on the server disables the
   // whole area (404), so a relay that never sets one is not an exposed upload endpoint.
+  // 1.12.0: wrong tokens are counted per client (10 per 15 minutes), on every admin endpoint.
+  const failedLogins = new FailedLoginLimiter();
   async function requireAdmin(req: FastifyRequest) {
     if (!deps.adminToken) throw new HttpError(404, 'admin_disabled');
+    const key = clientKey(req);
+    const wait = failedLogins.blockedFor(key, now());
+    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
     const header = req.headers.authorization;
     const given = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     // Constant-time even on a length mismatch: compare digests, never the raw strings.
     const ok = timingSafeEqual(sha256(given), sha256(deps.adminToken));
-    if (!ok) throw new HttpError(401, 'unauthorized');
+    if (!ok) {
+      failedLogins.fail(key, now());
+      throw new HttpError(401, 'unauthorized');
+    }
+    failedLogins.succeed(key);
   }
+
+  /**
+   * 1.12.0: the telemetry page's login. POST { password }; on success the relay sets the signed
+   * session cookie and answers { ok: true }. Wrong passwords are counted per client by the same
+   * limiter as the admin token, so a guessing script is stopped after ten tries.
+   */
+  app.post<{ Body: { password?: unknown } }>(
+    '/telemetria/api/login',
+    {
+      config: {
+        rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'telemetry-login', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      telemetryHeaders(req, reply);
+      const gate = telemetryGate(req);
+      if (gate === 'not_found') throw new HttpError(404, 'not_found');
+      if (gate === 'https_required') throw new HttpError(403, 'https_required');
+      if (!deps.telemetryPassword || !sessions) throw new HttpError(404, 'admin_disabled');
+      const key = clientKey(req);
+      const wait = failedLogins.blockedFor(key, now());
+      if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+      const given = typeof req.body?.password === 'string' ? req.body.password : '';
+      // Constant-time even on a length mismatch: compare digests, never the raw strings.
+      const ok = timingSafeEqual(sha256(given), sha256(deps.telemetryPassword));
+      if (!ok) {
+        failedLogins.fail(key, now());
+        throw new HttpError(401, 'unauthorized');
+      }
+      failedLogins.succeed(key);
+      reply.header(
+        'set-cookie',
+        `${SESSION_COOKIE}=${sessions.issue(now())}; Path=/telemetria; HttpOnly; SameSite=Strict; Max-Age=${12 * 3600}` +
+          (visitorScheme(req.headers) === 'https' ? '; Secure' : ''),
+      );
+      return { ok: true };
+    },
+  );
+
+  app.post('/telemetria/api/logout', async (req, reply) => {
+    telemetryHeaders(req, reply);
+    reply.header('set-cookie', `${SESSION_COOKIE}=; Path=/telemetria; HttpOnly; SameSite=Strict; Max-Age=0`);
+    return { ok: true };
+  });
+
+  /**
+   * 1.12.0: the telemetry page's data: aggregates of the detection log (src/dashboard.ts), never a
+   * device id or a raw line. Needs the login session cookie (the page's path) or, for curl on the
+   * host, the admin token in the Authorization header — never a credential in the URL.
+   */
+  app.get<{ Querystring: { days?: string; app?: string } }>(
+    '/telemetria/api/summary',
+    {
+      config: {
+        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'telemetry', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      telemetryHeaders(req, reply);
+      const gate = telemetryGate(req);
+      if (gate === 'not_found') throw new HttpError(404, 'not_found');
+      if (gate === 'https_required') throw new HttpError(403, 'https_required');
+      // The page is off without a password, so its data endpoint is off too: fail closed, not a
+      // token-only side door.
+      if (!deps.telemetryPassword) throw new HttpError(404, 'admin_disabled');
+      const key = clientKey(req);
+      const wait = failedLogins.blockedFor(key, now());
+      if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+      const viaSession = sessions ? sessions.verify(sessionCookie(req), now()) : false;
+      if (!viaSession) {
+        // No session: fall back to the operator token for host-side checks (curl, an SSH tunnel).
+        const header = req.headers.authorization;
+        const bearer = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+        const tokenOk = !!deps.adminToken && timingSafeEqual(sha256(bearer), sha256(deps.adminToken));
+        if (!tokenOk) {
+          failedLogins.fail(key, now());
+          throw new HttpError(401, 'unauthorized');
+        }
+      }
+      failedLogins.succeed(key);
+      if (!deps.detections) throw new HttpError(404, 'detections_disabled');
+      const q = parse(
+        z.object({
+          days: z.coerce.number().int().min(1).max(30).default(7),
+          app: z.string().min(1).max(128).optional(),
+        }),
+        req.query,
+      );
+      const [summary, lastUpload] = await Promise.all([
+        deps.detections.summary(q.days, q.app, now()),
+        deps.detections.lastWrite(),
+      ]);
+      return telemetryView(summary, { app: q.app, lastUpload, now: now() });
+    },
+  );
 
   app.get('/admin/releases', async (req) => {
     await requireAdmin(req);

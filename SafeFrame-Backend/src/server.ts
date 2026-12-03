@@ -39,6 +39,9 @@ const app = await buildApp({
   adminToken: cfg.adminToken,
   // Relay 1.11.0: refuse pairing without the family PIN check once every phone runs 2.15.0.
   requirePinPairing: cfg.requirePinPairing,
+  // Relay 1.12.0: the hostnames that show the telemetry page, and the password it asks for.
+  telemetryHosts: cfg.telemetryHosts,
+  telemetryPassword: cfg.telemetryPassword,
 });
 
 const purge = setInterval(() => {
