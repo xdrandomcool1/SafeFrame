@@ -69,6 +69,9 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
         backLabel = backLabel,
         onBack = onBack
     ) {
+        // 2.17.0: whether the child's phone has applied the last change, never a guess.
+        ApplyStatusLine(state, RemoteArea.PROTECTION)
+
         // 2.8.0 (idea 111): first question first – does it actually work on the child's phone?
         ProtectionHealthCard(state)
 
@@ -171,6 +174,14 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
             // has it, "nincs adat" for the reasons until a source exists.
             WhyNotMaskedSection(coveredToday = state.child.coveredToday)
         }
+
+        // 2.17.0: the family DNS filter moved here from the child's parent mode. Only the choice:
+        // the VPN consent it needs is given on the child's phone (status under "A gyerek telefonja").
+        FamilyDnsSection(
+            current = p.familyDns,
+            isChild = false,
+            onChoose = { wire -> if (p.familyDns != wire) change { it.copy(familyDns = wire) } }
+        )
 
         // 2.8.0 (ideas 113, 114): the plain-language tuning sheet. Stored on this phone; the sheet
         // says in one sentence that it applies on the child's phone once its app supports it.

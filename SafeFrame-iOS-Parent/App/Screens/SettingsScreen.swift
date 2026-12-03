@@ -12,12 +12,13 @@ struct SettingsScreen: View {
     @AppStorage("lock_enabled") private var lockEnabled = true
     @AppStorage("haptics") private var haptics = true
 
-    enum SubPage { case pairing, pin }
+    enum SubPage { case pairing, pin, childPhone }
 
     var body: some View {
         switch page {
         case .pairing: PairingStatusScreen { page = nil }
         case .pin: ChangePinScreen { page = nil }
+        case .childPhone: ChildPhoneScreen { page = nil }
         case nil: main
         }
     }
@@ -44,6 +45,12 @@ struct SettingsScreen: View {
                          action: { name = s.childName; editingName = true })
                 RowDivider()
                 GroupRow("Ez a telefon", glyph: .symbol("lightbulb"), value: "Szülő telefonja")
+            }
+
+            InsetGroup(footer: "Amit eddig a gyerek telefonján, a szülői módban kellett állítani, innen megy, titkosítva.") {
+                let todo = s.childNeedsAttentionCount
+                GroupRow("A gyerek telefonja", subtitle: todo > 0 ? "\(todo) dolog vár beállításra a gyerek telefonján" : "Billentyűzet, rezgés, hibakeresés, engedélyek",
+                         glyph: .sf(.phone), iconTint: todo > 0 ? SfPalette.attention : nil, showChevron: true, action: { page = .childPhone })
             }
 
             InsetGroup {
@@ -97,6 +104,7 @@ struct SettingsScreen: View {
                 .font(SfFont.bodySmall).foregroundStyle(SfPalette.ink2)
                 .frame(maxWidth: .infinity).padding(.top, 4)
         }
+        .onAppear { if UserDefaults.standard.string(forKey: "sfPage") == "child" { page = .childPhone } } // CI screenshots: `-sfPage child`
         .alert("A gyerek neve", isPresented: $editingName) {
             TextField("Név", text: $name)
             Button("Mentés") { model.setChildName(name) }

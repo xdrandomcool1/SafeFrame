@@ -77,40 +77,16 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
     }
     if (pickingApps) {
         BackHandler { pickingApps = false }
-        AlwaysAllowedPicker(state, actions, onDone = { pickingApps = false })
+        AlwaysAllowedPicker(state, actions, onDone = { pickingApps = false }, backLabel = stringResource(R.string.tab_limits))
         return
     }
-    val permissions by actions.permissions.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val limits = state.limits
 
     Page(title = stringResource(R.string.tab_limits)) {
-        if (state.role == DeviceRole.CHILD && (!permissions.usageAccess || !permissions.overlay)) {
-            InsetGroup(
-                header = stringResource(R.string.limits_needs_header),
-                footer = stringResource(R.string.limits_needs_footer)
-            ) {
-                if (!permissions.usageAccess) {
-                    GroupRow(
-                        title = stringResource(R.string.perm_usage_title),
-                        icon = Icons.Outlined.QueryStats,
-                        iconTint = Sf.colors.attention,
-                        showChevron = true,
-                        onClick = actions::openUsageAccessSettings
-                    )
-                }
-                if (!permissions.usageAccess && !permissions.overlay) RowDivider()
-                if (!permissions.overlay) {
-                    GroupRow(
-                        title = stringResource(R.string.perm_overlay_title),
-                        icon = Icons.Outlined.Layers,
-                        iconTint = Sf.colors.attention,
-                        showChevron = true,
-                        onClick = actions::openOverlaySettings
-                    )
-                }
-            }
-        }
+        // 2.17.0: whether the child's phone applied the last change. The permission rows that
+        // used to be here live in the child phone's PIN area (ChildAdminScreen).
+        ApplyStatusLine(state, RemoteArea.LIMITS)
 
         if (state.role == DeviceRole.PARENT) {
             val p = state.protection
@@ -437,42 +413,78 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     }
 }
 
+/**
+ * Always-allowed apps. 2.17.0: on the parent's phone the list is the child's own apps (the
+ * `app_list` it already sends), saved as `allowedApps` in the limits; a child app older than
+ * 2.17.0 cannot take that list, so the picker says so instead of saving something that would be
+ * ignored. On the child's phone (local fallback for an older parent app) it lists this phone's apps.
+ */
 @Composable
-private fun AlwaysAllowedPicker(state: FamilyState, actions: AppActions, onDone: () -> Unit) {
-    var apps by remember { mutableStateOf<List<AppUsage>?>(null) }
-    LaunchedEffect(Unit) { apps = actions.launchableApps() }
+internal fun AlwaysAllowedPicker(state: FamilyState, actions: AppActions, onDone: () -> Unit, backLabel: String) {
+    val remote = state.role == DeviceRole.PARENT
+    var local by remember { mutableStateOf<List<AppUsage>?>(null) }
+    if (!remote) LaunchedEffect(Unit) { local = actions.launchableApps() }
+    val childTakesList = com.childsafety.engine.family.Caps.ALLOWED_APPS in state.childCaps
 
     Page(
         title = stringResource(R.string.limits_allowed_title),
         subtitle = stringResource(R.string.limits_allowed_footer),
-        backLabel = stringResource(R.string.tab_limits),
+        backLabel = backLabel,
         onBack = onDone
     ) {
+        if (remote) ApplyStatusLine(state, RemoteArea.LIMITS)
+        if (remote && !childTakesList) {
+            InsetGroup {
+                Text(
+                    stringResource(R.string.rc17_allowed_needs_update),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Sf.colors.ink,
+                    modifier = Modifier.padding(Sf.rowPadding)
+                )
+            }
+        } else AllowedList(state, remote, local)
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.AllowedList(state: FamilyState, remote: Boolean, local: List<AppUsage>?) {
+    val list: List<Pair<String, String>>? = if (remote) state.childApps.map { it.packageName to it.label }
+    else local?.map { it.packageName to it.label }
+    if (remote) {
         InsetGroup {
-            val list = apps
-            if (list == null) {
-                GroupRow(title = stringResource(R.string.loading))
-            } else {
-                list.forEachIndexed { i, app ->
-                    if (i > 0) RowDivider(inset = false)
-                    val checked = app.packageName in state.limits.alwaysAllowed
-                    GroupRow(
-                        title = app.label,
-                        onClick = {
-                            FamilyActions.edit {
-                                val set = if (checked) it.limits.alwaysAllowed - app.packageName else it.limits.alwaysAllowed + app.packageName
-                                it.copy(limits = it.limits.copy(alwaysAllowed = set))
-                            }
-                        },
-                        trailing = {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = null,
-                                colors = CheckboxDefaults.colors(checkedColor = Sf.colors.accent, checkmarkColor = Sf.colors.onAccent)
-                            )
+            GroupRow(
+                title = stringResource(R.string.rc17_allowed_refresh),
+                icon = Icons.Outlined.Apps,
+                showChevron = true,
+                onClick = { FamilyActions.requestAppList() }
+            )
+        }
+    }
+    InsetGroup {
+        if (list == null) {
+            GroupRow(title = stringResource(R.string.loading))
+        } else if (list.isEmpty()) {
+            GroupRow(title = stringResource(R.string.rc17_allowed_empty))
+        } else {
+            list.forEachIndexed { i, (pkg, label) ->
+                if (i > 0) RowDivider(inset = false)
+                val checked = pkg in state.limits.alwaysAllowed
+                GroupRow(
+                    title = label,
+                    onClick = {
+                        FamilyActions.edit {
+                            val set = if (checked) it.limits.alwaysAllowed - pkg else it.limits.alwaysAllowed + pkg
+                            it.copy(limits = it.limits.copy(alwaysAllowed = set))
                         }
-                    )
-                }
+                    },
+                    trailing = {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(checkedColor = Sf.colors.accent, checkmarkColor = Sf.colors.onAccent)
+                        )
+                    }
+                )
             }
         }
     }

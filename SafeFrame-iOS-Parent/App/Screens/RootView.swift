@@ -247,34 +247,44 @@ struct WelcomeScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Page(title: "SafeFrame", subtitle: "Szülői app iPhone-ra. A gyerek androidos telefonján futó SafeFrame-et irányítod innen.",
-                 eyebrow: "Szülő", titleSize: 64) {
-                InsetGroup(header: "Mit tud?") {
-                    GroupRow("Időkérések egy koppintással", subtitle: "Mehet, +15 perc vagy Most nem, akár az értesítésből", glyph: .sf(.clock))
-                    RowDivider()
-                    GroupRow("AI képernyővédelem", subtitle: "Mely appokat nézze és milyen gyakran", leading: { PlateMark() })
-                    RowDivider()
-                    GroupRow("Hol van?", subtitle: "A gyerek utolsó helye, érkezés és indulás", glyph: .sf(.pin))
-                    RowDivider()
-                    GroupRow("Végponttól végpontig titkosítva", subtitle: "A szerver csak titkosított csomagokat lát", glyph: .symbol("lock"))
-                }
-                if needsRelay {
-                    InsetGroup(header: "A SafeFrame szerver címe", footer: "Ugyanaz a cím, amit a gyerek telefonja használ.") {
-                        TextField("", text: $relayText, prompt: Text("https://api.pelda.hu").foregroundStyle(SfPalette.muted))
-                            .font(SfFont.mono(14, .regular))
-                            .foregroundStyle(SfPalette.ink)
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
-                            .autocorrectionDisabled()
-                            .padding(Sf.rowPadding)
-                            .frame(minHeight: Sf.rowHeight)
-                        if relayError {
-                            RowDivider(inset: false)
-                            GroupRow("Ez nem érvényes cím.", titleColor: SfPalette.negative)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    WelcomeHero()
+                    Spacer().frame(height: 8)
+                    InsetGroup(header: "Mit tud?") {
+                        GroupRow("Időkérések egy koppintással", subtitle: "Mehet, +15 perc vagy Most nem, akár az értesítésből", glyph: .sf(.clock))
+                        RowDivider()
+                        GroupRow("AI képernyővédelem", subtitle: "Mely appokat nézze és milyen gyakran", leading: { PlateMark() })
+                        RowDivider()
+                        GroupRow("Hol van?", subtitle: "A gyerek utolsó helye, érkezés és indulás", glyph: .sf(.pin))
+                        RowDivider()
+                        GroupRow("A gyerek telefonja innen", subtitle: "Engedélyek állapota, engedélyezett appok, billentyűzet", glyph: .sf(.phone))
+                        RowDivider()
+                        GroupRow("Végponttól végpontig titkosítva", subtitle: "A szerver csak titkosított csomagokat lát", glyph: .symbol("lock"))
+                    }
+                    if needsRelay {
+                        InsetGroup(header: "A SafeFrame szerver címe", footer: "Ugyanaz a cím, amit a gyerek telefonja használ.") {
+                            TextField("", text: $relayText, prompt: Text("https://api.pelda.hu").foregroundStyle(SfPalette.muted))
+                                .font(SfFont.mono(14, .regular))
+                                .foregroundStyle(SfPalette.ink)
+                                .textInputAutocapitalization(.never)
+                                .keyboardType(.URL)
+                                .autocorrectionDisabled()
+                                .padding(Sf.rowPadding)
+                                .frame(minHeight: Sf.rowHeight)
+                            if relayError {
+                                RowDivider(inset: false)
+                                GroupRow("Ez nem érvényes cím.", titleColor: SfPalette.negative)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, Sf.gutter)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
             VStack(spacing: 12) {
                 PrimaryButton(title: "QR-kód beolvasása", glyph: .symbol("qrcode.viewfinder")) {
                     if needsRelay {
@@ -291,5 +301,35 @@ struct WelcomeScreen: View {
         .fullScreenCover(isPresented: $pairing) { PairingView() }
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil { pairing = true } }
         .task { await Notifier.requestPermission() }
+    }
+}
+
+/// The welcome hero: the arch with the Anton wordmark standing in it, the eyebrow and the lede.
+private struct WelcomeHero: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ArchStage(height: 300) {
+                VStack(spacing: 6) {
+                    Text("SAFEFRAME")
+                        .font(SfFont.numeral(64))
+                        .tracking(1)
+                        .foregroundStyle(SfPalette.ink)
+                        .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityLabel("SafeFrame")
+                    Eyebrow(text: "Szülő", color: SfPalette.sand)
+                }
+            }
+            Text("Szülői app iPhone-ra. A gyerek androidos telefonján futó SafeFrame-et irányítod innen, végponttól végpontig titkosítva.")
+                .font(SfFont.inter(16)).lineSpacing(4)
+                .foregroundStyle(SfPalette.ink2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 8)
+                .sfEntrance(2)
+            Spacer().frame(height: 22)
+        }
     }
 }

@@ -30,10 +30,13 @@
 | `time_request` | request id, minutes, optional reason from a fixed list, time |
 | `time_answer` | request id, approved, granted minutes |
 | `signal` | category (bullying, grooming, personal data, self-harm, explicit image covered, limit reached, uninstall protection off, screen protection stopped), severity, time |
-| `limits_update` | daily limit, downtime window, category blocks |
+| `limits_update` | daily limit, downtime window, category blocks, always-allowed package names (from 2.17.0 picked on the parent's phone from the child's app list) |
 | `agreement_update` | the agreement rules and confirmation times |
 | `quick_action` | +15 / pause / bedtime, time |
 | `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name, whether the AI screen protection is running |
+| `heartbeat` additions (2.17.0) | which remote features the child app understands (`caps`); the revisions it has applied (`applied`: three times); the limits, AI-protection settings and child-phone settings it really runs (`limitsNow` with the always-allowed package names, `protectionNow`, `settingsNow`); and `device`: yes/no for overlay, notifications, SafeFrame keyboard, uninstall protection, unrestricted battery, location mode (always / foreground / off), family DNS state (running / consent / off), and – only while the detection log is on – whether its upload fails and the last upload time rounded down to 15 minutes. Switches, numbers and package names only: no usage per app, no content |
+| `child_settings` (2.17.0) | parent to child: keyboard nudges on/off, vibration on/off, plate debug on/off, detection log on/off, edit time |
+| `parent_hello` (2.17.0) | parent to family: which remote features the parent app understands, its platform and version, time. Sent after pairing and once a day |
 | `protection_update` | parent to child: AI screen protection on/off, all apps or a list of package names, scan frequency, edit time |
 | `app_list` | child to parent: the launcher apps' package names and names (no usage, no content), so the parent can choose what the screen protection watches; sent when the list changes |
 | `app_list_request` | parent to child: send the app list again |

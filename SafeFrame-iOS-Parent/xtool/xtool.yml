@@ -1,0 +1,15 @@
+version: 1
+bundleID: com.childsafety.parent
+product: SafeFrameParent
+infoPath: Info.plist
+iconPath: Resources/AppIcon.png
+# No entitlements: the app has no extensions, app groups or push (project.yml says the same).
+# Copied into the app bundle root, where Info.plist UIAppFonts finds them.
+resources:
+  - Resources/Fonts/inter.ttf
+  - Resources/Fonts/anton.ttf
+  - Resources/Fonts/jetbrains_mono.ttf
+  # The site's textures (forest background, arch hero), loaded from the bundle root.
+  - Resources/Images/sf_grain.png
+  - Resources/Images/sf_branch.webp
+  - Resources/Images/sf_arch.webp

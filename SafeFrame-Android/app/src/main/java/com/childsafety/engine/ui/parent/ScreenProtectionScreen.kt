@@ -42,7 +42,13 @@ import com.childsafety.engine.ui.theme.Sf
  * independent of the AI protection: neither toggle touches the other.
  */
 @Composable
-fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
+fun ScreenProtectionScreen(
+    actions: AppActions,
+    onBack: () -> Unit,
+    backLabel: String? = null,
+    /** 2.17.0: false when a parent app manages the DNS choice; the child's phone then shows only its status and consent. */
+    chooseDns: Boolean = true
+) {
     val family by com.childsafety.engine.family.FamilyStore.state.collectAsStateWithLifecycle()
     val parent = family.protection
     val running by actions.screenProtectionRunning.collectAsStateWithLifecycle()
@@ -52,7 +58,7 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
     Page(
         title = stringResource(R.string.screen_title),
         subtitle = stringResource(R.string.screen_subtitle),
-        backLabel = stringResource(R.string.tab_settings),
+        backLabel = backLabel ?: stringResource(R.string.tab_settings),
         onBack = onBack
     ) {
         SummaryCard(
@@ -114,6 +120,7 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
         FamilyDnsSection(
             current = parent.familyDns,
             isChild = family.role == com.childsafety.engine.family.DeviceRole.CHILD,
+            showChoice = chooseDns,
             onChoose = { wire ->
                 if (parent.familyDns != wire) {
                     FamilyActions.updateProtection(parent.copy(familyDns = wire))
@@ -177,7 +184,7 @@ fun ScreenProtectionScreen(actions: AppActions, onBack: () -> Unit) {
  * only phone the filter runs on: the parent never gets a VPN consent prompt of their own.
  */
 @Composable
-private fun FamilyDnsSection(current: String, isChild: Boolean, onChoose: (String) -> Unit) {
+internal fun FamilyDnsSection(current: String, isChild: Boolean, onChoose: (String) -> Unit, showChoice: Boolean = true) {
     val context = LocalContext.current
     val running by FamilyDnsService.runningFlow.collectAsStateWithLifecycle()
     // Applying on entry keeps the screen honest: a killed service, a reboot or a revoked consent
@@ -194,7 +201,7 @@ private fun FamilyDnsSection(current: String, isChild: Boolean, onChoose: (Strin
         Triple(DnsProvider.CLOUDFLARE.wire, R.string.dns101_cloudflare_title, R.string.dns101_cloudflare_sub)
     )
 
-    InsetGroup(header = stringResource(R.string.dns101_section_header), footer = stringResource(R.string.dns101_section_footer)) {
+    if (showChoice) InsetGroup(header = stringResource(R.string.dns101_section_header), footer = stringResource(R.string.dns101_section_footer)) {
         options.forEachIndexed { i, (wire, title, sub) ->
             if (i > 0) RowDivider(inset = false)
             GroupRow(
@@ -215,7 +222,7 @@ private fun FamilyDnsSection(current: String, isChild: Boolean, onChoose: (Strin
     // Only the child's phone runs the filter, so only it has a status and a consent to give.
     if (!isChild) return
     val chosen = DnsProvider.from(current) ?: return
-    InsetGroup(footer = stringResource(R.string.dns101_consent_footer)) {
+    InsetGroup(header = if (showChoice) null else stringResource(R.string.dns101_section_header), footer = stringResource(R.string.dns101_consent_footer)) {
         GroupRow(
             title = stringResource(dnsProviderTitle(chosen)),
             subtitle = stringResource(

@@ -61,7 +61,10 @@ public enum WireCodec {
     }
 
     /// `limits` object; the parent names the child, so `childName` travels with it.
-    public static func limits(_ l: Limits, childName: String) -> [String: Any] {
+    /// `withAllowedApps` (1.3.0): add `allowedApps`, picked from the child's own app list — only
+    /// once the child's phone announced `Caps.allowedApps`, so an older child is never sent a list
+    /// it would misread. The old `alwaysAllowed` key stays for older readers (they ignore it).
+    public static func limits(_ l: Limits, childName: String, withAllowedApps: Bool = false) -> [String: Any] {
         var o: [String: Any] = [
             "dailyLimitMinutes": l.dailyLimitMinutes,
             "downtime": schedule(l.downtime),
@@ -74,6 +77,7 @@ public enum WireCodec {
         ]
         let name = cleanChildName(childName)
         if !name.isEmpty { o["childName"] = name }
+        if withAllowedApps { o["allowedApps"] = l.alwaysAllowed.sorted() }
         return o
     }
 
@@ -87,8 +91,56 @@ public enum WireCodec {
         l.school = parseSchedule(o.object("school"), default: l.school)
         if o.has("schoolBlocked") { l.schoolBlocked = Set(JSONBody.strings(o.raw["schoolBlocked"]).compactMap(AppCategory.init(rawValue:))) }
         l.blockedCategories = Set(JSONBody.strings(o.raw["blockedCategories"]).compactMap(AppCategory.init(rawValue:)))
-        l.alwaysAllowed = Set(JSONBody.strings(o.raw["alwaysAllowed"]))
+        // 1.3.0: a child's `limitsNow` names its own apps in `allowedApps`; prefer it.
+        l.alwaysAllowed = Set(JSONBody.strings(o.raw[o.has("allowedApps") ? "allowedApps" : "alwaysAllowed"]).filter { !$0.isEmpty }.prefix(400))
         return l
+    }
+
+    // MARK: 1.3.0 remote control (Android 2.17.0, RemoteControl.swift)
+
+    public static func settings(_ c: ChildSettings) -> [String: Any] {
+        ["keyboardNudges": c.keyboardNudges, "haptics": c.haptics, "plateDebug": c.plateDebug,
+         "detectionLog": c.detectionLog, "revision": c.revision]
+    }
+
+    /// Missing keys keep `base`: a sender never switches something it did not mention.
+    public static func parseSettings(_ o: JSONBody, base: ChildSettings = ChildSettings()) -> ChildSettings {
+        ChildSettings(keyboardNudges: o.bool("keyboardNudges") ?? base.keyboardNudges, haptics: o.bool("haptics") ?? base.haptics,
+                      plateDebug: o.bool("plateDebug") ?? base.plateDebug, detectionLog: o.bool("detectionLog") ?? base.detectionLog,
+                      revision: o.int64("revision") ?? 0)
+    }
+
+    public static func device(_ d: ChildDeviceStatus) -> [String: Any] {
+        var o: [String: Any] = [:]
+        if let v = d.overlay { o["overlay"] = v }
+        if let v = d.notifications { o["notifications"] = v }
+        if let v = d.keyboardEnabled { o["keyboard"] = v }
+        if let v = d.location { o["location"] = v }
+        if let v = d.uninstallProtection { o["uninstallProtection"] = v }
+        if let v = d.batteryUnrestricted { o["battery"] = v }
+        if let v = d.dns { o["dns"] = v }
+        if let v = d.detectionLogFailing { o["detLogFailing"] = v }
+        if let v = d.detectionLogSentAt { o["detLogAt"] = v }
+        return o
+    }
+
+    public static func parseDevice(_ o: JSONBody) -> ChildDeviceStatus {
+        var d = ChildDeviceStatus()
+        d.overlay = o.bool("overlay")
+        d.notifications = o.bool("notifications")
+        d.keyboardEnabled = o.bool("keyboard")
+        d.location = o.string("location").flatMap { ["always", "foreground", "off"].contains($0) ? $0 : nil }
+        d.uninstallProtection = o.bool("uninstallProtection")
+        d.batteryUnrestricted = o.bool("battery")
+        d.dns = o.string("dns").flatMap { ["running", "consent", "off"].contains($0) ? $0 : nil }
+        d.detectionLogFailing = o.bool("detLogFailing")
+        d.detectionLogSentAt = o.int64("detLogAt").flatMap { $0 > 0 ? $0 : nil }
+        return d
+    }
+
+    /// `parent_hello`: platform, version and the features this app manages.
+    public static func hello(versionName: String, at: Int64) -> [String: Any] {
+        ["platform": "ios", "versionCode": 0, "versionName": versionName, "caps": Caps.all.sorted(), "at": at]
     }
 
     public static func protection(_ p: ScreenProtection) -> [String: Any] {

@@ -281,7 +281,62 @@ public struct ParentState: Codable, Hashable, Sendable {
     /// Last successful sync round (millis), for the "frissítve" line.
     public var lastSyncAt: Int64 = 0
 
+    // 1.3.0 (Android 2.17.0): remote control of the child's phone (RemoteControl.swift).
+    /// The child phone's settings as this phone last set or the child last reported them.
+    public var childSettings = ChildSettings()
+    /// This phone's last sent revision per area; 0 = never sent from here.
+    public var sent = SentRevisions()
+    /// What the child's phone reported as applied; nil = it does not report (older than 2.17.0).
+    public var childApplied: AppliedRevisions?
+    /// Features the child's app announced in its heartbeat.
+    public var childCaps: Set<String> = []
+    public var childDevice = ChildDeviceStatus()
+    /// When this phone last told the family what it manages (`parent_hello`).
+    public var helloSentAt: Int64 = 0
+
     public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case childName, limits, agreement, signals, requests, bonusMinutes, bonusDay, pauseUntil, bedtimeFrom
+        case protection, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
+        case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
+        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt
+    }
+
+    /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
+    /// for what it lacks instead of failing — a failed decode would lose the whole family.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v<T: Decodable>(_ k: CodingKeys, _ d: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? d }
+        childName = v(.childName, "")
+        limits = v(.limits, Limits())
+        agreement = v(.agreement, Agreement())
+        signals = v(.signals, [])
+        requests = v(.requests, [])
+        bonusMinutes = v(.bonusMinutes, 0)
+        bonusDay = v(.bonusDay, 0)
+        pauseUntil = v(.pauseUntil, 0)
+        bedtimeFrom = v(.bedtimeFrom, 0)
+        protection = v(.protection, ScreenProtection())
+        childApps = v(.childApps, [])
+        childProtectionRunning = (try? c.decodeIfPresent(Bool.self, forKey: .childProtectionRunning)) ?? nil
+        childUsageAccess = (try? c.decodeIfPresent(Bool.self, forKey: .childUsageAccess)) ?? nil
+        location = (try? c.decodeIfPresent(ChildLocation.self, forKey: .location)) ?? nil
+        signalsSeenAt = v(.signalsSeenAt, 0)
+        child = v(.child, ChildStatus())
+        usedMinutes = v(.usedMinutes, 0)
+        usedDayKey = v(.usedDayKey, 0)
+        notify = v(.notify, NotifyPrefs())
+        places = v(.places, [])
+        insidePlaces = v(.insidePlaces, [])
+        lastSyncAt = v(.lastSyncAt, 0)
+        childSettings = v(.childSettings, ChildSettings())
+        sent = v(.sent, SentRevisions())
+        childApplied = (try? c.decodeIfPresent(AppliedRevisions.self, forKey: .childApplied)) ?? nil
+        childCaps = v(.childCaps, [])
+        childDevice = v(.childDevice, ChildDeviceStatus())
+        helloSentAt = v(.helloSentAt, 0)
+    }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }
     public func openRequest(now: Int64) -> TimeRequest? { requests.first { $0.isOpen(now: now) } }

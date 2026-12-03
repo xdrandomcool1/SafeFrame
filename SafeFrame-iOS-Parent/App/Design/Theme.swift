@@ -1,10 +1,14 @@
 import SwiftUI
+import UIKit
 
-// SafeFrame "burner" design system, the same tokens as the Android app
-// (SafeFrame-Android/app/src/main/java/com/childsafety/engine/ui/theme/Theme.kt, docs/DESIGN_SYSTEM.md):
-// night navy with a blue light curtain and a warm glow at the bottom, glass frames around navy or
-// paper cards, Instrument Serif for big words and numbers, JetBrains Mono for labels, the system
-// sans for rows and buttons, white pill buttons and one coral accent. Dark only.
+// SafeFrame forest design system (1.3.0), the same tokens as the Android app 2.16+
+// (SafeFrame-Android/app/src/main/java/com/childsafety/engine/ui/theme/Theme.kt, docs/DESIGN_SYSTEM.md)
+// and the website (SafeFrame-Backend/web/static/site.css): near-black forest green, off-white ink,
+// sand "paper" cards for the light moments, sage for "on", one terracotta accent, the sandstone
+// arch, an olive-branch shadow and film grain. Inter for everything, Anton for big figures and the
+// wordmark, JetBrains Mono only for codes. Dark only.
+//
+// The old token names (primary, cream, serif …) are kept so every screen reads the new values.
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -19,40 +23,59 @@ extension Color {
 }
 
 enum SfPalette {
-    static let page = Color(hex: 0x03050F)
-    static let deep = Color(hex: 0x0B0D14)
-    static let card = Color(hex: 0x0D1530)
-    static let sheet = Color(hex: 0x11141C)
-    static let raised = Color(argb: 0x1AFFFFFF)
+    // The forest (site --night, --night-2, --forest).
+    static let page = Color(hex: 0x0E1310)
+    static let deep = Color(hex: 0x121914)
+    static let forest = Color(hex: 0x18211B)
+    static let cardTop = Color(hex: 0x1F2A23)
+    static let card = Color(hex: 0x151C17)
+    static let sheet = Color(hex: 0x141B16)
+    static let raised = Color(argb: 0x14F1EDE3)
 
-    static let ink = Color(hex: 0xEEF0F5)
-    static let ink2 = Color(hex: 0xC5CCE0)
-    static let muted = Color(hex: 0x8A93A8)
-    static let hairline = Color(argb: 0x14EEF0F5)
-    static let line2 = Color(argb: 0x2EEEF0F5)
+    static let ink = Color(hex: 0xF1EDE3)
+    static let ink2 = Color(hex: 0xBDBAB0)
+    static let muted = Color(hex: 0x97968E)
+    static let hairline = Color(argb: 0x24F1EDE3)
+    static let line2 = Color(argb: 0x33F1EDE3)
 
-    static let primary = Color(hex: 0xFF8A5C)
-    static let onPrimary = Color(hex: 0x2A1006)
-    static let button = Color.white
-    static let onButton = Color(hex: 0x0B0D14)
+    // Accent: terracotta. The primary action is the darker terra with near-white text (4.9 : 1).
+    static let terra = Color(hex: 0xC96F4F)
+    static let terraButton = Color(hex: 0xA8543A)
+    static let onTerra = Color(hex: 0xFFFAF3)
+    static let primary = terra
+    static let onPrimary = onTerra
 
-    static let positive = Color(hex: 0x7BE0B0)
-    static let attention = Color(hex: 0xFFB86B)
-    static let negative = Color(hex: 0xFF7B7B)
+    static let sage = Color(hex: 0x6B7F5B)
+    static let sageLight = Color(hex: 0xA3B58F)
+    static let sand = Color(hex: 0xD9C9B2)
+    static let sand2 = Color(hex: 0xE9DFCF)
+    static let sandLight = Color(hex: 0xE9D3AA)
 
-    static let cream = Color(argb: 0xF0FFF8F2)
-    static let paperInk = Color(hex: 0x21140C)
-    static let paperSec = Color(hex: 0x6E4A35)
-    static let stamp = Color(hex: 0xB0380C)
+    /// Secondary filled pills and the selected tab.
+    static let button = Color(hex: 0xF1EDE3)
+    static let onButton = Color(hex: 0x0E1310)
 
-    static let curtainBlue = Color(hex: 0x3B6CFF)
-    static let curtainLight = Color(hex: 0x8DB4FF)
-    static let glow = Color(hex: 0xFF8A5C)
+    static let positive = sageLight
+    static let attention = Color(hex: 0xE2B56A)
+    static let negative = Color(hex: 0xE8806E)
+
+    // Paper (sand card): the light moments.
+    static let cream = Color(hex: 0xF7F3EA)
+    static let creamBottom = Color(hex: 0xEDE5D5)
+    static let paperInk = Color(hex: 0x2E3A2F)
+    static let paperSec = Color(hex: 0x4A574A)
+    static let paperMuted = Color(hex: 0x5C6A55)
+    static let stamp = terraButton
+
+    // Light pools on the page (sage top left, sand top right, terra low).
+    static let curtainBlue = sage
+    static let curtainLight = sand
+    static let glow = terra
 
     static let plate = Color.black
 }
 
-/// Colours for the current surface: navy by default, brown ink inside paper cards.
+/// Colours for the current surface: forest by default, green-brown ink inside sand cards.
 struct SfColors {
     let surface: Color
     let raised: Color
@@ -68,14 +91,14 @@ struct SfColors {
     let isDark: Bool
 
     static let night = SfColors(surface: SfPalette.card, raised: SfPalette.raised, ink: SfPalette.ink, secondary: SfPalette.ink2,
-                                muted: SfPalette.muted, separator: SfPalette.hairline, accent: SfPalette.primary,
-                                onAccent: SfPalette.onPrimary, ok: SfPalette.positive, attention: SfPalette.attention,
+                                muted: SfPalette.muted, separator: SfPalette.hairline, accent: SfPalette.terra,
+                                onAccent: SfPalette.onTerra, ok: SfPalette.sageLight, attention: SfPalette.attention,
                                 serious: SfPalette.negative, isDark: true)
 
-    static let paper = SfColors(surface: SfPalette.cream, raised: Color(argb: 0x1421140C), ink: SfPalette.paperInk,
-                                secondary: SfPalette.paperSec, muted: Color(hex: 0x8A6A55), separator: Color(argb: 0x1A21140C),
-                                accent: SfPalette.stamp, onAccent: .white, ok: Color(hex: 0x1F7A4D), attention: Color(hex: 0xB4530A),
-                                serious: Color(hex: 0xB42318), isDark: false)
+    static let paper = SfColors(surface: SfPalette.cream, raised: Color(hex: 0xECE4D4), ink: SfPalette.paperInk,
+                                secondary: SfPalette.paperSec, muted: SfPalette.paperMuted, separator: Color(argb: 0x1F2E3A2F),
+                                accent: SfPalette.terraButton, onAccent: SfPalette.onTerra, ok: Color(hex: 0x4E6B3C),
+                                attention: Color(hex: 0x8A5A12), serious: Color(hex: 0xA3321F), isDark: false)
 }
 
 private struct SfColorsKey: EnvironmentKey { static let defaultValue = SfColors.night }
@@ -89,66 +112,104 @@ extension EnvironmentValues {
 
 enum Sf {
     static let gutter: CGFloat = 20
-    static let groupGap: CGFloat = 24
+    static let groupGap: CGFloat = 26
     static let rowPadding: CGFloat = 16
     static let rowHeight: CGFloat = 56
     static let minTouch: CGFloat = 48
 
-    static let frameRadius: CGFloat = 28
-    static let cardRadius: CGFloat = 18
-    static let tileRadius: CGFloat = 20
+    static let frameRadius: CGFloat = 26
+    static let cardRadius: CGFloat = 22
+    static let tileRadius: CGFloat = 22
     static let iconTileRadius: CGFloat = 12
 }
 
-/// Fonts. Instrument Serif and JetBrains Mono are bundled (OFL, Resources/Fonts) and registered
-/// through UIAppFonts; the interface text is the system sans, like Android's default.
+/// Fonts. Inter (variable) and Anton are bundled (OFL, Resources/Fonts, licences beside them) and
+/// registered through UIAppFonts; both cover ő, ű, Ő, Ű. If a font is missing, the system font of
+/// the same weight is used, so nothing ever renders blank.
 enum SfFont {
-    static func serif(_ size: CGFloat, italic: Bool = false) -> Font {
-        .custom(italic ? "InstrumentSerif-Italic" : "InstrumentSerif-Regular", fixedSize: size)
+    static let interAvailable = UIFont(name: "Inter-Regular", size: 12) != nil || UIFont(name: "Inter", size: 12) != nil
+    static let antonAvailable = UIFont(name: "Anton-Regular", size: 12) != nil
+
+    static func inter(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        interAvailable ? .custom("Inter", fixedSize: size).weight(weight) : .system(size: size, weight: weight)
     }
+
+    /// Display headline: Inter semibold-heavy (site weight 650), tight tracking applied by the caller.
+    static func display(_ size: CGFloat) -> Font { inter(size, .semibold) }
+
+    /// Big condensed figures and the wordmark.
+    static func numeral(_ size: CGFloat) -> Font {
+        antonAvailable ? .custom("Anton-Regular", fixedSize: size) : .system(size: size, weight: .black).width(.condensed)
+    }
+
+    /// Kept name from 1.2 (was Instrument Serif): now the Inter display face.
+    static func serif(_ size: CGFloat, italic: Bool = false) -> Font { display(size) }
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
         .custom("JetBrains Mono", fixedSize: size).weight(weight)
     }
 
-    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight)
+    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { inter(size, weight) }
+
+    static let displaySmall = display(38)
+    static let headlineSmall = display(26)
+    static let titleMedium = inter(16, .medium)
+    static let bodyLarge = inter(15)
+    static let bodyMedium = inter(14)
+    static let bodySmall = inter(13)
+    static let labelLarge = inter(15, .semibold)
+    static let labelMedium = inter(12, .medium)
+    static let labelSmall = inter(11, .semibold)
+    /// Upper-case tracked label ("JELZÉSEK"); use with `.textCase(.uppercase).tracking(1.8)`.
+    static let label = inter(12, .medium)
+}
+
+/// The icon set, as SF Symbols (the xtool build has no asset catalog; Symbols also follow Dynamic
+/// Type and bold text). Names follow the Android glyphs they replace.
+enum SfIcon: String {
+    case sun, hourglass, hourglass16, doc, gear, eye, clock, check, check16, plus, plus26, minus26, pause, moon, chat
+    case chat16, id, book16, music16, send, phone, chevron, pin
+
+    var symbol: String {
+        switch self {
+        case .sun: "sun.max"
+        case .hourglass, .hourglass16: "hourglass"
+        case .doc: "doc.text"
+        case .gear: "gearshape"
+        case .eye: "eye"
+        case .clock: "clock"
+        case .check, .check16: "checkmark"
+        case .plus, .plus26: "plus"
+        case .minus26: "minus"
+        case .pause: "pause"
+        case .moon: "moon"
+        case .chat, .chat16: "bubble.left"
+        case .id: "person.text.rectangle"
+        case .book16: "book"
+        case .music16: "music.note"
+        case .send: "square.and.arrow.up"
+        case .phone: "iphone.gen3"
+        case .chevron: "chevron.right"
+        case .pin: "mappin.and.ellipse"
+        }
     }
 
-    // The Material type scale the Android screens use, by name.
-    static let displaySmall = serif(44)
-    static let headlineSmall = serif(28)
-    static let titleMedium = sans(16, .medium)
-    static let bodyLarge = sans(15)
-    static let bodyMedium = sans(13)
-    static let bodySmall = mono(12, .regular)
-    static let labelLarge = sans(15, .medium)
-    static let labelMedium = mono(12, .medium)
-    static let labelSmall = mono(11, .medium)
-    /// Section label ("• Jelzések").
-    static let label = mono(13, .medium)
+    var image: Image { Image(systemName: symbol) }
 }
 
-/// The Figma icon set (Android res/drawable/sf_ic_*), as template SVGs in the asset catalog.
-enum SfIcon: String {
-    case sun = "sf.sun", hourglass = "sf.hourglass", hourglass16 = "sf.hourglass_16", doc = "sf.doc", gear = "sf.gear"
-    case eye = "sf.eye", clock = "sf.clock", check = "sf.check", check16 = "sf.check_16", plus = "sf.plus"
-    case plus26 = "sf.plus_26", minus26 = "sf.minus_26", pause = "sf.pause", moon = "sf.moon", chat = "sf.chat"
-    case chat16 = "sf.chat_16", id = "sf.id", book16 = "sf.book_16", music16 = "sf.music_16", send = "sf.send"
-    case phone = "sf.phone", chevron = "sf.chev", pin = "sf.pin"
-
-    var image: Image { Image(rawValue) }
-}
-
-/// An icon: one of the Figma glyphs, or an SF Symbol where Android uses a Material icon.
+/// An icon: one of the named glyphs, or any SF Symbol.
 enum Glyph {
     case sf(SfIcon)
     case symbol(String)
 
-    @ViewBuilder func view(size: CGFloat) -> some View {
+    var name: String {
         switch self {
-        case .sf(let i): i.image.resizable().renderingMode(.template).scaledToFit().frame(width: size, height: size)
-        case .symbol(let s): Image(systemName: s).font(.system(size: size * 0.82, weight: .regular)).frame(width: size, height: size)
+        case .sf(let i): i.symbol
+        case .symbol(let s): s
         }
+    }
+
+    @ViewBuilder func view(size: CGFloat) -> some View {
+        Image(systemName: name).font(.system(size: size * 0.8, weight: .regular)).frame(width: size, height: size)
     }
 }

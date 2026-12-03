@@ -252,3 +252,68 @@ A parent phone can keep a code-locked copy of the family key on the relay
    `POST /accounts/restore {familyId, proof}`. The relay checks SHA-256(proof) against the
    verifier, removes the account's other parent devices from the family and adds this one.
 
+
+## 8. Remote management of the child's phone (2.17.0, iOS parent 1.3.0)
+
+From 2.17.0 everything the child phone's parent mode used to set is set from the parent's phone.
+It all travels inside the §4 envelopes; the relay sees nothing new and needs no change (relay
+1.11.x). Every key below is optional in both directions: a missing key means "not reported",
+never "off", and unknown keys and message types are ignored. Shared vectors:
+`docs/test-vectors/remote-control.json` (Kotlin `RemoteControlTest`, Swift `RemoteControlTests`).
+
+**Capabilities (`caps`).** A peer announces the remote features it understands:
+`child_settings`, `allowed_apps`, `applied_report`. Unknown names are ignored.
+
+**`parent_hello`** (parent → family), after pairing and once a day (Android also right after an app update):
+
+```json
+{"platform": "ios", "versionCode": 0, "versionName": "1.3.0",
+ "caps": ["allowed_apps", "applied_report", "child_settings"], "at": 1764763200000}
+```
+
+The child keeps the caps. While no parent has announced `child_settings` + `allowed_apps`
+(`Caps.parentManagesChild`), the child's PIN area keeps the old local switches as a fallback. One
+managing parent is enough: an older second parent (no hello) never brings the fallback back.
+
+**`child_settings`** (parent → child), newest `revision` (the parent's edit time) wins:
+
+```json
+{"settings": {"keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": false,
+              "revision": 1764763200000}}
+```
+
+A second parent phone mirrors a newer revision so both parents show the same switches. A missing
+key keeps the child's current value.
+
+**`limits_update`** gains `revision` (body level, the edit time) and, only for a child that
+announced `allowed_apps`, `limits.allowedApps`: always-allowed package names picked from the
+child's own `app_list`. The 2.16 `alwaysAllowed` key is still written for older readers, but a
+2.17 child never reads it (a 2.16 parent's list could name apps the parent never saw). A child
+without `allowed_apps` is never sent `allowedApps`; the parent's picker says to update the child.
+
+**`heartbeat` report** (child → parent), added to the existing heartbeat body:
+
+| Key | Meaning |
+| --- | --- |
+| `caps` | the child app's capabilities |
+| `applied` | `{limits, protection, settings}`: the newest revision of each the child has applied |
+| `limitsNow` | the limits the child runs, `allowedApps` included |
+| `protectionNow` | the AI protection the child runs (watched apps under `apps`) |
+| `settingsNow` | the child-phone settings it runs |
+| `device` | `overlay`, `notifications`, `keyboard`, `uninstallProtection`, `battery` (booleans); `location` (`always`/`foreground`/`off`); `dns` (`running`/`consent`/`off`); `detLogFailing`, `detLogAt` (15-minute resolution) only while the detection log is on |
+
+The parent adopts `limitsNow` / `protectionNow` / `settingsNow` only for an area where its own
+last edit is not pending, so an edit made while the child is offline is never overwritten by the
+child's older values. Child names and `limitMinutes` are not adopted while limits are pending.
+
+**Applied / pending.** The parent keeps the revision it last sent per area. Its screens show:
+APPLIED (nothing sent, or `applied ≥ sent`), PENDING (`applied < sent`, with when the child was
+last seen), UNCONFIRMED (the child sends heartbeats without `applied`: an app older than 2.17.0),
+UNSUPPORTED (child settings to a child that cannot take them). "Child is older" means heartbeats
+arrive with a `versionCode` but no `applied`.
+
+**Mixed versions.** 2.16 child + 2.17/1.3 parent: limits and protection work as before and show
+"cannot confirm"; child settings and the allowed-apps picker are disabled with "update the child".
+2.17 child + 2.16 parent or iOS 1.2: no `parent_hello` arrives, so the child keeps its local
+fallback switches and its own always-allowed list; `child_settings` is never sent. Both 2.17: the
+child's PIN area shows only what is bound to that phone.

@@ -6,6 +6,7 @@ import SwiftUI
 struct LimitsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var aiOpen = false
+    @State private var allowedOpen = false
     @State private var preset: AgePreset?
     @State private var editingTime: TimeField?
 
@@ -23,6 +24,8 @@ struct LimitsScreen: View {
     var body: some View {
         if aiOpen {
             AiProtectionScreen { aiOpen = false }
+        } else if allowedOpen {
+            AllowedAppsScreen { allowedOpen = false }
         } else {
             page
         }
@@ -40,6 +43,8 @@ struct LimitsScreen: View {
         let l = s.limits
         let p = s.protection
         return Page(title: "Korlátok") {
+            ApplyStatusLine(area: .limits)
+
             InsetGroup(header: "Képernyővédelem", footer: "Melyik appokban és milyen gyakran nézze az AI a gyerek képernyőjét.") {
                 GroupRow("AI képernyővédelem",
                          subtitle: p.enabled ? "\(Labels.frequency(p.frequency).title) · \(p.allApps ? "Minden app" : Labels.apps(p.watchedApps.count))" : nil,
@@ -76,6 +81,12 @@ struct LimitsScreen: View {
                     RowDivider(inset: false)
                     LimitPresets(current: l.weekendLimitMinutes) { m in edit { $0.weekendLimitMinutes = m } }
                 }
+            }
+
+            InsetGroup(header: "Mindig engedélyezett", footer: "Ezek az appok a keret, a pihenőidő és a szünet alatt is megnyílnak. A telefonhívás mindig működik.") {
+                GroupRow("Mindig engedélyezett appok", subtitle: s.childTakesAllowedApps ? nil : "A gyerek appját frissíteni kell hozzá",
+                         glyph: .symbol("checkmark.seal"), value: l.alwaysAllowed.isEmpty ? "Nincs" : Labels.apps(l.alwaysAllowed.count),
+                         showChevron: true, action: { allowedOpen = true })
             }
 
             InsetGroup(header: "Pihenőidő", footer: "Ilyenkor csak a mindig engedélyezett appok nyílnak meg, és a telefonhívás.") {
@@ -277,6 +288,7 @@ struct AiProtectionScreen: View {
         Page(title: "AI képernyővédelem",
              subtitle: "A gyerek telefonján egy AI modell fekete takarással eltakarja a felnőtt tartalmat, más appok felett is.",
              backLabel: "Korlátok", onBack: onBack) {
+            ApplyStatusLine(area: .protection)
             HealthCard(state: s)
 
             SurfaceCard(paper: true, padding: .all(16)) {
@@ -485,5 +497,66 @@ struct Checkbox: View {
             .frame(width: 18, height: 18)
             .padding(.leading, 12)
             .accessibilityHidden(true)
+    }
+}
+
+/// Korlátok → "Mindig engedélyezett appok" (1.3.0, formerly only in the child's parent mode): picked
+/// from the child's own app list. Sent as `allowedApps` only to a child that announced it can take
+/// it; an older child keeps its own list and this page says so instead of pretending.
+private struct AllowedAppsScreen: View {
+    @Environment(AppModel.self) private var model
+    let onBack: () -> Void
+    @State private var query = ""
+
+    var body: some View {
+        let s = model.state
+        let l = s.limits
+        Page(title: "Mindig engedélyezett",
+             subtitle: "Ezek az appok a keret, a pihenőidő és a szünet alatt is megnyílnak a gyerek telefonján.",
+             backLabel: "Korlátok", onBack: onBack) {
+            ApplyStatusLine(area: .limits)
+            if !s.childTakesAllowedApps {
+                InsetGroup {
+                    GroupRow("Frissítsd a gyerek appját",
+                             subtitle: "A gyerek telefonján 2.17-nél régebbi app fut, ezért ez a lista még nem állítható innen. Addig a gyerek telefonján, a szülői módban állítható.",
+                             glyph: .symbol("arrow.down.app"), iconTint: SfPalette.attention)
+                }
+            } else {
+                if s.childApps.count > 8 {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(SfPalette.ink2)
+                        TextField("", text: $query, prompt: Text("Keresés az appok között").foregroundStyle(SfPalette.ink2))
+                            .foregroundStyle(SfPalette.ink)
+                            .autocorrectionDisabled()
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 56)
+                    .sfFrame(radius: Sf.cardRadius)
+                    .padding(.bottom, Sf.groupGap)
+                }
+                let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+                let shown = s.childApps.filter { q.isEmpty || $0.label.lowercased().contains(q) }
+                    .sorted { (l.alwaysAllowed.contains($0.packageName) ? 0 : 1, $0.label.lowercased()) < (l.alwaysAllowed.contains($1.packageName) ? 0 : 1, $1.label.lowercased()) }
+                InsetGroup(footer: "A gyerek telefonjáról csak az appok neve jön át, az nem, mit csinál bennük.") {
+                    if s.childApps.isEmpty {
+                        GroupRow("Még nem érkezett applista a gyerek telefonjáról.")
+                    } else if shown.isEmpty {
+                        GroupRow("Nincs ilyen nevű app")
+                    }
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { pair in
+                        if pair.offset > 0 { RowDivider(inset: false) }
+                        let app = pair.element
+                        let on = l.alwaysAllowed.contains(app.packageName)
+                        GroupRow(app.label, action: {
+                            var n = model.state.limits
+                            if on { n.alwaysAllowed.remove(app.packageName) } else { n.alwaysAllowed.insert(app.packageName) }
+                            model.updateLimits(n)
+                        }, trailing: { Checkbox(checked: on) })
+                    }
+                    RowDivider(inset: false)
+                    GroupRow("Applista frissítése a gyerek telefonjáról", glyph: .symbol("arrow.clockwise"), action: { model.requestAppList() })
+                }
+            }
+        }
     }
 }

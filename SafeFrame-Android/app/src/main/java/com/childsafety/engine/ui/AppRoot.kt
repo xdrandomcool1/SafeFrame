@@ -51,6 +51,7 @@ import com.childsafety.engine.ui.child.ChildTodayScreen
 import com.childsafety.engine.ui.child.TransparencyScreen
 import com.childsafety.engine.ui.onboarding.OnboardingFlow
 import com.childsafety.engine.ui.parent.AgreementScreen
+import com.childsafety.engine.ui.parent.ChildAdminScreen
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
@@ -107,7 +108,6 @@ fun AppRoot(actions: AppActions) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val parentView = state.role == DeviceRole.PARENT || parentUnlocked
     when {
         unlocking -> ScreenBackground {
             BackHandler { unlocking = false }
@@ -117,13 +117,19 @@ fun AppRoot(actions: AppActions) {
                 onCancel = { unlocking = false }
             )
         }
-        parentView -> TabbedApp(
+        state.role == DeviceRole.PARENT -> TabbedApp(
             tabs = ParentTabs,
             state = state,
             actions = actions,
-            onLeaveParentMode = if (state.role == DeviceRole.CHILD) ({ parentUnlocked = false }) else null,
+            onLeaveParentMode = null,
             onOpenParentMode = {}
         )
+        // 2.17.0: the child's phone no longer has the parent tabs. The rules are set on the parent's
+        // phone; behind the PIN only what is bound to this phone stays (ChildAdminScreen).
+        parentUnlocked -> ScreenBackground {
+            BackHandler { parentUnlocked = false }
+            ChildAdminScreen(state, actions, onLeave = { parentUnlocked = false })
+        }
         else -> TabbedApp(
             tabs = ChildTabs,
             state = state,

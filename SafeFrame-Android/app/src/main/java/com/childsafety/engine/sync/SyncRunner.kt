@@ -34,30 +34,29 @@ object SyncRunner {
         if (!FamilySync.isConfigured) return true
         val prefs = app.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
 
-        if (FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.CHILD) {
+        val isChild = FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.CHILD
+        if (isChild) {
             val last = prefs.getLong("last_signal_sent_at", 0L)
             prefs.edit().putLong("last_signal_sent_at", FamilyActions.sendNewSignals(last)).apply()
-            val usage = UsageRepository(app)
-            val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
-            val (battery, charging) = battery(app)
-            FamilyActions.heartbeat(
-                used, week(prefs, usage, used), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
-                protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
-                usageAccess = usage.hasAccess(), batteryPct = battery, charging = charging
-            )?.let { (fp, at) ->
-                prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
-            }
-            sendAppListIfDue(app, prefs, usage)
+            heartbeat(app, prefs)
+            sendAppListIfDue(app, prefs, UsageRepository(app))
         }
+        if (FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.PARENT) helloIfDue(prefs)
 
         var changed = false
         var protectionChanged = false
         var appListRequested = false
+        // 2.17.0: a parent change was applied this round, so the child confirms it in the same round.
+        var applied = false
         val ok = FamilySync.runSync { incoming ->
             val effect = FamilyActions.handle(incoming, usage = { used, _ -> ParentUsage.save(app, used) })
             if (effect is FamilyActions.Effect.PinUpdate) PinSync.receive(app, effect)
             if (effect is FamilyActions.Effect.ProtectionChanged) protectionChanged = true
             if (effect is FamilyActions.Effect.AppListRequested) appListRequested = true
+            if (effect is FamilyActions.Effect.ChildSettingsChanged) ChildDeviceProbe.applySettings(app, effect.settings)
+            if (effect is FamilyActions.Effect.ProtectionChanged || effect is FamilyActions.Effect.ChildSettingsChanged ||
+                effect == FamilyActions.Effect.LimitsChanged
+            ) applied = true
             changed = true
             SyncNotifications.show(app, effect)
         }
@@ -67,9 +66,50 @@ object SyncRunner {
             sendAppListIfDue(app, prefs, UsageRepository(app))
             FamilySync.syncNow()
         }
+        if (applied && isChild) {
+            // The heartbeat's fingerprint changed (applied revisions), so it goes out now, not in 15 minutes.
+            heartbeat(app, prefs)
+            FamilySync.flushOnly()
+        }
         if (changed) com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app)
         if (ok && FamilySync.isPaired) prefs.edit().putLong("last_sync_ok", System.currentTimeMillis()).apply()
         return ok
+    }
+
+    /** Child phone: today's minutes plus (2.17.0) what this phone applied and how it is set up. */
+    private fun heartbeat(app: Context, prefs: android.content.SharedPreferences) {
+        val usage = UsageRepository(app)
+        val used = if (usage.hasAccess()) usage.today().totalMinutes else 0
+        val (battery, charging) = battery(app)
+        val s = FamilyStore.state.value
+        val report = runCatching {
+            FamilyActions.childReport(s, ChildDeviceProbe.settings(app, s), ChildDeviceProbe.device(app, s))
+        }.getOrNull()
+        FamilyActions.heartbeat(
+            used, week(prefs, usage, used), prefs.getString("hb_fp", null), prefs.getLong("hb_at", 0L),
+            protectionRunning = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
+            usageAccess = usage.hasAccess(), batteryPct = battery, charging = charging, report = report
+        )?.let { (fp, at) ->
+            prefs.edit().putString("hb_fp", fp).putLong("hb_at", at).apply()
+        }
+    }
+
+    /**
+     * 2.17.0, parent phone: `parent_hello` after pairing, after an update and then once a day, so
+     * the child phone knows this parent manages its settings remotely.
+     */
+    private fun helloIfDue(prefs: android.content.SharedPreferences) {
+        val now = System.currentTimeMillis()
+        val vc = com.childsafety.engine.BuildConfig.VERSION_CODE
+        if (prefs.getInt(KEY_HELLO_VC, 0) == vc && now - prefs.getLong(KEY_HELLO_AT, 0L) in 0 until HELLO_EVERY_MS) return
+        FamilyActions.parentHello(now)
+        prefs.edit().putInt(KEY_HELLO_VC, vc).putLong(KEY_HELLO_AT, now).apply()
+    }
+
+    /** After a new pairing the hello goes out again in the next round. */
+    fun resetHello(context: Context) {
+        context.applicationContext.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
+            .edit().remove(KEY_HELLO_AT).remove(KEY_HELLO_VC).apply()
     }
 
     /**
@@ -120,4 +160,7 @@ object SyncRunner {
     private const val KEY_APPS_FP = "apps_fp"
     private const val KEY_APPS_AT = "apps_at"
     private const val APPS_CHECK_MS = 10 * 60_000L
+    private const val KEY_HELLO_AT = "hello_at"
+    private const val KEY_HELLO_VC = "hello_vc"
+    private const val HELLO_EVERY_MS = 24 * 60 * 60_000L
 }

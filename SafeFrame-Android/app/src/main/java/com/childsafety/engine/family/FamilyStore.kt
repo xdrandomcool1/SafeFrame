@@ -189,6 +189,15 @@ object FamilyStore {
         put("coveredDay", s.coveredDay)
         put("notify", JSONObject().put("quiet", s.notify.quietHours).put("high", s.notify.onlyHigh))
         put("haptics", s.haptics)
+        // 2.17.0: remote control of the child phone (family/RemoteControl.kt).
+        put("childSettings", com.childsafety.engine.sync.FamilyActions.settingsJson(s.childSettings))
+        put("sent", JSONObject().put("l", s.sent.limits).put("p", s.sent.protection).put("s", s.sent.settings))
+        s.childApplied?.let { put("applied", JSONObject().put("l", it.limits).put("p", it.protection).put("s", it.settings)) }
+        put("childCaps", JSONArray(s.childCaps.sorted()))
+        put("childDevice", com.childsafety.engine.sync.FamilyActions.deviceJson(s.childDevice))
+        put("appliedLimitsRev", s.appliedLimitsRev)
+        put("parentCaps", JSONArray(s.parentCaps.sorted()))
+        put("parentSeenAt", s.parentSeenAt)
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -276,7 +285,18 @@ object FamilyStore {
                     radiusM = p.optDouble("r", Geofence.DEFAULT_RADIUS_M)
                 )
             }.filter { it.latitude.isFinite() && it.longitude.isFinite() },
-            insidePlaces = o.optJSONArray("inside").strings().toSet()
+            insidePlaces = o.optJSONArray("inside").strings().toSet(),
+            // 2.17.0: a file from an older build has none of these keys; the defaults mean
+            // "nothing sent, nothing confirmed", which is what such a file meant.
+            childSettings = o.optJSONObject("childSettings")?.let { com.childsafety.engine.sync.FamilyActions.parseSettings(it) }
+                ?: ChildSettings(keyboardNudges = o.optBoolean("nudges", true), haptics = o.optBoolean("haptics", true)),
+            sent = o.optJSONObject("sent")?.let { SentRevisions(it.optLong("l"), it.optLong("p"), it.optLong("s")) } ?: SentRevisions(),
+            childApplied = o.optJSONObject("applied")?.let { AppliedRevisions(it.optLong("l"), it.optLong("p"), it.optLong("s")) },
+            childCaps = o.optJSONArray("childCaps").strings().toSet(),
+            childDevice = o.optJSONObject("childDevice")?.let { com.childsafety.engine.sync.FamilyActions.parseDevice(it) } ?: ChildDeviceStatus(),
+            appliedLimitsRev = o.optLong("appliedLimitsRev"),
+            parentCaps = o.optJSONArray("parentCaps").strings().toSet(),
+            parentSeenAt = o.optLong("parentSeenAt")
         )
     }
 

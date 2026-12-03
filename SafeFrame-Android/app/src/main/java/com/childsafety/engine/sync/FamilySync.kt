@@ -120,6 +120,7 @@ object FamilySync {
         familyLoaded = true
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
+        SyncRunner.resetHello(app) // 2.17.0: a parent tells the (new) family what it manages
         syncNow()
     }
 
@@ -143,6 +144,14 @@ object FamilySync {
         runCatching { e.flush() } // a malformed relay answer must not kill the worker
         if (family == null) return true
         return runCatching { e.pull(handle); true }.getOrDefault(false)
+    }
+
+    /** 2.17.0: delivers what this round queued (the child's confirmation heartbeat), no pull. */
+    fun flushOnly() {
+        ensureReady()
+        val e = engine ?: return
+        if (family == null) return
+        runCatching { e.flush() }
     }
 
     fun register(pushToken: String? = null) {

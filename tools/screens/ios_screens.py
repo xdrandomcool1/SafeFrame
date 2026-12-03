@@ -3,7 +3,7 @@
 Android parent screens (android_screens.py). Usage: ios_screens.py <App.app> <out dir>.
 
 The app reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab picks
-the tab, -sfPage ai opens the AI protection page, -sfScrollBottom YES shows the end of a page.
+the tab, -sfPage ai opens the AI protection page, -sfPage child the child's phone page, -sfScrollBottom YES shows the end of a page.
 """
 import json
 import subprocess
@@ -51,4 +51,5 @@ shot("15-beallitasok", 6, "-sfTab", "settings")
 shot("16-beallitasok-vege", 6, "-sfTab", "settings", "-sfScrollBottom", "YES")
 shot("20-ai-vedelem", 6, "-sfTab", "limits", "-sfPage", "ai")
 shot("21-ai-vedelem-vege", 6, "-sfTab", "limits", "-sfPage", "ai", "-sfScrollBottom", "YES")
+shot("22-gyerek-telefonja", 6, "-sfTab", "settings", "-sfPage", "child")
 print("done")

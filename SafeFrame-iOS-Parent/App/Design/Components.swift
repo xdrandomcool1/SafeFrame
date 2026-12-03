@@ -3,56 +3,73 @@ import SwiftUI
 
 // The Android components (ui/components/Components.kt) in SwiftUI, same sizes and colours.
 
-/// Scrollable page: a sub-page back row, mono eyebrow, serif title (44), mono subtitle, content.
+/// Scrollable page (Android `Page`): back pill on sub-pages, upper-case eyebrow on a terracotta
+/// rule, a tight Inter headline, the lede, then the content. The header drifts up a little slower
+/// than the content while scrolling (parallax, off with Reduce Motion / Low Power Mode).
 struct Page<Content: View, Trailing: View>: View {
     let title: String
     var subtitle: String?
     var eyebrow: String?
-    var titleSize: CGFloat = 44
+    var titleSize: CGFloat = 40
     var backLabel: String?
     var onBack: (() -> Void)?
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
+        let still = reduce || MotionPolicy.shared.lowPower
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let onBack {
-                    Button(action: onBack) {
-                        HStack(spacing: 2) {
-                            Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium))
-                            Text(backLabel ?? "").font(SfFont.bodyLarge)
-                        }
-                        .foregroundStyle(SfPalette.ink)
-                        .frame(minHeight: Sf.minTouch)
-                        .padding(.trailing, 12)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
-                } else {
-                    Spacer().frame(height: 24)
-                }
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let eyebrow { Text(eyebrow).font(SfFont.label).foregroundStyle(SfPalette.ink2) }
-                        Text(title)
-                            .font(SfFont.serif(titleSize))
-                            .tracking(-titleSize * 0.015)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let onBack {
+                        Button { Haptics.tap(); onBack() } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold))
+                                Text(backLabel ?? "").font(SfFont.inter(14, .medium))
+                            }
                             .foregroundStyle(SfPalette.ink)
-                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 38)
+                            .sfGlass(in: Capsule(), interactive: true)
+                            .frame(minHeight: Sf.minTouch)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        .accessibilityLabel("Vissza: \(backLabel ?? "")")
+                        Spacer().frame(height: 10)
+                    } else {
+                        Spacer().frame(height: 22)
                     }
-                    Spacer(minLength: 8)
-                    trailing
+                    if let eyebrow { Eyebrow(text: eyebrow).padding(.bottom, 10) }
+                    HStack(alignment: .center) {
+                        Text(title)
+                            .font(SfFont.display(titleSize))
+                            .tracking(-titleSize * 0.045)
+                            .foregroundStyle(SfPalette.ink)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
+                        trailing
+                    }
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(SfFont.inter(15))
+                            .lineSpacing(4)
+                            .foregroundStyle(SfPalette.ink2)
+                            .padding(.top, 10)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let subtitle {
-                    Text(subtitle)
-                        .font(SfFont.mono(13, .regular))
-                        .lineSpacing(5)
-                        .foregroundStyle(SfPalette.ink2)
-                        .padding(.top, 12)
+                .sfEntrance(0)
+                .visualEffect { c, proxy in
+                    let up: CGFloat = max(-proxy.frame(in: .scrollView).minY, 0)
+                    let fade: Double = Double(min(up / 220, 0.6))
+                    return c.offset(y: still ? 0 : up * 0.35).opacity(still ? 1 : 1 - fade)
                 }
-                Spacer().frame(height: 20)
+                Spacer().frame(height: 22)
                 content
             }
             .padding(.horizontal, Sf.gutter)
@@ -67,23 +84,37 @@ struct Page<Content: View, Trailing: View>: View {
 }
 
 extension Page where Trailing == EmptyView {
-    init(title: String, subtitle: String? = nil, eyebrow: String? = nil, titleSize: CGFloat = 44,
+    init(title: String, subtitle: String? = nil, eyebrow: String? = nil, titleSize: CGFloat = 40,
          backLabel: String? = nil, onBack: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.init(title: title, subtitle: subtitle, eyebrow: eyebrow, titleSize: titleSize, backLabel: backLabel, onBack: onBack,
                   trailing: { EmptyView() }, content: content)
     }
 }
 
-/// "• Jelzések": mono label with a small dot; [large] makes the dot coral.
+/// Site `.eyebrow`: a short terracotta rule and an upper-case tracked label.
+struct Eyebrow: View {
+    let text: String
+    var color: Color = SfPalette.ink2
+    var body: some View {
+        HStack(spacing: 10) {
+            Capsule().fill(SfPalette.terra).frame(width: 18, height: 2)
+            Text(text).font(SfFont.label).textCase(.uppercase).tracking(1.8).foregroundStyle(color).lineLimit(1)
+        }
+    }
+}
+
+/// Section label: terracotta rule + tracked upper-case text; [large] makes the label ink.
 struct SectionHeader<Trailing: View>: View {
     let text: String
     var large = false
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(large ? SfPalette.primary : SfPalette.ink).frame(width: 5, height: 5)
-            Text(text).font(SfFont.label).foregroundStyle(SfPalette.ink).frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 10) {
+            Capsule().fill(SfPalette.terra).frame(width: large ? 18 : 12, height: 2)
+            Text(text).font(SfFont.label).textCase(.uppercase).tracking(1.8)
+                .foregroundStyle(large ? SfPalette.ink : SfPalette.ink2)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             trailing
         }
@@ -96,7 +127,7 @@ extension SectionHeader where Trailing == EmptyView {
     init(_ text: String, large: Bool = false) { self.init(text: text, large: large, trailing: { EmptyView() }) }
 }
 
-/// A burner card: glass frame (radius 28, 8 pt padding) around a navy card, or a paper card.
+/// A card: forest (top-lit green) or sand paper for the light moments.
 struct SurfaceCard<Content: View>: View {
     var paper = false
     var raised = false
@@ -109,8 +140,7 @@ struct SurfaceCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(CardFill(paper: paper, raised: raised))
             .environment(\.sf, paper ? .paper : .night)
-            .padding(8)
-            .sfFrame()
+            .sfEntrance(1)
     }
 }
 
@@ -118,7 +148,7 @@ private struct CardFill: ViewModifier {
     let paper: Bool
     let raised: Bool
     func body(content: Content) -> some View {
-        if paper { content.sfPaper() } else { content.sfSurface(raised: raised) }
+        if paper { content.sfPaper() } else if raised { content.sfSurface(raised: true) } else { content.sfFrame(radius: Sf.cardRadius) }
     }
 }
 
@@ -138,21 +168,22 @@ struct InsetGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let header { SectionHeader(header) }
             VStack(spacing: 0) { content }
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity)
                 .modifier(CardFill(paper: paper, raised: false))
                 .environment(\.sf, paper ? .paper : .night)
-                .padding(8)
-                .sfFrame()
             if let footer {
                 Text(footer)
                     .font(SfFont.bodySmall)
                     .lineSpacing(3)
                     .foregroundStyle(SfPalette.muted)
                     .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer().frame(height: Sf.groupGap)
         }
+        .sfEntrance(1)
     }
 }
 
@@ -215,8 +246,8 @@ struct GroupRow<Leading: View, Trailing: View>: View {
             }
             trailing
             if showChevron {
-                SfIcon.chevron.image.resizable().renderingMode(.template).frame(width: 18, height: 18)
-                    .foregroundStyle(sf.muted).padding(.leading, 8)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(sf.muted).padding(.leading, 10)
             }
         }
         .padding(.horizontal, Sf.rowPadding)
@@ -256,11 +287,23 @@ extension GroupRow where Trailing == EmptyView {
     }
 }
 
-/// Dims a row a little while pressed (Compose ripple stand-in).
+/// A row lights up a little while pressed.
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.06) : .clear)
+            .background(configuration.isPressed ? SfPalette.sand.opacity(0.08) : .clear)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Buttons sink a little under the finger and spring back (one-shot reply to a tap).
+struct SinkStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduce ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(reduce ? nil : SfEase.spring, value: configuration.isPressed)
     }
 }
 
@@ -302,26 +345,28 @@ struct ToggleRow: View {
     }
 }
 
-/// Material 3 switch in SafeFrame colours: coral track, white thumb; off = raised track, ink2 thumb.
+/// The switch: sage track and an off-white knob that springs across; off = hairline track.
 struct SfSwitch: View {
     let isOn: Bool
+    @Environment(\.sf) private var sf
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
             Capsule()
-                .fill(isOn ? SfPalette.primary : SfPalette.raised)
-                .overlay { if !isOn { Capsule().strokeBorder(SfPalette.line2, lineWidth: 2) } }
+                .fill(isOn ? (sf.isDark ? SfPalette.sage : sf.ok) : sf.raised)
+                .overlay { if !isOn { Capsule().strokeBorder(sf.isDark ? SfPalette.line2 : sf.separator, lineWidth: 1.5) } }
                 .frame(width: 52, height: 32)
             Circle()
-                .fill(isOn ? Color.white : SfPalette.ink2)
-                .frame(width: isOn ? 24 : 16, height: isOn ? 24 : 16)
-                .padding(isOn ? 4 : 8)
+                .fill(isOn ? SfPalette.ink : (sf.isDark ? SfPalette.ink2 : sf.muted))
+                .frame(width: isOn ? 24 : 18, height: isOn ? 24 : 18)
+                .shadow(color: .black.opacity(isOn ? 0.25 : 0), radius: 3, y: 1)
+                .padding(isOn ? 4 : 7)
         }
-        .animation(.snappy(duration: 0.18), value: isOn)
+        .sfAnimation(SfEase.spring, value: isOn)
         .accessibilityHidden(true)
     }
 }
 
-/// The one primary action of a screen: a white pill with navy text.
+/// The one primary action of a screen: a terracotta pill (site `.btn--terra`) with a warm shadow.
 struct PrimaryButton: View {
     let title: String
     var glyph: Glyph?
@@ -335,14 +380,16 @@ struct PrimaryButton: View {
                 if let glyph { glyph.view(size: 18) }
                 Text(title).font(SfFont.labelLarge).multilineTextAlignment(.center)
             }
-            .foregroundStyle(SfPalette.onButton)
+            .foregroundStyle(SfPalette.onTerra)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(SfPalette.button, in: Capsule())
+            .background(LinearGradient(colors: [SfPalette.terra, SfPalette.terraButton], startPoint: .top, endPoint: .bottom), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1) }
+            .shadow(color: SfPalette.terra.opacity(enabled ? 0.35 : 0), radius: 14, y: 6)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkStyle())
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }
@@ -360,7 +407,7 @@ struct CapsuleButton: View {
 
     var body: some View {
         let onPaper = !sf.isDark
-        let fg: Color = filled ? (onPaper ? .white : SfPalette.onButton) : sf.ink
+        let fg: Color = filled ? (onPaper ? SfPalette.cream : SfPalette.onButton) : sf.ink
         Button { Haptics.tap(); action() } label: {
             HStack(spacing: 6) {
                 if let glyph { glyph.view(size: 18) }
@@ -374,12 +421,12 @@ struct CapsuleButton: View {
                 if filled {
                     Capsule().fill(onPaper ? SfPalette.paperInk : SfPalette.button)
                 } else {
-                    Capsule().fill(sf.raised).overlay { Capsule().strokeBorder(onPaper ? Color(argb: 0x2921140C) : SfPalette.line2, lineWidth: 1) }
+                    Capsule().fill(sf.raised).overlay { Capsule().strokeBorder(onPaper ? Color(argb: 0x332E3A2F) : SfPalette.line2, lineWidth: 1) }
                 }
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkStyle())
     }
 }
 
@@ -397,7 +444,7 @@ struct SecondaryButton: View {
     }
 }
 
-/// Choice chip: hairline ring; selected = white pill with navy text and a check.
+/// Choice chip: hairline ring; selected = sand pill with forest text and a check.
 struct GlassChip: View {
     let title: String
     let selected: Bool
@@ -407,21 +454,22 @@ struct GlassChip: View {
     var body: some View {
         Button { Haptics.tap(); action() } label: {
             HStack(spacing: 6) {
-                if selected { SfIcon.check16.image.resizable().renderingMode(.template).frame(width: 16, height: 16) }
+                if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).transition(.scale.combined(with: .opacity)) }
                 else if let glyph { glyph.view(size: 16) }
-                Text(title).font(SfFont.mono(13, .medium)).lineLimit(1)
+                Text(title).font(SfFont.inter(14, .medium)).lineLimit(1)
             }
             .foregroundStyle(selected ? SfPalette.onButton : SfPalette.ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(minHeight: 36)
             .background {
-                if selected { Capsule().fill(SfPalette.button) }
+                if selected { Capsule().fill(SfPalette.sand2) }
                 else { Capsule().fill(SfPalette.raised).overlay { Capsule().strokeBorder(SfPalette.line2, lineWidth: 1) } }
             }
             .contentShape(Capsule())
+            .sfAnimation(SfEase.spring, value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -443,43 +491,47 @@ struct InfoChip: View {
     }
 }
 
-/// The day ring: 48 quarter-hour ticks, a hairline track and the used time as a coral arc.
+/// The day ring (site `.kid__ring`): twelve faint hour ticks, a soft track and the used time as a
+/// terracotta arc with a round end and a small lamp at its head. On first show the arc sweeps from
+/// zero (1.2 s, once); later changes glide. Amber in the last tenth, red at the limit.
 struct TimeRing<Content: View>: View {
     let progress: Double
     let size: CGFloat
     @ViewBuilder var content: Content
+    @Environment(\.sf) private var sf
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var shown: Double = 0
 
     var body: some View {
-        let p = min(max(progress, 0), 1)
-        let arc: Color = progress >= 1 ? SfPalette.negative : p >= 0.9 ? SfPalette.attention : SfPalette.primary
+        let target = min(max(progress, 0), 1)
+        let arc: Color = progress >= 1 ? sf.serious : target >= 0.9 ? sf.attention : SfPalette.terra
+        let track = sf.isDark ? Color.white.opacity(0.10) : SfPalette.paperInk.opacity(0.10)
         ZStack {
-            Canvas { ctx, sz in
-                let d = min(sz.width, sz.height)
-                let stroke = d * 0.055
-                let tickOuter = d / 2
-                let tickZone = d * 0.05
-                let ring = tickOuter - tickZone - stroke
-                let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
-                for i in 0..<48 {
-                    let major = i % 4 == 0
-                    let a = (Double(i) * 7.5 - 90) * .pi / 180
-                    let len = major ? tickZone : tickZone * 0.55
-                    var path = Path()
-                    path.move(to: CGPoint(x: c.x + cos(a) * (tickOuter - len), y: c.y + sin(a) * (tickOuter - len)))
-                    path.addLine(to: CGPoint(x: c.x + cos(a) * tickOuter, y: c.y + sin(a) * tickOuter))
-                    ctx.stroke(path, with: .color(.white.opacity(major ? 0.40 : 0.16)), style: StrokeStyle(lineWidth: d * 0.008, lineCap: .round))
-                }
-                let circle = Path(ellipseIn: CGRect(x: c.x - ring, y: c.y - ring, width: ring * 2, height: ring * 2))
-                ctx.stroke(circle, with: .color(.white.opacity(0.10)), lineWidth: stroke)
-                if p > 0 {
-                    var arcPath = Path()
-                    arcPath.addArc(center: c, radius: ring, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * p), clockwise: false)
-                    ctx.stroke(arcPath, with: .color(arc), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                }
+            ForEach(0..<12, id: \.self) { i in
+                Capsule().fill((sf.isDark ? Color.white : SfPalette.paperInk).opacity(i % 3 == 0 ? 0.32 : 0.16)).frame(width: 2, height: size * 0.035)
+                    .offset(y: -size / 2 + size * 0.02).rotationEffect(.degrees(Double(i) * 30))
+            }
+            Circle().stroke(track, lineWidth: size * 0.06).padding(size * 0.075)
+            Circle().trim(from: 0, to: shown)
+                .stroke(arc, style: StrokeStyle(lineWidth: size * 0.06, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(size * 0.075)
+            if shown > 0.01 {
+                Circle().fill(SfPalette.sandLight).frame(width: size * 0.045, height: size * 0.045)
+                    .shadow(color: SfPalette.sandLight.opacity(0.9), radius: 6)
+                    .offset(y: -(size / 2 - size * 0.075))
+                    .rotationEffect(.degrees(360 * shown))
             }
             content
         }
         .frame(width: size, height: size)
+        .onAppear { sweep(to: target, first: true) }
+        .onChange(of: target) { _, t in sweep(to: t, first: false) }
+    }
+
+    private func sweep(to t: Double, first: Bool) {
+        if reduce || MotionPolicy.shared.lowPower { shown = t; return }
+        withAnimation(first ? SfEase.outExpo(1.2).delay(0.15) : SfEase.soft(0.6)) { shown = t }
     }
 }
 
@@ -492,12 +544,14 @@ struct QuickTile: View {
 
     var body: some View {
         Button { Haptics.notify(); action() } label: {
-            VStack(spacing: 8) {
-                glyph.view(size: 20)
-                    .foregroundStyle(active ? SfPalette.onPrimary : SfPalette.ink)
-                    .frame(width: 44, height: 44)
-                    .background(active ? SfPalette.primary : SfPalette.card, in: Circle())
-                Text(label).font(SfFont.mono(12, .medium)).foregroundStyle(SfPalette.ink)
+            VStack(spacing: 10) {
+                Image(systemName: glyph.name).font(.system(size: 18, weight: .medium))
+                    .symbolEffect(.bounce, value: active)
+                    .foregroundStyle(active ? SfPalette.onTerra : SfPalette.ink)
+                    .frame(width: 46, height: 46)
+                    .background(active ? AnyShapeStyle(SfPalette.terraButton) : AnyShapeStyle(SfPalette.raised), in: Circle())
+                    .overlay { Circle().strokeBorder(SfPalette.hairline, lineWidth: 1) }
+                Text(label).font(SfFont.inter(13, .medium)).foregroundStyle(SfPalette.ink)
                     .multilineTextAlignment(.center).lineLimit(2)
             }
             .padding(.vertical, 16)
@@ -506,20 +560,20 @@ struct QuickTile: View {
             .sfFrame(radius: Sf.tileRadius)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkStyle())
         .accessibilityValue(active ? "aktív" : "")
     }
 }
 
-/// A stat: serif figure over a mono label, on a raised well.
+/// A stat: an Anton figure over an upper-case label, on a raised well.
 struct StatTile: View {
     let label: String
     let value: String
     @Environment(\.sf) private var sf
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(SfFont.headlineSmall).foregroundStyle(sf.ink)
-            Text(label).font(SfFont.labelMedium).foregroundStyle(sf.secondary)
+            Text(value).font(SfFont.numeral(30)).foregroundStyle(sf.ink)
+            Text(label).font(SfFont.labelMedium).textCase(.uppercase).tracking(1.2).foregroundStyle(sf.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -534,11 +588,11 @@ struct Avatar: View {
     let initial: String
     var body: some View {
         Text(initial)
-            .font(SfFont.serif(22))
-            .foregroundStyle(SfPalette.ink)
-            .frame(width: 44, height: 44)
-            .background(SfPalette.raised, in: Circle())
-            .overlay { Circle().strokeBorder(SfPalette.line2, lineWidth: 1) }
+            .font(SfFont.numeral(22))
+            .foregroundStyle(SfPalette.paperInk)
+            .frame(width: 46, height: 46)
+            .background(LinearGradient(colors: [SfPalette.sand2, SfPalette.sand], startPoint: .top, endPoint: .bottom), in: Circle())
+            .overlay { Circle().strokeBorder(Color.white.opacity(0.4), lineWidth: 1) }
             .accessibilityHidden(true)
     }
 }
@@ -585,7 +639,7 @@ struct EmptyState: View {
     }
 }
 
-/// 2.7.0: a small coral "ÚJ" pill.
+/// 2.7.0: a small terracotta "ÚJ" pill.
 struct NewPill: View {
     var text = "ÚJ"
     var body: some View {
@@ -613,7 +667,7 @@ struct WeekBars: View {
                 for i in 0..<n {
                     let limit = i < limits.count ? limits[i] : 0
                     let h = min(max(CGFloat(week[i]) / top, 0), 1) * size.height
-                    let color: Color = limit > 0 && week[i] > limit ? SfPalette.negative : i == n - 1 ? SfPalette.primary : SfPalette.ink2.opacity(0.45)
+                    let color: Color = limit > 0 && week[i] > limit ? sf.serious : i == n - 1 ? SfPalette.terra : (sf.isDark ? SfPalette.sage : sf.ok.opacity(0.55))
                     let x = slot * CGFloat(i) + (slot - barW) / 2
                     ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: barW, height: size.height), cornerRadius: barW / 2), with: .color(.white.opacity(0.06)))
                     if h > 0 {
@@ -640,38 +694,46 @@ struct WeekBars: View {
     }
 }
 
-/// Burner pill tab bar: a floating pill, the selected tab a white pill with icon and mono label.
+/// Tab bar: a floating Liquid Glass pill (a dark material before iOS 26); the off-white indicator
+/// springs between tabs (matched geometry), the selected tab shows its label, a selection haptic.
 struct TabBar: View {
     struct Item { let label: String; let glyph: Glyph; var badge = false }
     let items: [Item]
     @Binding var selected: Int
+    @Namespace private var ns
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.offset) { pair in
                 let i = pair.offset, item = pair.element, isSel = i == selected
                 Button {
-                    if !isSel { Haptics.tap() }
-                    selected = i
+                    guard !isSel else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    if reduce || MotionPolicy.shared.lowPower { selected = i } else { withAnimation(SfEase.spring) { selected = i } }
                 } label: {
-                    HStack(spacing: 8) {
-                        item.glyph.view(size: 20)
-                            .foregroundStyle(isSel ? SfPalette.onButton : Color.white.opacity(0.78))
+                    HStack(spacing: 7) {
+                        Image(systemName: item.glyph.name).font(.system(size: 17, weight: isSel ? .semibold : .regular))
+                            .symbolEffect(.bounce, value: isSel)
+                            .foregroundStyle(isSel ? SfPalette.onButton : SfPalette.ink.opacity(0.78))
                             .overlay(alignment: .topTrailing) {
                                 if item.badge {
-                                    Circle().fill(SfPalette.primary).frame(width: 8, height: 8)
+                                    Circle().fill(SfPalette.terra).frame(width: 8, height: 8)
                                         .overlay { Circle().stroke(SfPalette.deep, lineWidth: 1) }
-                                        .offset(x: 2, y: -2)
+                                        .offset(x: 3, y: -2)
                                 }
                             }
                         if isSel {
-                            Text(item.label).font(SfFont.label).foregroundStyle(SfPalette.onButton).lineLimit(1).fixedSize()
+                            Text(item.label).font(SfFont.inter(13, .semibold)).foregroundStyle(SfPalette.onButton).lineLimit(1).fixedSize()
+                                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
                         }
                     }
-                    .padding(.horizontal, isSel ? 18 : 14)
+                    .padding(.horizontal, isSel ? 16 : 13)
                     .padding(.vertical, 12)
                     .frame(minHeight: 48)
-                    .background { if isSel { Capsule().fill(SfPalette.button) } }
+                    .background {
+                        if isSel { Capsule().fill(SfPalette.button).matchedGeometryEffect(id: "tab", in: ns) }
+                    }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -680,11 +742,9 @@ struct TabBar: View {
             }
         }
         .padding(6)
-        .background(SfPalette.deep.opacity(0.92), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(.white.opacity(0.28), lineWidth: 1) }
-        .animation(.snappy(duration: 0.22), value: selected)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .sfGlass(in: Capsule(), tint: SfPalette.deep.opacity(0.55))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 
@@ -702,7 +762,7 @@ struct SfSheet<Content: View>: View {
             .padding(.horizontal, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationBackground(SfPalette.sheet)
+        .presentationBackground(LinearGradient(colors: [SfPalette.forest, SfPalette.page], startPoint: .top, endPoint: .bottom))
         .presentationCornerRadius(36)
         .presentationDragIndicator(.hidden)
         .preferredColorScheme(.dark)
@@ -722,7 +782,7 @@ struct MinuteStepper: View {
             }
             Spacer()
             VStack(spacing: 0) {
-                Text("\(prefix)\(minutes)").font(SfFont.serif(64)).foregroundStyle(SfPalette.ink).contentTransition(.numericText())
+                Text("\(prefix)\(minutes)").font(SfFont.numeral(72)).foregroundStyle(SfPalette.ink).contentTransition(.numericText(value: Double(minutes)))
                 Text(unit).font(SfFont.sans(16, .medium)).foregroundStyle(SfPalette.ink2)
             }
             .accessibilityElement(children: .ignore)
@@ -742,7 +802,7 @@ struct MinuteStepper: View {
                 .background(SfPalette.raised, in: Circle())
                 .overlay { Circle().strokeBorder(SfPalette.hairline, lineWidth: 1) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SinkStyle())
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(label)
@@ -793,7 +853,7 @@ struct ProtectionPreview: View {
                         Image(systemName: "shield").font(.system(size: 10))
                         Text("Takarva").font(SfFont.mono(10, .medium))
                     }
-                    .foregroundStyle(Color(hex: 0xCBD5E1))
+                    .foregroundStyle(SfPalette.sand)
                 }
             }
             post(short: true) { field }

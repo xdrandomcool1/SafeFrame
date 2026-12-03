@@ -1,0 +1,117 @@
+package com.childsafety.engine.family
+
+/**
+ * 2.17.0: the parent's phone manages everything the child's "parent mode" used to (docs/CHANGES_2.17.0.md).
+ *
+ * Pure Kotlin (no Android imports), mirrored by SafeFrameParentKit `RemoteControl.swift`; shared
+ * vectors in docs/test-vectors/remote-control.json.
+ *
+ * Three pieces travel inside the existing end-to-end encrypted envelopes, so the relay sees
+ * nothing new:
+ * - `child_settings` (parent → child): the child phone's settings that used to be switched in the
+ *   child's parent mode ([ChildSettings]). Newest revision wins, like `protection_update`.
+ * - `parent_hello` (parent → family): which remote features this parent app understands
+ *   ([Caps]). A child that never heard one keeps the moved settings in its PIN area, so a family
+ *   with only an older parent app loses nothing.
+ * - heartbeat additions (child → parent): `caps`, `applied` revisions and the values the child's
+ *   phone really runs (`limitsNow`, `protectionNow`, `settingsNow`, `device`). Numbers, switches
+ *   and package names only — never content, never what is typed or seen.
+ *
+ * Every field is optional both ways: an older app ignores unknown types and keys, and a missing
+ * key means "not reported", never "off".
+ */
+data class ChildSettings(
+    /** The keyboard's nudge before sending a risky message. */
+    val keyboardNudges: Boolean = true,
+    /** Short vibrations on taps and answers on the child's phone. */
+    val haptics: Boolean = true,
+    /** Debug: the black plates show category and confidence (this child phone only). */
+    val plateDebug: Boolean = false,
+    /** Debug: detection numbers to the relay for threshold tuning (GEMINI.md §10). */
+    val detectionLog: Boolean = false,
+    /** The parent's edit time; the child keeps the newest one only. */
+    val revision: Long = 0L
+) {
+    /** Same values, ignoring when they were set. */
+    fun sameValues(o: ChildSettings): Boolean =
+        keyboardNudges == o.keyboardNudges && haptics == o.haptics && plateDebug == o.plateDebug && detectionLog == o.detectionLog
+}
+
+/** Feature names a peer announces; unknown names are ignored. */
+object Caps {
+    /** Understands `child_settings`. */
+    const val CHILD_SETTINGS = "child_settings"
+    /** Limits carry `allowedApps` (always-allowed apps chosen from the child's own app list). */
+    const val ALLOWED_APPS = "allowed_apps"
+    /** Child: the heartbeat reports `applied` revisions and the running values. */
+    const val APPLIED_REPORT = "applied_report"
+
+    /** What this build announces, in both roles. */
+    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT)
+
+    /** A parent app that manages the moved settings: the child can drop its local fallback. */
+    fun parentManagesChild(caps: Set<String>): Boolean = CHILD_SETTINGS in caps && ALLOWED_APPS in caps
+}
+
+/** Revisions the child's phone has applied, from its heartbeat. 0 = nothing applied yet. */
+data class AppliedRevisions(val limits: Long = 0L, val protection: Long = 0L, val settings: Long = 0L)
+
+/**
+ * How the child's phone is set up, from its heartbeat: what only the person holding that phone can
+ * change (Android permissions and system dialogs). Null = not reported (older app).
+ */
+data class ChildDeviceStatus(
+    val overlay: Boolean? = null,
+    val notifications: Boolean? = null,
+    val keyboardEnabled: Boolean? = null,
+    /** "always", "foreground" or "off". */
+    val location: String? = null,
+    val uninstallProtection: Boolean? = null,
+    val batteryUnrestricted: Boolean? = null,
+    /** "running", "consent" (the VPN consent is missing), "off". */
+    val dns: String? = null,
+    /** Debug detection log: sending fails. */
+    val detectionLogFailing: Boolean? = null,
+    /** Debug detection log: last successful upload, rounded down to 15 minutes. */
+    val detectionLogSentAt: Long? = null
+) {
+    /** Things the parent should ask to be fixed on the child's phone. */
+    fun needsAttention(protectionWanted: Boolean, dnsWanted: Boolean): List<String> = buildList {
+        if (overlay == false) add("overlay")
+        if (notifications == false) add("notifications")
+        if (keyboardEnabled == false) add("keyboard")
+        if (uninstallProtection == false) add("uninstall")
+        if (batteryUnrestricted == false && protectionWanted) add("battery")
+        if (dnsWanted && dns == "consent") add("dns")
+    }
+}
+
+/** What the parent's screen says about one remote setting. */
+enum class ApplyState {
+    /** The child's phone reported this revision or a newer one. */
+    APPLIED,
+    /** Sent, the child's phone has not confirmed it yet (offline, asleep, or not synced). */
+    PENDING,
+    /** The child's app does not report revisions (older than 2.17.0): sent, cannot be confirmed. */
+    UNCONFIRMED,
+    /** The child's app is too old to apply this at all. */
+    UNSUPPORTED;
+
+    companion object {
+        /**
+         * [sent]: this parent phone's last revision (0 = it never sent one). [applied]: the child's
+         * reported revision, null when the child does not report ([childReports] false).
+         * [childUnderstands]: false only for a message type the child's app ignores entirely.
+         */
+        fun of(sent: Long, applied: Long?, childReports: Boolean, childUnderstands: Boolean = true): ApplyState = when {
+            !childUnderstands -> UNSUPPORTED
+            sent <= 0L -> APPLIED
+            !childReports || applied == null -> UNCONFIRMED
+            applied >= sent -> APPLIED
+            else -> PENDING
+        }
+    }
+}
+
+/** This parent phone's last sent revisions, so "pending" can be told from "applied". */
+data class SentRevisions(val limits: Long = 0L, val protection: Long = 0L, val settings: Long = 0L)

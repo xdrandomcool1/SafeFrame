@@ -97,6 +97,7 @@ final class AppModel {
             state.lastSyncAt = now
             return
         }
+        helloIfDue()
         let collected = Collected()
         let result = await relay.pull { m in await collected.add(m) }
         switch result {
@@ -202,6 +203,23 @@ final class AppModel {
     func updateProtection(_ p: ScreenProtection) {
         let t = now
         mutate { ParentReducer.updateProtection(p, state: &$0, now: t) }
+    }
+
+    /// 1.3.0: the child phone's settings (nudges, vibration, debug), formerly in its parent mode.
+    func updateChildSettings(_ c: ChildSettings) {
+        guard !c.sameValues(state.childSettings) else { return }
+        let t = now
+        mutate { ParentReducer.updateChildSettings(c, state: &$0, now: t) }
+    }
+
+    /// 1.3.0: `parent_hello` after pairing and once a day, so the child's phone hides the settings
+    /// this app now manages from its PIN area. Queued silently (no haptic, no toast).
+    private func helloIfDue() {
+        guard !isDemo, ParentReducer.helloDue(state, now: now) else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let out = ParentReducer.hello(versionName: version, state: &state, now: now)
+        save()
+        Task { await relay.send(out) }
     }
 
     func requestAppList() {
