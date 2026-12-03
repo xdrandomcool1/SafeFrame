@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, unlink } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
@@ -7,11 +7,14 @@ import { createGzip, gunzip } from 'node:zlib';
 import { z } from 'zod';
 import {
   digestLines,
+  noSkips,
+  SKIP_REASONS,
   REPEAT_AREA_TOLERANCE,
   REPEAT_WINDOW_MS,
   UNKNOWN_APP,
   type DayDigest,
   type DetectionLine,
+  type SkipCounts,
 } from './digest.js';
 
 /**
@@ -49,7 +52,7 @@ export const detectionBatchSchema = z
             m: z.boolean(),
             k: z.number().min(-1).max(1).optional(),
             tl: z.number().int().min(1).max(2).optional(),
-            why: z.enum(['skin', 'size', 'wait', 'shape']).optional(),
+            why: z.enum(SKIP_REASONS).optional(),
           })
           .strict(),
       )
@@ -109,7 +112,7 @@ export interface ClassSummary {
   medianArea: number;
   medianSkin: number | null;
   /** Over the class threshold but not masked, by reason (2.5.0+ apps). */
-  skipped: { skin: number; size: number; wait: number; shape: number };
+  skipped: SkipCounts;
 }
 
 export interface DeviceTypeSummary {
@@ -118,7 +121,7 @@ export interface DeviceTypeSummary {
   frames: number;
   detections: number;
   masked: number;
-  skipped: { skin: number; size: number; wait: number; shape: number };
+  skipped: SkipCounts;
   /** Median of the per-minute p50s and 90th percentile of the per-minute p90s, ms; null = no data. */
   latencyP50: number | null;
   latencyP90: number | null;
@@ -143,6 +146,13 @@ export interface Summary {
   byDay: (DayDigest & { day: string })[];
   /** 1.8.0: minutes at one tile over minutes reported, across all phones (the heat ratio). */
   heat: { oneTileMinutes: number; perfMinutes: number };
+  /**
+   * 1.12.0, for the telemetry page: every app name in the period whatever the `app` filter (the
+   * page's app picker), and per phone type the server time of its newest line (is a measurement
+   * coming in?). Phone types and package names only, never device ids.
+   */
+  appsSeen: string[];
+  lastSeenByType: Record<string, number>;
 }
 
 export interface DetectionLogOptions {
@@ -155,6 +165,11 @@ export interface DetectionLog {
   readonly dir?: string;
   append(deviceId: string, batch: DetectionBatch, now: number): Promise<void>;
   summary(days: number, app: string | undefined, now: number): Promise<Summary>;
+  /**
+   * 1.12.0: when the newest day file was last written (an upload of any phone), ms; null = no file.
+   * The file's mtime, so it answers for any day without parsing a line.
+   */
+  lastWrite(): Promise<number | null>;
   /**
    * Gzips files older than 2 days and deletes those older than the retention. server.ts runs it at
    * startup and once a day; never on a request, so a phone's upload never waits for it.
@@ -261,6 +276,8 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
       const recent = new Map<string, { t: number; a: number }[]>();
       // 1.8.0: the lines that pass the filters, kept per UTC day for the digest.
       const dayGroups = new Map<string, DetectionLine[]>();
+      const appsSeen = new Set<string>();
+      const lastSeenByType = new Map<string, number>();
       let frames = 0;
       let detections = 0;
       let repeats = 0;
@@ -287,7 +304,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
         let e = types.get(name);
         if (!e) {
           e = {
-            device: name, phones: 0, frames: 0, detections: 0, masked: 0, skipped: { skin: 0, size: 0, wait: 0, shape: 0 },
+            device: name, phones: 0, frames: 0, detections: 0, masked: 0, skipped: noSkips(),
             latencyP50: null, latencyP90: null, tempMax: null, oneTileMinutes: 0, perfMinutes: 0,
             ids: new Set(), p50s: [], p90s: [],
           };
@@ -307,6 +324,10 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
 
       for (const l of lines) {
         if (l.rt < since) continue;
+        // Before the app filter: the picker and the freshness line describe the whole period.
+        const typeName = typeOf.get(l.d) ?? UNKNOWN_APP;
+        lastSeenByType.set(typeName, Math.max(lastSeenByType.get(typeName) ?? 0, l.rt));
+        if (l.type !== 'perf') appsSeen.add(l.app || UNKNOWN_APP);
         if (l.type === 'perf') {
           // Not per app: the thermal state is the phone's.
           if (app) continue;
@@ -368,7 +389,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
             median: 0,
             medianArea: 0,
             medianSkin: null,
-            skipped: { skin: 0, size: 0, wait: 0, shape: 0 },
+            skipped: noSkips(),
           };
           classes.set(cls, c);
           scores.set(cls, []);
@@ -428,7 +449,22 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
           oneTileMinutes: devicesByType.reduce((n, d) => n + d.oneTileMinutes, 0),
           perfMinutes: devicesByType.reduce((n, d) => n + d.perfMinutes, 0),
         },
+        appsSeen: [...appsSeen].sort(),
+        lastSeenByType: Object.fromEntries([...lastSeenByType.entries()].sort(([x], [y]) => x.localeCompare(y))),
       };
+    },
+
+    async lastWrite() {
+      // Plain files only: a .gz gets its mtime from the gzip run, not from an upload. Files are
+      // gzipped after 2 days, so "no plain file" means nothing arrived in the last two days.
+      const names = (await readdir(dir).catch(() => [] as string[]))
+        .filter((f) => f.startsWith('detections-') && f.endsWith('.ndjson'))
+        .sort();
+      for (const f of names.reverse()) {
+        const st = await stat(join(dir, f)).catch(() => null);
+        if (st) return st.mtimeMs;
+      }
+      return null;
     },
 
     maintain,
@@ -472,7 +508,7 @@ export interface JsonSummary {
     medianSkin: number | null;
   }[];
   /** Why a detection was not masked: `below` = under its class threshold, the rest are the app's reasons. */
-  byWhy: { below: number; size: number; skin: number; wait: number; shape: number };
+  byWhy: { below: number } & SkipCounts;
   /** Per UTC day: frames analysed and detections masked. */
   byDay: { day: string; analysed: number; covered: number }[];
   /** Share (0..1) of reported minutes that ran on one tile (the thermal guard); null = no data. */
@@ -480,7 +516,7 @@ export interface JsonSummary {
 }
 
 export function summaryJson(s: Summary, app?: string): JsonSummary {
-  const skipped = (c: ClassSummary) => c.skipped.skin + c.skipped.size + c.skipped.wait + c.skipped.shape;
+  const skipped = (c: ClassSummary) => SKIP_REASONS.reduce((n, r) => n + c.skipped[r], 0);
   const total = (pick: (c: ClassSummary) => number) => s.classes.reduce((n, c) => n + pick(c), 0);
   return {
     days: s.days,
@@ -501,14 +537,20 @@ export function summaryJson(s: Summary, app?: string): JsonSummary {
       // class threshold; a 2.4.0 app never sends `why`, so its over-threshold skips land here too
       // (they are a rounding error next to the under-threshold majority).
       below: total((c) => Math.max(0, c.count - c.masked - skipped(c))),
-      size: total((c) => c.skipped.size),
-      skin: total((c) => c.skipped.skin),
-      wait: total((c) => c.skipped.wait),
-      shape: total((c) => c.skipped.shape),
+      ...(Object.fromEntries(SKIP_REASONS.map((r) => [r, total((c) => c.skipped[r])])) as SkipCounts),
     },
     byDay: s.byDay.map((d) => ({ day: d.day, analysed: d.frames, covered: d.covered })),
     heatRatio: s.heat.perfMinutes ? Math.round((s.heat.oneTileMinutes / s.heat.perfMinutes) * 1000) / 1000 : null,
   };
+}
+
+/**
+ * The reason columns of the text and CSV tables: the four of 1.7.0 always, the 2.8.0 ones only when
+ * the data holds one, so output without them stays byte-compatible.
+ */
+function reasonColumns(s: Summary) {
+  const extra = SKIP_REASONS.slice(4).filter((r) => s.classes.some((c) => c.skipped[r]));
+  return { shown: [...SKIP_REASONS.slice(0, 4), ...extra], extra };
 }
 
 /** Plain-text table for `?format=text`: readable in a terminal on the server. */
@@ -532,10 +574,11 @@ export function summaryText(s: Summary): string {
   }
   out.push('');
   out.push('Over the class threshold but not masked (2.5.0+): skin filter / size rule / waiting for a 2nd frame (2.6.0+) / long thin box (2.7.0+)');
-  out.push(`${'Class'.padEnd(26)} ${'skin'.padStart(6)} ${'size'.padStart(6)} ${'wait'.padStart(6)} ${'shape'.padStart(6)}`);
+  const { shown } = reasonColumns(s);
+  out.push(`${'Class'.padEnd(26)} ${shown.map((r) => r.padStart(6)).join(' ')}`);
   for (const c of s.classes) {
-    if (c.skipped.skin || c.skipped.size || c.skipped.wait || c.skipped.shape)
-      out.push(`${c.name.padEnd(26)} ${String(c.skipped.skin).padStart(6)} ${String(c.skipped.size).padStart(6)} ${String(c.skipped.wait).padStart(6)} ${String(c.skipped.shape).padStart(6)}`);
+    if (shown.some((r) => c.skipped[r]))
+      out.push(`${c.name.padEnd(26)} ${shown.map((r) => String(c.skipped[r]).padStart(6)).join(' ')}`);
   }
   out.push('');
   out.push('Phone type                       phones  frames  detections  masked  skin  size  p50ms  p90ms  max°C  1-tile min');
@@ -555,10 +598,12 @@ export function summaryText(s: Summary): string {
  * and class names only, like the rest of the summary.
  */
 export function summaryCsv(s: Summary): string {
-  const head = ['class', 'name', 'count', 'masked', 'median', 'max', 'skin', 'size', 'wait', 'shape', ...SUMMARY_THRESHOLDS.map((t) => `ge_${t.toFixed(2)}`)];
+  const { extra } = reasonColumns(s);
+  const head = ['class', 'name', 'count', 'masked', 'median', 'max', 'skin', 'size', 'wait', 'shape', ...SUMMARY_THRESHOLDS.map((t) => `ge_${t.toFixed(2)}`), ...extra];
   const rows = s.classes.map((c) =>
     [c.cls, c.name, c.count, c.masked, c.median, c.max, c.skipped.skin, c.skipped.size, c.skipped.wait, c.skipped.shape,
-      ...SUMMARY_THRESHOLDS.map((t) => c.atOrAbove[t.toFixed(2)] ?? 0)].join(','),
+      ...SUMMARY_THRESHOLDS.map((t) => c.atOrAbove[t.toFixed(2)] ?? 0),
+      ...extra.map((r) => c.skipped[r])].join(','),
   );
   return [head.join(','), ...rows].join('\n') + '\n';
 }

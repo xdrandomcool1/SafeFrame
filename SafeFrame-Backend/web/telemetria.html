@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeFrame — telemetria</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1310">
+<link rel="stylesheet" href="/static/telemetria.css">
+<script src="/static/telemetria.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <span class="brand"><span class="wordmark">SAFEFRAME</span><span class="chip">Telemetria</span></span>
+    <button class="btn ghost hidden" id="logout" type="button">Kilépés</button>
+  </header>
+
+  <section id="login-view" class="hero">
+    <p class="eyebrow">Detekciós napló</p>
+    <h1>Mit lát a modell a <em>telefonokon</em>.</h1>
+    <p class="lede">
+      Összesítés a gyerektelefonok detekciós naplójából, a küszöbök hangolásához: képkockák,
+      detekciók osztályonként, miért nem takart a telefon, és hogyan bírja a készülék. Csak számok,
+      eszközazonosító nélkül.
+    </p>
+    <form class="paper login" id="login-form" autocomplete="off">
+      <p class="card-label">Belépés</p>
+      <label for="password">Jelszó</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" spellcheck="false"
+             placeholder="a telemetria jelszava" required>
+      <p class="hint">Az oldal jelszava. A jelszó a szerveren marad; a böngésző csak egy aláírt
+        munkamenet-sütit kap, ami a lap bezárásakor vagy 12 óra után lejár.</p>
+      <button class="btn terra" id="login" type="submit">Belépés</button>
+      <p class="msg" id="login-msg" role="alert"></p>
+    </form>
+  </section>
+
+  <main id="app" class="hidden">
+
+    <section class="fresh" id="fresh" aria-live="polite">
+      <span class="dot" id="fresh-dot"></span>
+      <div>
+        <b id="fresh-title">—</b>
+        <span id="fresh-detail"></span>
+      </div>
+    </section>
+
+    <section class="filters" aria-label="Szűrők">
+      <div class="seg" id="range" role="group" aria-label="Időszak">
+        <button type="button" data-days="1">Ma</button>
+        <button type="button" data-days="3">3 nap</button>
+        <button type="button" data-days="7">7 nap</button>
+        <button type="button" data-days="14">14 nap</button>
+        <button type="button" data-days="30">30 nap</button>
+      </div>
+      <label class="select">
+        <span>App</span>
+        <select id="app-filter"><option value="">Minden app</option></select>
+      </label>
+      <button class="btn ghost" id="refresh" type="button">Frissítés</button>
+      <label class="check"><input type="checkbox" id="auto" checked> 30 mp-enként</label>
+    </section>
+    <p class="msg" id="data-msg" role="alert"></p>
+
+    <section class="tiles" id="tiles"></section>
+
+    <section class="block">
+      <h2><span class="rule"></span>Naponta</h2>
+      <p class="sub">Elemzett képkockák, detekciók (ugyanaz a doboz 10 mp-en belül egyszer) és ebből amit a telefon letakart. UTC nap szerint.</p>
+      <div id="days"></div>
+    </section>
+
+    <section class="block">
+      <h2><span class="rule"></span>Osztályonként</h2>
+      <p class="sub">A „küszöb” az app beépített osztályküszöbe (a távoli beállítás appokra emelheti). A jobb oldali
+        oszlopok: hány detekciót takarna az adott küszöb, ha csak a pontszám számítana.</p>
+      <div class="scroll"><table id="classes"></table></div>
+      <div id="hist"></div>
+    </section>
+
+    <section class="block">
+      <h2><span class="rule"></span>Miért nem takart</h2>
+      <p class="sub">A nem takart detekciók oka. A „küszöb alatt” a pontszám miatt maradt ki; a többi a küszöb
+        fölött volt, de egy szabály megfogta.</p>
+      <div id="why"></div>
+      <div class="scroll"><table id="why-classes"></table></div>
+    </section>
+
+    <section class="block">
+      <h2><span class="rule"></span>Telefontípusok</h2>
+      <p class="sub">Elemzési idő (p50 / p90, ms), a legmagasabb akkuhőmérséklet és az egy csempén futott percek a
+        telefonok percenkénti jelentéséből. App-szűrőnél ezek üresek: a mérés a telefoné, nem egy appé.</p>
+      <div class="cards" id="phones"></div>
+    </section>
+
+    <section class="block">
+      <h2><span class="rule"></span>Appok</h2>
+      <div class="scroll"><table id="apps"></table></div>
+    </section>
+
+    <footer class="foot">
+      Csak összesítések: eszközazonosító, nyers sor vagy letölthető fájl nincs ezen az oldalon.
+      A napló alapból ki van kapcsolva; a szülő kapcsolja be a gyerek telefonján
+      („Debug: detekciók küldése”), és a nyers fájlok 30 nap után törlődnek.
+      <span id="generated"></span>
+    </footer>
+  </main>
+
+</div>
+</body>
+</html>

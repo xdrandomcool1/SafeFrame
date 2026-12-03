@@ -453,6 +453,69 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    FP32 model).
 5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
 
+### Telemetry page (relay 1.12.0+)
+
+The same numbers in a browser, on its own hostname, behind a password. It is the easier way to
+follow a measurement while tuning; the `curl` summary above stays for scripts and for the host.
+
+1. **Server.** Set `SAFEFRAME_TELEMETRY_PASSWORD` (≥ 12 chars, `openssl rand -base64 24`) in
+   `SafeFrame-Backend/.env` on the server, then restart the api service. Without it the page and its
+   data answer 404 — there is no token fallback.
+2. **Hostname.** `SAFEFRAME_TELEMETRY_HOSTS` (default `api.safeframe.csg.technology`) lists the
+   hostnames that serve the page through Cloudflare; any other public host serves 404 there. The
+   page answers on the host itself without that setting, for `curl`/an SSH tunnel.
+3. **DNS + tunnel.** The hostname needs a proxied CNAME to the relay's tunnel
+   (`safeframe-api.csg.technology`'s target) and a tunnel ingress rule pointing it at
+   `http://api:8080`. Both live in the Cloudflare dashboard (Zero Trust → Networks → Tunnels →
+   the relay's tunnel → Public Hostnames) — see "Telemetry page: the hostname" below for the exact
+   record and why the asked-for name cannot work.
+4. **Log in.** Open `https://<hostname>/` (or `/telemetria`), type the password. The browser keeps
+   only a signed, HttpOnly cookie (12 h). Ten wrong passwords from one address lock it for 15 min.
+5. **What it shows.** Time range (1–30 days) and app filter; frames and detections per day; per class
+   the count, masked, median/max score, the score histogram and what each threshold would mask; why
+   detections were not masked (all nine reasons); latency p50/p90 and battery temperature per phone
+   type; and when the last upload arrived. Aggregates only — no device id, no raw line, no download.
+   The server never sees a device id on this page.
+6. **Check.** `curl -s -o /dev/null -w '%{http_code}\n' https://<hostname>/` → `200`;
+   `curl -s https://<hostname>/telemetria/api/summary` → `401` (no session). On the host itself the
+   admin token works for scripts: `curl -s -H "Authorization: Bearer $TOKEN"
+   http://127.0.0.1:8080/telemetria/api/summary?days=1`.
+
+#### Telemetry page: the hostname cannot work as asked
+
+`api.safeframe.csg.technology` **cannot be served over HTTPS**, for one reason that no setting or
+purchase can fix: **its label contains underscores**, and underscores are not allowed in a hostname
+(RFC 1123: letters, digits and hyphens only). A certificate may not name such a host (the CA/B Forum
+forbids `_` in a dNSName), and Cloudflare's edge refuses the TLS handshake outright.
+
+Measured on this zone (2026-12-03):
+
+- A **hyphenated** probe at the same depth (`zz-probe-hyphen.csg.technology`) resolved and completed
+  TLS 1.3 against the zone's certificate — so a third-level name is **fine and free**:
+  `*.csg.technology` covers exactly one extra label.
+- An **underscored** probe (`zz_probe_underscore.csg.technology`) resolved in DNS but failed TLS
+  (`CERTIFICATE_VERIFY_FAILED`, hostname mismatch); the asked-for name failed the handshake itself.
+- Both probe records were deleted afterwards.
+
+So: the depth is not the problem, the underscores are. The certificate SANs are
+`csg.technology` + `*.csg.technology` (Let's Encrypt, Universal SSL, free plan) — that is all this
+page needs.
+
+**The fix is to rename the label with hyphens**, e.g. `si-secret-password-x5ezvpad.csg.technology`
+(or any hyphen-only name the owner prefers). Everything else is already in place:
+
+1. the relay runs 1.12.0 with `SAFEFRAME_TELEMETRY_PASSWORD` set;
+2. the tunnel ingress already routes the asked-for hostname to `http://api:8080` — change that one
+   `hostname` value to the new name (or add a second rule);
+3. add one proxied CNAME for the new name to `d2d7f436-2754-470b-b1d1-d252775d873c.cfargotunnel.com`;
+4. set `SAFEFRAME_TELEMETRY_HOSTS` to the new name in the server's `.env` and restart the api.
+
+Until then the page is reachable on the host only: `ssh -L 8080:127.0.0.1:8080 prxmox`, then open
+`http://127.0.0.1:8080/telemetria`. (The container publishes only `127.0.0.1:8080`, so the
+container's LAN address does not answer; exposing it would open the relay further than it is today.)
+
+The relay's code does not depend on the name: it is one env value.
+
 ## Rotate APNs key
 
 1. Create a new key in Apple Developer → Keys (APNs). Note the new Key ID.
@@ -496,8 +559,10 @@ docker compose start api
 
 Deploy the relay first (`deploy-relay.sh`, then `scripts/verify-deploy.sh https://<domain>
 --expect-version 1.8.0`), then publish the app. The 2.8.0 detection log sends five new `why` codes
-(`huge`, `aspect`, `flat`, `edge`, `chrome`); relay 1.8.0 stores them and the older ones are
-rejected only as an unknown field of an older schema. 2.8.0 also asks `/health/deep` nowhere — it is
+(`huge`, `aspect`, `flat`, `edge`, `chrome`). **Relays before 1.11.2 did not accept them**: the
+upload schema is strict, so a batch holding one was answered 400 and the phone kept resending it
+(docs/CHANGES_relay_1.11.2.md). A new reason in the app must be added to `SKIP_REASONS` in
+`SafeFrame-Backend/src/digest.ts` and the relay deployed before the app is published. 2.8.0 also asks `/health/deep` nowhere — it is
 for operators only — and the app tolerates a missing `rollout` block, so a 1.7.0 relay keeps serving
 2.8.0 phones correctly; only the new summary and the percentage rollout need 1.8.0.
 

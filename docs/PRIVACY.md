@@ -83,6 +83,19 @@ key, to our own relay (`POST /debug/detections`) every 30 seconds:
 Never pixels, screenshots, text or anything typed; the relay rejects any other field. The skin
 share is one number per box; the pixels it is counted from never leave the phone.
 
+**Who can see it.** The log is not public and is not shown to parents. Two ways to read it, both
+operator-only:
+
+- on the server itself (`curl` over SSH, docs/RUNBOOK.md "Detection log"), where it is host-only;
+- since relay 1.12.0, the telemetry page at `api.safeframe.csg.technology`, which needs a
+  password (`SAFEFRAME_TELEMETRY_PASSWORD`, set only on the server) and shows **aggregates only**:
+  per day, class, app (package name) and phone type, plus latency and battery temperature. It never
+  shows a device id, a single raw line or a file to download. The password is typed once; the browser
+  keeps only a signed, HttpOnly session cookie (12 hours), and the page sends `no-store`/`noindex`.
+  The host-only summary endpoint stays host-only; the page reads a separate, aggregated document.
+  Ten wrong passwords from one address lock that address out for fifteen minutes.
+
+
 ## Update check and detector settings (app 2.5.0+)
 
 - A paired phone asks the relay for updates with a signed request (its device id and signature),

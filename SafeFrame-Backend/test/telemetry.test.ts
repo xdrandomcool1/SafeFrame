@@ -136,7 +136,7 @@ describe('detection log', () => {
       expect(s.repeats).toBe(1);
       const chest = s.classes.find((c: { cls: number }) => c.cls === 5);
       expect(chest).toMatchObject({ count: 2, masked: 0, skipped: { skin: 2, size: 0, wait: 0 } });
-      expect(s.classes.find((c: { cls: number }) => c.cls === 16).skipped).toEqual({ skin: 0, size: 1, wait: 0, shape: 0 });
+      expect(s.classes.find((c: { cls: number }) => c.cls === 16).skipped).toEqual({ skin: 0, size: 1, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 });
       expect(s.devicesByType).toEqual([
         {
           device: 'Xiaomi 25010PN30G',
@@ -144,7 +144,7 @@ describe('detection log', () => {
           frames: 300,
           detections: 5,
           masked: 1,
-          skipped: { skin: 2, size: 1, wait: 0, shape: 0 },
+          skipped: { skin: 2, size: 1, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 },
           latencyP50: 60,
           latencyP90: 130,
           tempMax: 38.4,
@@ -156,6 +156,19 @@ describe('detection log', () => {
       expect(text).toContain('Xiaomi 25010PN30G');
       expect(text).toContain('repeats');
       expect(text).toContain('MALE_BREAST_EXPOSED');
+    });
+
+    it('accepts every skip reason the app sends and counts it', async () => {
+      const d = newDevice();
+      await register(app, d, 'android');
+      const reasons = ['skin', 'size', 'wait', 'shape', 'huge', 'aspect', 'flat', 'edge', 'chrome'];
+      const events = reasons.map((why, i) => ({ t: 1_000_000 + i * 20_000, app: 'a.b', cls: 5, s: 0.9, a: 0.05, m: false, why }));
+      const res = await client(app)(d, 'POST', '/debug/detections', { appVersion: '2.17.0', model: 'm.onnx', frames: {}, events });
+      expect(res.status).toBe(204);
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=json' })).json();
+      expect(s.byWhy).toEqual({ below: 0, ...Object.fromEntries(reasons.map((r) => [r, 1])) });
+      const csv = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv' })).body;
+      expect(csv).toContain(',ge_0.95,huge,aspect,flat,edge,chrome');
     });
 
     it('puts phones of older apps under (unknown)', async () => {

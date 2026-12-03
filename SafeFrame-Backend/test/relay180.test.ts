@@ -238,7 +238,7 @@ describe('relay 1.8.0', () => {
       expect(body.byClass).toEqual([
         { cls: 16, name: 'FEMALE_BREAST_COVERED', count: 2, masked: 1, medianScore: 0.7, medianArea: 0.02, medianSkin: 0.6 },
       ]);
-      expect(body.byWhy).toEqual({ below: 0, size: 1, skin: 0, wait: 0, shape: 0 });
+      expect(body.byWhy).toEqual({ below: 0, size: 1, skin: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 });
       expect(body.byDay).toHaveLength(1);
       expect(body.byDay[0]).toMatchObject({ analysed: 30, covered: 1 });
     });

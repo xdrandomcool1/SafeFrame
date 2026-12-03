@@ -181,6 +181,7 @@
   // The server's error codes are stable and few; this is where they become a sentence.
   var ERRORS = {
     unauthorized: 'Hibás vagy hiányzó token.',
+    too_many_attempts: 'Túl sok hibás token. Várj negyed órát, és próbáld újra.',
     admin_disabled: 'A feltöltés nincs bekapcsolva a szerveren (SAFEFRAME_ADMIN_TOKEN).',
     not_an_apk: 'Ez nem egy olvasható APK. Ellenőrizd, hogy a build befejeződött-e.',
     wrong_package: 'Ez nem a SafeFrame APK-ja (a csomagnév nem com.childsafety.engine).',
