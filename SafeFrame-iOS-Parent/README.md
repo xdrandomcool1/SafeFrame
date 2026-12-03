@@ -8,7 +8,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.3.0 (own line; independent of the Android 2.x versions) |
+| Version | 1.4.0, build 4 (own line; independent of the Android 2.x versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message |
 
@@ -20,14 +20,17 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   → four emoji on both phones → "Egyezik" on the child's phone. This iPhone then keeps the same PIN;
   later changes travel as `pin_update`. Face ID can stand in for it. There is no "create a PIN"
   step on the iPhone.
+- **Five tabs** (1.4.0, the system tab bar, each tab its own navigation stack): Ma · Hol van? ·
+  Védelem · Korlátok · Beállítások. The agreement lives under Korlátok.
 - **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
   school status, pending time request (Mehet / +15 / Most nem / custom), SOS card with a map link,
-  quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), AI protection status and today's cover
-  count, last 7 days chart (Swift Charts), signals, agreement.
+  quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), a protection alert when it is off or
+  stopped, last 7 days chart (Swift Charts), signals.
 - **Hol van?**: MapKit map with the child's last position and accuracy, motion (walking, cycling,
   vehicle), saved places with arrive / leave notifications (places never leave the iPhone).
 - **Korlátok**: weekday and weekend limit, bedtime (with Friday/Saturday night switch), school time
-  with paused categories, always-blocked categories → `limits_update`.
+  with paused categories, always-blocked categories → `limits_update`; age presets; the family
+  agreement.
 - **Védelem**: AI screen protection on/off, all apps or a picked set from the child's app list,
   scan frequency, family DNS filter → `protection_update`; `app_list_request` refreshes the list.
 - **Beállítások**: child's name, notification quiet hours, PIN change (sent as `pin_update`),
@@ -49,20 +52,24 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   (time request after 20 s, a bullying signal after 50 s, a walk from school to home on the map),
   and has buttons for "Időkérés" and "SOS". No network or second phone needed.
 
-## Design (1.3.0)
+## Design (1.4.0)
 
-The forest style of the website and the Android 2.16+ app (docs/DESIGN_SYSTEM.md): near-black
-forest green, sand paper cards, sage for "on", one terracotta accent, the sandstone arch behind the
-"Ma" hero and the welcome wordmark, an olive-branch shadow and film grain (`Resources/Images`, the
-site's own textures). Inter for text, Anton for big figures and the wordmark, JetBrains Mono for
-codes (all OFL, licences in `Resources/Fonts`). Icons are SF Symbols.
+Native iOS structure in the forest style of the website and the Android 2.16+ app
+(docs/DESIGN_SYSTEM.md "iOS parent app", docs/CHANGES_ios-parent_1.4.0.md): the system tab bar,
+navigation stacks with large titles, inset lists, sheets, menus, pickers and toggles, which adopt
+Liquid Glass by themselves; near-black forest page with the olive-branch shadow and grain, sand
+paper cards for the light moments (time request, SOS, the child's day), one terracotta primary
+action, the sandstone arch on the welcome screen. Inter (variable, weight and optical size set
+through font axes, Dynamic Type via `UIFontMetrics`), Anton for figures and the wordmark,
+JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF Symbols.
 
-Motion is one-shot only (`App/Design/Motion.swift`): staggered entrances, the ring sweep, minute
-count-up, a spring tab indicator (matched geometry), a little header parallax, haptics and a
-success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode turn every effect into
-a short fade or nothing; content never depends on motion to be visible. Liquid Glass
-(`glassEffect`) is used for the tab bar, back pills and chips behind `#available(iOS 26.0, *)`,
-with a material fallback.
+Motion is one-shot only (`App/Design/Motion.swift`): staggered reveals, the ring sweep, minute
+count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
+shake on a wrong PIN, a success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode
+show final states. Glass buttons sit only in bars that float over the content (the welcome
+actions, the agreement bar) and on the lock keypad; in the content, on sheets and on sand cards the
+same buttons are bordered (`sfButtonSurface`). At the accessibility text sizes side-by-side layouts
+stack (`AdaptiveStack`).
 
 ## Layout
 
@@ -70,7 +77,7 @@ with a material fallback.
 SafeFrame-iOS-Parent/
 ├── project.yml                 XcodeGen spec (no .xcodeproj committed)
 ├── App/                        SwiftUI app: AppModel, services (Keychain, relay, PIN, notifications), views
-├── Resources/Assets.xcassets   app icon, accent colour
+├── Resources/Assets.xcassets   app icon, accent colour (SF Symbols for everything else)
 ├── Resources/Fonts, Images     Inter, Anton, JetBrains Mono (+ OFL texts); grain, branch, arch
 ├── xtool/                      alternative Linux/WSL build with xtool (unsigned IPA, see build.sh)
 └── SafeFrameParentKit/         Swift package, no UI — builds and tests on Linux too
@@ -91,7 +98,13 @@ cd SafeFrame-iOS-Parent && xcodegen generate                  # then open SafeFr
 
 On Linux/WSL with xtool and the Darwin SDK: `bash xtool/build.sh release` builds an **unsigned**
 IPA (it never signs or logs in to Apple); `SF_IPA_OUT=<dir>` copies it there as
-`SafeFrame-Parent-iOS-v<version>.ipa`.
+`SafeFrame-Parent-iOS-v<version>.ipa`. `CFBundleVersion` comes from `CURRENT_PROJECT_VERSION` in
+`project.yml` (override with `SF_BUILD_NUMBER`).
+
+Screenshots without a Mac: `.github/workflows/ios-parent-screens.yml` builds for the simulator on a
+GitHub macOS runner (no signing) and runs `tools/screens/ios_screens.py`, which opens every screen
+in demo mode through launch arguments (`-sfDemo`, `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`,
+`-sfScrollBottom`) and uploads the PNGs as the `ios-screens` artifact.
 
 Codemagic workflow `ios-parent` runs the package tests, generates the project, archives unsigned
 and uploads `SafeFrame-Szulo-v<version>.ipa`. It reads `SAFEFRAME_API_BASE_URL` from the
@@ -100,7 +113,7 @@ relay address on the welcome screen.
 
 ## Telepítés ingyenes Apple ID-vel
 
-1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.3.0.ipa` fájlt.
+1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.4.0.ipa` fájlt.
 2. Windows/Mac gépen [Sideloadly](https://sideloadly.io) (vagy AltStore): iPhone USB-n, az IPA
    behúzása, Apple ID megadása, Start.
 3. iPhone: Beállítások → Általános → VPN és eszközkezelés → a saját Apple ID-d → Megbízom.

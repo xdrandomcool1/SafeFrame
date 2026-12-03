@@ -476,7 +476,7 @@ Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md 
 - Child: `SyncRunner.heartbeat()` builds the report with `ChildDeviceProbe` (each probe guarded;
   booleans and enums only) and sends it again right after applying a parent change, so the parent
   sees "applied" within one round. `ChildSettingsChanged` applies the debug switches.
-- Parent: `ApplyStatusLine` (Android `ui/parent/RemoteControlUi.kt`, iOS `ChildPhoneScreen.swift`)
+- Parent: `ApplyStatusLine` (Android `ui/parent/RemoteControlUi.kt`; iOS `ApplyStatusSection` in `ChildPhoneScreen.swift` since 1.4.0)
   under limits, AI protection and the child's phone. `ChildPhoneScreen` holds the switches and the
   device checklist; `AlwaysAllowedPicker` uses the child's `app_list`. `helloIfDue` sends
   `parent_hello` after pairing, daily and (Android) after an update.
@@ -485,3 +485,28 @@ Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md 
 - Rules: never adopt the child's reported values for an area with a pending edit; never send
   `allowedApps` or `child_settings` to a child that did not announce the cap; never read a 2.16
   parent's `alwaysAllowed`; "not reported" is never shown as "off".
+
+## 25. iOS parent app rework (iOS parent 1.4.0, build 4)
+
+Full list with the 1.3.0 evidence: docs/CHANGES_ios-parent_1.4.0.md. UI only: `SafeFrameParentKit`,
+the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 children work as with
+1.3.0).
+
+- Structure: the system `TabView` (Ma, Hol van?, Védelem, Korlátok, Beállítások), each tab a
+  `NavigationStack(path:)` held in `AppModel` (`todayPath` …), sub-pages as `Route` values
+  (`Screens/RootView.swift`); `AppModel.open(_:)` jumps anywhere. AI protection is a tab; the
+  agreement moved under Korlátok. Sheets use system detents and glass.
+- Never go back to hand-made navigation, tab bars, switches or radio buttons: system controls carry
+  Dynamic Type, VoiceOver, the back swipe and Liquid Glass. Glass buttons only in bars over the
+  content (`sfButtonSurface = .bar`) and on the lock keypad; never in scrolling content (the scroll
+  edge effect does not blur glass, so it collides with the navigation bar). Side-by-side layouts use
+  `AdaptiveStack` so they stack at the accessibility text sizes.
+- Fonts: Inter by `UIFontDescriptor` variation axes (`wght`, `opsz`), scaled by `UIFontMetrics`;
+  never `Font.custom(..., fixedSize:)`.
+- Motion follows the 2.16 rule (nothing loops; Reduce Motion and Low Power Mode show final states).
+- Build number: `xtool/build.sh` reads `CURRENT_PROJECT_VERSION` from `project.yml`; raise it with
+  every iOS release (1.3.0 had shipped as build 1, below 1.2.0's 2).
+- Screenshots without a Mac: `.github/workflows/ios-parent-screens.yml` (simulator build on
+  `macos-26`, no signing) + `tools/screens/ios_screens.py`, driven by the launch arguments `-sfDemo`,
+  `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`, `-sfScrollBottom`. Check those screens before shipping
+  an iOS UI change; the xtool build alone proves only that it compiles.

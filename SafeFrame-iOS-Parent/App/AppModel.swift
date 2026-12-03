@@ -26,6 +26,14 @@ final class AppModel {
     /// A time request notification was tapped: the Today tab opens its sheet.
     var openRequestId: Int64?
 
+    // Navigation (1.4.0): one tab bar, one navigation stack per tab, value-based links.
+    var tab: AppTab = .today
+    var todayPath: [Route] = []
+    var locationPath: [Route] = []
+    var protectionPath: [Route] = []
+    var limitsPath: [Route] = []
+    var settingsPath: [Route] = []
+
     @ObservationIgnored private var demo: DemoChild?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var lastBackground: Date?
@@ -46,6 +54,37 @@ final class AppModel {
             state = StateFile.load() ?? ParentState()
             phase = .ready
             locked = lockEnabled && PinVault.isSet
+        }
+        applyLaunchRoute()
+    }
+
+    /// Simulator screenshots (tools/screens/ios_screens.py): `-sfTab limits` opens a tab,
+    /// `-sfPage allowedApps` pushes a page on it, `-sfLock YES` shows the lock screen.
+    private func applyLaunchRoute() {
+        let d = UserDefaults.standard
+        if let t = d.string(forKey: "sfTab"), let tab = AppTab(launchName: t) { self.tab = tab }
+        if let page = d.string(forKey: "sfPage"), let route = Route(rawValue: page) {
+            switch route.tab {
+            case .today: todayPath = [route]
+            case .location: locationPath = [route]
+            case .protection: protectionPath = [route]
+            case .limits: limitsPath = [route]
+            case .settings: settingsPath = [route]
+            }
+            tab = route.tab
+        }
+        if d.bool(forKey: "sfLock"), phase == .ready { locked = true }
+    }
+
+    /// Opens a page from anywhere (a card on "Ma" that leads to another tab).
+    func open(_ route: Route) {
+        tab = route.tab
+        switch route.tab {
+        case .today: todayPath = [route]
+        case .location: locationPath = [route]
+        case .protection: protectionPath = [route]
+        case .limits: limitsPath = [route]
+        case .settings: settingsPath = [route]
         }
     }
 
@@ -283,9 +322,11 @@ final class AppModel {
         isDemo = false
         demo = nil
         state = ParentState()
+        resetNavigation()
         phase = .ready
         locked = false
         save()
+        Task { await Notifier.requestPermission() }
         // Ask for the app list at once, so the protection picker is filled when the parent opens it.
         send(ParentReducer.requestAppList(now: now))
         startLoop()
@@ -302,7 +343,13 @@ final class AppModel {
         resetToWelcome()
     }
 
+    private func resetNavigation() {
+        tab = .today
+        todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+    }
+
     private func resetToWelcome() {
+        resetNavigation()
         stopLoop()
         StateFile.delete()
         state = ParentState()
@@ -320,11 +367,16 @@ final class AppModel {
         phase = .ready
         locked = false
         UserDefaults.standard.set(true, forKey: "demo_active")
-        if announce { toast = "Bemutató mód: \(DemoChild.childName) telefonja szimulálva" }
+        if announce {
+            toast = "Bemutató mód: \(DemoChild.childName) telefonja szimulálva"
+            // Asked when it is useful (the demo child asks for time after 20 s), not on first launch.
+            Task { await Notifier.requestPermission() }
+        }
         startLoop()
     }
 
     func exitDemo() {
+        resetNavigation()
         stopLoop()
         UserDefaults.standard.set(false, forKey: "demo_active")
         isDemo = false

@@ -99,3 +99,36 @@ its still rate. See GEMINI.md §23.
 
 Images (`SfImages`) are decoded once at half resolution off the main thread and held as soft
 references (≈ 3.2 MB in all).
+
+## iOS parent app (SafeFrame Szülő 1.4.0)
+
+Code: `SafeFrame-iOS-Parent/App/Design/` (`Theme.swift`, `Surfaces.swift`, `Components.swift`,
+`Motion.swift`). The same palette and textures as above, on native iOS structure: the identity is
+in colour, type, the sand cards and the arch, the behaviour is the system's.
+
+- **Structure:** system tab bar, `NavigationStack` with Inter large titles, inset grouped lists on
+  the forest (`sfPageBackground`, rows on `SfPalette.row` = `#1A231D` 92 % via `sfRows()`), sheets
+  with system detents, menus, pickers, steppers, toggles, `confirmationDialog`,
+  `ContentUnavailableView`, `.searchable`, `.refreshable`.
+- **Surfaces:** `sfCard` (forest card, same corner radius 26 as the lists), `sfPaper` (sand, light
+  colour scheme inside, warm shadow) for the light moments: the child's day, a time request, SOS,
+  the protection hero.
+- **Liquid Glass:** system chrome adopts it on its own. Custom glass only on the functional layer:
+  buttons in a bar pinned over the content (`safeAreaBar`, environment `sfButtonSurface = .bar`:
+  `PrimaryButton` `.glassProminent` in terracotta, `SecondaryButton` `.glass`) and the lock
+  screen's PIN keys (one `GlassEffectContainer`, spacing 2, smaller than their gap). In scrolling
+  content, sheets and `sfPaper` (`.content`, the default) the same buttons are bordered and the
+  quick actions are `SfTile`s: the scroll edge effect blurs content under the navigation bar but
+  not glass, and glass must not sit on glass.
+- **Large text:** `AdaptiveStack` is side by side at normal sizes and stacked at the accessibility
+  sizes; `FlowLayout` wraps chips. A figure inside a fixed-size graphic (the day ring) is capped
+  at xxLarge with `dynamicTypeSize(...)`, and its meaning is in the text next to it.
+- **Type:** Inter variable via `UIFontDescriptor` axes (`wght`, `opsz`), scaled with Dynamic Type
+  through `UIFontMetrics` (`sfDisplay`, `sfNumeral`; display sizes capped at ×1.6). Anton for
+  figures and the wordmark, JetBrains Mono for codes. No `fixedSize` fonts.
+- **Hero:** `ArchStage` sizes its content to the arch opening (56 % of the arch width), so nothing
+  covers the legs; glow and floor are a background and never widen the layout.
+- **Motion:** the rule above. `sfReveal` (rise and fade, 70 ms steps, once), `CountUpText`,
+  `TimeRing` sweep, `WeekChart` bars, `sfScrollSettle` (`scrollTransition`), `sfShake` (wrong PIN),
+  `SuccessMark`, numeric and non-repeating symbol transitions. `MotionPolicy`: Reduce Motion or Low
+  Power Mode show final states.

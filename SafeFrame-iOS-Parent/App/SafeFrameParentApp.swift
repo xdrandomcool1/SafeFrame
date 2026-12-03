@@ -9,6 +9,10 @@ struct SafeFrameParentApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        SfFont.styleNavigationBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -85,4 +89,5 @@ enum Haptics {
     @MainActor static func tap() { if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
     @MainActor static func notify() { if on { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
     @MainActor static func warn() { if on { UINotificationFeedbackGenerator().notificationOccurred(.warning) } }
+    @MainActor static func selection() { if on { UISelectionFeedbackGenerator().selectionChanged() } }
 }
