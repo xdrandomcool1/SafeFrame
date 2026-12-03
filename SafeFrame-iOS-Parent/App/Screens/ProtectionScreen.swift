@@ -133,7 +133,7 @@ private struct ProtectionHero: View {
             case nil: return ("Még nincs válasz", SfPalette.paperMuted)
             }
         }()
-        HStack(alignment: .center, spacing: 18) {
+        AdaptiveStack(spacing: 18) {
             ProtectionPreview(width: 112, covered: p.enabled)
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(name) telefonján").font(.subheadline).foregroundStyle(SfPalette.paperSec)
@@ -201,7 +201,7 @@ struct AppPickerList: View {
                     } description: {
                         Text("A gyerek telefonja a következő szinkronnál küldi el.")
                     } actions: {
-                        Button("Kérés most") { model.requestAppList() }.buttonStyle(.glass)
+                        Button("Kérés most") { model.requestAppList() }.buttonStyle(.bordered).tint(SfPalette.sand)
                     }
                     .foregroundStyle(SfPalette.ink2)
                 } else if shown.isEmpty {

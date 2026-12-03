@@ -45,7 +45,9 @@ struct TodayScreen: View {
         .navigationTitle("Ma")
         .navigationSubtitle(subtitle(s, now))
         .toolbar {
+            // The avatar is itself a picture: no glass capsule behind it.
             ToolbarItem(placement: .topBarTrailing) { ChildMenu() }
+                .sharedBackgroundVisibility(.hidden)
         }
         .onAppear {
             seenBefore = s.signalsSeenAt
@@ -103,31 +105,43 @@ private struct ChildMenu: View {
     }
 }
 
-/// Demo mode, said once at the top with the two things a presenter needs.
+/// Demo mode, said once at the top, with the two things a presenter needs as labelled buttons.
 private struct DemoBanner: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "theatermasks").font(.title3).foregroundStyle(SfPalette.sand)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                Text("\(DemoChild.childName) telefonját az app szimulálja.").font(.footnote).foregroundStyle(SfPalette.ink2)
-            }
-            Spacer(minLength: 8)
-            GlassEffectContainer(spacing: 2) {
-                HStack(spacing: 8) {
-                    Button { model.demoAskForTime() } label: { Image(systemName: "clock.badge.questionmark") }
-                        .accessibilityLabel("Időkérés a gyerektől")
-                    Button { model.demoSOS() } label: { Image(systemName: "sos") }
-                        .accessibilityLabel("SOS a gyerektől")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "theatermasks").foregroundStyle(SfPalette.sand)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                    Text("\(DemoChild.childName) telefonját az app szimulálja.").font(.footnote).foregroundStyle(SfPalette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
             }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }
+                VStack(alignment: .leading, spacing: 8) { buttons }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
         }
-        .sfCard(padding: 14)
+        .sfCard(padding: 16)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button { model.demoAskForTime() } label: {
+            Label("Időkérés", systemImage: "clock.badge.questionmark").fontWeight(.medium).lineLimit(1)
+        }
+        .tint(SfPalette.sand)
+        .accessibilityLabel("Időkérés a gyerektől")
+        Button { model.demoSOS() } label: {
+            Label("SOS", systemImage: "sos").fontWeight(.medium).lineLimit(1)
+        }
+        .tint(SfPalette.negative)
+        .accessibilityLabel("SOS a gyerektől")
     }
 }
 
@@ -173,7 +187,7 @@ private struct RequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button(action: onOpen) {
-                HStack(alignment: .center, spacing: 14) {
+                AdaptiveStack(spacing: 14) {
                     VStack(spacing: -2) {
                         Text("+\(request.minutes)").sfNumeral(34, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
                         Text("perc").font(.caption.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
@@ -190,7 +204,7 @@ private struct RequestCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Részletek és más időtartam")
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 Button {
                     Haptics.tap()
                     model.answer(request.id, approve: false)
@@ -329,7 +343,7 @@ private struct DayCard: View {
         let left = LimitPolicy.minutesLeft(state, now: now)
         let waiting = state.child.lastSeenAt == 0
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 18) {
+            AdaptiveStack(spacing: 18) {
                 TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 128) {
                     VStack(spacing: 0) {
                         CountUpText(value: used, format: { String(format: "%d:%02d", $0 / 60, $0 % 60) })
@@ -337,6 +351,9 @@ private struct DayCard: View {
                             .foregroundStyle(SfPalette.paperInk)
                         Text("ma").font(.caption.weight(.medium)).foregroundStyle(SfPalette.paperMuted)
                     }
+                    // The ring has a fixed size; its figure stops growing where it would hit the arc.
+                    // VoiceOver reads the full sentence below, and the card repeats it in words.
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Ma \(Fmt.minutes(used)) használva, keret: \(limit > 0 ? Fmt.minutes(limit) : "nincs")")
@@ -395,50 +412,45 @@ private struct DayCard: View {
     }
 }
 
-/// +15 perc, Szünet (a menu of durations), Alvásidő: three glass buttons in one container (they
-/// sample the forest together but stay separate: the container spacing is below the gap).
+/// +15 perc, Szünet (a menu of durations), Alvásidő: three tiles in the content. Not glass: they
+/// scroll under the navigation bar, where only non-glass content is blurred by the edge effect.
+/// At the accessibility text sizes they stack as full-width rows.
 private struct QuickActions: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dts
     let state: ParentState
     let now: Int64
 
     var body: some View {
         let paused = state.pauseUntil > now
         let bedtime = state.bedtimeFrom > 0 && LimitPolicy.isDowntime(state, now: now)
-        GlassEffectContainer(spacing: 2) {
-            HStack(spacing: 10) {
+        AdaptiveStack(spacing: 10) {
+            Button {
+                Haptics.notify()
+                model.quick(.plus15)
+            } label: { tile("plus", "+15 perc", active: false) }
+
+            if paused {
                 Button {
                     Haptics.notify()
-                    model.quick(.plus15)
-                } label: { tile("plus", "+15 perc", active: false) }
-                    .buttonStyle(.glass)
-
-                if paused {
-                    Button {
-                        Haptics.notify()
-                        model.quick(.pauseEnd)
-                    } label: { tile("play.fill", "Szünet vége", active: true) }
-                        .buttonStyle(.glass)
-                        .tint(SfPalette.terraButton)
-                } else {
-                    Menu {
-                        ForEach(pauseOptions, id: \.0) { option in
-                            Button(option.0) { Haptics.notify(); model.quick(.pauseNow, minutes: option.1) }
-                        }
-                    } label: { tile("pause.fill", "Szünet", active: false) }
-                        .buttonStyle(.glass)
-                        .accessibilityHint("Meddig tartson")
-                }
-
-                Button {
-                    Haptics.notify()
-                    model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
-                } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime) }
-                    .buttonStyle(.glass)
-                    .tint(bedtime ? SfPalette.terraButton : nil)
+                    model.quick(.pauseEnd)
+                } label: { tile("play.fill", "Szünet vége", active: true) }
+            } else {
+                Menu {
+                    ForEach(pauseOptions, id: \.0) { option in
+                        Button(option.0) { Haptics.notify(); model.quick(.pauseNow, minutes: option.1) }
+                    }
+                } label: { tile("pause.fill", "Szünet", active: false) }
+                    .menuStyle(.button)
+                    .accessibilityHint("Meddig tartson")
             }
+
+            Button {
+                Haptics.notify()
+                model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
+            } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime) }
         }
-        .controlSize(.large)
+        .buttonStyle(SfPressStyle())
     }
 
     private var pauseOptions: [(String, Int?)] {
@@ -450,15 +462,26 @@ private struct QuickActions: View {
     }
 
     private func tile(_ symbol: String, _ label: String, active: Bool) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol).font(.title3.weight(.medium))
+        SfTile(active: active) {
+            let icon = Image(systemName: symbol).font(.title3.weight(.medium))
                 .symbolEffect(.bounce, options: .nonRepeating, value: active)
                 .contentTransition(.symbolEffect(.replace))
-            Text(label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            if dts.isAccessibilitySize {
+                HStack(spacing: 12) {
+                    icon
+                    Text(label).font(.body.weight(.semibold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+            } else {
+                VStack(spacing: 6) {
+                    icon
+                    Text(label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .padding(.vertical, 8)
+            }
         }
-        .foregroundStyle(SfPalette.ink)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
     }
 }
 
@@ -542,11 +565,12 @@ private struct WeekCard: View {
                 ShareLink(item: shareText(week: week, labels: labels, total: total, average: average)) {
                     Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.medium))
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
                 .buttonBorderShape(.circle)
+                .tint(SfPalette.ink2)
                 .accessibilityLabel("Heti összesítő megosztása")
             }
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
+            AdaptiveStack(spacing: 18, alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Fmt.minutes(total)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
                     Text("összesen").font(.footnote).foregroundStyle(SfPalette.ink2)
@@ -713,7 +737,6 @@ struct ApproveRequestSheet: View {
                 }
             }
         }
-        .environment(\.sfButtonSurface, .solid)
         .presentationDetents([.fraction(0.72), .large])
         .presentationDragIndicator(.visible)
     }

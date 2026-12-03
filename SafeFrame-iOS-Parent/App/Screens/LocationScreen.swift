@@ -114,7 +114,7 @@ struct LocationScreen: View {
 }
 
 /// The map (dark, no points of interest), the accuracy circle, the saved places and the child as a
-/// sand disc with a terracotta ring. A glass pill over the bottom says how they move.
+/// sand disc with a terracotta ring. A glass pill in the top corner says how they move.
 private struct ChildMap: View {
     let location: ChildLocation
     let places: [Place]
@@ -144,7 +144,8 @@ private struct ChildMap: View {
         .environment(\.colorScheme, .dark)
         .frame(height: 330)
         .clipShape(RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous))
-        .overlay(alignment: .bottomLeading) {
+        // Top left: the bottom corners carry the map's attribution and legal link.
+        .overlay(alignment: .topLeading) {
             HStack(spacing: 8) {
                 Image(systemName: symbol(location.motion))
                 Text(motionText).fontWeight(.semibold)

@@ -57,7 +57,10 @@ struct WelcomeScreen: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .sfPageBackground()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .top) { StatusBarScrim() }
+        // A bar, not an inset: the scroll view gets the system's edge effect under the buttons, and
+        // the forest fade behind them keeps the list from running through them (1.4.0 screenshot 00).
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 PrimaryButton(title: "Párosítás QR-kóddal", symbol: "qrcode.viewfinder") {
                     if needsRelay {
@@ -68,10 +71,20 @@ struct WelcomeScreen: View {
                 }
                 SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
             }
+            .environment(\.sfButtonSurface, .bar)
             .padding(.horizontal, Sf.gutter + 4)
-            .padding(.top, 12)
+            .padding(.top, 20)
             .padding(.bottom, 8)
             .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: SfPalette.page.opacity(0), location: 0),
+                                       .init(color: SfPalette.page.opacity(0.88), location: 0.35),
+                                       .init(color: SfPalette.page, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
         }
         .fullScreenCover(isPresented: $pairing) { PairingView() }
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil { pairing = true } }
@@ -124,6 +137,26 @@ private struct WelcomeHero: View {
                 .padding(.bottom, 26)
                 .sfReveal(3)
         }
+    }
+}
+
+/// The welcome page has no navigation bar, so nothing gives it a scroll edge effect under the status
+/// bar and the Dynamic Island: this forest fade does (1.4.0 screenshot 01).
+private struct StatusBarScrim: View {
+    var body: some View {
+        GeometryReader { g in
+            let top = g.safeAreaInsets.top
+            LinearGradient(stops: [.init(color: SfPalette.forest, location: 0),
+                                   .init(color: SfPalette.forest.opacity(0.92), location: 0.55),
+                                   .init(color: SfPalette.forest.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: top + 22)
+        }
+        // Ignoring the top safe area puts the reader's origin at the screen edge and makes it report
+        // the status bar's height as its inset.
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

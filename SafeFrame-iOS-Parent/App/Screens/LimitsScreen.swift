@@ -180,7 +180,8 @@ private struct QuickLimits: View {
     let pick: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        // Wraps onto a second line at large text sizes instead of truncating to "1…".
+        FlowLayout(spacing: 8, lineSpacing: 8) {
             ForEach([60, 90, 120, 180], id: \.self) { m in
                 Chip(title: Fmt.minutes(m), selected: current == m) { pick(m) }
             }
@@ -284,7 +285,7 @@ private struct PresetSheet: View {
                 .listRowBackground(Color.white.opacity(0.06))
             }
             .scrollContentBackground(.hidden)
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaBar(edge: .bottom) {
                 PrimaryButton(title: "Beállítom", symbol: "checkmark") {
                     model.updateLimits(preset.apply(to: model.state.limits))
                     model.updateProtection(preset.apply(to: model.state.protection))
@@ -300,7 +301,6 @@ private struct PresetSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Mégse", systemImage: "xmark") { dismiss() } }
             }
         }
-        .environment(\.sfButtonSurface, .solid)
         .presentationDetents([.fraction(0.68), .large])
     }
 }

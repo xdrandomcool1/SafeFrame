@@ -8,7 +8,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.4.0, build 3 (own line; independent of the Android 2.x versions) |
+| Version | 1.4.0, build 4 (own line; independent of the Android 2.x versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message |
 
@@ -66,8 +66,10 @@ JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF 
 Motion is one-shot only (`App/Design/Motion.swift`): staggered reveals, the ring sweep, minute
 count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
 shake on a wrong PIN, a success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode
-show final states. Glass buttons sit only on the forest page; on sheets and sand cards the same
-buttons are bordered (`sfButtonSurface`).
+show final states. Glass buttons sit only in bars that float over the content (the welcome
+actions, the agreement bar) and on the lock keypad; in the content, on sheets and on sand cards the
+same buttons are bordered (`sfButtonSurface`). At the accessibility text sizes side-by-side layouts
+stack (`AdaptiveStack`).
 
 ## Layout
 

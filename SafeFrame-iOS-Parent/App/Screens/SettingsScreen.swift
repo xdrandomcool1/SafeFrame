@@ -39,16 +39,13 @@ struct SettingsScreen: View {
                         RowLabel(title: "A gyerek neve", symbol: "person")
                     }
                 }
+                // The count is the row's badge (trailing, before the chevron); as LabeledContent
+                // value it wrapped under the two-line label (1.4.0 screenshot 50).
                 NavigationLink(value: Route.childPhone) {
-                    LabeledContent {
-                        if todo > 0 {
-                            Text("\(todo) teendő").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.attention)
-                        }
-                    } label: {
-                        RowLabel(title: "A gyerek telefonja", subtitle: "Billentyűzet, rezgés, hibakeresés, engedélyek",
-                                 symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
-                    }
+                    RowLabel(title: "A gyerek telefonja", subtitle: "Billentyűzet, rezgés, hibakeresés, engedélyek",
+                             symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
                 }
+                .badge(todo > 0 ? Text("\(todo) teendő").foregroundStyle(SfPalette.attention) : nil)
             } header: {
                 SfHeader(model.childName)
             } footer: {
@@ -277,6 +274,8 @@ struct ChangePinScreen: View {
         .background { ForestBackground(branch: false) }
         .animation(.smooth, value: step)
         .navigationTitle("PIN-kód módosítása")
+        // A keypad page: the tab bar would sit right under the bottom row of keys.
+        .toolbarVisibility(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !PinVault.isSet { step = .new } }
         .onChange(of: pin) { _, p in

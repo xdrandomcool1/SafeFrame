@@ -6,8 +6,9 @@ The app (1.4.0+) reads its launch arguments from UserDefaults: -sfDemo YES start
 picks the tab (today, location, protection, limits, settings), -sfPage pushes a page (signals,
 watchedApps, allowedApps, agreement, childPhone, notifications, connection, pairing, changePin; on
 the welcome screen `pairing` opens the pairing flow), -sfSheet request opens the time request sheet
-when the demo child asks (20 s), -sfLock YES shows the lock screen, -sfScrollBottom YES starts a page
-scrolled to its end. Demo data only.
+when the demo child asks (20 s), -sfLock YES shows the lock screen, -sfScrollBottom YES scrolls every
+visible list or scroll view to its end after 2.5 s and again after 4 s (ScreenshotScroll, UIKit, so
+Lists move too). Demo data only.
 """
 import json
 import subprocess
@@ -35,6 +36,11 @@ run("xcrun", "simctl", "boot", udid, check=False)
 run("xcrun", "simctl", "bootstatus", udid, "-b")
 run("xcrun", "simctl", "status_bar", udid, "override", "--time", "9:41", "--batteryLevel", "100", "--cellularBars", "4", check=False)
 run("xcrun", "simctl", "install", udid, APP)
+
+# A freshly booted simulator shows system banners in its first minute ("Ready for Apple
+# Intelligence" covered screenshot 11 in the first run). Let them come and go before the first shot.
+run("xcrun", "simctl", "launch", udid, BUNDLE, "-sfDemo", "NO", "-demo_active", "NO")
+time.sleep(75)
 
 
 def shot(name, wait, *args, demo=True):
@@ -75,4 +81,12 @@ shot("60-zarolas", 6, "-sfLock", "YES")
 # Accessibility: a large Dynamic Type size, and Reduce Motion is not needed for stills.
 shot("70-ma-nagy-betu", 7, "-sfTab", "today", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
 shot("71-korlatok-nagy-betu", 7, "-sfTab", "limits", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+AX = ("-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+shot("72-ma-nagy-betu-vege", 8, "-sfTab", "today", "-sfScrollBottom", "YES", *AX)
+shot("73-vedelem-nagy-betu", 7, "-sfTab", "protection", *AX)
+shot("74-beallitasok-nagy-betu", 7, "-sfTab", "settings", *AX)
+shot("75-gyerek-telefonja-nagy-betu", 7, "-sfPage", "childPhone", *AX)
+shot("76-udvozlo-nagy-betu", 6, *AX, demo=False)
+shot("77-hol-van-nagy-betu", 9, "-sfTab", "location", *AX)
+shot("78-korlatok-nagy-betu-vege", 8, "-sfTab", "limits", "-sfScrollBottom", "YES", *AX)
 print("done")

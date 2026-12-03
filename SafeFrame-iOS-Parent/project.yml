@@ -16,7 +16,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.4.0"
-    CURRENT_PROJECT_VERSION: "3"          # above every build already installed (1.2.0 = 2, 1.3.0 = 1); CI may override
+    CURRENT_PROJECT_VERSION: "4"          # above every build already installed (1.2.0 = 2, 1.3.0 = 1); CI may override
     DEVELOPMENT_TEAM: ""                  # empty: unsigned IPA, Sideloadly signs it with the Apple ID
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"                  # language mode 5 for the app target; SafeFrameParentKit builds in Swift 6 mode

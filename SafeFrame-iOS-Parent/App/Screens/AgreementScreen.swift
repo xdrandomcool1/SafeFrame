@@ -56,9 +56,11 @@ struct AgreementScreen: View {
         }
         .sfPageBackground(branch: false)
         .navigationTitle("Megállapodás")
-        .safeAreaInset(edge: .bottom) {
+        // A bar, not an inset: the list gets the system's scroll edge effect behind the button.
+        .safeAreaBar(edge: .bottom) {
             if a.parentConfirmedAt == nil && !a.rules.isEmpty {
                 PrimaryButton(title: "Elfogadom szülőként", symbol: "signature") { model.confirmAgreement() }
+                    .environment(\.sfButtonSurface, .bar)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

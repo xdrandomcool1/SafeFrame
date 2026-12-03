@@ -486,7 +486,7 @@ Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md 
   `allowedApps` or `child_settings` to a child that did not announce the cap; never read a 2.16
   parent's `alwaysAllowed`; "not reported" is never shown as "off".
 
-## 25. iOS parent app rework (iOS parent 1.4.0, build 3)
+## 25. iOS parent app rework (iOS parent 1.4.0, build 4)
 
 Full list with the 1.3.0 evidence: docs/CHANGES_ios-parent_1.4.0.md. UI only: `SafeFrameParentKit`,
 the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 children work as with
@@ -497,8 +497,10 @@ the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 ch
   (`Screens/RootView.swift`); `AppModel.open(_:)` jumps anywhere. AI protection is a tab; the
   agreement moved under Korlátok. Sheets use system detents and glass.
 - Never go back to hand-made navigation, tab bars, switches or radio buttons: system controls carry
-  Dynamic Type, VoiceOver, the back swipe and Liquid Glass. Glass buttons only on the forest page;
-  on sheets and sand paper `sfButtonSurface = .solid` makes them bordered.
+  Dynamic Type, VoiceOver, the back swipe and Liquid Glass. Glass buttons only in bars over the
+  content (`sfButtonSurface = .bar`) and on the lock keypad; never in scrolling content (the scroll
+  edge effect does not blur glass, so it collides with the navigation bar). Side-by-side layouts use
+  `AdaptiveStack` so they stack at the accessibility text sizes.
 - Fonts: Inter by `UIFontDescriptor` variation axes (`wght`, `opsz`), scaled by `UIFontMetrics`;
   never `Font.custom(..., fixedSize:)`.
 - Motion follows the 2.16 rule (nothing loops; Reduce Motion and Low Power Mode show final states).

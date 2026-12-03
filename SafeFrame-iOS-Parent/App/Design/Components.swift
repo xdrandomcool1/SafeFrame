@@ -85,11 +85,14 @@ struct FactRow: View {
     }
 }
 
-/// Where a button sits: on the forest page (Liquid Glass), or on a surface that is itself glass or
-/// flat paper (a sheet, a sand card), where glass would stack on glass or read as a flat tint.
-enum SfButtonSurface { case page, solid }
+/// Where a button sits. Liquid Glass belongs to the functional layer that floats over the content
+/// (`.bar`: the actions pinned to the bottom of a page, the lock screen's keypad). Inside scrolling
+/// content, on sheets and on sand paper (`.content`, the default) the same buttons are bordered:
+/// glass in the content would stack on the bars' glass and is not blurred by the scroll edge effect,
+/// so it would collide with the navigation bar (1.4.0 screenshot 13).
+enum SfButtonSurface { case bar, content }
 
-private struct SfSurfaceKey: EnvironmentKey { static let defaultValue = SfButtonSurface.page }
+private struct SfSurfaceKey: EnvironmentKey { static let defaultValue = SfButtonSurface.content }
 
 extension EnvironmentValues {
     var sfButtonSurface: SfButtonSurface {
@@ -98,8 +101,8 @@ extension EnvironmentValues {
     }
 }
 
-/// The one primary action of a screen: terracotta, full width. Glass prominent on the page,
-/// bordered prominent on sheets and paper.
+/// The one primary action of a screen: terracotta, full width. Glass prominent in a bar, bordered
+/// prominent in the content.
 struct PrimaryButton: View {
     let title: String
     var symbol: String?
@@ -123,7 +126,7 @@ struct PrimaryButton: View {
         .tint(tint)
         .controlSize(.large)
         .disabled(!enabled)
-        if surface == .page {
+        if surface == .bar {
             button.buttonStyle(.glassProminent)
         } else {
             button.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
@@ -131,7 +134,7 @@ struct PrimaryButton: View {
     }
 }
 
-/// A secondary full-width button: glass on the page, bordered on sheets and paper.
+/// A secondary full-width button: glass in a bar, bordered in the content.
 struct SecondaryButton: View {
     let title: String
     var symbol: String?
@@ -152,7 +155,7 @@ struct SecondaryButton: View {
             .frame(maxWidth: .infinity)
         }
         .controlSize(.large)
-        if surface == .page {
+        if surface == .bar {
             button.buttonStyle(.glass)
         } else {
             button.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(SfPalette.ink2)
@@ -310,7 +313,7 @@ struct FlowLayout: Layout {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
         for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+            let sz = fitted(s, width)
             if x > 0, x + sz.width > width { x = 0; y += rowH + lineSpacing; rowH = 0 }
             x += sz.width + spacing
             rowH = max(rowH, sz.height)
@@ -322,12 +325,64 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
         for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+            let sz = fitted(s, bounds.width)
             if x > bounds.minX, x + sz.width > bounds.maxX { x = bounds.minX; y += rowH + lineSpacing; rowH = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
             x += sz.width + spacing
             rowH = max(rowH, sz.height)
         }
+    }
+
+    /// The item's own size, or wrapped to the line width when it is wider (large Dynamic Type).
+    private func fitted(_ s: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let ideal = s.sizeThatFits(.unspecified)
+        guard width.isFinite, ideal.width > width else { return ideal }
+        return s.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+}
+
+/// Side by side at normal text sizes, stacked at the accessibility sizes (HIG: at AX sizes lay
+/// content out vertically instead of squeezing it).
+struct AdaptiveStack<Content: View>: View {
+    var spacing: CGFloat = 12
+    var alignment: VerticalAlignment = .center
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var dts
+
+    var body: some View {
+        let layout = dts.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
+/// A big square-ish action tile in the content (Ma: +15 perc, Szünet, Alvásidő): forest fill, a
+/// hairline, sinks a little on press. Not glass: it scrolls under the navigation bar.
+struct SfTile<Label: View>: View {
+    var active = false
+    @ViewBuilder var label: Label
+    @Environment(\.dynamicTypeSize) private var dts
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        label
+            .foregroundStyle(active ? SfPalette.onTerra : SfPalette.ink)
+            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 72)
+            .padding(.horizontal, 8)
+            .background(active ? AnyShapeStyle(SfPalette.terraButton) : AnyShapeStyle(SfPalette.row), in: shape)
+            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
+            .contentShape(shape)
+    }
+}
+
+/// Press feedback for tiles and cards: a small spring sink.
+struct SfPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(SfEase.spring, value: configuration.isPressed)
     }
 }
 

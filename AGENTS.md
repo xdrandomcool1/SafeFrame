@@ -2,7 +2,7 @@
 
 See [GEMINI.md](GEMINI.md) for full architecture details. Android + Wear OS; the child's app is
 Android only (the iOS *child* app was removed in 2.0.0). `SafeFrame-iOS-Parent/` is a separate,
-parent-only iPhone app ("SafeFrame Szülő", own version line from 1.0.0; 1.4.0 build 3 is the
+parent-only iPhone app ("SafeFrame Szülő", own version line from 1.0.0; 1.4.0 build 4 is the
 native rework: system tabs and navigation stacks, see docs/CHANGES_ios-parent_1.4.0.md and GEMINI.md §25) that speaks the Android
 parent role's wire protocol; any change to a message body in `sync/FamilyActions.kt` must be
 mirrored in `SafeFrameParentKit` (`WireCodec`, `ParentReducer`) and its tests (`swift test`). See

@@ -57,8 +57,6 @@ extension View {
     func sfPageBackground(branch: Bool = true) -> some View {
         self.scrollContentBackground(.hidden)
             .background { ForestBackground(branch: branch) }
-            // Simulator screenshots: `-sfScrollBottom YES` starts every page at its end.
-            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "sfScrollBottom") ? .bottom : nil)
     }
 
     /// Rows of one inset grouped section on the forest.
@@ -87,8 +85,37 @@ extension View {
                                        startPoint: .top, endPoint: .bottom), in: shape)
             .shadow(color: Color(hex: 0x1A1208).opacity(0.35), radius: 18, y: 10)
             .environment(\.sfInk, .paper)
-            .environment(\.sfButtonSurface, .solid)
             .environment(\.colorScheme, .light)
+    }
+}
+
+/// Simulator screenshots only (`-sfScrollBottom YES`): scrolls every visible vertical scroll view to
+/// its end, Lists included (`defaultScrollAnchor` moved only plain ScrollViews: in the first
+/// screenshot run the List pages stayed at the top). Never runs without the launch argument.
+@MainActor
+enum ScreenshotScroll {
+    static var requested: Bool { UserDefaults.standard.bool(forKey: "sfScrollBottom") }
+
+    static func run() async {
+        guard requested else { return }
+        for delay in [2.5, 1.5] {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            for scene in UIApplication.shared.connectedScenes {
+                guard let scene = scene as? UIWindowScene else { continue }
+                for window in scene.windows where !window.isHidden { visit(window) }
+            }
+        }
+    }
+
+    private static func visit(_ view: UIView) {
+        if let sv = view as? UIScrollView, !(sv is UITextView), !sv.isHidden, sv.alpha > 0.01 {
+            let inset = sv.adjustedContentInset
+            let end = sv.contentSize.height - sv.bounds.height + inset.bottom
+            if end > -inset.top + 1, sv.contentSize.height > sv.bounds.width * 0.5 {
+                sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: end), animated: false)
+            }
+        }
+        for sub in view.subviews { visit(sub) }
     }
 }
 

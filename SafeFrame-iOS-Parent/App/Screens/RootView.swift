@@ -9,12 +9,16 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         ZStack {
-            switch model.phase {
-            case .welcome: WelcomeScreen().transition(.opacity)
-            case .ready: MainTabs().transition(.opacity)
-            }
+            // The lock replaces the app instead of covering it: as an overlay the system tab bar
+            // stayed visible and tappable above it (1.4.0 screenshot 60). The tab paths live in
+            // AppModel, so unlocking returns to the same page.
             if model.locked {
-                UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04))).zIndex(1)
+                UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04)))
+            } else {
+                switch model.phase {
+                case .welcome: WelcomeScreen().transition(.opacity)
+                case .ready: MainTabs().transition(.opacity)
+                }
             }
         }
         .background(SfPalette.page)
@@ -23,6 +27,7 @@ struct RootView: View {
         .animation(.smooth(duration: 0.3), value: model.locked)
         .tint(SfPalette.terra)
         .preferredColorScheme(.dark)
+        .task { await ScreenshotScroll.run() }
     }
 }
 
