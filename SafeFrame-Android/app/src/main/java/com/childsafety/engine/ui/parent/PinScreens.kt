@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
 import com.childsafety.engine.ui.AppActions
@@ -84,13 +85,19 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Spacer(Modifier.height(48.dp))
-        Text(
+        Spacer(Modifier.height(40.dp))
+        // 2.16: the shield over a tight headline that rises in.
+        com.childsafety.engine.ui.components.ShieldMark(
+            Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally).size(width = 26.dp, height = 29.dp),
+            color = com.childsafety.engine.ui.theme.SfPalette.Sand
+        )
+        Spacer(Modifier.height(16.dp))
+        com.childsafety.engine.ui.components.RevealHeadline(
             stringResource(R.string.parent_mode_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 37.sp),
             color = Sf.colors.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().semantics { heading() }
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.weight(1f))
         PinPad(

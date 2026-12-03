@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,8 +56,22 @@ import com.childsafety.engine.ui.theme.SfPalette
 fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: Int, state: FamilyState, onDismiss: () -> Unit) {
     var granted by rememberSaveable(request.id) { mutableIntStateOf(request.minutes) }
     val haptics = com.childsafety.engine.ui.rememberHaptics()
+    // 2.16: after "Mehet" the sheet shows the success moment (ring, check, sand, the minutes) for
+    // about a second before it closes. The answer is already sent when it starts.
+    var approved by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val reduce = com.childsafety.engine.ui.components.rememberReduceMotion()
+    androidx.compose.runtime.LaunchedEffect(approved) {
+        if (approved) { kotlinx.coroutines.delay(if (reduce) 500L else 1_400L); onDismiss() }
+    }
 
     GlassSheet(onDismiss) {
+        if (approved) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                com.childsafety.engine.ui.components.SuccessMark(120.dp)
+                Text("+$granted", style = Sf.numeral.copy(fontSize = 44.sp, lineHeight = 48.sp), color = Sf.colors.ink)
+            }
+            return@GlassSheet
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(childName.take(1).uppercase())
             Spacer(Modifier.width(14.dp))
@@ -107,7 +122,7 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
         PrimaryButton(stringResource(R.string.approve_cta, minutesPlural(granted)), icon = Icons.Outlined.Check, onClick = {
             FamilyActions.answer(request.id, approve = true, granted = granted)
             haptics.success()
-            onDismiss()
+            approved = true
         })
         Spacer(Modifier.height(12.dp))
         CapsuleButton(stringResource(R.string.request_deny), onClick = {

@@ -1,30 +1,205 @@
 package com.childsafety.engine.ui.components
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /*
- * Feedback motion: short, one-shot answers to a tap or a state change (an icon that
- * swaps, a wrong PIN, a copy). Nothing here loops or idles: on-screen motion wakes the screen
- * protection's change detector (GEMINI.md §3), so every animation ends and the screen is still.
+ * Motion (2.16). The owner asked for a lot of it, so the app now moves: screens rise in, headlines
+ * reveal word by word, the tab pill springs, rings sweep, figures count up, the mask preview sweeps,
+ * sand drifts on the hero moments. One rule keeps that compatible with the screen protection
+ * (GEMINI.md §3, §23): NOTHING LOOPS. Every animation either ends within a few seconds, or follows
+ * a finger or the scroll position. On a still screen the app's own window stops producing frames.
+ *
+ * Every animation also checks [rememberReduceMotion]: the system "Remove animations" setting or
+ * battery saver turns them into a short fade or the final state; content is always fully visible.
  */
 
-/** System "Remove animations": no sliding, turning or bouncing. */
+/** Site easing `--ease-out`: cubic-bezier(0.16, 1, 0.3, 1). */
+val EaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+/** Site easing `--ease`: cubic-bezier(0.2, 0.7, 0.2, 1). */
+val EaseSoft = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
+/** The plate's sweep: cubic-bezier(0.65, 0, 0.35, 1). */
+val EaseInOut = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+
+/** Battery saver, as a process-wide flag kept fresh by [rememberReduceMotion]'s receiver. */
+private val powerSave = MutableStateFlow<Boolean?>(null)
+
+/**
+ * True when motion must stay out: system "Remove animations" (animator scale 0) or battery saver.
+ * Follows battery saver while the screen is shown (the broadcast is registered per composition).
+ */
 @Composable
 fun rememberReduceMotion(): Boolean {
     val context = LocalContext.current
-    return remember {
+    val noAnimations = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
+    val saver = remember {
+        mutableStateOf(powerSave.value ?: runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false))
+    }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val on = runCatching { c.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
+                powerSave.value = on
+                saver.value = on
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    return noAnimations || saver.value
+}
+
+/** Whether the screen is in front (RESUMED). Ambient effects run only then. */
+@Composable
+fun rememberResumed(): State<Boolean> {
+    val owner = LocalLifecycleOwner.current
+    val resumed = remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ -> resumed.value = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return resumed
+}
+
+/**
+ * A clock for ambient effects (sand, light): milliseconds since start, advancing only while the
+ * screen is resumed and motion is allowed, and stopping for good at [durationMs]. Read it in a
+ * draw or graphicsLayer lambda, never in composition, so a frame costs a redraw, not a recomposition.
+ * Returns [durationMs] at once under reduced motion. [key] restarts it (a replay on tap).
+ */
+@Composable
+fun rememberSettlingClock(durationMs: Long, key: Any? = Unit): State<Float> {
+    val reduce = rememberReduceMotion()
+    val resumed by rememberResumed()
+    val time = remember(key) { mutableFloatStateOf(if (reduce) durationMs.toFloat() else 0f) }
+    LaunchedEffect(key, reduce, resumed) {
+        if (reduce) { time.floatValue = durationMs.toFloat(); return@LaunchedEffect }
+        if (!resumed) return@LaunchedEffect
+        var last = -1L
+        while (time.floatValue < durationMs) {
+            withFrameNanos { now ->
+                if (last >= 0) time.floatValue = (time.floatValue + (now - last) / 1_000_000f).coerceAtMost(durationMs.toFloat())
+                last = now
+            }
+        }
+    }
+    return time
+}
+
+// --- staggered entrance ---
+
+/**
+ * One per screen: a single animated value from 0 to [END]; every [entrance] modifier on the screen
+ * reads it in its graphicsLayer with its own delay. One coroutine per screen, no recomposition.
+ */
+class EntranceClock internal constructor(val animatable: Animatable<Float, AnimationVector1D>?, private val active: Boolean) {
+    private var next = 0
+    internal fun nextIndex(): Int = if (active) next++ else 0
+    internal val running: Boolean get() = active
+
+    companion object {
+        /** Long enough for the last staggered item plus a hero's extra delay (≤ 1.4 s). */
+        const val END = 3_600f
+        /** Delay between two items, and how long one item takes. */
+        const val STEP_MS = 55f
+        const val ITEM_MS = 760f
+        const val MAX_STAGGER = 12
+        val Still = EntranceClock(null, false)
+    }
+}
+
+val LocalEntrance = staticCompositionLocalOf { EntranceClock.Still }
+
+/** Starts the screen's entrance clock (once per screen instance). Under reduced motion: none. */
+@Composable
+fun rememberEntranceClock(key: Any? = Unit): EntranceClock {
+    val reduce = rememberReduceMotion()
+    val clock = remember(key, reduce) {
+        if (reduce) EntranceClock.Still else EntranceClock(Animatable(0f), true)
+    }
+    LaunchedEffect(clock) {
+        clock.animatable?.animateTo(EntranceClock.END, tween(EntranceClock.END.toInt(), easing = LinearEasing))
+    }
+    return clock
+}
+
+/**
+ * Rise-in for one block of a screen: from 22 dp lower and transparent to its place, on the site's
+ * ease-out, [EntranceClock.STEP_MS] after the block before it. Draw-phase only.
+ */
+@Composable
+fun Modifier.entrance(extraDelayMs: Float = 0f, distance: Float = 22f): Modifier {
+    val clock = LocalEntrance.current
+    if (!clock.running) return this
+    val index = remember(clock) { clock.nextIndex() }
+    val anim = clock.animatable ?: return this
+    val delay = index.coerceAtMost(EntranceClock.MAX_STAGGER) * EntranceClock.STEP_MS + extraDelayMs
+    return this.graphicsLayer {
+        val p = ((anim.value - delay) / EntranceClock.ITEM_MS).coerceIn(0f, 1f)
+        val e = EaseOutExpo.transform(p)
+        alpha = EaseSoft.transform(p)
+        translationY = (1f - e) * distance.dp.toPx()
+    }
+}
+
+// --- press feedback ---
+
+/** Press: scale to [pressed] on a soft spring, back on release (buttons, tiles, keys). */
+@Composable
+fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.96f): Modifier {
+    val reduce = rememberReduceMotion()
+    if (reduce) return this
+    val isPressed by interaction.collectIsPressedAsState()
+    val s by animateFloatAsState(
+        if (isPressed) pressed else 1f,
+        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "press"
+    )
+    return this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
 /** The icon-morph spring of amicro.dev/buttons (stiffness 600, damping 28, mass 1) in Compose terms. */
@@ -33,9 +208,7 @@ private const val MORPH_STIFFNESS = 600f
 
 /**
  * Swap for [androidx.compose.animation.AnimatedContent]: the new icon grows in from half size as
- * the old one shrinks away, on the morph spring (~0.3 s). The fade uses the same stiffness without
- * the bounce, so the alpha never overshoots. No size animation: the slot keeps its place.
- * Reduced motion: a short cross-fade only.
+ * the old one shrinks away, on the morph spring (~0.3 s). Reduced motion: a short cross-fade only.
  */
 fun morphTransform(reduceMotion: Boolean): ContentTransform =
     if (reduceMotion) {

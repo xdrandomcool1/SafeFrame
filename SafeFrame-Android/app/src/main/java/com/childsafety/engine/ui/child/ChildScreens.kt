@@ -97,17 +97,20 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             else -> null
         }
         val ringA11y = status ?: stringResource(R.string.child_ring_a11y, minutesPlural(left ?: 0))
-        SurfaceCard(padding = PaddingValues(24.dp)) {
+        // 2.16: the day is the site's light moment: a sand card, the ring sweeping in, the minutes
+        // counting up in the heavy condensed numerals.
+        SurfaceCard(padding = PaddingValues(24.dp), paper = true) {
             TimeRing(
                 progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
-                size = 230.dp,
+                size = 236.dp,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .semantics(mergeDescendants = true) { contentDescription = ringA11y }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (left != null && status == null) {
-                        Text("$left", style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp), color = Sf.colors.ink)
+                        val shown = com.childsafety.engine.ui.components.rememberCountUp(left)
+                        Text("$shown", style = Sf.numeral.copy(fontSize = 76.sp, lineHeight = 80.sp), color = Sf.colors.ink)
                         Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Sf.colors.secondary)
                     } else {
                         // 2.8.0 (idea 104): three lines at 1.3x font scale still fit the 230 dp

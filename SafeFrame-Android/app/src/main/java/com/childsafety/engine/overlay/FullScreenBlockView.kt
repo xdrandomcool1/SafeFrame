@@ -22,32 +22,38 @@ class FullScreenBlockView(context: Context) : View(context) {
     var onDismissRequested: (() -> Unit)? = null
 
     private val dp = resources.displayMetrics.density
-    private val serif: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.instrument_serif) }.getOrNull() ?: Typeface.DEFAULT
+    // 2.16: the site's Inter (tight, heavy title) instead of the old serif; colours from the forest palette.
+    private val inter: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.inter) }.getOrNull() ?: Typeface.DEFAULT
+    private val titleFace: Typeface = Typeface.create(inter, 650, false)
+    private val bodyFace: Typeface = Typeface.create(inter, 400, false)
 
-    private val ink = Color.rgb(0xEF, 0xE9, 0xDE)
-    private val ink2 = Color.rgb(0xAA, 0xA3, 0x98)
+    private val ink = Color.rgb(0xF1, 0xED, 0xE3)
+    private val ink2 = Color.rgb(0xBD, 0xBA, 0xB0)
+    private val terra = Color.rgb(0xC9, 0x6F, 0x4F)
 
     private val bgPaint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
     private val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(0x24, 0xEF, 0xE9, 0xDE); style = Paint.Style.STROKE; strokeWidth = 1 * dp
+        color = Color.argb(0x5A, 0xD9, 0xC9, 0xB2); style = Paint.Style.STROKE; strokeWidth = 1 * dp
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ink; textSize = 34 * dp; textAlign = Paint.Align.CENTER
-        typeface = serif
+        color = ink; textSize = 30 * dp; textAlign = Paint.Align.CENTER
+        typeface = titleFace; letterSpacing = -0.035f; fontVariationSettings = "'wght' 650, 'opsz' 32"
     }
     private val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ink2; textSize = 14 * dp; textAlign = Paint.Align.CENTER; typeface = Typeface.MONOSPACE
+        color = ink2; textSize = 14.5f * dp; textAlign = Paint.Align.CENTER; typeface = bodyFace; fontVariationSettings = "'wght' 400"
     }
     private val buttonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0x16, 0x15, 0x13); textSize = 16 * dp; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+        color = Color.rgb(0x0E, 0x13, 0x10); textSize = 16 * dp; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(inter, 600, false); fontVariationSettings = "'wght' 600"
     }
 
     private var titleText = context.getString(R.string.block_overlay_title)
     private var subTitleText = context.getString(R.string.block_overlay_subtitle)
     private var instructionText = ""
     private val buttonText = context.getString(R.string.block_overlay_home)
+
+    private val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = terra; style = Paint.Style.FILL }
 
     private val buttonBounds = RectF()
     private val markRect = RectF()
@@ -70,6 +76,8 @@ class FullScreenBlockView(context: Context) : View(context) {
         val mw = 56 * dp; val mh = 40 * dp
         markRect.set(cx - mw / 2, cy - 120 * dp, cx + mw / 2, cy - 120 * dp + mh)
         canvas.drawRoundRect(markRect, 6 * dp, 6 * dp, hairlinePaint)
+        // The site's short terracotta rule under the plate.
+        canvas.drawRoundRect(cx - 9 * dp, markRect.bottom + 14 * dp, cx + 9 * dp, markRect.bottom + 16 * dp, dp, dp, rulePaint)
 
         canvas.drawText(titleText, cx, cy - 28 * dp, titlePaint)
         canvas.drawText(subTitleText, cx, cy - 4 * dp, subTitlePaint)
@@ -79,7 +87,7 @@ class FullScreenBlockView(context: Context) : View(context) {
         val btnH = 52 * dp
         val btnTop = cy + 48 * dp
         buttonBounds.set(cx - btnW / 2f, btnTop, cx + btnW / 2f, btnTop + btnH)
-        canvas.drawRoundRect(buttonBounds, 12 * dp, 12 * dp, buttonBgPaint)
+        canvas.drawRoundRect(buttonBounds, btnH / 2, btnH / 2, buttonBgPaint)
         val fm = buttonTextPaint.fontMetrics
         canvas.drawText(buttonText, cx, buttonBounds.centerY() - (fm.ascent + fm.descent) / 2, buttonTextPaint)
     }

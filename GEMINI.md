@@ -127,12 +127,12 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 ---
 
-## 7. UI Design System (burner style, v2.0.0)
-- Follows burner.njszg.com: night navy with a static blue light curtain and a warm bottom glow, glass frames around navy or paper cards, Instrument Serif + JetBrains Mono (+ system sans), white pill buttons, coral accent `#FF8A5C`. Spec: `docs/DESIGN_SYSTEM.md`.
-- Tokens in `ui/theme/Theme.kt`, curtain/frame/paper in `ui/theme/Surfaces.kt`, components in `ui/components/`. Dark only.
-- The curtain is rendered once per size into a half-resolution bitmap (`Surfaces.kt`) and blitted afterwards; it is never animated, so the UI never feeds the change detector. The protection plate stays black (signature).
+## 7. UI Design System (the site's forest style, v2.16.0; burner style 2.0–2.15)
+- Since 2.16.0 the app follows the website (`SafeFrame-Backend/web/`): near-black forest green, off-white text, sand "light moment" cards, sage, terracotta accent `#C96F4F` (buttons `#A8543A`), the sandstone arch, olive-branch shadow, film grain, Inter headlines (650, −0.045 em) and the Anton wordmark. Spec: `docs/DESIGN_SYSTEM.md`.
+- Tokens in `ui/theme/Theme.kt` (`SfPalette` keeps the old token names), backgrounds/cards in `ui/theme/Surfaces.kt`, the site's images in `ui/theme/SfImages.kt` (`res/drawable-nodpi/sf_*`), components in `ui/components/` (`Components.kt`, `Hero.kt`, `Motion.kt`). Dark only.
+- The page background is drawn once per size (`drawWithCache`); nothing in it moves. The protection plate stays black (signature).
 - Scrolled content fades out under the status bar and above the tab bar / bottom button (`Modifier.edgeFade`, one offscreen layer) instead of a hard cut.
-
+- Motion: see §23. Nothing loops; every animation settles or follows a finger / the scroll.
 ## 8. Startup & sync performance (v2.1.0)
 - `Application.onCreate` must stay cheap. `FamilySync.init` only reads whether a family is stored (`SecureVault.contains`, no Keystore); the identity, relay client, engine and WorkManager schedule are built on the `SafeFrame-SyncInit` thread (`ensureReady()`, also called lazily by `api`, `identity`, `send`, `runSync`). Measured on the emulator: main-thread init 350-590 ms → 2 ms.
 - `FamilySync.family` and `isPaired` are in-memory (the secrets are decrypted once and cached; `SecureVault` keeps its Keystore key handle). They are safe to read from composition and per-minute loops.
@@ -372,8 +372,7 @@ changed. One model (`models/safeframe_vision_320.onnx`, FP32, SHA-256 pinned), n
 ## 20. Feedback motion (v2.14.0)
 
 Full list: docs/CHANGES_2.14.0.md. Detection, thresholds, frame rate and relay protocol unchanged.
-This is the only animation in the app and it stays one-shot; "no animated decoration" (§7) still
-holds — nothing loops, idles or moves on its own.
+(2.16.0: superseded by the motion system in §23; these feedback animations are part of it.)
 
 - `ui/components/Motion.kt` holds `rememberReduceMotion` (moved out of `OnboardingFlow`).
 - `QuickTile` morphs its icon when the state changes (pause/play, moon/sun).
@@ -437,3 +436,31 @@ are unchanged. **Deploy relay 1.11.0 before the apps.**
   (`OnboardingPlan`); it keeps the proven PIN. Old relay / old child / old parent combinations fail
   with a message, never pair without the check; 2.14.x ↔ 2.14.x pairing keeps working until
   `SAFEFRAME_REQUIRE_PIN_PAIRING=true`.
+
+## 23. Redesign and motion system (v2.16.0)
+
+Full list: docs/CHANGES_2.16.0.md. Detection, thresholds, model, frame rate, protection logic,
+sync message bodies, privacy and logging are unchanged; this is a UI release.
+
+- Every screen follows the site (§7, docs/DESIGN_SYSTEM.md). Keyboard, mask/block overlays, widget
+  and launcher icons got the new colours only (keyboard logic, layout metrics and overlay
+  behaviour untouched).
+- **The one motion rule: nothing loops.** Each animation ends within a few seconds (entrance clock
+  ≤ 3.6 s, arch stage 2.7 s, sand ≤ 5.2 s, plate sweep 3.4 s, success 2.6 s, waiting dots 6 s) or
+  is driven by touch, scroll or the back gesture. Indeterminate spinners and bars were replaced by
+  `SettlingDots`.
+- **Why (detector evidence):** `ScreenFrameProcessor.isWatched` returns false for
+  `foreground == ownPackage`, so with usage access the app's own frames are closed right after
+  `acquireLatestImage` (no copy, no inference); each changed frame still costs an ImageReader
+  callback and a throttled usage-stats poll (`ForegroundAppTracker.POLL_MS` = 1.5 s). Without
+  usage access `ForegroundAppTracker.current` is null and `ScreenProtection.watches(null)` is true
+  (fail closed): the app's own screens are analysed, and motion raises the capture rate (5 FPS, 8
+  FPS motion boost) while still screens fall to 2 FPS and skip inference in the change detector
+  (§3C). Settling animations keep that cost to the first seconds of a screen.
+- Ambient clocks (`rememberSettlingClock`) advance only while the screen is RESUMED;
+  `rememberReduceMotion()` (system "Remove animations" **or battery saver**) shows final states.
+- Animated values are read in `graphicsLayer` / draw lambdas; static layers are cached; particle
+  and plate draws allocate nothing per frame. AGSL (`RuntimeShader`) is used only for the arch's
+  one-shot sheen on API 33+, with a gradient fallback.
+- Images: the site's arch, sand, branch shadow, grain and feed photo, decoded at half size off the
+  main thread into soft references (≈ 3.2 MB).

@@ -362,6 +362,8 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             }
         }
 
+        // 2.16: the site's finale: the wordmark assembles as it scrolls into view.
+        com.childsafety.engine.ui.components.ScrollWordmark(Modifier.fillMaxWidth().padding(top = 18.dp))
         Text(
             stringResource(R.string.settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
             style = MaterialTheme.typography.bodySmall,

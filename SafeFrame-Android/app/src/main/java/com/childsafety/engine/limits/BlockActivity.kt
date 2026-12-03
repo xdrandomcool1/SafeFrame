@@ -38,6 +38,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyStore
@@ -77,24 +81,38 @@ class BlockActivity : ComponentActivity() {
                         Modifier
                             .weight(1f)
                             .statusBarsPadding()
-                            .padding(horizontal = 32.dp),
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                            .padding(horizontal = 32.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            when (reason) {
-                                LimitPolicy.Block.DOWNTIME -> Icons.Outlined.Bedtime
-                                LimitPolicy.Block.PAUSE -> Icons.Outlined.PauseCircle
-                                LimitPolicy.Block.CATEGORY -> Icons.Outlined.Block
-                                LimitPolicy.Block.SCHOOL -> Icons.Outlined.School
-                                else -> Icons.Outlined.HourglassBottom
-                            },
-                            contentDescription = null,
-                            tint = Sf.colors.accent,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Text(
+                        // 2.16: the site's arch, with the reason's glyph on a sand disc standing in it.
+                        // It rises in once (about 2.7 s), then the screen is still.
+                        com.childsafety.engine.ui.components.ArchStage(190.dp, contentDelayMs = 600) {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier
+                                    .padding(bottom = 46.dp)
+                                    .size(84.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(com.childsafety.engine.ui.theme.SfPalette.Sand3, com.childsafety.engine.ui.theme.SfPalette.Sand))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    when (reason) {
+                                        LimitPolicy.Block.DOWNTIME -> Icons.Outlined.Bedtime
+                                        LimitPolicy.Block.PAUSE -> Icons.Outlined.PauseCircle
+                                        LimitPolicy.Block.CATEGORY -> Icons.Outlined.Block
+                                        LimitPolicy.Block.SCHOOL -> Icons.Outlined.School
+                                        else -> Icons.Outlined.HourglassBottom
+                                    },
+                                    contentDescription = null,
+                                    tint = com.childsafety.engine.ui.theme.SfPalette.PaperInk,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        com.childsafety.engine.ui.components.RevealHeadline(
                             stringResource(
                                 when (reason) {
                                     LimitPolicy.Block.DOWNTIME -> R.string.block_downtime_title
@@ -104,10 +122,10 @@ class BlockActivity : ComponentActivity() {
                                     else -> R.string.block_limit_title
                                 }
                             ),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, lineHeight = 35.sp),
                             color = Sf.colors.ink,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.semantics { heading() }
+                            delayMs = 500
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(

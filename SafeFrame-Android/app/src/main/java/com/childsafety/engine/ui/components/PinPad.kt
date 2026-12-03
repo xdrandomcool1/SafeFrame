@@ -41,6 +41,12 @@ import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.Sf
+import com.childsafety.engine.ui.theme.SfPalette
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.getValue
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -97,14 +103,22 @@ fun PinPad(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             modifier = shakeModifier.semantics { contentDescription = dotsLabel }
         ) {
+            // 2.16: a dot fills with a little spring pop in the terracotta accent.
             repeat(PIN_LENGTH) { i ->
                 val filled = i < entered.length
+                val f by animateFloatAsState(
+                    if (filled) 1f else 0f,
+                    if (reduceMotion) tween(0) else spring(dampingRatio = 0.45f, stiffness = 700f),
+                    label = "pinDot"
+                )
                 Box(
                     Modifier
-                        .size(14.dp)
+                        .size(16.dp)
+                        .graphicsLayer { val s = 1f + 0.18f * f * (1f - f) * 4f; scaleX = s; scaleY = s }
                         .clip(CircleShape)
-                        .background(if (filled) Sf.colors.ink else Sf.colors.surface)
-                        .border(1.5.dp, Sf.colors.ink.copy(alpha = if (filled) 1f else 0.35f), CircleShape)
+                        .background(Sf.colors.surface)
+                        .border(1.5.dp, Sf.colors.ink.copy(alpha = 0.35f), CircleShape)
+                        .drawBehind { drawCircle(SfPalette.Terra, radius = size.minDimension / 2 * f.coerceIn(0f, 1f)) }
                 )
             }
         }
@@ -138,18 +152,24 @@ fun PinPad(
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Backspace, contentDescription = deleteLabel, tint = Sf.colors.ink)
                         }
-                        else -> Box(
-                            Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(Sf.colors.surface)
-                                .clickable(enabled = enabled && entered.length < PIN_LENGTH, role = Role.Button) {
-                                    haptics.tick()
-                                    onChange(entered + key)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(key, fontSize = 28.sp, color = Sf.colors.ink)
+                        else -> {
+                            // 2.16: hairline keys that sink on a spring when pressed.
+                            val interaction = remember { MutableInteractionSource() }
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .pressScale(interaction, 0.9f)
+                                    .clip(CircleShape)
+                                    .background(Sf.colors.raised)
+                                    .border(1.dp, SfPalette.Hairline, CircleShape)
+                                    .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), enabled = enabled && entered.length < PIN_LENGTH, role = Role.Button) {
+                                        haptics.tick()
+                                        onChange(entered + key)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(key, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 32.sp), color = Sf.colors.ink)
+                            }
                         }
                     }
                 }
