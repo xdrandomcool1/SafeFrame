@@ -1,7 +1,7 @@
 # Relay 1.12.0 — the telemetry page
 
 The detection log (`docs/RUNBOOK.md` "Detection log") is now readable in a browser, on its own
-hostname, behind a password: `api.safeframe.csg.technology`. Nothing a phone sends changed;
+hostname, behind a password: `telemetria.csg.technology`. Nothing a phone sends changed;
 this release adds a way to read what is already stored.
 
 ## Why
@@ -27,7 +27,7 @@ detection was not masked, and whether a measurement is still arriving.
   also accepts the admin token, for `curl`.
 - **`POST /telemetria/api/logout`** — clears the session cookie.
 - **`SAFEFRAME_TELEMETRY_HOSTS`** — which hostnames serve the page through Cloudflare
-  (default `api.safeframe.csg.technology`; `none` = host-only). Any other public hostname answers
+  (default `telemetria.csg.technology`; `none` = host-only). Any other public hostname answers
   404 there. A request on the host itself always may, for checks.
 
 ## Security and privacy
@@ -49,8 +49,9 @@ detection was not masked, and whether a measurement is still arriving.
 
 ## Deploying
 
-1. Set `SAFEFRAME_TELEMETRY_PASSWORD` (≥ 12 characters) in the server's `.env`. Without it the page
-   is off.
+1. Set `SAFEFRAME_TELEMETRY_PASSWORD` (at least 8 characters) in the server's `.env`. Without it the
+   page is off. The floor is 8, not 12, because the owner chose a short password; the lock-out below
+   is what keeps it from being guessable.
 2. Add the DNS record and the tunnel ingress for the hostname (RUNBOOK, "Telemetry page"). The
    asked-for name cannot work over HTTPS: its label contains underscores, which a hostname may not
    contain. The RUNBOOK has the measured proof and the one-line fix (a hyphenated name).

@@ -14,7 +14,7 @@ import { client, newDevice, register } from './helpers.js';
 
 const PASSWORD = 'correct horse battery staple';
 const TOKEN = 'a'.repeat(48);
-const HOST = 'api.safeframe.csg.technology';
+const HOST = 'telemetria.csg.technology';
 /** A request as cloudflared delivers it: the visitor's address, the hostname and the scheme. */
 const viaCf = (host = HOST, scheme = 'https', ip = '198.51.100.7') => ({
   'cf-connecting-ip': ip,
@@ -330,7 +330,8 @@ describe('telemetry helpers', () => {
   });
 
   it('reads the host and the visitor scheme', () => {
-    expect(hostOf('API.SafeFrame.csg.technology:443')).toBe('api.safeframe.csg.technology');
+    expect(hostOf('Telemetria.CSG.technology:443')).toBe('telemetria.csg.technology');
+    expect(hostOf('  telemetria.csg.technology  ')).toBe('telemetria.csg.technology');
     expect(hostOf(undefined)).toBe('');
     expect(visitorScheme({ 'cf-visitor': '{"scheme":"https"}' })).toBe('https');
     expect(visitorScheme({ 'cf-visitor': 'nonsense', 'x-forwarded-proto': 'http, https' })).toBe('http');

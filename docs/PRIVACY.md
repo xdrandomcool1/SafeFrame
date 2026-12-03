@@ -87,7 +87,7 @@ share is one number per box; the pixels it is counted from never leave the phone
 operator-only:
 
 - on the server itself (`curl` over SSH, docs/RUNBOOK.md "Detection log"), where it is host-only;
-- since relay 1.12.0, the telemetry page at `api.safeframe.csg.technology`, which needs a
+- since relay 1.12.0, the telemetry page at `telemetria.csg.technology`, which needs a
   password (`SAFEFRAME_TELEMETRY_PASSWORD`, set only on the server) and shows **aggregates only**:
   per day, class, app (package name) and phone type, plus latency and battery temperature. It never
   shows a device id, a single raw line or a file to download. The password is typed once; the browser

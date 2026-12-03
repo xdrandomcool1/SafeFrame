@@ -1,6 +1,6 @@
 /**
  * Relay 1.12.0: the telemetry page (`web/telemetria.html`, served on the telemetry host, by default
- * api.safeframe.csg.technology). The page reads one JSON document, built here from the detection
+ * telemetria.csg.technology). The page reads one JSON document, built here from the detection
  * log's summary (telemetry.ts). This module is pure apart from the clock it is handed: no files, no
  * requests.
  *

@@ -59,12 +59,15 @@ const schema = z.object({
    * 1.12.0: the telemetry page's login password (docs/RUNBOOK.md "Telemetry page"). The operator
    * types it once and the relay hands back a signed, HttpOnly session cookie. Unset = the page is
    * disabled; it never falls back to a token in the browser.
+   *
+   * The floor is 8, not 12, because the owner chose a short password (2026-12-03); the failed-login
+   * lock-out is what keeps a short one from being guessable. Anything weaker than 8 is refused.
    */
-  telemetryPassword: z.string().min(12).optional(),
+  telemetryPassword: z.string().min(8).optional(),
 });
 
 /** The public telemetry hostname when SAFEFRAME_TELEMETRY_HOSTS is unset. */
-export const DEFAULT_TELEMETRY_HOST = 'api.safeframe.csg.technology';
+export const DEFAULT_TELEMETRY_HOST = 'telemetria.csg.technology';
 
 export type Config = z.infer<typeof schema>;
 
