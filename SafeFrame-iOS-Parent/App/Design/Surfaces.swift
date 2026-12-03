@@ -1,80 +1,138 @@
 import SwiftUI
+import UIKit
 
-/// The light curtain (Android `Surfaces.kt` `screenBackground`): night navy, 70 vertical blue
-/// light streaks fading out by 60 % of the height, and a warm glow rising from the bottom edge.
-/// Static: drawn once, never animated.
-struct CurtainBackground: View {
+/// The site's own textures (SafeFrame-Backend/web, also in the Android app as res/drawable-nodpi),
+/// bundled in Resources/Images. Loaded once; a missing file draws nothing, never a placeholder.
+enum SfImages {
+    static let grain = load("sf_grain", "png")
+    static let branch = load("sf_branch", "webp")
+    static let arch = load("sf_arch", "webp")
+
+    private static func load(_ name: String, _ ext: String) -> UIImage? {
+        if let p = Bundle.main.path(forResource: name, ofType: ext) { return UIImage(contentsOfFile: p) }
+        return UIImage(named: "\(name).\(ext)")
+    }
+}
+
+/// The page (Android `Modifier.screenBackground`): the night gradient, three soft pools of light
+/// (sage top left, sand top right, terracotta low), the olive-branch shadow over the top right and
+/// the film grain at 7.5 %. Static: drawn once, never animated.
+struct ForestBackground: View {
+    var branch = true
+
     var body: some View {
-        Canvas(rendersAsynchronously: false) { ctx, size in
-            let w = size.width, h = size.height
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(SfPalette.page))
-
-            // Streaks in their own layer, masked to the upper part.
-            ctx.drawLayer { layer in
-                var rnd = SeededRandom(seed: 7)
-                for _ in 0..<70 {
-                    let x = rnd.next() * w
-                    let width = 4 + rnd.next() * 22
-                    let alpha = 0.06 + rnd.next() * 0.22
-                    let c = rnd.next() < 0.25 ? SfPalette.curtainLight : SfPalette.curtainBlue
-                    let rect = CGRect(x: x - width / 2, y: 0, width: width, height: h)
-                    layer.fill(Path(rect), with: .linearGradient(
-                        Gradient(colors: [.clear, c.opacity(alpha), .clear]),
-                        startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.maxX, y: 0)))
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack(alignment: .topTrailing) {
+                LinearGradient(colors: [SfPalette.forest, SfPalette.deep, SfPalette.page], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [SfPalette.sage.opacity(0.22), .clear], center: UnitPoint(x: 0.05, y: 0.0),
+                               startRadius: 0, endRadius: w * 0.9)
+                RadialGradient(colors: [SfPalette.sand.opacity(0.10), .clear], center: UnitPoint(x: 0.95, y: 0.08),
+                               startRadius: 0, endRadius: w * 0.75)
+                RadialGradient(colors: [SfPalette.terra.opacity(0.14), .clear], center: UnitPoint(x: 0.5, y: 1.05),
+                               startRadius: 0, endRadius: w * 1.0)
+                if branch, let img = SfImages.branch {
+                    Image(uiImage: img).resizable().renderingMode(.template).scaledToFit()
+                        .foregroundStyle(Color.black.opacity(0.42))
+                        .frame(width: w * 0.95)
+                        .scaleEffect(x: -1, y: 1)
+                        .offset(x: w * 0.18, y: -h * 0.02)
+                        .blur(radius: 2)
                 }
-                // Strongest in the upper third, gone by 60 % of the height (DstIn mask on Android).
-                layer.blendMode = .destinationIn
-                layer.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                    Gradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .black, location: 0.28),
-                                     .init(color: .clear, location: 0.6), .init(color: .clear, location: 1)]),
-                    startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+                if let g = SfImages.grain {
+                    Image(uiImage: g).resizable(resizingMode: .tile).opacity(0.075).blendMode(.overlay)
+                }
             }
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                Gradient(stops: [.init(color: SfPalette.page, location: 0), .init(color: .clear, location: 0.12)]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
-                Gradient(colors: [SfPalette.glow.opacity(0.26), SfPalette.glow.opacity(0.10), .clear]),
-                center: CGPoint(x: w / 2, y: h * 1.02), startRadius: 0, endRadius: w * 0.9))
+            .frame(width: w, height: h)
         }
-        .drawingGroup()
         .ignoresSafeArea()
+        .drawingGroup()
         .accessibilityHidden(true)
     }
 }
 
-/// Deterministic PRNG so the curtain looks the same on every launch.
-struct SeededRandom {
-    private var state: UInt64
-    init(seed: UInt64) { state = seed &* 0x9E3779B97F4A7C15 }
-    mutating func next() -> CGFloat {
-        state = state &* 6364136223846793005 &+ 1442695040888963407
-        return CGFloat((state >> 33) & 0xFFFFFF) / CGFloat(0xFFFFFF)
+/// Kept name from 1.2 (the blue curtain): now the forest.
+typealias CurtainBackground = ForestBackground
+
+/// The sandstone arch (site hero) with a warm glow and a floor, behind the "Ma" hero.
+struct ArchStage<Content: View>: View {
+    var height: CGFloat = 300
+    @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var risen = false
+
+    var body: some View {
+        let still = reduce || MotionPolicy.shared.lowPower
+        ZStack(alignment: .bottom) {
+            RadialGradient(colors: [SfPalette.sandLight.opacity(0.30), SfPalette.terra.opacity(0.10), .clear],
+                           center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: height * 0.75)
+            if let arch = SfImages.arch {
+                Image(uiImage: arch).resizable().scaledToFit()
+                    .frame(height: height * 0.98)
+                    .opacity(0.92)
+                    .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
+            } else {
+                ArchShape().fill(LinearGradient(colors: [SfPalette.sand.opacity(0.55), SfPalette.sand.opacity(0.08)],
+                                                startPoint: .top, endPoint: .bottom))
+                    .frame(width: height * 0.72, height: height * 0.9)
+            }
+            // The floor: a soft sand line the content stands on.
+            Ellipse().fill(RadialGradient(colors: [SfPalette.sand.opacity(0.28), .clear], center: .center, startRadius: 0, endRadius: height * 0.5))
+                .frame(height: 40).offset(y: 14)
+            content
+                .offset(y: still || risen ? 0 : 24)
+                .opacity(still || risen ? 1 : 0)
+                .padding(.bottom, 18)
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .onAppear {
+            guard !still, !risen else { return }
+            withAnimation(SfEase.outExpo(1.0).delay(0.1)) { risen = true }
+        }
+    }
+}
+
+/// A round-topped arch, the fallback when the arch image is missing.
+struct ArchShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let radius = r.width / 2
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(center: CGPoint(x: r.midX, y: r.minY + radius), radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
 extension View {
-    /// Glass frame around a card (burner `.frame`): white 26 % → 10 % with a 1 pt white 40 % line.
+    /// Forest card (site `.card`): a top-lit green gradient with a 1 pt off-white hairline.
     func sfFrame(radius: CGFloat = Sf.frameRadius) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return self
-            .background(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.10)], startPoint: .top, endPoint: .bottom), in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.40), lineWidth: 1) }
+            .background(LinearGradient(colors: [SfPalette.cardTop, SfPalette.card], startPoint: .top, endPoint: .bottom), in: shape)
+            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
             .clipShape(shape)
+            .shadow(color: .black.opacity(0.28), radius: 18, y: 10)
     }
 
-    /// The card inside a frame: night navy, or a raised white well with a hairline.
+    /// A raised well inside a card, or the plain forest card.
     func sfSurface(radius: CGFloat = Sf.cardRadius, raised: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return self
-            .background(raised ? SfPalette.raised : SfPalette.card, in: shape)
-            .overlay { if raised { shape.strokeBorder(SfPalette.line2, lineWidth: 1) } }
+            .background(raised ? AnyShapeStyle(SfPalette.raised) : AnyShapeStyle(LinearGradient(colors: [SfPalette.cardTop, SfPalette.card], startPoint: .top, endPoint: .bottom)), in: shape)
+            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
             .clipShape(shape)
     }
 
-    /// Paper card (burner `.inner.light`).
+    /// Sand paper card (site `.paper`): the light moment, with a warm shadow.
     func sfPaper(radius: CGFloat = Sf.cardRadius) -> some View {
-        background(SfPalette.cream, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom], startPoint: .top, endPoint: .bottom), in: shape)
+            .clipShape(shape)
+            .shadow(color: Color(hex: 0x3A2A12).opacity(0.35), radius: 22, y: 12)
     }
 
     /// Scrolled content fades out under the status bar and above the tab bar instead of a hard cut.
@@ -85,6 +143,17 @@ extension View {
                 Rectangle().fill(.black)
                 if bottom > 0 { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom) }
             }
+        }
+    }
+
+    /// iOS 26 Liquid Glass where available, a dark material fallback before it.
+    @ViewBuilder func sfGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? Glass.regular.tint(tint).interactive() : Glass.regular.tint(tint), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .background(SfPalette.deep.opacity(0.7), in: shape)
+                .overlay { shape.stroke(SfPalette.line2, lineWidth: 1) }
         }
     }
 }

@@ -62,6 +62,12 @@ data class Limits(
     /** 0 = no daily limit. */
     val dailyLimitMinutes: Int = 120,
     val downtime: Schedule = Schedule(21 * 60, 7 * 60, enabled = true),
+    /**
+     * Package names of the child's apps that are never blocked. Until 2.16 chosen only in the
+     * child's parent mode; from 2.17.0 the parent picks them from the child's `app_list` and they
+     * travel as `allowedApps` in `limits_update` (the old `alwaysAllowed` key is still ignored by
+     * the child, because a 2.16 parent filled it with the parent phone's own apps).
+     */
     val alwaysAllowed: Set<String> = emptySet(),
     val blockedCategories: Set<AppCategory> = emptySet(),
     /** 2.7.0: Saturday and Sunday limit; [SAME_AS_WEEKDAY] = the daily one, 0 = no limit. */
@@ -235,7 +241,26 @@ data class FamilyState(
      */
     val places: List<Place> = emptyList(),
     /** Parent phone only: ids of the places the child was last seen inside. */
-    val insidePlaces: Set<String> = emptySet()
+    val insidePlaces: Set<String> = emptySet(),
+    /**
+     * 2.17.0 (RemoteControl.kt). Parent phone: the child phone's settings as this parent wants
+     * them (mirrored from the child's report while nothing is pending). Child phone: the last
+     * `child_settings` applied (its [ChildSettings.revision] is what the heartbeat reports).
+     */
+    val childSettings: ChildSettings = ChildSettings(),
+    /** 2.17.0, parent phone: this phone's last sent revisions. */
+    val sent: SentRevisions = SentRevisions(),
+    /** 2.17.0, parent phone: the child's applied revisions; null = the child does not report them. */
+    val childApplied: AppliedRevisions? = null,
+    /** 2.17.0, parent phone: what the child's app announces (empty = older than 2.17.0). */
+    val childCaps: Set<String> = emptySet(),
+    /** 2.17.0, parent phone: the child phone's permissions and system switches. */
+    val childDevice: ChildDeviceStatus = ChildDeviceStatus(),
+    /** 2.17.0, child phone: the newest `limits_update` revision applied. */
+    val appliedLimitsRev: Long = 0L,
+    /** 2.17.0, child phone: what the parent apps announced (`parent_hello`); empty = only older ones. */
+    val parentCaps: Set<String> = emptySet(),
+    val parentSeenAt: Long = 0L
 )
 
 /**

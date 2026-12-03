@@ -119,7 +119,10 @@ fun DiagnosticsSection(state: FamilyState) {
     )
     // 2.7.0: a plain-text report for support: versions, states and times, never content or ids.
     val copied = stringResource(R.string.diag_copied)
-    val report = diagnosticsReport(state, lastSync, pinAt, relayVersion, now)
+    // 2.16.1: the last crash (filesDir/crash_log.txt) goes into the copied report, so a phone that
+    // cannot be connected to a computer can still show what failed.
+    val lastCrash = androidx.compose.runtime.remember { runCatching { com.childsafety.engine.ChildSafetyApplication.getLastCrash(context) }.getOrNull() }
+    val report = diagnosticsReport(state, lastSync, pinAt, relayVersion, now, lastCrash)
     // The button itself confirms (check + "copied", announced to TalkBack), so no Toast.
     com.childsafety.engine.ui.components.CopyButton(
         stringResource(R.string.diag_copy),
@@ -204,7 +207,7 @@ private fun relayHealthVersion(): String? = runCatching {
 }.getOrNull()
 
 /** The support report: no names, no device ids, no content. */
-private fun diagnosticsReport(state: FamilyState, lastSync: Long, pinAt: Long, relay: String?, now: Long): String {
+private fun diagnosticsReport(state: FamilyState, lastSync: Long, pinAt: Long, relay: String?, now: Long, lastCrash: String? = null): String {
     fun age(t: Long) = if (t <= 0) "-" else "${(now - t) / 60_000} min"
     val m = com.childsafety.engine.metrics.PerformanceMonitor.metrics.value
     return buildString {
@@ -220,6 +223,12 @@ private fun diagnosticsReport(state: FamilyState, lastSync: Long, pinAt: Long, r
             appendLine("Model: ${m.activeModel.ifBlank { "-" }} · latency: ${m.avgInferenceLatencyMs} ms · warm-up: ${m.warmupMs} ms · temp: ${m.batteryTempC} °C")
         }
         append("Signals: ${state.signals.size} · requests: ${state.requests.size}")
+        // The stack trace only: class and method names, no family content.
+        if (!lastCrash.isNullOrBlank()) {
+            appendLine()
+            appendLine("Last crash:")
+            append(lastCrash.lineSequence().take(40).joinToString("\n"))
+        }
     }
 }
 

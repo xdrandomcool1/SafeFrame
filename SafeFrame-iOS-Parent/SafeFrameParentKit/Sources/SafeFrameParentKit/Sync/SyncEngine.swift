@@ -7,6 +7,8 @@ public struct WireMessage: Sendable {
     public static let quickAction = "quick_action", heartbeat = "heartbeat", location = "location"
     public static let pinUpdate = "pin_update", protectionUpdate = "protection_update"
     public static let appList = "app_list", appListRequest = "app_list_request"
+    /// 1.3.0 (Android 2.17.0): parent → child settings, and which remote features this app understands.
+    public static let childSettings = "child_settings", parentHello = "parent_hello"
 
     public let type: String
     /// JSON object bytes.

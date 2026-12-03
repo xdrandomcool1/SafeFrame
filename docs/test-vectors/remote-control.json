@@ -1,0 +1,72 @@
+{
+  "description": "2.17.0 remote control of the child phone (docs/PAIRING_PROTOCOL.md §8). Checked by the Kotlin app tests (RemoteControlTest) and SafeFrameParentKit (RemoteControlTests). Every field is optional: a missing key means 'not reported', never 'off'.",
+  "caps": {
+    "all": ["allowed_apps", "applied_report", "child_settings"],
+    "managesChild": [
+      { "caps": ["allowed_apps", "applied_report", "child_settings"], "expect": true },
+      { "caps": ["child_settings", "allowed_apps", "something_newer"], "expect": true },
+      { "caps": ["child_settings"], "expect": false },
+      { "caps": [], "expect": false }
+    ]
+  },
+  "childSettings": {
+    "full": {
+      "wire": { "keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": false, "revision": 1764763200000 },
+      "expect": { "keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": false, "revision": 1764763200000 }
+    },
+    "partialKeepsBase": {
+      "base": { "keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": true, "revision": 10 },
+      "wire": { "haptics": false, "revision": 20, "unknownFutureKey": 1 },
+      "expect": { "keyboardNudges": false, "haptics": false, "plateDebug": true, "detectionLog": true, "revision": 20 }
+    }
+  },
+  "device": {
+    "full": {
+      "wire": { "overlay": true, "notifications": false, "keyboard": true, "location": "foreground", "uninstallProtection": false, "battery": true, "dns": "consent", "detLogFailing": false, "detLogAt": 1764762300000 },
+      "expect": { "overlay": true, "notifications": false, "keyboardEnabled": true, "location": "foreground", "uninstallProtection": false, "batteryUnrestricted": true, "dns": "consent", "detectionLogFailing": false, "detectionLogSentAt": 1764762300000 },
+      "needsAttention": { "protectionWanted": true, "dnsWanted": true, "expect": ["notifications", "uninstall", "dns"] }
+    },
+    "unknownValuesAreNotReported": {
+      "wire": { "location": "sometimes", "dns": "maybe", "detLogAt": 0 },
+      "expect": { "overlay": null, "notifications": null, "keyboardEnabled": null, "location": null, "uninstallProtection": null, "batteryUnrestricted": null, "dns": null, "detectionLogFailing": null, "detectionLogSentAt": null }
+    }
+  },
+  "applyState": [
+    { "sent": 0, "applied": null, "childReports": false, "childUnderstands": true, "expect": "APPLIED" },
+    { "sent": 100, "applied": null, "childReports": false, "childUnderstands": true, "expect": "UNCONFIRMED" },
+    { "sent": 100, "applied": 99, "childReports": true, "childUnderstands": true, "expect": "PENDING" },
+    { "sent": 100, "applied": 100, "childReports": true, "childUnderstands": true, "expect": "APPLIED" },
+    { "sent": 100, "applied": 150, "childReports": true, "childUnderstands": true, "expect": "APPLIED" },
+    { "sent": 100, "applied": 100, "childReports": true, "childUnderstands": false, "expect": "UNSUPPORTED" }
+  ],
+  "heartbeatReport": {
+    "parentSent": { "limits": 2000, "protection": 1000, "settings": 0 },
+    "heartbeat": {
+      "usedMinutes": 42,
+      "limitMinutes": 90,
+      "childName": "Bence",
+      "versionCode": 70,
+      "versionName": "2.17.0",
+      "caps": ["allowed_apps", "applied_report", "child_settings"],
+      "applied": { "limits": 1500, "protection": 1000, "settings": 0 },
+      "limitsNow": { "dailyLimitMinutes": 90, "allowedApps": ["com.duolingo"], "alwaysAllowed": ["com.duolingo"], "blockedCategories": [], "downtime": { "startMinute": 1260, "endMinute": 420, "enabled": true }, "weekendLimitMinutes": -1, "downtimeWeekends": true, "school": { "startMinute": 480, "endMinute": 840, "enabled": false }, "schoolBlocked": [] },
+      "protectionNow": { "enabled": true, "allApps": true, "apps": [], "frequency": "SAVER", "revision": 1000, "familyDns": "" },
+      "settingsNow": { "keyboardNudges": false, "haptics": true, "plateDebug": false, "detectionLog": false, "revision": 0 },
+      "device": { "overlay": false }
+    },
+    "expect": {
+      "childCaps": ["allowed_apps", "applied_report", "child_settings"],
+      "applied": { "limits": 1500, "protection": 1000, "settings": 0 },
+      "limitsPending": true,
+      "adoptsLimits": false,
+      "adoptsProtection": true,
+      "adoptsSettings": true,
+      "protectionFrequency": "SAVER",
+      "settingsKeyboardNudges": false,
+      "deviceOverlay": false
+    }
+  },
+  "parentHello": {
+    "wire": { "platform": "ios", "versionCode": 0, "versionName": "1.3.0", "caps": ["allowed_apps", "applied_report", "child_settings"], "at": 1764763200000 }
+  }
+}

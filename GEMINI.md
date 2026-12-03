@@ -439,7 +439,7 @@ are unchanged. **Deploy relay 1.11.0 before the apps.**
 
 ## 23. Redesign and motion system (v2.16.0)
 
-Full list: docs/CHANGES_2.16.0.md. Detection, thresholds, model, frame rate, protection logic,
+Full list: docs/CHANGES_2.16.0.md (hotfix: docs/CHANGES_2.16.1.md — app fonts load OptionalLocal, the AGSL sheen has a crash-loop guard, crop math is clamped; keep it that way for new device-dependent paths). Detection, thresholds, model, frame rate, protection logic,
 sync message bodies, privacy and logging are unchanged; this is a UI release.
 
 - Every screen follows the site (§7, docs/DESIGN_SYSTEM.md). Keyboard, mask/block overlays, widget
@@ -464,3 +464,24 @@ sync message bodies, privacy and logging are unchanged; this is a UI release.
   one-shot sheen on API 33+, with a gradient fallback.
 - Images: the site's arch, sand, branch shadow, grain and feed photo, decoded at half size off the
   main thread into soft references (≈ 3.2 MB).
+
+## 24. Remote management of the child's phone (v2.17.0, iOS parent 1.3.0)
+
+Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md §8.
+
+- Model: `core/family/RemoteControl.kt` (`ChildSettings`, `Caps`, `AppliedRevisions`,
+  `ChildDeviceStatus`, `ApplyState`) mirrored in SafeFrameParentKit `Model/RemoteControl.swift`.
+  `FamilyState` gains `childSettings`, `sent`, `applied`, `childCaps`, `childDevice`,
+  `appliedLimitsRev`, `parentCaps`, `parentSeenAt`.
+- Child: `SyncRunner.heartbeat()` builds the report with `ChildDeviceProbe` (each probe guarded;
+  booleans and enums only) and sends it again right after applying a parent change, so the parent
+  sees "applied" within one round. `ChildSettingsChanged` applies the debug switches.
+- Parent: `ApplyStatusLine` (Android `ui/parent/RemoteControlUi.kt`, iOS `ChildPhoneScreen.swift`)
+  under limits, AI protection and the child's phone. `ChildPhoneScreen` holds the switches and the
+  device checklist; `AlwaysAllowedPicker` uses the child's `app_list`. `helloIfDue` sends
+  `parent_hello` after pairing, daily and (Android) after an update.
+- Child PIN area: `ui/parent/ChildAdminScreen.kt`. The fallback switches show only while
+  `!Caps.parentManagesChild(parentCaps)`.
+- Rules: never adopt the child's reported values for an area with a pending edit; never send
+  `allowedApps` or `child_settings` to a child that did not announce the cap; never read a 2.16
+  parent's `alwaysAllowed`; "not reported" is never shown as "off".

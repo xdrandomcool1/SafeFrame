@@ -19,10 +19,8 @@ import androidx.compose.material.icons.outlined.NotificationImportant
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Visibility
@@ -58,7 +56,7 @@ import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, SCREEN, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY, PROOF, LEDGER, INTEGRITY }
+private enum class SettingsPage { MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY, PROOF, LEDGER, INTEGRITY }
 
 @Composable
 fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
@@ -68,7 +66,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
     val settingsLabel = stringResource(R.string.tab_settings)
     if (page != SettingsPage.MAIN) BackHandler(onBack = back)
     when (page) {
-        SettingsPage.SCREEN -> { ScreenProtectionScreen(actions, onBack = back); return }
+        SettingsPage.CHILD_PHONE -> { ChildPhoneScreen(state, onBack = back); return }
         SettingsPage.PIN -> { ChangePinScreen(actions, onDone = back, backLabel = settingsLabel); return }
         SettingsPage.PRIVACY -> { PrivacyScreen(onBack = back); return }
         SettingsPage.TRANSPARENCY -> { TransparencyScreen(state, backLabel = settingsLabel, onBack = back); return }
@@ -85,15 +83,11 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
         SettingsPage.MAIN -> Unit
     }
 
-    val permissions by actions.permissions.collectAsStateWithLifecycle()
-    val screenOn by actions.screenProtectionRunning.collectAsStateWithLifecycle()
     var editName by rememberSaveable { mutableStateOf(false) }
     var confirmWipe by rememberSaveable { mutableStateOf(false) }
     // 2.8.0 (idea 116): the daily digest choice, stored on this phone ("sf_daily_digest").
     val digestContext = androidx.compose.ui.platform.LocalContext.current
     var digest by remember { mutableStateOf(DigestStore.isEnabled(digestContext)) }
-    val on = stringResource(R.string.state_on)
-    val off = stringResource(R.string.state_off)
 
     Page(title = settingsLabel) {
         InsetGroup {
@@ -122,96 +116,19 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             )
         }
 
-        if (state.role == DeviceRole.CHILD) {
-            InsetGroup(header = stringResource(R.string.settings_protection_header), footer = stringResource(R.string.settings_keyboard_footer)) {
+        // 2.17.0: everything the child's parent mode used to switch, now from here. What only the
+        // child's phone can do (Android permissions) shows as a checklist on that page.
+        if (state.role == DeviceRole.PARENT) {
+            InsetGroup(footer = stringResource(R.string.rc17_child_phone_footer)) {
+                val todo = state.childDevice.needsAttention(state.protection.enabled, state.protection.familyDns.isNotBlank())
                 GroupRow(
-                    title = stringResource(R.string.settings_keyboard),
-                    value = if (permissions.keyboardEnabled) on else off,
-                    icon = Icons.Outlined.Keyboard,
+                    title = stringResource(R.string.rc17_child_phone_row),
+                    subtitle = stringResource(R.string.rc17_child_phone_row_sub),
+                    icon = SfIcons.Phone,
+                    iconTint = if (todo.isNotEmpty()) Sf.colors.attention else null,
+                    value = if (todo.isNotEmpty()) todo.size.toString() else null,
                     showChevron = true,
-                    onClick = actions::openKeyboardSettings
-                )
-                RowDivider()
-                // 2.15.0: the keyboard's own typing settings (also behind the gear on the keyboard).
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                GroupRow(
-                    title = stringResource(R.string.settings_keyboard_prefs),
-                    subtitle = stringResource(R.string.settings_keyboard_prefs_sub),
-                    showChevron = true,
-                    onClick = {
-                        runCatching { ctx.startActivity(android.content.Intent(ctx, com.childsafety.engine.keyboard.KeyboardSettingsActivity::class.java)) }
-                    }
-                )
-                RowDivider()
-                ToggleRow(
-                    title = stringResource(R.string.settings_nudges),
-                    subtitle = stringResource(R.string.settings_nudges_sub),
-                    checked = state.keyboardNudges,
-                    onCheckedChange = { v -> FamilyStore.update { it.copy(keyboardNudges = v) } }
-                )
-                RowDivider(inset = false)
-                GroupRow(
-                    title = stringResource(R.string.screen_title),
-                    subtitle = stringResource(R.string.settings_screen_sub),
-                    value = if (screenOn) on else off,
-                    icon = Icons.Outlined.Shield,
-                    showChevron = true,
-                    onClick = { page = SettingsPage.SCREEN }
-                )
-                RowDivider(inset = false)
-                // Debug: the black plates show how sure the model was (this phone only).
-                val context = androidx.compose.ui.platform.LocalContext.current
-                var showConfidence by remember { mutableStateOf(com.childsafety.engine.overlay.OverlayDebug.showConfidence(context)) }
-                ToggleRow(
-                    title = stringResource(R.string.settings_debug_confidence),
-                    subtitle = stringResource(R.string.settings_debug_confidence_sub),
-                    checked = showConfidence,
-                    onCheckedChange = { v ->
-                        com.childsafety.engine.overlay.OverlayDebug.setShowConfidence(context, v)
-                        showConfidence = v
-                    }
-                )
-                RowDivider(inset = false)
-                // Debug: scores (numbers only) to our relay for tuning the threshold.
-                var sendDetections by remember { mutableStateOf(com.childsafety.engine.telemetry.DetectionLog.isEnabled(context)) }
-                ToggleRow(
-                    title = stringResource(R.string.settings_debug_detections),
-                    subtitle = if (!sendDetections) stringResource(R.string.settings_debug_detections_sub) else {
-                        val st by com.childsafety.engine.telemetry.DetectionLog.status.collectAsStateWithLifecycle()
-                        when {
-                            st.failing -> stringResource(R.string.settings_debug_detections_failing, st.pending)
-                            st.lastSentAt > 0L -> stringResource(
-                                R.string.settings_debug_detections_status, st.sent,
-                                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(st.lastSentAt))
-                            )
-                            else -> stringResource(R.string.settings_debug_detections_waiting)
-                        }
-                    },
-                    checked = sendDetections,
-                    onCheckedChange = { v ->
-                        com.childsafety.engine.telemetry.DetectionLog.setEnabled(context, v)
-                        sendDetections = v
-                    }
-                )
-                RowDivider(inset = false)
-                GroupRow(
-                    title = stringResource(R.string.settings_location),
-                    value = when {
-                        permissions.locationAlways -> stringResource(R.string.settings_location_on)
-                        permissions.location -> stringResource(R.string.settings_location_foreground)
-                        else -> off
-                    },
-                    icon = SfIcons.Pin,
-                    showChevron = true,
-                    onClick = actions::requestLocation
-                )
-                RowDivider(inset = false)
-                // Only reachable in the parent view (PIN), so turning it off here is allowed.
-                ToggleRow(
-                    title = stringResource(R.string.protect_title),
-                    subtitle = stringResource(R.string.settings_protect_sub),
-                    checked = permissions.uninstallProtection,
-                    onCheckedChange = { on -> if (on) actions.requestUninstallProtection() else actions.disableUninstallProtection() }
+                    onClick = { page = SettingsPage.CHILD_PHONE }
                 )
             }
         }
@@ -381,7 +298,12 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             title = { Text(stringResource(R.string.settings_child_name)) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true) },
             confirmButton = {
-                TextButton(onClick = { FamilyStore.update { it.copy(childName = com.childsafety.engine.family.cleanChildName(name)) }; editName = false }) {
+                TextButton(onClick = {
+                    // 2.17.0: a parent's rename goes to the child's phone at once (inside limits_update).
+                    if (state.role == DeviceRole.PARENT) com.childsafety.engine.sync.FamilyActions.renameChild(name)
+                    else FamilyStore.update { it.copy(childName = com.childsafety.engine.family.cleanChildName(name)) }
+                    editName = false
+                }) {
                     Text(stringResource(R.string.action_save), color = Sf.colors.accent)
                 }
             },

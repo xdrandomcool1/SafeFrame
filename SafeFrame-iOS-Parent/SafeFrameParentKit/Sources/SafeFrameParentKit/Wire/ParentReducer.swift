@@ -31,7 +31,8 @@ public enum ParentReducer {
     // MARK: Incoming
 
     /// Applies one decrypted message. Idempotent: ids and grants are applied once. Types meant for
-    /// the child's phone (answers, limits, quick actions, protection, app list request) are ignored.
+    /// the child's phone (answers, limits, quick actions, protection, app list request, hello) and
+    /// unknown types are ignored.
     public static func handle(_ incoming: Incoming, state s: inout ParentState, now: Int64) -> [ParentEffect] {
         let b = incoming.message.json
         switch incoming.message.type {
@@ -107,9 +108,13 @@ public enum ParentReducer {
             s.child = st
             if let r = b.bool("screenProtection") { s.childProtectionRunning = r }
             if let u = b.bool("usageAccess") { s.childUsageAccess = u }
+            // 1.3.0: what the child applied and runs. While this phone's own edit is pending its
+            // values stay; afterwards the child's report wins (Android FamilyActions.applyChildReport).
+            applyChildReport(b, state: &s)
+            let limitsPending = s.childApplied.map { $0.limits < s.sent.limits } ?? false
             let name = cleanChildName(b.string("childName") ?? "")
-            if !name.isEmpty { s.childName = name }
-            if let l = b.int("limitMinutes") { s.limits.dailyLimitMinutes = l }
+            if !name.isEmpty, !limitsPending { s.childName = name }
+            if let l = b.int("limitMinutes"), !limitsPending { s.limits.dailyLimitMinutes = min(max(l, 0), Limits.maxLimitMinutes) }
             if let v = b.int("bonusMinutes") { s.bonusMinutes = v }
             if let v = b.int64("bonusDay") { s.bonusDay = v }
             if let v = b.int64("pauseUntil") { s.pauseUntil = v }
@@ -120,8 +125,43 @@ public enum ParentReducer {
             }
             return effects
 
+        case WireMessage.childSettings:
+            // Another parent phone set them: mirror, so both parents show the same switches.
+            guard let o = b.object("settings") else { return [] }
+            let next = WireCodec.parseSettings(o, base: s.childSettings)
+            if next.revision > s.childSettings.revision { s.childSettings = next }
+            return []
+
         default:
             return []
+        }
+    }
+
+    /// The heartbeat's report (caps, applied revisions, running values, device status). A heartbeat
+    /// without `caps` (child older than 2.17.0) leaves everything as it was and `childApplied` nil,
+    /// so the screens say "cannot be confirmed", never "applied".
+    public static func applyChildReport(_ b: JSONBody, state s: inout ParentState) {
+        guard let capsRaw = b.array("caps") else { return }
+        s.childCaps = Set(capsRaw.compactMap { $0 as? String }.filter { !$0.isEmpty }.prefix(32))
+        if let a = b.object("applied") {
+            s.childApplied = AppliedRevisions(limits: max(a.int64("limits") ?? 0, 0), protection: max(a.int64("protection") ?? 0, 0),
+                                              settings: max(a.int64("settings") ?? 0, 0))
+        }
+        if let d = b.object("device") { s.childDevice = WireCodec.parseDevice(d) }
+        guard let applied = s.childApplied else { return }
+        if applied.limits >= s.sent.limits, let l = b.object("limitsNow") {
+            let keep = s.limits.alwaysAllowed
+            var parsed = WireCodec.parseLimits(l)
+            if !l.has("allowedApps") { parsed.alwaysAllowed = keep }
+            s.limits = parsed
+        }
+        if applied.protection >= s.sent.protection, let p = b.object("protectionNow") {
+            s.protection = WireCodec.parseProtection(p)
+        }
+        if applied.settings >= s.sent.settings, let o = b.object("settingsNow") {
+            var c = WireCodec.parseSettings(o, base: s.childSettings)
+            c.revision = max(applied.settings, s.childSettings.revision)
+            s.childSettings = c
         }
     }
 
@@ -163,8 +203,28 @@ public enum ParentReducer {
 
     public static func updateLimits(_ l: Limits, state s: inout ParentState, now: Int64) -> Outgoing {
         s.limits = l
-        return Outgoing(WireMessage.limitsUpdate, ["limits": WireCodec.limits(l, childName: s.childName), "revision": now])
+        s.sent.limits = now
+        return Outgoing(WireMessage.limitsUpdate, ["limits": WireCodec.limits(l, childName: s.childName, withAllowedApps: s.childTakesAllowedApps),
+                                                   "revision": now])
     }
+
+    /// 1.3.0: the child phone's settings (nudges, vibration, the two debug switches).
+    public static func updateChildSettings(_ c: ChildSettings, state s: inout ParentState, now: Int64) -> Outgoing {
+        var c = c
+        c.revision = now
+        s.childSettings = c
+        s.sent.settings = now
+        return Outgoing(WireMessage.childSettings, ["settings": WireCodec.settings(c)])
+    }
+
+    /// 1.3.0: tells the child's phone this app manages the moved settings (it then hides them).
+    public static func hello(versionName: String, state s: inout ParentState, now: Int64) -> Outgoing {
+        s.helloSentAt = now
+        return Outgoing(WireMessage.parentHello, WireCodec.hello(versionName: versionName, at: now))
+    }
+
+    /// Once a day is enough; also after pairing (helloSentAt reset to 0).
+    public static func helloDue(_ s: ParentState, now: Int64) -> Bool { s.helloSentAt <= 0 || now - s.helloSentAt >= 86_400_000 || now < s.helloSentAt }
 
     public static func updateAgreement(_ a: Agreement, state s: inout ParentState, now: Int64) -> Outgoing {
         let clean = a.sanitized()
@@ -176,6 +236,7 @@ public enum ParentReducer {
         var p = p
         p.revision = now
         s.protection = p
+        s.sent.protection = now
         return Outgoing(WireMessage.protectionUpdate, ["protection": WireCodec.protection(p)])
     }
 

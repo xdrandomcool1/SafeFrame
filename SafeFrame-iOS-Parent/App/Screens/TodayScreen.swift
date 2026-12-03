@@ -30,8 +30,8 @@ struct TodayScreen: View {
                 SosCard(signal: sos, name: name)
             }
 
-            ProtectionTop(state: s)
-            ChildPhoneStatus(state: s, name: name, now: now)
+            ProtectionTop(state: s).sfEntrance(0)
+            ChildPhoneStatus(state: s, name: name, now: now).sfEntrance(1)
 
             HeroCard(state: s, name: name, now: now)
             Spacer().frame(height: 14)
@@ -41,12 +41,12 @@ struct TodayScreen: View {
                 Spacer().frame(height: 14)
             }
 
-            DailyDigestCard(state: s, now: now)
+            DailyDigestCard(state: s, now: now).sfEntrance(3)
 
-            QuickActions(state: s, now: now) { choosingPause = true }
+            QuickActions(state: s, now: now) { choosingPause = true }.sfEntrance(4)
             Spacer().frame(height: 14)
 
-            if s.child.week.count > 0 { WeeklyReportCard(state: s, now: now) }
+            if s.child.week.count > 0 { WeeklyReportCard(state: s, now: now).sfEntrance(5) }
 
             SectionHeader(text: "Jelzések", large: true) {
                 if !s.signals.isEmpty {
@@ -226,7 +226,8 @@ private struct ChildPhoneStatus: View {
     }
 }
 
-/// The one number that matters: today's time against the limit.
+/// The one number that matters, on the site's hero: the sandstone arch with the day ring standing
+/// in it on a sand disc, the minutes counting up once, then the name, what is left and two chips.
 private struct HeroCard: View {
     let state: ParentState
     let name: String
@@ -237,28 +238,42 @@ private struct HeroCard: View {
         let limit = LimitPolicy.limitToday(state, now: now)
         let left = LimitPolicy.minutesLeft(state, now: now)
         let detail = left == nil ? "Ma nincs időkeret" : left == 0 ? "A mai időkeret elfogyott" : "Még \(left ?? 0) perc van mára"
-        SurfaceCard {
-            HStack(spacing: 20) {
-                TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 136) {
-                    VStack(spacing: 0) {
-                        Text(String(format: "%d:%02d", used / 60, used % 60)).font(SfFont.serif(28)).foregroundStyle(SfPalette.ink)
-                        Text("ma").font(SfFont.bodySmall).foregroundStyle(SfPalette.muted)
+        VStack(spacing: 0) {
+            ArchStage(height: 290) {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [SfPalette.cream, SfPalette.creamBottom], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 196, height: 196)
+                        .shadow(color: Color(hex: 0x3A2A12).opacity(0.45), radius: 24, y: 14)
+                    TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 176) {
+                        VStack(spacing: 2) {
+                            CountUpText(value: used, format: { String(format: "%d:%02d", $0 / 60, $0 % 60) },
+                                        font: SfFont.numeral(44), color: SfPalette.paperInk)
+                            Text("MA").font(SfFont.labelSmall).tracking(2).foregroundStyle(SfPalette.paperMuted)
+                        }
                     }
+                    .environment(\.sf, .paper)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(Fmt.minutes(used)) használva, keret: \(limit > 0 ? Fmt.minutes(limit) : "Nincs")")
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(name).font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(detail).font(SfFont.bodyMedium).foregroundStyle(SfPalette.ink2)
+            }
+            VStack(spacing: 8) {
+                Text(name).font(SfFont.display(30)).tracking(-1.2).foregroundStyle(SfPalette.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(detail).font(SfFont.bodyLarge).foregroundStyle(SfPalette.ink2)
+                HStack(spacing: 8) {
                     InfoChip(text: "Keret: \(limit > 0 ? Fmt.minutes(limit) : "Nincs")", glyph: .sf(.hourglass16))
                     if let b = state.child.batteryPct {
                         InfoChip(text: state.child.charging == true ? "Tölt · \(b)%" : "Akku \(b)%",
                                  glyph: .symbol(state.child.charging == true ? "battery.100percent.bolt" : state.child.batteryLow ? "battery.25percent" : "battery.75percent"))
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.top, 4)
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .sfEntrance(2)
         }
+        .padding(.bottom, 8)
     }
 }
 
@@ -397,7 +412,7 @@ private struct WeeklyReportCard: View {
                 Spacer().frame(height: 16)
                 ShareLink(item: shareText(week: week, dates: dates, total: total, average: average)) {
                     HStack(spacing: 6) {
-                        SfIcon.send.image.resizable().renderingMode(.template).frame(width: 18, height: 18)
+                        Image(systemName: SfIcon.send.symbol).font(.system(size: 15, weight: .medium))
                         Text("Megosztás").font(SfFont.labelLarge)
                     }
                     .foregroundStyle(SfPalette.ink)
@@ -533,7 +548,7 @@ struct ApproveRequestSheet: View {
             }
             Spacer().frame(height: 16)
             HStack(spacing: 10) {
-                SfIcon.hourglass16.image.resizable().renderingMode(.template).frame(width: 20, height: 20).foregroundStyle(SfPalette.ink2)
+                Image(systemName: SfIcon.hourglass.symbol).font(.system(size: 15)).foregroundStyle(SfPalette.ink2)
                 Text(s.limits.downtime.enabled
                      ? "Ma eddig \(used) · keret \(limitText) · pihenőidő \(Fmt.clock(s.limits.downtime.startMinute))"
                      : "Ma eddig \(used) · keret \(limitText)")

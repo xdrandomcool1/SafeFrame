@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,12 +59,43 @@ val EaseSoft = CubicBezierEasing(0.2f, 0.7f, 0.2f, 1f)
 /** The plate's sweep: cubic-bezier(0.65, 0, 0.35, 1). */
 val EaseInOut = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 
-/** Battery saver, as a process-wide flag kept fresh by [rememberReduceMotion]'s receiver. */
-private val powerSave = MutableStateFlow<Boolean?>(null)
+/**
+ * Battery saver, process-wide. 2.16.1: one receiver on the application context, registered once,
+ * instead of one per composable (2.16.0 registered and unregistered a receiver for every button,
+ * tile and key on screen: a binder call each, on the main thread).
+ */
+private object PowerSaveWatcher {
+    val state = MutableStateFlow(false)
+    @Volatile private var registered = false
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            state.value = read(c)
+        }
+    }
+
+    private fun read(c: Context): Boolean =
+        runCatching { c.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
+
+    fun ensure(context: Context) {
+        if (registered) return
+        synchronized(this) {
+            if (registered) return
+            val app = context.applicationContext ?: context
+            state.value = read(app)
+            runCatching {
+                androidx.core.content.ContextCompat.registerReceiver(
+                    app, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+            }
+            registered = true
+        }
+    }
+}
 
 /**
  * True when motion must stay out: system "Remove animations" (animator scale 0) or battery saver.
- * Follows battery saver while the screen is shown (the broadcast is registered per composition).
+ * Follows battery saver while the app runs.
  */
 @Composable
 fun rememberReduceMotion(): Boolean {
@@ -71,25 +103,9 @@ fun rememberReduceMotion(): Boolean {
     val noAnimations = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
-    val saver = remember {
-        mutableStateOf(powerSave.value ?: runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false))
-    }
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                val on = runCatching { c.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
-                powerSave.value = on
-                saver.value = on
-            }
-        }
-        runCatching {
-            androidx.core.content.ContextCompat.registerReceiver(
-                context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-        }
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-    return noAnimations || saver.value
+    PowerSaveWatcher.ensure(context) // a volatile check after the first call
+    val saver by PowerSaveWatcher.state.collectAsState()
+    return noAnimations || saver
 }
 
 /** Whether the screen is in front (RESUMED). Ambient effects run only then. */

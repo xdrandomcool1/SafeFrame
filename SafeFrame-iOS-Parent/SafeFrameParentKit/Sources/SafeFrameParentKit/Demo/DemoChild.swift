@@ -34,6 +34,15 @@ public struct DemoChild: Sendable {
     var pendingRequestId: Int64?
     var seq = 0
     var lastHeartbeat = ""
+    // 1.3.0: the demo child is a 2.17 phone: it applies and reports revisions and settings.
+    var settings = ChildSettings()
+    var appliedLimits: Int64 = 0
+    var device: ChildDeviceStatus = {
+        var d = ChildDeviceStatus()
+        d.overlay = true; d.notifications = true; d.keyboardEnabled = true; d.location = "always"
+        d.uninstallProtection = false; d.batteryUnrestricted = true
+        return d
+    }()
 
     public init(now: Int64) {
         startedAt = now
@@ -41,6 +50,10 @@ public struct DemoChild: Sendable {
         usedMs = 74 * 60_000
         protection.enabled = true
         limits.dailyLimitMinutes = 120
+        // The same rules initialParentState shows, so the first report does not change them.
+        limits.weekendLimitMinutes = 180
+        limits.school.enabled = true
+        limits.alwaysAllowed = ["com.duolingo"]
     }
 
     /// A believable parent state to start from, as if the phones had been paired for a week.
@@ -50,13 +63,16 @@ public struct DemoChild: Sendable {
         s.limits.dailyLimitMinutes = 120
         s.limits.weekendLimitMinutes = 180
         s.limits.school.enabled = true
+        s.limits.alwaysAllowed = ["com.duolingo"]
         s.protection.enabled = true
         s.child.week = [95, 132, 88, 110, 64, 140, 74]
         s.child.lastSeenAt = now
         s.child.batteryPct = 78
         s.child.charging = false
-        s.child.versionName = "2.10.1"
-        s.child.versionCode = 60
+        s.child.versionName = "2.17.0"
+        s.child.versionCode = 70
+        s.childCaps = Caps.all
+        s.childApplied = AppliedRevisions()
         s.child.coveredToday = 3
         s.childProtectionRunning = true
         s.childUsageAccess = true
@@ -107,7 +123,18 @@ public struct DemoChild: Sendable {
             case .bedtimeEnd: bedtimeFrom = 0
             }
         case WireMessage.limitsUpdate:
-            if let l = b.object("limits") { limits = WireCodec.parseLimits(l) }
+            if let l = b.object("limits") {
+                let keep = limits.alwaysAllowed
+                limits = WireCodec.parseLimits(l)
+                // As on Android 2.17: only `allowedApps` (the child's own apps) is read.
+                if !l.has("allowedApps") { limits.alwaysAllowed = keep }
+                appliedLimits = max(appliedLimits, b.int64("revision") ?? 0)
+            }
+        case WireMessage.childSettings:
+            if let o = b.object("settings") {
+                let next = WireCodec.parseSettings(o, base: settings)
+                if next.revision >= settings.revision { settings = next }
+            }
         case WireMessage.protectionUpdate:
             if let p = b.object("protection").map(WireCodec.parseProtection), p.revision >= protection.revision {
                 protection = p
@@ -177,10 +204,16 @@ public struct DemoChild: Sendable {
             "usedMinutes": used, "dayKey": LimitPolicy.dayKey(now), "week": week,
             "limitMinutes": limits.dailyLimitMinutes, "bonusMinutes": bonusMinutes, "bonusDay": bonusDay,
             "pauseUntil": pauseUntil, "bedtimeFrom": bedtimeFrom, "childName": DemoChild.childName,
-            "screenProtection": protectionRunning, "usageAccess": true, "versionCode": 60, "versionName": "2.10.1",
-            "coveredToday": covered, "battery": (battery / 5) * 5, "charging": false
+            "screenProtection": protectionRunning, "usageAccess": true, "versionCode": 70, "versionName": "2.17.0",
+            "coveredToday": covered, "battery": (battery / 5) * 5, "charging": false,
+            "caps": Caps.all.sorted(),
+            "applied": ["limits": appliedLimits, "protection": protection.revision, "settings": settings.revision],
+            "limitsNow": WireCodec.limits(limits, childName: "", withAllowedApps: true),
+            "protectionNow": WireCodec.protection(protection),
+            "settingsNow": WireCodec.settings(settings),
+            "device": WireCodec.device(device)
         ]
-        let fingerprint = "\(used)|\(bonusMinutes)|\(pauseUntil)|\(bedtimeFrom)|\(protectionRunning)|\(covered)|\(battery / 5)|\(limits.dailyLimitMinutes)"
+        let fingerprint = "\(used)|\(bonusMinutes)|\(pauseUntil)|\(bedtimeFrom)|\(protectionRunning)|\(covered)|\(battery / 5)|\(limits.dailyLimitMinutes)|\(appliedLimits)|\(protection.revision)|\(settings.revision)"
         if fingerprint != lastHeartbeat {
             lastHeartbeat = fingerprint
             out.append(message(WireMessage.heartbeat, hb, now))

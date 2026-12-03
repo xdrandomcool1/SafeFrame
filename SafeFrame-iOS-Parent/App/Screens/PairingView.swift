@@ -222,8 +222,7 @@ struct PairingView: View {
             body16("Ha egyezik, koppints az „Egyezik” gombra a gyerek telefonján.")
             ProgressView().tint(SfPalette.primary).controlSize(.large)
         case .done:
-            SfIcon.check.image.resizable().renderingMode(.template).frame(width: 56, height: 56)
-                .foregroundStyle(SfPalette.onButton).padding(20).background(SfPalette.button, in: Circle())
+            SuccessMark(size: 88)
             Text("Összekötve").font(SfFont.headlineSmall).foregroundStyle(SfPalette.ink)
         case .failed(let msg):
             body16(msg, color: SfPalette.attention)

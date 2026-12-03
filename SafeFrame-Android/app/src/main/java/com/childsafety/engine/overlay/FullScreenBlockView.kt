@@ -24,8 +24,9 @@ class FullScreenBlockView(context: Context) : View(context) {
     private val dp = resources.displayMetrics.density
     // 2.16: the site's Inter (tight, heavy title) instead of the old serif; colours from the forest palette.
     private val inter: Typeface = runCatching { ResourcesCompat.getFont(context, R.font.inter) }.getOrNull() ?: Typeface.DEFAULT
-    private val titleFace: Typeface = Typeface.create(inter, 650, false)
-    private val bodyFace: Typeface = Typeface.create(inter, 400, false)
+    // 2.16.1: every font call is guarded; on any failure the overlay draws with the system font.
+    private val titleFace: Typeface = runCatching { Typeface.create(inter, 650, false) }.getOrNull() ?: Typeface.DEFAULT_BOLD
+    private val bodyFace: Typeface = runCatching { Typeface.create(inter, 400, false) }.getOrNull() ?: Typeface.DEFAULT
 
     private val ink = Color.rgb(0xF1, 0xED, 0xE3)
     private val ink2 = Color.rgb(0xBD, 0xBA, 0xB0)
@@ -37,15 +38,15 @@ class FullScreenBlockView(context: Context) : View(context) {
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ink; textSize = 30 * dp; textAlign = Paint.Align.CENTER
-        typeface = titleFace; letterSpacing = -0.035f; fontVariationSettings = "'wght' 650, 'opsz' 32"
+        typeface = titleFace; letterSpacing = -0.035f; trySetVariation("'wght' 650, 'opsz' 32")
     }
     private val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ink2; textSize = 14.5f * dp; textAlign = Paint.Align.CENTER; typeface = bodyFace; fontVariationSettings = "'wght' 400"
+        color = ink2; textSize = 14.5f * dp; textAlign = Paint.Align.CENTER; typeface = bodyFace; trySetVariation("'wght' 400")
     }
     private val buttonBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
     private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0x0E, 0x13, 0x10); textSize = 16 * dp; textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(inter, 600, false); fontVariationSettings = "'wght' 600"
+        typeface = runCatching { Typeface.create(inter, 600, false) }.getOrNull() ?: Typeface.DEFAULT_BOLD; trySetVariation("'wght' 600")
     }
 
     private var titleText = context.getString(R.string.block_overlay_title)
@@ -105,4 +106,9 @@ class FullScreenBlockView(context: Context) : View(context) {
         }
         return true // the content underneath stays untouchable
     }
+}
+
+/** Font variation on a paint, ignored where the platform refuses it (the face keeps its weight). */
+private fun Paint.trySetVariation(settings: String) {
+    runCatching { fontVariationSettings = settings }
 }

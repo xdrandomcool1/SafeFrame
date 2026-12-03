@@ -3,6 +3,10 @@ package com.childsafety.engine.sync
 import com.childsafety.engine.core.sync.Incoming
 import com.childsafety.engine.core.sync.WireMessage
 import com.childsafety.engine.family.Agreement
+import com.childsafety.engine.family.AppliedRevisions
+import com.childsafety.engine.family.Caps
+import com.childsafety.engine.family.ChildDeviceStatus
+import com.childsafety.engine.family.ChildSettings
 import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.ChildApp
 import com.childsafety.engine.family.ChildLocation
@@ -82,7 +86,9 @@ object FamilyActions {
         usedMinutes: Int, week: List<Int>, lastFingerprint: String?, lastSentAt: Long,
         now: Long = System.currentTimeMillis(), protectionRunning: Boolean = false,
         usageAccess: Boolean = true, batteryPct: Int? = null, charging: Boolean? = null,
-        context: android.content.Context? = null
+        context: android.content.Context? = null,
+        /** 2.17.0: [childReport] — applied revisions and the running values; null leaves them out. */
+        report: JSONObject? = null
     ): Pair<String, Long>? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
@@ -103,6 +109,8 @@ object FamilyActions {
                 val real = pct?.takeIf { it in 0..100 }
                 real?.let { put("battery", (it / 5) * 5) }
                 if (real != null) chargingNow?.let { put("charging", it) }
+                // 2.17.0: what this phone applied and runs, so the parent's screen is never a guess.
+                report?.let { r -> r.keys().forEach { k -> put(k, r.get(k)) } }
             }
         val fingerprint = body.toString()
         if (fingerprint == lastFingerprint && now - lastSentAt < HEARTBEAT_KEEPALIVE_MS) return null
@@ -177,8 +185,96 @@ object FamilyActions {
     /** Parent phone: AI screen protection on/off, which apps and how often, to the child's phone. */
     fun updateProtection(protection: ScreenProtection, now: Long = System.currentTimeMillis()) {
         val p = protection.copy(revision = now)
-        FamilyStore.update { it.copy(protection = p) }
+        FamilyStore.update { it.copy(protection = p, sent = it.sent.copy(protection = now)) }
         FamilySync.send(WireMessage.PROTECTION_UPDATE, JSONObject().put("protection", protectionJson(p)))
+    }
+
+    /**
+     * 2.17.0, parent phone: the child phone's settings (nudges, vibration, the two debug switches)
+     * that used to be switched in the child's parent mode. Newest revision wins on the child.
+     */
+    fun updateChildSettings(settings: ChildSettings, now: Long = System.currentTimeMillis()) {
+        val s = settings.copy(revision = now)
+        FamilyStore.update { it.copy(childSettings = s, sent = it.sent.copy(settings = now)) }
+        FamilySync.send(WireMessage.CHILD_SETTINGS, JSONObject().put("settings", settingsJson(s)))
+    }
+
+    /** 2.17.0, parent phone: the child's name now (it travels inside `limits_update`, as on iOS). */
+    fun renameChild(name: String, now: Long = System.currentTimeMillis()) {
+        val clean = cleanChildName(name)
+        if (clean.isBlank() || clean == FamilyStore.state.value.childName) return
+        FamilyStore.update { it.copy(childName = clean) }
+        if (FamilyStore.state.value.role == DeviceRole.PARENT) updateLimits(FamilyStore.state.value.limits, now)
+    }
+
+    /**
+     * 2.17.0, parent phone: tells the family which remote features this app understands. A child
+     * phone that has heard it hides the moved settings from its PIN area. Sent after pairing and
+     * once a day while the app is used ([SyncRunner]).
+     */
+    fun parentHello(now: Long = System.currentTimeMillis()) {
+        if (FamilyStore.state.value.role != DeviceRole.PARENT) return
+        FamilySync.send(
+            WireMessage.PARENT_HELLO,
+            JSONObject().put("platform", "android").put("versionCode", com.childsafety.engine.BuildConfig.VERSION_CODE)
+                .put("versionName", com.childsafety.engine.BuildConfig.VERSION_NAME)
+                .put("caps", JSONArray(Caps.ALL.sorted())).put("at", now),
+            deliverNow = false
+        )
+    }
+
+    /**
+     * 2.17.0, child phone: the heartbeat's report. [settings] are the values this phone runs (the
+     * debug switches live in their own prefs, so the caller reads them); [device] its permissions.
+     * Package names and switches only.
+     */
+    fun childReport(s: FamilyState, settings: ChildSettings, device: ChildDeviceStatus): JSONObject = JSONObject()
+        .put("caps", JSONArray(Caps.ALL.sorted()))
+        .put(
+            "applied", JSONObject().put("limits", s.appliedLimitsRev).put("protection", s.protection.revision)
+                .put("settings", s.childSettings.revision)
+        )
+        .put("limitsNow", limitsJson(s.limits, withName = false, withAllowed = true))
+        .put("protectionNow", protectionJson(s.protection))
+        .put("settingsNow", settingsJson(settings.copy(revision = s.childSettings.revision)))
+        .put("device", deviceJson(device))
+
+    fun settingsJson(c: ChildSettings): JSONObject = JSONObject()
+        .put("keyboardNudges", c.keyboardNudges).put("haptics", c.haptics)
+        .put("plateDebug", c.plateDebug).put("detectionLog", c.detectionLog).put("revision", c.revision)
+
+    /** Missing keys keep [base]'s values: an older or newer sender never switches something it did not mention. */
+    fun parseSettings(o: JSONObject, base: ChildSettings = ChildSettings()): ChildSettings = ChildSettings(
+        keyboardNudges = if (o.has("keyboardNudges")) o.optBoolean("keyboardNudges") else base.keyboardNudges,
+        haptics = if (o.has("haptics")) o.optBoolean("haptics") else base.haptics,
+        plateDebug = if (o.has("plateDebug")) o.optBoolean("plateDebug") else base.plateDebug,
+        detectionLog = if (o.has("detectionLog")) o.optBoolean("detectionLog") else base.detectionLog,
+        revision = o.optLong("revision")
+    )
+
+    fun deviceJson(d: ChildDeviceStatus): JSONObject = JSONObject().apply {
+        d.overlay?.let { put("overlay", it) }
+        d.notifications?.let { put("notifications", it) }
+        d.keyboardEnabled?.let { put("keyboard", it) }
+        d.location?.let { put("location", it) }
+        d.uninstallProtection?.let { put("uninstallProtection", it) }
+        d.batteryUnrestricted?.let { put("battery", it) }
+        d.dns?.let { put("dns", it) }
+        d.detectionLogFailing?.let { put("detLogFailing", it) }
+        d.detectionLogSentAt?.let { put("detLogAt", it) }
+    }
+
+    fun parseDevice(o: JSONObject): ChildDeviceStatus {
+        fun b(k: String) = if (o.has(k)) o.optBoolean(k) else null
+        fun str(k: String, allowed: Set<String>) = o.optString(k).takeIf { it in allowed }
+        return ChildDeviceStatus(
+            overlay = b("overlay"), notifications = b("notifications"), keyboardEnabled = b("keyboard"),
+            location = str("location", setOf("always", "foreground", "off")),
+            uninstallProtection = b("uninstallProtection"), batteryUnrestricted = b("battery"),
+            dns = str("dns", setOf("running", "consent", "off")),
+            detectionLogFailing = b("detLogFailing"),
+            detectionLogSentAt = if (o.has("detLogAt")) o.optLong("detLogAt").takeIf { it > 0 } else null
+        )
     }
 
     /** Parent phone: ask the child's phone for its app list again (refresh in the picker). */
@@ -216,9 +312,11 @@ object FamilyActions {
     }
 
     fun updateLimits(limits: Limits, now: Long = System.currentTimeMillis()) {
-        FamilyStore.update { it.copy(limits = limits) }
+        FamilyStore.update { it.copy(limits = limits, sent = sentLimits(it, now)) }
         FamilySync.send(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", limitsJson(limits)).put("revision", now))
     }
+
+    private fun sentLimits(s: FamilyState, now: Long) = if (s.role == DeviceRole.PARENT) s.sent.copy(limits = now) else s.sent
 
     fun updateAgreement(agreement: Agreement, now: Long = System.currentTimeMillis()) {
         val clean = agreement.sanitized()
@@ -233,6 +331,7 @@ object FamilyActions {
         val after = FamilyStore.state.value
         val now = System.currentTimeMillis()
         if (after.limits != before.limits) {
+            FamilyStore.update { it.copy(sent = sentLimits(it, now)) }
             FamilySync.send(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", limitsJson(after.limits)).put("revision", now))
         }
         if (after.agreement != before.agreement) {
@@ -343,6 +442,8 @@ object FamilyActions {
         data class ProtectionChanged(val protection: ScreenProtection) : Effect
         /** Child phone: the parent wants the app list again. */
         data object AppListRequested : Effect
+        /** 2.17.0, child phone: new settings from the parent; SyncRunner applies the debug switches (Context). */
+        data class ChildSettingsChanged(val settings: ChildSettings) : Effect
         /** Applied by SyncRunner, which has a Context for the PIN vault. */
         data class PinUpdate(val salt: ByteArray, val hash: ByteArray, val iterations: Int, val setAt: Long) : Effect
         /** Parent phone (2.7.0): the child's battery dropped to [pct] % and it is not charging. */
@@ -400,8 +501,39 @@ object FamilyActions {
             WireMessage.LIMITS_UPDATE -> if (role == DeviceRole.CHILD) {
                 b.optJSONObject("limits")?.let { l ->
                     val name = cleanChildName(l.optString("childName").ifBlank { b.optString("childName") })
-                    FamilyStore.update { it.copy(limits = parseLimits(l), childName = name.ifBlank { it.childName }) }
+                    val rev = b.optLong("revision")
+                    FamilyStore.update {
+                        it.copy(
+                            limits = parseLimits(l), childName = name.ifBlank { it.childName },
+                            // 2.17.0: reported back in the heartbeat ("applied").
+                            appliedLimitsRev = maxOf(it.appliedLimitsRev, rev)
+                        )
+                    }
                     effect = Effect.LimitsChanged
+                }
+            }
+            // 2.17.0: the child phone's settings. A second parent phone mirrors them, so both
+            // parents show the same switches.
+            WireMessage.CHILD_SETTINGS -> b.optJSONObject("settings")?.let { o ->
+                val current = FamilyStore.state.value.childSettings
+                val next = parseSettings(o, current)
+                if (next.revision >= current.revision) {
+                    if (role == DeviceRole.CHILD) {
+                        FamilyStore.update { it.copy(childSettings = next, keyboardNudges = next.keyboardNudges, haptics = next.haptics) }
+                        effect = Effect.ChildSettingsChanged(next)
+                    } else if (next.revision > current.revision) {
+                        FamilyStore.update { it.copy(childSettings = next) }
+                    }
+                }
+            }
+            WireMessage.PARENT_HELLO -> if (role == DeviceRole.CHILD) {
+                val a = b.optJSONArray("caps") ?: JSONArray()
+                val caps = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(32).toSet()
+                FamilyStore.update { s ->
+                    // One parent that manages the moved settings is enough; an older second
+                    // parent (no hello) never brings the local fallback back.
+                    val merged = if (Caps.parentManagesChild(s.parentCaps) && !Caps.parentManagesChild(caps)) s.parentCaps else caps
+                    s.copy(parentCaps = merged, parentSeenAt = maxOf(s.parentSeenAt, incoming.message.sentAt.coerceAtMost(now)))
                 }
             }
             WireMessage.AGREEMENT_UPDATE -> b.optJSONObject("agreement")?.let { a ->
@@ -474,15 +606,20 @@ object FamilyActions {
                 if (pct != null && pct <= BATTERY_ALERT_PCT && status.charging != true && (before.batteryPct ?: 100) > BATTERY_ALERT_PCT) {
                     effect = Effect.ChildBatteryLow(pct)
                 }
-                FamilyStore.update { s ->
+                FamilyStore.update { s0 ->
+                    // 2.17.0: what the child applied and runs. While this phone's own edit is still
+                    // pending, its values stay on screen; afterwards the child's report wins, so a
+                    // value set on the child before 2.17 (or by another parent) shows as it really is.
+                    val s = applyChildReport(s0, b)
+                    val limitsPending = s.childApplied?.let { it.limits < s.sent.limits } == true
                     s.copy(
                         child = status,
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
                         childUsageAccess = if (b.has("usageAccess")) b.optBoolean("usageAccess") else s.childUsageAccess,
-                        childName = cleanChildName(b.optString("childName")).ifBlank { s.childName },
+                        childName = if (limitsPending) s.childName else cleanChildName(b.optString("childName")).ifBlank { s.childName },
                         // Mirror fields from the heartbeat, coerced like parseLimits: a buggy or
                         // tampered child build cannot wedge the parent's mirror with absurd values.
-                        limits = s.limits.copy(
+                        limits = if (limitsPending) s.limits else s.limits.copy(
                             dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)
                                 .coerceIn(0, Limits.MAX_LIMIT_MINUTES)
                         ),
@@ -495,7 +632,53 @@ object FamilyActions {
                 usage(b.optInt("usedMinutes"), week)
             }
         }
+        // 2.17.0, child phone: when the parent's phone was last heard from (the PIN area shows
+        // it). Only types a parent sends; the parent has no heartbeat, so this is its last message.
+        if (role == DeviceRole.CHILD && incoming.message.type in FROM_PARENT && incoming.message.type != WireMessage.PARENT_HELLO) {
+            val at = incoming.message.sentAt.coerceAtMost(now)
+            if (at > FamilyStore.state.value.parentSeenAt) FamilyStore.update { it.copy(parentSeenAt = maxOf(it.parentSeenAt, at)) }
+        }
         return effect
+    }
+
+    private val FROM_PARENT = setOf(
+        WireMessage.TIME_ANSWER, WireMessage.LIMITS_UPDATE, WireMessage.AGREEMENT_UPDATE, WireMessage.QUICK_ACTION,
+        WireMessage.PIN_UPDATE, WireMessage.PROTECTION_UPDATE, WireMessage.APP_LIST_REQUEST, WireMessage.CHILD_SETTINGS,
+        WireMessage.PARENT_HELLO
+    )
+
+    /**
+     * 2.17.0, parent phone: the heartbeat's report (caps, applied revisions, running values,
+     * device status). A heartbeat without it (child older than 2.17.0) leaves everything as it was
+     * and [FamilyState.childApplied] null, so the parent says "cannot be confirmed", never "applied".
+     */
+    fun applyChildReport(s: FamilyState, b: JSONObject): FamilyState {
+        val capsArr = b.optJSONArray("caps") ?: return s
+        val caps = (0 until capsArr.length()).map { capsArr.optString(it) }.filter { it.isNotBlank() }.take(32).toSet()
+        val a = b.optJSONObject("applied")
+        val applied = if (a == null) s.childApplied else AppliedRevisions(
+            limits = a.optLong("limits").coerceAtLeast(0), protection = a.optLong("protection").coerceAtLeast(0),
+            settings = a.optLong("settings").coerceAtLeast(0)
+        )
+        var next = s.copy(
+            childCaps = caps, childApplied = applied,
+            childDevice = b.optJSONObject("device")?.let { parseDevice(it) } ?: s.childDevice
+        )
+        if (applied != null) {
+            if (applied.limits >= s.sent.limits) b.optJSONObject("limitsNow")?.let { l ->
+                // Name and the parent's own fields are not in limitsNow; only the rules are adopted.
+                next = next.copy(limits = parseLimits(l).let { p ->
+                    if (l.has("allowedApps")) p else p.copy(alwaysAllowed = s.limits.alwaysAllowed)
+                })
+            }
+            if (applied.protection >= s.sent.protection) b.optJSONObject("protectionNow")?.let { p ->
+                next = next.copy(protection = parseProtection(p))
+            }
+            if (applied.settings >= s.sent.settings) b.optJSONObject("settingsNow")?.let { o ->
+                next = next.copy(childSettings = parseSettings(o, s.childSettings).copy(revision = maxOf(applied.settings, s.childSettings.revision)))
+            }
+        }
+        return next
     }
 
     private const val LOCATION_FUTURE_MS = 5 * 60_000L
@@ -505,11 +688,21 @@ object FamilyActions {
 
     // --- JSON in the iOS (Codable) shape ---
 
-    fun limitsJson(l: Limits): JSONObject = JSONObject()
+    /**
+     * [withAllowed] (2.17.0): add `allowedApps`. A parent adds it only after the child's phone
+     * reported its own list ([Caps.ALLOWED_APPS]), so a list a 2.16 parent filled with its own
+     * apps never replaces the child's. The old `alwaysAllowed` key stays for older readers.
+     */
+    fun limitsJson(
+        l: Limits,
+        withName: Boolean = true,
+        withAllowed: Boolean = FamilyStore.state.value.let { it.role == DeviceRole.PARENT && Caps.ALLOWED_APPS in it.childCaps }
+    ): JSONObject = JSONObject()
         .apply {
             // The parent names the child; the child's phone shows that name.
             val s = FamilyStore.state.value
-            if (s.role == DeviceRole.PARENT && s.childName.isNotBlank()) put("childName", s.childName)
+            if (withName && s.role == DeviceRole.PARENT && s.childName.isNotBlank()) put("childName", s.childName)
+            if (withAllowed) put("allowedApps", JSONArray(l.alwaysAllowed.sorted()))
         }
         .put("dailyLimitMinutes", l.dailyLimitMinutes)
         .put("downtime", JSONObject().put("startMinute", l.downtime.startMinute).put("endMinute", l.downtime.endMinute).put("enabled", l.downtime.enabled))
@@ -537,8 +730,12 @@ object FamilyActions {
             schoolBlocked = o.optJSONArray("schoolBlocked")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
             } ?: Limits.DEFAULT_SCHOOL_BLOCKED,
-            // App lists are device-bound (iOS tokens, Android package names); keep the local ones.
-            alwaysAllowed = FamilyStore.state.value.limits.alwaysAllowed,
+            // App lists are device-bound: `alwaysAllowed` from a 2.16 parent named the parent's own
+            // apps, so it is never read. 2.17.0 parents send `allowedApps`, picked from the child's
+            // own app list; without it the local list stays.
+            alwaysAllowed = o.optJSONArray("allowedApps")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(MAX_APPS).toSet()
+            } ?: FamilyStore.state.value.limits.alwaysAllowed,
             blockedCategories = (o.optJSONArray("blockedCategories") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { i -> AppCategory.entries.firstOrNull { it.name == a.optString(i) } }.toSet()
             }

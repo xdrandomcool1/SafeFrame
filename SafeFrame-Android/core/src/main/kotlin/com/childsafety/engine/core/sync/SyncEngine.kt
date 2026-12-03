@@ -31,6 +31,10 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val APP_LIST = "app_list"
         /** Parent to child: send the app list again now. */
         const val APP_LIST_REQUEST = "app_list_request"
+        /** 2.17.0, parent to child: the child phone's settings (family/RemoteControl.kt). */
+        const val CHILD_SETTINGS = "child_settings"
+        /** 2.17.0, parent to family: which remote features this parent app understands. */
+        const val PARENT_HELLO = "parent_hello"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
