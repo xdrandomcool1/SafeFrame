@@ -95,6 +95,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private lateinit var root: FrameLayout
     private lateinit var nudge: LinearLayout
     private lateinit var nudgeText: TextView
+    /** 3.0.0: "Kék Vonal: 116-111" under a self-harm nudge; dials, never calls by itself. */
+    private lateinit var nudgeHelpline: TextView
     private lateinit var strip: SuggestionStrip
     private lateinit var body: FrameLayout
     private lateinit var keysRow: LinearLayout
@@ -902,6 +904,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             if (!::nudgeText.isInitialized) return
             val show = FamilyStore.state.value.keyboardNudges && acknowledgedText != textHash
             nudgeText.text = getString(nudgeMessage(category))
+            nudgeHelpline.visibility = if (category == RiskCategory.SELF_HARM) View.VISIBLE else View.GONE
             showNudge(show)
         } else {
             showNudge(false)
@@ -934,12 +937,42 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        // One "OK" only: it closes the nudge and acknowledges this text, so the next Enter sends it
-        // (the child can still send; the gate just asks once). No "send anyway" shortcut here.
-        actions.addView(textAction(getString(R.string.nudge_ok)) { showNudge(false); acknowledgeCurrent() })
+        // 3.0.0 (research plan): two choices instead of one "OK". "Átírom" closes the nudge but
+        // does not acknowledge the text, so Enter on the same text asks again. "Mégis elküldöm"
+        // acknowledges it and, in a field the keyboard sends from, sends it; elsewhere the app's
+        // own send button works as before. The child can still send; the gate just asks once.
+        actions.addView(textAction(getString(R.string.nudge_rewrite)) { showNudge(false) })
+        actions.addView(textAction(getString(R.string.nudge_send_anyway)) {
+            showNudge(false)
+            acknowledgeCurrent()
+            if (fieldSends()) sendOrNewline(force = true)
+        })
+        nudgeHelpline = textAction(getString(R.string.nudge_helpline)) { dialHelpline() }.apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(0, 0, dp(14), 0)
+            visibility = View.GONE
+        }
         box.addView(nudgeText)
+        box.addView(nudgeHelpline)
         box.addView(actions)
         return box
+    }
+
+    /** True when Enter in this field is the app's "send" (the only case "Mégis elküldöm" sends). */
+    private fun fieldSends(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return false
+        return info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
+    }
+
+    /** Opens the dialer with the Kék Vonal number filled in; the child presses call. */
+    private fun dialHelpline() {
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$HELPLINE_NUMBER"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     private fun textAction(label: String, onClick: () -> Unit) = TextView(this).apply {
@@ -959,6 +992,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         nudge.visibility = if (show) View.VISIBLE else View.GONE
     }
 
+    private fun isAcknowledged(): Boolean = acknowledgedText != 0 &&
+        acknowledgedText == (currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString()?.hashCode() ?: 0)
+
     private fun acknowledgeCurrent() {
         acknowledgedText = currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString()?.hashCode() ?: 0
     }
@@ -975,9 +1011,12 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             ic.commitText("\n", 1)
             return
         }
+        // 3.0.0: the gate follows the acknowledgement, not the nudge's visibility: after "Átírom"
+        // the nudge is closed, and Enter on the unchanged text shows it again instead of sending.
         if (!force && action == EditorInfo.IME_ACTION_SEND && assessment.shouldNudge &&
-            FamilyStore.state.value.keyboardNudges && ::nudge.isInitialized && nudge.visibility == View.VISIBLE
+            FamilyStore.state.value.keyboardNudges && ::nudge.isInitialized && !isAcknowledged()
         ) {
+            showNudge(true)
             nudge.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             nudge.announceForAccessibility(nudgeText.text)
             return
@@ -1002,5 +1041,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     companion object {
         private const val DEBOUNCE_MS = 300L
+        /** Kék Vonal, free, around the clock (kek-vonal.hu). */
+        const val HELPLINE_NUMBER = "116111"
     }
 }

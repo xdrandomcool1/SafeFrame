@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.0.0 (research plan): the child's choices on a nudge and on a cover, and the parent's
+     "what now" card per signal. Hungarian (default). Tone: calm, plain, "te" form, no exclamation
+     marks, never blaming the child. The guide is built from the category alone: no text or
+     picture ever reaches the parent, so no sentence here may pretend to know it. -->
+<resources>
+    <!-- Keyboard nudge -->
+    <string name="nudge_rewrite">Átírom</string>
+    <string name="nudge_send_anyway">Mégis elküldöm</string>
+    <string name="nudge_helpline">Kék Vonal hívása: 116-111</string>
+
+    <!-- Cover bubble (long press on a plate) and the full-screen cover -->
+    <string name="overlay_plate_close">Bezárom</string>
+    <string name="overlay_plate_help">Szólok valakinek</string>
+    <string name="block_overlay_help">Szólok valakinek</string>
+    <string name="block_overlay_helpline">Ha valami bánt: Kék Vonal, 116-111, ingyenes</string>
+
+    <!-- Parent: signal guide -->
+    <string name="guide_steps_title">Mit tehetsz</string>
+    <string name="guide_ask_title">Így kezdheted</string>
+    <string name="guide_footer">A SafeFrame csak a témát és az időpontot küldi el, az üzenetet és a képet soha.</string>
+    <string name="guide_close">Rendben</string>
+
+    <string name="guide_bullying_what">Gépelés közben bántó vagy zaklató szöveg volt. Nem tudjuk, kinek szólt, és az üzenetet nem látjuk.</string>
+    <string-array name="guide_bullying_steps">
+        <item>Egy nyugodt pillanatban kérdezd meg, mi történik mostanában a csoportban vagy a játékban.</item>
+        <item>Ne vedd el rögtön a telefont: a bizalom fontosabb, mint egy üzenet.</item>
+        <item>Ha őt bántják, mentsetek képernyőképet, és jelentsétek az appban vagy az iskolában.</item>
+    </string-array>
+    <string name="guide_bullying_ask">„Volt mostanában valami online, ami bántott, vagy amin összevesztetek?”</string>
+
+    <string name="guide_grooming_what">Gépelés közben titkolózásra, képkérésre vagy találkozóra utaló szöveg volt.</string>
+    <string-array name="guide_grooming_steps">
+        <item>Kérdezd meg, kivel beszélget mostanában, akit a valóságban nem ismer.</item>
+        <item>Mondd el neki, hogy ha valaki titkot vagy képet kér, az nem az ő hibája, és nem lesz baja, ha elmondja.</item>
+        <item>Ha egy felnőtt kér képet vagy találkozót, ne töröljetek semmit, és szólj a rendőrségnek vagy az NMHH Internet Hotline-nak.</item>
+    </string-array>
+    <string name="guide_grooming_ask">„Kér tőled valaki online olyat, amit titokban kellene tartanod?”</string>
+
+    <string name="guide_personal_what">Gépelés közben telefonszám, cím vagy más személyes adat megosztására utaló szöveg volt.</string>
+    <string-array name="guide_personal_steps">
+        <item>Beszéljétek meg, kinek adható meg a cím, a telefonszám vagy az iskola neve.</item>
+        <item>Nézzétek meg együtt, kik láthatják a profilját.</item>
+    </string-array>
+    <string name="guide_personal_ask">„Kinek adnád meg a címünket, és kinek nem?”</string>
+
+    <string name="guide_self_harm_what">Gépelés közben önbántásra vagy nagy szomorúságra utaló szöveg volt. A gyerek a telefonján a Kék Vonal számát is látta.</string>
+    <string-array name="guide_self_harm_steps">
+        <item>Még ma keress egy nyugodt pillanatot, és kérdezd meg, hogy van. Hallgasd végig, nem kell rögtön mindent megoldani.</item>
+        <item>Kérdezz rá nyugodtan, egyenesen: a kérdés nem adja az ötletet.</item>
+        <item>Ha veszélyt érzel, hívd a 112-t. Tanácsért a Kék Vonal (116-111) szülőknek is ingyen hívható.</item>
+    </string-array>
+    <string name="guide_self_harm_ask">„Mostanában nehéz időszakod van? Bármit elmondhatsz, nem leszek mérges.”</string>
+
+    <string name="guide_explicit_what">A képernyőn felnőtt tartalmat takart le a SafeFrame. A képet nem tároltuk és nem küldtük el.</string>
+    <string-array name="guide_explicit_steps">
+        <item>Kérdezd meg, véletlenül jött-e elő: hirdetés, videó vagy üzenet.</item>
+        <item>Ne büntesd érte: aki most szól, legközelebb is szólni fog.</item>
+        <item>Ha valaki küldte neki, nézzétek meg együtt, ki volt, és tiltsátok le.</item>
+    </string-array>
+    <string name="guide_explicit_ask">„Láttál ma valamit, ami furcsa vagy kellemetlen volt?”</string>
+
+    <string name="guide_limit_what">Elfogyott a mai képernyőidő.</string>
+    <string-array name="guide_limit_steps">
+        <item>Ha még kell idő, a telefonján kérhet; a kérés itt jelenik meg.</item>
+        <item>Ha gyakran elfogy, beszéljétek meg, mire kellene több idő.</item>
+    </string-array>
+    <string name="guide_limit_ask">„Mire ment el ma a legtöbb idő?”</string>
+
+    <string name="guide_protection_off_what">A gyerek telefonján a törlésvédelem kikapcsolt, nem a SafeFrame-ben.</string>
+    <string-array name="guide_protection_off_steps">
+        <item>Nézzétek meg együtt a telefont: a SafeFrame Szülő módjában újra bekapcsolható.</item>
+        <item>Kérdezd meg nyugodtan, mi történt; egy frissítés vagy egy véletlen koppintás is lehet.</item>
+    </string-array>
+    <string name="guide_protection_off_ask">„Kikapcsoltál valamit a SafeFrame-ben? Nem baj, csak tudni szeretném.”</string>
+
+    <string name="guide_screen_off_what">A képernyővédelem nem fut a gyerek telefonján, pedig használja. Androidon a rendszer zároláskor is leállíthatja, és feloldás után újra engedélyezni kell.</string>
+    <string-array name="guide_screen_off_steps">
+        <item>A gyerek telefonján megjelenő értesítésre koppintva újraindítható.</item>
+        <item>Ha gyakran leáll, kérdezd meg, mi történik, amikor megjelenik az engedélykérés.</item>
+    </string-array>
+    <string name="guide_screen_off_ask">„Láttad az értesítést a képernyővédelemről? Segítsek bekapcsolni?”</string>
+
+    <string name="guide_sos_what">A gyerek megnyomta az SOS gombot.</string>
+    <string-array name="guide_sos_steps">
+        <item>Hívd fel most.</item>
+        <item>Ha nem éred el, nézd meg a helyét, ha küldött.</item>
+        <item>Ha veszélyben van, hívd a 112-t.</item>
+    </string-array>
+    <string name="guide_sos_ask">„Hol vagy, és mi történt?”</string>
+</resources>
