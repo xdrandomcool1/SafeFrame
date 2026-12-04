@@ -12,6 +12,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.R
@@ -41,6 +46,11 @@ import java.util.concurrent.TimeUnit
  * The first self-update shows Android's "Install" dialog (and needs "Install unknown apps" for
  * SafeFrame once). From then on SafeFrame is its own installer of record, so on Android 12+ later
  * updates install without a dialog (USER_ACTION_NOT_REQUIRED).
+ *
+ * 2.18.1: [UpdateWorker] runs the same check every few hours in the background on an unmetered
+ * network, so a phone updates without anyone opening SafeFrame. A check that fails (relay
+ * restarting, no network) no longer counts as "up to date" for the next 30 minutes, and the
+ * settings have a "Frissítés keresése" link ([checkNow]).
  */
 object AppUpdater {
 
@@ -57,11 +67,15 @@ object AppUpdater {
         /** Downloaded and checked, but the install was cancelled: one tap installs it. */
         data class Ready(val release: Release) : State
         data class Failed(val reason: Reason) : State
+        /** 2.18.1: answer to [checkNow] only; the automatic checks stay silent. */
+        data object UpToDate : State
     }
 
-    enum class Reason { DOWNLOAD, VERIFY, INSTALL }
+    enum class Reason { CHECK, DOWNLOAD, VERIFY, INSTALL }
 
     private const val CHECK_INTERVAL_MS = 30 * 60_000L
+    private const val BACKGROUND_HOURS = 6L
+    private const val WORK_NAME = "SafeFrameUpdate"
     private const val NOTIFICATION_ID = 7301
 
     private val _state = MutableStateFlow<State>(State.Idle)
@@ -95,21 +109,65 @@ object AppUpdater {
         when {
             // Back from "Install unknown apps": carry on with the install.
             current is State.NeedsPermission -> if (app.packageManager.canRequestPackageInstalls()) install(app, current.release)
-            job?.isActive == true || current is State.Installing -> Unit
             !enabled || System.currentTimeMillis() - lastCheck < CHECK_INTERVAL_MS -> Unit
-            else -> {
-                lastCheck = System.currentTimeMillis()
-                job = scope.launch { check(app) }
-            }
+            else -> start(app, manual = false)
         }
     }
 
-    private suspend fun check(context: Context) {
-        val release = runCatching { fetchLatest() }.getOrNull()
+    /** "Frissítés keresése" in the settings: right away, and it says when there is nothing newer. */
+    fun checkNow(context: Context) {
+        if (enabled) start(context.applicationContext, manual = true)
+    }
+
+    /**
+     * 2.18.1: the background check, every [BACKGROUND_HOURS] hours on an unmetered network with the
+     * battery not low (WorkManager keeps to battery saver and Doze). KEEP: rescheduling on every
+     * start does not push the next run further out.
+     */
+    fun schedule(context: Context) {
+        if (!enabled) return
+        val request = PeriodicWorkRequestBuilder<UpdateWorker>(BACKGROUND_HOURS, TimeUnit.HOURS)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .setRequiresBatteryNotLow(true)
+                    .build()
+            )
+            .build()
+        runCatching {
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+    }
+
+    /** From [UpdateWorker]: one check, waited for so WorkManager keeps the process for the download. */
+    internal suspend fun checkInBackground(context: Context) {
+        if (!enabled) return
+        // A dialog the user still has to answer (permission, cancelled install) waits for them.
+        when (_state.value) {
+            is State.NeedsPermission, is State.Ready, is State.Available -> return
+            else -> start(context.applicationContext, manual = false)?.join()
+        }
+    }
+
+    private fun start(app: Context, manual: Boolean): Job? {
+        if (job?.isActive == true || _state.value is State.Installing) return job
+        lastCheck = System.currentTimeMillis()
+        return scope.launch { check(app, manual) }.also { job = it }
+    }
+
+    private suspend fun check(context: Context, manual: Boolean) {
+        val release = try {
+            fetchLatest()
+        } catch (e: Exception) {
+            // Relay unreachable: not "up to date", so the next opening asks again.
+            lastCheck = 0L
+            _state.value = if (manual) State.Failed(Reason.CHECK) else State.Idle
+            return
+        }
         if (release == null || release.versionCode <= BuildConfig.VERSION_CODE) {
             // Up to date (or this is the new version): old downloads are no longer needed.
             updatesDir(context).listFiles()?.forEach { it.delete() }
-            _state.value = State.Idle
+            _state.value = if (manual) State.UpToDate else State.Idle
             return
         }
         val file = apkFile(context, release)
@@ -138,7 +196,9 @@ object AppUpdater {
         }
         val request = Request.Builder().url("$baseUrl/app/android/latest").build()
         client.newCall(request).execute().use { res ->
-            if (!res.isSuccessful) return null
+            // Only 404 means "nothing published"; a 502 while the relay restarts is a failed check.
+            if (res.code == 404) return null
+            if (!res.isSuccessful) throw java.io.IOException("http ${res.code}")
             return parseRelease(JSONObject(res.body?.string().orEmpty()))
         }
     }

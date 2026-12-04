@@ -587,6 +587,10 @@
     <string name="update_failed_install">Az Android nem telepítette a frissítést. A következő megnyitáskor újra próbálja.</string>
     <string name="update_notify_title">SafeFrame frissítés</string>
     <string name="update_notify_text">Koppints ide a frissítés telepítéséhez.</string>
+    <string name="update_check">Frissítés keresése</string>
+    <string name="update_uptodate_title">A SafeFrame naprakész</string>
+    <string name="update_uptodate_text">A(z) %1$s a legújabb verzió.</string>
+    <string name="update_failed_check">Nem érem el a SafeFrame szerverét. Később magától újra próbálja.</string>
     <string name="child_protection_title">Képernyővédelem</string>
     <string name="child_protection_sub">A szülőd bekapcsolta. Koppints, és az Android rákérdez.</string>
     <string name="screen_parent_setting">A szülő beállítása</string>

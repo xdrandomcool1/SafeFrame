@@ -15,8 +15,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 71
-        versionName = "2.18.0"
+        versionCode = 73
+        versionName = "2.18.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.

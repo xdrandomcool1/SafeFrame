@@ -141,6 +141,7 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 
 ## 9. Self-update (v2.2.0)
 - `update/AppUpdater.kt`: on `MainActivity.onResume` (max every 30 min) `GET /app/android/latest` on the relay; newer `versionCode` → download (auto on unmetered, asks on metered), verify SHA-256 + package name + version + signing certificate, install via `PackageInstaller` with `USER_ACTION_NOT_REQUIRED` (API 31+). `ui/UpdatePrompt.kt` shows the state as a dialog over every screen.
+- 2.18.1: `update/UpdateWorker.kt` runs the same check every 6 h in the background (WorkManager `SafeFrameUpdate`, KEEP, unmetered + battery not low); only a 404 from `/app/android/latest` means "nothing published", any other failure resets the 30-min window; `AppUpdater.checkNow` behind "Frissítés keresése" in both settings screens (the only path that shows "up to date").
 - Relay side: `SafeFrame-Backend/src/releases.ts`, `GET /app/android/latest` and `GET /app/android/apk/:versionCode`, files from `SAFEFRAME_RELEASES_DIR`. Publishing: `./gradlew publishUpdate` → `dist/update/`, see docs/RUNBOOK.md "App updates".
 - Every release that phones should receive must go through `publishUpdate` and be signed with the same keystore; otherwise Android refuses the update.
 

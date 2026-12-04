@@ -572,6 +572,10 @@
     <string name="update_failed_install">Android did not install the update. SafeFrame tries again next time you open it.</string>
     <string name="update_notify_title">SafeFrame update</string>
     <string name="update_notify_text">Tap to install the update.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_uptodate_title">SafeFrame is up to date</string>
+    <string name="update_uptodate_text">%1$s is the latest version.</string>
+    <string name="update_failed_check">Could not reach the SafeFrame server. It tries again on its own later.</string>
     <string name="child_protection_title">Screen protection</string>
     <string name="child_protection_sub">Your parent turned it on. Tap, and Android asks.</string>
     <string name="screen_parent_setting">Parent\'s setting</string>

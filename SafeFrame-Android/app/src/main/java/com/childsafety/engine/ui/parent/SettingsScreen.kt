@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -291,6 +292,15 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             color = Sf.colors.secondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
+        // 2.18.1: the self-update right away instead of waiting for the next opening or background run.
+        val updateContext = androidx.compose.ui.platform.LocalContext.current
+        Text(
+            stringResource(R.string.update_check),
+            style = MaterialTheme.typography.bodySmall,
+            color = Sf.colors.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clickable { com.childsafety.engine.update.AppUpdater.checkNow(updateContext) }.padding(vertical = 10.dp)
         )
     }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.R
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfPalette
@@ -45,6 +46,11 @@ fun UpdatePrompt() {
 
     when (val s = state) {
         State.Idle -> Unit
+        State.UpToDate -> UpdateDialog(
+            title = stringResource(R.string.update_uptodate_title),
+            text = stringResource(R.string.update_uptodate_text, BuildConfig.VERSION_NAME),
+            confirm = { Action("OK") { AppUpdater.dismiss() } }
+        )
         is State.Available -> UpdateDialog(
             title = stringResource(R.string.update_available_title, s.release.versionName),
             text = stringResource(R.string.update_available_text, ((s.release.size + 999_999) / 1_000_000).toInt()),
@@ -80,6 +86,7 @@ fun UpdatePrompt() {
             title = stringResource(R.string.update_failed_title),
             text = stringResource(
                 when (s.reason) {
+                    AppUpdater.Reason.CHECK -> R.string.update_failed_check
                     AppUpdater.Reason.DOWNLOAD -> R.string.update_failed_download
                     AppUpdater.Reason.VERIFY -> R.string.update_failed_verify
                     AppUpdater.Reason.INSTALL -> R.string.update_failed_install
