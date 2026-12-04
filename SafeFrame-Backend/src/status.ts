@@ -78,8 +78,9 @@ export function statusPage(doc: StatusDocument): string {
   return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>SafeFrame — rendszerállapot</title>
-<meta name="color-scheme" content="dark"><meta name="theme-color" content="#03050F">
-<link rel="stylesheet" href="/static/style.css"></head>
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/plain.css"></head>
 <body><div class="wrap"><main>
 <p class="eyebrow">Rendszerállapot</p>
 <h1>Ez a szerver <em>ennyit</em> adott ki.</h1>
@@ -109,8 +110,9 @@ export function noReleasePage(): string {
   return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>SafeFrame — nincs kiadás</title>
-<meta name="color-scheme" content="dark"><meta name="theme-color" content="#03050F">
-<link rel="stylesheet" href="/static/style.css"></head>
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/plain.css"></head>
 <body><div class="wrap"><main>
 <p class="eyebrow">Letöltés</p>
 <h1>Most <em>nincs</em> kint kiadás.</h1>

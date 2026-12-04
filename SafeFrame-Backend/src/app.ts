@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.12.0';
+export const VERSION = '1.13.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -107,7 +107,9 @@ function adminDisabledPage(): string {
   return `<!doctype html><html lang="hu"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>SafeFrame — feltöltés kikapcsolva</title>
-<link rel="stylesheet" href="/static/style.css"></head>
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/plain.css"></head>
 <body><div class="wrap"><main>
 <p class="eyebrow">Kiadás</p>
 <h1>A feltöltés <em>nincs</em> bekapcsolva.</h1>
@@ -372,7 +374,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // No directory listing, and no serving of anything outside these two files plus the assets.
     serve: true,
     // The pages are small and change with a deploy; the fonts and CSS are content-hashed by hand
-    // in the HTML (style.css), so a short cache keeps a release from needing a hard refresh.
+    // in the HTML, so a short cache keeps a release from needing a hard refresh.
     maxAge: 0,
     // 1.12.0: the telemetry page goes out only through its own routes (host gate, no-store, CSP).
     allowedPath: (pathName) => pathName !== '/telemetria.html',
