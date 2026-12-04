@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.19.0 "Today's summary". English. Keys prefixed day19_. -->
+<resources>
+    <string name="day19_header">Today\'s summary</string>
+    <string name="day19_details">Details</string>
+    <string name="day19_title">Today\'s summary</string>
+    <string name="day19_subtitle">What happened today, in one place. Only numbers and times, nothing of what your child wrote or watched.</string>
+
+    <string name="day19_tile_covered">covers</string>
+    <string name="day19_tile_requests">time requests</string>
+    <string name="day19_tile_left">left today</string>
+    <string name="day19_tile_no_limit">no daily limit</string>
+    <string name="day19_tile_unknown">not reported</string>
+    <string name="day19_tile_a11y">%1$s: %2$s</string>
+
+    <string name="day19_quiet_title">A calm day</string>
+    <string name="day19_quiet_body">No signals, no time requests, and the protection covered nothing.</string>
+    <string name="day19_quiet_body_unknown">No signals and no time requests. Your child\'s phone does not report covers yet.</string>
+    <string name="day19_waiting_line">A time request is waiting for your answer.</string>
+
+    <string name="day19_protection_header">Protection</string>
+    <string name="day19_covered_row">Covered content</string>
+    <string name="day19_covered_unknown_footer">Your child\'s phone runs an older SafeFrame that does not report covers. After an update they show here.</string>
+    <string name="day19_covered_footer">Only the count is sent. Nobody sees what was on the screen, you neither.</string>
+    <string name="day19_signals_header">Today\'s signals</string>
+    <string name="day19_signals_empty_title">No signals today</string>
+    <string name="day19_signals_empty_body">When SafeFrame notices something important, you see it here: topic, time and severity.</string>
+
+    <string name="day19_requests_header">Time requests</string>
+    <string name="day19_req_approved">Approved</string>
+    <string name="day19_req_denied">Declined</string>
+    <string name="day19_req_waiting">Waiting for you</string>
+    <string name="day19_req_expired">Expired without an answer</string>
+    <string name="day19_req_granted">Extra time given today</string>
+    <string name="day19_requests_empty_title">No time requests today</string>
+    <string name="day19_requests_empty_body">When your child asks for more time, you see here what came of it.</string>
+
+    <string name="day19_time_header">Screen time</string>
+    <string name="day19_time_used">So far today</string>
+    <string name="day19_time_limit">Today\'s limit, with extra time</string>
+    <string name="day19_time_left">Left</string>
+    <string name="day19_time_no_limit">No daily limit is set for today.</string>
+
+    <string name="day19_offline_title">This phone is offline right now</string>
+    <string name="day19_offline_body">What you change now goes out with the next connection. Until then you see what your child\'s phone sent last.</string>
+</resources>

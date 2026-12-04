@@ -7,6 +7,14 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
@@ -32,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -236,5 +245,56 @@ fun morphTransform(reduceMotion: Boolean): ContentTransform =
             initialContentExit = scaleOut(spring(dampingRatio = MORPH_DAMPING, stiffness = MORPH_STIFFNESS), targetScale = 0.5f) +
                 fadeOut(spring(stiffness = MORPH_STIFFNESS)),
             sizeTransform = null
+        )
+    }
+
+// --- sub-pages and state changes (2.19.0) ---
+
+/**
+ * Opening a sub-page (forward) or going back: the new page comes in a little from the side it
+ * belongs to and fades up while the old one sinks back and fades (≈ 0.4 s, the tab swap's
+ * easing). Reduced motion: a 150 ms cross-fade. For [androidx.compose.animation.AnimatedContent].
+ */
+fun subPageTransform(reduceMotion: Boolean, forward: Boolean): ContentTransform =
+    if (reduceMotion) {
+        ContentTransform(fadeIn(tween(150)), fadeOut(tween(150)), sizeTransform = null)
+    } else {
+        val dir = if (forward) 1 else -1
+        ContentTransform(
+            targetContentEnter = fadeIn(tween(300, delayMillis = 60, easing = EaseOutExpo)) +
+                slideInHorizontally(tween(420, delayMillis = 60, easing = EaseOutExpo)) { dir * it / 9 },
+            initialContentExit = fadeOut(tween(140)) +
+                scaleOut(tween(220, easing = EaseSoft), targetScale = 0.97f) +
+                slideOutHorizontally(tween(220, easing = EaseSoft)) { -dir * it / 28 },
+            sizeTransform = null
+        )
+    }
+
+/**
+ * A card that comes and goes with the data (a time request, the offline row): it unfolds and
+ * fades in, then folds away (≈ 0.4 s). Reduced motion: a 150 ms fade, no size change.
+ */
+fun cardEnter(reduceMotion: Boolean): EnterTransition =
+    if (reduceMotion) fadeIn(tween(150))
+    else expandVertically(tween(420, easing = EaseOutExpo), expandFrom = Alignment.Top) + fadeIn(tween(320, delayMillis = 80, easing = EaseSoft))
+
+fun cardExit(reduceMotion: Boolean): ExitTransition =
+    if (reduceMotion) fadeOut(tween(150))
+    else fadeOut(tween(160)) + shrinkVertically(tween(320, delayMillis = 60, easing = EaseInOut), shrinkTowards = Alignment.Top)
+
+/**
+ * A status that changes in place (protection on / stopped / running): the old one fades out as the
+ * new one fades up from a little lower, and the height follows on the soft ease (≈ 0.45 s).
+ * Reduced motion: a 150 ms cross-fade, the height jumps.
+ */
+fun statusSwapTransform(reduceMotion: Boolean): ContentTransform =
+    if (reduceMotion) {
+        ContentTransform(fadeIn(tween(150)), fadeOut(tween(150)), sizeTransform = null)
+    } else {
+        ContentTransform(
+            targetContentEnter = fadeIn(tween(320, delayMillis = 90, easing = EaseSoft)) +
+                slideInVertically(tween(420, delayMillis = 90, easing = EaseOutExpo)) { it / 10 },
+            initialContentExit = fadeOut(tween(120)),
+            sizeTransform = SizeTransform(clip = false) { _, _ -> tween(420, easing = EaseOutExpo) }
         )
     }

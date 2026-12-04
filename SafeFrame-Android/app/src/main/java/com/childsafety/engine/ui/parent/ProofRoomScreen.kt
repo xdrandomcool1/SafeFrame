@@ -521,7 +521,7 @@ private fun tokenLabel(token: String): Int = when (token) {
  * When the state cannot be read at all it answers true (i.e. "not offline"): this chip is allowed to
  * be uninformative, but it must never tell the parent the phone is offline when it is not.
  */
-private fun hasValidatedInternet(context: Context): Boolean {
+internal fun hasValidatedInternet(context: Context): Boolean {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
     val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&

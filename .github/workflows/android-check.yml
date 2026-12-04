@@ -1,0 +1,41 @@
+# SafeFrame Android: compile + unit tests on a Linux runner, for branches built without a local
+# Android SDK (cloud sessions). No signing, no APK, no secrets: `local.properties` does not exist
+# here, so the release keystore and the Google client id stay empty, as on any fresh checkout.
+name: Android check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "SafeFrame-Android/**"
+      - "docs/test-vectors/**"
+      - ".github/workflows/android-check.yml"
+
+concurrency:
+  group: android-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: SafeFrame-Android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # gradle.properties pins the owner's Windows JDK; point Gradle at the runner's one instead.
+      - name: Unit tests and Kotlin compile (core, app, wear)
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" \
+            :core:test :app:testDebugUnitTest :app:compileDebugKotlin :wear:compileDebugKotlin

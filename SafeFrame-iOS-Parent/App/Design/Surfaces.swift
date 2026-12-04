@@ -57,6 +57,9 @@ extension View {
     func sfPageBackground(branch: Bool = true) -> some View {
         self.scrollContentBackground(.hidden)
             .background { ForestBackground(branch: branch) }
+            // 1.6.0: the soft edge let scrolled cards show faintly through the small inline title
+            // (Ma, Védelem, Korlátok). The hard edge cuts them off under the bar with a hairline.
+            .scrollEdgeEffectStyle(.hard, for: .top)
     }
 
     /// Rows of one inset grouped section on the forest.

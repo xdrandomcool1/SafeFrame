@@ -7,6 +7,7 @@ struct TodayScreen: View {
     @Environment(AppModel.self) private var model
     @State private var answering: TimeRequest?
     @State private var seenBefore: Int64 = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = model.state
@@ -14,31 +15,42 @@ struct TodayScreen: View {
         let name = model.childName
         let request = s.openRequest(now: now)
         let sos = s.signals.first { $0.category == .sos && now - $0.atMillis < 3_600_000 }
+        // 1.6.0: cards that come and go (SOS, a request, the protection alert, offline) move only
+        // when motion is allowed; with Reduce Motion or Low Power Mode they cross-fade.
+        let still = reduceMotion || MotionPolicy.shared.lowPower
+        let change: Animation = still ? .easeInOut(duration: 0.15) : SfEase.arrive
         ScrollView {
             VStack(spacing: Sf.gap) {
                 if model.isDemo { DemoBanner().sfReveal(0) }
+                if model.offline && !model.isDemo {
+                    OfflineNotice(lastSyncAt: s.lastSyncAt, now: now)
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
                 if let sos {
                     SosCard(signal: sos, name: name)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 if let request {
                     RequestCard(request: request, name: name) { answering = request }
-                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
-                                                removal: .scale(scale: 0.92).combined(with: .opacity)))
+                        .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                                   removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
-                ProtectionAlert(state: s)
+                ProtectionAlert(state: s, still: still)
                 if s.familyChildren >= 2 { SharedFamilyCard(children: s.familyChildren) }
                 DayCard(state: s, name: name, now: now).sfReveal(1)
                 QuickActions(state: s, now: now).sfReveal(2)
+                DaySummaryCard(state: s, now: now).sfReveal(3)
                 ChildPhoneAlerts(state: s, name: name, now: now)
-                SignalsCard(state: s, seenBefore: seenBefore).sfReveal(3).sfScrollSettle()
-                if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(4).sfScrollSettle() }
+                SignalsCard(state: s, seenBefore: seenBefore).sfReveal(4).sfScrollSettle()
+                if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(5).sfScrollSettle() }
             }
             .padding(.horizontal, Sf.gutter)
             .padding(.top, 4)
             .padding(.bottom, 24)
-            .animation(SfEase.arrive, value: request?.id)
-            .animation(SfEase.arrive, value: sos?.id)
+            .animation(change, value: request?.id)
+            .animation(change, value: sos?.id)
+            .animation(change, value: model.offline)
+            .animation(change, value: protectionStatus(s))
         }
         .scrollIndicators(.hidden)
         .refreshable { await model.syncOnce() }
@@ -250,6 +262,7 @@ private func protectionStatus(_ s: ParentState) -> ProtectionStatus {
 private struct ProtectionAlert: View {
     @Environment(AppModel.self) private var model
     let state: ParentState
+    var still = false
 
     var body: some View {
         switch protectionStatus(state) {
@@ -277,6 +290,35 @@ private struct ProtectionAlert: View {
         }
         .sfCard()
         .sfReveal(0)
+        // 1.6.0: off -> stopped -> running swaps in place (the parent's `.animation` drives it).
+        .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                   removal: .scale(scale: 0.95).combined(with: .opacity)))
+        .id(title)
+    }
+}
+
+/// 1.6.0: the relay could not be reached at the last sync. What the parent changes is kept and goes
+/// out with the next connection; the figures below are the last ones the child's phone sent.
+private struct OfflineNotice: View {
+    let lastSyncAt: Int64
+    let now: Int64
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RowIcon(symbol: "icloud.slash", tint: SfPalette.attention)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nincs kapcsolat a szerverrel").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                Text(detail).font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .sfCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        let since = lastSyncAt > 0 ? " Utoljára \(Fmt.relative(lastSyncAt, now: now)) sikerült." : ""
+        return "Amit most beállítasz, a következő kapcsolatnál megy el. Addig a legutóbb kapott adatokat látod." + since
     }
 }
 
