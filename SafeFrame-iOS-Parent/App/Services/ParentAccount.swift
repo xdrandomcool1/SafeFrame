@@ -159,7 +159,7 @@ final class ParentAccount {
     }
 
     /// The message for an account error, in the app's words.
-    static func message(_ error: Error) -> String? {
+    nonisolated static func message(_ error: Error) -> String? {
         if error is FamilyBackup.WrongCode { return "Ez a kód nem nyitja a mentést. Nézd meg még egyszer." }
         if let g = error as? GoogleOAuth.SignInError {
             switch g {
