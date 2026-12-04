@@ -94,12 +94,20 @@ class PairingProblem(val reason: Reason) : Exception(reason.name) {
         /** The parent's PIN proof is missing or wrong on the child's own check. */
         PIN_NOT_VERIFIED,
         /** The relay returned a different child key than the QR code holds (MITM check). */
-        QR_KEY_MISMATCH
+        QR_KEY_MISMATCH,
+        /** 2.18.0: a second child, but the relay (older than 1.14.0) would put it into the sibling's family. */
+        RELAY_TOO_OLD_FOR_CHILDREN
     }
 }
 
-/** What the parent needs before the PIN pad: the child's PBKDF2 parameters and the attempts left. */
-class PinChallenge(val salt: ByteArray, val iterations: Int, val attemptsLeft: Int, val childHasFamily: Boolean)
+/**
+ * What the parent needs before the PIN pad: the child's PBKDF2 parameters and the attempts left.
+ * [separateFamilies]: the relay (1.14.0+) gives every child its own family.
+ */
+class PinChallenge(
+    val salt: ByteArray, val iterations: Int, val attemptsLeft: Int, val childHasFamily: Boolean,
+    val separateFamilies: Boolean = false
+)
 
 /** What both screens show: four emoji the parent compares. */
 class PairingSecrets(val pairKey: ByteArray, val sasEmoji: List<String>)
@@ -186,8 +194,17 @@ class ChildPairing(
 /**
  * Parent side: scan → [prepare] (checks the code, fetches the child's PBKDF2 parameters) → the
  * parent types the family PIN → [claim] (shows emoji) → wait for the child to confirm → [finish].
+ *
+ * [newFamily] (2.18.0, docs/PAIRING_PROTOCOL.md §3 "Several children"): every child gets its own
+ * family and key; [existing] then only says whether this phone already has a child. A phone that
+ * does refuses a relay that cannot keep the families apart.
  */
-class ParentPairing(private val api: RelayApi, private val identity: DeviceIdentity, private val existing: FamilySecrets?) {
+class ParentPairing(
+    private val api: RelayApi,
+    private val identity: DeviceIdentity,
+    private val existing: FamilySecrets?,
+    private val newFamily: Boolean = false
+) {
     private var secrets: PairingSecrets? = null
     private var invite: PairingInvite? = null
     private var challenge: PinChallenge? = null
@@ -207,8 +224,13 @@ class ParentPairing(private val api: RelayApi, private val identity: DeviceIdent
                 else -> e
             }
         }
-        return PinChallenge(unb64u(r.getString("salt")), r.getInt("iter"), r.optInt("attemptsLeft", -1), r.optBoolean("childHasFamily"))
-            .also { this.invite = invite; challenge = it }
+        val ch = PinChallenge(
+            unb64u(r.getString("salt")), r.getInt("iter"), r.optInt("attemptsLeft", -1), r.optBoolean("childHasFamily"),
+            r.optBoolean("separateFamilies")
+        )
+        // An older relay would put this child into the sibling's family (shared key): never.
+        if (newFamily && existing != null && !ch.separateFamilies) throw PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD_FOR_CHILDREN)
+        return ch.also { this.invite = invite; challenge = it }
     }
 
     /**
@@ -222,19 +244,27 @@ class ParentPairing(private val api: RelayApi, private val identity: DeviceIdent
         val proof = b64u(PinProof.verifier(pinKey, hash))
         val confirm = b64u(PinProof.confirm(pinKey, invite.sid, identity.x25519Public, hash))
         val sec = Pairing.secrets(identity.agreement, invite.childX25519, invite.sid)
-        val key = existing?.familyKey ?: WireCrypto.randomBytes(32)
-        // The child supplies the key only if it already has a family and we do not.
-        val childSupplies = ch.childHasFamily && existing == null
+        // newFamily: a fresh key for this child's own family, unless the child already has one.
+        val key = (if (newFamily) null else existing?.familyKey) ?: WireCrypto.randomBytes(32)
+        // The child supplies the key if it already has a family and we join it.
+        val childSupplies = ch.childHasFamily && (newFamily || existing == null)
         val r = try {
-            api.claimPairing(invite.sid, invite.code, if (childSupplies) null else Pairing.wrap(sec.pairKey, key, invite.sid, identity.deviceId, now), proof, confirm)
+            api.claimPairing(
+                invite.sid, invite.code, if (childSupplies) null else Pairing.wrap(sec.pairKey, key, invite.sid, identity.deviceId, now),
+                proof, confirm, newFamily
+            )
         } catch (e: RelayException) {
             if (e.code != "child_supplies_key") throw e
-            api.claimPairing(invite.sid, invite.code, null, proof, confirm)
+            api.claimPairing(invite.sid, invite.code, null, proof, confirm, newFamily)
         }
         // An older relay drops the proof without a word: never treat that as a checked PIN.
         if (!r.optBoolean("pinVerified", false)) throw PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD)
         // The server returns the child's key; it must be the one in the QR (MITM check).
         if (r.getJSONObject("child").getString("x25519Public") != invite.childX25519) throw PairingProblem(PairingProblem.Reason.QR_KEY_MISMATCH)
+        // Defence in depth: a new child must never land in the family this phone already has.
+        if (newFamily && !ch.childHasFamily && existing != null && r.getString("familyId") == existing.familyId) {
+            throw PairingProblem(PairingProblem.Reason.RELAY_TOO_OLD_FOR_CHILDREN)
+        }
         this.invite = invite
         secrets = sec
         familyId = r.getString("familyId")

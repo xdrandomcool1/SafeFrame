@@ -81,6 +81,7 @@ private fun accountError(e: Throwable?): String? = when {
     e is RelayException && e.code == "accounts_disabled" -> stringResource(R.string.account_err_disabled)
     e is RelayException && e.code == "bad_id_token" -> stringResource(R.string.account_err_google)
     e is RelayException && e.code == "rate_limited" -> stringResource(R.string.pairing_err_rate)
+    e is RelayException && e.code == "too_many_children" -> stringResource(R.string.kids18_full, com.childsafety.engine.core.sync.Household.MAX_CHILDREN)
     else -> stringResource(R.string.pairing_failed)
 }
 
@@ -125,6 +126,9 @@ fun AccountSection(onShowCode: (String) -> Unit) {
             RowDivider()
             GroupRow(
                 title = stringResource(R.string.account_new_code), icon = Icons.Outlined.Key, showChevron = true,
+                // 2.18.0: a child added after a 2.17 backup could not be sealed without the code.
+                subtitle = if (status.needsNewCode) stringResource(R.string.kids18_backup_needs_code) else null,
+                iconTint = if (status.needsNewCode) Sf.colors.attention else null,
                 onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
             )
             RowDivider()
@@ -225,9 +229,9 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 PrimaryButton(stringResource(R.string.restore_cta), enabled = !busy && FamilyBackup.normalize(code) != null, onClick = {
-                    // The newest backup: one account usually has one family.
+                    // 2.18.0: every child's backup the code opens comes back.
                     run {
-                        ParentAccount.restore(context, list.maxBy { it.updatedAt }, code)
+                        ParentAccount.restore(context, list, code)
                         haptics.success()
                         onRestored()
                     }

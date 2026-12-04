@@ -41,7 +41,8 @@ object SyncRunner {
             heartbeat(app, prefs)
             sendAppListIfDue(app, prefs, UsageRepository(app))
         }
-        if (FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.PARENT) helloIfDue(prefs)
+        // 2.18.0: every child's family gets its own hello (FamilyStore/FamilySync follow the scope).
+        if (FamilySync.isPaired && FamilyStore.state.value.role == DeviceRole.PARENT) FamilySync.forEachFamily { helloIfDue(prefs) }
 
         var changed = false
         var protectionChanged = false
@@ -101,15 +102,19 @@ object SyncRunner {
     private fun helloIfDue(prefs: android.content.SharedPreferences) {
         val now = System.currentTimeMillis()
         val vc = com.childsafety.engine.BuildConfig.VERSION_CODE
-        if (prefs.getInt(KEY_HELLO_VC, 0) == vc && now - prefs.getLong(KEY_HELLO_AT, 0L) in 0 until HELLO_EVERY_MS) return
+        val vcKey = ParentHousehold.key(KEY_HELLO_VC)
+        val atKey = ParentHousehold.key(KEY_HELLO_AT)
+        if (prefs.getInt(vcKey, 0) == vc && now - prefs.getLong(atKey, 0L) in 0 until HELLO_EVERY_MS) return
         FamilyActions.parentHello(now)
-        prefs.edit().putInt(KEY_HELLO_VC, vc).putLong(KEY_HELLO_AT, now).apply()
+        prefs.edit().putInt(vcKey, vc).putLong(atKey, now).apply()
     }
 
-    /** After a new pairing the hello goes out again in the next round. */
+    /** After a new pairing the hello goes out again in the next round (to every child's family). */
     fun resetHello(context: Context) {
-        context.applicationContext.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
-            .edit().remove(KEY_HELLO_AT).remove(KEY_HELLO_VC).apply()
+        val p = context.applicationContext.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
+        p.edit().apply {
+            p.all.keys.filter { it.startsWith(KEY_HELLO_AT) || it.startsWith(KEY_HELLO_VC) }.forEach { remove(it) }
+        }.apply()
     }
 
     /**

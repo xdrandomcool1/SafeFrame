@@ -32,8 +32,10 @@ import org.json.JSONObject
 
 /**
  * Every family change goes through here: local state first (works offline), then an encrypted
- * message. Message bodies and the idempotent apply rules match the iOS app
- * (SafeFrame-iOS/Shared/Sync/FamilyActions.swift, docs/ARCHITECTURE.md "Message bodies").
+ * message. Message bodies and the idempotent apply rules match the iOS parent app
+ * (SafeFrame-iOS-Parent/SafeFrameParentKit: WireCodec, ParentReducer; docs/ARCHITECTURE.md
+ * "Message bodies"). 2.18.0: on a parent phone with several children this runs once per child's
+ * family, inside its HouseholdScope; the bodies did not change.
  */
 object FamilyActions {
 

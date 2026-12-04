@@ -14,6 +14,9 @@ import com.childsafety.engine.core.crypto.WireCrypto
 import com.childsafety.engine.core.sync.DeviceIdentity
 import com.childsafety.engine.core.sync.FamilySecrets
 import com.childsafety.engine.core.sync.FileSyncStore
+import com.childsafety.engine.core.sync.Household
+import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.HouseholdScope
 import com.childsafety.engine.core.sync.RelayApi
 import com.childsafety.engine.core.sync.SyncEngine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +29,11 @@ import java.util.concurrent.TimeUnit
 /**
  * The only networking in the app (INTERNET is declared for this alone): an end-to-end encrypted
  * outbox/inbox to the relay. Envelopes are sealed with the family key before they are queued.
+ *
+ * 2.18.0, several children on a parent phone: one family (key, outbox, cursor) per child
+ * (docs/PAIRING_PROTOCOL.md §3). The first, *primary* family keeps the storage a single-child
+ * phone has always used ([FAMILY], `sync/`); the others are kept in [EXTRA_FAMILIES] and
+ * `sync@<familyId>/`. [family] is the selected child's, or the current [HouseholdScope]'s.
  */
 object FamilySync {
     // First: isConfigured below is initialised from it.
@@ -39,7 +47,8 @@ object FamilySync {
     private var ready = false
     private var _identity: DeviceIdentity? = null
     private var _api: RelayApi? = null
-    private var engine: SyncEngine? = null
+    /** One engine per family id, built on first use. */
+    private val engines = HashMap<String, SyncEngine>()
 
     // The decrypted family secrets, cached: every send, sync round and UI check used to
     // decrypt them through the Keystore again.
@@ -62,7 +71,8 @@ object FamilySync {
         _paired.value = vault.contains(FAMILY)
         Thread({
             ensureReady()
-            _paired.value = family != null
+            _paired.value = primaryFamily != null
+            _familyIds.value = families.map { it.familyId }
             schedulePeriodic()
         }, "SafeFrame-SyncInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
@@ -82,46 +92,174 @@ object FamilySync {
         val id = loadOrCreateIdentity()
         _identity = id
         _api = null
-        engine = null
-        if (isConfigured) {
-            val relay = RelayApi(BASE_URL, id)
-            _api = relay
-            val store = FileSyncStore(File(app.noBackupFilesDir, "sync"))
-            engine = SyncEngine(relay, id, { family }, store, store)
+        synchronized(engines) { engines.clear() }
+        if (isConfigured) _api = RelayApi(BASE_URL, id)
+    }
+
+    private fun syncDir(familyId: String): File =
+        if (familyId == primaryFamily?.familyId) File(app.noBackupFilesDir, "sync")
+        else File(app.noBackupFilesDir, "sync@" + Household.safeName(familyId))
+
+    private fun engineFor(familyId: String): SyncEngine? {
+        val relay = _api ?: return null
+        synchronized(engines) {
+            return engines.getOrPut(familyId) {
+                val store = FileSyncStore(syncDir(familyId))
+                SyncEngine(relay, checkNotNull(_identity), { secretsFor(familyId) }, store, store)
+            }
         }
     }
 
     /** Whether this build has a relay at all (empty base URL = offline build). */
     val isConfigured: Boolean = BASE_URL.startsWith("https://") || BASE_URL.startsWith("http://")
 
+    /** The selected child's family, or the current [HouseholdScope]'s (a sync round). */
     val family: FamilySecrets?
+        get() {
+            HouseholdScope.get()?.let { return secretsFor(it.familyId) }
+            val slot = FamilyStore.selectedSlot
+            if (slot != Household.PRIMARY_SLOT) secretsFor(slot)?.let { return it }
+            return primaryFamily
+        }
+
+    /** The first child's family: the one a single-child phone (and every child's phone) has. */
+    private val primaryFamily: FamilySecrets?
         get() {
             if (familyLoaded) return familyCache
             synchronized(this) {
                 if (!familyLoaded) {
-                    familyCache = vault.get(FAMILY)?.let { raw ->
-                        runCatching {
-                            val o = JSONObject(String(raw))
-                            FamilySecrets(o.getString("familyId"), WireCrypto.unb64u(o.getString("key")))
-                        }.getOrNull()
-                    }
+                    familyCache = vault.get(FAMILY)?.let { decodeSecrets(it) }
                     familyLoaded = true
                 }
                 return familyCache
             }
         }
 
+    @Volatile private var extrasLoaded = false
+    @Volatile private var extrasCache: List<FamilySecrets> = emptyList()
+
+    /** 2.18.0: the other children's families, in the order they were added. */
+    private val extraFamilies: List<FamilySecrets>
+        get() {
+            if (extrasLoaded) return extrasCache
+            synchronized(this) {
+                if (!extrasLoaded) {
+                    extrasCache = vault.get(EXTRA_FAMILIES)?.let { raw ->
+                        runCatching {
+                            val a = org.json.JSONArray(String(raw))
+                            (0 until a.length()).mapNotNull { i -> decodeSecrets(a.getJSONObject(i).toString().toByteArray()) }
+                        }.getOrNull()
+                    }.orEmpty()
+                    extrasLoaded = true
+                }
+                return extrasCache
+            }
+        }
+
+    /** Every family this phone is in: the primary one first (one on a child's phone). */
+    val families: List<FamilySecrets> get() = listOfNotNull(primaryFamily) + extraFamilies
+
+    private fun secretsFor(familyId: String): FamilySecrets? = families.firstOrNull { it.familyId == familyId }
+
+    /** 2.18.0: the household as the screens see it (order, selection, storage names). */
+    fun household(): Household {
+        val ids = families.map { it.familyId }
+        val slot = FamilyStore.selectedSlot
+        return Household(ids, if (slot == Household.PRIMARY_SLOT) ids.firstOrNull() else slot)
+    }
+
+    private val _familyIds = MutableStateFlow<List<String>>(emptyList())
+    /** Observable for the child switcher: changes when a child is added or removed. */
+    val familyIds: StateFlow<List<String>> = _familyIds.asStateFlow()
+
+    private fun decodeSecrets(raw: ByteArray): FamilySecrets? = runCatching {
+        val o = JSONObject(String(raw))
+        FamilySecrets(o.getString("familyId"), WireCrypto.unb64u(o.getString("key")))
+    }.getOrNull()
+
+    private fun encodeSecrets(s: FamilySecrets): JSONObject =
+        JSONObject().put("familyId", s.familyId).put("key", WireCrypto.b64u(s.familyKey))
+
+    private fun saveExtras(list: List<FamilySecrets>) {
+        if (list.isEmpty()) vault.remove(EXTRA_FAMILIES)
+        else vault.put(EXTRA_FAMILIES, org.json.JSONArray().apply { list.forEach { put(encodeSecrets(it)) } }.toString().toByteArray())
+        extrasCache = list
+        extrasLoaded = true
+        _familyIds.value = families.map { it.familyId }
+    }
+
     /** In-memory: safe to read from composition and per-minute loops. */
     val isPaired: Boolean get() = _paired.value
 
     fun savePairing(secrets: FamilySecrets) {
-        vault.put(FAMILY, JSONObject().put("familyId", secrets.familyId).put("key", WireCrypto.b64u(secrets.familyKey)).toString().toByteArray())
+        vault.put(FAMILY, encodeSecrets(secrets).toString().toByteArray())
         familyCache = secrets
         familyLoaded = true
+        _familyIds.value = families.map { it.familyId }
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
         SyncRunner.resetHello(app) // 2.17.0: a parent tells the (new) family what it manages
         syncNow()
+    }
+
+    /**
+     * 2.18.0, parent phone: one more child's family. The first one is stored exactly like a
+     * single-child pairing ([savePairing]); a family already here only gets its key refreshed.
+     */
+    @Synchronized
+    fun addFamily(secrets: FamilySecrets) {
+        val primary = primaryFamily
+        if (primary == null || primary.familyId == secrets.familyId) {
+            savePairing(secrets)
+            return
+        }
+        val rest = extraFamilies.filterNot { it.familyId == secrets.familyId }
+        check(rest.size + 1 < Household.MAX_CHILDREN) { "at most ${Household.MAX_CHILDREN} children" }
+        saveExtras(rest + secrets)
+        synchronized(engines) { engines.remove(secrets.familyId) }
+        _paired.value = true
+        SyncRunner.resetHello(app)
+        syncNow()
+    }
+
+    /**
+     * 2.18.0, parent phone: forgets one child's family on this phone (the relay side is done by
+     * ParentHousehold first). When it was the primary family the next child takes its storage.
+     */
+    @Synchronized
+    fun forgetFamily(familyId: String) {
+        val h = household()
+        if (familyId !in h.familyIds) return
+        val promoted = h.promotedBy(familyId)
+        File(app.noBackupFilesDir, if (familyId == h.primary) "sync" else "sync@" + Household.safeName(familyId)).deleteRecursively()
+        if (familyId == h.primary) {
+            if (promoted != null) {
+                val next = checkNotNull(secretsFor(promoted))
+                File(app.noBackupFilesDir, "sync@" + Household.safeName(promoted)).renameTo(File(app.noBackupFilesDir, "sync"))
+                vault.put(FAMILY, encodeSecrets(next).toString().toByteArray())
+                familyCache = next
+                familyLoaded = true
+                saveExtras(extraFamilies.filterNot { it.familyId == promoted })
+                FamilyStore.promoteToPrimary(promoted)
+            } else {
+                vault.remove(FAMILY)
+                familyCache = null
+                familyLoaded = true
+                _familyIds.value = emptyList()
+                _paired.value = false
+                FamilyStore.createSlot(Household.PRIMARY_SLOT, FamilyStore.stateOf(Household.PRIMARY_SLOT), replace = true)
+            }
+        } else {
+            saveExtras(extraFamilies.filterNot { it.familyId == familyId })
+            FamilyStore.deleteSlot(familyId)
+        }
+        synchronized(engines) { engines.clear() } // storage names may have moved
+    }
+
+    /** Runs [block] once per family, inside that child's [HouseholdScope]. */
+    fun forEachFamily(block: (FamilySecrets) -> Unit) {
+        val h = household()
+        for (f in families) HouseholdScope.run(HouseholdScope.Scope(f.familyId, h.slotOf(f.familyId))) { block(f) }
     }
 
     /**
@@ -131,27 +269,44 @@ object FamilySync {
      */
     fun send(type: String, body: JSONObject, deliverNow: Boolean = true) {
         ensureReady()
-        val e = engine ?: return
-        if (family == null) return
+        val f = family ?: return
+        val e = engineFor(f.familyId) ?: return
         runCatching { e.send(type, body) }
         if (deliverNow) syncNow()
     }
 
-    /** Called from SyncWorker on a background thread. */
+    /** 2.18.0: the same message to every child's family (the household's one family PIN). */
+    fun sendToAll(type: String, body: JSONObject, deliverNow: Boolean = true) {
+        ensureReady()
+        for (f in families) engineFor(f.familyId)?.let { e -> runCatching { e.send(type, body) } }
+        if (deliverNow) syncNow()
+    }
+
+    /**
+     * Called from SyncWorker on a background thread. Every family in turn, each inside its own
+     * [HouseholdScope]; one family failing (relay error, bad key) does not stop the others.
+     */
     fun runSync(handle: (com.childsafety.engine.core.sync.Incoming) -> Unit): Boolean {
         ensureReady()
-        val e = engine ?: return true
-        runCatching { e.flush() } // a malformed relay answer must not kill the worker
-        if (family == null) return true
-        return runCatching { e.pull(handle); true }.getOrDefault(false)
+        if (_api == null) return true
+        var ok = true
+        forEachFamily { f ->
+            val e = engineFor(f.familyId) ?: return@forEachFamily
+            runCatching { e.flush() } // a malformed relay answer must not kill the worker
+            if (!runCatching { e.pull(handle); true }.getOrDefault(false)) ok = false
+            // 2.18.0: two children in one family (paired before 2.18.0): the parent app says so.
+            val kids = e.childMembers
+            if (kids >= 0 && FamilyStore.state.value.role == com.childsafety.engine.family.DeviceRole.PARENT &&
+                FamilyStore.state.value.familyChildren != kids
+            ) FamilyStore.update { it.copy(familyChildren = kids) }
+        }
+        return ok
     }
 
     /** 2.17.0: delivers what this round queued (the child's confirmation heartbeat), no pull. */
     fun flushOnly() {
         ensureReady()
-        val e = engine ?: return
-        if (family == null) return
-        runCatching { e.flush() }
+        for (f in families) engineFor(f.familyId)?.let { e -> runCatching { e.flush() } }
     }
 
     fun register(pushToken: String? = null) {
@@ -163,10 +318,15 @@ object FamilySync {
     fun eraseEverywhere() {
         runCatching { api?.eraseDevice() }
         vault.remove(FAMILY)
+        vault.remove(EXTRA_FAMILIES)
         vault.remove(IDENTITY)
+        vault.remove(ParentAccount.SEALING_KEY)
         familyCache = null
         familyLoaded = true
-        File(app.noBackupFilesDir, "sync").deleteRecursively()
+        extrasCache = emptyList()
+        extrasLoaded = true
+        _familyIds.value = emptyList()
+        app.noBackupFilesDir.listFiles()?.filter { it.name == "sync" || it.name.startsWith("sync@") }?.forEach { it.deleteRecursively() }
         _paired.value = false
         connect()
         ready = true // a fresh identity for a new start; the old one no longer exists on the relay
@@ -206,5 +366,7 @@ object FamilySync {
     }
 
     private const val FAMILY = "family"
+    /** 2.18.0: JSON array of the other children's {familyId, key}. */
+    private const val EXTRA_FAMILIES = "families_extra"
     private const val IDENTITY = "identity"
 }

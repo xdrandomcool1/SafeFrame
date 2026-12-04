@@ -176,12 +176,20 @@ class SyncEngine(
         return base + random.nextLong(base / 4 + 1)
     }
 
+    /**
+     * 2.18.0: how many child devices the family had at the last [pull] (-1 = not known yet). More
+     * than one means two children share a family key (paired before 2.18.0): the parent app says so.
+     */
+    @Volatile var childMembers: Int = -1
+        private set
+
     /** Pulls everything since the stored cursor; [handle] runs once per new message. */
     @Synchronized
     fun pull(handle: (Incoming) -> Unit): Int {
         val s = secrets() ?: return 0
         val membersJson = api.family(s.familyId).getJSONArray("members")
         val members = (0 until membersJson.length()).map { membersJson.getJSONObject(it).getString("deviceId") }.toSet()
+        childMembers = (0 until membersJson.length()).count { membersJson.getJSONObject(it).optString("role") == "CHILD" }
         var cursor = state.cursor()
         val seen = LinkedHashSet(state.seenIds())
         var delivered = 0

@@ -20,7 +20,8 @@ object PinSync {
         val r = runCatching {
             ParentalSecurityManager(context.applicationContext).apply { if (newest) restamp() }.exportRecord()
         }.getOrNull() ?: return
-        FamilySync.send(
+        // 2.18.0: one PIN for the household, so every child's family gets it.
+        FamilySync.sendToAll(
             WireMessage.PIN_UPDATE,
             JSONObject().put("salt", WireCrypto.b64u(r.salt)).put("hash", WireCrypto.b64u(r.hash))
                 .put("iter", r.iterations).put("at", r.setAt)

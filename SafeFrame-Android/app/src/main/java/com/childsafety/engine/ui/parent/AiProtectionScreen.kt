@@ -69,6 +69,7 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
         backLabel = backLabel,
         onBack = onBack
     ) {
+        ChildSwitcher(state) // 2.18.0: several children
         // 2.17.0: whether the child's phone has applied the last change, never a guess.
         ApplyStatusLine(state, RemoteArea.PROTECTION)
 

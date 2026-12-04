@@ -46,7 +46,17 @@ object SyncNotifications {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             android.os.Build.VERSION.SDK_INT >= 33) return
         val name = FamilyStore.state.value.childName.ifBlank { context.getString(R.string.child_default_name) }
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        // 2.18.0, several children: the notification says whose it is, opens that child and its
+        // actions answer in that child's family (show() runs inside the sync round's scope).
+        val household = FamilySync.household()
+        val familyId = com.childsafety.engine.family.HouseholdScope.get()?.familyId ?: household.active
+        val many = household.familyIds.size > 1
+        val idBase = if (many) household.familyIds.indexOf(familyId).coerceAtLeast(0) * 10_000 else 0
+        val open = PendingIntent.getActivity(
+            context, familyId?.hashCode() ?: 0,
+            Intent(context, MainActivity::class.java).apply { if (many && familyId != null) putExtra(EXTRA_FAMILY, familyId) },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val nm = NotificationManagerCompat.from(context)
         when (effect) {
             is FamilyActions.Effect.NewRequest -> {
@@ -61,9 +71,9 @@ object SyncNotifications {
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setContentIntent(open)
                     .setAutoCancel(true)
-                    .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes))
-                    .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15))
-                    .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0))
+                    .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes, familyId))
+                    .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15, familyId))
+                    .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
                     .extend(NotificationCompat.WearableExtender()) // the actions show on the watch too
                     .build()
                 nm.notify(r.id.toInt(), n)
@@ -74,7 +84,7 @@ object SyncNotifications {
                 // priority and never reaches the quiet-hours / "csak magas" check below: a child
                 // asking for help is the one thing that always rings, also at 2 in the morning.
                 if (s.category == SignalCategory.SOS) {
-                    notifySos(context, nm, open, name)
+                    notifySos(context, nm, open, name, idBase)
                     return
                 }
                 // 2.7.0: quiet hours / only high. A muted signal still lands in the list, it just does not ring.
@@ -86,6 +96,7 @@ object SyncNotifications {
                     .setContentTitle(context.getString(R.string.notif_signal_title, context.getString(signalRes(s.category)), context.getString(severityRes(s.severity))))
                     .setContentText(context.getString(R.string.notif_signal_body))
                     .setPriority(if (s.severity == Severity.HIGH) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                    .apply { if (many) setSubText(name) }
                     .setSilent(!rings)
                     .setContentIntent(open)
                     .setAutoCancel(true)
@@ -100,7 +111,7 @@ object SyncNotifications {
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
-                nm.notify(7002, n)
+                nm.notify(7002 + idBase, n)
             }
             // 2.10.1: saved places (worked out on this phone from the position the child shares).
             // Calm and informative: the default priority, one notification even when two places
@@ -117,7 +128,7 @@ object SyncNotifications {
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
-                nm.notify(7103, n)
+                nm.notify(7103 + idBase, n)
             }
             is FamilyActions.Effect.Answered -> {
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
@@ -143,7 +154,7 @@ object SyncNotifications {
      * already on this phone decides which of the two lines it says, so it never promises a map
      * that has nothing on it.
      */
-    private fun notifySos(context: Context, nm: NotificationManagerCompat, open: PendingIntent, name: String) {
+    private fun notifySos(context: Context, nm: NotificationManagerCompat, open: PendingIntent, name: String, idBase: Int) {
         val location = FamilyStore.state.value.location
         val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
         val n = NotificationCompat.Builder(context, CHANNEL_SOS)
@@ -156,7 +167,7 @@ object SyncNotifications {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        nm.notify(SOS_NOTIFICATION_ID, n)
+        nm.notify(SOS_NOTIFICATION_ID + idBase, n)
     }
 
     private const val SOS_NOTIFICATION_ID = 7101
@@ -164,9 +175,10 @@ object SyncNotifications {
     /** A position older than this is not offered as "on the map" in the SOS notification. */
     private const val SOS_LOCATION_MAX_AGE_MS = 30 * 60_000L
 
-    private fun action(context: Context, id: Long, action: String, minutes: Int): PendingIntent {
+    private fun action(context: Context, id: Long, action: String, minutes: Int, familyId: String?): PendingIntent {
         val intent = Intent(context, RequestActionReceiver::class.java)
             .setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_MINUTES, minutes)
+            .apply { if (familyId != null) putExtra(EXTRA_FAMILY, familyId) }
         return PendingIntent.getBroadcast(context, (id + minutes + action.hashCode()).toInt(), intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -203,6 +215,8 @@ object SyncNotifications {
     const val ACTION_DENY = "com.childsafety.engine.DENY"
     const val EXTRA_ID = "id"
     const val EXTRA_MINUTES = "minutes"
+    /** 2.18.0: whose family a notification belongs to (several children). */
+    const val EXTRA_FAMILY = "sf_family"
 }
 
 /** Lock-screen / watch actions → WorkManager (survives the receiver's short lifetime). */
@@ -215,7 +229,8 @@ class RequestActionReceiver : BroadcastReceiver() {
             .setInputData(workDataOf(
                 "id" to id,
                 "approve" to (intent.action == SyncNotifications.ACTION_APPROVE),
-                "minutes" to intent.getIntExtra(SyncNotifications.EXTRA_MINUTES, 0)
+                "minutes" to intent.getIntExtra(SyncNotifications.EXTRA_MINUTES, 0),
+                "family" to intent.getStringExtra(SyncNotifications.EXTRA_FAMILY)
             ))
             .build()
         WorkManager.getInstance(context).enqueue(work)
@@ -227,7 +242,15 @@ class AnswerWorker(context: Context, params: androidx.work.WorkerParameters) : a
         FamilyStore.init(applicationContext)
         FamilySync.init(applicationContext)
         val minutes = inputData.getInt("minutes", 0)
-        FamilyActions.answer(inputData.getLong("id", 0L), inputData.getBoolean("approve", false), minutes.takeIf { it > 0 })
+        val answer = { FamilyActions.answer(inputData.getLong("id", 0L), inputData.getBoolean("approve", false), minutes.takeIf { it > 0 }) }
+        // 2.18.0: answer in the family of the child who asked, whichever child the app shows.
+        val familyId = inputData.getString("family")
+        val household = FamilySync.household()
+        if (familyId != null && familyId in household.familyIds) {
+            com.childsafety.engine.family.HouseholdScope.run(com.childsafety.engine.family.HouseholdScope.Scope(familyId, household.slotOf(familyId))) { answer() }
+        } else {
+            answer()
+        }
         return Result.success()
     }
 }

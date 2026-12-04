@@ -90,6 +90,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
     var digest by remember { mutableStateOf(DigestStore.isEnabled(digestContext)) }
 
     Page(title = settingsLabel) {
+        ChildSwitcher(state) // 2.18.0: the child name, phone and removal rows follow the selection
         InsetGroup {
             GroupRow(
                 title = stringResource(R.string.settings_child_name),
@@ -106,7 +107,10 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
             )
         }
 
-        InsetGroup {
+        if (state.role == DeviceRole.PARENT) {
+            // 2.18.0: add another child (its own family) or remove the selected one.
+            ChildrenSection(state, onAddChild = { page = SettingsPage.PAIRING })
+        } else InsetGroup {
             GroupRow(
                 title = stringResource(R.string.pairing_row),
                 subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),

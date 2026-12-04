@@ -175,6 +175,52 @@ class PairingPinTest {
         assertNotNull(sent.getString("pinProof"))
     }
 
+    @Test
+    fun aSecondChildGetsItsOwnFamilyAndAnOldRelayIsRefused() {
+        val t = Script()
+        val id = DeviceIdentity.generate()
+        val child = DeviceIdentity.generate()
+        val pinKey = ByteArray(16) { 9 }
+        val invite = PairingInvite("s1", child.x25519Public, "123456", b64u(pinKey))
+        val anna = com.childsafety.engine.core.sync.FamilySecrets("f_anna", ByteArray(32) { 1 })
+        val verifier = PinProof.verifier(pinKey, record.hash)
+        t.routes["POST /pairing/s1/claim"] = { body ->
+            if (!PinProof.same(verifier, unb64u(body.getString("pinProof")))) HttpResponse(403, """{"error":"wrong_pin","attemptsLeft":4}""")
+            else HttpResponse(200, """{"familyId":"f_bence","childSuppliesKey":false,"pinVerified":true,"child":{"x25519Public":"${child.x25519Public}"}}""")
+        }
+        // A 1.13 relay does not answer separateFamilies: it would put Bence next to Anna.
+        t.routes["POST /pairing/s1/pin-params"] = {
+            HttpResponse(200, """{"salt":"${b64u(salt)}","iter":10000,"attemptsLeft":5,"childHasFamily":false}""")
+        }
+        val old = ParentPairing(RelayApi("https://relay.test", id, t), id, anna, newFamily = true)
+        assertProblem(PairingProblem.Reason.RELAY_TOO_OLD_FOR_CHILDREN) { old.prepare(invite) }
+        // The very first child on an old relay still pairs (there is no sibling to mix with).
+        assertEquals(5, ParentPairing(RelayApi("https://relay.test", id, t), id, null, newFamily = true).prepare(invite).attemptsLeft)
+
+        t.routes["POST /pairing/s1/pin-params"] = {
+            HttpResponse(200, """{"salt":"${b64u(salt)}","iter":10000,"attemptsLeft":5,"childHasFamily":false,"separateFamilies":true}""")
+        }
+        val parent = ParentPairing(RelayApi("https://relay.test", id, t), id, anna, newFamily = true)
+        assertEquals(4, parent.claim(invite, "2580").size)
+        val sent = t.bodies.getValue("POST /pairing/s1/claim")
+        assertTrue(sent.getBoolean("newFamily"))
+        // A fresh key for Bence's family, never Anna's.
+        val pairKey = com.childsafety.engine.core.sync.Pairing.secrets(id.agreement, child.x25519Public, "s1").pairKey
+        val wrapped = com.childsafety.engine.core.sync.Pairing.unwrap(pairKey, sent.getString("wrappedFamilyKey"))
+        assertTrue(!wrapped.contentEquals(anna.familyKey))
+        t.routes["GET /pairing/s1"] = { HttpResponse(200, """{"status":"confirmed"}""") }
+        val done = parent.finish()!!
+        assertEquals("f_bence", done.familyId)
+        assertTrue(done.familyKey.contentEquals(wrapped))
+
+        // A relay that answers with the sibling's family anyway is refused too.
+        t.routes["POST /pairing/s1/claim"] = {
+            HttpResponse(200, """{"familyId":"f_anna","childSuppliesKey":false,"pinVerified":true,"child":{"x25519Public":"${child.x25519Public}"}}""")
+        }
+        val again = ParentPairing(RelayApi("https://relay.test", id, t), id, anna, newFamily = true)
+        assertProblem(PairingProblem.Reason.RELAY_TOO_OLD_FOR_CHILDREN) { again.claim(invite, "2580") }
+    }
+
     private fun assertProblem(reason: PairingProblem.Reason, block: () -> Unit) {
         try {
             block()

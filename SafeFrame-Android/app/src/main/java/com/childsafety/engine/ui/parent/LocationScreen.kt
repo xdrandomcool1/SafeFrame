@@ -61,6 +61,7 @@ fun LocationScreen(state: FamilyState) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
 
     Page(title = stringResource(R.string.tab_location)) {
+        ChildSwitcher(state) // 2.18.0: several children
         val loc = state.location
         if (loc == null) {
             SurfaceCard(padding = PaddingValues(20.dp)) {

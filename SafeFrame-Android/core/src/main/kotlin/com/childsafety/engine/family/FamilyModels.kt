@@ -260,7 +260,12 @@ data class FamilyState(
     val appliedLimitsRev: Long = 0L,
     /** 2.17.0, child phone: what the parent apps announced (`parent_hello`); empty = only older ones. */
     val parentCaps: Set<String> = emptySet(),
-    val parentSeenAt: Long = 0L
+    val parentSeenAt: Long = 0L,
+    /**
+     * 2.18.0, parent phone: child devices in this family at the last sync (-1 = not known). More
+     * than one = two children paired into one family before 2.18.0: they share limits and key.
+     */
+    val familyChildren: Int = -1
 )
 
 /**
