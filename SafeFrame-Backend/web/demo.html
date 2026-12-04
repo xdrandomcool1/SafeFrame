@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeFrame demó — próbáld ki a böngésződben</title>
+<meta name="description" content="A SafeFrame szimulálva: a gyerek telefonja és a szülő telefonja egymás mellett, kipróbálható takarással, időkerettel, kérésekkel és jelzésekkel. Nincs benne valódi tartalom, és semmit nem küld a hálózatra.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1310">
+<link rel="preload" href="/static/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="hu_HU">
+<meta property="og:site_name" content="SafeFrame">
+<meta property="og:title" content="SafeFrame demó — próbáld ki a böngésződben">
+<meta property="og:description" content="A gyerek és a szülő telefonja egymás mellett, szimulálva. Nincs valódi tartalom, nincs hálózati forgalom.">
+<meta property="og:url" content="https://safeframe.csg.technology/demo">
+<meta property="og:image" content="https://safeframe.csg.technology/static/og-image.jpg">
+<link rel="stylesheet" href="/static/demo.css">
+<script src="/static/demo-model.js" defer></script>
+<script src="/static/demo.js" defer></script>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5h0a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4 4 0 0 1 6 0"/><circle cx="12" cy="19.5" r=".8"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4 4 0 0 1 6 0"/><path d="M4 4l16 16"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></symbol>
+    <symbol id="i-del" viewBox="0 0 24 24"><path d="M9 6h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 18H9l-5.5-6Z"/><path d="m11.5 9.5 5 5M16.5 9.5l-5 5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#demo">Ugrás a demóhoz</a>
+
+<header class="top">
+  <div class="wrap top__in">
+    <a class="brand" href="/" aria-label="SafeFrame, kezdőlap">
+      <svg class="brand__mark" aria-hidden="true"><use href="#sf-logo"/></svg>
+      <b>SAFEFRAME</b>
+    </a>
+    <nav class="top__nav" aria-label="Oldalak">
+      <a href="/">Főoldal</a>
+      <a href="/adatvedelem">Adatvédelem</a>
+    </nav>
+  </div>
+</header>
+
+<main id="tartalom">
+  <section class="intro wrap">
+    <p class="eyebrow">Demó · szimuláció a böngésződben</p>
+    <h1>Próbáld ki a SafeFrame-et</h1>
+    <p class="lede">Bal oldalt a gyerek telefonja, jobbra a szülőé. A Tesztpanelen idő telik, kép érkezik, kiesik a net, leáll a védelem, és közben látod, mi megy át a két telefon között.</p>
+    <ul class="promises" role="list">
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Nincs benne valódi gyerektartalom: a képek rajzok, a „felnőtt kép” egy minta.</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A demó semmit nem küld a hálózatra, és nem követ. Minden ebben a lapban fut.</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A szövegek és a színek az appéi (2.18.3). A billentyűzet-ellenőrzés itt egy rövid szólista, az app a saját, telefonon futó modelljével dönt.</li>
+    </ul>
+  </section>
+
+  <noscript>
+    <p class="wrap nojs">A kipróbálható demóhoz JavaScript kell. Lent, a „Mi marad a telefonon?” részben JavaScript nélkül is látod, mi hagyja el a telefont.</p>
+  </noscript>
+
+  <section class="demo wrap" id="demo" aria-label="Kipróbálható demó" hidden>
+    <div class="switch" role="tablist" aria-label="Melyik telefon látszik">
+      <button type="button" role="tab" id="tab-kid" aria-controls="phone-kid" aria-selected="true" data-act="show-phone" data-v="kid">Gyerek telefonja</button>
+      <button type="button" role="tab" id="tab-par" aria-controls="phone-par" aria-selected="false" data-act="show-phone" data-v="par">Szülő telefonja</button>
+    </div>
+
+    <div class="stage" id="stage" data-show="kid">
+      <figure class="device" id="phone-kid" role="tabpanel" aria-labelledby="tab-kid">
+        <figcaption><span class="device__label">Gyerek telefonja</span> <span class="device__who" id="kid-who"></span></figcaption>
+        <div class="phone"><div class="phone__screen" id="kid-screen" aria-live="off"></div></div>
+      </figure>
+
+      <figure class="device" id="phone-par" role="tabpanel" aria-labelledby="tab-par">
+        <figcaption><span class="device__label">Szülő telefonja</span> <span class="device__who">SafeFrame szülői mód</span></figcaption>
+        <div class="phone"><div class="phone__screen" id="par-screen" aria-live="off"></div></div>
+      </figure>
+
+      <aside class="panel" id="panel" aria-label="Tesztpanel">
+        <div class="panel__head">
+          <h2>Tesztpanel</h2>
+          <p class="clock">Szimulált idő: <b id="sim-clock">16:20</b> <span id="sim-day"></span></p>
+        </div>
+
+        <fieldset class="grp">
+          <legend>Idő</legend>
+          <div class="btns">
+            <button type="button" data-act="advance" data-v="1">+1 perc</button>
+            <button type="button" data-act="advance" data-v="5">+5 perc</button>
+            <button type="button" data-act="advance" data-v="30">+30 perc</button>
+            <button type="button" data-act="advance" data-v="120">+2 óra</button>
+            <button type="button" class="toggle" id="run" data-act="run" aria-pressed="false">Idő fut (1 mp = 1 perc)</button>
+          </div>
+          <div class="btns">
+            <button type="button" data-act="end-day">Napi összefoglaló</button>
+            <button type="button" data-act="new-day">Új nap</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Képernyővédelem</legend>
+          <div class="btns">
+            <button type="button" data-act="adult" id="btn-adult">Felnőtt kép érkezik</button>
+            <button type="button" data-act="adult-off">A kép eltűnik</button>
+          </div>
+          <div class="btns">
+            <button type="button" class="toggle" id="btn-fail" data-act="fail" aria-pressed="false">Modell hiba (2 s időtúllépés)</button>
+            <button type="button" class="toggle" id="btn-stop" data-act="stop" aria-pressed="false">Védelem leáll (újraindítás)</button>
+          </div>
+          <p class="hint" id="hint-protect">A felnőtt kép egy rajzolt minta. A fekete lap ott jelenik meg, ahol a modell találatot jelez.</p>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Billentyűzet</legend>
+          <p class="hint">Beírja a gyerek telefonján az Üzenetek appba. Küldéshez nyomj Entert (vagy a nyilat).</p>
+          <div class="btns btns--col">
+            <button type="button" data-act="phrase" data-v="Mindenki utál, ne gyere holnap">Zaklatás: „Mindenki utál, ne gyere holnap”</button>
+            <button type="button" data-act="phrase" data-v="Ez maradjon titok, küldj egy képet magadról">Gyanús közeledés: „Ez maradjon titok, küldj egy képet…”</button>
+            <button type="button" data-act="phrase" data-v="A címem Fő utca 12, gyere át">Személyes adat: „A címem Fő utca 12…”</button>
+            <button type="button" data-act="phrase" data-v="Már semmi értelme semminek">Önbántás: „Már semmi értelme semminek”</button>
+            <button type="button" data-act="phrase" data-v="Holnap jövök edzésre!">Ártalmatlan: „Holnap jövök edzésre!”</button>
+            <button type="button" data-act="password">Jelszómező kipróbálása</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Kapcsolat</legend>
+          <div class="btns">
+            <button type="button" class="toggle" id="net-child" data-act="net" data-v="child" aria-pressed="true">Gyerek telefonja online</button>
+            <button type="button" class="toggle" id="net-parent" data-act="net" data-v="parent" aria-pressed="true">Szülő telefonja online</button>
+            <button type="button" class="toggle" id="net-relay" data-act="net" data-v="relay" aria-pressed="true">Szerver elérhető</button>
+          </div>
+          <div class="btns">
+            <button type="button" class="toggle" id="auto-sync" data-act="auto-sync" aria-pressed="true">Automatikus szinkron</button>
+            <button type="button" data-act="sync">Szinkron most <span id="queue" class="badge" hidden></span></button>
+          </div>
+          <div class="btns">
+            <button type="button" data-act="local-plus">Szülői mód a gyerek telefonján (PIN): +15 perc most</button>
+          </div>
+          <p class="hint">Net nélkül is minden szabály a gyerek telefonján fut. Ami vár, az a kapcsolat visszatérésekor megy át.</p>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Család</legend>
+          <div class="btns" id="kids-picker" role="group" aria-label="Melyik gyerek"></div>
+          <div class="btns">
+            <button type="button" data-act="add-child" id="btn-add">Gyerek hozzáadása</button>
+          </div>
+          <p class="hint" id="kids-hint">Egy szülő telefonján legfeljebb 8 gyerek lehet, mindegyik külön családként, saját kulccsal.</p>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Megjelenés</legend>
+          <div class="btns">
+            <button type="button" class="toggle" id="rm" data-act="rm" aria-pressed="false">Animációk eltávolítása</button>
+            <button type="button" data-act="reset">Alaphelyzet</button>
+          </div>
+          <p class="hint">Mint az Android „Animációk eltávolítása” beállítása: minden rögtön a végállapotában jelenik meg. A rendszered beállítását is követi.</p>
+        </fieldset>
+      </aside>
+    </div>
+
+    <section class="wire" aria-labelledby="wire-h">
+      <div class="wire__head">
+        <h2 id="wire-h">Mi ment át a hálózaton?</h2>
+        <p>Minden sor egy titkosított boríték. A szerver csak a családazonosítót, a küldőt és a méretet látja; a tartalmat csak a két telefon tudja kinyitni. Kattints egy sorra, hogy lásd, mi van benne.</p>
+      </div>
+      <ol class="wire__list" id="wire-list" reversed></ol>
+      <p class="wire__empty" id="wire-empty">Még nem ment át semmi. Kérj több időt a gyerek telefonján, vagy állíts át valamit a szülőén.</p>
+    </section>
+  </section>
+
+  <section class="stays wrap" id="mi-marad" aria-labelledby="stays-h">
+    <p class="eyebrow">Mi marad a telefonon?</p>
+    <h2 id="stays-h">A kép a gyerek telefonján születik és ott is hal meg</h2>
+    <p class="lede">A képernyőt a telefon a memóriában nézi meg, a modell is a telefonon fut, a fekete lapot is a telefon rajzolja. A szerver csak lezárt borítékokat továbbít: egy kérést, egy jelzés témáját, egy számot.</p>
+
+    <div class="flow" role="img" aria-label="A gyerek telefonján: képernyőkép a memóriában, AI modell, fekete lap. A szerverhez csak titkosított boríték megy: kérés, jelzés témája, takarások száma. A szülő telefonja ezt nyitja ki.">
+      <div class="flow__box flow__box--kid">
+        <p class="flow__title"><svg aria-hidden="true"><use href="#i-phone"/></svg> Gyerek telefonja</p>
+        <ol class="flow__steps" role="list">
+          <li><b>Képernyőkép</b><span>csak a memóriában, nem mentődik</span></li>
+          <li><b>AI modell</b><span>safeframe_vision_320, a telefonon fut</span></li>
+          <li><b>Fekete lap</b><span>a telefon rajzolja a tartalom fölé</span></li>
+          <li><b>Billentyűzet</b><span>nem kér internetet, a jelszómezőt nem nézi</span></li>
+        </ol>
+        <p class="flow__never">Soha nem hagyja el: kép, képernyőkép, begépelt szöveg, jelszó, üzenet.</p>
+      </div>
+      <div class="flow__pipe" aria-hidden="true">
+        <svg viewBox="0 0 120 40" preserveAspectRatio="none"><path d="M2 20H112" /><path d="M104 12l10 8-10 8" /></svg>
+      </div>
+      <div class="flow__box flow__box--relay">
+        <p class="flow__title"><svg aria-hidden="true"><use href="#i-lock"/></svg> Szerver (relé)</p>
+        <p class="flow__env">titkosított boríték · ≈ 300 bájt</p>
+        <ul class="flow__sees" role="list">
+          <li>Látja: családazonosító, küldő, méret, időpont</li>
+          <li>Nem látja: hogy kérés-e, jelzés-e, mi van benne</li>
+        </ul>
+      </div>
+      <div class="flow__pipe" aria-hidden="true">
+        <svg viewBox="0 0 120 40" preserveAspectRatio="none"><path d="M2 20H112" /><path d="M104 12l10 8-10 8" /></svg>
+      </div>
+      <div class="flow__box flow__box--par">
+        <p class="flow__title"><svg aria-hidden="true"><use href="#i-phone"/></svg> Szülő telefonja</p>
+        <ul class="flow__gets" role="list">
+          <li>„Bence +15 percet kér”</li>
+          <li>„Zaklatás · 16:40 · Figyelmet érdemel”</li>
+          <li>„Ma 2 alkalommal takart” (csak a szám)</li>
+          <li>Képernyőidő összesen, akku 5%-os lépésben</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <p>SafeFrame demó. A gyerek appja csak Androidon fut; a szülő Androidon vagy iPhone-on kezelheti. <a href="/">Vissza a főoldalra</a> · <a href="/adatvedelem">Adatvédelem</a></p>
+</footer>
+
+<div class="sr-only" id="announce" aria-live="polite"></div>
+</body>
+</html>

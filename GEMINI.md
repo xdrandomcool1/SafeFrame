@@ -250,7 +250,11 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   and then request no frame; the scroll cue pulses three times. Icons and the link preview:
   `static/favicon.svg`, `apple-touch-icon.png`, `og-image.jpg` (`scripts/render-web-images.mjs`).
   Browser-side behaviour of `/admin` and the download page is covered by `test/web-pages.test.ts`
-  (a fake DOM, no browser).
+  (a fake DOM, no browser). Relay 1.15.0 added `/demo` (`demo.html`, `static/demo-model.js` +
+  `demo.js` + `demo.css`): an interactive simulation of a child phone and a parent phone with a
+  test panel and an envelope log, drawn pictures only, CSP `connect-src 'none'`; `/demo.html` is
+  not served directly. `demo-model.js` is pure state and follows the app's wire types; tested in
+  `test/demo-page.test.ts`. See docs/CHANGES_relay_1.15.0.md.
 - **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
   `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
   serves the all-ABI APK.
