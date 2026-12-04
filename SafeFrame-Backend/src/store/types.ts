@@ -127,6 +127,8 @@ export interface Store {
   accountOf(deviceId: string): Promise<string | null>;
   accountDevices(accountId: string): Promise<string[]>;
   putBackup(row: BackupRow): Promise<void>;
+  /** 1.14.0: drops one family's backup (the parent removed that child on its phone). */
+  deleteBackup(accountId: string, familyId: string): Promise<void>;
   backups(accountId: string): Promise<BackupRow[]>;
   /** Removes the account, its device links and backups. */
   deleteAccount(accountId: string): Promise<void>;

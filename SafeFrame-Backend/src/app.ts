@@ -1395,6 +1395,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
+  // 1.14.0: the parent removed this child on its phone; another parent may still be in the family,
+  // so the family (and its other backups) stay. No membership needed: the phone may have left already.
+  app.delete<{ Params: { familyId: string } }>('/accounts/backups/:familyId', async (req, reply) => {
+    if (!deps.google) throw new HttpError(404, 'accounts_disabled');
+    const device = await auth(req);
+    const accountId = await requireAccount(device.id);
+    await store.deleteBackup(accountId, req.params.familyId);
+    return reply.status(204).send();
+  });
+
   app.post('/accounts/restore', async (req, reply) => {
     if (!deps.google) throw new HttpError(404, 'accounts_disabled');
     const device = await auth(req);

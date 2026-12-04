@@ -144,6 +144,11 @@ export class PgStore implements Store {
   async backups(accountId: string) {
     return (await this.db.select().from(s.accountBackups).where(eq(s.accountBackups.accountId, accountId))) as BackupRow[];
   }
+  async deleteBackup(accountId: string, familyId: string) {
+    await this.db
+      .delete(s.accountBackups)
+      .where(and(eq(s.accountBackups.accountId, accountId), eq(s.accountBackups.familyId, familyId)));
+  }
   async deleteAccount(accountId: string) {
     await this.db.delete(s.accounts).where(eq(s.accounts.id, accountId)); // cascades links + backups
   }

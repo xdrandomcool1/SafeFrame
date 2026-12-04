@@ -384,6 +384,23 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
         expect((await call(fresh, 'POST', '/accounts/restore', { familyId: fa, proof, addFamily: true })).status).toBe(200);
       });
 
+      it('drops one family\'s backup and keeps the others (1.14.0)', async () => {
+        const { parent, familyId } = await backedUpFamily();
+        const kid = newDevice();
+        await register(app, kid, 'android');
+        const other = await pair(app, kid, parent, true);
+        expect((await call(parent, 'PUT', `/accounts/backups/${other}`, { blob: 'c2VhbGVk', verifier })).status).toBe(204);
+        expect((await call(parent, 'DELETE', `/accounts/backups/${other}`)).status).toBe(204);
+        expect((await call(parent, 'GET', '/accounts/backups')).json.backups.map((b: { familyId: string }) => b.familyId)).toEqual([familyId]);
+        // Another account cannot touch it; a device without an account is refused.
+        const stranger = newDevice();
+        await register(app, stranger, 'ios');
+        expect((await call(stranger, 'DELETE', `/accounts/backups/${familyId}`)).status).toBe(403);
+        await signIn(stranger, 'mallory-0987654321');
+        expect((await call(stranger, 'DELETE', `/accounts/backups/${familyId}`)).status).toBe(204);
+        expect((await call(parent, 'GET', '/accounts/backups')).json.backups).toHaveLength(1);
+      });
+
       it('a child phone cannot restore a family next to its own, even with the flag', async () => {
         const { familyId } = await backedUpFamily();
         const kid = newDevice();

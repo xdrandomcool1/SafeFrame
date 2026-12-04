@@ -126,6 +126,9 @@ export class MemoryStore implements Store {
     this.backupRows = this.backupRows.filter((b) => !(b.accountId === row.accountId && b.familyId === row.familyId));
     this.backupRows.push({ ...row });
   }
+  async deleteBackup(accountId: string, familyId: string) {
+    this.backupRows = this.backupRows.filter((b) => !(b.accountId === accountId && b.familyId === familyId));
+  }
   async backups(accountId: string) {
     return this.backupRows.filter((b) => b.accountId === accountId).map((b) => ({ ...b }));
   }

@@ -279,6 +279,7 @@ A parent phone can keep a code-locked copy of the family key on the relay
    and sends `POST /accounts/restore {familyId, proof, addFamily: true}` per family. Without
    `addFamily` a phone already in another family still gets `409 different_families` (older apps);
    a child's phone always does. At most `familiesPerParent` families, else `409 too_many_children`.
+   Removing one child on the parent's phone drops its backup: `DELETE /accounts/backups/:familyId`.
 
 
 ## 8. Remote management of the child's phone (2.17.0, iOS parent 1.3.0)

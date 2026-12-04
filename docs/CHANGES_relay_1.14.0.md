@@ -21,7 +21,11 @@ Protocol: docs/PAIRING_PROTOCOL.md §3 "Several children" and "Restore with Goog
 - **`POST /accounts/restore` takes `addFamily: true`**: a parent phone restores several families
   (one per child). Without the flag a phone already in another family still gets
   `409 different_families`; a child's phone always does.
-- `Store.familiesOf(deviceId)` (MemoryStore and PgStore, oldest membership first).
+- **`DELETE /accounts/backups/:familyId`**: a parent that removes one child on its phone drops
+  that family's backup (the family itself stays while another parent is in it). Only the
+  caller's own account's row; no membership needed.
+- `Store.familiesOf(deviceId)` and `Store.deleteBackup(accountId, familyId)` (MemoryStore and
+  PgStore).
 
 ## What the relay learns that it did not before
 
