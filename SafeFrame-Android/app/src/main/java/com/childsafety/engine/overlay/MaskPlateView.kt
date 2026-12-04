@@ -1,6 +1,7 @@
 package com.childsafety.engine.overlay
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
 import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.policy.ResolvedMaskRegion
@@ -120,11 +122,19 @@ class MaskPlateView(context: Context) : View(context) {
     private val okText = context.getString(R.string.overlay_plate_ok)
     private val falseText = context.getString(R.string.overlay_plate_false)
     private val thanksText = context.getString(R.string.overlay_plate_thanks)
+    // 3.0.0 (research plan): a second row on plates big enough for it. "Bezárom" leaves the app
+    // for the home screen, "Szólok valakinek" opens SafeFrame's "Ma" (SOS, Kék Vonal).
+    private val closeText = context.getString(R.string.overlay_plate_close)
+    private val helpText = context.getString(R.string.overlay_plate_help)
 
     private val sheetRect = RectF()
     private val dragRect = RectF()
     private val okRect = RectF()
     private val falseRect = RectF()
+    private val closeRect = RectF()
+    private val helpRect = RectF()
+    /** The second row ("Bezárom", "Szólok valakinek") fits on this plate. */
+    private var helpRow = false
     private var sheetLabel = ""
     private var sheetVisible = false
     private var thankYou = false
@@ -254,6 +264,10 @@ class MaskPlateView(context: Context) : View(context) {
         drawChip(canvas, dragRect, dragText, fm, sheetTextPaint)
         drawChip(canvas, okRect, okText, fm, sheetTextPaint)
         drawChip(canvas, falseRect, falseText, fm, sheetAccentPaint)
+        if (helpRow) {
+            drawChip(canvas, closeRect, closeText, fm, sheetTextPaint)
+            drawChip(canvas, helpRect, helpText, fm, sheetAccentPaint)
+        }
     }
 
     private fun drawChip(canvas: Canvas, rect: RectF, text: String, fm: Paint.FontMetrics, paint: Paint) {
@@ -278,15 +292,35 @@ class MaskPlateView(context: Context) : View(context) {
         val rowWidth = dragWidth + gap + okWidth + gap + falseWidth
         val labelWidth = sheetTextPaint.measureText(sheetLabel)
 
-        val bubbleWidth = maxOf(rowWidth, labelWidth) + pad * 2
-        val bubbleHeight = pad * 2 + lineHeight + gap + chipHeight
-        if (bubbleWidth > width - 8 * density || bubbleHeight > height - 8 * density) return false
+        val closeWidth = sheetTextPaint.measureText(closeText) + chipPad * 2
+        val helpWidth = sheetAccentPaint.measureText(helpText) + chipPad * 2
+        val helpRowWidth = closeWidth + gap + helpWidth
+
+        val compactWidth = maxOf(rowWidth, labelWidth) + pad * 2
+        val compactHeight = pad * 2 + lineHeight + gap + chipHeight
+        if (compactWidth > width - 8 * density || compactHeight > height - 8 * density) return false
+        // The second row only where it fits; a small plate keeps the 2.8.0 bubble.
+        val fullWidth = maxOf(compactWidth, helpRowWidth + pad * 2)
+        val fullHeight = compactHeight + gap + chipHeight
+        helpRow = fullWidth <= width - 8 * density && fullHeight <= height - 8 * density
+        val bubbleWidth = if (helpRow) fullWidth else compactWidth
+        val bubbleHeight = if (helpRow) fullHeight else compactHeight
 
         val left = (width - bubbleWidth) / 2f
         val top = 6f * density
         sheetRect.set(left, top, left + bubbleWidth, top + bubbleHeight)
 
-        val chipTop = sheetRect.bottom - pad - chipHeight
+        if (helpRow) {
+            val helpTop = sheetRect.bottom - pad - chipHeight
+            var hx = sheetRect.left + pad
+            closeRect.set(hx, helpTop, hx + closeWidth, helpTop + chipHeight)
+            hx += closeWidth + gap
+            helpRect.set(hx, helpTop, hx + helpWidth, helpTop + chipHeight)
+        } else {
+            closeRect.setEmpty()
+            helpRect.setEmpty()
+        }
+        val chipTop = sheetRect.top + pad + lineHeight + gap
         var x = sheetRect.left + pad
         dragRect.set(x, chipTop, x + dragWidth, chipTop + chipHeight)
         x += dragWidth + gap
@@ -353,8 +387,21 @@ class MaskPlateView(context: Context) : View(context) {
             }
             okRect.contains(x, y) -> hideSheet()
             falseRect.contains(x, y) -> reportFalseMask()
+            helpRow && closeRect.contains(x, y) -> {
+                hideSheet()
+                openOrNothing(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+            }
+            helpRow && helpRect.contains(x, y) -> {
+                hideSheet()
+                openOrNothing(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
             else -> hideSheet()
         }
+    }
+
+    /** Starts [intent] from the overlay ("display over other apps" allows it); a refusal is ignored. */
+    private fun openOrNothing(intent: Intent) {
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     private companion object {

@@ -297,7 +297,7 @@ describe('download page release data (relay 1.13.0)', () => {
   });
 });
 
-describe('the "Próbáld ki" button (relay 1.14.2)', () => {
+describe('the "Próbáld ki" button (relay 1.16.1)', () => {
   const release = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
 
   it('starts hidden in the page itself, so it never shows without the demo', () => {
@@ -327,7 +327,7 @@ describe('the "Próbáld ki" button (relay 1.14.2)', () => {
   });
 });
 
-describe('Gyakori kérdések (relay 1.14.2)', () => {
+describe('Gyakori kérdések (relay 1.16.1)', () => {
   it('is reachable from the header and answers without JavaScript', () => {
     expect(INDEX_HTML).toContain('<a href="#gyik">Kérdések</a>');
     expect(INDEX_HTML).toContain('<section class="faq" id="gyik"');

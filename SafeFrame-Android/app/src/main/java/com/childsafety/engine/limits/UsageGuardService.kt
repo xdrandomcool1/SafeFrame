@@ -63,6 +63,9 @@ class UsageGuardService : Service() {
     private var lastTickAt = 0L
     private var cov: CoverageCounter? = null
     private var covTicks = 0
+    // 3.0.0: screen-on use without the protection the parent wants (e.g. after an unlock on
+    // Android 15 QPR1+, where the lock ended the capture) reaches the parent once per episode.
+    private val unprotectedUse = com.childsafety.engine.family.UnprotectedUseWatch()
     private var earlyLimitWarnDay = 0L
     private val earlyLimitWarned = HashSet<Int>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -203,11 +206,36 @@ class UsageGuardService : Service() {
     private fun countCoverage(state: com.childsafety.engine.family.FamilyState, now: Long) {
         val elapsed = if (lastTickAt == 0L) 0L else now - lastTickAt
         lastTickAt = now
+        watchUnprotectedUse(state, elapsed, now)
         if (!state.protection.enabled || elapsed <= 0L) return
         val c = cov ?: coverage(this).also { cov = it }
         c.add(LimitPolicy.dayKey(now), elapsed, com.childsafety.engine.capture.MediaProjectionService.isServiceRunning)
         // In memory every tick, on disk about once a minute: the prefs copy is what the UI reads.
         if (++covTicks % 15 == 0) saveCoverage(this, c)
+    }
+
+    /**
+     * 3.0.0: one SCREEN_PROTECTION_OFF signal when the phone has been in use for two minutes of
+     * screen-on time without the protection the parent wants, unless the capture service already
+     * reported this stop itself ([UnprotectedUseWatch]). The signal carries category and severity
+     * only, like every other one, and goes out at once instead of at the next sync round.
+     */
+    private fun watchUnprotectedUse(state: com.childsafety.engine.family.FamilyState, elapsed: Long, now: Long) {
+        val lastSignalAt = state.signals
+            .filter { it.category == SignalCategory.SCREEN_PROTECTION_OFF }
+            .maxOfOrNull { it.atMillis } ?: 0L
+        val tell = unprotectedUse.onScreenOnTick(
+            wanted = com.childsafety.engine.capture.ProtectionController.wanted(),
+            running = com.childsafety.engine.capture.MediaProjectionService.isServiceRunning,
+            elapsedMs = elapsed,
+            now = now,
+            lastSignalAt = lastSignalAt
+        )
+        if (!tell) return
+        FamilyStore.recordSignal(SignalCategory.SCREEN_PROTECTION_OFF, Severity.MEDIUM, now)
+        // The child may have missed the first reminder (it arrived while the screen was locked).
+        runCatching { com.childsafety.engine.capture.ProtectionController.remindIfNeeded(this) }
+        com.childsafety.engine.sync.FamilySync.syncNow()
     }
 
     /**

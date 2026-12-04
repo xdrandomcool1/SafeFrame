@@ -129,6 +129,8 @@ class PreciseSpatialDetector(
         var spanX = 1f
         var spanY = 1f
         var admitLow = false
+        /** 3.1.0: the frame's skin rule ([DetectionTuning.skinRule]), read by [collectLane]. */
+        var skinRule = SkinTone.RULE_FAIR
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
@@ -352,6 +354,7 @@ class PreciseSpatialDetector(
                 lane.spanX = lane.tileRect.width().toFloat() / srcW
                 lane.spanY = lane.tileRect.height().toFloat() / srcH
                 lane.admitLow = admitLow
+                lane.skinRule = tuning.skinRule
             }
             if (tiles == 1) {
                 // One tile: run inline on the analysis thread, no worker hop.
@@ -552,7 +555,8 @@ class PreciseSpatialDetector(
             val y0 = (cy - h / 2f - g.padY).toInt().coerceIn(0, dh)
             val x1 = (cx + w / 2f - g.padX).toInt().coerceIn(0, dw)
             val y1 = (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
-            set.skin[slot] = SkinTone.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
+            // 3.1.0: the fair share by default ([SkinTone.ratioFair]); "skinRule": 1 = 3.0.0.
+            set.skin[slot] = SkinTone.ratioFor(lane.skinRule, lane.contentPixels, dw, x0, y0, x1, y1)
             set.spread[slot] = SkinTone.spread(lane.contentPixels, dw, x0, y0, x1, y1)
             set.edge[slot] = EdgeDensity.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
         }
@@ -592,7 +596,7 @@ class PreciseSpatialDetector(
                 if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
                 if (decision == MaskRules.MASK && temporal.mustWait(
                         cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
-                        candL[i], candT[i], candR[i], candB[i]
+                        candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow
                     )
                 ) {
                     decision = MaskRules.SKIP_UNCONFIRMED

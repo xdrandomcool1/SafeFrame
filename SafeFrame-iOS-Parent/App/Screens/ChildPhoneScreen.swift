@@ -197,15 +197,21 @@ private struct DeviceChecklist: View {
     }
 
     private func status(_ title: String, _ symbol: String, _ v: (String, Health)) -> some View {
-        LabeledContent {
+        // 1.6.1: a plain row instead of LabeledContent, which moved a value that did not fit onto its
+        // own line under the icon. The title wraps; the status word keeps its line on the right.
+        HStack(spacing: 10) {
+            RowLabel(title: title, symbol: symbol, tint: v.1 == .bad ? SfPalette.attention : SfPalette.sageLight)
+                .layoutPriority(0)
+            Spacer(minLength: 4)
             HStack(spacing: 6) {
                 Text(v.0)
                 Image(systemName: v.1 == .ok ? "checkmark.circle.fill" : v.1 == .bad ? "exclamationmark.circle.fill" : "questionmark.circle")
             }
             .font(.subheadline)
             .foregroundStyle(v.1 == .ok ? SfPalette.positive : v.1 == .bad ? SfPalette.attention : SfPalette.muted)
-        } label: {
-            RowLabel(title: title, symbol: symbol, tint: v.1 == .bad ? SfPalette.attention : SfPalette.sageLight)
+            .lineLimit(1)
+            .fixedSize()
+            .layoutPriority(1)
         }
         .accessibilityElement(children: .combine)
     }

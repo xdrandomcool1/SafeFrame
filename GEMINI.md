@@ -250,7 +250,7 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   and then request no frame; the scroll cue pulses three times. Icons and the link preview:
   `static/favicon.svg`, `apple-touch-icon.png`, `og-image.jpg` (`scripts/render-web-images.mjs`).
   Browser-side behaviour of `/admin` and the download page is covered by `test/web-pages.test.ts`
-  (a fake DOM, no browser). Relay 1.14.2 added a "Gyakori kérdések" section (`#gyik`, plain
+  (a fake DOM, no browser). Relay 1.16.1 added a "Gyakori kérdések" section (`#gyik`, plain
   `<details>`, no script; answers only state what the code does) between the family section and
   the download, a shorter phone hero (arch and phone on the first screen at 390 × 844), and a
   "Próbáld ki" button to `/demo` that starts `hidden` and is shown only after `HEAD /demo` answers
@@ -585,3 +585,62 @@ rules, `TemporalConfirm`, tiling, letterbox and threads unchanged.
   falsely (debug label): flashes/min via `adb shell screenrecord`, stale plate after a swap, model
   runs/min, p90, battery temperature (plan in the project files).
 - Tests: `StillScreenHoldTest`, `PlateMemoryTest`; relay `releases.test.ts`.
+
+## 28. Day summary, state-change motion, offline rows (v2.19.0, iOS parent 1.6.0)
+
+Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
+
+- **Mai összefoglaló.** `core/family/DaySummary.kt` = SafeFrameParentKit `Model/DaySummary.swift`
+  (same cases in `DaySummaryTest` / `DaySummaryTests`; change both together). Unknown stays null
+  (cover count from an older child, no limit), never 0; `quiet` is said, not hidden. Android:
+  `DaySummaryCard` (in `parent/DailyDigestCard.kt`, which keeps `signalsSinceMidnight` /
+  `coversToday`) and `DaySummaryScreen`; iOS: `Screens/DaySummaryScreen.swift`, `Route.daySummary`.
+- **Motion.** Android `Motion.kt` adds `subPageTransform` (the "Ma" sub-pages are one
+  `AnimatedContent` over `TodaySub` in `TodayScreen`), `statusSwapTransform` (protection status,
+  time request card), `cardEnter` / `cardExit`; all take `rememberReduceMotion()` and fall back to
+  a 150 ms fade. iOS "Ma" gates its card transitions with Reduce Motion / Low Power Mode.
+- **Offline.** Android `parent/ConnectionUi.kt` (`rememberOnline`, default-network callback, errs
+  towards online; `OfflineNotice`); iOS `OfflineNotice` on `model.offline`.
+- **iOS.** `sfPageBackground` uses the hard top scroll edge; ChildPhoneScreen status words do not wrap.
+- **CI.** `android-check.yml` compiles and unit-tests `claude/**` branches without a local SDK.
+
+## 29. Unprotected use, calmer choices, signal guide (v3.0.0, iOS parent 1.7.0)
+
+Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
+
+- **Unprotected use.** `core/family/UnprotectedUse.kt` (`UnprotectedUseWatch`, `UnprotectedUseTest`)
+  fed by `UsageGuardService.countCoverage`: 2 min of screen-on use without the wanted protection
+  -> one SCREEN_PROTECTION_OFF (MEDIUM) per episode, unless `MediaProjectionService` already
+  recorded one for the same stop. This is the answer to Android 15 QPR1+ stopping the capture on
+  lock; do not "fix" it by restarting the projection (impossible without consent).
+- **Keyboard.** "Átírom" (close, not acknowledged) / "Mégis elküldöm" (acknowledge, send only in an
+  IME SEND field); the Enter gate checks `isAcknowledged()`, not the nudge's visibility. Self-harm
+  adds ACTION_DIAL to 116111.
+- **Covers.** `MaskPlateView` second row "Bezárom" / "Szólok valakinek" only where it fits;
+  `FullScreenBlockView` second button and the Kék Vonal line.
+- **Signal guide.** Android `ui/parent/SignalGuide.kt` + `strings_v300.xml`; iOS
+  `SafeFrameParentKit/Model/SignalGuide.swift` (same Hungarian text) + `SignalGuideSheet`. From the
+  category only: never add a sentence that implies the parent sees the content.
+
+## 30. Fairer skin filter, "2 of the last 3" (v3.1.0, relay 1.16.0)
+
+Full list: docs/CHANGES_3.1.0.md. Class thresholds, size/shape rules, model, letterbox, tiles,
+threads, plate memory unchanged. Both changes only add masks; `{"skinRule": 1, "confirmWindow": 1}`
+in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts both keys).
+
+- **Fair skin share** (`SkinTone.ratioFair`, `ratioFor`, `isDarkSkin`; `DetectionTuning.skinRule`,
+  default `RULE_FAIR` = 2): only clearly non-skin colour counts against a box; skin, dark skin, gray
+  and undecided samples count for it; mostly gray still gives -1. The 3.0.0 share missed Monk
+  Skin Tone 1-2 and 9-10 (synthetic swatches: 29 % of correct boxes dropped → 2.7 %), and dropped
+  boxes are missed masks. `tools/eval/skin_fairness.py` mirrors both rules; `benign_eval.py`
+  uses the fair share by default (`--skin-rule 2.5` for the old one, `--transform` for gray,
+  sepia, warm, cool, invert, rot90, dim).
+- **2 of the last 3** (`TemporalConfirm` window, `DetectionTuning.confirmWindow`, default 2): a
+  weak detection is confirmed by either of the two previous analysed frames (each ≤ 4.5 s), so a
+  borderline hit-miss-hit image is masked; consecutive hits are as fast as before. Three fixed
+  array sets rotate in `end()`. `tools/eval/confirm_sim.py` measures false plates on scrolled
+  harmless screens (60 → 61 of 1 200) and the latency Monte Carlo.
+- Not done, with reasons in CHANGES_3.1.0.md: covered classes kept, no extra tiling, no INT8, no
+  XNNPACK default, rotation/inversion recall not measurable without explicit images (never
+  collected, downloaded or generated). No phone measurement yet.
+

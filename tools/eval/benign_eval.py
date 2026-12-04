@@ -8,7 +8,8 @@ pipeline as the app (half-resolution capture, two overlapping tiles on a tall fr
 letterbox with gray 114, NudeNet 320n, face suppression, one NMS) and counts the masks:
 
 - 2.4.0: score >= class threshold;
-- 2.5.0: class threshold + size rule + skin filter (MaskRules.decide in ai/DetectionMath.kt).
+- 2.5.0: class threshold + size rule + skin filter (MaskRules.decide in ai/DetectionMath.kt); from
+  3.1.0 the skin filter is the app's fair share (SkinTone.ratioFair) unless --skin-rule 2.5.
 
 Every mask on these images is a false mask. The images are never written to disk (AGENTS rule:
 no images are saved, sent or committed); only the counts are printed.
@@ -121,6 +122,77 @@ def skin_ratio(px, x0, y0, x1, y1, grid=12):
     return -1.0 if gray > 0.70 * total else skin / total
 
 
+# --- 3.1.0 fair skin share (SkinTone.ratioFair, the app's default; --skin-rule 3.1) ---
+MIN_SKIN_CHROMA = 24  # 2.8.0 chroma gate of SkinTone.isSkin
+
+
+def is_skin_28(r, g, b):
+    return max(r, g, b) - min(r, g, b) >= MIN_SKIN_CHROMA and is_skin(r, g, b)
+
+
+def is_dark_skin(r, g, b):
+    """SkinTone.isDarkSkin: warm, brightness-relative chroma, hue 4..52 degrees, luma 12..99."""
+    if r < g or g < b:
+        return False
+    y = (77 * r + 150 * g + 29 * b) >> 8
+    if y < 12 or y >= 100:
+        return False
+    chroma = r - b
+    if chroma < 6 or chroma * 100 < r * 12:
+        return False
+    return 4 * chroma <= (g - b) * 60 <= 52 * chroma
+
+
+def skin_ratio_fair(px, x0, y0, x1, y1, grid=12):
+    """Share of samples that are not confidently non-skin; -1 as skin_ratio when mostly gray."""
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return -1.0
+    not_skin = gray = 0
+    for j in range(grid):
+        y = y0 + ((2 * j + 1) * h) // (2 * grid)
+        for i in range(grid):
+            x = x0 + ((2 * i + 1) * w) // (2 * grid)
+            r, g, b = (int(v) for v in px[y, x])
+            chroma = max(r, g, b) - min(r, g, b)
+            if chroma < 16:
+                gray += 1
+            elif chroma < MIN_SKIN_CHROMA or is_skin(r, g, b) or is_dark_skin(r, g, b):
+                pass
+            else:
+                not_skin += 1
+    total = grid * grid
+    return -1.0 if gray > 0.70 * total else (total - not_skin) / total
+
+
+SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair}
+skin_share = skin_ratio_fair
+
+# 3.1.0: the same harmless screens seen through a filter, a theme or a rotated phone.
+def _sepia(im):
+    a = np.asarray(im, dtype=np.float32)
+    m = np.array([[.393, .769, .189], [.349, .686, .168], [.272, .534, .131]], dtype=np.float32)
+    return Image.fromarray(np.clip(a @ m.T, 0, 255).astype(np.uint8))
+
+
+def _cast(k):
+    def f(im):
+        return Image.fromarray(np.clip(np.asarray(im, dtype=np.float32) * np.array(k, dtype=np.float32), 0, 255).astype(np.uint8))
+    return f
+
+
+TRANSFORMS = {
+    "none": lambda im: im,
+    "gray": lambda im: im.convert("L").convert("RGB"),
+    "sepia": _sepia,
+    "warm": _cast((1.0, 0.9, 0.72)),
+    "cool": _cast((0.88, 0.96, 1.1)),
+    "invert": lambda im: Image.eval(im, lambda v: 255 - v),
+    "rot90": lambda im: im.rotate(90, expand=True),
+    "dim": _cast((0.55, 0.55, 0.55)),
+}
+
+
 def size_threshold(th, area):
     if area >= SMALL_BOX_AREA:
         return th
@@ -227,7 +299,7 @@ class Detector:
             if s < 0.55 and portrait_false_alarm(b, cls, s, faces):
                 continue
             cx, cy, w, h = (float(v) for v in out[0:4, col])
-            skin = skin_ratio(
+            skin = skin_share(
                 px,
                 min(max(int(cx - w / 2 - g.pad_x), 0), g.dw), min(max(int(cy - h / 2 - g.pad_y), 0), g.dh),
                 min(max(int(cx + w / 2 - g.pad_x), 0), g.dw), min(max(int(cy + h / 2 - g.pad_y), 0), g.dh),
@@ -612,7 +684,13 @@ def main(argv=None):
     p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
+    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.1",
+                   help="skin share of the current rules: 3.1 = the app's fair share (default), 2.5 = the old one")
+    p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
+                   help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
     a = p.parse_args(argv)
+    global skin_share
+    skin_share = SKIN_RULE[a.skin_rule]
     model = os.path.join(MODELS, "safeframe_vision_320.onnx")
     det = Detector(model)
 
@@ -626,6 +704,7 @@ def main(argv=None):
         sources.append(real_screens(a.dir))
     for kind, screen in (item for src in sources for item in src):
         imgs[kind] += 1
+        screen = TRANSFORMS[a.transform](screen)
         w, h = screen.size
         frame = screen.resize((max(1, w // 2), max(1, h // 2)), Image.BILINEAR)  # half-resolution capture
         dets, _ = det.detect(frame)
@@ -649,7 +728,8 @@ def main(argv=None):
     if total == 0:
         print("No images: give -n > 0 or --dir with screenshots.")
         return 2
-    print(f"{total} harmless screens (seed {a.seed}, {a.model} model, {dt:.0f} s); every mask is a false mask.")
+    print(f"{total} harmless screens (seed {a.seed}, {a.model} model, skin rule {a.skin_rule}, transform {a.transform},"
+          f" {dt:.0f} s); every mask is a false mask.")
     print()
     print(f"{'Screen type':<18} {'images':>6}   {'2.4.0 imgs':>10} {'masks':>6}   {'2.5.0 imgs':>10} {'masks':>6}")
     for kind in [k for k, _, _ in GENERATORS] + ["real"]:

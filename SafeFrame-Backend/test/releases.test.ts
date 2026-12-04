@@ -290,12 +290,22 @@ describe('Android self-update', () => {
       rmSync(join(dir, 'config.json'));
     });
 
+    it('serves the 3.1.0 kill switches: skin rule and confirmation window', async () => {
+      const cfg = { skinRule: 1, confirmWindow: 1 };
+      writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
+      const res = await app.inject({ method: 'GET', url: '/app/android/config' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(cfg);
+      rmSync(join(dir, 'config.json'));
+    });
+
     it('refuses values outside the limits or unknown fields', async () => {
       for (const bad of [
         { minSkin: 0.9 }, { tiles: 3 }, { smallBoxBoost: -0.1 }, { classThreshold: 0.9 },
         { confirmMargin: 0.5 }, { apps: { 'com.x': { '16': 0.5 } } }, { apps: { 'com.x': { '18': 0.1 } } },
         { apps: { 'com.x': { '16': -0.1 } } },
         { holdMaxMs: 200_000 }, { holdMaxMs: -1 }, { holdMaxMs: 1.5 }, { ringTolerance: 1 }, { ringTolerance: 40 },
+        { skinRule: 0 }, { skinRule: 3 }, { confirmWindow: 0 }, { confirmWindow: 3 }, { confirmWindow: 1.5 },
       ]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(bad));
         // a new mtime for every write
