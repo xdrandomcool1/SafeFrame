@@ -599,3 +599,22 @@ Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
   towards online; `OfflineNotice`); iOS `OfflineNotice` on `model.offline`.
 - **iOS.** `sfPageBackground` uses the hard top scroll edge; ChildPhoneScreen status words do not wrap.
 - **CI.** `android-check.yml` compiles and unit-tests `claude/**` branches without a local SDK.
+
+## 29. Unprotected use, calmer choices, signal guide (v3.0.0, iOS parent 1.7.0)
+
+Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
+
+- **Unprotected use.** `core/family/UnprotectedUse.kt` (`UnprotectedUseWatch`, `UnprotectedUseTest`)
+  fed by `UsageGuardService.countCoverage`: 2 min of screen-on use without the wanted protection
+  -> one SCREEN_PROTECTION_OFF (MEDIUM) per episode, unless `MediaProjectionService` already
+  recorded one for the same stop. This is the answer to Android 15 QPR1+ stopping the capture on
+  lock; do not "fix" it by restarting the projection (impossible without consent).
+- **Keyboard.** "Átírom" (close, not acknowledged) / "Mégis elküldöm" (acknowledge, send only in an
+  IME SEND field); the Enter gate checks `isAcknowledged()`, not the nudge's visibility. Self-harm
+  adds ACTION_DIAL to 116111.
+- **Covers.** `MaskPlateView` second row "Bezárom" / "Szólok valakinek" only where it fits;
+  `FullScreenBlockView` second button and the Kék Vonal line.
+- **Signal guide.** Android `ui/parent/SignalGuide.kt` + `strings_v300.xml`; iOS
+  `SafeFrameParentKit/Model/SignalGuide.swift` (same Hungarian text) + `SignalGuideSheet`. From the
+  category only: never add a sentence that implies the parent sees the content.
+

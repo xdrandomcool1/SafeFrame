@@ -617,8 +617,12 @@ private fun QuickActions(state: FamilyState, now: Long, onPause: () -> Unit) {
 @Composable
 fun SignalRow(signal: SafetySignal, isNew: Boolean = false) {
     val color = severityColor(signal.severity)
+    // 3.0.0: a tap opens what the signal means and what to do next (SignalGuide).
+    var guideOpen by remember { mutableStateOf(false) }
+    if (guideOpen) SignalGuideDialog(signal) { guideOpen = false }
     GroupRow(
         title = signalLabel(signal.category),
+        onClick = { guideOpen = true },
         subtitle = "${severityLabel(signal.severity)} · ${formatSignalTime(signal.atMillis)}",
         icon = signalIcon(signal.category),
         // A covered image is shown as what it is: the black plate.
