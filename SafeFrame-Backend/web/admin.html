@@ -6,15 +6,25 @@
 <title>SafeFrame — kiadás feltöltése</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#03050F">
-<link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/plain.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- The app's shield, as on the landing page (index.html #sf-logo). -->
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+  </defs>
+</svg>
 <div class="wrap">
 
   <header class="top">
     <a class="brand" href="/">
-      <span class="mark" aria-hidden="true"><span></span></span>
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
       <b>SafeFrame</b>
     </a>
     <a class="chip" href="/">Letöltő oldal →</a>
@@ -61,7 +71,7 @@
       <section class="section">
         <p class="eyebrow">Új verzió</p>
         <h2>Két APK, egy verzió</h2>
-        <p style="color: var(--ink-2); font-size: 15px; max-width: 66ch;">
+        <p>
           Először a <b>release</b> APK-t töltsd fel (arm-only, ezt kapják a telefonok
           önfrissítéskor), utána a <b>universal</b> APK-t ugyanebből a verzióból (ez megy a
           letöltő oldalra, minden eszközre jó). A szerver a fájlból olvassa ki a verziót, és
@@ -74,7 +84,7 @@
               <p class="card-label">1 — release (önfrissítés)</p>
               <label class="drop" id="drop-release">
                 <b>Válaszd ki az APK-t</b>
-                SafeFrame-v2.9.0.apk
+                <span class="drop-hint" id="hint-release">SafeFrame-v&lt;verzió&gt;.apk</span>
                 <input type="file" id="file-release" accept=".apk,application/vnd.android.package-archive">
               </label>
               <div class="picked" id="picked-release"></div>
@@ -95,7 +105,7 @@
               <p class="card-label">2 — universal (letöltő oldal)</p>
               <label class="drop" id="drop-universal">
                 <b>Válaszd ki az APK-t</b>
-                SafeFrame-v2.9.0-universal.apk
+                <span class="drop-hint" id="hint-universal">SafeFrame-v&lt;verzió&gt;-universal.apk</span>
                 <input type="file" id="file-universal" accept=".apk,application/vnd.android.package-archive">
               </label>
               <div class="picked" id="picked-universal"></div>
@@ -137,6 +147,7 @@
             <button class="btn ghost small" id="refresh">Frissítés</button>
             <a class="btn ghost small" href="/app/android/latest" target="_blank" rel="noopener">latest.json</a>
           </div>
+          <div class="msg" id="refresh-msg"></div>
         </div>
       </section>
 
@@ -159,6 +170,9 @@
   var el = function (id) { return document.getElementById(id); };
   var TOKEN_KEY = 'safeframe.admin.token';
   var state = { token: '', release: null, universal: null };
+  // One upload per channel at a time: a second click while the first POST runs is ignored.
+  var inFlight = { release: false, universal: false };
+  var UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
   // Decimal MB, the way Android and a browser's own download list show a file size.
   var bytes = function (n) {
@@ -192,14 +206,21 @@
     publish_release_first: 'Még nincs kint release: először azt töltsd fel, utána a universal-t.',
     too_large: 'A fájl nagyobb a megengedettnél.',
     rate_limited: 'Túl sok kérés, várj egy percet.',
-    bad_version: 'Az APK verziószáma érvénytelen.'
+    bad_version: 'Az APK verziószáma érvénytelen.',
+    network: 'A szerver most nem érhető el. Ellenőrizd a kapcsolatot, és próbáld újra.',
+    timeout: 'A feltöltés túl sokáig tartott, és megszakadt. Próbáld újra.',
+    aborted: 'A feltöltés megszakadt. Próbáld újra.',
+    not_apk_name: 'Csak .apk fájlt lehet feltölteni.'
   };
   function explain(code) { return ERRORS[code] || ('Hiba: ' + code); }
 
   function api(path, opts) {
     opts = opts || {};
     opts.headers = Object.assign({ authorization: 'Bearer ' + state.token }, opts.headers || {});
-    return fetch(path, opts).then(function (r) {
+    return fetch(path, opts).catch(function () {
+      // fetch rejects only when no answer arrived at all (offline, DNS, tunnel down).
+      throw new Error('network');
+    }).then(function (r) {
       if (r.status === 204) return null;
       return r.json().catch(function () { return null; }).then(function (body) {
         if (!r.ok) throw new Error((body && body.error) || ('http_' + r.status));
@@ -219,6 +240,9 @@
       return;
     }
     el('cur-version').textContent = info.versionName || ('#' + info.versionCode);
+    var next = 'nagyobb verzió, mint ' + (info.versionName || '') + ' (build ' + info.versionCode + ')';
+    el('hint-release').textContent = 'SafeFrame-v<verzió>.apk · ' + next;
+    el('hint-universal').textContent = 'SafeFrame-v<verzió>-universal.apk · ugyanaz a verzió, mint a release';
     el('cur-meta').textContent = 'build ' + info.versionCode + ' · ' + bytes(info.size);
 
     var chips = el('cur-chips');
@@ -242,17 +266,28 @@
       .filter(Boolean).join(' + ') || 'nincs';
   }
 
+  var isAuthError = function (code) { return code === 'unauthorized' || code === 'admin_disabled'; };
+
+  // Loads the live release. Rejects on any failure, so the caller decides what a failure means:
+  // at login it keeps the login card, inside the page it shows a message.
   function refresh() {
     return api('/admin/releases')
       // The endpoint answers { admin, current }: renderCurrent wants the release, not the wrapper.
-      .then(function (body) { renderCurrent(body && body.current); })
-      .catch(function (e) {
-        if (e.message === 'unauthorized' || e.message === 'admin_disabled') {
-          logout(e.message);
-        }
-      });
+      .then(function (body) { renderCurrent(body && body.current); });
   }
 
+  // The refresh button and the reload after an upload: an auth failure logs out, anything else
+  // stays on the page with a message.
+  function refreshInPage() {
+    hideMsg('refresh-msg');
+    return refresh().catch(function (e) {
+      if (isAuthError(e.message)) logout(e.message);
+      else showMsg('refresh-msg', 'err', explain(e.message));
+    });
+  }
+
+  // A token is kept (and the page opened) only after the server accepted it. A wrong token, a
+  // lock-out (429) or an unreachable server leaves the login card in place and stores nothing.
   function enter(token) {
     state.token = token;
     return refresh().then(function () {
@@ -260,6 +295,10 @@
       el('login-frame').classList.add('hidden');
       el('app').classList.remove('hidden');
       el('who').textContent = 'operátor';
+    }, function (e) {
+      state.token = '';
+      if (isAuthError(e.message)) localStorage.removeItem(TOKEN_KEY);
+      throw e;
     });
   }
 
@@ -290,10 +329,14 @@
       if (input.files.length) pick(channel, input.files[0]);
     });
 
-    button.addEventListener('click', function () { upload(channel); });
+    button.addEventListener('click', function (e) {
+      e.preventDefault();
+      upload(channel);
+    });
   }
 
   function pick(channel, file) {
+    if (inFlight[channel]) return;
     state[channel] = file;
     el('picked-' + channel).textContent = file.name + ' · ' + bytes(file.size);
     var button = el('up-' + channel);
@@ -304,8 +347,13 @@
 
   function upload(channel) {
     var file = state[channel];
-    if (!file) return;
     var button = el('up-' + channel);
+    if (!file || inFlight[channel] || button.getAttribute('aria-disabled') === 'true') return;
+    if (!file.name.toLowerCase().endsWith('.apk')) {
+      showMsg('msg-' + channel, 'err', explain('not_apk_name'));
+      return;
+    }
+    inFlight[channel] = true;
     button.setAttribute('aria-disabled', 'true');
     hideMsg('msg-' + channel);
 
@@ -321,15 +369,25 @@
       if (notes) form.append('notes', notes);
     }
 
+    // Ends one upload: the button is usable again only if a file is still picked.
+    function done() {
+      inFlight[channel] = false;
+      prog.classList.remove('on');
+      if (state[channel]) button.removeAttribute('aria-disabled');
+    }
+    function failed(code) {
+      done();
+      showMsg('msg-' + channel, 'err', explain(code));
+    }
+
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/admin/releases/' + channel);
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.setRequestHeader('authorization', 'Bearer ' + state.token);
     xhr.upload.addEventListener('progress', function (e) {
       if (e.lengthComputable) bar.style.width = Math.round((e.loaded / e.total) * 100) + '%';
     });
     xhr.addEventListener('load', function () {
-      prog.classList.remove('on');
-      button.removeAttribute('aria-disabled');
       var body = null;
       try { body = JSON.parse(xhr.responseText); } catch (_) {}
       if (xhr.status >= 200 && xhr.status < 300) {
@@ -341,18 +399,18 @@
         el('picked-' + channel).textContent = '';
         el('file-' + channel).value = '';
         if (channel === 'release') el('notes').value = '';
-        refresh();
+        done();
+        refreshInPage();
       } else {
         var code = (body && body.error) || ('http_' + xhr.status);
-        if (code === 'unauthorized' || code === 'admin_disabled') logout(code);
+        done();
+        if (isAuthError(code)) logout(code);
         else showMsg('msg-' + channel, 'err', explain(code));
       }
     });
-    xhr.addEventListener('error', function () {
-      prog.classList.remove('on');
-      button.removeAttribute('aria-disabled');
-      showMsg('msg-' + channel, 'err', 'A kapcsolat megszakadt. Próbáld újra.');
-    });
+    xhr.addEventListener('error', function () { failed('network'); });
+    xhr.addEventListener('timeout', function () { failed('timeout'); });
+    xhr.addEventListener('abort', function () { failed('aborted'); });
     xhr.send(form);
   }
 
@@ -368,13 +426,15 @@
     if (e.key === 'Enter') el('login').click();
   });
   el('logout').addEventListener('click', function () { logout(); });
-  el('refresh').addEventListener('click', function () { refresh(); });
+  el('refresh').addEventListener('click', function () { refreshInPage(); });
 
   wireFile('release');
   wireFile('universal');
 
+  // A saved token is tried once. If the server refuses it, it is forgotten (enter removes it); if
+  // the server cannot be reached, the login card says so and the token stays for the next visit.
   var saved = localStorage.getItem(TOKEN_KEY);
-  if (saved) enter(saved).catch(function () { logout(); });
+  if (saved) enter(saved).catch(function (e) { showMsg('login-msg', 'err', explain(e.message)); });
 })();
 </script>
 </body>

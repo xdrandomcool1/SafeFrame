@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The site's brand mark (.brand__mark): the app's shield, night green on off-white. -->
+  <rect width="64" height="64" rx="15" fill="#f1ede3"/>
+  <g transform="translate(32 33.5) scale(0.06) translate(-512 -529)">
+    <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z" fill="#0e1310"/>
+  </g>
+</svg>

@@ -242,8 +242,14 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   `/admin` is the upload page (token in `localStorage`). Since relay 1.11.1 `/` and `/adatvedelem`
   have their own web design (`static/site.css`, `static/site.js`, `static/img/`): dark moss green,
   sand and terracotta, Inter + Anton (self-hosted, OFL), scroll animations that switch off with
-  reduced motion or without JavaScript. This is deliberately not the app's design system. `/admin`,
-  `/allapot` and the no-release page still use `static/style.css` (the navy app style).
+  reduced motion or without JavaScript. This is deliberately not the app's design system. Since
+  relay 1.13.0 `/admin`, `/allapot`, the no-release page and `/admin` without a token use
+  `static/plain.css` (the same forest tokens, no motion); the navy `style.css` is gone. The site
+  follows the nothing-loops rule too: the sand canvases settle ~7 s after load or the last scroll
+  and then request no frame; the scroll cue pulses three times. Icons and the link preview:
+  `static/favicon.svg`, `apple-touch-icon.png`, `og-image.jpg` (`scripts/render-web-images.mjs`).
+  Browser-side behaviour of `/admin` and the download page is covered by `test/web-pages.test.ts`
+  (a fake DOM, no browser).
 - **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
   `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
   serves the all-ABI APK.

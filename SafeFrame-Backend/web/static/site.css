@@ -2,8 +2,8 @@
    An earthy, cinematic page that deliberately departs from the app's navy design system:
    near-black forest greens for the base, off-white text, sand light, sage and a little
    terracotta; the download section and the closing footer are the light moments
-   (#F8F6EE with deep green #2E3A2F). The admin page and the relay's status pages keep
-   /static/style.css.
+   (#F8F6EE with deep green #2E3A2F). The admin page and the relay's status pages use the same
+   tokens without the motion in /static/plain.css.
 
    Motion rules: only transform/translate, opacity and stroke-dashoffset animate. Everything that
    hides content before it animates in is scoped to `html.motion`, which the head script sets only
@@ -475,7 +475,8 @@ a { color: inherit; }
   opacity: calc(1 - var(--hp, 0) * 4);
 }
 .scroll-cue i { width: 1px; height: 34px; background: linear-gradient(var(--text-3), transparent); transform-origin: top; }
-.motion .scroll-cue i { animation: cue 2.4s var(--ease) infinite; }
+/* Three pulses, then the line rests in its static state (nothing loops). */
+.motion .scroll-cue i { animation: cue 2.4s var(--ease) 600ms 3 backwards; }
 @keyframes cue { 0% { transform: scaleY(0); } 50% { transform: scaleY(1); } 100% { transform: scaleY(1); opacity: 0; } }
 
 /* =============================== 02 / Hogyan működik =============================== */
@@ -959,9 +960,10 @@ th { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: 
 
 @media (max-width: 760px) {
   .finale { height: auto; }
-  .finale__top { grid-template-columns: 1fr auto; }
+  /* The label on its own row, the download link under it at full width, its text visible. */
+  .finale__top { grid-template-columns: 1fr; gap: 14px; }
   .finale__mind { display: none; }
-  .finale__get span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .finale__get { width: 100%; min-height: 48px; justify-content: space-between; }
   .finale__stage { flex: none; height: 150vw; }
   .farch { height: min(100% - 10px, 125vw); }
 }

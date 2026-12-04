@@ -2,7 +2,10 @@
    The page is complete without this file. Motion runs only when the head script set
    `html.motion` (scripts on, no reduced-motion preference). One requestAnimationFrame loop reads
    window.scrollY and writes a few custom properties; layout is measured only on load and resize.
-   Canvases draw only while visible and while the tab is shown. */
+   Canvases draw only while visible and while the tab is shown, and nothing loops: the sand
+   settles a few seconds after the page loads or the visitor last scrolled, and then the page
+   asks for no frame at all until the next scroll. */
+/* global performance */
 /* global window, document, fetch, IntersectionObserver, ResizeObserver, requestAnimationFrame, cancelAnimationFrame */
 (function () {
   'use strict';
@@ -20,9 +23,11 @@
 
   function loadRelease() {
     fetch('/app/android/download', { headers: { accept: 'application/json' } })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      // No release yet (404) or a server error: the same honest line as a network failure, never
+      // an endless "betöltés…".
+      .then(function (r) { if (!r.ok) throw new Error('http_' + r.status); return r.json(); })
       .then(function (info) {
-        if (!info) return;
+        if (!info || !info.versionCode) throw new Error('no_release');
         el('version').textContent = info.versionName || ('#' + info.versionCode);
         el('meta').textContent = bytes(info.size) + ' · build ' + info.versionCode;
         el('build-chip').textContent = 'v' + (info.versionName || info.versionCode);
@@ -53,6 +58,7 @@
         chips.appendChild(ok);
       })
       .catch(function () {
+        el('version').textContent = '—';
         el('meta').textContent = 'a verzió most nem érhető el';
       });
 
@@ -99,6 +105,10 @@
   // ================================================================ sand on canvas
   // 'beam': dust drifting up through the hero's light. 'orbit': grains circling behind the phone
   // in section 03. Capped DPR and particle count, fewer on small screens; paused offscreen.
+  // Settling: each wake() (load, scroll) gives the sand DUST_LIFE_MS to live; it fades in over
+  // DUST_FADE_IN_MS and out over the last DUST_FADE_OUT_MS, then the canvas is cleared and no
+  // further frame is requested.
+  var DUST_LIFE_MS = 7000, DUST_FADE_IN_MS = 600, DUST_FADE_OUT_MS = 1800;
   function Dust(canvas, mode) {
     var ctx = canvas.getContext('2d');
     if (!ctx) return null;
@@ -106,6 +116,7 @@
     var count = mode === 'beam' ? (small ? 26 : 64) : (small ? 50 : 130);
     var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     var w = 0, h = 0, parts = [], running = false, visible = false, raf = 0, last = 0;
+    var until = 0, born = 0;
     var extra = 0; // scroll-driven phase for the orbit
 
     function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -139,6 +150,15 @@
     function frame(t) {
       raf = 0;
       if (!running) return;
+      var left = until - t;
+      if (left <= 0) {
+        // settled: an empty canvas and no next frame until wake()
+        ctx.clearRect(0, 0, w, h);
+        running = false;
+        return;
+      }
+      if (!born) born = t;
+      var fade = Math.min(1, (t - born) / DUST_FADE_IN_MS, left / DUST_FADE_OUT_MS);
       var dt = Math.min(48, last ? t - last : 16);
       last = t;
       ctx.clearRect(0, 0, w, h);
@@ -161,6 +181,7 @@
           // the far half of the orbit is dimmer, as if it passed behind the haze
           a = p.a * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(th))) * (0.75 + 0.25 * Math.sin(t * 0.002 + p.ph));
         }
+        a *= fade;
         if (a <= 0.01) continue;
         ctx.globalAlpha = a;
         ctx.fillStyle = p.r > 1.3 ? '#e8cfa2' : '#cfa874';
@@ -172,19 +193,27 @@
       raf = requestAnimationFrame(frame);
     }
     function sync() {
-      var should = visible && !document.hidden;
+      var should = visible && !document.hidden && performance.now() < until;
       if (should === running) return;
       running = should;
-      if (running) { last = 0; if (!raf) raf = requestAnimationFrame(frame); }
+      if (running) { last = 0; born = 0; if (!raf) raf = requestAnimationFrame(frame); }
       else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+    function wake() {
+      var now = performance.now();
+      // a sleeping canvas fades in again; a running one just lives longer
+      until = now + DUST_LIFE_MS;
+      sync();
     }
     new IntersectionObserver(function (e) { visible = e[0].isIntersecting; sync(); }, { rootMargin: '120px' }).observe(canvas);
     document.addEventListener('visibilitychange', sync);
     if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas);
     resize();
+    wake();
     return {
       phase: function (v) { extra = v; },
-      stop: function () { visible = false; sync(); ctx.clearRect(0, 0, w, h); }
+      wake: wake,
+      stop: function () { visible = false; until = 0; sync(); ctx.clearRect(0, 0, w, h); }
     };
   }
 
@@ -392,6 +421,10 @@
     function schedule() {
       if (!ticking) { ticking = true; requestAnimationFrame(frame); }
     }
+    function onScroll() {
+      schedule();
+      dusts.forEach(function (d) { if (d) d.wake(); });
+    }
 
     // --- pointer: magnetic buttons and tilting cards (fine pointers only) ---
     function pointerFx() {
@@ -427,7 +460,7 @@
       });
     }
 
-    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', measure);
     if ('ResizeObserver' in window) new ResizeObserver(measure).observe(document.body);
     pinHow.addEventListener('change', measure);
@@ -437,7 +470,7 @@
       if (!e.matches) return;
       stopped = true;
       root.classList.remove('motion');
-      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('scroll', onScroll);
       dusts.forEach(function (d) { if (d) d.stop(); });
       [nav, hero, steps, fam, dl, finale].concat(decos).forEach(function (n) {
         n.sfVars = {};

@@ -233,7 +233,8 @@ describe('/status', () => {
     expect(res.headers['content-type']).toContain('text/html');
     expect(res.body).toContain('Letöltés indult');
     expect(res.body).toContain('nincs kint');
-    expect(res.body).toContain('/static/style.css');
+    expect(res.body).toContain('/static/plain.css');
+    expect(res.body).toContain('/static/favicon.svg');
     // Nothing from the JSON document that should not be on a public page.
     expect(res.body).not.toContain('test-admin-token');
   });

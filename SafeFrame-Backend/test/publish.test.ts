@@ -380,9 +380,17 @@ describe('publishing from the website', () => {
     expect(page.statusCode).toBe(200);
     expect(page.headers['content-type']).toContain('text/html');
     expect(page.body).toContain('SafeFrame');
-    const css = await app.inject({ method: 'GET', url: '/static/style.css' });
+    const css = await app.inject({ method: 'GET', url: '/static/plain.css' });
     expect(css.statusCode).toBe(200);
     expect(css.headers['content-type']).toContain('text/css');
+    // 1.13.0: the tab icon, the home-screen icon and the link preview picture.
+    expect(page.body).toContain('/static/favicon.svg');
+    expect(page.body).toContain('og:image');
+    for (const asset of ['/static/favicon.svg', '/static/apple-touch-icon.png', '/static/og-image.jpg']) {
+      expect((await app.inject({ method: 'GET', url: asset })).statusCode).toBe(200);
+    }
+    // The old navy stylesheet is gone; nothing links it any more.
+    expect((await app.inject({ method: 'GET', url: '/static/style.css' })).statusCode).toBe(404);
     // No directory listing (a directory is refused, never listed), and nothing above the root.
     expect([403, 404]).toContain((await app.inject({ method: 'GET', url: '/static/' })).statusCode);
     expect((await app.inject({ method: 'GET', url: '/../src/app.ts' })).statusCode).toBe(404);
