@@ -204,6 +204,10 @@ private struct DeviceChecklist: View {
             }
             .font(.subheadline)
             .foregroundStyle(v.1 == .ok ? SfPalette.positive : v.1 == .bad ? SfPalette.attention : SfPalette.muted)
+            // 1.6.0: the short status word keeps its line ("Rendben" wrapped under a long title);
+            // the title wraps instead.
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         } label: {
             RowLabel(title: title, symbol: symbol, tint: v.1 == .bad ? SfPalette.attention : SfPalette.sageLight)
         }

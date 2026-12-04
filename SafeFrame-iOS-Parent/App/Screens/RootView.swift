@@ -48,11 +48,11 @@ enum AppTab: Hashable, CaseIterable {
 
 /// Every page that is pushed onto a tab's navigation stack.
 enum Route: String, Hashable {
-    case signals, agreement, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account
+    case signals, daySummary, agreement, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account
 
     var tab: AppTab {
         switch self {
-        case .signals: .today
+        case .signals, .daySummary: .today
         case .watchedApps: .protection
         case .agreement, .allowedApps: .limits
         case .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
@@ -62,6 +62,7 @@ enum Route: String, Hashable {
     @MainActor @ViewBuilder var destination: some View {
         switch self {
         case .signals: SignalsScreen()
+        case .daySummary: DaySummaryScreen()
         case .agreement: AgreementScreen()
         case .allowedApps: AllowedAppsScreen()
         case .watchedApps: WatchedAppsScreen()
