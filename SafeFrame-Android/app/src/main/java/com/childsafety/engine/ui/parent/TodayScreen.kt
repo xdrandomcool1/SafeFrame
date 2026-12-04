@@ -142,6 +142,9 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             }
             return@Page
         }
+        // 2.18.0: several children: whose day this is, and a family from before 2.18.0 with two.
+        ChildSwitcher(state)
+        SharedFamilyCard(state)
 
         val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)
         val limit = LimitPolicy.limitToday(state, now)

@@ -92,6 +92,15 @@ class SyncEngineRobustnessTest {
     }
 
     @Test
+    fun countsTheChildrenInTheFamily() {
+        val t = FakeTransport()
+        val s = engine(t, Files.createTempDirectory("sf-rob-kids").toFile())
+        assertEquals(-1, s.childMembers)
+        s.pull { }
+        assertEquals(0, s.childMembers) // the fake family has one member without a role
+    }
+
+    @Test
     fun pageWithoutUsableCursorsDoesNotLoopForever() {
         val t = FakeTransport()
         // 150 rows the engine cannot even read a cursor from: a full PAGE of them must break out.

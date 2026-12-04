@@ -3,13 +3,17 @@ import SafeFrameParentKit
 
 /// Owns this iPhone's device identity, the relay client, the family secrets and the outbox.
 /// Everything that reaches the network goes through here, already end-to-end encrypted.
+///
+/// 1.5.0, several children: one family per child (docs/PAIRING_PROTOCOL.md §3). The first child's
+/// family keeps the 1.4.0 storage (Keychain `sf.family`, `sync_state.json`), every other one has its
+/// own (`sf.families.extra`, `sync_state@<familyId>.json`), so an existing pairing needs no migration.
 final class RelayService: @unchecked Sendable {
     static let shared = RelayService()
 
     let identity: DeviceIdentity
     private let lock = NSLock()
     private var _api: RelayClient?
-    private var _engine: SyncEngine?
+    private var engines: [String: SyncEngine] = [:]
     private var configuredURL: URL?
 
     private init() {
@@ -48,39 +52,99 @@ final class RelayService: @unchecked Sendable {
     private func rebuild() {
         lock.withLock {
             configuredURL = RelayService.customURL ?? RelayService.buildURL
-            guard let url = configuredURL else { _api = nil; _engine = nil; return }
-            let api = RelayClient(baseURL: url, identity: identity)
-            _api = api
-            _engine = SyncEngine(api: api, secrets: { RelayService.family }, store: FileSyncStore(url: RelayService.syncURL))
+            engines = [:]
+            guard let url = configuredURL else { _api = nil; return }
+            _api = RelayClient(baseURL: url, identity: identity)
         }
     }
 
     var api: RelayClient? { lock.withLock { _api } }
-    var engine: SyncEngine? { lock.withLock { _engine } }
 
-    // MARK: Family
+    /// The sync engine of one child's family. Its outbox file follows the family's storage slot, so
+    /// engines are dropped whenever the slots change (a child removed).
+    func engine(_ familyId: String) -> SyncEngine? {
+        lock.withLock {
+            if let e = engines[familyId] { return e }
+            guard let api = _api, RelayService.secrets(for: familyId) != nil else { return nil }
+            let url = RelayService.syncURL(slot: RelayService.household.slot(of: familyId))
+            let e = SyncEngine(api: api, secrets: { RelayService.secrets(for: familyId) }, store: FileSyncStore(url: url))
+            engines[familyId] = e
+            return e
+        }
+    }
 
+    private func dropEngines() { lock.withLock { engines = [:] } }
+
+    // MARK: Families (one per child)
+
+    /// The first child's family (1.4.0's only one).
     static var family: FamilySecrets? { Keychain.get(FamilySecrets.self, .family) }
+    static var extraFamilies: [FamilySecrets] { Keychain.get([FamilySecrets].self, .familiesExtra) ?? [] }
+    /// Every child's family, in the order they were added.
+    static var families: [FamilySecrets] { (family.map { [$0] } ?? []) + extraFamilies }
+    static func secrets(for familyId: String) -> FamilySecrets? { families.first { $0.familyId == familyId } }
+
+    static var selectedFamilyId: String? {
+        get { UserDefaults.standard.string(forKey: "selected_family") }
+        set { UserDefaults.standard.set(newValue, forKey: "selected_family") }
+    }
+
+    static var household: Household { Household(familyIds: families.map(\.familyId), selected: selectedFamilyId) }
+
     var isPaired: Bool { RelayService.family != nil }
 
-    func savePairing(_ secrets: FamilySecrets) { Keychain.put(secrets, .family) }
+    /// Adds a child's family (the first one takes the 1.4.0 place) and selects it.
+    func addFamily(_ secrets: FamilySecrets) {
+        if let first = RelayService.family, first.familyId != secrets.familyId {
+            var extra = RelayService.extraFamilies.filter { $0.familyId != secrets.familyId }
+            extra.append(secrets)
+            Keychain.put(extra, .familiesExtra)
+        } else {
+            Keychain.put(secrets, .family)
+        }
+        RelayService.selectedFamilyId = secrets.familyId
+        dropEngines()
+    }
+
+    /// Forgets one child's family on this iPhone (the relay side is the caller's). When it was the
+    /// first family the next one takes its storage: its key and its outbox file move.
+    func forgetFamily(_ familyId: String) {
+        let h = RelayService.household
+        guard h.familyIds.contains(familyId) else { return }
+        try? FileManager.default.removeItem(at: RelayService.syncURL(slot: h.slot(of: familyId)))
+        if familyId == h.primary {
+            if let next = h.promoted(by: familyId), let secrets = RelayService.secrets(for: next) {
+                let from = RelayService.syncURL(slot: h.slot(of: next))
+                try? FileManager.default.moveItem(at: from, to: RelayService.syncURL(slot: Household.primarySlot))
+                Keychain.put(secrets, .family)
+                Keychain.put(RelayService.extraFamilies.filter { $0.familyId != next }, .familiesExtra)
+            } else {
+                Keychain.delete(.family)
+            }
+        } else {
+            Keychain.put(RelayService.extraFamilies.filter { $0.familyId != familyId }, .familiesExtra)
+        }
+        if RelayService.selectedFamilyId == familyId { RelayService.selectedFamilyId = nil }
+        dropEngines()
+    }
 
     func register() async throws {
         guard let api else { throw RelayError(status: 0, code: "no_relay") }
         try await api.register()
     }
 
-    /// Queue an encrypted message and try to deliver it now; it stays in the outbox otherwise.
-    func send(_ out: Outgoing) async {
-        guard let engine else { return }
+    /// Queue an encrypted message to one child's family and try to deliver it now; it stays in the
+    /// outbox otherwise.
+    func send(_ out: Outgoing, to familyId: String) async {
+        guard let engine = engine(familyId) else { return }
         _ = try? await engine.send(type: out.type, body: out.body)
         _ = await engine.flush()
     }
 
     enum PullResult { case ok, offline, unpaired }
 
-    func pull(_ handle: @escaping @Sendable (Incoming) async -> Void) async -> PullResult {
-        guard let engine else { return .offline }
+    func pull(_ familyId: String, _ handle: @escaping @Sendable (Incoming) async -> Void) async -> PullResult {
+        guard let engine = engine(familyId) else { return .offline }
         _ = await engine.flush()
         do {
             _ = try await engine.pull(handle)
@@ -92,9 +156,19 @@ final class RelayService: @unchecked Sendable {
         }
     }
 
-    var queued: Int { get async { await engine?.queued ?? 0 } }
+    /// Children in that family at the last pull (-1 before the first).
+    func childMembers(_ familyId: String) async -> Int { await engine(familyId)?.childMembers ?? -1 }
 
-    /// Unpair: erase this device on the relay (it leaves the family there), then locally.
+    /// Everything still waiting in the outboxes of all children.
+    var queued: Int {
+        get async {
+            var n = 0
+            for f in RelayService.families { n += await engine(f.familyId)?.queued ?? 0 }
+            return n
+        }
+    }
+
+    /// Unpair: erase this device on the relay (it leaves every family there), then locally.
     func eraseEverywhere() async {
         try? await api?.eraseDevice()
         forgetLocally()
@@ -102,7 +176,11 @@ final class RelayService: @unchecked Sendable {
 
     func forgetLocally() {
         Keychain.delete(.family)
-        try? FileManager.default.removeItem(at: RelayService.syncURL)
+        Keychain.delete(.familiesExtra)
+        Keychain.delete(.backupKey)
+        RelayService.selectedFamilyId = nil
+        RelayService.removeFiles(prefix: "sync_state")
+        dropEngines()
     }
 
     // MARK: Files
@@ -114,7 +192,19 @@ final class RelayService: @unchecked Sendable {
         return dir
     }
 
-    static var syncURL: URL { supportDir.appendingPathComponent("sync_state.json") }
+    /// `sync_state.json` for the first child (as in 1.4.0), `sync_state@<familyId>.json` for the others.
+    static func syncURL(slot: String) -> URL {
+        supportDir.appendingPathComponent(slot.isEmpty ? "sync_state.json" : "sync_state@\(Household.safeName(slot)).json")
+    }
+
+    /// Removes `<prefix>.json` and every `<prefix>@….json` in Application Support.
+    static func removeFiles(prefix: String) {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? []
+        for n in names where n == "\(prefix).json" || (n.hasPrefix("\(prefix)@") && n.hasSuffix(".json")) {
+            try? fm.removeItem(at: supportDir.appendingPathComponent(n))
+        }
+    }
 
     private struct StoredIdentity: Codable { let seed: Data; let agreement: Data }
 

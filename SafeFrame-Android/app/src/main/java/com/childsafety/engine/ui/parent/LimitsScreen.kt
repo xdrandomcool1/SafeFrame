@@ -84,6 +84,7 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
     val limits = state.limits
 
     Page(title = stringResource(R.string.tab_limits)) {
+        ChildSwitcher(state) // 2.18.0: several children
         // 2.17.0: whether the child's phone applied the last change. The permission rows that
         // used to be here live in the child phone's PIN area (ChildAdminScreen).
         ApplyStatusLine(state, RemoteArea.LIMITS)

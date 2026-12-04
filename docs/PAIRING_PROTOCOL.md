@@ -59,10 +59,12 @@ child phone                          relay                              parent p
    show QR safeframe://pair?sid=…&k=<child x25519>&c=<code>&p=<pinKey>   + the 6 digits
                                                          ◀──────────── 2. scan QR (or paste link)
                                                                           POST /pairing/:sid/pin-params {code}
-                                                                          ← {salt, iter, attemptsLeft, childHasFamily}
+                                                                          ← {salt, iter, attemptsLeft, childHasFamily,
+                                                                             separateFamilies (1.14.0)}
                                                                           parent types the family PIN
                                                                           POST /pairing/:sid/claim
-                                                                          {code, wrappedFamilyKey?, pinProof, pinConfirm}
+                                                                          {code, wrappedFamilyKey?, pinProof, pinConfirm,
+                                                                           newFamily? (1.14.0)}
                                      verifies code (5 tries), PIN proof (5 tries, then lockout),
                                      stores parent keys
 3. GET /pairing/:sid (poll / push) ─▶ {parent x25519, parent ed25519, wrappedFamilyKey, pinConfirm}
@@ -86,12 +88,31 @@ child phone                          relay                              parent p
 - **SAS emoji**: the 24 SAS bits are split into four 6-bit indices into the 64-entry list below.
   A man in the middle would have to make two independent X25519 results collide in 24 bits on
   the first try.
-- **Multiple parents / children**: every additional device pairs with any existing parent the
-  same way and receives the same family key. A second parent scans the QR of a child that is
-  already in the family and must type the existing family PIN. A second child's phone must be set
-  up with the family PIN: a parent already in a family is told locally when the typed PIN is not
-  the one it holds (no relay attempt is spent), and is told to change the child's PIN when the
-  relay rejects the family PIN.
+- **Multiple parents**: a second parent scans the QR of a child that is already in a family and
+  must type the existing family PIN; it receives that family's key from the child.
+- **Several children (relay 1.14.0, Android 2.18.0, iOS parent 1.5.0): one family per child.**
+  Every child gets its own family and its own family key; the parent's phone is a member of each
+  one and shows them as one household. Siblings therefore cannot open each other's envelopes, the
+  message bodies stay exactly as they are, and a child's app needs no change (it is in one family,
+  as before).
+  - A multi-child parent app sends `newFamily: true` at claim. The relay then never adds the child
+    to one of the parent's existing families: a child without a family gets a new one (the parent
+    sends a fresh key wrapped as usual), a child that already has one (a second parent, or the same
+    parent again) is joined with the key the child supplies (`wrappedFamilyKey` must be absent).
+  - `pin-params` answers `separateFamilies: true` on a 1.14.0+ relay. A parent app that is already
+    in a family refuses to claim without it: an older relay ignores `newFamily` and would put the
+    new child into the sibling's family.
+  - A parent device may be in at most `LIMITS.familiesPerParent` (8) families;
+    the next claim answers `409 too_many_children {max}`.
+  - Older parent apps keep the old behaviour while the parent is in one family (the second child
+    joins that family). Once the parent is in two or more, a claim without `newFamily` answers
+    `409 family_required`. A child device is never a parent (`403 not_parent`).
+  - Removing a child: the parent removes the child and then itself from that child's family
+    (`DELETE /families/:id/members/:deviceId`); the empty family, its mailbox and its Google backup
+    are deleted. The other children are untouched (no key rotation needed).
+  - One family PIN for the household: a new child's phone must be set up with the same PIN; the
+    parent checks locally that the typed PIN is the one it holds, and `pin_update` goes to every
+    family.
 
 ## 3a. The family PIN check (relay 1.11.0, Android 2.15.0, iOS parent 1.2.0)
 
@@ -236,7 +257,7 @@ SAS emoji list (index 0–63):
 ## Restore with Google (optional)
 
 A parent phone can keep a code-locked copy of the family key on the relay
-(`core/crypto/FamilyBackup.kt`, `SafeFrameSync/FamilyBackup.swift`, vectors in
+(`core/crypto/FamilyBackup.kt`, SafeFrameParentKit `Crypto/FamilyBackup.swift` (iOS parent 1.5.0), vectors in
 `docs/test-vectors/backup.json`):
 
 1. `POST /accounts/google {idToken}` (signed device request). The relay verifies the Google ID
@@ -251,6 +272,14 @@ A parent phone can keep a code-locked copy of the family key on the relay
 3. Restore on a new phone: sign in, `GET /accounts/backups`, open the newest blob with the code,
    `POST /accounts/restore {familyId, proof}`. The relay checks SHA-256(proof) against the
    verifier, removes the account's other parent devices from the family and adds this one.
+4. Several children (relay 1.14.0): one backup per family, all sealed under **one** restore code.
+   The parent's phone keeps the PBKDF2-derived key and its salt in its secure store, so a new
+   child's family is backed up without asking for the code again (same salt, fresh nonce; the blob
+   format is unchanged). Restoring opens every blob with the code (one PBKDF2 per distinct salt)
+   and sends `POST /accounts/restore {familyId, proof, addFamily: true}` per family. Without
+   `addFamily` a phone already in another family still gets `409 different_families` (older apps);
+   a child's phone always does. At most `familiesPerParent` families, else `409 too_many_children`.
+   Removing one child on the parent's phone drops its backup: `DELETE /accounts/backups/:familyId`.
 
 
 ## 8. Remote management of the child's phone (2.17.0, iOS parent 1.3.0)

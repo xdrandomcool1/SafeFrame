@@ -48,6 +48,13 @@ export class PgStore implements Store {
     const [row] = await this.db.select({ f: s.members.familyId }).from(s.members).where(eq(s.members.deviceId, deviceId));
     return row?.f ?? null;
   }
+  async familiesOf(deviceId: string) {
+    return this.db
+      .select({ familyId: s.members.familyId, role: s.members.role })
+      .from(s.members)
+      .where(eq(s.members.deviceId, deviceId))
+      .orderBy(asc(s.members.joinedAt));
+  }
   async members(familyId: string) {
     return (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
   }
@@ -136,6 +143,11 @@ export class PgStore implements Store {
   }
   async backups(accountId: string) {
     return (await this.db.select().from(s.accountBackups).where(eq(s.accountBackups.accountId, accountId))) as BackupRow[];
+  }
+  async deleteBackup(accountId: string, familyId: string) {
+    await this.db
+      .delete(s.accountBackups)
+      .where(and(eq(s.accountBackups.accountId, accountId), eq(s.accountBackups.familyId, familyId)));
   }
   async deleteAccount(accountId: string) {
     await this.db.delete(s.accounts).where(eq(s.accounts.id, accountId)); // cascades links + backups

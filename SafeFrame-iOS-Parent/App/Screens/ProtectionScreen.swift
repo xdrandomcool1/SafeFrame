@@ -113,6 +113,7 @@ struct ProtectionScreen: View {
         }
         .sfPageBackground()
         .navigationTitle("Védelem")
+        .childSwitcher(model)
         .refreshable { await model.syncOnce() }
     }
 }

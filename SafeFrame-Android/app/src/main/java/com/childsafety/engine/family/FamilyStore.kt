@@ -12,28 +12,121 @@ import org.json.JSONObject
  * Local, private storage for everything the family sets up. One JSON document in app-private
  * SharedPreferences (allowBackup=false); the keyboard service shares it because it runs in
  * the same process. No content is ever stored: signals are category + time + severity only.
+ *
+ * 2.18.0, several children on a parent phone: one document per child ("slot",
+ * [com.childsafety.engine.core.sync.Household.slotOf]). The primary child keeps the original
+ * [KEY_STATE] (a 2.17 phone needs no migration, a child's phone only ever has that one); the
+ * others are `state@<familyId>`. [state] is the selected child, or the child of the current
+ * [HouseholdScope] (a sync round working on another child).
  */
 object FamilyStore {
 
     private const val PREFS = "safeframe_family_v1"
     private const val KEY_STATE = "state"
+    private const val KEY_ACTIVE = "active_slot"
     private const val MAX_SIGNALS = 200
     private const val SIGNAL_DEDUP_MS = 10 * 60_000L
     /** 2.7.0: signals and answered requests older than this are forgotten (privacy, smaller state). */
     const val RETENTION_MS = 30L * 24 * 3_600_000L
+    private const val PRIMARY = com.childsafety.engine.core.sync.Household.PRIMARY_SLOT
 
     private var prefs: SharedPreferences? = null
+    /** What the screens show: always the selected child's document. */
     private val _state = MutableStateFlow(FamilyState())
-    val state: StateFlow<FamilyState> = _state.asStateFlow()
+    private val view: StateFlow<FamilyState> = _state.asStateFlow() // one stable object for collectAsState
+    /** Every loaded child's document by slot; the selected one is also mirrored in [_state]. */
+    private val slots = HashMap<String, MutableStateFlow<FamilyState>>()
+    @Volatile private var activeSlot: String = PRIMARY
+    private val _revision = MutableStateFlow(0L)
+    /** 2.18.0: changes whenever any child's document or the selection changes (the switcher). */
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    /** The selected child, or the child the current [HouseholdScope] works on. */
+    val state: StateFlow<FamilyState>
+        get() {
+            val scoped = HouseholdScope.get()?.slot
+            return if (scoped == null || scoped == activeSlot) view else slotFlow(scoped)
+        }
+
+    /** The selected child's slot ([PRIMARY] on a child's phone and with one child). */
+    val selectedSlot: String get() = activeSlot
 
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
-        _state.value = p.getString(KEY_STATE, null)?.let { runCatching { decode(JSONObject(it)) }.getOrNull() }
+        slots[PRIMARY] = MutableStateFlow(load(p, PRIMARY))
+        activeSlot = p.getString(KEY_ACTIVE, PRIMARY)?.takeIf { it == PRIMARY || p.contains(keyOf(it)) } ?: PRIMARY
+        _state.value = slotFlow(activeSlot).value
+    }
+
+    private fun keyOf(slot: String) = if (slot == PRIMARY) KEY_STATE else "$KEY_STATE@$slot"
+
+    private fun load(p: SharedPreferences, slot: String): FamilyState =
+        p.getString(keyOf(slot), null)?.let { runCatching { decode(JSONObject(it)) }.getOrNull() }
             ?.let { prune(it, System.currentTimeMillis()) }
             ?: FamilyState()
+
+    @Synchronized
+    private fun slotFlow(slot: String): MutableStateFlow<FamilyState> =
+        slots.getOrPut(slot) { MutableStateFlow(prefs?.let { load(it, slot) } ?: FamilyState()) }
+
+    /** One child's document without selecting it (the child switcher, notifications). */
+    fun stateOf(slot: String): FamilyState = slotFlow(slot).value
+
+    /** 2.18.0: shows [slot]'s child on every screen. */
+    @Synchronized
+    fun select(slot: String) {
+        activeSlot = slot
+        _state.value = slotFlow(slot).value
+        _revision.value = _revision.value + 1
+        prefs?.edit()?.putString(KEY_ACTIVE, slot)?.apply()
+    }
+
+    /**
+     * 2.18.0: a new child's document. Settings that belong to the parent and this phone (role,
+     * onboarding, notification choices, haptics, saved places) come from [from]; everything about
+     * the child starts empty, as on a first pairing.
+     */
+    @Synchronized
+    fun createSlot(slot: String, from: FamilyState, replace: Boolean = false) {
+        if (!replace && prefs?.contains(keyOf(slot)) == true) return
+        val fresh = FamilyState(
+            onboarded = from.onboarded, role = from.role, notify = from.notify, haptics = from.haptics,
+            places = from.places
+        )
+        slotFlow(slot).value = fresh
+        if (slot == activeSlot) _state.value = fresh
+        persist(slot, fresh)
+    }
+
+    /** 2.18.0: forgets a removed child's document. */
+    @Synchronized
+    fun deleteSlot(slot: String) {
+        if (slot == PRIMARY) return
+        slots.remove(slot)
+        prefs?.edit()?.remove(keyOf(slot))?.apply()
+        if (activeSlot == slot) select(PRIMARY)
+    }
+
+    /**
+     * 2.18.0: the primary child was removed: [slot]'s child becomes primary and its document moves
+     * to [KEY_STATE] (Household.promotedBy).
+     */
+    @Synchronized
+    fun promoteToPrimary(slot: String) {
+        val moved = slotFlow(slot).value
+        slots.remove(slot)
+        prefs?.edit()?.remove(keyOf(slot))?.apply()
+        slotFlow(PRIMARY).value = moved
+        persist(PRIMARY, moved)
+        if (activeSlot == slot || activeSlot == PRIMARY) select(PRIMARY)
+    }
+
+    private fun persist(slot: String, s: FamilyState) {
+        _revision.value = _revision.value + 1
+        prefs?.edit()?.putString(keyOf(slot), encode(s).toString())?.apply()
     }
 
     /**
@@ -56,11 +149,15 @@ object FamilyStore {
 
     fun coveredToday(s: FamilyState, now: Long): Int = if (s.coveredDay == LimitPolicy.dayKey(now)) s.coveredToday else 0
 
+    /** Changes the selected child's document, or the current [HouseholdScope]'s. */
     @Synchronized
     fun update(transform: (FamilyState) -> FamilyState) {
-        val next = transform(_state.value)
-        _state.value = next
-        prefs?.edit()?.putString(KEY_STATE, encode(next).toString())?.apply()
+        val slot = HouseholdScope.get()?.slot ?: activeSlot
+        val flow = slotFlow(slot)
+        val next = transform(flow.value)
+        flow.value = next
+        if (slot == activeSlot) _state.value = next
+        persist(slot, next)
     }
 
     /** Called by the keyboard and the limit guard. Repeats within 10 minutes are merged. */
@@ -91,7 +188,7 @@ object FamilyStore {
 
     /** The parent approves (optionally with a different amount) or declines. */
     fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis()) {
-        val request = _state.value.requests.firstOrNull { it.id == id } ?: return
+        val request = state.value.requests.firstOrNull { it.id == id } ?: return
         // Answered once: a late retry never grants twice (an expired request may still be answered).
         if (request.status != RequestStatus.PENDING && request.status != RequestStatus.EXPIRED) return
         val granted = (grantedMinutes ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
@@ -108,6 +205,9 @@ object FamilyStore {
     @Synchronized
     fun wipe() {
         prefs?.edit()?.clear()?.apply()
+        slots.clear()
+        slots[PRIMARY] = MutableStateFlow(FamilyState())
+        activeSlot = PRIMARY
         _state.value = FamilyState()
     }
 
@@ -198,6 +298,7 @@ object FamilyStore {
         put("appliedLimitsRev", s.appliedLimitsRev)
         put("parentCaps", JSONArray(s.parentCaps.sorted()))
         put("parentSeenAt", s.parentSeenAt)
+        put("familyChildren", s.familyChildren)
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -296,7 +397,8 @@ object FamilyStore {
             childDevice = o.optJSONObject("childDevice")?.let { com.childsafety.engine.sync.FamilyActions.parseDevice(it) } ?: ChildDeviceStatus(),
             appliedLimitsRev = o.optLong("appliedLimitsRev"),
             parentCaps = o.optJSONArray("parentCaps").strings().toSet(),
-            parentSeenAt = o.optLong("parentSeenAt")
+            parentSeenAt = o.optLong("parentSeenAt"),
+            familyChildren = o.optInt("familyChildren", -1)
         )
     }
 

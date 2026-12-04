@@ -6,6 +6,7 @@ import SwiftUI
 struct WelcomeScreen: View {
     @Environment(AppModel.self) private var model
     @State private var pairing = false
+    @State private var restoring = false
     @State private var relayText = ""
     @State private var relayError = false
 
@@ -70,6 +71,19 @@ struct WelcomeScreen: View {
                     pairing = true
                 }
                 SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
+                // 1.5.0: only when the build has a Google client id (docs/RUNBOOK.md).
+                if ParentAccount.shared.isConfigured {
+                    Button("Visszaállítás Google-fiókból") {
+                        if needsRelay {
+                            relayError = !RelayService.shared.setCustomURL(relayText)
+                            if relayError { Haptics.warn(); return }
+                        }
+                        restoring = true
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(SfPalette.ink2)
+                    .padding(.top, 2)
+                }
             }
             .environment(\.sfButtonSurface, .bar)
             .padding(.horizontal, Sf.gutter + 4)
@@ -87,6 +101,7 @@ struct WelcomeScreen: View {
             }
         }
         .fullScreenCover(isPresented: $pairing) { PairingView() }
+        .sheet(isPresented: $restoring) { RestoreView() }
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil { pairing = true } }
         .onAppear { if UserDefaults.standard.string(forKey: "sfPage") == "pairing" { pairing = true } } // screenshots
     }

@@ -8,6 +8,7 @@ struct SettingsScreen: View {
     @State private var editingName = false
     @State private var name = ""
     @State private var confirmWipe = false
+    @State private var confirmRemove = false
     @AppStorage("lock_enabled") private var lockEnabled = true
     @AppStorage("haptics") private var haptics = true
 
@@ -53,6 +54,8 @@ struct SettingsScreen: View {
             }
             .sfRows()
 
+            if !model.isDemo { children }
+
             Section {
                 NavigationLink(value: Route.notifications) {
                     LabeledContent {
@@ -89,6 +92,18 @@ struct SettingsScreen: View {
                         RowLabel(title: "Párosítás", symbol: "link")
                     }
                 }
+                if !model.isDemo, ParentAccount.shared.isConfigured {
+                    let account = ParentAccount.shared
+                    NavigationLink(value: Route.account) {
+                        LabeledContent {
+                            Text(!account.signedIn ? "Ki" : account.backupAt > 0 ? "Mentés be" : "Belépve")
+                                .foregroundStyle(account.needsNewCode ? SfPalette.attention : SfPalette.ink2)
+                        } label: {
+                            RowLabel(title: "Fiók és mentés", symbol: "person.crop.circle.badge.checkmark",
+                                     tint: account.needsNewCode ? SfPalette.attention : SfPalette.sageLight)
+                        }
+                    }
+                }
             } header: {
                 SfHeader("Kapcsolat")
             }
@@ -108,6 +123,7 @@ struct SettingsScreen: View {
         }
         .sfPageBackground()
         .navigationTitle("Beállítások")
+        .childSwitcher(model)
         .alert("A gyerek neve", isPresented: $editingName) {
             TextField("Név", text: $name).textInputAutocapitalization(.words)
             Button("Mentés") { model.setChildName(name) }
@@ -115,11 +131,55 @@ struct SettingsScreen: View {
         } message: {
             Text("A gyerek telefonján is ez a név jelenik meg.")
         }
+        .confirmationDialog("\(model.childName) eltávolítása?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Eltávolítás", role: .destructive) {
+                if let id = model.selectedFamilyId { Task { _ = await model.removeChild(id) } }
+            }
+        } message: {
+            Text("\(model.childName) adatai törlődnek erről az iPhone-ról. Ha nincs más szülő, a gyerek telefonja is kilép a családból, és a védelem a gyerek telefonján újrapárosításig a saját beállításaival fut tovább. A többi gyereket ez nem érinti.")
+        }
         .confirmationDialog(model.isDemo ? "Kilépsz a bemutatóból?" : "Minden adat törlése?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button(model.isDemo ? "Kilépés" : "Párosítás bontása és törlés", role: .destructive) { Task { await model.unpair() } }
         } message: {
             Text(model.isDemo ? "A szimulált adatok eltűnnek." : "A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről. Ez nem vonható vissza.")
         }
+    }
+
+    /// 1.5.0: every child on this iPhone, adding one (its own family) and removing the selected one.
+    @ViewBuilder private var children: some View {
+        let kids = model.children
+        Section {
+            if kids.count > 1 {
+                ForEach(kids) { c in
+                    Button { model.select(c.familyId) } label: {
+                        HStack {
+                            RowLabel(title: c.name, symbol: "person")
+                            Spacer()
+                            if c.familyId == model.selectedFamilyId {
+                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(SfPalette.terra)
+                            }
+                        }
+                    }
+                    .accessibilityAddTraits(c.familyId == model.selectedFamilyId ? .isSelected : [])
+                }
+            }
+            Button { model.addingChild = true } label: {
+                RowLabel(title: "Gyerek hozzáadása",
+                         subtitle: model.canAddChild ? "QR-kód és családi PIN, mint az első párosításnál" : "Legfeljebb \(Household.maxChildren) gyerek lehet egy iPhone-on",
+                         symbol: "person.badge.plus")
+            }
+            .disabled(!model.canAddChild)
+            if kids.count > 1 {
+                Button(role: .destructive) { confirmRemove = true } label: {
+                    RowLabel(title: "\(model.childName) eltávolítása", symbol: "person.badge.minus", tint: SfPalette.negative, titleColor: SfPalette.negative)
+                }
+            }
+        } header: {
+            SfHeader(kids.count > 1 ? "Gyerekek (\(kids.count))" : "Gyerekek")
+        } footer: {
+            SfFooter("Minden gyerek külön családban van: a korlátok, a hely és a kérések csak hozzá tartoznak, a testvérek nem látják egymást. A családi PIN-kód közös.")
+        }
+        .sfRows()
     }
 
     static var version: String {

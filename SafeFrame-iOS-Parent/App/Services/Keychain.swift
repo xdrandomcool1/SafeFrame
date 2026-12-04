@@ -9,6 +9,11 @@ enum Keychain {
         case family = "sf.family"
         case pin = "sf.pin"
         case pinLockout = "sf.pin.lockout"
+        /// 1.5.0: the families of the second, third … child (the first stays in `family`).
+        case familiesExtra = "sf.families.extra"
+        /// 1.5.0: the restore-code key (`FamilyBackup.SealingKey`), so a new child is backed up
+        /// without asking for the code again.
+        case backupKey = "sf.backup.key"
     }
 
     private static let service = "com.childsafety.parent"

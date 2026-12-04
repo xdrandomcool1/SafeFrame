@@ -27,6 +27,7 @@ struct TodayScreen: View {
                                                 removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
                 ProtectionAlert(state: s)
+                if s.familyChildren >= 2 { SharedFamilyCard(children: s.familyChildren) }
                 DayCard(state: s, name: name, now: now).sfReveal(1)
                 QuickActions(state: s, now: now).sfReveal(2)
                 ChildPhoneAlerts(state: s, name: name, now: now)
@@ -95,6 +96,9 @@ private struct ChildMenu: View {
                     Button("Bemutató újraindítása", systemImage: "arrow.counterclockwise") { model.restartDemo() }
                     Button("Kilépés a bemutatóból", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { model.exitDemo() }
                 }
+            }
+            if model.children.count > 1 {
+                Section("Gyerek") { ChildPicker() }
             }
             Button("A gyerek telefonja", systemImage: "iphone.gen3") { model.open(.childPhone) }
             Button("Szinkronizálás most", systemImage: "arrow.triangle.2.circlepath") { Task { await model.syncOnce() } }

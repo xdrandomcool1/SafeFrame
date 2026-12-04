@@ -4,6 +4,8 @@
 #
 # Optional repository secret SAFEFRAME_API_BASE_URL (the relay, same value as the Android build).
 # Without it the app asks for the relay address on the welcome screen.
+# Optional repository secret GOOGLE_IOS_CLIENT_ID (1.5.0, docs/RUNBOOK.md): without it there is no
+# "Belépés Google-lel" button.
 name: iOS parent IPA
 
 on:
@@ -43,6 +45,7 @@ jobs:
         working-directory: SafeFrame-iOS-Parent
         env:
           SAFEFRAME_API_BASE_URL: ${{ secrets.SAFEFRAME_API_BASE_URL }}
+          GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
         run: |
           if [ -z "$SAFEFRAME_API_BASE_URL" ]; then
             echo "::warning::SAFEFRAME_API_BASE_URL is empty - the app asks for the relay address on first start."
@@ -52,7 +55,8 @@ jobs:
             -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
             -destination "generic/platform=iOS" -archivePath build/SafeFrameParent.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL"
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
+            GOOGLE_IOS_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID"
 
       - name: Package IPA
         working-directory: SafeFrame-iOS-Parent

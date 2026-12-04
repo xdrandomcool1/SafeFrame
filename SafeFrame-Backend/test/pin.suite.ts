@@ -65,7 +65,7 @@ export function pinSuite(name: string, makeStore: () => Promise<Store>) {
       const s = await session('2580');
       const params = await call(parent, 'POST', `/pairing/${s.sid}/pin-params`, { code: s.code });
       expect(params.status).toBe(200);
-      expect(params.json).toMatchObject({ iter: ITER, attemptsLeft: LIMITS.pinMaxAttempts, childHasFamily: false });
+      expect(params.json).toMatchObject({ iter: ITER, attemptsLeft: LIMITS.pinMaxAttempts, childHasFamily: false, separateFamilies: true });
       // The relay hands out the salt, never the verifier.
       expect(JSON.stringify(params.json)).not.toContain(b64u.encode(pinVerifier(s.pinKey, s.hash)));
 

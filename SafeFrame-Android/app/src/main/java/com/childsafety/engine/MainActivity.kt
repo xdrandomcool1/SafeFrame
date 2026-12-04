@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity(), AppActions {
         )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
+        takeChild(intent)
         // A pairing link tapped in a message ("Link küldése" on the child's phone) opens pairing.
         takeInvite(intent)
         takeProtectionStart(intent)
@@ -166,6 +167,7 @@ class MainActivity : ComponentActivity(), AppActions {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        takeChild(intent)
         takeInvite(intent)
         takeProtectionStart(intent)
     }
@@ -175,6 +177,13 @@ class MainActivity : ComponentActivity(), AppActions {
             intent.removeExtra(com.childsafety.engine.capture.ProtectionController.EXTRA_START_PROTECTION)
             pendingProtectionStart = true
         }
+    }
+
+    /** 2.18.0: a notification about one of several children opens that child. */
+    private fun takeChild(intent: Intent?) {
+        val familyId = intent?.getStringExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_FAMILY) ?: return
+        intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_FAMILY)
+        com.childsafety.engine.sync.ParentHousehold.select(familyId)
     }
 
     private fun takeInvite(intent: Intent?) {

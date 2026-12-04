@@ -97,6 +97,11 @@ export interface Store {
 
   createFamily(id: string, now: number): Promise<void>;
   familyOf(deviceId: string): Promise<string | null>;
+  /**
+   * 1.14.0: every family the device is a member of, oldest membership first. A child is in one;
+   * a parent with several children is in one family per child (docs/PAIRING_PROTOCOL.md §3).
+   */
+  familiesOf(deviceId: string): Promise<{ familyId: string; role: Role }[]>;
   members(familyId: string): Promise<MemberRow[]>;
   addMember(row: MemberRow): Promise<void>;
   /** Removes the member; deletes the family (and its mailbox) if it becomes empty. */
@@ -122,6 +127,8 @@ export interface Store {
   accountOf(deviceId: string): Promise<string | null>;
   accountDevices(accountId: string): Promise<string[]>;
   putBackup(row: BackupRow): Promise<void>;
+  /** 1.14.0: drops one family's backup (the parent removed that child on its phone). */
+  deleteBackup(accountId: string, familyId: string): Promise<void>;
   backups(accountId: string): Promise<BackupRow[]>;
   /** Removes the account, its device links and backups. */
   deleteAccount(accountId: string): Promise<void>;

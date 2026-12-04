@@ -11,13 +11,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (SyncRunner.run(applicationContext)) Result.success() else Result.retry()
 }
 
-/** On the parent's phone: the child's minutes from the last heartbeat. */
+/** On the parent's phone: the child's minutes from the last heartbeat (2.18.0: per child). */
 object ParentUsage {
     fun save(context: Context, minutes: Int) {
         context.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE).edit()
-            .putInt("child_used", minutes).putLong("child_used_at", System.currentTimeMillis()).apply()
+            .putInt(ParentHousehold.key("child_used"), minutes).putLong(ParentHousehold.key("child_used_at"), System.currentTimeMillis()).apply()
     }
 
     fun load(context: Context): Int =
-        context.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE).getInt("child_used", 0)
+        context.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE).getInt(ParentHousehold.key("child_used"), 0)
 }

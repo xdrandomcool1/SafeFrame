@@ -48,14 +48,14 @@ enum AppTab: Hashable, CaseIterable {
 
 /// Every page that is pushed onto a tab's navigation stack.
 enum Route: String, Hashable {
-    case signals, agreement, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection
+    case signals, agreement, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account
 
     var tab: AppTab {
         switch self {
         case .signals: .today
         case .watchedApps: .protection
         case .agreement, .allowedApps: .limits
-        case .childPhone, .pairing, .changePin, .notifications, .connection: .settings
+        case .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
         }
     }
 
@@ -70,6 +70,7 @@ enum Route: String, Hashable {
         case .changePin: ChangePinScreen()
         case .notifications: NotificationsScreen()
         case .connection: ConnectionScreen()
+        case .account: AccountScreen()
         }
     }
 }
@@ -118,6 +119,9 @@ struct MainTabs: View {
             .badge(attention)
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // 1.5.0: another child, from Settings or a pairing link opened from the camera app.
+        .fullScreenCover(isPresented: $model.addingChild) { PairingView() }
+        .onChange(of: model.pendingInvite) { _, invite in if invite != nil, model.canAddChild { model.addingChild = true } }
         .onChange(of: model.tab) { _, _ in Haptics.selection() }
         .onChange(of: model.openRequestId) { _, id in if id != nil { model.tab = .today; model.todayPath = [] } }
     }

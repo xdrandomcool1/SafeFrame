@@ -16,6 +16,9 @@ import org.json.JSONObject
  *   {"familyId","key"} with AAD "safeframe-backup-v1|<familyId>".
  * - Proof: HKDF(familyKey, info "safeframe/restore-proof/v1"). The relay keeps SHA-256(proof) and
  *   only re-admits a phone that opened the backup.
+ * - 2.18.0, several children: one backup per family, all under one code. The parent's phone keeps
+ *   the derived key and its salt ([SealingKey], in its secure store), so a new child's family is
+ *   backed up without asking for the code; [openAll] derives once per salt.
  */
 object FamilyBackup {
     const val ITERATIONS = 600_000
@@ -38,20 +41,60 @@ object FamilyBackup {
         return s.takeIf { it.length == CODE_LENGTH && it.all { c -> c in ALPHABET } }
     }
 
+    /** The code-derived key with its salt and rounds; the blob carries the salt, never the key. */
+    class SealingKey(val key: ByteArray, val salt: ByteArray, val iterations: Int) {
+        fun toJson(): JSONObject = JSONObject().put("k", WireCrypto.b64u(key)).put("s", WireCrypto.b64u(salt)).put("i", iterations)
+
+        companion object {
+            fun fromJson(o: JSONObject) = SealingKey(WireCrypto.unb64u(o.getString("k")), WireCrypto.unb64u(o.getString("s")), o.getInt("i"))
+        }
+    }
+
+    /** ~1 s of PBKDF2 at [ITERATIONS]: call off the main thread. */
+    fun sealingKey(code: String, iterations: Int = ITERATIONS, salt: ByteArray = WireCrypto.randomBytes(16)): SealingKey {
+        val normalized = requireNotNull(normalize(code)) { "invalid code" }
+        return SealingKey(derive(normalized, salt, iterations), salt, iterations)
+    }
+
     fun seal(
         code: String,
         family: FamilySecrets,
         iterations: Int = ITERATIONS,
         salt: ByteArray = WireCrypto.randomBytes(16),
         nonce: ByteArray = WireCrypto.randomBytes(12)
-    ): String {
-        val normalized = requireNotNull(normalize(code)) { "invalid code" }
-        val key = derive(normalized, salt, iterations)
+    ): String = seal(sealingKey(code, iterations, salt), family, nonce)
+
+    /** 2.18.0: seals with a key derived earlier (same salt, fresh nonce): no PBKDF2, no code needed. */
+    fun seal(key: SealingKey, family: FamilySecrets, nonce: ByteArray = WireCrypto.randomBytes(12)): String {
         val plain = JSONObject().put("familyId", family.familyId).put("key", WireCrypto.b64u(family.familyKey)).toString()
-        val ct = WireCrypto.aead(true, key, nonce, aad(family.familyId), plain.toByteArray(Charsets.UTF_8))
-        val blob = JSONObject().put("v", 1).put("iter", iterations).put("salt", WireCrypto.b64u(salt))
+        val ct = WireCrypto.aead(true, key.key, nonce, aad(family.familyId), plain.toByteArray(Charsets.UTF_8))
+        val blob = JSONObject().put("v", 1).put("iter", key.iterations).put("salt", WireCrypto.b64u(key.salt))
             .put("nonce", WireCrypto.b64u(nonce)).put("ct", WireCrypto.b64u(ct)).toString()
         return WireCrypto.b64u(blob.toByteArray(Charsets.UTF_8))
+    }
+
+    /** A backup that opened with the code, and the derived key that opened it. */
+    class Opened(val secrets: FamilySecrets, val key: SealingKey)
+
+    /**
+     * 2.18.0: opens every backup ([familyId] to blob) the code opens, deriving once per salt. Blobs
+     * sealed under another code are skipped; throws [WrongCode] when none opens.
+     */
+    fun openAll(code: String, blobs: Map<String, String>): List<Opened> {
+        val normalized = normalize(code) ?: throw WrongCode()
+        val keys = HashMap<String, SealingKey>()
+        val out = blobs.mapNotNull { (familyId, blob) ->
+            runCatching {
+                val o = JSONObject(String(WireCrypto.unb64u(blob), Charsets.UTF_8))
+                require(o.optInt("v") == 1) { "unknown backup version" }
+                val salt = o.getString("salt")
+                val iter = o.getInt("iter")
+                val key = keys.getOrPut("$salt|$iter") { SealingKey(derive(normalized, WireCrypto.unb64u(salt), iter), WireCrypto.unb64u(salt), iter) }
+                Opened(openWith(key.key, familyId, o), key)
+            }.getOrNull()
+        }
+        if (out.isEmpty()) throw WrongCode()
+        return out
     }
 
     /** Throws [WrongCode] when the code does not open the backup. */
@@ -60,6 +103,10 @@ object FamilyBackup {
         val o = JSONObject(String(WireCrypto.unb64u(blob), Charsets.UTF_8))
         require(o.optInt("v") == 1) { "unknown backup version" }
         val key = derive(normalized, WireCrypto.unb64u(o.getString("salt")), o.getInt("iter"))
+        return openWith(key, familyId, o)
+    }
+
+    private fun openWith(key: ByteArray, familyId: String, o: JSONObject): FamilySecrets {
         val plain = try {
             WireCrypto.aead(false, key, WireCrypto.unb64u(o.getString("nonce")), aad(familyId), WireCrypto.unb64u(o.getString("ct")))
         } catch (e: Exception) {

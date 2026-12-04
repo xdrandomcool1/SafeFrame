@@ -146,12 +146,17 @@ class RelayApi(
         call("POST", "/pairing", pin?.let { JSONObject().put("pin", it) })
     /** 1.11.0: checks the code and returns the child's PBKDF2 salt/rounds and the attempts left. */
     fun pinParams(sid: String, code: String) = call("POST", "/pairing/$sid/pin-params", JSONObject().put("code", code))
-    fun claimPairing(sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = null, pinConfirm: String? = null) = call(
+    /** [newFamily] (relay 1.14.0): the child gets its own family, never a sibling's. */
+    fun claimPairing(
+        sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = null, pinConfirm: String? = null,
+        newFamily: Boolean = false
+    ) = call(
         "POST", "/pairing/$sid/claim",
         JSONObject().put("code", code).apply {
             if (wrappedFamilyKey != null) put("wrappedFamilyKey", wrappedFamilyKey)
             if (pinProof != null) put("pinProof", pinProof)
             if (pinConfirm != null) put("pinConfirm", pinConfirm)
+            if (newFamily) put("newFamily", true)
         }
     )
     fun pairingState(sid: String) = call("GET", "/pairing/$sid")
@@ -173,8 +178,13 @@ class RelayApi(
     fun backups() = call("GET", "/accounts/backups")
     fun putBackup(familyId: String, blob: String, verifier: String) =
         call("PUT", "/accounts/backups/$familyId", JSONObject().put("blob", blob).put("verifier", verifier))
-    fun restore(familyId: String, proof: String) =
-        call("POST", "/accounts/restore", JSONObject().put("familyId", familyId).put("proof", proof))
+    /** [addFamily] (relay 1.14.0): this phone may already be in other families (one per child). */
+    fun restore(familyId: String, proof: String, addFamily: Boolean = false) = call(
+        "POST", "/accounts/restore",
+        JSONObject().put("familyId", familyId).put("proof", proof).apply { if (addFamily) put("addFamily", true) }
+    )
+    /** 1.14.0: the parent removed this child on its phone. */
+    fun deleteBackup(familyId: String) = call("DELETE", "/accounts/backups/$familyId")
     fun deleteAccount() = call("DELETE", "/accounts/me")
 }
 

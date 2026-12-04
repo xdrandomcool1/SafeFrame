@@ -212,6 +212,108 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       expect(await store.messagesSince(familyId, 'none', 0, 10)).toHaveLength(0);
     });
 
+    describe('several children, one family each (1.14.0)', () => {
+      async function dev(platform: 'ios' | 'android' = 'android') {
+        const d = newDevice();
+        await register(app, d, platform);
+        return d;
+      }
+      async function devices(n: number) {
+        const out: TestDevice[] = [];
+        for (let i = 0; i < n; i++) out.push(await dev());
+        return out;
+      }
+
+      it('gives every child its own family; siblings cannot reach each other', async () => {
+        const parent = await dev('ios');
+        const anna = await dev();
+        const bence = await dev();
+        const fa = await pair(app, anna, parent, true);
+        const fb = await pair(app, bence, parent, true);
+        expect(fa).not.toBe(fb);
+        expect((await store.familiesOf(parent.id)).map((f) => f.familyId)).toEqual([fa, fb]);
+        expect((await store.members(fb)).map((m) => m.deviceId).sort()).toEqual([bence.id, parent.id].sort());
+        // Anna's phone is not in Bence's family: no mailbox, no member list.
+        expect((await call(anna, 'GET', `/families/${fb}/messages`)).status).toBe(403);
+        expect((await call(anna, 'GET', `/families/${fb}`)).status).toBe(403);
+        const env = envelopeFor(fb, bence.id);
+        expect((await call(bence, 'POST', `/families/${fb}/messages`, env)).status).toBe(201);
+        expect((await call(parent, 'GET', `/families/${fb}/messages`)).json.messages).toHaveLength(1);
+        expect((await call(parent, 'GET', `/families/${fa}/messages`)).json.messages).toHaveLength(0);
+      });
+
+      it('keeps the old behaviour for an older parent app, and refuses it once there are two families', async () => {
+        const parent = await dev('ios');
+        const anna = await dev();
+        const bence = await dev();
+        const cili = await dev();
+        const fa = await pair(app, anna, parent);
+        // One family: an older app still adds the second child into it, exactly as before.
+        expect(await pair(app, bence, parent)).toBe(fa);
+        // Once a newer app has split a child off, an older app cannot pick a family.
+        await pair(app, cili, await dev()); // unrelated family, must not matter
+        const dora = await dev();
+        await pair(app, dora, parent, true);
+        const emil = await dev();
+        const s = await call(emil, 'POST', '/pairing');
+        const old = await call(parent, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, wrappedFamilyKey: 'a2V5' });
+        expect(old.status).toBe(409);
+        expect(old.json.error).toBe('family_required');
+      });
+
+      it('joins the family a child already has (second parent) with the child-supplied key', async () => {
+        const mum = await dev('ios');
+        const dad = await dev('ios');
+        const anna = await dev();
+        const bence = await dev();
+        const fa = await pair(app, anna, mum, true);
+        await pair(app, bence, dad, true);
+        const s = await call(anna, 'POST', '/pairing');
+        expect(s.json.childFamilyId).toBe(fa);
+        const bad = await call(dad, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, wrappedFamilyKey: 'a2V5', newFamily: true });
+        expect(bad.status).toBe(400);
+        const claim = await call(dad, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, newFamily: true });
+        expect(claim.status).toBe(200);
+        expect(claim.json).toMatchObject({ familyId: fa, childSuppliesKey: true });
+        expect((await call(anna, 'POST', `/pairing/${s.json.sid}/confirm`, { wrappedFamilyKey: 'a2V5' })).status).toBe(200);
+        expect((await store.familiesOf(dad.id)).length).toBe(2);
+      });
+
+      it(`caps a parent at ${LIMITS.familiesPerParent} children`, async () => {
+        const parent = await dev('ios');
+        const kids = await devices(LIMITS.familiesPerParent + 1);
+        for (const kid of kids.slice(0, -1)) await pair(app, kid, parent, true);
+        const s = await call(kids.at(-1)!, 'POST', '/pairing');
+        const over = await call(parent, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, wrappedFamilyKey: 'a2V5', newFamily: true });
+        expect(over.status).toBe(409);
+        expect(over.json).toMatchObject({ error: 'too_many_children', max: LIMITS.familiesPerParent });
+        expect((await store.familiesOf(parent.id)).length).toBe(LIMITS.familiesPerParent);
+      });
+
+      it('a child phone is never a parent, whatever the flag says', async () => {
+        const parent = await dev('ios');
+        const anna = await dev();
+        const bence = await dev();
+        await pair(app, anna, parent, true);
+        const s = await call(bence, 'POST', '/pairing');
+        const res = await call(anna, 'POST', `/pairing/${s.json.sid}/claim`, { code: s.json.code, wrappedFamilyKey: 'a2V5', newFamily: true });
+        expect(res.status).toBe(403);
+      });
+
+      it('removing one child deletes only that family', async () => {
+        const parent = await dev('ios');
+        const anna = await dev();
+        const bence = await dev();
+        const fa = await pair(app, anna, parent, true);
+        const fb = await pair(app, bence, parent, true);
+        expect((await call(parent, 'DELETE', `/families/${fb}/members/${bence.id}`)).status).toBe(204);
+        expect((await call(parent, 'DELETE', `/families/${fb}/members/${parent.id}`)).status).toBe(204);
+        expect(await store.members(fb)).toEqual([]);
+        expect((await store.familiesOf(parent.id)).map((f) => f.familyId)).toEqual([fa]);
+        expect((await store.members(fa)).length).toBe(2);
+      });
+    });
+
     describe('parent account (Google) and code-locked backup', () => {
       const proof = 'cHJvb2YtcHJvb2YtcHJvb2YtcHJvb2YtcHJvb2YtMDE'; // 32 bytes, base64url
       const verifier = createHash('sha256').update(Buffer.from(proof, 'base64url')).digest('base64url');
@@ -257,6 +359,57 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
         expect(members.map((m) => m.deviceId).sort()).toEqual([child.id, fresh.id].sort());
         expect(members.find((m) => m.deviceId === fresh.id)?.role).toBe('PARENT');
         expect(members.some((m) => m.deviceId === parent.id)).toBe(false);
+      });
+
+      it('restores several children onto one new phone only when the app asks for it (1.14.0)', async () => {
+        const parent = newDevice();
+        const [anna, bence] = [newDevice(), newDevice()];
+        for (const d of [parent, anna, bence]) await register(app, d, 'android');
+        const fa = await pair(app, anna, parent, true);
+        const fb = await pair(app, bence, parent, true);
+        await signIn(parent);
+        for (const f of [fa, fb]) expect((await call(parent, 'PUT', `/accounts/backups/${f}`, { blob: 'c2VhbGVk', verifier })).status).toBe(204);
+
+        const fresh = newDevice();
+        await register(app, fresh, 'ios');
+        expect((await signIn(fresh)).json.backups.map((b: { familyId: string }) => b.familyId).sort()).toEqual([fa, fb].sort());
+        expect((await call(fresh, 'POST', '/accounts/restore', { familyId: fa, proof })).status).toBe(200);
+        // An older app keeps the one-family rule.
+        const old = await call(fresh, 'POST', '/accounts/restore', { familyId: fb, proof });
+        expect(old.status).toBe(409);
+        expect((await call(fresh, 'POST', '/accounts/restore', { familyId: fb, proof, addFamily: true })).status).toBe(200);
+        expect((await store.familiesOf(fresh.id)).map((f) => f.familyId).sort()).toEqual([fa, fb].sort());
+        expect(await store.familiesOf(parent.id)).toEqual([]);
+        // Restoring the same family again is harmless.
+        expect((await call(fresh, 'POST', '/accounts/restore', { familyId: fa, proof, addFamily: true })).status).toBe(200);
+      });
+
+      it('drops one family\'s backup and keeps the others (1.14.0)', async () => {
+        const { parent, familyId } = await backedUpFamily();
+        const kid = newDevice();
+        await register(app, kid, 'android');
+        const other = await pair(app, kid, parent, true);
+        expect((await call(parent, 'PUT', `/accounts/backups/${other}`, { blob: 'c2VhbGVk', verifier })).status).toBe(204);
+        expect((await call(parent, 'DELETE', `/accounts/backups/${other}`)).status).toBe(204);
+        expect((await call(parent, 'GET', '/accounts/backups')).json.backups.map((b: { familyId: string }) => b.familyId)).toEqual([familyId]);
+        // Another account cannot touch it; a device without an account is refused.
+        const stranger = newDevice();
+        await register(app, stranger, 'ios');
+        expect((await call(stranger, 'DELETE', `/accounts/backups/${familyId}`)).status).toBe(403);
+        await signIn(stranger, 'mallory-0987654321');
+        expect((await call(stranger, 'DELETE', `/accounts/backups/${familyId}`)).status).toBe(204);
+        expect((await call(parent, 'GET', '/accounts/backups')).json.backups).toHaveLength(1);
+      });
+
+      it('a child phone cannot restore a family next to its own, even with the flag', async () => {
+        const { familyId } = await backedUpFamily();
+        const kid = newDevice();
+        const other = newDevice();
+        await register(app, kid, 'android');
+        await register(app, other, 'android');
+        await pair(app, kid, other, true);
+        await signIn(kid);
+        expect((await call(kid, 'POST', '/accounts/restore', { familyId, proof, addFamily: true })).status).toBe(409);
       });
 
       it('another Google account sees no backup and cannot restore', async () => {

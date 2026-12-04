@@ -54,14 +54,18 @@ with a secret that exists only in the QR code, so it cannot work the PIN out (do
 The relay ([SafeFrame-Backend](../SafeFrame-Backend)) is a blind mailbox:
 
 - device id (hash of a public key), public keys, platform, push token;
-- family membership (which device ids belong together, parent/child role);
+- family membership (which device ids belong together, parent/child role). Every child has its
+  own family, so with several children the relay also sees that one parent device belongs to
+  several families (at most 8); it never learns names or which child is which;
 - pairing sessions (hashed 6-digit code, 10-minute lifetime, single use);
 - encrypted envelopes (ciphertext + family id, sender id, message id, time), deleted once every
   recipient has fetched them, and at the latest after 7 days.
 
 It stores no names, no minutes, no categories, no text and no IP addresses in its database. Logs
-contain method, route and status only. There are no accounts, no passwords, no analytics, no
-ads and no third-party trackers.
+contain method, route and status only. There are no user accounts or passwords for using the
+apps, no analytics, no ads and no third-party trackers; the only account is the optional Google
+sign-in on a parent phone, which exists solely to restore the family keys on a new phone (see
+"Optional parent account" below).
 
 ## Detection log (debug, off by default)
 

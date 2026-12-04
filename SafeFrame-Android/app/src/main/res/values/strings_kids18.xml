@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.18.0: several children, one family each (docs/PAIRING_PROTOCOL.md §3). -->
+<resources>
+    <string name="kids18_switcher">Melyik gyerek adatait látod</string>
+    <string name="kids18_header">Gyerekek</string>
+    <string name="kids18_footer">Minden gyerek külön, titkosított kapcsolatot kap: a testvérek nem látják egymás helyét és jelzéseit, a korlátok gyerekenként külön állíthatók. A családi PIN mindegyiknél ugyanaz.</string>
+    <string name="kids18_add">Gyerek hozzáadása</string>
+    <plurals name="kids18_count">
+        <item quantity="one">%d gyerek ezen a telefonon</item>
+        <item quantity="other">%d gyerek ezen a telefonon</item>
+    </plurals>
+    <string name="kids18_full">Egy telefonhoz legfeljebb %1$d gyerek tartozhat.</string>
+    <string name="kids18_remove">%1$s eltávolítása</string>
+    <string name="kids18_remove_title">Eltávolítod: %1$s?</string>
+    <string name="kids18_remove_body">%1$s telefonja lekerül erről a telefonról, és a szerveren is megszűnik a kapcsolat. Ha másik szülő is párosította, nála megmarad. A gyerek telefonja az utolsó beállított korlátokkal fut tovább, amíg ott (a PIN-kóddal) nem bontod a párosítást. A többi gyereket ez nem érinti.</string>
+    <string name="kids18_remove_confirm">Eltávolítás</string>
+    <string name="kids18_remove_failed">Nem sikerült, mert a szerver nem érhető el. Próbáld újra, ha van internet.</string>
+    <string name="kids18_shared_title">%1$d gyerek egy közös kapcsolatban</string>
+    <string name="kids18_shared_body">Ezeket a gyerekeket a 2.18.0 előtt párosítottad, ezért közös korlátokat kapnak, és a telefonjaik elvileg egymás adatait is olvashatnák. Bontsd a párosítást a második gyerek telefonján (Beállítások, PIN-kóddal), majd add hozzá újra itt: Beállítások, Gyerek hozzáadása.</string>
+    <string name="kids18_err_relay_old">A SafeFrame szerver régebbi, és a második gyereket az első mellé tenné, közös kulccsal. Biztonsági okból így nem párosítunk. A szervert frissíteni kell (1.14.0 vagy újabb).</string>
+    <string name="kids18_backup_needs_code">A legutóbb hozzáadott gyerek mentéséhez készíts új kódot.</string>
+</resources>

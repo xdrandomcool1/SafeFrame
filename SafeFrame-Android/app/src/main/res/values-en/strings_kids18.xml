@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.18.0: several children, one family each (docs/PAIRING_PROTOCOL.md §3). -->
+<resources>
+    <string name="kids18_switcher">Whose data you see</string>
+    <string name="kids18_header">Children</string>
+    <string name="kids18_footer">Every child gets a separate, encrypted connection: siblings cannot see each other\'s location or signals, and limits are set per child. The family PIN is the same for all of them.</string>
+    <string name="kids18_add">Add a child</string>
+    <plurals name="kids18_count">
+        <item quantity="one">%d child on this phone</item>
+        <item quantity="other">%d children on this phone</item>
+    </plurals>
+    <string name="kids18_full">At most %1$d children per phone.</string>
+    <string name="kids18_remove">Remove %1$s</string>
+    <string name="kids18_remove_title">Remove %1$s?</string>
+    <string name="kids18_remove_body">%1$s\'s phone is removed from this phone and the connection ends on the server too. If another parent paired it, it stays with them. The child\'s phone keeps running with the last limits until you unpair it there (with the PIN). Your other children are not affected.</string>
+    <string name="kids18_remove_confirm">Remove</string>
+    <string name="kids18_remove_failed">That did not work: the server cannot be reached. Try again when you are online.</string>
+    <string name="kids18_shared_title">%1$d children share one connection</string>
+    <string name="kids18_shared_body">You paired these children before 2.18.0, so they share limits, and their phones could in principle read each other\'s data. Unpair on the second child\'s phone (Settings, with the PIN), then add it again here: Settings, Add a child.</string>
+    <string name="kids18_err_relay_old">The SafeFrame server is older and would put the second child next to the first, with a shared key. For safety, pairing stops here. The server needs an update (1.14.0 or newer).</string>
+    <string name="kids18_backup_needs_code">Make a new code to back up the child you added last.</string>
+</resources>

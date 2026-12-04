@@ -20,6 +20,12 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
     var pinVerifier: Data?
     var pinAttempts = 0
     var oldRelay = false
+    // Relay 1.14.0, several children.
+    var childHasFamily = false
+    var separateFamilies = false
+    var claimFamilyId = "f_test"
+    var childSuppliesKey = false
+    var roles: [String: String] = [:]
 
     func send(method: String, url: URL, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         lock.withLock { handle(method: method, url: url, headers: headers, body: body) }
@@ -44,10 +50,14 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
             return json(200, ["messages": messages.filter { $0.cursor > since }.map { ["cursor": $0.cursor, "envelope": $0.envelope] }])
         }
         if method == "POST", path.hasSuffix("/ack") { acked[headers["x-sf-device"]!] = JSONBody(bodyObj).int64("cursor"); return json(200, [:]) }
-        if method == "GET", path.hasPrefix("/families/") { return json(200, ["members": members.map { ["deviceId": $0] }]) }
+        if method == "GET", path.hasPrefix("/families/") {
+            return json(200, ["members": members.map { id -> [String: Any] in roles[id].map { ["deviceId": id, "role": $0] } ?? ["deviceId": id] }])
+        }
         if method == "POST", path.hasSuffix("/pin-params") {
             if oldRelay { return json(404, ["error": "not_found"]) }
-            return json(200, ["salt": Base64URL.encode(pinSalt), "iter": pinIter, "attemptsLeft": 5 - pinAttempts, "childHasFamily": false])
+            var r: [String: Any] = ["salt": Base64URL.encode(pinSalt), "iter": pinIter, "attemptsLeft": 5 - pinAttempts, "childHasFamily": childHasFamily]
+            if separateFamilies { r["separateFamilies"] = true }
+            return json(200, r)
         }
         if method == "POST", path.hasSuffix("/claim") {
             claimBody = bodyObj
@@ -58,7 +68,7 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
                     return json(403, ["error": "wrong_pin", "attemptsLeft": 5 - pinAttempts])
                 }
             }
-            var r: [String: Any] = ["familyId": "f_test", "childSuppliesKey": false, "child": ["deviceId": "child", "x25519Public": childX25519]]
+            var r: [String: Any] = ["familyId": claimFamilyId, "childSuppliesKey": childSuppliesKey, "child": ["deviceId": "child", "x25519Public": childX25519]]
             if !oldRelay { r["pinVerified"] = pinVerifier != nil }
             return json(200, r)
         }

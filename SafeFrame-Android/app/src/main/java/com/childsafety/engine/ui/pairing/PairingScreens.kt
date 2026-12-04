@@ -119,6 +119,7 @@ private fun failureMessage(e: Throwable?): String {
                 PairingProblem.Reason.CHILD_APP_TOO_OLD -> R.string.pairing_err_child_old
                 PairingProblem.Reason.PIN_NOT_VERIFIED -> R.string.pairing_err_pin_unverified
                 PairingProblem.Reason.QR_KEY_MISMATCH -> R.string.pairing_qr_mismatch
+                PairingProblem.Reason.RELAY_TOO_OLD_FOR_CHILDREN -> R.string.kids18_err_relay_old
             }
         )
     }
@@ -127,6 +128,9 @@ private fun failureMessage(e: Throwable?): String {
         return stringResource(R.string.pairing_pin_locked, minutes)
     }
     if (e is RelayException && e.code == "wrong_pin") return stringResource(R.string.pairing_pin_wrong_left, e.attemptsLeft.coerceAtLeast(0))
+    if (e is RelayException && e.code == "too_many_children") {
+        return stringResource(R.string.kids18_full, com.childsafety.engine.core.sync.Household.MAX_CHILDREN)
+    }
     return stringResource(
         when {
             e is RelayException && e.code == "rate_limited" -> R.string.pairing_err_rate
@@ -364,7 +368,8 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         val invite = scanned ?: return@LaunchedEffect
         val api = FamilySync.api ?: return@LaunchedEffect
         failed = false
-        val p = ParentPairing(api, FamilySync.identity, FamilySync.family)
+        // 2.18.0: every child gets a family (and key) of its own (docs/PAIRING_PROTOCOL.md §3).
+        val p = ParentPairing(api, FamilySync.identity, FamilySync.family, newFamily = true)
         val result = withContext(Dispatchers.IO) { runCatching { FamilySync.register(); p.prepare(invite) } }
         val ch = result.getOrElse { fail(it); return@LaunchedEffect }
         session = p
@@ -392,7 +397,8 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                 }
             }
             step = ParentStep.DONE
-            FamilySync.savePairing(secrets)
+            // 2.18.0: the first child exactly as before; another one gets its own slot and is selected.
+            com.childsafety.engine.sync.ParentHousehold.addChild(context, secrets)
             // The child's name goes across; the PIN record keeps both phones in step later.
             withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
             com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)

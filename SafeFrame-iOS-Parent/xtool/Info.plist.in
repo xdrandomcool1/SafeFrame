@@ -43,6 +43,8 @@
     <false/>
     <key>SFApiBaseURL</key>
     <string>@API@</string>
+    <key>SFGoogleClientId</key>
+    <string>@GOOGLE@</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
