@@ -70,11 +70,11 @@ code, without pairing again. Without these ids the button is simply not shown.
    scopes (only the subject id is used). Add yourself as a test user while it is in testing.
 2. **Clients → Create client**, twice:
    - **Web application** "SafeFrame relay" → its client id is `GOOGLE_WEB_CLIENT_ID`.
-   - **Android**, package `com.childsafety.engine`, SHA-1 of the release key
-     `90:9E:02:5F:18:93:C0:21:08:F5:B9:70:A0:F3:D6:D7:86:78:94:05`
-     (`apksigner verify --print-certs SafeFrame-v*.apk`). Nothing to copy from it. The APKs are
-     signed with a key lineage (2.6.0+, "Signing key"): Google checks the **current** signer, the
-     last certificate `apksigner verify --print-certs` lists. Without this client the account
+   - **Android**, package `com.childsafety.engine`, SHA-1 of the **current** release signer
+     `CF:EF:7B:0E:16:14:C9:B6:FD:E8:27:A8:43:DF:BB:C7:88:B5:70:E9`
+     (`apksigner verify --print-certs SafeFrame-v*.apk`, checked on 2.18.2). Nothing to copy from
+     it. The APKs are signed with a key lineage (2.6.0+, "Signing key"); `90:9E:02:5F:…:94:05` is
+     the first key of the lineage and does **not** work here. Without this client the account
      picker fails on Android with a developer error even though the web id is right.
    - **iOS** (SafeFrame Szülő 1.5.0+), bundle id `com.childsafety.parent`, no App Store id or team
      needed. Its client id (`<number>-<…>.apps.googleusercontent.com`) is `GOOGLE_IOS_CLIENT_ID`.
