@@ -2,7 +2,7 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.18.1-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.18.2-blue.svg?style=flat)](#kiadás)
 [![Relé](https://img.shields.io/badge/Rel%C3%A9-1.14.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
@@ -55,6 +55,11 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+## Újdonságok a 2.18.2-ben
+
+- **Belépés Google-lel** bekapcsolva a kiadott Android appban: a szülő a beállításokban összekötheti a családot a Google-fiókjával, és egy új telefonon a 12 karakteres visszaállító kóddal visszakapja az összes gyereket. A relé `GOOGLE_CLIENT_IDS` listája a webes és az iOS klienst is tartalmazza.
+- Kódváltozás nincs a 2.18.1-hez képest, csak a build kapja meg a Google webes kliens azonosítóját. Részletek: [docs/CHANGES_2.18.2.md](docs/CHANGES_2.18.2.md)
 
 ## Újdonságok a 2.18.1-ben
 
