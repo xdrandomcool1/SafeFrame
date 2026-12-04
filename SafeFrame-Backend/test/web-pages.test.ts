@@ -66,7 +66,9 @@ function fakeDocument(html: string) {
     const attrs = m[1]!;
     const cls = /\bclass="([^"]*)"/.exec(attrs)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
     const aria = /\baria-disabled="([^"]*)"/.exec(attrs)?.[1];
-    byId.set(m[2]!, new FakeElement(m[2]!, cls, aria ? { 'aria-disabled': aria } : {}));
+    const node = new FakeElement(m[2]!, cls, aria ? { 'aria-disabled': aria } : {});
+    node.hidden = /(?:^|\s)hidden(?=[\s=]|$)/.test(attrs);
+    byId.set(m[2]!, node);
   }
   return {
     byId,
@@ -249,7 +251,7 @@ describe('/admin upload (relay 1.13.0)', () => {
 const INDEX_HTML = readFileSync(join(web, 'index.html'), 'utf8');
 const SITE_JS = readFileSync(join(web, 'static', 'site.js'), 'utf8');
 
-function bootSite(answer: (path: string) => Answer) {
+function bootSite(answer: (path: string, init?: { method?: string }) => Answer) {
   const { byId, document } = fakeDocument(INDEX_HTML);
   byId.get('build-chip')!.textContent = 'Android';
   // No `html.motion`: the choreography stays off, only the release data loads.
@@ -257,7 +259,7 @@ function bootSite(answer: (path: string) => Answer) {
   runInNewContext(SITE_JS, {
     window,
     document,
-    fetch: (path: string) => respond(answer(path)),
+    fetch: (path: string, init?: { method?: string }) => respond(answer(path, init)),
     Math,
     Error,
     String,
@@ -292,5 +294,46 @@ describe('download page release data (relay 1.13.0)', () => {
     expect(el('version').textContent).toBe('2.17.0');
     expect(el('build-chip').textContent).toBe('v2.17.0');
     expect(el('meta').textContent).toContain('build 70');
+  });
+});
+
+describe('the "Próbáld ki" button (relay 1.14.2)', () => {
+  const release = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
+
+  it('starts hidden in the page itself, so it never shows without the demo', () => {
+    expect(INDEX_HTML).toMatch(/<a class="btn btn--glass" id="try-demo" href="\/demo" hidden/);
+  });
+
+  it('shows once /demo answers a HEAD request', async () => {
+    const methods: string[] = [];
+    const el = bootSite((path, init) => {
+      if (path !== '/demo') return release(path);
+      methods.push(init?.method ?? 'GET');
+      return { status: 200 };
+    });
+    await settle();
+    expect(methods).toEqual(['HEAD']);
+    expect(el('try-demo').hidden).toBe(false);
+  });
+
+  it.each([
+    ['no demo on this relay (404)', { status: 404 } as Answer],
+    ['a server error (500)', { status: 500 } as Answer],
+    ['an unreachable server', 'offline' as const],
+  ])('stays hidden on %s', async (_name, answer) => {
+    const el = bootSite((path) => (path === '/demo' ? answer : release(path)));
+    await settle();
+    expect(el('try-demo').hidden).toBe(true);
+  });
+});
+
+describe('Gyakori kérdések (relay 1.14.2)', () => {
+  it('is reachable from the header and answers without JavaScript', () => {
+    expect(INDEX_HTML).toContain('<a href="#gyik">Kérdések</a>');
+    expect(INDEX_HTML).toContain('<section class="faq" id="gyik"');
+    const questions = INDEX_HTML.match(/<details class="qa"/g) ?? [];
+    expect(questions.length).toBeGreaterThanOrEqual(6);
+    // Every question has a summary and an answer; nothing in the section needs a script.
+    expect((INDEX_HTML.match(/<summary>/g) ?? []).length).toBe(questions.length);
   });
 });

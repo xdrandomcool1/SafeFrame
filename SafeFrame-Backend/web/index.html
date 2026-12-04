@@ -44,6 +44,8 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.9-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></symbol>
     <symbol id="i-waves" viewBox="0 0 24 24"><path d="M4.2 8.5a7 7 0 0 0 0 7M19.8 8.5a7 7 0 0 1 0 7M1.8 6.5a10.5 10.5 0 0 0 0 11M22.2 6.5a10.5 10.5 0 0 1 0 11"/></symbol>
@@ -64,6 +66,7 @@
       <a href="#vedelem">Védelem</a>
       <a href="#hogyan">Hogyan működik</a>
       <a href="#csalad">Családi keret</a>
+      <a href="#gyik">Kérdések</a>
       <a href="#letoltes">Letöltés</a>
     </nav>
     <span class="chip" id="build-chip">Android</span>
@@ -97,7 +100,10 @@
         </p>
         <div class="hero__cta a-rise" style="--d:4">
           <a class="btn btn--terra" href="#letoltes" data-magnetic>Letöltés Androidra</a>
-          <a class="link-arrow" href="#hogyan">Hogyan működik? <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <!-- The interactive demo (/demo). Hidden until site.js has seen /demo answer, so the
+               button never leads to a 404; without JavaScript it simply stays hidden. -->
+          <a class="btn btn--glass" id="try-demo" href="/demo" hidden data-magnetic><svg aria-hidden="true"><use href="#i-play"/></svg>Próbáld ki</a>
+          <a class="link-arrow hero__how" href="#hogyan">Hogyan működik? <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
       </div>
 
@@ -288,6 +294,81 @@
       </div>
 
       <p class="container fam__note">A két telefon között minden kérés és jelzés végponttól végpontig titkosítva megy.</p>
+    </div>
+  </section>
+
+  <!-- Gyakori kérdések: plain <details>, so every answer opens without JavaScript and with the
+       keyboard. The answers only say what the code does today (see GEMINI.md). -->
+  <section class="faq" id="gyik" data-theme="dark" aria-labelledby="faq-title">
+    <div class="container faq__in">
+      <div class="faq__head">
+        <p class="label rv">Gyakori kérdések</p>
+        <h2 id="faq-title" class="faq__title words">
+          <span class="w"><span style="--w:0">Amit</span></span>
+          <span class="w"><span style="--w:1">a</span></span>
+          <span class="w"><span style="--w:2">szülők</span></span>
+          <span class="w"><span style="--w:3">kérdezni</span></span>
+          <span class="w"><span style="--w:4">szoktak.</span></span>
+        </h2>
+        <p class="faq__lede rv" style="--d:1">Ha valamire itt nem találsz választ, az <a href="/adatvedelem">adatvédelmi oldal</a> pontosan leírja, mi megy át a szerveren, és mi nem.</p>
+      </div>
+
+      <div class="faq__list">
+        <details class="qa" open>
+          <summary><span>Látja a szülő, mit néz a gyerek?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Nem. A képernyőt a gyerek telefonja elemzi, a képkocka csak a memóriában van, és elemzés után eldobja. Képet vagy képernyőképet nem küld senkinek.</p>
+            <p>Hozzád annyi jut el, hogy ma hányszor takart. Ha a billentyűzet szólt egy üzenetnél, a jelzés témája és súlyossága, a szöveg soha.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Titokban fut a gyerek telefonján?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Nem. A képernyővédelem alapból ki van kapcsolva. Bekapcsoláskor az Android minden alkalommal engedélyt kér, és amíg fut, a gyerek egy értesítésben látja. A SafeFrame arra készült, hogy megbeszéljétek, ne arra, hogy elrejtsétek.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Ki tudja kapcsolni a gyerek?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Az appon belül a leállítás a családi PIN-hez kötött. Az Android viszont a képernyőrögzítést és a törlésvédelmet a rendszerből mindig engedi leállítani, ezt nem rejtjük el.</p>
+            <p>Ha ez a telefon használata közben történik, értesítést kapsz („Leállt a képernyővédelem” vagy „Törlésvédelem kikapcsolva”), a gyerek telefonja pedig emlékeztet, hogy engedélyezze újra.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Mi van, ha nincs internet?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>A takarás a telefonon fut, internet nélkül is működik, és a napi keretet is a gyerek telefonja tartja. A kérések és jelzések akkor érnek át, amikor újra van kapcsolat.</p>
+            <p>Ha közben több időt adnál, a gyerek telefonján, a PIN-nel védett szülői nézetben helyben is adhatsz +15 percet.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Mennyire meríti az akkumulátort?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Mozgó képnél másodpercenként 5 képkockát néz (görgetés közben 8-at, de akkumulátorkímélő módban nem gyorsít), álló képnél 2-t, és amin nem változott semmi, azt nem elemzi újra. Azt is te döntöd el, melyik appokban és milyen gyakran nézzen.</p>
+            <p>A fogyasztás telefononként más. Minden telefonra érvényes, mért számot ezért nem ígérünk.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Milyen telefonokon működik?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>A gyerek telefonjára Android 10 vagy újabb kell. A letölthető fájl minden elterjedt Android-processzorra jó.</p>
+            <p>Szülőként ugyanezt az appot használhatod Android-telefonon, vagy iPhone-on (iOS 26+) a külön szülői appot, ami most még csak <a href="#iphone">oldalra töltéssel</a> telepíthető.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Több gyereket is kezelhetek?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Igen. Egy szülői telefon legfeljebb nyolc gyereket kezel, mindegyiket külön családként, saját titkosítási kulccsal. A gyerekek egymás adatait nem látják.</p>
+          </div>
+        </details>
+        <details class="qa">
+          <summary><span>Mit tud rólunk a szerver?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="qa__a">
+            <p>Annyit, amennyi a két telefon összekötéséhez kell: eszközazonosítókat, kulcsokat és titkosított üzeneteket, amiket nem tud elolvasni. Nincs benne név, perc, szöveg vagy IP-cím, és nincs fiók sem, hacsak a szülő be nem kapcsolja a Google-mentést.</p>
+            <p><a class="link-arrow link-arrow--light" href="/adatvedelem">Részletesen az adatvédelmi oldalon <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+          </div>
+        </details>
+      </div>
     </div>
   </section>
 

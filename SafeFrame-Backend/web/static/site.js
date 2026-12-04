@@ -253,6 +253,17 @@
     svg.classList.add('ready');
   }
 
+  // ================================================================ the demo button
+  // "Próbáld ki" links to the interactive demo at /demo. It starts hidden and shows only once
+  // /demo answers, so a relay without the demo never sends a visitor to a 404.
+  function probeDemo() {
+    var link = el('try-demo');
+    if (!link) return;
+    fetch('/demo', { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) { if (r.ok) link.hidden = false; })
+      .catch(function () { /* stays hidden */ });
+  }
+
   // ================================================================ choreography
   function startMotion() {
     var root = document.documentElement;
@@ -488,6 +499,7 @@
   }
 
   loadRelease();
+  probeDemo();
   // The connectors are drawn with or without motion; they follow every layout change.
   connectors();
   window.addEventListener('resize', connectors);

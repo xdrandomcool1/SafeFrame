@@ -250,7 +250,11 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   and then request no frame; the scroll cue pulses three times. Icons and the link preview:
   `static/favicon.svg`, `apple-touch-icon.png`, `og-image.jpg` (`scripts/render-web-images.mjs`).
   Browser-side behaviour of `/admin` and the download page is covered by `test/web-pages.test.ts`
-  (a fake DOM, no browser).
+  (a fake DOM, no browser). Relay 1.14.2 added a "Gyakori kérdések" section (`#gyik`, plain
+  `<details>`, no script; answers only state what the code does) between the family section and
+  the download, a shorter phone hero (arch and phone on the first screen at 390 × 844), and a
+  "Próbáld ki" button to `/demo` that starts `hidden` and is shown only after `HEAD /demo` answers
+  2xx, so the page never links to a missing demo.
 - **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
   `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
   serves the all-ABI APK.
