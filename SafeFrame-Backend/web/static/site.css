@@ -839,6 +839,9 @@ a { color: inherit; }
 .note-card--green p { color: var(--text-2); }
 .link-arrow--light { color: var(--text); }
 
+/* The iPhone note: label and title on the left, the text on the right, like .verify. */
+.note-card--wide { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 12px 40px; }
+.note-card--wide > div > p:first-child { margin-top: 0; }
 .verify { margin-top: 20px; border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 24px 40px; }
 .verify__head p { font-size: 15px; color: var(--ink-2); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -846,7 +849,7 @@ th, td { text-align: left; padding: 11px 8px; border-bottom: 1px solid var(--lin
 th { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .mono, td code { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); word-break: break-all; }
 
-@media (max-width: 860px) { .dl__grid, .dl__pair, .verify { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .dl__grid, .dl__pair, .verify, .note-card--wide { grid-template-columns: 1fr; } }
 
 /* =============================== 04 / Az utolsó réteg (light) =============================== */
 

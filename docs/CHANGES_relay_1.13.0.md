@@ -28,6 +28,9 @@ folder is part of the image, so the fixes reach the public site only with a rela
 - **Icons and link preview.** `favicon.svg` (the site's brand mark), `apple-touch-icon.png`,
   `og-image.jpg` (1200×630) and `og:` / `twitter:` tags on `/` and `/adatvedelem`; the icon on the
   plain pages. Regenerate the rasters with `node scripts/render-web-images.mjs`.
+- **iPhone parent app on the download page.** A card says what is true today: there is a parent app
+  for iPhone (iOS 26+), it is not in the App Store and cannot be downloaded from the page, it is
+  sideloaded and the free signature lasts 7 days, and the child's phone is always Android.
 - **One look.** `/admin`, `/allapot`, the no-release page and the "upload is off" page moved from
   the navy `style.css` to `plain.css` (the landing page's forest tokens, Inter, no motion).
   `style.css` and the Instrument Serif fonts only it used are deleted. The telemetry page keeps
