@@ -186,6 +186,40 @@ object SkinTone {
     /** [isSkin] on a packed ARGB pixel. */
     fun isSkin(argb: Int): Boolean = isSkin((argb shr 16) and 0xFF, (argb shr 8) and 0xFF, argb and 0xFF)
 
+    /** 3.0.0 skin rule ([ratio]): the share of skin samples. The `skinRule: 1` kill switch. */
+    const val RULE_STRICT = 1
+    /** 3.1.0 skin rule ([ratioFair]), the default: only confidently non-skin colour can drop a box. */
+    const val RULE_FAIR = 2
+
+    /** Dark path ([isDarkSkin]): luma range. Under 12 is black, from 100 the [isSkin] box decides. */
+    const val DARK_MIN_Y = 12
+    const val DARK_MAX_Y = 100
+    /** Dark path: least channel spread, absolute and as a share of the red channel (percent). */
+    const val DARK_MIN_CHROMA = 6
+    const val DARK_REL_CHROMA_PCT = 12
+    /** Dark path: hue window of a warm (r >= g >= b) sample, in degrees. Skin sits at ~15..30. */
+    const val DARK_HUE_MIN = 4
+    const val DARK_HUE_MAX = 52
+
+    /**
+     * 3.1.0: skin in the dark. Cb/Cr shrink towards 128 with the brightness, so the fixed [isSkin]
+     * box misses the darkest skin tones and any skin in shadow (Monk Skin Tone 9 and 10 never pass
+     * it, 7 and 8 fail in shade). Here the test is relative to the brightness: a warm channel order
+     * (r >= g >= b), a spread of at least [DARK_REL_CHROMA_PCT] % of the red channel and a hue
+     * in [DARK_HUE_MIN]..[DARK_HUE_MAX] degrees. Dark wood and dark hair pass too; that only keeps
+     * a box the model already flagged (the safe side). Neutral and cool darks (#121212, navy,
+     * Material dark surfaces) do not.
+     */
+    fun isDarkSkin(r: Int, g: Int, b: Int): Boolean {
+        if (r < g || g < b) return false
+        val y = luma(r, g, b)
+        if (y < DARK_MIN_Y || y >= DARK_MAX_Y) return false
+        val chroma = r - b
+        if (chroma < DARK_MIN_CHROMA || chroma * 100 < r * DARK_REL_CHROMA_PCT) return false
+        val hue60 = (g - b) * 60
+        return hue60 >= DARK_HUE_MIN * chroma && hue60 <= DARK_HUE_MAX * chroma
+    }
+
     /**
      * Share of skin samples in the box [x0, x1) x [y0, y1) of [pixels] (ARGB rows of [stride]),
      * sampled on a [GRID] x [GRID] grid of cell centres. The caller clamps the box to the image.
@@ -218,6 +252,55 @@ object SkinTone {
         if (gray > MAX_GRAY * total) return -1f
         return skin.toFloat() / total
     }
+
+    /**
+     * 3.1.0 fair skin share (the default, [RULE_FAIR]): the share of samples that are *not
+     * confidently something else*. Skin ([isSkin] or [isDarkSkin]), gray and undecided samples all
+     * count; only chromatic, clearly non-skin samples (a blue or red shirt, coloured text cards,
+     * sky, grass) count against the box. So [MaskRules.decide] drops a box for its colour only
+     * when at least 1 - minSkin of it is clearly not skin.
+     *
+     * Why: [ratio] counts a sample as skin only inside a fixed YCbCr box, so it missed the lightest
+     * and the darkest skin tones (synthetic Monk Skin Tone swatches, 65 % of a box over 10
+     * backgrounds, 6 light levels, 4 colour casts: 29 % of correct boxes dropped, MST 1-2 and 9-10
+     * about half; with this rule 2.7 %, and 0 % in neutral light; tools/eval/skin_fairness.py).
+     * Coloured shirts, sky and grass are still dropped. On 150 generated harmless screens in 8
+     * looks (plain, gray, sepia, warm, cool, inverted, rotated, dim) it added 1 false mask in
+     * 1 200 (tools/eval/benign_eval.py --transform). The same -1 as [ratio] when
+     * more than [MAX_GRAY] of the samples are gray, so [MaskRules.SKIP_FLAT] keeps its meaning.
+     */
+    fun ratioFair(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w <= 0 || h <= 0) return -1f
+        var notSkin = 0
+        var gray = 0
+        for (j in 0 until GRID) {
+            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = y * stride
+            for (i in 0 until GRID) {
+                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
+                val px = pixels[row + x]
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                val chroma = max(r, max(g, b)) - min(r, min(g, b))
+                when {
+                    chroma < GRAY_SPREAD -> gray++
+                    chroma < MIN_SKIN_CHROMA -> Unit // undecided: not evidence against skin
+                    isSkin(r, g, b) || isDarkSkin(r, g, b) -> Unit
+                    else -> notSkin++
+                }
+            }
+        }
+        val total = GRID * GRID
+        if (gray > MAX_GRAY * total) return -1f
+        return (total - notSkin).toFloat() / total
+    }
+
+    /** The skin share of [rule] ([RULE_STRICT] or [RULE_FAIR]); one branch, no allocation. */
+    fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float =
+        if (rule == RULE_STRICT) ratio(pixels, stride, x0, y0, x1, y1) else ratioFair(pixels, stride, x0, y0, x1, y1)
 
     /**
      * Centre-weighted skin share (2.8.0, idea 64): the same [GRID] x [GRID] grid as [ratio], but
@@ -384,7 +467,19 @@ data class DetectionTuning(
      * 2.18.3: mean luma difference (0..255) of the ring around a held plate over which the hold
      * ends (the content around it changed). Held inside [MIN_RING_TOLERANCE]..[MAX_RING_TOLERANCE].
      */
-    val ringTolerance: Int = PlateMemory.RING_TOLERANCE
+    val ringTolerance: Int = PlateMemory.RING_TOLERANCE,
+    /**
+     * 3.1.0: which skin share the detector measures: [SkinTone.RULE_FAIR] (default, only
+     * confidently non-skin colour drops a box) or [SkinTone.RULE_STRICT] (the 3.0.0 share, the
+     * kill switch `"skinRule": 1`). Anything else takes the default.
+     */
+    val skinRule: Int = SkinTone.RULE_FAIR,
+    /**
+     * 3.1.0: how many earlier analysed frames may confirm a weak detection ([TemporalConfirm]).
+     * 2 (default) = "2 of the last 3 frames"; 1 = only the previous frame, the 3.0.0 rule and the
+     * kill switch `"confirmWindow": 1`. Held inside 1..[TemporalConfirm.MAX_WINDOW].
+     */
+    val confirmWindow: Int = TemporalConfirm.DEFAULT_WINDOW
 ) {
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
     fun boost(app: String, cls: Int): Float {
@@ -406,7 +501,9 @@ data class DetectionTuning(
             appBoost = AppRules.clamp(appBoost),
             maxArea = if (maxArea.isNaN()) SizeRule.MAX_AREA else maxArea.coerceIn(MIN_HUGE_AREA, MAX_HUGE_AREA),
             holdMaxMs = holdMaxMs.coerceIn(0L, MAX_HOLD_MS),
-            ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE)
+            ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE),
+            skinRule = if (skinRule == SkinTone.RULE_STRICT || skinRule == SkinTone.RULE_FAIR) skinRule else SkinTone.RULE_FAIR,
+            confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW)
         )
     }
 
@@ -628,6 +725,13 @@ object MaskRules {
  * frame false alarms (a pattern, a blur, a scroll) then never flash a plate. Strong detections and
  * bare genitalia/anus at [MaskRules.EXPLICIT_ALWAYS]+ are masked at once, as before.
  *
+ * 3.1.0, "2 of the last 3": with a window of 2 ([DEFAULT_WINDOW]) either of the two previous
+ * analysed frames confirms. A borderline score that dips under its threshold on every other frame
+ * (A, -, A, -) was never masked with the previous frame alone; now it is from its second hit on.
+ * A detection the model sees on consecutive frames is masked exactly as early as before (second
+ * analysed frame: 200 ms at 5 FPS). Measured on 150 scrolled harmless sequences (8 frames each):
+ * plates on 61 of 1 200 frames instead of 60 (tools/eval/confirm_sim.py). Window 1 = 3.0.0.
+ *
  * Frames further apart than [MAX_GAP_MS] do not confirm each other. Fixed arrays, no allocation.
  * Not thread-safe: one instance per detector, called from its analysis thread.
  */
@@ -635,6 +739,10 @@ class TemporalConfirm(private val capacity: Int = 64) {
     companion object {
         const val DEFAULT_MARGIN = 0.15f
         const val MATCH_IOU = 0.30f
+        /** 3.1.0: earlier analysed frames that may confirm (2 = "2 of the last 3"). */
+        const val DEFAULT_WINDOW = 2
+        /** Most earlier frames kept (the arrays below hold this many). */
+        const val MAX_WINDOW = 2
         /**
          * Longer than the gap between two *analysed* frames. The slowest scan frequency is one
          * frame every 2 s; on a static screen the 2.8.0 forced rescan makes that 4 s (2.14.1:
@@ -676,6 +784,13 @@ class TemporalConfirm(private val capacity: Int = 64) {
     private var prevCount = 0
     private var prevAt = Long.MIN_VALUE
 
+    // 3.1.0: the frame before the previous one, for the "2 of the last 3" window.
+    private var prev2L = FloatArray(capacity); private var prev2T = FloatArray(capacity)
+    private var prev2R = FloatArray(capacity); private var prev2B = FloatArray(capacity)
+    private var prev2Part = IntArray(capacity)
+    private var prev2Count = 0
+    private var prev2At = Long.MIN_VALUE
+
     private var curL = FloatArray(capacity); private var curT = FloatArray(capacity)
     private var curR = FloatArray(capacity); private var curB = FloatArray(capacity)
     private var curPart = IntArray(capacity)
@@ -687,6 +802,7 @@ class TemporalConfirm(private val capacity: Int = 64) {
         curCount = 0
         curAt = now
         if (prevAt == Long.MIN_VALUE || now - prevAt > MAX_GAP_MS) prevCount = 0
+        if (prev2At == Long.MIN_VALUE || now - prev2At > MAX_GAP_MS) prev2Count = 0
     }
 
     /**
@@ -694,12 +810,20 @@ class TemporalConfirm(private val capacity: Int = 64) {
      * same box moved by a scroll: about the same size, at most one box height up or down and a
      * quarter width sideways. At 2 FPS a scrolled image no longer overlaps itself enough for IoU.
      */
-    fun seenBefore(cls: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+    fun seenBefore(cls: Int, l: Float, t: Float, r: Float, b: Float, window: Int = 1): Boolean {
         val part = part(cls)
         for (i in 0 until prevCount) {
             if (prevPart[i] != part) continue
             if (DetectionMath.iou(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b) >= MATCH_IOU) return true
             if (scrolled(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b)) return true
+        }
+        if (window < 2) return false
+        // 3.1.0: the frame before the previous one (same tests). A scroll over two frames can move
+        // a box twice as far, so the scroll test is the plain one: it stays the conservative side.
+        for (i in 0 until prev2Count) {
+            if (prev2Part[i] != part) continue
+            if (DetectionMath.iou(prev2L[i], prev2T[i], prev2R[i], prev2B[i], l, t, r, b) >= MATCH_IOU) return true
+            if (scrolled(prev2L[i], prev2T[i], prev2R[i], prev2B[i], l, t, r, b)) return true
         }
         return false
     }
@@ -714,11 +838,14 @@ class TemporalConfirm(private val capacity: Int = 64) {
 
     /** Ends the frame: it becomes "the previous frame" (arrays swapped, nothing allocated). */
     fun end() {
-        var x = prevL; prevL = curL; curL = x
-        x = prevT; prevT = curT; curT = x
-        x = prevR; prevR = curR; curR = x
-        x = prevB; prevB = curB; curB = x
-        val p = prevPart; prevPart = curPart; curPart = p
+        // 3.1.0: three sets rotate, prev2 <- prev <- cur <- (old prev2's arrays). No allocation.
+        var x = prev2L; prev2L = prevL; prevL = curL; curL = x
+        x = prev2T; prev2T = prevT; prevT = curT; curT = x
+        x = prev2R; prev2R = prevR; prevR = curR; curR = x
+        x = prev2B; prev2B = prevB; prevB = curB; curB = x
+        val p = prev2Part; prev2Part = prevPart; prevPart = curPart; curPart = p
+        prev2Count = prevCount
+        prev2At = prevAt
         prevCount = curCount
         prevAt = curAt
         curCount = 0
@@ -727,19 +854,24 @@ class TemporalConfirm(private val capacity: Int = 64) {
     /** A frame where nothing was analysed (inference failed): forget the previous one. */
     fun reset() {
         prevCount = 0
+        prev2Count = 0
         curCount = 0
         prevAt = Long.MIN_VALUE
+        prev2At = Long.MIN_VALUE
     }
 
     /**
      * Whether a detection that [MaskRules.decide] would mask must wait for a second frame.
      * [threshold] is the effective threshold (class + app boost + size rule).
      */
-    fun mustWait(cls: Int, score: Float, threshold: Float, margin: Float, l: Float, t: Float, r: Float, b: Float): Boolean {
+    fun mustWait(
+        cls: Int, score: Float, threshold: Float, margin: Float, l: Float, t: Float, r: Float, b: Float,
+        window: Int = 1
+    ): Boolean {
         if (margin <= 0f) return false
         if (MaskRules.isExplicitExposed(cls) && score >= MaskRules.EXPLICIT_ALWAYS) return false
         if (score >= threshold + margin) return false
-        return !seenBefore(cls, l, t, r, b)
+        return !seenBefore(cls, l, t, r, b, window)
     }
 }
 

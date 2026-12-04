@@ -7,9 +7,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.net.Uri
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.res.ResourcesCompat
+import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
 
 /**
@@ -53,6 +55,19 @@ class FullScreenBlockView(context: Context) : View(context) {
     private var subTitleText = context.getString(R.string.block_overlay_subtitle)
     private var instructionText = ""
     private val buttonText = context.getString(R.string.block_overlay_home)
+    // 3.0.0 (research plan, the Instagram / Apple pattern): a second way out that is not "go
+    // away" but "tell someone", and the free helpline as one quiet line. Static, nothing moves.
+    private val helpText = context.getString(R.string.block_overlay_help)
+    private val helplineText = context.getString(R.string.block_overlay_helpline)
+    private val helpBounds = RectF()
+    private val helplineBounds = RectF()
+    private val helpStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x8C, 0xF1, 0xED, 0xE3); style = Paint.Style.STROKE; strokeWidth = 1.2f * dp
+    }
+    private val helpTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink; textSize = 16 * dp; textAlign = Paint.Align.CENTER
+        typeface = runCatching { Typeface.create(inter, 600, false) }.getOrNull() ?: Typeface.DEFAULT_BOLD; trySetVariation("'wght' 600")
+    }
 
     private val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = terra; style = Paint.Style.FILL }
 
@@ -91,20 +106,34 @@ class FullScreenBlockView(context: Context) : View(context) {
         canvas.drawRoundRect(buttonBounds, btnH / 2, btnH / 2, buttonBgPaint)
         val fm = buttonTextPaint.fontMetrics
         canvas.drawText(buttonText, cx, buttonBounds.centerY() - (fm.ascent + fm.descent) / 2, buttonTextPaint)
+
+        val helpTop = buttonBounds.bottom + 12 * dp
+        helpBounds.set(cx - btnW / 2f, helpTop, cx + btnW / 2f, helpTop + btnH)
+        canvas.drawRoundRect(helpBounds, btnH / 2, btnH / 2, helpStrokePaint)
+        val hfm = helpTextPaint.fontMetrics
+        canvas.drawText(helpText, cx, helpBounds.centerY() - (hfm.ascent + hfm.descent) / 2, helpTextPaint)
+
+        val lineY = helpBounds.bottom + 30 * dp
+        canvas.drawText(helplineText, cx, lineY, subTitlePaint)
+        // A finger-sized target around the one line (48 dp tall).
+        helplineBounds.set(cx - btnW / 2f, lineY - 30 * dp, cx + btnW / 2f, lineY + 18 * dp)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP && buttonBounds.contains(event.x, event.y)) {
-            try {
-                context.startActivity(
-                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } catch (_: Exception) {
-            }
-            onDismissRequested?.invoke()
-            return true
+        if (event.action != MotionEvent.ACTION_UP) return true // the content underneath stays untouchable
+        val target = when {
+            buttonBounds.contains(event.x, event.y) -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            // "Szólok valakinek": SafeFrame's "Ma" has the SOS row and the Kék Vonal.
+            helpBounds.contains(event.x, event.y) -> Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            helplineBounds.contains(event.x, event.y) -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:116111"))
+            else -> return true
         }
-        return true // the content underneath stays untouchable
+        try {
+            context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+        onDismissRequested?.invoke()
+        return true
     }
 }
 

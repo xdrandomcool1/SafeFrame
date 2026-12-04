@@ -608,3 +608,44 @@ Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
   towards online; `OfflineNotice`); iOS `OfflineNotice` on `model.offline`.
 - **iOS.** `sfPageBackground` uses the hard top scroll edge; ChildPhoneScreen status words do not wrap.
 - **CI.** `android-check.yml` compiles and unit-tests `claude/**` branches without a local SDK.
+
+## 29. Unprotected use, calmer choices, signal guide (v3.0.0, iOS parent 1.7.0)
+
+Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
+
+- **Unprotected use.** `core/family/UnprotectedUse.kt` (`UnprotectedUseWatch`, `UnprotectedUseTest`)
+  fed by `UsageGuardService.countCoverage`: 2 min of screen-on use without the wanted protection
+  -> one SCREEN_PROTECTION_OFF (MEDIUM) per episode, unless `MediaProjectionService` already
+  recorded one for the same stop. This is the answer to Android 15 QPR1+ stopping the capture on
+  lock; do not "fix" it by restarting the projection (impossible without consent).
+- **Keyboard.** "Átírom" (close, not acknowledged) / "Mégis elküldöm" (acknowledge, send only in an
+  IME SEND field); the Enter gate checks `isAcknowledged()`, not the nudge's visibility. Self-harm
+  adds ACTION_DIAL to 116111.
+- **Covers.** `MaskPlateView` second row "Bezárom" / "Szólok valakinek" only where it fits;
+  `FullScreenBlockView` second button and the Kék Vonal line.
+- **Signal guide.** Android `ui/parent/SignalGuide.kt` + `strings_v300.xml`; iOS
+  `SafeFrameParentKit/Model/SignalGuide.swift` (same Hungarian text) + `SignalGuideSheet`. From the
+  category only: never add a sentence that implies the parent sees the content.
+
+## 30. Fairer skin filter, "2 of the last 3" (v3.1.0, relay 1.16.0)
+
+Full list: docs/CHANGES_3.1.0.md. Class thresholds, size/shape rules, model, letterbox, tiles,
+threads, plate memory unchanged. Both changes only add masks; `{"skinRule": 1, "confirmWindow": 1}`
+in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts both keys).
+
+- **Fair skin share** (`SkinTone.ratioFair`, `ratioFor`, `isDarkSkin`; `DetectionTuning.skinRule`,
+  default `RULE_FAIR` = 2): only clearly non-skin colour counts against a box; skin, dark skin, gray
+  and undecided samples count for it; mostly gray still gives -1. The 3.0.0 share missed Monk
+  Skin Tone 1-2 and 9-10 (synthetic swatches: 29 % of correct boxes dropped → 2.7 %), and dropped
+  boxes are missed masks. `tools/eval/skin_fairness.py` mirrors both rules; `benign_eval.py`
+  uses the fair share by default (`--skin-rule 2.5` for the old one, `--transform` for gray,
+  sepia, warm, cool, invert, rot90, dim).
+- **2 of the last 3** (`TemporalConfirm` window, `DetectionTuning.confirmWindow`, default 2): a
+  weak detection is confirmed by either of the two previous analysed frames (each ≤ 4.5 s), so a
+  borderline hit-miss-hit image is masked; consecutive hits are as fast as before. Three fixed
+  array sets rotate in `end()`. `tools/eval/confirm_sim.py` measures false plates on scrolled
+  harmless screens (60 → 61 of 1 200) and the latency Monte Carlo.
+- Not done, with reasons in CHANGES_3.1.0.md: covered classes kept, no extra tiling, no INT8, no
+  XNNPACK default, rotation/inversion recall not measurable without explicit images (never
+  collected, downloaded or generated). No phone measurement yet.
+

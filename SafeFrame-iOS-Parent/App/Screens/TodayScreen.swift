@@ -572,8 +572,17 @@ private struct SignalsCard: View {
 struct SignalLine: View {
     let signal: SafetySignal
     var isNew = false
+    /// 3.0.0: a tap opens what the signal means and what to do next (SignalGuide).
+    @State private var guideOpen = false
 
     var body: some View {
+        Button { guideOpen = true } label: { line }
+            .buttonStyle(.plain)
+            .accessibilityHint("Mit jelent, és mit tehetsz")
+            .sheet(isPresented: $guideOpen) { SignalGuideSheet(signal: signal) }
+    }
+
+    private var line: some View {
         HStack(spacing: 12) {
             if signal.category == .explicitImage { PlateMark() } else { RowIcon(symbol: Labels.signalSymbol(signal.category), tint: severityColor(signal.severity)) }
             VStack(alignment: .leading, spacing: 2) {
@@ -588,7 +597,55 @@ struct SignalLine: View {
             }
             StatusDot(color: severityColor(signal.severity))
         }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 3.0.0: the guide for one signal, from its category alone (the message and the picture never
+/// reach this phone). Static text: nothing animates beyond the system sheet.
+struct SignalGuideSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let signal: SafetySignal
+
+    var body: some View {
+        let guide = SignalGuide.of(signal.category)
+        NavigationStack {
+            List {
+                Section {
+                    Text(guide.what).foregroundStyle(SfPalette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } footer: {
+                    SfFooter("\(Labels.severity(signal.severity)) · \(Fmt.signalTime(signal.atMillis))")
+                }
+                .sfRows()
+                Section(SignalGuide.stepsTitle) {
+                    ForEach(Array(guide.steps.enumerated()), id: \.offset) { pair in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(pair.offset + 1).").font(.body.weight(.semibold)).foregroundStyle(SfPalette.terra)
+                            Text(pair.element).foregroundStyle(SfPalette.ink).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .sfRows()
+                Section {
+                    Text(guide.ask).italic().foregroundStyle(SfPalette.ink).fixedSize(horizontal: false, vertical: true)
+                } header: {
+                    Text(SignalGuide.askTitle)
+                } footer: {
+                    SfFooter(SignalGuide.footer)
+                }
+                .sfRows()
+            }
+            .sfPageBackground(branch: false)
+            .navigationTitle(Labels.signal(signal.category))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Kész") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
