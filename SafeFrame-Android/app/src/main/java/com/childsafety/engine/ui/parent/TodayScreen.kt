@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.ui.components.rememberReduceMotion
+import com.childsafety.engine.ui.components.statusSwapTransform
+import com.childsafety.engine.ui.components.subPageTransform
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
@@ -85,9 +89,54 @@ import java.util.Date
 
 private val CardGap = 14.dp
 
-/** Parent "Ma" (Figma 10:15): protection first, the day's one number, then what happened. */
+/** 2.19.0: the pages "Ma" opens over itself. */
+enum class TodaySub { NONE, PAIRING, SIGNALS, DAY }
+
+/**
+ * Parent "Ma" and the pages it opens (pairing, every signal, the day summary). 2.19.0: the swap is
+ * animated ([subPageTransform]: the page comes in from the side, back reverses it; a cross-fade
+ * under reduced motion) instead of a hard cut.
+ */
 @Composable
 fun TodayScreen(state: FamilyState, actions: AppActions) {
+    var sub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TodaySub.NONE) }
+    val usage by actions.usage.collectAsStateWithLifecycle()
+    // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.
+    val seenBefore = remember { state.signalsSeenAt }
+    LaunchedEffect(state.signals.firstOrNull()?.atMillis) {
+        val newest = state.signals.maxOfOrNull { it.atMillis } ?: 0L
+        if (newest > state.signalsSeenAt) FamilyStore.update { it.copy(signalsSeenAt = newest) }
+    }
+    val reduce = rememberReduceMotion()
+    val close = { sub = TodaySub.NONE }
+    androidx.compose.animation.AnimatedContent(
+        targetState = sub,
+        transitionSpec = { subPageTransform(reduce, forward = targetState != TodaySub.NONE) },
+        label = "today-sub"
+    ) { page ->
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            when (page) {
+                TodaySub.PAIRING -> {
+                    androidx.activity.compose.BackHandler { close() }
+                    ParentPairingScreen(onClose = close)
+                }
+                TodaySub.SIGNALS -> {
+                    androidx.activity.compose.BackHandler { close() }
+                    SignalsScreen(state, seenBefore, onBack = close)
+                }
+                TodaySub.DAY -> {
+                    androidx.activity.compose.BackHandler { close() }
+                    DaySummaryScreen(state, usage.totalMinutes, seenBefore, onBack = close)
+                }
+                TodaySub.NONE -> TodayHome(state, actions, seenBefore, onOpen = { sub = it })
+            }
+        }
+    }
+}
+
+/** Parent "Ma" (Figma 10:15): protection first, the day's one number, then what happened. */
+@Composable
+private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long, onOpen: (TodaySub) -> Unit) {
     val usage by actions.usage.collectAsStateWithLifecycle()
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     // 2.10.0: this phone's own capture state, so the protection card at the top is never a guess.
@@ -102,25 +151,9 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
     // has no child yet – there it would say "nothing happened" about a family it cannot see.
     val summary = if (needsPairing) null else todaySummary(signalsSinceMidnight(state, now).size)
     var answering by remember { mutableStateOf<TimeRequest?>(null) }
-    var pairing by remember { mutableStateOf(false) }
-    var allSignals by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var choosingPause by remember { mutableStateOf(false) }
-    // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.
-    val seenBefore = remember { state.signalsSeenAt }
-    LaunchedEffect(state.signals.firstOrNull()?.atMillis) {
-        val newest = state.signals.maxOfOrNull { it.atMillis } ?: 0L
-        if (newest > state.signalsSeenAt) FamilyStore.update { it.copy(signalsSeenAt = newest) }
-    }
-    if (pairing) {
-        androidx.activity.compose.BackHandler { pairing = false }
-        ParentPairingScreen(onClose = { pairing = false })
-        return
-    }
-    if (allSignals) {
-        androidx.activity.compose.BackHandler { allSignals = false }
-        SignalsScreen(state, seenBefore, onBack = { allSignals = false })
-        return
-    }
+    val reduce = rememberReduceMotion()
+    val online = rememberOnline()
     answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state) { answering = null } }
     if (choosingPause) PauseChooser(state, onDismiss = { choosingPause = false })
 
@@ -138,7 +171,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.pairing_connect_body), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
                 Spacer(Modifier.height(16.dp))
-                com.childsafety.engine.ui.components.PrimaryButton(stringResource(R.string.pairing_scan), onClick = { pairing = true })
+                com.childsafety.engine.ui.components.PrimaryButton(stringResource(R.string.pairing_scan), onClick = { onOpen(TodaySub.PAIRING) })
             }
             return@Page
         }
@@ -164,11 +197,23 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         // status, battery and covers today. Off or stopped: that state is the most prominent thing
         // on the screen, with the one action the parent has. "No answer yet" is a compact row – it
         // is not a fault, and it is never shown as "off".
+        // 2.19.0: no internet on this phone: said once, above everything, and gone when it is back.
+        if (state.role == DeviceRole.PARENT) OfflineNotice(online)
+
         val protection = protectionStatus(state, localProtectionRunning)
-        when (protection) {
-            ProtectionStatus.OFF, ProtectionStatus.STOPPED -> ProtectionFirst(state, protection, actions)
-            ProtectionStatus.UNKNOWN -> ProtectionUnknownRow()
-            ProtectionStatus.RUNNING -> if (state.role == DeviceRole.PARENT) ProtectionHealthRow(state) else ProtectionRunningRow()
+        // 2.19.0: a change (stopped -> running, off -> on) swaps in place instead of jumping.
+        androidx.compose.animation.AnimatedContent(
+            targetState = protection,
+            transitionSpec = { statusSwapTransform(reduce) },
+            label = "protection-status"
+        ) { status ->
+            Column {
+                when (status) {
+                    ProtectionStatus.OFF, ProtectionStatus.STOPPED -> ProtectionFirst(state, status, actions)
+                    ProtectionStatus.UNKNOWN -> ProtectionUnknownRow()
+                    ProtectionStatus.RUNNING -> if (state.role == DeviceRole.PARENT) ProtectionHealthRow(state) else ProtectionRunningRow()
+                }
+            }
         }
         if (state.role == DeviceRole.PARENT) ChildPhoneStatus(state, name, now, protectionShown = protection != ProtectionStatus.RUNNING)
 
@@ -192,14 +237,24 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
         )
         Spacer(Modifier.height(CardGap))
 
-        // A waiting request is time-sensitive, so it stays above the digest.
-        state.requests.firstOrNull { it.isOpen(now) }?.let { request ->
-            RequestCard(request, name, onOpen = { answering = request })
-            Spacer(Modifier.height(CardGap))
+        // A waiting request is time-sensitive, so it stays above the digest. 2.19.0: it fades in when
+        // it arrives and the space closes once answered (cross-fade under reduced motion).
+        androidx.compose.animation.AnimatedContent(
+            targetState = state.requests.firstOrNull { it.isOpen(now) },
+            contentKey = { it?.id },
+            transitionSpec = { statusSwapTransform(reduce) },
+            label = "time-request"
+        ) { request ->
+            if (request != null) {
+                Column {
+                    RequestCard(request, name, onOpen = { answering = request })
+                    Spacer(Modifier.height(CardGap))
+                }
+            }
         }
 
-        // 2.10.0: what happened today, in at most three lines; nothing at all on a quiet day.
-        DailyDigestCard(state, now)
+        // 2.19.0: "Mai összefoglaló": covers, requests, minutes left, and a calm line on a quiet day.
+        DaySummaryCard(state, usage.totalMinutes, now, onOpen = { onOpen(TodaySub.DAY) })
 
         QuickActions(state, now, onPause = { choosingPause = true })
         Spacer(Modifier.height(CardGap))
@@ -246,7 +301,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
                     style = Sf.label,
                     color = Sf.colors.accent,
                     modifier = Modifier
-                        .clickable(role = Role.Button) { allSignals = true }
+                        .clickable(role = Role.Button) { onOpen(TodaySub.SIGNALS) }
                         .padding(horizontal = 4.dp, vertical = 4.dp)
                 )
             }) else null

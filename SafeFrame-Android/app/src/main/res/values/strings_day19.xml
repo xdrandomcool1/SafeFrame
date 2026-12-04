@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.19.0 "Mai összefoglaló": the day card on "Ma" and its own page. Same data the phone already
+     holds (signals, time requests, covers from the heartbeat, the limit), no new message.
+     Hungarian (default). Tone: calm, plain, "te" form, no exclamation marks. Keys prefixed day19_. -->
+<resources>
+    <string name="day19_header">Mai összefoglaló</string>
+    <string name="day19_details">Részletek</string>
+    <string name="day19_title">Mai összefoglaló</string>
+    <string name="day19_subtitle">Ami ma történt, egy helyen. Csak számok és időpontok, semmi abból, amit a gyerek írt vagy nézett.</string>
+
+    <!-- The three tiles on the card -->
+    <string name="day19_tile_covered">takarás</string>
+    <string name="day19_tile_requests">időkérés</string>
+    <string name="day19_tile_left">maradt mára</string>
+    <string name="day19_tile_no_limit">nincs napi keret</string>
+    <string name="day19_tile_unknown">nincs adat</string>
+    <string name="day19_tile_a11y">%1$s: %2$s</string>
+
+    <!-- A quiet day is said, not hidden -->
+    <string name="day19_quiet_title">Nyugodt nap</string>
+    <string name="day19_quiet_body">Nem jött jelzés és időkérés, és a védelem sem takart el semmit.</string>
+    <string name="day19_quiet_body_unknown">Nem jött jelzés és időkérés. Hogy a védelem takart-e, a gyerek telefonja még nem küldi.</string>
+    <string name="day19_waiting_line">Egy időkérés válaszra vár.</string>
+
+    <!-- The page -->
+    <string name="day19_protection_header">Védelem</string>
+    <string name="day19_covered_row">Eltakart tartalom</string>
+    <string name="day19_covered_unknown_footer">A gyerek telefonján régebbi SafeFrame fut, ezért nem küldi, hányszor takart. Frissítés után itt látszik.</string>
+    <string name="day19_covered_footer">Csak a darabszám jön át. Hogy mi volt a képernyőn, azt senki nem látja, te sem.</string>
+    <string name="day19_signals_header">Mai jelzések</string>
+    <string name="day19_signals_empty_title">Ma nem jött jelzés</string>
+    <string name="day19_signals_empty_body">Ha a SafeFrame valami fontosat észlel, itt látod: témát, időpontot, súlyosságot.</string>
+
+    <string name="day19_requests_header">Időkérések</string>
+    <string name="day19_req_approved">Jóváhagyva</string>
+    <string name="day19_req_denied">Elutasítva</string>
+    <string name="day19_req_waiting">Válaszra vár</string>
+    <string name="day19_req_expired">Lejárt, válasz nélkül</string>
+    <string name="day19_req_granted">Ma adott plusz idő</string>
+    <string name="day19_requests_empty_title">Ma nem kért több időt</string>
+    <string name="day19_requests_empty_body">Ha a gyerek több időt kér, itt látod, mi lett vele.</string>
+
+    <string name="day19_time_header">Képernyőidő</string>
+    <string name="day19_time_used">Ma eddig</string>
+    <string name="day19_time_limit">Mai keret, plusz idővel</string>
+    <string name="day19_time_left">Maradt</string>
+    <string name="day19_time_no_limit">Ma nincs napi keret beállítva.</string>
+
+    <string name="day19_offline_title">Ez a telefon most nincs interneten</string>
+    <string name="day19_offline_body">Amit most beállítasz, a következő kapcsolatnál megy el. Addig a gyerek legutóbb küldött adatait látod.</string>
+</resources>

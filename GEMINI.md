@@ -590,3 +590,21 @@ rules, `TemporalConfirm`, tiling, letterbox and threads unchanged.
   falsely (debug label): flashes/min via `adb shell screenrecord`, stale plate after a swap, model
   runs/min, p90, battery temperature (plan in the project files).
 - Tests: `StillScreenHoldTest`, `PlateMemoryTest`; relay `releases.test.ts`.
+
+## 28. Day summary, state-change motion, offline rows (v2.19.0, iOS parent 1.6.0)
+
+Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
+
+- **Mai összefoglaló.** `core/family/DaySummary.kt` = SafeFrameParentKit `Model/DaySummary.swift`
+  (same cases in `DaySummaryTest` / `DaySummaryTests`; change both together). Unknown stays null
+  (cover count from an older child, no limit), never 0; `quiet` is said, not hidden. Android:
+  `DaySummaryCard` (in `parent/DailyDigestCard.kt`, which keeps `signalsSinceMidnight` /
+  `coversToday`) and `DaySummaryScreen`; iOS: `Screens/DaySummaryScreen.swift`, `Route.daySummary`.
+- **Motion.** Android `Motion.kt` adds `subPageTransform` (the "Ma" sub-pages are one
+  `AnimatedContent` over `TodaySub` in `TodayScreen`), `statusSwapTransform` (protection status,
+  time request card), `cardEnter` / `cardExit`; all take `rememberReduceMotion()` and fall back to
+  a 150 ms fade. iOS "Ma" gates its card transitions with Reduce Motion / Low Power Mode.
+- **Offline.** Android `parent/ConnectionUi.kt` (`rememberOnline`, default-network callback, errs
+  towards online; `OfflineNotice`); iOS `OfflineNotice` on `model.offline`.
+- **iOS.** `sfPageBackground` uses the hard top scroll edge; ChildPhoneScreen status words do not wrap.
+- **CI.** `android-check.yml` compiles and unit-tests `claude/**` branches without a local SDK.
