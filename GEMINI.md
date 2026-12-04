@@ -618,3 +618,25 @@ Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
   `SafeFrameParentKit/Model/SignalGuide.swift` (same Hungarian text) + `SignalGuideSheet`. From the
   category only: never add a sentence that implies the parent sees the content.
 
+## 30. Fairer skin filter, "2 of the last 3" (v3.1.0, relay 1.16.0)
+
+Full list: docs/CHANGES_3.1.0.md. Class thresholds, size/shape rules, model, letterbox, tiles,
+threads, plate memory unchanged. Both changes only add masks; `{"skinRule": 1, "confirmWindow": 1}`
+in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts both keys).
+
+- **Fair skin share** (`SkinTone.ratioFair`, `ratioFor`, `isDarkSkin`; `DetectionTuning.skinRule`,
+  default `RULE_FAIR` = 2): only clearly non-skin colour counts against a box; skin, dark skin, gray
+  and undecided samples count for it; mostly gray still gives -1. The 3.0.0 share missed Monk
+  Skin Tone 1-2 and 9-10 (synthetic swatches: 29 % of correct boxes dropped → 2.7 %), and dropped
+  boxes are missed masks. `tools/eval/skin_fairness.py` mirrors both rules; `benign_eval.py`
+  uses the fair share by default (`--skin-rule 2.5` for the old one, `--transform` for gray,
+  sepia, warm, cool, invert, rot90, dim).
+- **2 of the last 3** (`TemporalConfirm` window, `DetectionTuning.confirmWindow`, default 2): a
+  weak detection is confirmed by either of the two previous analysed frames (each ≤ 4.5 s), so a
+  borderline hit-miss-hit image is masked; consecutive hits are as fast as before. Three fixed
+  array sets rotate in `end()`. `tools/eval/confirm_sim.py` measures false plates on scrolled
+  harmless screens (60 → 61 of 1 200) and the latency Monte Carlo.
+- Not done, with reasons in CHANGES_3.1.0.md: covered classes kept, no extra tiling, no INT8, no
+  XNNPACK default, rotation/inversion recall not measurable without explicit images (never
+  collected, downloaded or generated). No phone measurement yet.
+

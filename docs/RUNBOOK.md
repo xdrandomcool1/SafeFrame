@@ -429,6 +429,8 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `maxArea` | 2.8.0: largest share of the screen a box may cover (bare genitalia/anus ≥ 0.80 exempt) | 0.35 | 0.10 … 0.60 |
 | `holdMaxMs` | 2.18.3 (relay 1.14.1+): how long a masked box stays under its own plate on a still screen; 0 = off (2.18.2 behaviour, the kill switch) | 30000 | integer 0 … 120000 |
 | `ringTolerance` | 2.18.3 (relay 1.14.1+): luma difference around a held plate that ends the hold | 8 | integer 2 … 32 |
+| `skinRule` | 3.1.0 (relay 1.16.0+): 2 = fair skin share (only clearly non-skin colour drops a box, every skin tone); 1 = the 3.0.0 share (kill switch) | 2 | 1 or 2 |
+| `confirmWindow` | 3.1.0 (relay 1.16.0+): earlier analysed frames that may confirm a weak detection; 2 = "2 of the last 3", 1 = previous frame only (3.0.0, kill switch) | 2 | 1 or 2 |
 | `apps` | 2.6.0: per package, extra threshold per NudeNet class number; only raises, capped at 0.90, never for 4/14/6 | – | +0 … +0.30 per class |
 
 The relay refuses a file with an out-of-limit value or an unknown field (`no_config`, the phones

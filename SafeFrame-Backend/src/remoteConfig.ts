@@ -36,6 +36,16 @@ export const remoteConfigSchema = z
     /** App 2.18.3+: luma difference around a held plate that ends the hold. App limit 2..32. */
     ringTolerance: z.number().int().min(2).max(32).optional(),
     /**
+     * App 3.1.0+: skin share rule. 2 (default) = only confidently non-skin colour drops a box;
+     * 1 = the 3.0.0 share (kill switch).
+     */
+    skinRule: z.union([z.literal(1), z.literal(2)]).optional(),
+    /**
+     * App 3.1.0+: earlier analysed frames that may confirm a weak detection. 2 (default) = "2 of the
+     * last 3"; 1 = previous frame only, the 3.0.0 rule (kill switch).
+     */
+    confirmWindow: z.union([z.literal(1), z.literal(2)]).optional(),
+    /**
      * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
      * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
      */
