@@ -46,6 +46,12 @@ export class MemoryStore implements Store {
   async familyOf(deviceId: string) {
     return this.memberRows.find((m) => m.deviceId === deviceId)?.familyId ?? null;
   }
+  async familiesOf(deviceId: string) {
+    return this.memberRows
+      .filter((m) => m.deviceId === deviceId)
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((m) => ({ familyId: m.familyId, role: m.role }));
+  }
   async members(familyId: string) {
     return this.memberRows.filter((m) => m.familyId === familyId).map((m) => ({ ...m }));
   }

@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.13.0';
+export const VERSION = '1.14.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -49,6 +49,8 @@ export const LIMITS = {
   /** 1.11.0: first wrong-PIN lockout of a child device; doubles per exhausted session, at most a day. */
   pinLockoutBaseMs: 15 * 60_000,
   pinLockoutMaxMs: 24 * 3600_000,
+  /** 1.14.0: families (= children) one parent device may be in (docs/PAIRING_PROTOCOL.md §3). */
+  familiesPerParent: 8,
 };
 
 /** 1.11.0: how long the n-th exhausted session (1-based) locks the child device out. */
@@ -1103,6 +1105,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       iter: p.pinIter,
       attemptsLeft: LIMITS.pinMaxAttempts - p.pinAttempts,
       childHasFamily: p.childFamilyId != null,
+      // 1.14.0: this relay honours `newFamily` at claim. A multi-child parent app that already has
+      // a family refuses to claim without it: an older relay would put the new child into the
+      // existing family, next to its sibling.
+      separateFamilies: true,
     });
   });
 
@@ -1114,6 +1120,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         wrappedFamilyKey: b64uBlob.optional(),
         pinProof: b64uKey.optional(),
         pinConfirm: b64uKey.optional(),
+        // 1.14.0: a multi-child parent app; this child gets its own family (and family key).
+        newFamily: z.boolean().optional(),
       }),
       req.body,
     );
@@ -1153,22 +1161,45 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       throw new HttpError(409, 'child_app_too_old');
     }
 
-    const parentFamily = await store.familyOf(parent.id);
-    if (parentFamily) {
-      const role = (await store.members(parentFamily)).find((m) => m.deviceId === parent.id)?.role;
-      if (role !== 'PARENT') throw new HttpError(403, 'not_parent');
-    }
+    // 1.14.0: one family per child. A parent device may be in several families, a child in one.
+    const parentFamilies = await store.familiesOf(parent.id);
+    if (parentFamilies.some((f) => f.role !== 'PARENT')) throw new HttpError(403, 'not_parent');
+    const parentFamilyIds = parentFamilies.map((f) => f.familyId);
     let familyId: string;
-    if (parentFamily && p.childFamilyId && parentFamily !== p.childFamilyId) throw new HttpError(409, 'different_families');
-    if (parentFamily) {
-      if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
-      familyId = parentFamily;
-    } else if (p.childFamilyId) {
-      if (body.wrappedFamilyKey) throw new HttpError(400, 'child_supplies_key');
-      familyId = p.childFamilyId;
+    let createFamily = false;
+    if (body.newFamily) {
+      // A 1.14.0+ parent app never pulls this child into a sibling's family.
+      if (p.childFamilyId) {
+        // The child already has a family (a second parent, or the same parent again): join it
+        // with the key the child supplies.
+        if (body.wrappedFamilyKey) throw new HttpError(400, 'child_supplies_key');
+        familyId = p.childFamilyId;
+      } else {
+        if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+        familyId = `f_${b64u.encode(randomBytes(12))}`;
+        createFamily = true;
+      }
+      if (!parentFamilyIds.includes(familyId) && parentFamilyIds.length >= LIMITS.familiesPerParent) {
+        throw new HttpError(409, 'too_many_children', { max: LIMITS.familiesPerParent });
+      }
     } else {
-      if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
-      familyId = `f_${b64u.encode(randomBytes(12))}`;
+      // An older parent app: exactly the old behaviour while the parent is in at most one family.
+      if (parentFamilyIds.length > 1) throw new HttpError(409, 'family_required');
+      const parentFamily = parentFamilyIds[0] ?? null;
+      if (parentFamily && p.childFamilyId && parentFamily !== p.childFamilyId) throw new HttpError(409, 'different_families');
+      if (parentFamily) {
+        if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+        familyId = parentFamily;
+      } else if (p.childFamilyId) {
+        if (body.wrappedFamilyKey) throw new HttpError(400, 'child_supplies_key');
+        familyId = p.childFamilyId;
+      } else {
+        if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+        familyId = `f_${b64u.encode(randomBytes(12))}`;
+        createFamily = true;
+      }
+    }
+    if (createFamily) {
       await store.createFamily(familyId, now());
       await store.addMember({ familyId, deviceId: parent.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
     }
@@ -1368,14 +1399,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!deps.google) throw new HttpError(404, 'accounts_disabled');
     const device = await auth(req);
     const accountId = await requireAccount(device.id);
-    const body = parse(z.object({ familyId: z.string().min(1).max(64), proof: b64uKey }), req.body);
+    const body = parse(
+      z.object({
+        familyId: z.string().min(1).max(64),
+        proof: b64uKey,
+        // 1.14.0: a multi-child parent app restoring one of several families onto this phone.
+        addFamily: z.boolean().optional(),
+      }),
+      req.body,
+    );
     const backup = (await store.backups(accountId)).find((b) => b.familyId === body.familyId);
     if (!backup) throw new HttpError(404, 'no_backup');
     const expected = Buffer.from(backup.verifier, 'base64url');
     const given = sha256(Buffer.from(body.proof, 'base64url'));
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw new HttpError(403, 'wrong_proof');
-    const current = await store.familyOf(device.id);
-    if (current && current !== body.familyId) throw new HttpError(409, 'different_families');
+    const current = await store.familiesOf(device.id);
+    const elsewhere = current.filter((f) => f.familyId !== body.familyId);
+    if (elsewhere.length > 0) {
+      // A child's phone never becomes a parent; an older app keeps its one-family rule.
+      if (!body.addFamily || current.some((f) => f.role !== 'PARENT')) throw new HttpError(409, 'different_families');
+      if (elsewhere.length >= LIMITS.familiesPerParent) throw new HttpError(409, 'too_many_children', { max: LIMITS.familiesPerParent });
+    }
     // The new phone replaces this account's old phone(s) in the family: a lost phone loses access.
     const members = await store.members(body.familyId);
     const mine = new Set(await store.accountDevices(accountId));

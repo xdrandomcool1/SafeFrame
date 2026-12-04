@@ -52,13 +52,17 @@ export function envelopeFor(familyId: string, sender: string, key = randomBytes(
   return seal(key, randomBytes(12), { familyId, sender, id: randomUUID(), ts: Date.now() }, Buffer.from('{"type":"heartbeat","body":{},"sentAt":0}'));
 }
 
-/** Child creates a session, parent claims with the code, child confirms. Returns the family id. */
-export async function pair(app: FastifyInstance, child: TestDevice, parent: TestDevice) {
+/**
+ * Child creates a session, parent claims with the code, child confirms. Returns the family id.
+ * [newFamily] = a 1.14.0+ multi-child parent app (the child gets its own family).
+ */
+export async function pair(app: FastifyInstance, child: TestDevice, parent: TestDevice, newFamily = false) {
   const call = client(app);
   const session = await call(child, 'POST', '/pairing');
   const claim = await call(parent, 'POST', `/pairing/${session.json.sid}/claim`, {
     code: session.json.code,
     ...(session.json.childFamilyId ? {} : { wrappedFamilyKey: 'd3JhcHBlZA' }),
+    ...(newFamily ? { newFamily: true } : {}),
   });
   if (claim.status !== 200) throw new Error(`claim ${claim.status} ${JSON.stringify(claim.json)}`);
   const confirm = await call(child, 'POST', `/pairing/${session.json.sid}/confirm`, claim.json.childSuppliesKey ? { wrappedFamilyKey: 'd3JhcHBlZA' } : {});
