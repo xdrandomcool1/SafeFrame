@@ -60,3 +60,17 @@ protocol and the relay are unchanged: no relay deploy, works with 2.18.x childre
 - See the pull request for what ran. Not tested here: the Android UI on a phone or emulator
   (compiled only), the iOS UI rendered (only the screenshot workflow shows it), the scroll edge
   fix on a real iPhone, battery/temperature impact (UI only, every effect settles).
+
+## iOS parent 1.6.1 (after the 1.6.0 simulator screenshots)
+
+The 1.6.0 IPA shipped as build 7 (the CI run number overrides `CURRENT_PROJECT_VERSION`). The
+screenshot run of 1.6.0 showed, and 1.6.1 fixes:
+
+| Screen | Defect | Fix |
+| --- | --- | --- |
+| 10 Ma | The day summary's three figures sat at different heights; the minutes used Inter, the counts Anton | Top-aligned; all three are Anton numerals (minutes as a plain number, label "perc maradt mára"); the accent bar keeps its place when unused |
+| 10 / 70 Ma, demo banner | The SOS chip read "SOS SOS" (the `sos` symbol is the letters) | `hand.raised.fill` |
+| 53 A gyerek telefonja, vége | `LabeledContent` put "Rendben ✓" on its own line under the icon of a long row | A plain row: the title wraps, the status word stays on the right |
+| 15 Mai összefoglaló | The protection section had only the cover count | "Védelem a gyerek telefonján": fut / leállt / ki van kapcsolva / még nem jelentett (never "off" for not reported) |
+
+Android 2.19.0 is unchanged.

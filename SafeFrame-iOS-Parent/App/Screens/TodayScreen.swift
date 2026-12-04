@@ -154,7 +154,8 @@ private struct DemoBanner: View {
         .tint(SfPalette.sand)
         .accessibilityLabel("Időkérés a gyerektől")
         Button { model.demoSOS() } label: {
-            Label("SOS", systemImage: "sos").fontWeight(.medium).lineLimit(1)
+            // 1.6.1: the "sos" symbol is the letters themselves, so the chip read "SOS SOS".
+            Label("SOS", systemImage: "hand.raised.fill").fontWeight(.medium).lineLimit(1)
         }
         .tint(SfPalette.negative)
         .accessibilityLabel("SOS a gyerektől")

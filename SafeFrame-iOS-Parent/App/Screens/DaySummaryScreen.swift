@@ -20,13 +20,14 @@ struct DaySummaryCard: View {
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.muted)
                 }
-                AdaptiveStack(spacing: 10) {
-                    DayFigure(value: day.covered, label: "takarás",
+                // 1.6.1: top-aligned, one numeral style for all three (minutes as a plain number).
+                AdaptiveStack(spacing: 10, alignment: .top) {
+                    DayFigure(value: day.covered, label: day.covered == nil ? "takarás: nincs adat" : "takarás",
                               accent: (day.covered ?? 0) > 0 ? SfPalette.terra : nil)
                     DayFigure(value: day.requests, label: "időkérés",
                               accent: day.waiting > 0 ? SfPalette.attention : nil)
-                    DayFigure(value: day.minutesLeft, label: day.minutesLeft == nil ? "nincs napi keret" : "maradt mára",
-                              fallback: "–", minutes: true)
+                    DayFigure(value: day.minutesLeft, label: day.minutesLeft == nil ? "nincs napi keret" : "perc maradt mára",
+                              fallback: "–")
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line(day).title).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
@@ -73,24 +74,19 @@ private struct DayFigure: View {
     let value: Int?
     let label: String
     var accent: Color?
-    var fallback = "nincs adat"
-    var minutes = false
+    var fallback = "–"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let value {
-                if minutes {
-                    CountUpText(value: value, format: { Fmt.minutes($0) })
-                        .font(.title3.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                } else {
+            Group {
+                if let value {
                     CountUpText(value: value).sfNumeral(32, relativeTo: .title1).foregroundStyle(SfPalette.ink)
+                } else {
+                    Text(fallback).sfNumeral(32, relativeTo: .title1).foregroundStyle(SfPalette.ink2)
                 }
-            } else {
-                Text(fallback).font(.headline).foregroundStyle(SfPalette.ink2)
             }
-            if let accent {
-                Capsule().fill(accent).frame(width: 18, height: 3).accessibilityHidden(true)
-            }
+            // The bar keeps its place (clear when unused), so the labels line up across the row.
+            Capsule().fill(accent ?? .clear).frame(width: 18, height: 3).accessibilityHidden(true)
             Text(label).font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
@@ -112,6 +108,10 @@ struct DaySummaryScreen: View {
         let today = s.signals.filter { $0.atMillis >= midnight && $0.atMillis <= now }
         List {
             Section {
+                // 1.6.1: whether the protection runs, from the parent's setting and the heartbeat.
+                FactRow(title: "Védelem a gyerek telefonján", value: protectionText(s), symbol: "checkmark.shield",
+                        tint: s.protection.enabled && s.childProtectionRunning == false ? SfPalette.attention : SfPalette.sageLight,
+                        valueColor: s.protection.enabled && s.childProtectionRunning == true ? SfPalette.positive : SfPalette.ink2)
                 HStack(spacing: 14) {
                     PlateMark()
                     Text("Eltakart tartalom").foregroundStyle(SfPalette.ink)
@@ -190,5 +190,15 @@ struct DaySummaryScreen: View {
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await model.syncOnce() }
         .onAppear { seenBefore = s.signalsSeenAt }
+    }
+
+    /// "Not reported yet" is never shown as "off" (the Android rule, GEMINI.md §24).
+    private func protectionText(_ s: ParentState) -> String {
+        guard s.protection.enabled else { return "Ki van kapcsolva" }
+        switch s.childProtectionRunning {
+        case true?: return "Fut"
+        case false?: return "Leállt"
+        case nil: return "Még nem jelentett"
+        }
     }
 }
