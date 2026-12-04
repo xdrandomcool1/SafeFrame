@@ -1,4 +1,4 @@
-/* SafeFrame demo page (relay 1.15.0, /demo): draws the simulated family of demo-model.js.
+/* SafeFrame demo page (relay 1.17.0, /demo): draws the simulated family of demo-model.js.
 
    Two phones and a test panel. Everything runs in this tab: no fetch, no storage, no tracking
    (the route's Content-Security-Policy has connect-src 'none'). Motion follows the site's rule:

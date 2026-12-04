@@ -1,7 +1,7 @@
-# Relay 1.15.0 — `/demo`, the SafeFrame emulator in the browser
+# Relay 1.17.0 — `/demo`, the SafeFrame emulator in the browser
 
 One new route, web content only. No API body, stored value or environment variable changed; phones
-see the same relay as 1.14.2. Built on 1.14.2 (the landing page's "Próbáld ki" button appears once
+see the same relay as 1.16.1. Built on 1.16.1 (the landing page's "Próbáld ki" button appears once
 `HEAD /demo` answers 200).
 
 - **`GET /demo`** (`web/demo.html`, `static/demo-model.js`, `static/demo.js`, `static/demo.css`): the
@@ -32,4 +32,4 @@ see the same relay as 1.14.2. Built on 1.14.2 (the landing page's "Próbáld ki"
 - **Tests:** `test/demo-page.test.ts` (28): the route, HEAD, the policy, the page's promises
   (no network/storage API, no inline script/style, no `infinite`), and the model's flows.
 
-Deploy with `scripts/deploy-relay.sh`, then `scripts/verify-deploy.sh ... --expect-version 1.15.0`.
+Deploy with `scripts/deploy-relay.sh`, then `scripts/verify-deploy.sh ... --expect-version 1.17.0`.

@@ -9,7 +9,7 @@ import { RecordingPushSender } from '../src/push.js';
 import { MemoryStore } from '../src/store/memory.js';
 
 /**
- * Relay 1.15.0: the /demo page. The route and its policy, the page's promises (no network, no
+ * Relay 1.17.0: the /demo page. The route and its policy, the page's promises (no network, no
  * storage, nothing loops, no inline styles), and the simulated family of static/demo-model.js
  * run without a browser.
  */
@@ -25,7 +25,7 @@ function loadModel(): { create: (o?: unknown) => Demo; classifyText: (t: string)
   return sandbox.SafeFrameDemo as never;
 }
 
-describe('/demo route (relay 1.15.0)', () => {
+describe('/demo route (relay 1.17.0)', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
     app = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender() });

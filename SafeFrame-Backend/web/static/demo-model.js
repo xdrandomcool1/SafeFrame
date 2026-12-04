@@ -1,4 +1,4 @@
-/* SafeFrame demo (relay 1.15.0, /demo): the simulated family behind the page.
+/* SafeFrame demo (relay 1.17.0, /demo): the simulated family behind the page.
 
    Pure state: no DOM, no network, no timers, no randomness. The page (demo.js) calls the actions
    and draws the state; the tests (test/demo-page.test.ts) call the same actions without a browser.

@@ -1,7 +1,7 @@
-# Relay 1.14.2 — website: FAQ, phone hero, demo button
+# Relay 1.16.1 — website: FAQ, phone hero, demo button
 
 Web content only (`SafeFrame-Backend/web/`). No route, API body, stored value or environment
-variable changed; phones see the same relay as 1.14.1.
+variable changed; phones see the same relay as 1.16.0.
 
 - **Gyakori kérdések** (`#gyik`, header link "Kérdések"): eight questions between the family
   section and the download (what the parent sees, does it run secretly, can the child switch it
@@ -20,4 +20,4 @@ variable changed; phones see the same relay as 1.14.1.
   390 × 844).
 - Tests: `test/web-pages.test.ts` +6 (the demo button on 200 / 404 / 500 / offline, the FAQ markup).
 
-Deploy with `scripts/deploy-relay.sh`, then `scripts/verify-deploy.sh ... --expect-version 1.14.2`.
+Deploy with `scripts/deploy-relay.sh`, then `scripts/verify-deploy.sh ... --expect-version 1.16.1`.
