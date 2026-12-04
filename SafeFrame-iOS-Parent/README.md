@@ -8,9 +8,9 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.5.0, build 5 (own line; independent of the Android 2.x versions) |
+| Version | 1.7.0, build 10 in `project.yml` (CI may set a higher build number; own line; independent of the Android versions; released together with Android 3.0.0 / 3.1.0) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
-| Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |
+| Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it). 1.6.x and 1.7.0 need no relay change |
 
 ## What it does
 
@@ -28,6 +28,16 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/RUNBOOK.md "Enable Google sign-in").
 - **Five tabs** (1.4.0, the system tab bar, each tab its own navigation stack): Ma · Hol van? ·
   Védelem · Korlátok · Beállítások. The agreement lives under Korlátok.
+- **Mai összefoglaló** (1.6.0, fixes in 1.6.1): a card on Ma and its own page (`DaySummaryScreen`): today's signals by
+  severity, time requests by outcome, granted and remaining minutes, the protection state.
+  `SafeFrameParentKit/Model/DaySummary.swift` has the same rules as Android's `DaySummary.kt`; an
+  unknown number stays empty (never 0), a day with nothing is "Nyugodt nap".
+- **Signal guide** (1.7.0): tapping a signal opens `SignalGuideSheet`: what it means, 2–3 steps,
+  one sentence to start the conversation. Built from the category alone
+  (`SafeFrameParentKit/Model/SignalGuide.swift`, the same Hungarian text as Android's
+  `SignalGuide.kt`; change both). With Android 3.0.0+ children a signal also arrives after 2 minutes
+  of use without the protection the parent wants.
+- **Offline row** (1.6.0): a line says when this iPhone cannot reach the relay.
 - **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
   school status, pending time request (Mehet / +15 / Most nem / custom), SOS card with a map link,
   quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), a protection alert when it is off or
@@ -69,7 +79,7 @@ action, the sandstone arch on the welcome screen. Inter (variable, weight and op
 through font axes, Dynamic Type via `UIFontMetrics`), Anton for figures and the wordmark,
 JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF Symbols.
 
-Motion is one-shot only (`App/Design/Motion.swift`): staggered reveals, the ring sweep, minute
+Motion is one-shot only (`App/Design/Motion.swift`; 1.6.0 adds card transitions on Ma, gated the same way): staggered reveals, the ring sweep, minute
 count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
 shake on a wrong PIN, a success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode
 show final states. Glass buttons sit only in bars that float over the content (the welcome
@@ -119,7 +129,10 @@ relay address on the welcome screen.
 
 ## Telepítés ingyenes Apple ID-vel
 
-1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.5.0.ipa` fájlt.
+1. Töltsd le az IPA-t: a GitHub release-ből (`SafeFrame-Parent-iOS-v1.7.0.ipa`, a [v3.1.0](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.1.0)
+   kiadásnál), vagy egy GitHub Actions `iOS parent IPA` / Codemagic `ios-parent` futás artifaktjából
+   (`SafeFrame-Szulo-v<verzió>.ipa`). A „Belépés Google-lel” gomb csak akkor van benne, ha a build
+   megkapta a `GOOGLE_IOS_CLIENT_ID` titkot.
 2. Windows/Mac gépen [Sideloadly](https://sideloadly.io) (vagy AltStore): iPhone USB-n, az IPA
    behúzása, Apple ID megadása, Start.
 3. iPhone: Beállítások → Általános → VPN és eszközkezelés → a saját Apple ID-d → Megbízom.
