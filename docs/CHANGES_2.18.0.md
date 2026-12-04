@@ -50,6 +50,45 @@ Protocol: docs/PAIRING_PROTOCOL.md §3 "Several children" and "Restore with Goog
   for a new code. Restore opens every blob the code opens and calls `/accounts/restore` with
   `addFamily` per family (oldest first, so the first child stays first).
 
+## iPhone parent (SafeFrame Szülő 1.5.0, build 5)
+
+- **Storage, no migration.** As on Android: the first child keeps the 1.4.0 storage (Keychain
+  `sf.family`, `parent_state.json`, `sync_state.json`); further children use Keychain
+  `sf.families.extra`, `parent_state@<familyId>.json`, `sync_state@<familyId>.json`. Removing the
+  first child moves the next one's files and key into the original names. `Household` (in
+  SafeFrameParentKit) decides order, selection and names, the same rules as Android core.
+- **Sync.** `AppModel.syncOnce` pulls every child's family in turn (one `SyncEngine` and outbox per
+  family); the child on screen is `state`, the others are applied to their own state and file
+  (`others`). A family the relay no longer has this iPhone in is forgotten alone; with one child it
+  is the old "unpaired" path. `parent_hello` goes to each family, `pin_update` to all.
+- **Pairing.** `ParentPairing(api:existing:newFamily: true)` always, with the same checks as
+  Android (`PairingError.relayTooOldForChildren` before the claim, and for a claim answered with
+  the sibling's family). A child added next to another one starts from `ParentState.forNewChild`
+  (notification choices and saved places; nothing about the child) and is selected.
+- **Screens.** System controls only (GEMINI.md §25): with two or more children the child's avatar
+  in the navigation bar is a `Menu` with an inline `Picker` (Ma: inside the existing child menu; Hol
+  van?, Védelem, Korlátok, Beállítások: `.childSwitcher(model)`). Beállítások → "Gyerekek": the
+  list, "Gyerek hozzáadása" (the pairing screen as a full-screen cover; a `safeframe://pair` link
+  opened from the camera does the same), "<név> eltávolítása" with a confirmation. The shared
+  family card on Ma as on Android. Notifications carry the child's family (`familyId` in
+  `userInfo`, one thread per child); a tap opens that child, the answer buttons answer in that
+  child's family without switching.
+- **Google sign-in without the SDK.** `GoogleOAuth` (SafeFrameParentKit, unit-tested) builds the
+  OAuth 2.0 native-app request: an **iOS** OAuth client (no secret), PKCE S256, `scope=openid`
+  only, redirect `com.googleusercontent.apps.<id>:/oauth2redirect`, state checked; the app opens it
+  with SwiftUI's `webAuthenticationSession` (ASWebAuthenticationSession), exchanges the code at
+  `oauth2.googleapis.com/token` and sends the ID token once to `POST /accounts/google`. No token is
+  stored. Off unless the build has `GOOGLE_IOS_CLIENT_ID` (Info.plist `SFGoogleClientId`).
+- **Backup and restore.** `FamilyBackup` ported to Swift (byte-identical with Kotlin on
+  docs/test-vectors/backup.json, including the blob). Beállítások → Fiók és mentés: sign in,
+  "Mentés bekapcsolása" (the code is shown once), "Új visszaállító kód", "Kilépés és mentés
+  törlése"; the code-derived key is kept in the Keychain (`sf.backup.key`) so a child added later is
+  backed up without the code. Welcome screen → "Visszaállítás Google-fiókból": sign in, type the
+  code, every child comes back (`openAll`, `/accounts/restore` with `addFamily`, oldest first). A
+  backup made on Android opens on the iPhone and the other way round (same account, same code).
+- After a restore the iPhone has no family PIN: the lock stays off until the parent sets a PIN in
+  Beállítások, which then goes to every child.
+
 ## Not changed
 
 Child app, message bodies (`FamilyActions.kt`, `WireCodec`, `ParentReducer`), Wear, detection,
@@ -63,11 +102,19 @@ model, thresholds, frame rate, logging, the relay's blind design (no names, no "
   code for every child, a kept key, other codes skipped) and `PairingPinTest`
   (`aSecondChildGetsItsOwnFamilyAndAnOldRelayIsRefused`), `SyncEngineRobustnessTest`
   (`countsTheChildrenInTheFamily`).
-- Android `:app` (`HouseholdStoreTest`, new) and the app compile: could not run in the cloud
-  session (no Android SDK there); see the pull request for where they were run.
+- Android `:core` + `:app`: `gradlew --no-daemon :core:test :app:compileDebugKotlin
+  :app:testDebugUnitTest` on the build PC (separate worktree, no APK): BUILD SUCCESSFUL, `:core` 70
+  tests (3 skipped, as before), `:app` 215 tests including the new `HouseholdStoreTest`, 0 failures.
+- iOS: `swift test` in SafeFrameParentKit and the unsigned Release archive on the GitHub macOS
+  runner (`.github/workflows/ios-parent-ipa.yml`); new `SeveralChildrenTests` (household rules, a
+  second child's own family and key, an old relay refused, a child supplying its key, the old claim
+  body unchanged, child count, backup vector, one code for every child, PKCE (RFC 7636 vector),
+  authorization URL, state check, code exchange). The result is in the pull request.
 
 ## What only a real phone can show
 
 Battery and data cost of syncing several families (each round is one `GET /families/:id` + one
 fetch per family; 8 children stay far under the relay's 120/min), the notification grouping on
-Android 14+/HyperOS, and the restore of several children with a real Google account.
+Android 14+/HyperOS and on iOS, the iPhone's Google sign-in page (it needs the iOS OAuth client and
+`GOOGLE_CLIENT_IDS` on the relay, docs/RUNBOOK.md), the restore of several children with a real
+Google account, and how the new iOS screens look (no simulator screenshots were taken for 1.5.0).

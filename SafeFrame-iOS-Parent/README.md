@@ -8,9 +8,9 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.4.0, build 4 (own line; independent of the Android 2.x versions) |
+| Version | 1.5.0, build 5 (own line; independent of the Android 2.x versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
-| Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message |
+| Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |
 
 ## What it does
 
@@ -20,6 +20,12 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   → four emoji on both phones → "Egyezik" on the child's phone. This iPhone then keeps the same PIN;
   later changes travel as `pin_update`. Face ID can stand in for it. There is no "create a PIN"
   step on the iPhone.
+- **Several children** (1.5.0): up to 8, each in a family of its own (docs/PAIRING_PROTOCOL.md §3
+  "Several children"); Beállítások → Gyerekek adds and removes them, the avatar menu in the
+  navigation bar switches. An iPhone paired before 1.5.0 keeps its child as the first one.
+- **Google restore** (1.5.0, optional): Beállítások → Fiók és mentés, and "Visszaállítás
+  Google-fiókból" on the welcome screen. No Google SDK: PKCE with an iOS OAuth client, `openid`
+  only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/RUNBOOK.md "Enable Google sign-in").
 - **Five tabs** (1.4.0, the system tab bar, each tab its own navigation stack): Ma · Hol van? ·
   Védelem · Korlátok · Beállítások. The agreement lives under Korlátok.
 - **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
@@ -113,7 +119,7 @@ relay address on the welcome screen.
 
 ## Telepítés ingyenes Apple ID-vel
 
-1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.4.0.ipa` fájlt.
+1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.5.0.ipa` fájlt.
 2. Windows/Mac gépen [Sideloadly](https://sideloadly.io) (vagy AltStore): iPhone USB-n, az IPA
    behúzása, Apple ID megadása, Start.
 3. iPhone: Beállítások → Általános → VPN és eszközkezelés → a saját Apple ID-d → Megbízom.

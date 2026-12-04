@@ -257,7 +257,7 @@ SAS emoji list (index 0–63):
 ## Restore with Google (optional)
 
 A parent phone can keep a code-locked copy of the family key on the relay
-(`core/crypto/FamilyBackup.kt`, `SafeFrameSync/FamilyBackup.swift`, vectors in
+(`core/crypto/FamilyBackup.kt`, SafeFrameParentKit `Crypto/FamilyBackup.swift` (iOS parent 1.5.0), vectors in
 `docs/test-vectors/backup.json`):
 
 1. `POST /accounts/google {idToken}` (signed device request). The relay verifies the Google ID

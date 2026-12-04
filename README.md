@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.17.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.11.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.18.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.14.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -55,6 +55,13 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+## Újdonságok a 2.18.0-ban (iOS szülő 1.5.0, relé 1.14.0)
+
+- Egy szülő telefonján több gyerek (legfeljebb 8): Beállítások → Gyerekek → „Gyerek hozzáadása”, a szokásos QR-kód + családi PIN + emoji párosítással. Minden gyerek külön családban van, saját kulccsal: a korlátok, a hely és a kérések csak hozzá tartoznak, a testvérek nem látják egymást. A gyerekek között a képernyő tetején lehet váltani (Androidon chipek, iPhone-on a gyerek ikonja mögötti menü). A már párosított telefon az első gyerek lesz, újrapárosítás nélkül.
+- Az értesítés megmondja, melyik gyerekről szól, és a „Mehet / +15 / Most nem” annál a gyereknél válaszol.
+- Google-fiókos mentés az iPhone-on is (Google SDK nélkül, csak egy azonosítót kérünk a Google-től): egy visszaállító kód minden gyereket ment, új telefonon mindegyik visszajön. A Google-belépés továbbra is opcionális, csak a szülőé.
+- **A relét (1.14.0) kell előbb kitenni**; a régi relé mellett az új appok nem tesznek második gyereket az első családjába. Részletek: [docs/CHANGES_2.18.0.md](docs/CHANGES_2.18.0.md)
 
 ## Újdonságok a 2.17.0-ban (iOS szülő 1.3.0)
 

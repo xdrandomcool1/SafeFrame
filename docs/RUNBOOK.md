@@ -73,9 +73,19 @@ code, without pairing again. Without these ids the button is simply not shown.
    - **Android**, package `com.childsafety.engine`, SHA-1 of the release key
      `90:9E:02:5F:18:93:C0:21:08:F5:B9:70:A0:F3:D6:D7:86:78:94:05`
      (`apksigner verify --print-certs SafeFrame-v*.apk`). Nothing to copy from it.
+   - **iOS** (SafeFrame Szülő 1.5.0+), bundle id `com.childsafety.parent`, no App Store id or team
+     needed. Its client id (`<number>-<…>.apps.googleusercontent.com`) is `GOOGLE_IOS_CLIENT_ID`.
+     The iPhone signs in without the Google SDK (PKCE, `openid` only, no client secret) and is
+     redirected to `com.googleusercontent.apps.<number>-<…>:/oauth2redirect`; nothing else to set.
 3. Android: `GOOGLE_WEB_CLIENT_ID=…` in `SafeFrame-Android/local.properties`, rebuild.
-4. Relay: `GOOGLE_CLIENT_IDS=<web id>` in `.env`, then `docker compose up -d api`.
-   `POST /accounts/google` answers 404 `accounts_disabled` until this is set.
+   iOS: `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
+   and in the Codemagic `safeframe_ios` group, or in the environment of `xtool/build.sh`. Empty =
+   no "Belépés Google-lel" button on the iPhone. A client id is not a secret, but keep it out of
+   tracked files like the other build settings.
+4. Relay: `GOOGLE_CLIENT_IDS=<web id>,<ios id>` in `.env` (comma-separated: the ID token's `aud` is
+   the web id on Android and the iOS id on the iPhone), then `docker compose up -d api`.
+   `POST /accounts/google` answers 404 `accounts_disabled` until this is set, and 401
+   `bad_id_token` for a client id that is not in the list.
 
 ## Upgrade
 

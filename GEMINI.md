@@ -516,3 +516,34 @@ the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 ch
   `macos-26`, no signing) + `tools/screens/ios_screens.py`, driven by the launch arguments `-sfDemo`,
   `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`, `-sfScrollBottom`. Check those screens before shipping
   an iOS UI change; the xtool build alone proves only that it compiles.
+
+## 26. Several children, Google restore on the iPhone (v2.18.0, iOS parent 1.5.0, relay 1.14.0)
+
+Full list: docs/CHANGES_2.18.0.md, docs/CHANGES_relay_1.14.0.md; protocol: docs/PAIRING_PROTOCOL.md
+§3 "Several children" and "Restore with Google" step 4. Owner decisions taken by default (the plan's
+five questions): direction A, Google only for restoring, one family PIN, a second parent pairs per
+child, at most 8 children.
+
+- **One family per child.** The relay never mixes siblings: `newFamily` on the claim, a fresh key
+  for the new child (or the child's own key for a second parent). Older parent apps keep the old
+  path while the parent is in one family and get `409 family_required` in two. New parent apps
+  refuse a relay without `separateFamilies` (or a claim answered with the sibling's family) once a
+  child is on the phone: never weaken this, a shared key would let one child's phone read the
+  other's positions.
+- **Storage.** The first child keeps the single-child storage on both platforms (no migration ever);
+  others are named after the family id; removing the first promotes the next into those names.
+  `Household` (Android core, SafeFrameParentKit) is the one place for order, selection, cap and names.
+- **Sync and replies.** Every family is pulled in turn; what a message changes, its notification and
+  any answer belong to that child's family (Android `HouseholdScope`, iOS `AppModel.update(_:)` /
+  `mutate(in:)`), whichever child is on screen. `pin_update` goes to every family.
+- **UI.** Android: a chip row, hidden with one child. iOS: the avatar in the navigation bar becomes a
+  system `Menu` + `Picker` (§25: no hand-made controls). Both: "Gyerekek" in Beállítások, and a
+  warning card for a family paired earlier that holds two children (fix: unpair the second child on
+  its phone, add it again).
+- **Google, optional and parent-only.** One restore code seals every child's family key
+  (`FamilyBackup`, same bytes in Kotlin and Swift, docs/test-vectors/backup.json); the derived key
+  is kept in the secure store so a later child is backed up without the code. iOS signs in without
+  the Google SDK: an iOS OAuth client, PKCE, `openid` only, `webAuthenticationSession`; the ID token
+  goes once to the relay and is never stored. No button unless the build has the client id
+  (`GOOGLE_WEB_CLIENT_ID` on Android, `GOOGLE_IOS_CLIENT_ID` on iOS) and the relay lists it in
+  `GOOGLE_CLIENT_IDS` (docs/RUNBOOK.md).
