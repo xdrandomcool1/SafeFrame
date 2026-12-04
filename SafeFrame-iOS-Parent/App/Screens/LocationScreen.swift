@@ -57,6 +57,7 @@ struct LocationScreen: View {
         }
         .sfPageBackground()
         .navigationTitle("Hol van?")
+        .childSwitcher(model)
         .refreshable { await model.syncOnce() }
         .alert("Mi legyen a hely neve?", isPresented: $adding) {
             TextField("Például: Nagyi", text: $newName)

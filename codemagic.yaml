@@ -109,6 +109,7 @@ workflows:
             -destination "generic/platform=iOS" -archivePath build/SafeFrameParent.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-1}" SAFEFRAME_API_BASE_URL="$SAFEFRAME_API_BASE_URL" \
+            GOOGLE_IOS_CLIENT_ID="${GOOGLE_IOS_CLIENT_ID:-}" \
             | xcpretty
       - name: Simulator screenshots (demo mode, every tab)
         script: |

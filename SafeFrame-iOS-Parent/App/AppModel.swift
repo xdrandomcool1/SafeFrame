@@ -6,13 +6,31 @@ import SwiftUI
 /// The parent app's single source of truth. Every screen reads `state`; every change goes through
 /// one of the actions below: local state first (works offline), then the encrypted message to the
 /// child's phone — or, in demo mode, to the simulated child.
+///
+/// 1.5.0, several children (one family each): `state` is the selected child's; the others are
+/// synced in the same round, notify, and wait in `others` / their state files until selected.
 @MainActor
 @Observable
 final class AppModel {
     enum Phase: Equatable { case welcome, ready }
 
+    /// One child in the switcher.
+    struct Child: Identifiable, Equatable {
+        let familyId: String
+        let name: String
+        var id: String { familyId }
+    }
+
     private(set) var phase: Phase = .welcome
     private(set) var state = ParentState()
+    /// The selected child's family (nil in demo mode and before pairing).
+    private(set) var selectedFamilyId: String?
+    /// Every child on this iPhone, in pairing order; one entry for a single-child iPhone.
+    private(set) var children: [Child] = []
+    /// Bumped when a pairing finished, so the pairing screen closes also when a child was added.
+    private(set) var pairedAt: Int64 = 0
+    /// Settings → "Gyerek hozzáadása" (or a pairing link opened while the app is set up).
+    var addingChild = false
     private(set) var isDemo = false
     /// The lock screen is up (PIN or Face ID needed).
     var locked = false
@@ -35,6 +53,10 @@ final class AppModel {
     var settingsPath: [Route] = []
 
     @ObservationIgnored private var demo: DemoChild?
+    /// The states of the children not on screen, by family id (loaded from their files on demand).
+    @ObservationIgnored private var others: [String: ParentState] = [:]
+    /// A Google restore is adding the families: their backups exist already.
+    @ObservationIgnored private var restoring = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var lastBackground: Date?
     @ObservationIgnored private let relay = RelayService.shared
@@ -51,7 +73,10 @@ final class AppModel {
         if UserDefaults.standard.bool(forKey: "demo_active") || UserDefaults.standard.bool(forKey: "sfDemo") {
             startDemo(announce: false)
         } else if relay.isPaired {
-            state = StateFile.load() ?? ParentState()
+            let id = RelayService.household.active
+            selectedFamilyId = id
+            state = id.flatMap { StateFile.load(slot: slot($0)) } ?? ParentState()
+            refreshChildren()
             phase = .ready
             locked = lockEnabled && PinVault.isSet
         }
@@ -90,6 +115,92 @@ final class AppModel {
 
     var now: Int64 { Date().millis }
     var childName: String { state.childName.isEmpty ? "A gyerek" : state.childName }
+
+    // MARK: Children (1.5.0)
+
+    private func slot(_ familyId: String) -> String { RelayService.household.slot(of: familyId) }
+
+    /// A child's name for lists and notifications; "2. gyerek" until the parent names it.
+    private func displayName(_ s: ParentState, index: Int) -> String {
+        if !s.childName.isEmpty { return s.childName }
+        return RelayService.families.count > 1 ? "\(index + 1). gyerek" : "A gyerek"
+    }
+
+    private func stateOf(_ familyId: String) -> ParentState {
+        if familyId == selectedFamilyId { return state }
+        if let s = others[familyId] { return s }
+        let s = StateFile.load(slot: slot(familyId)) ?? ParentState()
+        others[familyId] = s
+        return s
+    }
+
+    private func refreshChildren() {
+        guard !isDemo else { children = []; return }
+        children = RelayService.families.enumerated().map { i, f in Child(familyId: f.familyId, name: displayName(stateOf(f.familyId), index: i)) }
+    }
+
+    var canAddChild: Bool { !isDemo && !RelayService.household.isFull }
+
+    /// Shows another child: the tabs keep their place, the pushed pages close.
+    func select(_ familyId: String) {
+        guard !isDemo, familyId != selectedFamilyId, RelayService.secrets(for: familyId) != nil else { return }
+        save()
+        if let current = selectedFamilyId { others[current] = state }
+        selectedFamilyId = familyId
+        RelayService.selectedFamilyId = familyId
+        state = others.removeValue(forKey: familyId) ?? StateFile.load(slot: slot(familyId)) ?? ParentState()
+        todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+        Haptics.selection()
+    }
+
+    /// Removes the selected child from this iPhone. With no other parent in that family the child's
+    /// phone leaves it too (as "Párosítás bontása" did); its backup goes. The last child: `unpair`.
+    func removeChild(_ familyId: String) async -> Bool {
+        guard !isDemo else { return false }
+        if RelayService.families.count <= 1 { await unpair(); return true }
+        guard let api = relay.api else { toast = "Nincs beállítva a SafeFrame szerver címe."; return false }
+        let me = relay.identity.deviceId
+        do {
+            let rows = (try await api.family(familyId)).array("members") as? [[String: Any]] ?? []
+            let otherParent = rows.contains { ($0["role"] as? String) == "PARENT" && ($0["deviceId"] as? String) != me }
+            if !otherParent {
+                for r in rows where (r["role"] as? String) == "CHILD" {
+                    if let id = r["deviceId"] as? String { try await api.removeMember(familyId: familyId, deviceId: id) }
+                }
+            }
+            try await api.removeMember(familyId: familyId, deviceId: me)
+        } catch let e as RelayError where e.status == 403 || e.status == 404 {
+            // This iPhone is no longer in that family on the relay: forget it here too.
+        } catch {
+            toast = "Nem sikerült eltávolítani. Ellenőrizd az internetet, és próbáld újra."
+            return false
+        }
+        if ParentAccount.shared.signedIn { try? await api.deleteBackup(familyId: familyId) }
+        let name = displayName(stateOf(familyId), index: RelayService.families.firstIndex { $0.familyId == familyId } ?? 0)
+        forgetChildLocally(familyId)
+        toast = "\(name) eltávolítva erről az iPhone-ról"
+        return true
+    }
+
+    /// Drops one child's family, state and outbox; the next child's files move up when the first goes.
+    private func forgetChildLocally(_ familyId: String) {
+        let h = RelayService.household
+        let promoted = h.promoted(by: familyId)
+        StateFile.delete(slot: h.slot(of: familyId))
+        if let promoted { StateFile.move(from: h.slot(of: promoted), to: Household.primarySlot) }
+        others.removeValue(forKey: familyId)
+        relay.forgetFamily(familyId)
+        if selectedFamilyId == familyId {
+            let next = RelayService.household.active
+            selectedFamilyId = next
+            RelayService.selectedFamilyId = next
+            state = next.flatMap { others.removeValue(forKey: $0) ?? StateFile.load(slot: slot($0)) } ?? ParentState()
+            todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+        } else {
+            save() // the selected child may just have become the first: its file is at its new place now
+        }
+        refreshChildren()
+    }
 
     // MARK: Lifecycle
 
@@ -136,34 +247,69 @@ final class AppModel {
             state.lastSyncAt = now
             return
         }
-        helloIfDue()
-        let collected = Collected()
-        let result = await relay.pull { m in await collected.add(m) }
-        switch result {
-        case .ok:
-            apply(await collected.all)
-            state.lastSyncAt = now
-            offline = false
-            save()
-        case .offline:
-            offline = true
-        case .unpaired:
-            toast = "\(childName) telefonja már nincs párosítva ezzel az iPhone-nal."
-            relay.forgetLocally()
-            resetToWelcome()
+        var anyOffline = false
+        let families = RelayService.families
+        for (index, family) in families.enumerated() {
+            let id = family.familyId
+            guard phase == .ready, RelayService.secrets(for: id) != nil else { continue }
+            helloIfDue(id)
+            let collected = Collected()
+            let result = await relay.pull(id) { m in await collected.add(m) }
+            switch result {
+            case .ok:
+                let messages = await collected.all
+                let kids = await relay.childMembers(id)
+                update(id) { s in
+                    self.apply(messages, to: &s, familyId: id, index: index, multi: families.count > 1)
+                    s.lastSyncAt = self.now
+                    if kids >= 0 { s.familyChildren = kids }
+                }
+            case .offline:
+                anyOffline = true
+            case .unpaired:
+                let name = displayName(stateOf(id), index: index)
+                toast = "\(name) telefonja már nincs párosítva ezzel az iPhone-nal."
+                if RelayService.families.count <= 1 {
+                    relay.forgetLocally()
+                    resetToWelcome()
+                    return
+                }
+                forgetChildLocally(id)
+            }
         }
+        offline = anyOffline
+        refreshChildren()
         queued = await relay.queued
     }
 
+    /// Changes one child's state: the one on screen, or another child's (kept and saved to its file).
+    private func update(_ familyId: String, _ f: (inout ParentState) -> Void) {
+        if familyId == selectedFamilyId || isDemo {
+            var s = state
+            f(&s)
+            state = s
+            save()
+        } else {
+            var s = stateOf(familyId)
+            f(&s)
+            others[familyId] = s
+            StateFile.save(s, slot: slot(familyId))
+        }
+    }
+
     private func apply(_ messages: [Incoming]) {
+        var s = state
+        apply(messages, to: &s, familyId: nil, index: 0, multi: false)
+        state = s
+    }
+
+    private func apply(_ messages: [Incoming], to s: inout ParentState, familyId: String?, index: Int, multi: Bool) {
         guard !messages.isEmpty else { return }
         let t = now
         var effects: [ParentEffect] = []
-        var s = state
         for m in messages { effects += ParentReducer.handle(m, state: &s, now: t) }
-        state = s
         for case .pinUpdate(let r) in effects where !isDemo { PinVault.adopt(r) }
-        Notifier.post(for: effects, state: state, now: t)
+        Notifier.post(for: effects, state: s, name: displayName(s, index: index), familyId: multi ? familyId : nil, now: t)
         if effects.contains(where: { if case .newRequest = $0 { return true } else { return false } }) { Haptics.notify() }
     }
 
@@ -178,8 +324,9 @@ final class AppModel {
             Task { await syncOnce() }
             return
         }
+        guard let id = selectedFamilyId else { return }
         Task {
-            await relay.send(out)
+            await relay.send(out, to: id)
             queued = await relay.queued
         }
     }
@@ -191,12 +338,38 @@ final class AppModel {
         send(out)
     }
 
+    /// The same for a child that is not on screen (an answer from a notification).
+    private func mutate(in familyId: String, _ f: (inout ParentState) -> Outgoing?) {
+        guard familyId != selectedFamilyId, !isDemo, RelayService.secrets(for: familyId) != nil else { mutate(f); return }
+        var out: Outgoing?
+        update(familyId) { out = f(&$0) }
+        guard let out else { return }
+        Haptics.tap()
+        Task {
+            await relay.send(out, to: familyId)
+            queued = await relay.queued
+        }
+    }
+
     // MARK: Parent actions
 
-    func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil) {
-        mutate { ParentReducer.answer(requestId: requestId, approve: approve, granted: minutes, state: &$0) }
+    /// `familyId`: the child the request came from (a notification); nil = the one on screen.
+    func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil, familyId: String? = nil) {
+        let elsewhere = familyId.flatMap { $0 != selectedFamilyId && !isDemo ? $0 : nil }
+        if let elsewhere {
+            mutate(in: elsewhere) { ParentReducer.answer(requestId: requestId, approve: approve, granted: minutes, state: &$0) }
+        } else {
+            mutate { ParentReducer.answer(requestId: requestId, approve: approve, granted: minutes, state: &$0) }
+        }
         Notifier.clearRequest(requestId)
-        if approve { toast = "Elküldve: +\(state.requests.first { $0.id == requestId }?.grantedMinutes ?? minutes ?? 0) perc" }
+        let requests = elsewhere.map { stateOf($0).requests } ?? state.requests
+        if approve { toast = "Elküldve: +\(requests.first { $0.id == requestId }?.grantedMinutes ?? minutes ?? 0) perc" }
+    }
+
+    /// A notification was tapped: show that child, then the request.
+    func openRequest(_ requestId: Int64, familyId: String?) {
+        if let familyId { select(familyId) }
+        openRequestId = requestId
     }
 
     func quick(_ a: WireCodec.QuickAction, minutes: Int? = nil) {
@@ -253,12 +426,14 @@ final class AppModel {
 
     /// 1.3.0: `parent_hello` after pairing and once a day, so the child's phone hides the settings
     /// this app now manages from its PIN area. Queued silently (no haptic, no toast).
-    private func helloIfDue() {
-        guard !isDemo, ParentReducer.helloDue(state, now: now) else { return }
+    private func helloIfDue(_ familyId: String) {
+        guard !isDemo, ParentReducer.helloDue(stateOf(familyId), now: now) else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        let out = ParentReducer.hello(versionName: version, state: &state, now: now)
-        save()
-        Task { await relay.send(out) }
+        let t = now
+        var out: Outgoing?
+        update(familyId) { out = ParentReducer.hello(versionName: version, state: &$0, now: t) }
+        guard let out else { return }
+        Task { await relay.send(out, to: familyId) }
     }
 
     func requestAppList() {
@@ -297,11 +472,15 @@ final class AppModel {
         save()
     }
 
+    /// The family PIN is the household's: every child's phone gets it.
     func changePin(_ pin: String) async {
         guard !isDemo else { toast = "Bemutató módban nincs PIN"; return }
         let r = await PinVault.set(pin)
-        send(ParentReducer.pin(r))
-        toast = "Új PIN elküldve \(childName) telefonjára is"
+        save()
+        Haptics.tap()
+        for f in RelayService.families { await relay.send(ParentReducer.pin(r), to: f.familyId) }
+        queued = await relay.queued
+        toast = RelayService.families.count > 1 ? "Új PIN elküldve minden gyerek telefonjára" : "Új PIN elküldve \(childName) telefonjára is"
     }
 
     // MARK: Pairing
@@ -309,19 +488,28 @@ final class AppModel {
     /// `familyPin`: the PIN the parent just proved at pairing (relay 1.11.0). This iPhone keeps it as
     /// the family PIN (unless it already holds it) and sends its record, so every phone agrees.
     func paired(with secrets: FamilySecrets, familyPin: String? = nil) async {
-        relay.savePairing(secrets)
+        pairedAt = now
+        // 1.5.0: this iPhone already has a child: the new one is added next to it, with its own family.
+        if !isDemo, phase == .ready, relay.isPaired, RelayService.secrets(for: secrets.familyId) == nil {
+            addChild(secrets)
+            return
+        }
+        relay.addFamily(secrets)
         if let pin = familyPin, !pin.isEmpty {
             let current = PinVault.record
             let same = await Task.detached(priority: .userInitiated) { current?.matches(pin) ?? false }.value
             if !same {
                 let r = await PinVault.set(pin)
-                await relay.send(ParentReducer.pin(r))
+                await relay.send(ParentReducer.pin(r), to: secrets.familyId)
             }
         }
         UserDefaults.standard.set(false, forKey: "demo_active")
         isDemo = false
         demo = nil
-        state = ParentState()
+        selectedFamilyId = secrets.familyId
+        others = [:]
+        state = StateFile.load(slot: slot(secrets.familyId)) ?? ParentState()
+        refreshChildren()
         resetNavigation()
         phase = .ready
         locked = false
@@ -332,6 +520,33 @@ final class AppModel {
         startLoop()
     }
 
+    /// Another child, paired (or restored) while one is already here: its own family and state,
+    /// starting from this iPhone's settings; the family PIN is already the same (the pairing proved it).
+    private func addChild(_ secrets: FamilySecrets) {
+        save()
+        if let current = selectedFamilyId { others[current] = state }
+        let base = state
+        relay.addFamily(secrets)
+        selectedFamilyId = secrets.familyId
+        state = ParentState.forNewChild(from: base)
+        save()
+        refreshChildren()
+        resetNavigation()
+        if !restoring { Task { await ParentAccount.shared.backupNewFamily(secrets) } }
+        send(ParentReducer.requestAppList(now: now))
+        toast = "Új gyerek hozzáadva. Add meg a nevét a Beállításokban."
+    }
+
+    /// Restore from the Google backup (1.5.0): the families the code opened and the relay admitted,
+    /// oldest first. The first becomes this iPhone's first child.
+    func restored(_ families: [FamilySecrets]) async {
+        restoring = true
+        defer { restoring = false }
+        for f in families { await paired(with: f) }
+        if families.count > 1, let first = families.first { select(first.familyId) }
+        toast = families.count > 1 ? "\(families.count) gyerek visszaállítva" : "A család visszaállítva"
+    }
+
     func unpair() async {
         stopLoop()
         if isDemo {
@@ -340,6 +555,7 @@ final class AppModel {
         }
         await relay.eraseEverywhere()
         PinVault.wipe()
+        ParentAccount.shared.forgetLocally()
         resetToWelcome()
     }
 
@@ -351,7 +567,10 @@ final class AppModel {
     private func resetToWelcome() {
         resetNavigation()
         stopLoop()
-        StateFile.delete()
+        StateFile.deleteAll()
+        others = [:]
+        selectedFamilyId = nil
+        children = []
         state = ParentState()
         phase = .welcome
         locked = false
@@ -364,6 +583,9 @@ final class AppModel {
         demo = DemoChild(now: t)
         state = DemoChild.initialParentState(now: t)
         isDemo = true
+        selectedFamilyId = nil
+        others = [:]
+        children = []
         phase = .ready
         locked = false
         UserDefaults.standard.set(true, forKey: "demo_active")
@@ -382,7 +604,11 @@ final class AppModel {
         isDemo = false
         demo = nil
         if relay.isPaired {
-            state = StateFile.load() ?? ParentState()
+            let id = RelayService.household.active
+            selectedFamilyId = id
+            others = [:]
+            state = id.flatMap { StateFile.load(slot: slot($0)) } ?? ParentState()
+            refreshChildren()
             phase = .ready
             startLoop()
         } else {
@@ -412,8 +638,8 @@ final class AppModel {
     // MARK: Persistence
 
     private func save() {
-        guard !isDemo, phase == .ready else { return }
-        StateFile.save(state)
+        guard !isDemo, phase == .ready, let id = selectedFamilyId else { return }
+        StateFile.save(state, slot: slot(id))
     }
 
     /// Background refresh: one round without UI.
@@ -430,16 +656,28 @@ private actor Collected {
     var all: [Incoming] { items }
 }
 
-/// ParentState as one JSON file in Application Support, protected until first unlock.
+/// ParentState as one JSON file per child in Application Support, protected until first unlock:
+/// `parent_state.json` for the first child (as in 1.4.0), `parent_state@<familyId>.json` for the others.
 enum StateFile {
-    static var url: URL { RelayService.supportDir.appendingPathComponent("parent_state.json") }
-
-    static func load() -> ParentState? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ParentState.self, from: $0) } }
-
-    static func save(_ s: ParentState) {
-        guard let data = try? JSONEncoder().encode(s) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    static func url(slot: String) -> URL {
+        RelayService.supportDir.appendingPathComponent(slot.isEmpty ? "parent_state.json" : "parent_state@\(Household.safeName(slot)).json")
     }
 
-    static func delete() { try? FileManager.default.removeItem(at: url) }
+    static func load(slot: String) -> ParentState? {
+        (try? Data(contentsOf: url(slot: slot))).flatMap { try? JSONDecoder().decode(ParentState.self, from: $0) }
+    }
+
+    static func save(_ s: ParentState, slot: String) {
+        guard let data = try? JSONEncoder().encode(s) else { return }
+        try? data.write(to: url(slot: slot), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func delete(slot: String) { try? FileManager.default.removeItem(at: url(slot: slot)) }
+
+    static func move(from: String, to: String) {
+        try? FileManager.default.removeItem(at: url(slot: to))
+        try? FileManager.default.moveItem(at: url(slot: from), to: url(slot: to))
+    }
+
+    static func deleteAll() { RelayService.removeFiles(prefix: "parent_state") }
 }

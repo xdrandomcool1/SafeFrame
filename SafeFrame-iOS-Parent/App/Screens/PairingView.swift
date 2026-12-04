@@ -32,7 +32,9 @@ final class PairingFlow {
         step = .preparing
         let relay = RelayService.shared
         guard let api = relay.api else { step = .failed("Nincs beállítva a SafeFrame szerver címe."); return }
-        let p = ParentPairing(api: api, existing: RelayService.family)
+        // 1.5.0: every child gets a family of its own (relay 1.14.0; with a child already here an
+        // older relay is refused before the claim).
+        let p = ParentPairing(api: api, existing: RelayService.family, newFamily: true)
         pairing = p
         self.invite = invite
         Task {
@@ -120,6 +122,7 @@ final class PairingFlow {
             case .expired: return "A kód lejárt vagy már nem érvényes. Kérj új kódot a gyerek telefonján."
             case .relayTooOld: return "A SafeFrame szerver régebbi, és nem tudja ellenőrizni a PIN-kódot. Biztonsági okból így nem párosítunk. A szervert frissíteni kell (1.11.0 vagy újabb)."
             case .childAppTooOld: return "A gyerek telefonján régi SafeFrame fut. Frissítsd ott a 2.15.0-s vagy újabb változatra, majd kérj új kódot."
+            case .relayTooOldForChildren: return "A SafeFrame szerver régebbi, és egy második gyereket az elsővel közös családba tenne. Így nem párosítunk. A szervert frissíteni kell (1.14.0 vagy újabb)."
             default: return "A párosítás nem sikerült. Próbáld újra."
             }
         }
@@ -138,6 +141,8 @@ final class PairingFlow {
                 let minutes = max(1, ((r.retryAfter ?? 60) + 59) / 60)
                 return "Túl sok hibás PIN-kód. A gyerek telefonján kb. \(minutes) perc múlva kérhetsz új kódot. Ha elfelejtetted a PIN-t, a gyerek telefonján a „PIN-kód módosítása” gombbal állíthatsz újat a helyreállító kóddal."
             case "child_app_too_old": return "A gyerek telefonján régi SafeFrame fut. Frissítsd ott a 2.15.0-s vagy újabb változatra, majd kérj új kódot."
+            case "too_many_children": return "Ezen az iPhone-on már \(Household.maxChildren) gyerek van. Előbb távolíts el egyet a Beállításokban."
+            case "family_required": return "A szerver nem tudja, melyik családhoz kerüljön a gyerek. Frissítsd az appot."
             default: return "A szerver hibát adott (\(r.status)). Próbáld újra."
             }
         }
@@ -181,6 +186,7 @@ struct PairingView: View {
         .onAppear(perform: takePending)
         .onChange(of: model.pendingInvite) { _, _ in takePending() }
         .onChange(of: model.phase) { _, p in if p == .ready { dismiss() } }
+        .onChange(of: model.pairedAt) { _, _ in dismiss() }
         .onChange(of: pin) { _, p in
             guard p.count == PinPad.length else { return }
             pin = ""
@@ -248,6 +254,7 @@ struct PairingView: View {
                 SuccessMark(size: 96)
                 Text("Összekötve").sfDisplay(30, relativeTo: .title1).foregroundStyle(SfPalette.ink)
                 Text("Mostantól innen látod és állítod a gyerek telefonját.").font(.subheadline).foregroundStyle(SfPalette.ink2)
+                    .multilineTextAlignment(.center)
             }
             .padding(.top, 60)
             .onAppear { Haptics.notify() }

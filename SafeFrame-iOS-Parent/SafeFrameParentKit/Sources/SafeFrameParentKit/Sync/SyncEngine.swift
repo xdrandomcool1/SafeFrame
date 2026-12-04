@@ -102,6 +102,9 @@ public actor SyncEngine {
     let secrets: @Sendable () -> FamilySecrets?
     let store: SyncStore
     let clock: @Sendable () -> Int64
+    /// Children in this family at the last pull, -1 before the first. A family paired before iOS
+    /// parent 1.5.0 / Android 2.18.0 can hold two children: the app warns about it.
+    public private(set) var childMembers = -1
 
     public init(api: RelayClient, secrets: @escaping @Sendable () -> FamilySecrets?, store: SyncStore,
                 clock: @escaping @Sendable () -> Int64 = { Date().millis }) {
@@ -162,6 +165,7 @@ public actor SyncEngine {
         guard let s = secrets() else { return 0 }
         let memberRows = (try await api.family(s.familyId)).array("members") as? [[String: Any]] ?? []
         let members = Set(memberRows.compactMap { $0["deviceId"] as? String })
+        childMembers = memberRows.filter { ($0["role"] as? String) == "CHILD" }.count
         var state = store.load()
         var seen = state.seenIds
         var seenSet = Set(seen)

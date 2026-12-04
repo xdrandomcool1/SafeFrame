@@ -293,14 +293,26 @@ public struct ParentState: Codable, Hashable, Sendable {
     public var childDevice = ChildDeviceStatus()
     /// When this phone last told the family what it manages (`parent_hello`).
     public var helloSentAt: Int64 = 0
+    /// iOS parent 1.5.0: children in this family at the last sync (-1 = not known yet). Two or more
+    /// means a family paired before 1.5.0 that shares limits and the key between siblings.
+    public var familyChildren = -1
 
     public init() {}
+
+    /// iOS parent 1.5.0: the state a newly added child starts from. Only this iPhone's own settings
+    /// come along (notifications, saved places); everything about the child starts empty.
+    public static func forNewChild(from parent: ParentState) -> ParentState {
+        var s = ParentState()
+        s.notify = parent.notify
+        s.places = parent.places
+        return s
+    }
 
     enum CodingKeys: String, CodingKey {
         case childName, limits, agreement, signals, requests, bonusMinutes, bonusDay, pauseUntil, bedtimeFrom
         case protection, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
-        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt
+        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren
     }
 
     /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
@@ -336,6 +348,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         childCaps = v(.childCaps, [])
         childDevice = v(.childDevice, ChildDeviceStatus())
         helloSentAt = v(.helloSentAt, 0)
+        familyChildren = v(.familyChildren, -1)
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

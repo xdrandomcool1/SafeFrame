@@ -132,6 +132,7 @@ struct LimitsScreen: View {
         }
         .sfPageBackground()
         .navigationTitle("Korlátok")
+        .childSwitcher(model)
         .sheet(item: Binding(get: { preset.map(PresetBox.init) }, set: { preset = $0?.preset })) { box in
             PresetSheet(preset: box.preset)
         }

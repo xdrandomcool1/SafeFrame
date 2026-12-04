@@ -44,14 +44,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// "Mehet / +15 perc / Most nem" straight from the notification.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard let id = (info[Notifier.requestIdKey] as? NSNumber)?.int64Value else { return }
+        let family = info[Notifier.familyKey] as? String
+        guard let id = (info[Notifier.requestIdKey] as? NSNumber)?.int64Value else {
+            // 1.5.0: any other notification about one of several children opens that child.
+            if let family { await MainActor.run { AppDelegate.model.select(family) } }
+            return
+        }
         await MainActor.run {
             let model = AppDelegate.model
             switch response.actionIdentifier {
-            case Notifier.approveAction: model.answer(id, approve: true)
-            case Notifier.approve15Action: model.answer(id, approve: true, minutes: 15)
-            case Notifier.denyAction: model.answer(id, approve: false)
-            default: model.openRequestId = id
+            case Notifier.approveAction: model.answer(id, approve: true, familyId: family)
+            case Notifier.approve15Action: model.answer(id, approve: true, minutes: 15, familyId: family)
+            case Notifier.denyAction: model.answer(id, approve: false, familyId: family)
+            default: model.openRequest(id, familyId: family)
             }
         }
         // Give the outbox a moment to reach the relay before iOS suspends the app again.

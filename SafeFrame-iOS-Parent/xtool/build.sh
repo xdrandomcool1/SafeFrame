@@ -11,6 +11,7 @@
 # logs in to Apple and never installs. Sideloadly / AltStore / SideStore sign it later.
 #
 # Environment: SAFEFRAME_API_BASE_URL (the relay; empty = the app asks on the welcome screen),
+# GOOGLE_IOS_CLIENT_ID (1.5.0, the iOS OAuth client for "Belépés Google-lel"; empty = no button),
 # SF_BUILD_NUMBER (CFBundleVersion, default CURRENT_PROJECT_VERSION from project.yml), SF_BUILD_DIR, SF_IPA_OUT (copy the IPA there).
 set -euo pipefail
 
@@ -22,6 +23,7 @@ VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\([^"]*\)".*/\1/p' "$SRC/project.ym
 DEFAULT_BUILD="$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"\([^"]*\)".*/\1/p' "$SRC/project.yml" | head -1)"
 BUILD="${SF_BUILD_NUMBER:-${DEFAULT_BUILD:-1}}"
 API="${SAFEFRAME_API_BASE_URL:-}"
+GOOGLE="${GOOGLE_IOS_CLIENT_ID:-}"
 [ -n "$VERSION" ] || { echo "MARKETING_VERSION not found in project.yml" >&2; exit 1; }
 
 mkdir -p "$OUT/Sources/SafeFrameParent" "$OUT/Resources/Fonts" "$OUT/Resources/Images"
@@ -31,7 +33,7 @@ rsync -a --delete "$SRC/Resources/Fonts/" "$OUT/Resources/Fonts/"
 rsync -a --delete "$SRC/Resources/Images/" "$OUT/Resources/Images/"
 cp "$SRC/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png" "$OUT/Resources/AppIcon.png"
 cp "$HERE/Package.swift" "$HERE/xtool.yml" "$OUT/"
-sed -e "s|@VERSION@|$VERSION|" -e "s|@BUILD@|$BUILD|" -e "s|@API@|$API|" "$HERE/Info.plist.in" > "$OUT/Info.plist"
+sed -e "s|@VERSION@|$VERSION|" -e "s|@BUILD@|$BUILD|" -e "s|@API@|$API|" -e "s|@GOOGLE@|$GOOGLE|" "$HERE/Info.plist.in" > "$OUT/Info.plist"
 
 cd "$OUT"
 echo "SafeFrame Szülő $VERSION ($BUILD), $CONFIG, relay: ${API:-<asked at first start>}"

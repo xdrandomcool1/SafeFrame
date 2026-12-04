@@ -11,6 +11,8 @@ enum Notifier {
     static let approve15Action = "SF_APPROVE_15"
     static let denyAction = "SF_DENY"
     static let requestIdKey = "requestId"
+    /// 1.5.0: which child's family a notification is about (only with several children).
+    static let familyKey = "familyId"
 
     static func registerCategories() {
         let approve = UNNotificationAction(identifier: approveAction, title: "Mehet", options: [.authenticationRequired],
@@ -27,8 +29,15 @@ enum Notifier {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
 
-    static func post(for effects: [ParentEffect], state: ParentState, now: Int64) {
-        let name = state.childName.isEmpty ? "A gyerek" : state.childName
+    /// `name`: the child's name as the app shows it. `familyId`: set when this iPhone has several
+    /// children, so a tap opens that child and the answer buttons answer in that child's family.
+    static func post(for effects: [ParentEffect], state: ParentState, name: String, familyId: String?, now: Int64) {
+        func post(id: String, title: String, body: String, category: String?, info: [String: Any], level: UNNotificationInterruptionLevel) {
+            var info = info
+            if let familyId { info[familyKey] = familyId }
+            Notifier.post(id: familyId.map { "\($0)-\(id)" } ?? id, title: title, body: body, category: category, info: info,
+                          level: level, thread: familyId.map { "safeframe-\($0)" } ?? "safeframe")
+        }
         for e in effects {
             switch e {
             case .newRequest(let r):
@@ -53,19 +62,21 @@ enum Notifier {
         }
     }
 
-    private static func post(id: String, title: String, body: String, category: String?, info: [String: Any], level: UNNotificationInterruptionLevel) {
+    private static func post(id: String, title: String, body: String, category: String?, info: [String: Any],
+                             level: UNNotificationInterruptionLevel, thread: String) {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
         c.sound = .default
         c.interruptionLevel = level
-        c.threadIdentifier = "safeframe"
+        c.threadIdentifier = thread
         if let category { c.categoryIdentifier = category }
         c.userInfo = info
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
 
     static func clearRequest(_ id: Int64) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["request-\(id)"])
+        let ids = ["request-\(id)"] + RelayService.families.map { "\($0.familyId)-request-\(id)" }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
     }
 }

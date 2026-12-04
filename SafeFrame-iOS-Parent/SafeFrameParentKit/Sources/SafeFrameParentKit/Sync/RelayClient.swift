@@ -138,8 +138,12 @@ public struct RelayClient: Sendable {
     public func pinParams(sid: String, code: String) async throws -> JSONBody {
         try await call("POST", "/pairing/\(sid)/pin-params", body: ["code": code])
     }
-    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = nil, pinConfirm: String? = nil) async throws -> JSONBody {
+    /// `newFamily` (relay 1.14.0, iOS parent 1.5.0): the child gets a family of its own, never one of
+    /// this phone's existing families. Sent only when true, so older relays see the same body.
+    public func claimPairing(sid: String, code: String, wrappedFamilyKey: String?, pinProof: String? = nil, pinConfirm: String? = nil,
+                             newFamily: Bool = false) async throws -> JSONBody {
         var body: [String: Any] = ["code": code]
+        if newFamily { body["newFamily"] = true }
         if let wrappedFamilyKey { body["wrappedFamilyKey"] = wrappedFamilyKey }
         if let pinProof { body["pinProof"] = pinProof }
         if let pinConfirm { body["pinConfirm"] = pinConfirm }
@@ -158,4 +162,25 @@ public struct RelayClient: Sendable {
     public func ack(familyId: String, cursor: Int64) async throws {
         try await call("POST", "/families/\(familyId)/messages/ack", body: ["cursor": cursor])
     }
+    public func removeMember(familyId: String, deviceId: String) async throws {
+        try await call("DELETE", "/families/\(familyId)/members/\(deviceId)")
+    }
+
+    // MARK: Parent account (optional Google sign-in, docs/PAIRING_PROTOCOL.md "Restore with Google")
+    /// Links this device to the Google account behind `idToken`; answers `{accountId, backups:[{familyId, updatedAt}]}`.
+    public func signInWithGoogle(idToken: String) async throws -> JSONBody {
+        try await call("POST", "/accounts/google", body: ["idToken": idToken])
+    }
+    public func backups() async throws -> JSONBody { try await call("GET", "/accounts/backups") }
+    public func putBackup(familyId: String, blob: String, verifier: String) async throws {
+        try await call("PUT", "/accounts/backups/\(familyId)", body: ["blob": blob, "verifier": verifier])
+    }
+    /// Relay 1.14.0 `addFamily`: this phone keeps the families it already has (one per child).
+    public func restore(familyId: String, proof: String, addFamily: Bool = false) async throws -> JSONBody {
+        var body: [String: Any] = ["familyId": familyId, "proof": proof]
+        if addFamily { body["addFamily"] = true }
+        return try await call("POST", "/accounts/restore", body: body)
+    }
+    public func deleteBackup(familyId: String) async throws { try await call("DELETE", "/accounts/backups/\(familyId)") }
+    public func deleteAccount() async throws { try await call("DELETE", "/accounts/me") }
 }

@@ -41,6 +41,13 @@ public struct PinChallenge: Sendable, Equatable {
     public let iterations: UInt32
     public let attemptsLeft: Int
     public let childHasFamily: Bool
+    /// Relay 1.14.0+: it honours `newFamily`, so a second child gets a family of its own.
+    public let separateFamilies: Bool
+
+    public init(salt: Data, iterations: UInt32, attemptsLeft: Int, childHasFamily: Bool, separateFamilies: Bool = false) {
+        self.salt = salt; self.iterations = iterations; self.attemptsLeft = attemptsLeft
+        self.childHasFamily = childHasFamily; self.separateFamilies = separateFamilies
+    }
 }
 
 public enum Pairing {
@@ -69,21 +76,32 @@ public enum PairingError: Error, Equatable {
     case relayTooOld
     /// The child's QR code has no PIN secret: the child's phone runs SafeFrame 2.14.x.
     case childAppTooOld
+    /// iOS parent 1.5.0: this iPhone already has a child and the relay is older than 1.14.0, which
+    /// would put the new child into the sibling's family (shared key, limits and positions).
+    case relayTooOldForChildren
     case relay(String)
 }
 
 /// Parent side: scan → `prepare` (checks the code, fetches the child's PBKDF2 parameters) → the
 /// parent types the family PIN → `claim` (shows emoji) → wait until the child confirmed → `finish`.
+///
+/// iOS parent 1.5.0, `newFamily` (docs/PAIRING_PROTOCOL.md §3 "Several children"): every child gets
+/// a family of its own. A child without a family gets a fresh key; one that has a family (another
+/// parent's, or this iPhone's own child paired again) supplies its key. With a child already on this
+/// iPhone the relay must be 1.14.0+ (`separateFamilies`), else the pairing stops before the claim.
 public actor ParentPairing {
     let api: RelayClient
     let existing: FamilySecrets?
+    let newFamily: Bool
     private var invite: PairingInvite?
     private var challenge: PinChallenge?
     private var secrets: PairingSecrets?
     private var familyKey: Data?
     private var familyId: String?
 
-    public init(api: RelayClient, existing: FamilySecrets?) { self.api = api; self.existing = existing }
+    public init(api: RelayClient, existing: FamilySecrets?, newFamily: Bool = false) {
+        self.api = api; self.existing = existing; self.newFamily = newFamily
+    }
 
     public func prepare(_ invite: PairingInvite) async throws -> PinChallenge {
         guard invite.pinKey != nil else { throw PairingError.childAppTooOld }
@@ -99,7 +117,9 @@ public actor ParentPairing {
         guard let saltText = r.string("salt"), let salt = Base64URL.decode(saltText),
               let iter = r.int("iter"), iter > 0 else { throw PairingError.relay("bad_pin_params") }
         let ch = PinChallenge(salt: salt, iterations: UInt32(iter), attemptsLeft: r.int("attemptsLeft") ?? -1,
-                              childHasFamily: r.bool("childHasFamily") ?? false)
+                              childHasFamily: r.bool("childHasFamily") ?? false,
+                              separateFamilies: r.bool("separateFamilies") ?? false)
+        if newFamily, existing != nil, !ch.separateFamilies { throw PairingError.relayTooOldForChildren }
         self.invite = invite
         challenge = ch
         return ch
@@ -115,20 +135,24 @@ public actor ParentPairing {
         let proof = Base64URL.encode(PinProof.verifier(pinKey: pinKey, hash: hash))
         let confirm = Base64URL.encode(PinProof.confirm(pinKey: pinKey, sid: invite.sid, parentX25519: api.identity.x25519Public, hash: hash))
         let sec = try Pairing.secrets(own: api.identity.agreement, peerX25519: invite.childX25519, sid: invite.sid)
-        let key = existing?.familyKey ?? WireCrypto.randomBytes(32)
-        // The child supplies the key only if it already has a family and this phone does not.
-        let childSupplies = ch.childHasFamily && existing == nil
+        // newFamily: always a fresh key (the child's own family is never one this iPhone has).
+        let key = (newFamily ? nil : existing?.familyKey) ?? WireCrypto.randomBytes(32)
+        // The child supplies the key only if it already has a family and this phone does not
+        // (newFamily: whenever the child has one).
+        let childSupplies = ch.childHasFamily && (newFamily || existing == nil)
         let wrapped = childSupplies ? nil : try Pairing.wrap(pairKey: sec.pairKey, familyKey: key, sid: invite.sid, sender: api.identity.deviceId, now: now)
         var r: JSONBody
         do {
-            r = try await api.claimPairing(sid: invite.sid, code: invite.code, wrappedFamilyKey: wrapped, pinProof: proof, pinConfirm: confirm)
+            r = try await api.claimPairing(sid: invite.sid, code: invite.code, wrappedFamilyKey: wrapped, pinProof: proof, pinConfirm: confirm, newFamily: newFamily)
         } catch let e as RelayError where e.code == "child_supplies_key" {
-            r = try await api.claimPairing(sid: invite.sid, code: invite.code, wrappedFamilyKey: nil, pinProof: proof, pinConfirm: confirm)
+            r = try await api.claimPairing(sid: invite.sid, code: invite.code, wrappedFamilyKey: nil, pinProof: proof, pinConfirm: confirm, newFamily: newFamily)
         }
         // An older relay drops the proof without a word: never treat that as a checked PIN.
         guard r.bool("pinVerified") == true else { throw PairingError.relayTooOld }
         // The relay returns the child's key; it must be the one in the QR (MITM check).
         guard r.object("child")?.string("x25519Public") == invite.childX25519 else { throw PairingError.qrKeyMismatch }
+        // An older relay ignores newFamily and answers with the family this iPhone already has.
+        if newFamily, let existing, r.string("familyId") == existing.familyId { throw PairingError.relayTooOldForChildren }
         self.invite = invite
         secrets = sec
         familyId = r.string("familyId")
