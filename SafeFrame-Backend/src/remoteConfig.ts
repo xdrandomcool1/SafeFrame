@@ -29,6 +29,13 @@ export const remoteConfigSchema = z
     /** App 2.6.0+: weak detections (under threshold + margin) need a second frame. App limit 0..0.3, 0 = off. */
     confirmMargin: z.number().min(0).max(0.3).optional(),
     /**
+     * App 2.18.3+: how long (ms) a masked box stays under its own plate on a still screen without
+     * the model seeing it again. App limit 0..120000, 0 = off (2.18.2 behaviour).
+     */
+    holdMaxMs: z.number().int().min(0).max(120_000).optional(),
+    /** App 2.18.3+: luma difference around a held plate that ends the hold. App limit 2..32. */
+    ringTolerance: z.number().int().min(2).max(32).optional(),
+    /**
      * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
      * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
      */

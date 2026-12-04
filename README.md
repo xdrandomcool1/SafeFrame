@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.18.2-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.14.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-2.18.3-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.14.1-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -55,6 +55,12 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+## Újdonságok a 2.18.3-ban (relé 1.14.1)
+
+- **Álló képen a fekete lap a helyén marad.** A képernyőfelvétel a saját lapunkat is látja, ezért eddig a modell a következő elemzésnél csak feketét talált, és kb. 2 másodperc múlva a lap lekerült, a tartalom egy pillanatra kilátszott, majd újra takarás jött (álló képen percenként kb. 28-szor). Mostantól a lap fent marad, amíg körülötte nem változik a kép, legfeljebb 30 másodpercig. Görgetésnél, lapozásnál és képernyőváltásnál a rendes észlelés dönt, ugyanúgy, mint eddig.
+- A megerősítésre váró gyenge észlelés a következő képkockán kap második pillantást, nem 4 másodperc múlva.
+- Valódi telefonon még nem volt kipróbálva. A tartás a relé `config.json`-jában a `"holdMaxMs": 0` beállítással APK nélkül kikapcsolható. Részletek: [docs/CHANGES_2.18.3.md](docs/CHANGES_2.18.3.md)
 
 ## Újdonságok a 2.18.2-ben
 

@@ -427,6 +427,8 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `tiles` | most tiles per frame (2.12.0: the only thing that can lower it) | 2 | 1 or 2 |
 | `confirmMargin` | 2.6.0: how far under the effective threshold a detection still needs a confirming previous frame | 0.15 | 0 … 0.30 (0 = off) |
 | `maxArea` | 2.8.0: largest share of the screen a box may cover (bare genitalia/anus ≥ 0.80 exempt) | 0.35 | 0.10 … 0.60 |
+| `holdMaxMs` | 2.18.3 (relay 1.14.1+): how long a masked box stays under its own plate on a still screen; 0 = off (2.18.2 behaviour, the kill switch) | 30000 | integer 0 … 120000 |
+| `ringTolerance` | 2.18.3 (relay 1.14.1+): luma difference around a held plate that ends the hold | 8 | integer 2 … 32 |
 | `apps` | 2.6.0: per package, extra threshold per NudeNet class number; only raises, capped at 0.90, never for 4/14/6 | – | +0 … +0.30 per class |
 
 The relay refuses a file with an out-of-limit value or an unknown field (`no_config`, the phones

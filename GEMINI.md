@@ -77,7 +77,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Keeps battery temperature under 35°C even during prolonged use.
   - **Motion boost:** 8 FPS while moving, gated only by battery saver / low battery (never by temperature since 2.12.0, §11).
 - **Settling (4-10 static frames):** 5 FPS.
-- **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8); a forced full rescan still runs every 2 s.
+- **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8; reuse needs < 2.5); a forced full rescan still runs every 4 s (2.8.0). From 2.18.3 our own plates do not count as a change and a weak box waiting for confirmation forces the next analysis (§27).
 
 ### D. Parent-chosen apps & scan frequency (v2.0.0)
 - The parent phone sends `protection_update` (`ScreenProtection` in `:core` `FamilyModels.kt`): on/off, all apps or a package list, and a `ScanFrequency`.
@@ -336,9 +336,8 @@ is pure Kotlin with no Android imports — keep it that way so it stays unit-tes
 
 **FramePolicy / PlateMemory verdict.** `ai/FramePolicy.kt` was deleted in 2.12.0 — its five rules
 (`CaptureSize`, `ContentCrop`, `SkinGate`, `ScanPolicy`, `EngineChoice`) and `TileCache` had no
-production caller. `ai/PlateMemory.kt` still exists but has no production caller either (only its own
-tests); it is kept as the parked idea, exactly like `MaskOutline`/`BoxSmoothing` in §16. Wiring
-either one is a masking change, not a UI bug, and needs a phone measurement first.
+production caller. `ai/PlateMemory.kt` had no production caller until **2.18.3 wired it** (with a
+ring rule, §27) on the owner's go-ahead; `ScrollEstimator` in the same file is still parked.
 
 ## 18. One detector model on every phone (v2.11.0)
 
@@ -548,3 +547,37 @@ child, at most 8 children.
   goes once to the relay and is never stored. No button unless the build has the client id
   (`GOOGLE_WEB_CLIENT_ID` on Android, `GOOGLE_IOS_CLIENT_ID` on iOS) and the relay lists it in
   `GOOGLE_CLIENT_IDS` (docs/RUNBOOK.md).
+
+## 27. Still screen: the plate stays put (v2.18.3, relay 1.14.1)
+
+Full list: docs/CHANGES_2.18.3.md, docs/CHANGES_relay_1.14.1.md. Thresholds, size/skin/shape
+rules, `TemporalConfirm`, tiling, letterbox and threads unchanged.
+
+- **Why.** The MediaProjection capture includes our `TYPE_APPLICATION_OVERLAY` plates. On the next
+  analysis the model sees black under its own plate (measured: 0 of 67 boxes found again, also
+  with a 15 % smaller plate), so until 2.18.2 the plate expired after debounce + expiry (~2 s),
+  the content flashed, the model found it again: ~28 flashes a minute on a still screen.
+- **Plate memory** (`PlateMemory`, `SafetyCascadeEngine.memory`, inference lane only): after a
+  successful analysis, a remembered box the model did not see is kept while it is black inside
+  (6×6 samples, luma ≤ 8), no scene cut (`ChangeDetector.lastChangedShare` ≥ 0.60 clears all),
+  confirmed less than `holdMaxMs` ago, and its **ring** is unchanged: 24 luma samples just outside
+  the plate that holds the box's centre (`plateFor`, `ringSignature`, gap 0.012 of the frame),
+  taken on the first held analysis, compared with a mean difference ≤ `ringTolerance`. Black or
+  off-frame samples are skipped; fewer than 6 comparable → the ring decides nothing (fail closed).
+  A box the model sees again is refreshed and gets a new ring later. `onAppChanged` and a blank
+  frame clear it; a failed inference leaves it (fail closed).
+- **Own plates are not change.** `SafetyOverlayManager.plateRegions` (normalized l,t,r,b; a new
+  array only when a plate came, went or moved) → `ScreenFrameProcessor` → `setPlateRegions` →
+  `ChangeDetector.setExemptRegions`: those low-res pixels (+1 px slack) are left out; a partly
+  covered block is averaged over its open pixels. Without plates the score is bit-for-bit the
+  2.18.2 one. A plate going away is a change (its pixels are no longer exempt).
+- **Second look next frame.** `PreciseSpatialDetector.pendingConfirmation` (set on
+  `SKIP_UNCONFIRMED`, live path only) bypasses the cached short cut for one frame.
+- **Tuning.** `DetectionTuning.holdMaxMs` (0…120000, default 30000, 0 = all of the above off except
+  the second look) and `ringTolerance` (2…32, default 8); relay 1.14.1 accepts both in
+  `config.json`. The trade-off: content that changes only under the plate stays covered up to
+  `holdMaxMs` (over-blocking, the safe side).
+- **Not phone-measured** at release. Measure on a phone with a harmless picture the model masks
+  falsely (debug label): flashes/min via `adb shell screenrecord`, stale plate after a swap, model
+  runs/min, p90, battery temperature (plan in the project files).
+- Tests: `StillScreenHoldTest`, `PlateMemoryTest`; relay `releases.test.ts`.

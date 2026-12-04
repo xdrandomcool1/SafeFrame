@@ -2,6 +2,7 @@ package com.childsafety.engine.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RectF
 import com.childsafety.engine.metrics.PerformanceMonitor
 
 /**
@@ -20,6 +21,28 @@ class SafetyCascadeEngine(
         emptyMap(), 0f, com.childsafety.engine.policy.SafetyCategory.SAFE, false, 0
     )
     private var lastRealScanTimestampMs = 0L
+
+    /**
+     * 2.18.3: masked boxes kept while our own plate hides them from the capture (GEMINI.md §27).
+     * Touched only on the single inference lane.
+     */
+    val memory = PlateMemory()
+
+    /** The frame being merged; set only inside [processFrame] for the samplers below. */
+    private var sampleFrame: Bitmap? = null
+
+    /**
+     * Our plates on screen (normalized l, t, r, b quadruples), published by the overlay and handed
+     * in per frame by [setPlateRegions]; the ring sampler finds a held box's plate here.
+     */
+    @Volatile private var plateRegions: FloatArray? = null
+
+    // Created once: the per-frame merge passes these without allocating.
+    private val blackSampler: (RectF) -> Float = { box -> sampleFrame?.let { blackShare(it, box) } ?: 0f }
+    private val ringSampler = PlateMemory.RingSampler { box, out ->
+        val frame = sampleFrame
+        frame != null && ringSignature(frame, box, plateRegions, out)
+    }
 
     companion object {
         // Belt-and-braces: even when the change detector reports a static screen, force a
@@ -49,6 +72,94 @@ class SafetyCascadeEngine(
         private val NO_CLASSIFICATION = ClassificationResult(
             emptyMap(), 0f, com.childsafety.engine.policy.SafetyCategory.SAFE, false, 0
         )
+
+        /** A sample this dark is our black plate (or a black bar), not content. */
+        const val PLATE_LUMA = 8
+
+        /** Gap between a plate's edge and its ring, as a share of the frame side. */
+        const val RING_GAP = 0.012f
+
+        private fun luma(px: Int): Int =
+            (77 * ((px shr 16) and 0xFF) + 150 * ((px shr 8) and 0xFF) + 29 * (px and 0xFF)) shr 8
+
+        /** Share of near-black samples on a 6x6 grid inside the frame-normalized [box]. */
+        fun blackShare(bmp: Bitmap, box: RectF): Float {
+            val w = bmp.width
+            val h = bmp.height
+            if (w <= 1 || h <= 1) return 0f
+            val x0 = (box.left * w).toInt().coerceIn(0, w - 1)
+            val x1 = (box.right * w).toInt().coerceIn(x0 + 1, w)
+            val y0 = (box.top * h).toInt().coerceIn(0, h - 1)
+            val y1 = (box.bottom * h).toInt().coerceIn(y0 + 1, h)
+            var black = 0
+            for (j in 0 until 6) {
+                val y = y0 + ((2 * j + 1) * (y1 - y0)) / 12
+                for (i in 0 until 6) {
+                    if (luma(bmp.getPixel(x0 + ((2 * i + 1) * (x1 - x0)) / 12, y)) <= PLATE_LUMA) black++
+                }
+            }
+            return black / 36f
+        }
+
+        /** Luma at a frame-normalized point; -1 off the frame or when black. */
+        private fun ringSample(bmp: Bitmap, x: Float, y: Float): Int {
+            if (x < 0f || y < 0f || x >= 1f || y >= 1f) return -1
+            val w = bmp.width
+            val h = bmp.height
+            val v = luma(bmp.getPixel((x * w).toInt().coerceIn(0, w - 1), (y * h).toInt().coerceIn(0, h - 1)))
+            return if (v <= PLATE_LUMA) -1 else v
+        }
+
+        /**
+         * Index of the plate in [regions] (normalized l, t, r, b quadruples) that holds the centre
+         * of [box] (the smallest one if several do), or -1. Pure.
+         */
+        fun plateFor(regions: FloatArray?, box: RectF): Int {
+            if (regions == null) return -1
+            val cx = (box.left + box.right) / 2f
+            val cy = (box.top + box.bottom) / 2f
+            var best = -1
+            var bestArea = Float.MAX_VALUE
+            var k = 0
+            while (k + 3 < regions.size) {
+                if (cx >= regions[k] && cx <= regions[k + 2] && cy >= regions[k + 1] && cy <= regions[k + 3]) {
+                    val area = (regions[k + 2] - regions[k]) * (regions[k + 3] - regions[k + 1])
+                    if (area < bestArea) { bestArea = area; best = k }
+                }
+                k += 4
+            }
+            return best
+        }
+
+        /**
+         * Ring signature of the plate over [box] (PlateMemory.RingSampler): [out] gets the luma of
+         * 7 + 7 samples along the top and bottom and 5 + 5 along the sides of the plate grown by
+         * [RING_GAP]; -1 for a sample off the frame or black (another plate, a black bar). False
+         * when no plate holds the box.
+         */
+        fun ringSignature(bmp: Bitmap, box: RectF, regions: FloatArray?, out: IntArray): Boolean {
+            val k = plateFor(regions, box)
+            if (k < 0 || regions == null) return false
+            val l = regions[k] - RING_GAP
+            val t = regions[k + 1] - RING_GAP
+            val r = regions[k + 2] + RING_GAP
+            val b = regions[k + 3] + RING_GAP
+            var n = 0
+            for (i in 0 until 7) {
+                if (n + 1 >= out.size) break
+                val x = l + (r - l) * (i + 0.5f) / 7f
+                out[n++] = ringSample(bmp, x, t)
+                out[n++] = ringSample(bmp, x, b)
+            }
+            for (i in 0 until 5) {
+                if (n + 1 >= out.size) break
+                val y = t + (b - t) * (i + 0.5f) / 5f
+                out[n++] = ringSample(bmp, l, y)
+                out[n++] = ringSample(bmp, r, y)
+            }
+            while (n < out.size) out[n++] = -1
+            return true
+        }
     }
 
     /** Loads the model and runs warm-up inferences. Call once off the main thread. */
@@ -65,7 +176,18 @@ class SafetyCascadeEngine(
     fun onAppChanged() {
         changeDetector.reset()
         spatialDetector.resetTemporal()
+        memory.clear()
         lastRealScanTimestampMs = 0L
+    }
+
+    /**
+     * 2.18.3: our plates on screen (normalized l, t, r, b), or null when the plate memory is off.
+     * The change detector leaves them out (our own plate appearing is not a change) and the ring
+     * sampler measures around them. Called on the capture thread before the frame is queued.
+     */
+    fun setPlateRegions(regions: FloatArray?) {
+        plateRegions = regions
+        changeDetector.setExemptRegions(regions)
     }
 
     /**
@@ -81,7 +203,9 @@ class SafetyCascadeEngine(
         changeDetector.hasChanged(frameBitmap)
         val changeScore = changeDetector.lastScore
 
-        if (!changeDetector.lastFrameChangedStrongly) {
+        // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
+        // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
+        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation) {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
@@ -99,6 +223,7 @@ class SafetyCascadeEngine(
         // 2.7.0: a frame that would be analysed is one flat colour (screen going dark, a loading page):
         // nothing for the model to find, so it is not run; the result is the same as a clean frame.
         if (changeDetector.lastFrameBlank) {
+            memory.clear()
             lastDetections = emptyList()
             lastClassification = NO_CLASSIFICATION
             lastRealScanTimestampMs = System.currentTimeMillis()
@@ -113,7 +238,30 @@ class SafetyCascadeEngine(
 
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
         val spatialResult = spatialDetector.detect(frameBitmap)
-        val detections = spatialResult.detections
+        // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
+        // plate is on them, the content around it is unchanged and the hold time has not passed
+        // (PlateMemory). A failed run leaves the memory alone (the last detections are kept).
+        val tuning = DetectionTuning.current
+        val detections = when {
+            spatialResult.inferenceFailed -> spatialResult.detections
+            tuning.holdMaxMs <= 0L -> {
+                memory.clear()
+                spatialResult.detections
+            }
+            else -> {
+                val sceneCut = changeDetector.lastChangedShare >= PlateMemory.SCENE_CUT_SHARE
+                sampleFrame = frameBitmap
+                try {
+                    memory.merge(
+                        spatialResult.detections, System.currentTimeMillis(), sceneCut,
+                        holdMaxMs = tuning.holdMaxMs, ringTolerance = tuning.ringTolerance,
+                        ring = ringSampler, blackShare = blackSampler
+                    )
+                } finally {
+                    sampleFrame = null
+                }
+            }
+        }
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
         // Most analysed frames end with no detection: skip the map allocation entirely then.

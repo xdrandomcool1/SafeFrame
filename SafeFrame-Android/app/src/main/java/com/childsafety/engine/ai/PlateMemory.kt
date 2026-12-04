@@ -5,22 +5,27 @@ import com.childsafety.engine.policy.SafetyCategory
 import kotlin.math.abs
 
 /**
- * Plate memory (2.6.0). The screen capture records our own black plates too, so on the frame
- * after a plate appears the model sees black where the content was, finds nothing, and the plate
- * used to come down after the grace windows (about 2–3 s), the content flashed through, the model
- * found it again, and so on.
+ * Plate memory (2.6.0, wired in 2.18.3). The screen capture records our own black plates too, so
+ * on the frame after a plate appears the model sees black where the content was, finds nothing,
+ * and the plate used to come down after the grace windows (about 2 s), the content flashed
+ * through, the model found it again, and so on — about 28 times a minute on a still screen.
  *
  * A masked box is remembered. When a later analysis does not find it again, it is still masked
  * as long as (1) the frame is black inside it — our plate is still on it, so the content under it
- * is unseen, not gone —, (2) no scene cut happened (most of the screen changed without a scroll),
- * and (3) the model last confirmed it less than [HOLD_MAX_MS] ago. Boxes follow the content on a
- * scroll ([shift]) together with the plates.
+ * is unseen, not gone —, (2) no scene cut happened (most of the screen changed), (3) the model
+ * last confirmed it less than the hold time ago ([HOLD_MAX_MS] by default, remote tuning
+ * `holdMaxMs`), and (4, 2.18.3) the ring of content just outside its plate still looks the same
+ * as when the hold began ([RingSampler]). (1) alone is nearly always true — our plate *is*
+ * black — so (4) is what lets a swapped carousel image or a small scroll release the plate at
+ * once; the ordinary detection then decides again. Boxes can follow the content on a scroll
+ * ([shift]) together with the plates.
  *
- * Optional confirmation ([confirmFrames] = 2, remote tuning, off by default): a new box of a
- * "covered" or torso class under its threshold + [CONFIRM_MARGIN] is masked only when the next
- * analysis finds it again; bare classes are always masked at once.
+ * Optional confirmation ([confirmFrames] = 2, off by default): a new box of a "covered" or torso
+ * class under its threshold + [CONFIRM_MARGIN] is masked only when the next analysis finds it
+ * again; bare classes are always masked at once.
  *
- * Pure, so the rules are unit-tested; the caller supplies the black-share sampler.
+ * Pure, so the rules are unit-tested; the caller supplies the black-share and ring samplers.
+ * After construction an analysis with nothing detected and nothing remembered allocates nothing.
  */
 class PlateMemory {
     companion object {
@@ -32,15 +37,52 @@ class PlateMemory {
         const val SCENE_CUT_SHARE = 0.60f
         const val CONFIRM_MARGIN = 0.25f
         const val PENDING_MAX_MS = 1_500L
+        /** Luma samples in a ring signature (see [RingSampler]). */
+        const val RING_SAMPLES = 24
+        /** Fewer comparable ring samples than this: the ring decides nothing, the hold stays. */
+        const val MIN_RING_SAMPLES = 6
+        /** Default mean luma difference (0..255) over which the ring counts as changed. */
+        const val RING_TOLERANCE = 8
 
         /** Classes whose new boxes may wait for a second look (covered parts, male chest, belly). */
         fun confirmable(cls: Int): Boolean = cls == 0 || cls == 15 || cls == 16 || cls == 17 || cls == 5 || cls == 13
+
+        /**
+         * Mean absolute difference over the samples both signatures have (>= 0), or -1 when fewer
+         * than [MIN_RING_SAMPLES] are comparable. Pure.
+         */
+        fun ringDistance(a: IntArray, b: IntArray): Float {
+            var sum = 0
+            var n = 0
+            for (i in 0 until minOf(a.size, b.size)) {
+                if (a[i] < 0 || b[i] < 0) continue
+                sum += kotlin.math.abs(a[i] - b[i])
+                n++
+            }
+            return if (n < MIN_RING_SAMPLES) -1f else sum.toFloat() / n
+        }
     }
 
-    private class Entry(var obj: DetectedObject, var confirmedAt: Long)
+    /**
+     * Fills [out] ([RING_SAMPLES] values) with the luma of the content just outside the plate that
+     * covers [box] (frame-normalized), -1 for a sample that cannot be used (off the frame, or
+     * black: another plate, a black bar). Returns false when there is no plate over the box.
+     */
+    fun interface RingSampler {
+        fun sample(box: RectF, out: IntArray): Boolean
+    }
+
+    private class Entry(var obj: DetectedObject, var confirmedAt: Long) {
+        val ring = IntArray(RING_SAMPLES)
+        /** The ring signature was taken (the first analysis that held the box under its plate). */
+        var ringValid = false
+    }
 
     private val entries = ArrayList<Entry>(MAX_ENTRIES)
     private val pending = ArrayList<Entry>(MAX_ENTRIES)
+    private val matched = BooleanArray(MAX_ENTRIES)
+    private val ringNow = IntArray(RING_SAMPLES)
+    private val probe = RectF()
 
     val size: Int get() = entries.size
 
@@ -62,6 +104,7 @@ class PlateMemory {
                 val moved = rect(b.left, b.top + dy, b.right, b.bottom + dy)
                 if (moved.bottom <= 0f || moved.top >= 1f) { it.remove(); continue }
                 e.obj = e.obj.copy(boundingBox = moved)
+                e.ringValid = false
             }
         }
     }
@@ -69,7 +112,8 @@ class PlateMemory {
     /**
      * After one analysis: [detected] is what the model masked on this frame. Returns what to mask:
      * the confirmed new detections plus the remembered boxes that still qualify (see class doc).
-     * [blackShare] answers the share of black samples inside a frame-normalized box.
+     * [blackShare] answers the share of black samples inside a frame-normalized box; [ring] (null
+     * = no ring rule, as in 2.6.0) samples the content around the box's plate.
      */
     @Synchronized
     fun merge(
@@ -77,13 +121,19 @@ class PlateMemory {
         now: Long,
         sceneCut: Boolean,
         confirmFrames: Int = 1,
+        holdMaxMs: Long = HOLD_MAX_MS,
+        ringTolerance: Int = RING_TOLERANCE,
+        ring: RingSampler? = null,
         blackShare: (RectF) -> Float
     ): List<DetectedObject> {
         if (sceneCut) {
             entries.clear()
             pending.clear()
         }
-        val matched = BooleanArray(entries.size)
+        // The common case on a clean screen: nothing to remember, nothing to hold.
+        if (detected.isEmpty() && entries.isEmpty() && pending.isEmpty()) return detected
+
+        java.util.Arrays.fill(matched, false)
         val out = ArrayList<DetectedObject>(detected.size + entries.size)
 
         for (d in detected) {
@@ -92,6 +142,9 @@ class PlateMemory {
                 matched[i] = true
                 entries[i].obj = d
                 entries[i].confirmedAt = now
+                // Seen by the model, so not (yet) under a plate: the ring is taken again on the
+                // first analysis that has to hold it.
+                entries[i].ringValid = false
                 out.add(d)
                 continue
             }
@@ -105,22 +158,50 @@ class PlateMemory {
                 pending.removeAt(p)
             }
             out.add(d)
-            if (entries.size < MAX_ENTRIES) entries.add(Entry(d, now))
+            if (entries.size < MAX_ENTRIES) {
+                entries.add(Entry(d, now))
+                matched[entries.size - 1] = true
+            }
         }
-        pending.removeAll { now - it.confirmedAt > PENDING_MAX_MS }
+        var p = pending.size - 1
+        while (p >= 0) {
+            if (now - pending[p].confirmedAt > PENDING_MAX_MS) pending.removeAt(p)
+            p--
+        }
 
-        // Unmatched remembered boxes: still masked only while our plate visibly covers them.
-        var k = 0
-        val it = entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            val wasMatched = k < matched.size && matched[k]
-            k++
-            if (wasMatched || out.any { it === e.obj }) continue
-            val keep = now - e.confirmedAt < HOLD_MAX_MS && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
-            if (keep) out.add(e.obj) else it.remove()
+        // Unmatched remembered boxes: still masked only while our plate visibly covers them and
+        // the content around the plate has not changed.
+        var k = entries.size - 1
+        while (k >= 0) {
+            val e = entries[k]
+            if (!matched[k]) {
+                if (now - e.confirmedAt < holdMaxMs && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK &&
+                    ringUnchanged(e, ring, ringTolerance)
+                ) {
+                    out.add(e.obj)
+                } else {
+                    entries.removeAt(k)
+                }
+            }
+            k--
         }
         return out
+    }
+
+    /**
+     * True while the ring around the box's plate looks as it did when the hold began. The first
+     * held analysis takes the signature. No plate or too few usable samples: the ring decides
+     * nothing and the hold stays (fail closed), bounded by the hold time and the black test.
+     */
+    private fun ringUnchanged(e: Entry, ring: RingSampler?, tolerance: Int): Boolean {
+        if (ring == null) return true
+        if (!e.ringValid) {
+            e.ringValid = ring.sample(e.obj.boundingBox, e.ring)
+            return true
+        }
+        if (!ring.sample(e.obj.boundingBox, ringNow)) return true
+        val d = ringDistance(e.ring, ringNow)
+        return d < 0f || d <= tolerance
     }
 
     private fun needsConfirmation(d: DetectedObject): Boolean {
@@ -144,7 +225,8 @@ class PlateMemory {
     private fun shrink(b: RectF): RectF {
         val dx = (b.right - b.left) * 0.15f
         val dy = (b.bottom - b.top) * 0.15f
-        return rect(b.left + dx, b.top + dy, b.right - dx, b.bottom - dy)
+        probe.left = b.left + dx; probe.top = b.top + dy; probe.right = b.right - dx; probe.bottom = b.bottom - dy
+        return probe
     }
 }
 

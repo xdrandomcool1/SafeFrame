@@ -103,6 +103,8 @@ object RemoteConfig {
             tiles = if (json.has("tiles")) json.optInt("tiles", d.tiles) else d.tiles,
             confirmMargin = num("confirmMargin", d.confirmMargin),
             maxArea = num("maxArea", d.maxArea),
+            holdMaxMs = if (json.has("holdMaxMs")) json.optLong("holdMaxMs", d.holdMaxMs) else d.holdMaxMs,
+            ringTolerance = if (json.has("ringTolerance")) json.optInt("ringTolerance", d.ringTolerance) else d.ringTolerance,
             appBoost = parseApps(json.optJSONObject("apps"))
         ).clamped()
     }
