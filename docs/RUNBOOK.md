@@ -181,6 +181,13 @@ apksigner verify --verbose --print-certs SafeFrame-v2.6.0.apk   # v3 true, signe
 From 2.2.0 the Android app updates itself from this relay. Phones on 2.1.0 or older have no
 updater: install 2.2.0 on them by hand once; every later version arrives on its own.
 
+When a phone checks: on every opening of SafeFrame (at most every 30 minutes), and from 2.18.1
+also in the background every 6 hours on an unmetered network with the battery not low
+(`UpdateWorker`), plus "Frissítés keresése" at the bottom of the settings. Before 2.18.1 there was
+no background check, and a check that hit the relay while it restarted (a 502) counted as "up to
+date" for 30 minutes, kept in memory of the always-running process. So a 2.18.0 or older phone
+needs SafeFrame opened (or force-stopped and opened) once to pick up 2.18.1.
+
 Two ways to publish, both ending in the same `releases/` directory on the server:
 
 | | when | how |

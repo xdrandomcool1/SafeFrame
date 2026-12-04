@@ -67,6 +67,8 @@ class ChildSafetyApplication : Application() {
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
             scheduleWatchdog()
+            // 2.18.1: the self-update also checks in the background (update/UpdateWorker.kt).
+            com.childsafety.engine.update.AppUpdater.schedule(this)
             preloadModelIfProtectionWanted()
         }, "SafeFrame-StartupInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
