@@ -64,6 +64,15 @@ class SafetyOverlayManager(private val context: Context) {
     @Volatile private var hasActivePlates = false
     @Volatile private var hasFullScreenBlock = false
 
+    /**
+     * 2.18.3: the plates on screen as normalized l, t, r, b quadruples (null = none), for the
+     * capture side: the change detector leaves them out and the plate memory measures the ring
+     * around them. A new array is published only when a plate came, went or moved, so a still
+     * screen allocates nothing here.
+     */
+    @Volatile var plateRegions: FloatArray? = null
+        private set
+
     // canDrawOverlays() performs a WindowManager binder call; it must not run per frame.
     @Volatile private var cachedOverlayPermission = false
     @Volatile private var lastOverlayPermissionCheckMs = 0L
@@ -383,6 +392,40 @@ class SafetyOverlayManager(private val context: Context) {
     private fun syncOverlayStateFlags() {
         hasActivePlates = trackedPlates.isNotEmpty()
         hasFullScreenBlock = fullScreenBlockView != null
+        publishPlateRegions()
+    }
+
+    /** Main thread: republishes [plateRegions] when the plates' windows differ from the last copy. */
+    private fun publishPlateRegions() {
+        val w = screenWidth().toFloat()
+        val h = screenHeight().toFloat()
+        val last = plateRegions
+        if (trackedPlates.isEmpty() || w <= 0f || h <= 0f) {
+            if (last != null) plateRegions = null
+            return
+        }
+        var same = last != null && last.size == trackedPlates.size * 4
+        if (same && last != null) {
+            for (i in trackedPlates.indices) {
+                val p = trackedPlates[i].params
+                if (last[i * 4] != p.x / w || last[i * 4 + 1] != p.y / h ||
+                    last[i * 4 + 2] != (p.x + p.width) / w || last[i * 4 + 3] != (p.y + p.height) / h
+                ) {
+                    same = false
+                    break
+                }
+            }
+        }
+        if (same) return
+        val out = FloatArray(trackedPlates.size * 4)
+        for (i in trackedPlates.indices) {
+            val p = trackedPlates[i].params
+            out[i * 4] = p.x / w
+            out[i * 4 + 1] = p.y / h
+            out[i * 4 + 2] = (p.x + p.width) / w
+            out[i * 4 + 3] = (p.y + p.height) / h
+        }
+        plateRegions = out
     }
 
     private fun setupPlateListeners(tp: TrackedPlate) {

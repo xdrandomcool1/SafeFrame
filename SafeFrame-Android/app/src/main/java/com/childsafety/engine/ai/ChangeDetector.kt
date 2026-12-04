@@ -59,6 +59,29 @@ class ChangeDetector(
 
     private var consecutiveStaticFrames = 0
 
+    // 2.18.3: our own plates. The capture records them, so a plate appearing would look like a
+    // change and re-run the model on a frame where it can only see black. Pixels under a plate
+    // that is on screen now (plus one low-res pixel around it) are left out of the change score;
+    // a plate going away is still a change, because its pixels are no longer exempt then.
+    @Volatile private var exemptRegions: FloatArray? = null
+    private var builtRegions: FloatArray? = null
+    private val exempt = BooleanArray(totalPixels)
+    private var anyExempt = false
+    /** Pixels per block (fixed) and of them those not under a plate; rebuilt with the regions. */
+    private val blockPixels = IntArray(BLOCK_COLS * BLOCK_ROWS).also { counts ->
+        for (row in 0 until lowResHeight) for (col in 0 until lowResWidth) {
+            counts[(row * BLOCK_ROWS / lowResHeight) * BLOCK_COLS + col * BLOCK_COLS / lowResWidth]++
+        }
+    }
+    private val blockOpen = blockPixels.copyOf()
+
+    /**
+     * 2.18.3: share of the blocks (not fully under a plate) that changed by at least
+     * [changeThreshold] on the last frame. Most of the screen changing at once is a scene cut.
+     */
+    var lastChangedShare: Float = 0f
+        private set
+
     /** Score of the last [hasChanged] call (most-changed block's average luma delta). */
     var lastScore: Float = 0f
         private set
@@ -83,6 +106,40 @@ class ChangeDetector(
         private set
 
     /**
+     * 2.18.3: the plates on screen as normalized `l, t, r, b` quadruples (null or empty = none).
+     * Set from the capture thread; the mask is rebuilt on the next frame only when the array
+     * changed (the overlay publishes a new one only when a plate moved, came or went).
+     */
+    fun setExemptRegions(regions: FloatArray?) {
+        exemptRegions = regions
+    }
+
+    private fun rebuildExempt(regions: FloatArray?) {
+        builtRegions = regions
+        java.util.Arrays.fill(exempt, false)
+        System.arraycopy(blockPixels, 0, blockOpen, 0, blockPixels.size)
+        anyExempt = false
+        if (regions == null || regions.size < 4) return
+        var k = 0
+        while (k + 3 < regions.size) {
+            // One low-res pixel of slack: the plate's edge blends with the content when downscaled.
+            val x0 = maxOf(0, (regions[k] * lowResWidth).toInt() - 1)
+            val y0 = maxOf(0, (regions[k + 1] * lowResHeight).toInt() - 1)
+            val x1 = minOf(lowResWidth - 1, (regions[k + 2] * lowResWidth).toInt() + 1)
+            val y1 = minOf(lowResHeight - 1, (regions[k + 3] * lowResHeight).toInt() + 1)
+            for (y in y0..y1) for (x in x0..x1) {
+                val i = y * lowResWidth + x
+                if (!exempt[i]) {
+                    exempt[i] = true
+                    blockOpen[blockRowBase[y] + blockColOf[x]]--
+                    anyExempt = true
+                }
+            }
+            k += 4
+        }
+    }
+
+    /**
      * Inspects a downscaled preview bitmap.
      * Returns true if visual content changed significantly compared to previous frame.
      */
@@ -103,6 +160,9 @@ class ChangeDetector(
     @Synchronized
     internal fun evaluatePixels(pixels: IntArray): Boolean {
         val prev = previousLumaBuffer
+        val regions = exemptRegions
+        if (regions !== builtRegions) rebuildExempt(regions)
+        val skipExempt = anyExempt
         java.util.Arrays.fill(blockSums, 0L)
         var minLuma = 255
         var maxLuma = 0
@@ -120,7 +180,7 @@ class ChangeDetector(
                 if (y < minLuma) minLuma = y
                 if (y > maxLuma) maxLuma = y
                 currentLumaBuffer[i] = y.toByte()
-                if (prev != null) {
+                if (prev != null && !(skipExempt && exempt[i])) {
                     val idx = rowBase + blockColOf[col]
                     blockSums[idx] = blockSums[idx] + abs(y - (prev[i].toInt() and 0xFF))
                 }
@@ -136,12 +196,32 @@ class ChangeDetector(
             consecutiveStaticFrames = 0
             lastScore = 100f
             lastFrameChangedStrongly = true
+            lastChangedShare = 1f
             return true
         }
 
-        // Max of per-block average deltas: any single region changing is enough to trigger
+        // Max of per-block average deltas: any single region changing is enough to trigger.
+        // Without plates every block is divided by the same pixelsPerBlock as before 2.18.3, so
+        // the tuned thresholds keep their meaning; a block partly under a plate is averaged over
+        // its open pixels only, so a change next to a plate is not diluted by the exempt ones.
         val pixelsPerBlock = totalPixels / (BLOCK_COLS * BLOCK_ROWS)
-        val averageDelta = blockSums.max().toFloat() / pixelsPerBlock
+        var maxDelta = 0f
+        var openBlocks = 0
+        var changedBlocks = 0
+        for (b in blockSums.indices) {
+            val delta = if (!skipExempt) {
+                blockSums[b].toFloat() / pixelsPerBlock
+            } else {
+                val open = blockOpen[b]
+                if (open <= 0) continue
+                blockSums[b].toFloat() / (pixelsPerBlock.toFloat() * open / blockPixels[b])
+            }
+            openBlocks++
+            if (delta >= changeThreshold) changedBlocks++
+            if (delta > maxDelta) maxDelta = delta
+        }
+        val averageDelta = maxDelta
+        lastChangedShare = if (openBlocks == 0) 0f else changedBlocks.toFloat() / openBlocks
 
         // Store copy for next evaluation
         System.arraycopy(currentLumaBuffer, 0, prev, 0, totalPixels)
@@ -162,6 +242,7 @@ class ChangeDetector(
 
     fun reset() {
         previousLumaBuffer = null
+        lastChangedShare = 0f
         consecutiveStaticFrames = 0
         lastFrameBlank = false
         lastFrameChangedStrongly = false

@@ -162,6 +162,15 @@ class PreciseSpatialDetector(
     @Volatile var lastTiles = 0
         private set
 
+    /**
+     * 2.18.3: the last analysed screen frame held back a weak box that waits for a second look
+     * ([MaskRules.SKIP_UNCONFIRMED]). The cascade then analyses the next frame instead of reusing
+     * this one's result, so on a still screen the second look comes one frame later, not after
+     * the 4 s forced rescan. Only the live path sets it (never the Proof Room).
+     */
+    @Volatile var pendingConfirmation = false
+        private set
+
     // Frame-level candidate / face arrays: the merge target the NMS and the mask rules read.
     // The per-lane scratch (TileLane.set) feeds them in LaneMerge.merge (2.13.0; 2.13.1 moved
     // the merge to LaneMerge.kt). The fields below alias the merged set's arrays (no copy).
@@ -317,7 +326,10 @@ class PreciseSpatialDetector(
         var detections: List<DetectedObject> = emptyList()
         // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
         // or reset the temporal state of the running screen (GEMINI.md §12).
-        if (lab == null) temporal.begin(System.currentTimeMillis())
+        if (lab == null) {
+            temporal.begin(System.currentTimeMillis())
+            pendingConfirmation = false
+        }
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
         // re-pads inside its lock when it was last padded for another layout (preparePadding).
@@ -582,7 +594,10 @@ class PreciseSpatialDetector(
                         cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
                         candL[i], candT[i], candR[i], candB[i]
                     )
-                ) decision = MaskRules.SKIP_UNCONFIRMED
+                ) {
+                    decision = MaskRules.SKIP_UNCONFIRMED
+                    pendingConfirmation = true
+                }
             }
             if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
             // 2.10.0: the local decision ledger. Always on, never uploaded, never persisted — it is
@@ -619,6 +634,7 @@ class PreciseSpatialDetector(
     @Synchronized
     fun resetTemporal() {
         temporal.reset()
+        pendingConfirmation = false
     }
 
     /**

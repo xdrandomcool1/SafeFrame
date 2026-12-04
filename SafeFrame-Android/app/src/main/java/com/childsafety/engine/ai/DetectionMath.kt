@@ -372,7 +372,19 @@ data class DetectionTuning(
      * [MIN_HUGE_AREA]..[MAX_HUGE_AREA] so the relay can loosen it a little but never switch the
      * protection off (a 0 would skip every box).
      */
-    val maxArea: Float = SizeRule.MAX_AREA
+    val maxArea: Float = SizeRule.MAX_AREA,
+    /**
+     * 2.18.3: how long a masked box stays under its plate on a still screen without the model
+     * seeing it again ([PlateMemory]: the capture records our own black plate, so the model cannot
+     * see under it). 0 switches the plate memory off (2.18.2 behaviour). Held inside
+     * 0..[MAX_HOLD_MS]; a longer hold only ever keeps a plate up longer.
+     */
+    val holdMaxMs: Long = PlateMemory.HOLD_MAX_MS,
+    /**
+     * 2.18.3: mean luma difference (0..255) of the ring around a held plate over which the hold
+     * ends (the content around it changed). Held inside [MIN_RING_TOLERANCE]..[MAX_RING_TOLERANCE].
+     */
+    val ringTolerance: Int = PlateMemory.RING_TOLERANCE
 ) {
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
     fun boost(app: String, cls: Int): Float {
@@ -392,7 +404,9 @@ data class DetectionTuning(
             tiles = if (tiles == 1 || tiles == 2) tiles else 2,
             confirmMargin = fit(confirmMargin, MAX_CONFIRM_MARGIN, TemporalConfirm.DEFAULT_MARGIN),
             appBoost = AppRules.clamp(appBoost),
-            maxArea = if (maxArea.isNaN()) SizeRule.MAX_AREA else maxArea.coerceIn(MIN_HUGE_AREA, MAX_HUGE_AREA)
+            maxArea = if (maxArea.isNaN()) SizeRule.MAX_AREA else maxArea.coerceIn(MIN_HUGE_AREA, MAX_HUGE_AREA),
+            holdMaxMs = holdMaxMs.coerceIn(0L, MAX_HOLD_MS),
+            ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE)
         )
     }
 
@@ -412,6 +426,10 @@ data class DetectionTuning(
         const val MAX_HUGE_AREA = 0.60f
         /** Floor for the same field: a smaller value would skip every box, i.e. switch masking off. */
         const val MIN_HUGE_AREA = 0.10f
+        /** 2.18.3 plate memory: longest hold a remote config may set (2 minutes). */
+        const val MAX_HOLD_MS = 120_000L
+        const val MIN_RING_TOLERANCE = 2
+        const val MAX_RING_TOLERANCE = 32
 
         /** The tuning in use; replaced as a whole (RemoteConfig), read once per frame. */
         @Volatile

@@ -240,6 +240,11 @@ class ScreenFrameProcessor(
         }
         // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
         com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
+        // 2.18.3: our plates as the overlay last laid them out (GEMINI.md §27); null switches the
+        // plate exemption and the ring rule off together with the plate memory.
+        cascadeEngine.setPlateRegions(
+            if (com.childsafety.engine.ai.DetectionTuning.current.holdMaxMs > 0L) overlayManager.plateRegions else null
+        )
         // Detection log (debug, off by default): which app the scores below belong to.
         com.childsafety.engine.ai.PreciseSpatialDetector.foregroundApp = foreground.orEmpty()
         com.childsafety.engine.telemetry.DetectionLog.currentApp =
