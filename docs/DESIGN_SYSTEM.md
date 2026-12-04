@@ -75,6 +75,8 @@ scroll position. On a still screen the app's window produces no new frames.
 | Scroll | Header moves up slower and fades; branch shadow parallax; compact bar fades in; the Settings wordmark assembles | scroll only |
 | Predictive back (sub-pages) | The page shrinks and slides with the gesture | gesture only |
 | Waiting | `SettlingDots` breathe for 6 s, then rest | 6 s |
+| Sub-page (2.19) | `subPageTransform`: in from the side and up, the old page sinks back; back reverses | ~0.4 s |
+| State change (2.19) | `statusSwapTransform` / `cardEnter` / `cardExit`: protection status, time request, offline row swap or fold in place | ~0.45 s |
 
 Rules for new motion:
 
