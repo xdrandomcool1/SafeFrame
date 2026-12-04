@@ -320,8 +320,7 @@
     <string name="nudge_grooming">Ha valaki titkolózást vagy képet kér tőled, szólj egy felnőttnek, akiben megbízol</string>
     <string name="nudge_personal">Ezt csak olyannak add meg, akit a valóságban is ismersz</string>
     <string name="nudge_self_harm">Nem vagy egyedül. Ha most nehéz, a Kék Vonal ingyen hívható: 116-111.</string>
-    <string name="nudge_rewrite">Átírom</string>
-    <string name="nudge_send">Mégis elküldöm</string>
+    <string name="nudge_ok">OK</string>
     <string name="kb_space">szóköz</string>
     <string name="kb_shift">Nagybetű</string>
     <string name="kb_delete">Törlés</string>

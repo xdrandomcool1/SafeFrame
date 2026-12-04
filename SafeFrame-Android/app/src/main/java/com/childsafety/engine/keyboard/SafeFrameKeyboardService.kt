@@ -934,8 +934,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        actions.addView(textAction(getString(R.string.nudge_rewrite)) { showNudge(false); acknowledgeCurrent() })
-        actions.addView(textAction(getString(R.string.nudge_send)) { acknowledgeCurrent(); showNudge(false); commitWordAsTyped(); sendOrNewline(force = true) })
+        // One "OK" only: it closes the nudge and acknowledges this text, so the next Enter sends it
+        // (the child can still send; the gate just asks once). No "send anyway" shortcut here.
+        actions.addView(textAction(getString(R.string.nudge_ok)) { showNudge(false); acknowledgeCurrent() })
         box.addView(nudgeText)
         box.addView(actions)
         return box
