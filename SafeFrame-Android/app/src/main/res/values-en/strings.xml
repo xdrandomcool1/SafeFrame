@@ -305,8 +305,7 @@
     <string name="nudge_grooming">If someone asks you to keep secrets or send pictures, tell an adult you trust</string>
     <string name="nudge_personal">Only share this with people you know in real life</string>
     <string name="nudge_self_harm">You\'re not alone. If things are hard right now, talk to someone you trust.</string>
-    <string name="nudge_rewrite">I\'ll rewrite it</string>
-    <string name="nudge_send">Send anyway</string>
+    <string name="nudge_ok">OK</string>
     <string name="kb_space">space</string>
     <string name="kb_shift">Shift</string>
     <string name="kb_delete">Delete</string>
