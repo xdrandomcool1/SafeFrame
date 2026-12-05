@@ -1,16 +1,14 @@
 # SafeFrame
 
-Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy Android app két szereppel (a gyerek telefonja és a szülő telefonja), mellette egy külön iPhone-os szülői app (SafeFrame Szülő), végponttól végpontig titkosítva. A gyerek appja csak Androidon fut.
+Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy Android app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva. A szülőnek [iPhone app](SafeFrame-iOS-Parent/README.md) is van. A gyerek appja csak Androidon fut.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.1.0-blue.svg?style=flat)](#ágak-és-verziók)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.1.0-blue.svg?style=flat)](#kiadás)
 [![iOS szülő](https://img.shields.io/badge/iOS%20sz%C3%BCl%C5%91-1.7.0-blue.svg?style=flat)](SafeFrame-iOS-Parent/README.md)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.16.0-blue.svg?style=flat)](#ágak-és-verziók)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.17.1-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
 > **A tartalom soha nem hagyja el a gyerek telefonját. A családi telefonok között csak végponttól végpontig titkosított jelzések és kérések mennek.**
-
-**Próbáld ki telepítés nélkül:** a [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo) oldalon a gyerek és a szülő telefonja a böngészőben fut, kitalált adatokkal. Ez szimuláció: a billentyűzet-ellenőrzés benne egy egyszerű szólista, nem a telefonos felismerő, és képet nem elemez. (A demó kódja a PR #19-ben van, a `main`-re még nem került be.)
 
 ---
 
@@ -22,12 +20,12 @@ Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, am
 | **Időkeret** | Napi keret, alvásidő, appkategóriák tiltása; „Mára ennyi volt” képernyő | Beállítja a keretet, és a gyerek telefonja be is tartatja |
 | **Időkérés** | „Több időt kérek”: 5–120 perc, opcionális indokkal | Értesítés „Mehet / +15 / Most nem” gombokkal; más mennyiséget is adhat |
 | **Gyors gombok** | – | Szünet most, Alvásidő, +15 perc: appból, gyorsbeállítás-csempéből vagy widgetről |
-| **Jelzések** | A SafeFrame billentyűzet a telefonon, hálózat nélkül, szólistával és szabályokkal (nem AI-modellel) ismeri fel a bántást, a titkolózást (grooming), a személyes adatok kiadását és az önbántást. Küldés előtt figyelmeztet: „Átírom” vagy „Mégis elküldöm”; önbántásnál a Kék Vonal (116-111) hívása is ott van. Jelszómezőben nem néz semmit | Csak téma, időpont és súlyosság látszik („Zaklatás · 21:40 · magas”, „Felnőtt tartalom a képernyőn · 18:05”), a tartalom soha. Minden jelzésre koppintva egy rövid útmutató jön: mit jelent, mit érdemes tenni, hogyan kezdd a beszélgetést |
-| **Ha nincs védelem** | – | Ha a gyerek telefonját 2 percig védelem nélkül használják (például zárolás után nem engedélyezte újra a képernyő elemzését), egy jelzés jön |
+| **Jelzések** | A SafeFrame billentyűzet a telefonon, hálózat nélkül, szólistával és szabályokkal (nem AI-modellel) ismeri fel a bántást, a titkolózást (grooming), a személyes adatok kiadását és az önbántást. Jelszómezőben nem néz semmit | Csak téma, időpont és súlyosság látszik („Zaklatás · 21:40 · magas”, „Felnőtt tartalom a képernyőn · 18:05”), a tartalom soha |
 | **Hol van?** | A helyzet és a sebesség megosztása, ha a gyerek engedélyezte | Térkép az appban, sebesség, mozgás típusa |
 | **Óra (Wear OS)** | Időgyűrű, „Több időt kérek” a forgatható koronával | Kérések jóváhagyása és gyors gombok az óráról; csempe és komplikáció |
+| **Mai összefoglaló** | – | A nap egy kártyán: takarások, időkérések, hátralévő percek; ami nem ismert, nem jelenik meg nullaként |
+| **Mit tegyek?** | A billentyűzet figyelmeztetésénél „Átírom” vagy „Mégis elküldöm”, a takarásnál „Bezárom” vagy „Szólok valakinek” (Kék Vonal, 116-111) | Minden jelzéshez útmutató: mit jelent, mit lehet tenni, hogyan lehet elkezdeni a beszélgetést |
 | **Megállapodás** | A családi szabályok, amiket mindketten elfogadtatok | Szerkeszti és jóváhagyja |
-| **Mai összefoglaló** | – | A „Ma” oldalon egy kártya: takarások, időkérések, maradék percek; amit a gyerek telefonja nem jelent, az üres marad, nem 0 |
 | **Több gyerek** | Minden gyerek külön családban, saját kulccsal; a testvérek nem látják egymást | Egy szülő telefonján legfeljebb 8 gyerek, a képernyő tetején lehet váltani |
 | **Mentés Google-lel** | – | Opcionális, csak a szülőé: egy visszaállító kóddal új telefonon minden gyerek visszajön |
 | **Frissítés** | Az app 6 óránként, Wi-Fi-n magától frissül a reléről | Androidon ugyanígy; az iPhone-os appot kézzel kell újratelepíteni (lásd lent) |
@@ -41,12 +39,12 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
 4. A kiválasztott appokban a modell (SafeFrame Vision: NudeNet 320n alapú, AGPL-3.0; FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
 5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar; a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. A magas (vagy széles) képernyőt két átfedő csempében elemzi; 2.13.0-tól a két csempe párhuzamosan fut, két modell-példányon. 2.12.0 óta nincs hőmérséklet-kapu: mindig mindkét csempe fut (csak a távoli beállítás korlátozhatja egyre), az akku hőmérsékletét a „Ma” oldal és a teljesítménynapló mutatja.
-6. 2.6.0-tól a gyenge találatot csak akkor takarja, ha egy korábbi képkockán is ott volt (3.1.0-tól az előző kettő közül bármelyiken, „3 kockából 2”), így egy képkockás téves riasztás nem villan fel; az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
-7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt.
+6. 2.6.0-tól a gyenge találatot csak megerősítés után takarja (egy képkockás téves riasztás nem villan fel), 3.1.0-tól elég, ha a két előző elemzett képkocka egyikén ott volt ugyanaz a testrész; az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
+7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt. 3.0.0-tól akkor is szól, ha a telefont feloldás után védelem nélkül használják (2 perc bekapcsolt képernyő után, egy leállásról csak egyszer).
 8. 2.7.0-tól a takarásról testrészenként dönt (egy erős „has” doboz nem nyelhet el egy átfedő csupasz nemi szervet), a hosszú, vékony doboz (szövegsor, banner) nem takar, a görgetett kép is megerősíti a gyenge találatot, és ha a képernyő nagy része takarva lenne, egy teljes takarás jön. Energiatakarékos módban és alacsony akkunál nincs mozgás közbeni gyorsítás.
 9. 2.8.0-tól gyorsabban indul (a modell a telefon memóriájában marad a védelem újraindításakor), kevesebbet másol (a képernyő harmadán dolgozik), a takarások összevonva legfeljebb három ablakot nyitnak, és a fekete négyzet hosszú nyomására a gyerek megnézheti, mit takart el — és jelezheti, ha tévedés volt. A szülő a „Ma” oldalon látja, hogy a védelem valóban fut-e, milyen melegen és milyen gyorsan.
 10. 2.18.3-tól álló képen a fekete lap a helyén marad (a képernyőfelvétel a saját lapunkat is látja, ezért eddig lekerült és újra felvillant). 3.0.0-tól a nagy lapon hosszú nyomásra „Bezárom” és „Szólok valakinek” gomb is van, a teljes takaráson pedig a Kék Vonal száma.
-11. 3.1.0-tól a bőrszűrő igazságosabb: csak az egyértelműen nem bőr színű rész számít a doboz ellen, mert a régi szűrő a legvilágosabb és a legsötétebb bőrszínen eldobta a helyes találatok egy részét (szintetikus színmintákon 29% → 2,7% téves eldobás). Mindkét 3.1.0-s változás csak több takarást adhat; a relé `config.json`-jában `{"skinRule": 1, "confirmWindow": 1}` visszaállítja a 3.0.0-s döntéseket. Valódi telefonon és valódi képeken ez még nincs mérve.
+11. 3.1.0-tól a bőrszűrő igazságosabb: csak az egyértelműen nem bőr színű rész számít a doboz ellen, mert a régi szűrő a legvilágosabb és a legsötétebb bőrszínen eldobta a helyes találatok egy részét. Valódi telefonon és valódi képeken ez még nincs mérve.
 
 | Gyakoriság | Mit jelent |
 | --- | --- |
@@ -66,25 +64,30 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
+## Újdonságok a relé 1.15.0–1.17.1-ben (weboldal)
+
+Ezek a változások élesben futnak, de a kódjuk még a `claude/project-thread-2hwl7q` ágon van, nem a `main`-ben.
+
+- **Film a nyitóoldal tetején** (1.17.1): a 45 másodperces bemutatófilm némán, egyszer játszódik le; „Animációk eltávolítása”, adattakarékos mód vagy lassú net mellett csak az állókép látszik, lejátszás gombbal. Az MP4 fájlok nincsenek a gitben ([RUNBOOK.md](https://github.com/xdrandomcool1/SafeFrame/blob/claude/project-thread-2hwl7q/docs/RUNBOOK.md) „Website film”). [docs/CHANGES_relay_1.17.1.md](https://github.com/xdrandomcool1/SafeFrame/blob/claude/project-thread-2hwl7q/docs/CHANGES_relay_1.17.1.md)
+- **`/demo`** (1.15.0, 1.17.0): a gyerek és a szülő telefonja kipróbálható a böngészőben. Szimuláció, nem fut benne modell, és az oldal nem indít hálózati kérést. [docs/CHANGES_relay_1.17.0.md](https://github.com/xdrandomcool1/SafeFrame/blob/claude/project-thread-2hwl7q/docs/CHANGES_relay_1.17.0.md)
+- **Gyakori kérdések** a nyitóoldalon és „Próbáld ki” gomb. [docs/CHANGES_relay_1.16.1.md](https://github.com/xdrandomcool1/SafeFrame/blob/claude/project-thread-2hwl7q/docs/CHANGES_relay_1.16.1.md)
+
 ## Újdonságok a 3.1.0-ban (relé 1.16.0)
 
-- **Igazságosabb bőrszűrő:** a takarás előtti bőrellenőrzés eddig a legvilágosabb és a legsötétebb bőrszínen (Monk-skála 1–2 és 9–10) a helyes találatok egy részét eldobta. Mostantól csak az egyértelműen nem bőr színű rész (például kék póló, ég, fű) számít a doboz ellen, és van külön teszt az árnyékban lévő sötét bőrre. Szintetikus színmintákon a téves eldobás 29%-ról 2,7%-ra csökkent, ártalmatlan képernyőkön 1200-ból 1 téves takarással több lett.
-- **3 kockából 2:** a gyenge találatot az előző két elemzett képkocka bármelyike megerősítheti, így egy „van–nincs–van” határeset is takarva lesz. Egymás utáni találatnál ugyanolyan gyors, mint eddig.
-- Küszöbök, modell, méret- és alakszabály változatlan. Vészkapcsoló a relén: `{"skinRule": 1, "confirmWindow": 1}` = 3.0.0. **Előbb a relé 1.16.0**, csak utána szabad ezeket a mezőket a `config.json`-ba írni. Mérés csak színmintákon és ártalmatlan képernyőkön történt, telefonon nem. Részletek: [docs/CHANGES_3.1.0.md](docs/CHANGES_3.1.0.md), [docs/CHANGES_relay_1.16.0.md](docs/CHANGES_relay_1.16.0.md)
+- **Igazságosabb bőrszűrő:** a dobozt csak az egyértelműen nem bőr színű képpontok gyengítik. Szintetikus Monk bőrtónus-mintákon a tévesen eldobott helyes dobozok aránya 29,2%-ról 2,7%-ra csökkent; ártalmatlan képernyőkön a téves takarás gyakorlatilag nem változott.
+- **„3 képkockából 2” megerősítés:** a küszöb körül ingadozó gyenge találat is takarást kap.
+- Mindkettő csak takarást adhat hozzá, és a relé `config.json`-jában APK nélkül visszaállítható (`{"skinRule": 1, "confirmWindow": 1}`). Telefonos sebesség- és hőmérsékletmérés még nincs. [docs/CHANGES_3.1.0.md](docs/CHANGES_3.1.0.md)
 
 ## Újdonságok a 3.0.0-ban (iOS szülő 1.7.0)
 
-- **Jelzés védelem nélküli használatról:** Android 15 QPR1-től a képernyőfelvétel zároláskor leáll, és csak a telefont tartó ember engedélyezheti újra. Ha a gyerek telefonját 2 percig bekapcsolt képernyővel, a kért védelem nélkül használják, a szülő egy közepes jelzést kap (leállásonként egyet), a gyerek pedig emlékeztetőt. Ehhez használati hozzáférés kell.
-- **Billentyűzet:** az „OK” helyett „Átírom” és „Mégis elküldöm”; önbántásnál „Kék Vonal hívása: 116-111” (a tárcsázó nyílik meg, magától nem hív).
-- **Takarás:** a nagy lapon hosszú nyomásra „Bezárom” és „Szólok valakinek”, a teljes takaráson második gomb és a Kék Vonal sora.
-- **Útmutató a szülőnek:** minden jelzésre koppintva: mit jelent, 2–3 lépés, egy mondat a beszélgetés kezdéséhez. Csak a jelzés témájából készül, a tartalmat a szülő most sem látja (Android és iPhone ugyanazzal a szöveggel).
-- Relé-változás nincs. A gombokat és az útmutatót valódi telefonon még nem nézték meg. Részletek: [docs/CHANGES_3.0.0.md](docs/CHANGES_3.0.0.md)
+- **Védelem nélküli használat:** a szülő jelzést kap, ha a kért képernyővédelem nélkül használják a telefont (pl. Android 15 QPR1+ zárolás után).
+- **Nyugodtabb választások a gyereknek:** „Átírom” / „Mégis elküldöm” a billentyűzeten (önbántásnál Kék Vonal hívás), „Bezárom” / „Szólok valakinek” a takarásokon.
+- **Jelzéskártya a szülőnek:** mit jelent a jelzés és mit lehet tenni. Csak a témából készül, a tartalom nem megy át. Telefonon még nem volt kipróbálva. [docs/CHANGES_3.0.0.md](docs/CHANGES_3.0.0.md)
 
-## Újdonságok a 2.19.0-ban (iOS szülő 1.6.0 és 1.6.1)
+## Újdonságok a 2.19.0-ban (iOS szülő 1.6.0)
 
-- **Mai összefoglaló** a szülő appokban: a mai jelzések súlyosság szerint, az időkérések kimenete, a megadott és a maradék percek. Amit a gyerek telefonja nem jelent, az üres marad, nem 0; a csendes nap „Nyugodt nap”.
-- Állapotváltásnál egyszer lefutó mozgás, „Animációk eltávolítása” mellett 150 ms-os áttűnés; sor arról, ha a szülő telefonja épp nem éri el a relét.
-- Az iOS 1.6.1 javítás: az összefoglaló számai egy vonalban, SOS-jelölés, a védelem állapota az összefoglaló oldalon. Relé-változás nincs. Részletek: [docs/CHANGES_2.19.0.md](docs/CHANGES_2.19.0.md)
+- **Mai összefoglaló** kártya és oldal a szülő appokban: védelem, mai jelzések, időkérések, képernyőidő.
+- Állapotváltáskor lejátszódó animációk, nyugodt üres állapotok, és „nincs kapcsolat” sor, ha a szülő telefonja nem éri el a relét. [docs/CHANGES_2.19.0.md](docs/CHANGES_2.19.0.md)
 
 ## Újdonságok a 2.18.3-ban (relé 1.14.1)
 
@@ -132,11 +135,10 @@ Röviden; a részletek a `docs/CHANGES_*.md` fájlokban vannak.
 SafeFrame/
 ├── SafeFrame-Android/   Kotlin + Compose; :app (telefon, gyerek és szülő szerep), :wear (Wear OS óra),
 │                        :core (modellek, titkosítás, szinkron)
-├── SafeFrame-iOS-Parent/ SafeFrame Szülő: külön, csak szülői iPhone-app (SwiftUI) + SafeFrameParentKit
-│                        (Swift csomag, ugyanaz a protokoll, mint az Android szülő szerepé)
 ├── SafeFrame-Backend/   vak relé (TypeScript, Fastify, PostgreSQL) és a weboldal (web/), Docker Compose
 │                        + Cloudflare Tunnel
-├── tools/eval/          detekciós kiértékelők (ártalmatlan képernyők, bőrszín-méltányosság, megerősítés)
+├── SafeFrame-iOS-Parent/ csak szülői iPhone app („SafeFrame Szülő”, SwiftUI, SafeFrameParentKit)
+├── tools/eval/          téves riasztás, bőrtónus és megerősítés mérése
 ├── .github/workflows/   android-check (fordítás + unit tesztek), ios-parent-ipa, ios-parent-screens
 ├── codemagic.yaml       android, android-checks, ios-parent, backend
 └── docs/                ARCHITECTURE, PRIVACY, PAIRING_PROTOCOL, RUNBOOK, STORE_LISTING, DESIGN_SYSTEM, CHANGES_*
@@ -179,12 +181,11 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: app **3.1.0** (versionCode 77; a Wear 2.15.0 / 1067 maradt), iOS szülő **1.7.0** (build 10), relé **1.16.0**. A következő versionCode a 78.
-- **Nyitott PR-ek a reléhez:** #18 (weboldal: GYIK, „Próbáld ki” gomb, relé 1.16.1) és #19 (a `/demo` oldal, relé 1.17.0). Élesben már egy olyan relé fut, ami a demót is tartalmazza; ezért relé-deploy csak olyan ágról menjen, amiben a `/demo` benne van, különben eltűnik a weboldalról.
-- **Amit a telefonok kapnak:** a relé `latest.json`-ja dönt; az aktuális verziót, méretet és SHA-256-ot a [letöltő oldal](https://safeframe.csg.technology) mutatja. Új verzió mehet előbb canaryként a tesztelőtelefonra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
-- **Telefonon nem mért:** a 2.13 párhuzamos csempéinek `p90`-e, a hőmérséklet, a 2.18.3 álló képes tartása és a 3.x változások valódi telefonon. Az emulátoros vagy PC-s szám nem bizonyítja a telefonos teljesítményt.
+- **`main`**: app **3.1.0** (versionCode 77), relé 1.16.0, iOS szülő 1.7.0. A Wear OS app **2.15.0** (versionCode 1067). A weboldal újabb változásai (relé 1.17.x-ig) a `claude/project-thread-2hwl7q` ágon vannak, még nincsenek a `main`-ben.
+- **Éles állapot** (2026-12-05): a relé 1.17.1, a telefonok stabil kiadása app **3.1.0**. Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
+- **Telefonon nem mért:** a 2.13 párhuzamos csempéinek `p90`-e, a hőmérséklet, a 2.18.3 álló képes tartása és a 3.x változások valódi telefonon. Az emulátoros vagy PC-s szám nem bizonyítja a telefonos teljesítményt.
 
 ## Fejlesztés
 
@@ -197,7 +198,7 @@ cd SafeFrame-Backend && npm test
 ```
 
 ```bash
-cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test   # macOS vagy Linux, Swift 6
+cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test
 ```
 
 A Kotlin, a Swift és a TypeScript ugyanazokat a tesztvektorokat használja (`docs/test-vectors/`). Ha a `sync/FamilyActions.kt` egy üzenettörzse változik, a SafeFrameParentKit `WireCodec`-jét, `ParentReducer`-ét és tesztjeit is módosítani kell. A `claude/**` ágakat a GitHub Actions `android-check.yml` fordítja és unit-teszteli helyi Android SDK nélkül.
@@ -224,5 +225,3 @@ Ezek csak színmintákkal és ártalmatlan képernyőkkel dolgoznak; explicit k�
 - A „Minden adat törlése” a telefonon és a relén is töröl.
 
 Részletek: [docs/PRIVACY.md](docs/PRIVACY.md).
-
-
