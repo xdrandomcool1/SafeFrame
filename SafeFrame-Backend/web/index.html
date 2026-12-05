@@ -76,6 +76,32 @@
 
 <main id="tartalom">
 
+  <!-- The film (relay 1.17.1): the top of the page, full width, a line under it, then the rest.
+       Its captions are burned in, so it may start muted, once: no loop, it stops on its last frame.
+       site.js starts it only without reduced motion, Save-Data, a 2g/3g link or a low battery;
+       otherwise it stays the still with a play button. Nothing of the film loads before that.
+       The MP4 files are not in git (docs/RUNBOOK.md "Website film"): if they do not answer, the
+       section hides itself. Without JavaScript it is the still alone. -->
+  <section class="vhero" id="film" data-theme="dark" aria-label="SafeFrame bemutatófilm">
+    <div class="vhero__frame">
+      <img class="vhero__poster" id="film-poster" src="/static/film/poster.webp" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
+      <video class="vhero__video" id="film-video" muted playsinline preload="none"
+             aria-label="SafeFrame bemutatófilm, 45 másodperc, beégetett felirattal"
+             data-src-small="/static/film/safeframe-film-540.mp4"
+             data-src-large="/static/film/safeframe-film-720.mp4"></video>
+      <div class="vhero__ui" id="film-ui" hidden>
+        <button class="vbtn" id="film-toggle" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Lejátszás</span></button>
+        <button class="vbtn" id="film-sound" type="button" aria-label="Hang be, a film elölről indul"><span>Hang be</span></button>
+      </div>
+    </div>
+    <i class="vhero__line" aria-hidden="true"></i>
+    <p class="container vhero__note">
+      A takarás internet nélkül is működik; a kérések és a jelzések akkor érnek át a szülőhöz,
+      amikor a telefonnak van kapcsolata. A film jeleneteit mesterséges intelligenciával
+      készítettük, a szereplők nem valós személyek.
+    </p>
+  </section>
+
   <!-- 01 / Védelem -->
   <section class="hero" id="vedelem" data-theme="dark" aria-labelledby="hero-title">
     <div class="hero__bg" aria-hidden="true">

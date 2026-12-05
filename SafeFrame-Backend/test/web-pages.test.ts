@@ -66,7 +66,8 @@ function fakeDocument(html: string) {
     const attrs = m[1]!;
     const cls = /\bclass="([^"]*)"/.exec(attrs)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
     const aria = /\baria-disabled="([^"]*)"/.exec(attrs)?.[1];
-    const node = new FakeElement(m[2]!, cls, aria ? { 'aria-disabled': aria } : {});
+    const data = Object.fromEntries([...attrs.matchAll(/\b(data-[a-z-]+)="([^"]*)"/g)].map((d) => [d[1]!, d[2]!]));
+    const node = new FakeElement(m[2]!, cls, { ...data, ...(aria ? { 'aria-disabled': aria } : {}) });
     node.hidden = /(?:^|\s)hidden(?=[\s=]|$)/.test(attrs);
     byId.set(m[2]!, node);
   }
@@ -251,11 +252,21 @@ describe('/admin upload (relay 1.13.0)', () => {
 const INDEX_HTML = readFileSync(join(web, 'index.html'), 'utf8');
 const SITE_JS = readFileSync(join(web, 'static', 'site.js'), 'utf8');
 
-function bootSite(answer: (path: string, init?: { method?: string }) => Answer) {
+function bootSite(
+  answer: (path: string, init?: { method?: string }) => Answer,
+  env: { narrow?: boolean; reduce?: boolean; connection?: { saveData?: boolean; effectiveType?: string } } = {},
+) {
   const { byId, document } = fakeDocument(INDEX_HTML);
   byId.get('build-chip')!.textContent = 'Android';
   // No `html.motion`: the choreography stays off, only the release data loads.
-  const window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const window = {
+    addEventListener() {},
+    navigator: { connection: env.connection },
+    matchMedia: (q: string) => ({
+      matches: (!!env.narrow && q.includes('max-width: 820px')) || (!!env.reduce && q.includes('reduce')),
+      addEventListener() {},
+    }),
+  };
   runInNewContext(SITE_JS, {
     window,
     document,
@@ -335,5 +346,92 @@ describe('Gyakori kérdések (relay 1.16.1)', () => {
     expect(questions.length).toBeGreaterThanOrEqual(6);
     // Every question has a summary and an answer; nothing in the section needs a script.
     expect((INDEX_HTML.match(/<summary>/g) ?? []).length).toBe(questions.length);
+  });
+});
+
+describe('the film at the top of the page (relay 1.17.1)', () => {
+  const SMALL = '/static/film/safeframe-film-540.mp4';
+  const LARGE = '/static/film/safeframe-film-720.mp4';
+  const others = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
+  const section = /<section class="vhero"[^>]*>[\s\S]*?<\/section>/.exec(INDEX_HTML)?.[0] ?? '';
+
+  it('is the first section, muted, and never loops or loads by itself', () => {
+    expect(INDEX_HTML.indexOf('<section class="vhero"')).toBeLessThan(INDEX_HTML.indexOf('<section class="hero"'));
+    const video = /<video\b[^>]*>/.exec(section)?.[0] ?? '';
+    expect(video).toMatch(/\smuted\s/);
+    expect(video).toContain('preload="none"');
+    expect(video).not.toMatch(/\s(autoplay|loop)[\s>=]/);
+    expect(video).not.toMatch(/\ssrc=/);
+    // The people in the film are generated, and the parent's signals need a connection: both said.
+    expect(section).toContain('mesterséges intelligenciával');
+    expect(section).toContain('amikor a telefonnak van kapcsolata');
+  });
+
+  type Env = Parameters<typeof bootSite>[1];
+  async function boot(answer: Answer, env: Env = {}) {
+    const methods: string[] = [];
+    // The video element's media API, as far as site.js uses it.
+    const media = { paused: true, ended: false, muted: true, loop: true, currentTime: 12, plays: 0 };
+    const el = bootSite((path, init) => {
+      if (path !== SMALL) return others(path);
+      methods.push(init?.method ?? 'GET');
+      return answer;
+    }, env);
+    const video = el('film-video') as FakeElement & Record<string, unknown>;
+    Object.assign(video, media, {
+      play() { video.plays = (video.plays as number) + 1; video.paused = false; return Promise.resolve(); },
+      pause() { video.paused = true; },
+    });
+    await settle();
+    return { el, video, methods };
+  }
+
+  it.each([
+    ['no film on this relay (404)', { status: 404 } as Answer],
+    ['an unreachable server', 'offline' as const],
+  ])('hides itself on %s', async (_name, answer) => {
+    const { el, video } = await boot(answer);
+    expect(el('film').hidden).toBe(true);
+    expect(video.plays).toBe(0);
+  });
+
+  it('starts once, muted, without a loop, the 720p file on a wide screen', async () => {
+    const { el, video, methods } = await boot({ status: 200 });
+    expect(methods).toEqual(['HEAD']);
+    expect(el('film').hidden).toBe(false);
+    expect(el('film-ui').hidden).toBe(false);
+    expect(video.getAttribute('src')).toBe(LARGE);
+    expect(video.plays).toBe(1);
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(false);
+  });
+
+  it.each([
+    ['reduced motion', { reduce: true }],
+    ['Save-Data', { connection: { saveData: true } }],
+    ['a 3g connection', { connection: { effectiveType: '3g' } }],
+  ])('stays the still with %s, and plays the small file only on a click', async (_name, env) => {
+    const { el, video } = await boot({ status: 200 }, env);
+    expect(el('film-ui').hidden).toBe(false);
+    expect(video.plays).toBe(0);
+    expect(video.getAttribute('src')).toBeNull();
+    el('film-toggle').click();
+    expect(video.plays).toBe(1);
+    expect(video.getAttribute('src')).toBe((env as { reduce?: boolean }).reduce ? LARGE : SMALL);
+  });
+
+  it('plays the 540p file on a narrow screen', async () => {
+    const { video } = await boot({ status: 200 }, { narrow: true });
+    expect(video.getAttribute('src')).toBe(SMALL);
+  });
+
+  it('"Hang be" plays from the start with sound; the toggle pauses', async () => {
+    const { el, video } = await boot({ status: 200 });
+    video.currentTime = 20;
+    el('film-sound').click();
+    expect(video.muted).toBe(false);
+    expect(video.currentTime).toBe(0);
+    el('film-toggle').click();
+    expect(video.paused).toBe(true);
   });
 });

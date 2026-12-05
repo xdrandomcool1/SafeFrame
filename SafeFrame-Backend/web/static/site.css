@@ -484,6 +484,51 @@ a { color: inherit; }
 .motion .scroll-cue i { animation: cue 2.4s var(--ease) 600ms 3 backwards; }
 @keyframes cue { 0% { transform: scaleY(0); } 50% { transform: scaleY(1); } 100% { transform: scaleY(1); opacity: 0; } }
 
+/* =============================== Film (relay 1.17.1) =============================== */
+/* The top of the page: the film at full width, at most one screen tall, a line under it. Nothing
+   here animates by itself; the film plays once (site.js) and the buttons only follow the pointer. */
+
+.vhero { position: relative; background: var(--night); }
+.vhero__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 100svh;
+  overflow: hidden;
+  background: #050605;
+}
+/* Cropping only when capped at one screen: the burned-in captions sit between 10% and 90%. */
+.vhero__poster, .vhero__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vhero:not(.vhero--on) .vhero__video { visibility: hidden; }
+.vhero__ui {
+  position: absolute; right: var(--gutter); bottom: clamp(12px, 3vw, 36px);
+  display: flex; gap: 10px;
+}
+.vhero__ui[hidden] { display: none; }
+.vbtn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 18px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--text);
+  background: rgb(14 19 16 / 0.6); border: 1px solid rgb(241 237 227 / 0.28);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: background 200ms ease;
+}
+.vbtn:hover { background: rgb(14 19 16 / 0.82); }
+.vbtn svg { width: 16px; height: 16px; fill: currentColor; }
+.vbtn[data-state='pause'] svg { display: none; }
+.vhero__line {
+  display: block; height: 2px;
+  background: linear-gradient(90deg, var(--sage), var(--sand) 60%, var(--terra));
+}
+.vhero__note { padding-top: 14px; font-size: 12.5px; color: var(--text-3); max-width: 62em; }
+@media (prefers-reduced-motion: reduce) { .vbtn { transition: none; } }
+/* A short film on a phone: the header would cover a third of it, so it starts below the header. */
+@media (max-width: 900px) { .vhero { padding-top: 68px; } }
+@media (max-width: 560px) {
+  .vhero__ui { right: 10px; bottom: 10px; gap: 6px; }
+  .vbtn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+}
+
 /* =============================== 02 / Hogyan működik =============================== */
 
 .how {
