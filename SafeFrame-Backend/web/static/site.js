@@ -277,9 +277,14 @@
     return !!(conn && (conn.saveData || /(^|-)2g$|^3g$/.test(conn.effectiveType || '')));
   }
 
+  // 540p: narrow screens, Save-Data, 2g/3g. 1080p: the film is at least 1400 device pixels wide
+  // and the link is fast (4g, at least 5 Mbit/s where the browser says). 720p: everything else.
   function filmSource(video) {
-    var small = connectionIsLight() || window.matchMedia('(max-width: 820px)').matches;
-    return video.getAttribute(small ? 'data-src-small' : 'data-src-large');
+    if (connectionIsLight() || window.matchMedia('(max-width: 820px)').matches) return video.getAttribute('data-src-small');
+    var conn = window.navigator && window.navigator.connection;
+    var fast = !conn || ((!conn.effectiveType || conn.effectiveType === '4g') && !(conn.downlink > 0 && conn.downlink < 5));
+    var px = (window.innerWidth || 0) * (window.devicePixelRatio || 1);
+    return video.getAttribute(fast && px >= 1400 ? 'data-src-hd' : 'data-src-large');
   }
 
   function setupFilm() {

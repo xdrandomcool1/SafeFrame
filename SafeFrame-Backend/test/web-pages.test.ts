@@ -254,7 +254,13 @@ const SITE_JS = readFileSync(join(web, 'static', 'site.js'), 'utf8');
 
 function bootSite(
   answer: (path: string, init?: { method?: string }) => Answer,
-  env: { narrow?: boolean; reduce?: boolean; connection?: { saveData?: boolean; effectiveType?: string } } = {},
+  env: {
+    narrow?: boolean;
+    reduce?: boolean;
+    width?: number;
+    dpr?: number;
+    connection?: { saveData?: boolean; effectiveType?: string; downlink?: number };
+  } = {},
 ) {
   const { byId, document } = fakeDocument(INDEX_HTML);
   byId.get('build-chip')!.textContent = 'Android';
@@ -262,6 +268,8 @@ function bootSite(
   const window = {
     addEventListener() {},
     navigator: { connection: env.connection },
+    innerWidth: env.width ?? 1280,
+    devicePixelRatio: env.dpr ?? 1,
     matchMedia: (q: string) => ({
       matches: (!!env.narrow && q.includes('max-width: 820px')) || (!!env.reduce && q.includes('reduce')),
       addEventListener() {},
@@ -418,6 +426,16 @@ describe('the film at the top of the page (relay 1.17.1)', () => {
     el('film-toggle').click();
     expect(video.plays).toBe(1);
     expect(video.getAttribute('src')).toBe((env as { reduce?: boolean }).reduce ? LARGE : SMALL);
+  });
+
+  it.each([
+    ['a 1920 px screen', { width: 1920 }, '/static/film/safeframe-film-1080.mp4'],
+    ['a 1280 px screen at 2x', { width: 1280, dpr: 2 }, '/static/film/safeframe-film-1080.mp4'],
+    ['a 1920 px screen on a slow 4g link', { width: 1920, connection: { effectiveType: '4g', downlink: 2 } }, LARGE],
+    ['a 1280 px screen at 1x', { width: 1280 }, LARGE],
+  ])('picks the right file on %s', async (_name, env, file) => {
+    const { video } = await boot({ status: 200 }, env);
+    expect(video.getAttribute('src')).toBe(file);
   });
 
   it('plays the 540p file on a narrow screen', async () => {
