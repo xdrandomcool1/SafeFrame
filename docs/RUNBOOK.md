@@ -411,7 +411,7 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 
 ```json
 { "smallBoxBoost": 0.20, "smallBoxArea": 0.01, "tinyBoxArea": 0.003, "tinyBoxMinScore": 0.80,
-  "minSkin": 0.20, "minSkinTorso": 0.30, "tiles": 2,
+  "minSkin": 0.70, "minSkinTorso": 0.70, "tiles": 2,
   "confirmMargin": 0.15, "maxArea": 0.35,
   "apps": { "com.zhiliaoapp.musically": { "16": 0.25 } } }
 ```
@@ -422,8 +422,8 @@ restarts). All fields are optional; a missing field keeps the built-in default:
 | `smallBoxArea` | share of the screen under which a box is "small" | 0.01 | 0 … 0.02 |
 | `tinyBoxArea` | share under which a box is "tiny" | 0.003 | 0 … 0.006 (≤ smallBoxArea) |
 | `tinyBoxMinScore` | least score for a tiny box | 0.80 | 0 … 0.90 |
-| `minSkin` | least skin share in the box | 0.20 | 0 … 0.40 |
-| `minSkinTorso` | the same for male chest and belly | 0.30 | 0 … 0.40 |
+| `minSkin` | least skin share in the box (3.2.0: 0.70; the relay accepts 0 … 0.40, so a sent value only lowers it = more masks) | 0.70 | 0 … 0.70 |
+| `minSkinTorso` | the same for male chest and belly | 0.70 | 0 … 0.70 |
 | `tiles` | most tiles per frame (2.12.0: the only thing that can lower it) | 2 | 1 or 2 |
 | `confirmMargin` | 2.6.0: how far under the effective threshold a detection still needs a confirming previous frame | 0.15 | 0 … 0.30 (0 = off) |
 | `maxArea` | 2.8.0: largest share of the screen a box may cover (bare genitalia/anus ≥ 0.80 exempt) | 0.35 | 0.10 … 0.60 |

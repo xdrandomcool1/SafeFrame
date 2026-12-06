@@ -130,7 +130,7 @@ class PreciseSpatialDetector(
         var spanY = 1f
         var admitLow = false
         /** 3.1.0: the frame's skin rule ([DetectionTuning.skinRule]), read by [collectLane]. */
-        var skinRule = SkinTone.RULE_FAIR
+        var skinRule = SkinTone.RULE_SKIN
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
@@ -555,7 +555,7 @@ class PreciseSpatialDetector(
             val y0 = (cy - h / 2f - g.padY).toInt().coerceIn(0, dh)
             val x1 = (cx + w / 2f - g.padX).toInt().coerceIn(0, dw)
             val y1 = (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
-            // 3.1.0: the fair share by default ([SkinTone.ratioFair]); "skinRule": 1 = 3.0.0.
+            // 3.2.0: the skin-coloured share by default ([SkinTone.ratioSkin]); "skinRule": 2 = 3.1.0, 1 = 3.0.0.
             set.skin[slot] = SkinTone.ratioFor(lane.skinRule, lane.contentPixels, dw, x0, y0, x1, y1)
             set.spread[slot] = SkinTone.spread(lane.contentPixels, dw, x0, y0, x1, y1)
             set.edge[slot] = EdgeDensity.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
@@ -583,7 +583,8 @@ class PreciseSpatialDetector(
             val score = candScore[i]
             val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
             // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
-            val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
+            // 3.2.0: never under MaskRules.MIN_MASK_SCORE (0.60).
+            val th = MaskRules.floorThreshold(AppRules.threshold(classThreshold[cls], tuning.boost(app, cls)))
             val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
             // 2.8.0 rules (all off by default through MaskRules' defaults): a box in the status/nav
             // bar, a flat skin-coloured fill (clothing), and a small high-edge box (text, icons).

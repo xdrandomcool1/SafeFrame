@@ -640,3 +640,17 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
   XNNPACK default, rotation/inversion recall not measurable without explicit images (never
   collected, downloaded or generated). No phone measurement yet.
 
+## 31. 70 % skin, no box under 60 % (v3.2.0, owner's request)
+
+Full list: docs/CHANGES_3.2.0.md. Class threshold table, size/shape rules, model, letterbox, tiles,
+threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
+
+- **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
+  `PreciseSpatialDetector.finish()` raise every class threshold to 0.60 before the size rule, the
+  temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged.
+- **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`; default `skinRule` 3 =
+  `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70, `MAX_MIN_SKIN` 0.70): only skin samples
+  (`isSkin`, `isDarkSkin`, `isLightSkin`) count for the box, so clothing of any non-skin colour,
+  gray and undecided samples count against it; mostly gray = -1 = mask kept. Skin-coloured fabric
+  is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the relay restore 3.1.0 / 3.0.0.
+
