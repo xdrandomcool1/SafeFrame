@@ -653,4 +653,7 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
   (`isSkin`, `isDarkSkin`, `isLightSkin`) count for the box, so clothing of any non-skin colour,
   gray and undecided samples count against it; mostly gray = -1 = mask kept. Skin-coloured fabric
   is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the relay restore 3.1.0 / 3.0.0.
+- **No covered classes** (`MaskRules.MASKED_CLASSES` = 2, 3, 4, 5, 6, 13, 14; owner's decision):
+  covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
+  masked. Underwear and swimwear are not masked either. No switch.
 

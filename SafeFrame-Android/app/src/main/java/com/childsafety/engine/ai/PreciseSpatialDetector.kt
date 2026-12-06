@@ -41,7 +41,6 @@ class PreciseSpatialDetector(
 
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
-        private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
 
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
@@ -514,7 +513,8 @@ class PreciseSpatialDetector(
         for (col in 0 until n) {
             var best = 0f
             var cls = -1
-            for (c in SENSITIVE_CLASSES) {
+            // 3.2.0: covered classes are not candidates any more (MaskRules.MASKED_CLASSES).
+            for (c in MaskRules.MASKED_CLASSES) {
                 val s = out.get((4 + c) * n + col)
                 if (s > best) { best = s; cls = c }
             }

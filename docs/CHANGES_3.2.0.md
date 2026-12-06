@@ -4,7 +4,7 @@ versionCode 78 (Wear unchanged). Owner's request (2026-12-06): clothing must not
 only when more than 70 % of the area is skin-coloured (dark to light), as in the earlier versions
 that worked better; and never show a box the model is less than 60 % sure of.
 
-Unchanged: the per-class threshold table, the size/shape/huge/flat/edge/chrome rules,
+Unchanged: the per-class threshold table (the covered rows are simply unused now), the size/shape/huge/flat/edge/chrome rules,
 `confirmMargin`, "2 of the last 3", the single model (`safeframe_vision_320.onnx`, FP32, SHA-256
 pinned, licence files), 320x320 letterbox, two tiles, `setIntraOpNumThreads(2)`, no thermal guard,
 lane lock order, plate memory. No wire, relay or iOS change.
@@ -34,6 +34,15 @@ schema (1.16.0) still accepts `minSkin` 0 … 0.40 and `skinRule` 1 | 2, so a re
 lower the minimum (more masks) or switch back to the 3.1.0 / 3.0.0 share.
 Full revert to 3.1.0 skin behaviour: `{"skinRule": 2, "minSkin": 0.20, "minSkinTorso": 0.30}`. The
 0.60 floor has no switch.
+
+## 3. Covered classes are not masked (`MaskRules.MASKED_CLASSES`)
+
+Owner's decision on the decision card (2026-12-06, "Ne takarja a fedett részeket"): the detector no
+longer looks at the covered classes (0 genitalia, 15 anus, 16 breast, 17 buttocks covered); the
+argmax per column runs over `MaskRules.MASKED_CLASSES` = 2, 3, 4, 5, 6, 13, 14 only. This replaces
+the 3.1.0 note "covered classes kept". A brown, beige or pink shirt is therefore no longer masked
+as a covered breast/buttocks; the cost is that underwear and swimwear are not masked either (their
+exposed skin still is, if the model calls it an exposed part over 0.60 and 70 % skin). No switch.
 
 ## Measured (synthetic, no image of a person; no phone measurement)
 

@@ -10,7 +10,8 @@ letterbox with gray 114, NudeNet 320n, face suppression, one NMS) and counts the
 - 2.4.0: score >= class threshold;
 - 2.5.0: class threshold + size rule + skin filter (MaskRules.decide in ai/DetectionMath.kt); from
   3.1.0 the skin filter is the app's fair share (SkinTone.ratioFair) unless --skin-rule 2.5; from
-  3.2.0 the app's rules are --skin-rule 3.2 (SkinTone.ratioSkin over 70 %, no box under 0.60).
+  3.2.0 the app's rules are --skin-rule 3.2 (SkinTone.ratioSkin over 70 %, no box under 0.60, no
+  covered classes; the 2.4.0 column then also leaves the covered classes out).
 
 Every mask on these images is a false mask. The images are never written to disk (AGENTS rule:
 no images are saved, sent or committed); only the counts are printed.
@@ -722,10 +723,11 @@ def main(argv=None):
     p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
                    help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
     a = p.parse_args(argv)
-    global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE
+    global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
     if a.skin_rule == "3.2":
         MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.60
+        SENSITIVE = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES: covered classes dropped
     else:
         MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.20, 0.30, 0.0
     model = os.path.join(MODELS, "safeframe_vision_320.onnx")

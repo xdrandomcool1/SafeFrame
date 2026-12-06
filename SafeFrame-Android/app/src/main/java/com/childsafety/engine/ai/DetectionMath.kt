@@ -650,6 +650,17 @@ object MaskRules {
      */
     const val MIN_MASK_SCORE = 0.60f
 
+    /**
+     * The NudeNet classes the detector looks at (argmax per column). 3.2.0 (owner's decision,
+     * 2026-12-06): the covered classes (0 genitalia, 15 anus, 16 breast, 17 buttocks covered) are
+     * no longer among them, so clothing is never masked, whatever its colour. Until 3.1.0 the list
+     * was 0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17.
+     */
+    val MASKED_CLASSES = intArrayOf(2, 3, 4, 5, 6, 13, 14)
+
+    /** 3.2.0: a covered-body-part class, never masked ([MASKED_CLASSES]). */
+    fun isCovered(cls: Int) = cls == 0 || cls == 15 || cls == 16 || cls == 17
+
     /** [classThreshold] raised to [MIN_MASK_SCORE]. */
     fun floorThreshold(classThreshold: Float): Float = max(classThreshold, MIN_MASK_SCORE)
 

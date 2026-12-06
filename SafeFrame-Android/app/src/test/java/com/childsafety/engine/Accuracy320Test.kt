@@ -68,6 +68,19 @@ class Accuracy320Test {
         assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.0005f, 0f, 0.30f, DetectionTuning.DEFAULT))
     }
 
+    @Test
+    fun coveredClassesAreNoLongerLookedAt() {
+        // 3.2.0, owner's decision: clothing is never masked, whatever its colour.
+        for (cls in intArrayOf(0, 15, 16, 17)) {
+            assertTrue(MaskRules.isCovered(cls))
+            assertFalse("cls $cls", MaskRules.MASKED_CLASSES.contains(cls))
+        }
+        for (cls in intArrayOf(2, 3, 4, 5, 6, 13, 14)) {
+            assertFalse(MaskRules.isCovered(cls))
+            assertTrue("cls $cls", MaskRules.MASKED_CLASSES.contains(cls))
+        }
+    }
+
     // --- 70 % skin-coloured share ---
 
     @Test
