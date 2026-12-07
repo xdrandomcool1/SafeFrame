@@ -46,6 +46,10 @@ android {
         val modelSha = MessageDigest.getInstance("SHA-256").digest(modelFile.readBytes())
             .joinToString("") { "%02x".format(it) }
         buildConfigField("String", "MODEL_SHA256", "\"$modelSha\"")
+        // 3.4.0 (#5): the XNNPACK execution provider stays OFF in every shipped build. Only an A/B
+        // test build turns it on: ./gradlew assembleRelease -Pxnnpack=true (GEMINI.md §3A).
+        val xnnpack = (project.findProperty("xnnpack") as String?)?.toBoolean() == true
+        buildConfigField("boolean", "XNNPACK", xnnpack.toString())
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {

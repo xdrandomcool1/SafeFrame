@@ -569,7 +569,9 @@ object ModelRuntime {
      * covers a phone whose big.LITTLE layout differs.
      */
     private fun memoKey(): String =
-        Build.MODEL + "|" + BuildConfig.VERSION_CODE + "|" + BuildConfig.MODEL_SHA256
+        Build.MODEL + "|" + BuildConfig.VERSION_CODE + "|" + BuildConfig.MODEL_SHA256 +
+            // 3.4.0 (#5): an XNNPACK test build measures its own thread count.
+            (if (BuildConfig.XNNPACK) "|xnnpack" else "")
 }
 
 /** The remembered thread count and its warm-up latency. */
@@ -672,17 +674,6 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
     private val outputTensors = arrayOfNulls<OnnxTensor>(ModelRuntime.LANE_COUNT)
 
     companion object {
-        /**
-         * Execution providers. Both are OFF: neither has been measured on the owner's phones
-         * with this graph yet, and a wrong EP is worse than none (NNAPI silently falls back to
-         * CPU after a long partition, XNNPACK re-orders the CPU kernels). Re-measure on-device
-         * (detection log, GEMINI.md §3A) before turning either on; the try/catch stays for the
-         * devices where it throws.
-         */
-        private const val INPUT_DIM = ModelRuntime.INPUT_SIZE.toLong()
-        private const val ENABLE_NNAPI = false
-        private const val ENABLE_XNNPACK = false
-
         fun create(): OrtSessionFactory? = try {
             OrtSessionFactory(OrtEnvironment.getEnvironment())
         } catch (t: Throwable) {
@@ -718,47 +709,12 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
         val expected = BuildConfig.MODEL_SHA256
         if (expected.isEmpty() || ModelRuntime.sha256Hex(model) != expected) return null
         val (input, output) = tensorsFor(lane) ?: return null
-        val options = OrtSession.SessionOptions()
+        val options = try {
+            OrtSessionOptions.build(threads, BuildConfig.XNNPACK)
+        } catch (t: Throwable) {
+            return null
+        }
         return try {
-            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            options.setMemoryPatternOptimization(true)
-            options.setCPUArenaAllocator(true)
-            // One inference lane per session: the detector runs one tile per lane at a time, and
-            // letting ORT split a single graph over threads only adds sync overhead at 320x320.
-            try {
-                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
-            } catch (_: Exception) {
-            }
-            // ORT worker threads otherwise spin-wait for the next run between our frames. At a
-            // 200 ms frame interval (GEMINI.md §3C) that is a whole core burning power for nothing,
-            // the biggest hidden thermal cost of the app. Let them sleep instead.
-            try {
-                options.addConfigEntry("session.intra_op.allow_spinning", "0")
-            } catch (_: Exception) {
-            }
-            if (ENABLE_NNAPI) {
-                try { options.addNnapi() } catch (_: Exception) { }
-            }
-            if (ENABLE_XNNPACK) {
-                try { options.addXnnpack(emptyMap()) } catch (_: Exception) { }
-            }
-            // The model file declares batch/height/width as free dimensions (an Ultralytics dynamic
-            // export), so the optimizer cannot fold the anchor-grid subgraph (Shape, Range, Expand,
-            // ... about 30 small nodes) and recomputes it on every run. The app only ever feeds
-            // 1x3x320x320 (GEMINI.md §3B): pinning the dimensions in the session folds them once.
-            // Same file, same SHA-256, same threads; outputs bit-identical, the optimized graph has
-            // 175 nodes instead of 258. On a PC the time saved is within noise (-2..+1 %,
-            // tools/eval/ort_bench.py); the phone's gain is read from the PerfMetrics latency. A
-            // runtime without the option simply keeps the old graph.
-            try {
-                options.setSymbolicDimensionValue("batch", 1)
-                options.setSymbolicDimensionValue("height", INPUT_DIM)
-                options.setSymbolicDimensionValue("width", INPUT_DIM)
-            } catch (_: Throwable) {
-            }
-            // 2 performance cores by default: 4+ threads cause core thrashing and thermal buildup.
-            options.setIntraOpNumThreads(threads)
-            options.setInterOpNumThreads(1)
             // A duplicate per session: ORT reads position..limit, the shared buffer never moves.
             val session = env.createSession(model.duplicate(), options)
             OrtLaneSession(
@@ -803,5 +759,75 @@ private class OrtLaneSession(
 
     override fun close() {
         session.close()
+    }
+}
+
+/**
+ * The app's ONNX Runtime session options (GEMINI.md §3A), in one place so the on-device EP
+ * benchmark (androidTest `OrtEpBenchTest`) builds exactly the sessions the app runs. The caller
+ * closes the returned options after `createSession` (the native session copies them).
+ *
+ * Execution providers: NNAPI stays OFF (deprecated from Android 15, silently falls back to CPU
+ * after a long partition). XNNPACK is OFF unless the build says otherwise ([BuildConfig.XNNPACK],
+ * `-Pxnnpack=true`, test builds only, 3.4.0 #5): it has not been measured on the owner's phones and
+ * a wrong EP is worse than none. XNNPACK has its own thread pool, separate from ORT's intra-op pool,
+ * so its `intra_op_num_threads` is set to the same measured count (1 or 2); with SEQUENTIAL
+ * execution the two pools never run at once, so a lane still keeps at most that many threads busy.
+ * The try/catch stays for the devices where adding the EP throws.
+ */
+internal object OrtSessionOptions {
+    private const val INPUT_DIM = ModelRuntime.INPUT_SIZE.toLong()
+    private const val ENABLE_NNAPI = false
+
+    fun build(threads: Int, xnnpack: Boolean): OrtSession.SessionOptions {
+        val options = OrtSession.SessionOptions()
+        try {
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            options.setMemoryPatternOptimization(true)
+            options.setCPUArenaAllocator(true)
+            // One inference lane per session: the detector runs one tile per lane at a time, and
+            // letting ORT split a single graph over threads only adds sync overhead at 320x320.
+            try {
+                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            } catch (_: Exception) {
+            }
+            // ORT worker threads otherwise spin-wait for the next run between our frames. At a
+            // 200 ms frame interval (GEMINI.md §3C) that is a whole core burning power for nothing,
+            // the biggest hidden thermal cost of the app. Let them sleep instead.
+            try {
+                options.addConfigEntry("session.intra_op.allow_spinning", "0")
+            } catch (_: Exception) {
+            }
+            if (ENABLE_NNAPI) {
+                try { options.addNnapi() } catch (_: Exception) { }
+            }
+            if (xnnpack) {
+                try {
+                    options.addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+                } catch (_: Exception) {
+                }
+            }
+            // The model file declares batch/height/width as free dimensions (an Ultralytics dynamic
+            // export), so the optimizer cannot fold the anchor-grid subgraph (Shape, Range, Expand,
+            // ... about 30 small nodes) and recomputes it on every run. The app only ever feeds
+            // 1x3x320x320 (GEMINI.md §3B): pinning the dimensions in the session folds them once.
+            // Same file, same SHA-256, same threads; outputs bit-identical, the optimized graph has
+            // 175 nodes instead of 258. On a PC the time saved is within noise (-2..+1 %,
+            // tools/eval/ort_bench.py); the phone's gain is read from the PerfMetrics latency. A
+            // runtime without the option simply keeps the old graph.
+            try {
+                options.setSymbolicDimensionValue("batch", 1)
+                options.setSymbolicDimensionValue("height", INPUT_DIM)
+                options.setSymbolicDimensionValue("width", INPUT_DIM)
+            } catch (_: Throwable) {
+            }
+            // 2 performance cores by default: 4+ threads cause core thrashing and thermal buildup.
+            options.setIntraOpNumThreads(threads)
+            options.setInterOpNumThreads(1)
+        } catch (t: Throwable) {
+            try { options.close() } catch (_: Throwable) { }
+            throw t
+        }
+        return options
     }
 }

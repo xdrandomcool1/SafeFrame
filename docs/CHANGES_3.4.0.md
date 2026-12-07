@@ -114,3 +114,28 @@ reports box agreement and the top-score drift of all 18 classes. The best candid
 on a PC and 3.4 MB instead of 12.2 MB, but drifts up to 0.36 in score and cannot be checked for
 recall without explicit images. Verdict and numbers: docs/INT8_DECISION.md. The app keeps the FP32
 model; no model, SHA-256 or licence file changed.
+
+## XNNPACK stays off, now switchable for a test build (#5, `OrtSessionOptions`)
+
+The session options moved into `OrtSessionOptions.build(threads, xnnpack)` (unchanged otherwise), so
+the app and the new on-device benchmark (androidTest `OrtEpBenchTest`) build exactly the same
+sessions. XNNPACK is off in every shipped build; `./gradlew assembleRelease -Pxnnpack=true` makes an
+A/B test build (`BuildConfig.XNNPACK`; the thread-count memo is kept apart for it). XNNPACK runs its
+own thread pool, separate from ORT's intra-op pool, so the 2-thread rule does not carry over by
+itself: its `intra_op_num_threads` is set to the same measured 1 or 2, and with SEQUENTIAL execution
+only one of the two pools works at a time, so a lane still keeps at most that many threads busy.
+
+Numbers (the PC Python wheels ship no XNNPACK EP, so the real Android library ran on the x86_64
+emulator, 4 vCPU, ORT 1.23.2, the app's options, two lanes in parallel, pairs alternating, 50 ms gap):
+
+| Run | CPU EP p50 / p90 | XNNPACK p50 / p90 | XNNPACK vs CPU |
+|---|---|---|---|
+| 1 (200 pairs each) | 92.7 / 182.7 ms | 139.5 / 326.3 ms | +50.6 % / +78.6 % |
+| 2 (200 pairs each) | 76.1 / 152.8 ms | 114.1 / 268.1 ms | +49.9 % / +75.4 % |
+
+Outputs agree: class scores max |diff| 1.8e-7, boxes 2.1e-4 px. The gate (ORT p90 −15 % or better,
+no warmer battery) is not met, so XNNPACK stays off in 3.4.0; numbers are in GEMINI.md §3A.
+
+Pending for a phone: the same A/B on an owner phone (arm64) with a `-Pxnnpack=true` build, reading
+`ORT0`/`ORT1`, CPU and battery temperature for video, typing and scrolling. The emulator result says
+nothing certain about ARM kernels, so this is the number that decides a later release.
