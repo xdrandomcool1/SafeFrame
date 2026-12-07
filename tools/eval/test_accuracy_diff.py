@@ -45,7 +45,9 @@ class ConfigTest(unittest.TestCase):
             cfg(threshold=0.9)
 
     def test_presets(self):
-        self.assertEqual(cfg("3.3.0"), cfg("default"))
+        self.assertEqual(cfg("3.4.0"), cfg("default"))
+        self.assertEqual(cfg("3.3.0")["skinVersion"], "3.2")
+        self.assertEqual(cfg("default")["skinVersion"], "3.4")
         old = cfg("3.1.0")
         self.assertTrue(old["coveredClasses"])
         self.assertEqual((old["minSkin"], old["minSkinTorso"], old["minMaskScore"]), (0.20, 0.30, 0.0))

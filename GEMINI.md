@@ -652,11 +652,15 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
 - **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
   `PreciseSpatialDetector.finish()` raise every class threshold to 0.60 before the size rule, the
   temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged.
-- **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`; default `skinRule` 3 =
-  `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70, `MAX_MIN_SKIN` 0.70): only skin samples
-  (`isSkin`, `isDarkSkin`, `isLightSkin`) count for the box, so clothing of any non-skin colour,
-  gray and undecided samples count against it; mostly gray = -1 = mask kept. Skin-coloured fabric
-  is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the relay restore 3.1.0 / 3.0.0.
+- **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`, 3.4.0 #9 `isChromaticSkin` /
+  `isDenoisedSkin`; default `skinRule` 3 = `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70,
+  `MAX_MIN_SKIN` 0.70): only skin samples count for the box, so clothing of any non-skin colour,
+  gray and undecided samples count against it; mostly gray = -1 = mask kept. Since 3.4.0 (#9),
+  `ratioSkin` counts chromatic skin immediately (`isChromaticSkin`) and averages low-chroma samples
+  (< 48) in three luma buckets (stack primitives only, zero allocation) so σ = 7 sensor noise no
+  longer drops Monk Skin Tone 1–2 and 9–10 (`isDenoisedSkin`); clothing with skin at the neck still
+  drops. Skin-coloured fabric is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the
+  relay restore 3.1.0 / 3.0.0.
 - **No covered classes** (`MaskRules.MASKED_CLASSES` = 2, 3, 4, 5, 6, 13, 14; owner's decision):
   covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
   masked. Underwear and swimwear are not masked either. No switch.

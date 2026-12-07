@@ -170,3 +170,48 @@ straight from the ImageReader plane or sharing the tile overlap would win little
 Pending for a phone: the `Pakol0`/`Pakol1` p50 against the 3.3.0 baseline (docs/PERF_BASELINE.md).
 The emulator runs a debuggable APK on an x86 host; the ratio is the evidence, the phone gives the
 real milliseconds.
+
+## Fairer extreme-tone skin filter at 70 % (#9, `SkinTone.ratioSkin`)
+
+Owner decision (2026-12-07): keep the 70 % skin minimum (`SkinTone.MIN_SKIN`) and keep dropping
+clothing, but stop dropping real skin on Monk Skin Tone 1–2 and 9–10. In 3.2.0–3.3.0, `ratioSkin`
+tested every sample independently with strict `r >= g >= b` and narrow chroma gates; on MST 1–2
+(`r - g ≈ 9`) and MST 9–10 (`r - g ≈ 5, g - b ≈ 4`), sensor-like noise (σ = 7) flipped channel
+order on ~40–55 % of pixels, dropping 66–97 % of 90 %-skin boxes. There was also a luma gap at
+100..149 where neither `isDarkSkin` nor `isLightSkin` applied, and cool/magenta casts were dropped.
+
+Now `SkinTone.ratioSkin` (`skinRule` 3, still the default) counts clearly chromatic skin
+immediately (`isChromaticSkin`: YCbCr with magenta-cast Cb ≤ 140 and a bright pale MST 3–4 path)
+and accumulates low-to-moderate chroma samples (chroma < 48, below olive 50 and coloured shirts)
+into three luma buckets (dark < 100, mid 100..164, light ≥ 165) using stack primitives only (zero
+per-frame allocation). Averaging each bucket cancels per-pixel noise without mixing a dark shirt
+with light skin or a white shirt with dark skin; each bucket's mean is then tested as skin
+(`isDenoisedSkin`) or achromatic gray. Remote kill switches (`skinRule` 1 strict, 2 fair, and
+`minSkin` / `minSkinTorso`), the 70 % threshold, the 0.60 floor, `MASKED_CLASSES` and the model
+are unchanged.
+
+Measured (colour swatches and harmless generated screens only, no image of a person):
+
+- `tools/eval/skin_fairness.py --rules skin32,skin --share 0.9 --min 0.70` (σ = 7, 90 %-skin boxes):
+  - All light/casts dropped: 3.2.0/3.3.0 `67 / 66 / 55 / 39 / 28 / 8 / 15 / 36 / 91 / 97 %` (all
+    50.2 %) → 3.4.0 `3 / 2 / 1 / 5 / 5 / 1 / 2 / 3 / 1 / 0 %` (all 2.3 %; 95–100 % kept for every
+    MST 1–10).
+  - Neutral light (0.85, 1.0) dropped: `100 / 85 / 40 / 2 / 0 / 0 / 0 / 0 / 100 / 100 %` →
+    `0 / 0 / 2 / 0 / 0 / 0 / 0 / 0 / 0 / 0 %`.
+  - Clearly non-skin boxes still masked: 0 % for all 7 colours (blue, red, orange, green, purple,
+    teal, sky). Clothing with 33 % skin at the neck (black, white, gray, dark gray, muted blue,
+    muted green, cool gray, olive, blue, red, green, purple): 0 % masked. Skin-coloured fabrics
+    (brown, dark brown, tan, beige, pink, cream): masked as before; olive 0 %.
+- `tools/eval/benign_eval.py --skin-rule 3.4` (150 harmless screens, seed 2026):
+  - `transform none`: 2/150 images (1.3 %, 2 masks — unchanged from 3.3.0).
+  - `transform gray`: 3/150 images (2.0 %, 4 masks — unchanged from 3.3.0).
+- `tools/eval/accuracy_diff.py --old 3.3.0 --new default`:
+  - Harmless screens: `BUTTOCKS_EXPOSED` 1 → 1 (0 dropped, 0 added), `FEMALE_BREAST_EXPOSED`
+    1 → 1 (0 dropped, 0 added); total 2/150 → 2/150 (both weak).
+  - Swatches: dropped `67 / 66 / 56 / 39 / 28 / 7 / 14 / 36 / 92 / 97 %` → `2 / 1 / 1 / 5 / 4 /
+    0 / 2 / 6 / 1 / 0 %`; non-skin still masked 0 %.
+- Unit tests: `Accuracy340SkinTest` (Monk swatches with σ = 7 noise, extreme-tone predicates,
+  clothing with skin at the neck, noisy grayscale, kill switches).
+
+Pending for a phone: confirm on real frames across skin tones and clothing via the Proof Room /
+detection log before release.

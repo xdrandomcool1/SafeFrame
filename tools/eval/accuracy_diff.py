@@ -55,13 +55,14 @@ REMOTE_DEFAULTS = {
     "minSkin": 0.70, "minSkinTorso": 0.70, "tiles": 2, "confirmMargin": 0.15, "maxArea": 0.35,
     "holdMaxMs": 30000, "ringTolerance": 8, "skinRule": 3, "confirmWindow": 2, "apps": {},
 }
-BUILT_IN_DEFAULTS = {"minMaskScore": 0.60, "coveredClasses": False, "tileGeometry": "letterbox"}
+BUILT_IN_DEFAULTS = {"minMaskScore": 0.60, "coveredClasses": False, "tileGeometry": "letterbox", "skinVersion": "3.4"}
 PRESETS = {
     "default": {},
-    "3.3.0": {},
-    "3.2.0": {"tileGeometry": "squash"},
+    "3.4.0": {},
+    "3.3.0": {"skinVersion": "3.2"},
+    "3.2.0": {"tileGeometry": "squash", "skinVersion": "3.2"},
     "3.1.0": {"skinRule": 2, "minSkin": 0.20, "minSkinTorso": 0.30, "minMaskScore": 0.0,
-              "coveredClasses": True, "tileGeometry": "squash"},
+              "coveredClasses": True, "tileGeometry": "squash", "skinVersion": "3.2"},
 }
 ALL_SENSITIVE = [0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17]
 MASKED_CLASSES = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES (3.2.0)
@@ -112,6 +113,7 @@ def load_config(spec):
         "minMaskScore": float(c["minMaskScore"]),
         "coveredClasses": bool(c["coveredClasses"]),
         "tileGeometry": c["tileGeometry"] if c["tileGeometry"] in ("letterbox", "squash") else "letterbox",
+        "skinVersion": c["skinVersion"] if c["skinVersion"] in ("3.2", "3.4") else "3.4",
     }
     notes = [f"{k} {raw[k]} -> {out[k]}" for k in raw
              if k in REMOTE_DEFAULTS and k != "apps" and raw[k] != out[k]]
@@ -254,9 +256,9 @@ def log_part(patterns, old, new, no_dedup):
 
 # --- 2. harmless screens ---
 def all_skin(px, x0, y0, x1, y1):
-    """The three skin shares of one box, indexed by skinRule - 1."""
+    """The four skin shares of one box: strict (0), fair (1), skin 3.2 (2), skin 3.4 (3)."""
     return (be.skin_ratio(px, x0, y0, x1, y1), be.skin_ratio_fair(px, x0, y0, x1, y1),
-            be.skin_ratio_32(px, x0, y0, x1, y1))
+            be.skin_ratio_32(px, x0, y0, x1, y1), be.skin_ratio_34(px, x0, y0, x1, y1))
 
 
 @contextmanager
@@ -339,7 +341,8 @@ def masks_of(side, outs, frame_size):
         bw, bh = b[2] - b[0], b[3] - b[1]
         area = bw * bh
         aspect = max(bw * W, bh * H) / max(min(bw * W, bh * H), 1e-9)
-        why = decide(cls, s, area, skins[side.cfg["skinRule"] - 1], side.cfg, aspect)
+        skin_idx = 3 if side.cfg["skinRule"] == 3 and side.cfg["skinVersion"] == "3.4" else side.cfg["skinRule"] - 1
+        why = decide(cls, s, area, skins[skin_idx], side.cfg, aspect)
         res.append((cls, s, b, why, why == "mask" and weak(cls, s, area, side.cfg)))
     return res
 
@@ -447,7 +450,7 @@ def benign_part(n, seed, old_side, new_side):
 def swatch_part(old, new, box_share, reps, seed):
     print(f"== Skin swatches (Monk Skin Tone 1..10, boxes {box_share:.0%} skin; no image of a person) ==")
     for label, cfg in (("OLD", old), ("NEW", new)):
-        rule = SKIN_RULE_NAME[cfg["skinRule"]]
+        rule = "skin32" if cfg["skinRule"] == 3 and cfg["skinVersion"] == "3.2" else SKIN_RULE_NAME[cfg["skinRule"]]
         rng = np.random.default_rng(seed)
         rows = []
         for hx in sf.MST:

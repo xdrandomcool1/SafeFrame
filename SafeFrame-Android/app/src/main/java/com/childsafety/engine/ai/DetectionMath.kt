@@ -411,15 +411,75 @@ object SkinTone {
     }
 
     /**
-     * 3.2.0 skin share (the default, [RULE_SKIN]), the owner's rule: "mask only when more than 70 %
-     * of the box is skin-coloured, dark to light". Like [ratio] (3.0.0) only skin samples count
-     * for the box, so clothing, gray and undecided samples count against it; unlike [ratio] the
-     * darkest ([isDarkSkin]) and the lightest ([isLightSkin]) skin tones are skin too. Both are
-     * tested before the gray test, because those tones have little channel spread.
+     * 3.4.0: chromatic skin test for [ratioSkin]. Extends [isSkin] in two narrow ways that keep
+     * clothing (blue, red, orange, green, purple, teal, sky, olive) excluded:
+     * - magenta-cast skin (Cb up to 140, still well below purple 174 and sky 168) down to luma 36;
+     * - bright pale skin (MST 3-4, luma >= 160) where R clips near 255 and sensor noise dips Cr to
+     *   129..132 or pushes G slightly above R.
+     */
+    fun isChromaticSkin(r: Int, g: Int, b: Int): Boolean {
+        val hi = max(r, max(g, b))
+        val lo = min(r, min(g, b))
+        if (hi - lo < MIN_SKIN_CHROMA) return false
+        val y = luma(r, g, b)
+        val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
+        val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
+        if (y > 35 && cb in 77..140 && cr in 133..173) return true
+        return y >= 160 && r + 5 >= g && g >= b && r - b >= 20 && cb in 77..127 && cr in 129..173
+    }
+
+    /**
+     * 3.4.0: skin test on a luma-bucket average in [ratioSkin], where sensor noise has averaged
+     * out across the bucket. Covers [isChromaticSkin], dark skin (luma 12..99, relative chroma >=
+     * 12 % of R), mid- and light-luma low-chroma warm skin (MST 1-2 across dim to bright light,
+     * filling the 3.2.0 gap at luma 100..149), and magenta-cast dark/light skin (R >= B > G).
+     */
+    fun isDenoisedSkin(r: Int, g: Int, b: Int): Boolean {
+        if (isChromaticSkin(r, g, b)) return true
+        val y = luma(r, g, b)
+        if (y < DARK_MIN_Y) return false
+        val chroma = max(r, max(g, b)) - min(r, min(g, b))
+        if (chroma < DARK_MIN_CHROMA || chroma >= BUCKET_MAX_CHROMA) return false
+        if (r >= g && r >= b) {
+            if (g >= b) {
+                if (y < DARK_MAX_Y && chroma * 100 < r * DARK_REL_CHROMA_PCT) return false
+                val hue60 = (g - b) * 60
+                return hue60 >= DARK_HUE_MIN * chroma && hue60 <= DARK_HUE_MAX * chroma
+            }
+            val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
+            val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
+            return cb in 77..140 && cr in 132..173
+        }
+        return false
+    }
+
+    /** Low-chroma bucket ceiling for [ratioSkin]: below olive (50) and coloured shirts. */
+    private const val BUCKET_MAX_CHROMA = 48
+    /** Luma split between the dark, mid and light denoising buckets in [ratioSkin]. */
+    private const val BUCKET_DARK_Y = 100
+    private const val BUCKET_LIGHT_Y = 165
+    /** Bright near-achromatic ceiling (cool-cast pale skin): max >= 120 and chroma < 17 % of max. */
+    private const val BRIGHT_GRAY_MIN_MAX = 120
+    private const val BRIGHT_GRAY_MAX_PCT = 17
+
+    /**
+     * 3.2.0 skin share (updated in 3.4.0, default [RULE_SKIN]): "mask only when more than 70 % of
+     * the box is skin-coloured, dark to light".
+     *
+     * 3.4.0 fix for Monk Skin Tone 1-2 and 9-10 under sensor noise: in 3.2.0, per-pixel channel
+     * ordering (`r >= g >= b`) and narrow chroma gates dropped 66-97 % of 90 %-skin boxes on the
+     * extreme tones at σ = 7 noise, because `r - g` and `g - b` are only 4-9 counts there.
+     *
+     * Now clearly chromatic skin ([isChromaticSkin]) counts immediately, while low-to-moderate
+     * chroma samples (< [BUCKET_MAX_CHROMA]) are accumulated into three luma buckets (dark, mid,
+     * light — stack primitives only, zero allocation) so sensor noise averages out without mixing
+     * a bright shirt with dark skin or a dark shirt with light skin. Each bucket's mean is then
+     * tested as skin ([isDenoisedSkin]) or achromatic gray; mixed or coloured shirts stay non-skin
+     * and drop as in 3.2.0.
      *
      * The same -1 as [ratio] when more than [MAX_GRAY] of the samples are gray (a black-and-white
-     * image: colour decides nothing, the mask stays). A skin-coloured fabric (brown, tan, beige,
-     * pink) is skin by colour, no colour rule can tell it apart (tools/eval/skin_fairness.py).
+     * image: colour decides nothing, the mask stays). Skin-coloured fabric (brown, tan, beige,
+     * pink, cream) is skin by colour (tools/eval/skin_fairness.py).
      */
     fun ratioSkin(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
         val w = x1 - x0
@@ -427,17 +487,84 @@ object SkinTone {
         if (w <= 0 || h <= 0) return -1f
         var skin = 0
         var gray = 0
+        // Three luma buckets (0: y < 100, 1: 100..164, 2: y >= 165) in stack primitives (zero alloc).
+        var c0 = 0; var r0 = 0; var g0 = 0; var b0 = 0; var gp0 = 0; var wp0 = 0
+        var c1 = 0; var r1 = 0; var g1 = 0; var b1 = 0; var gp1 = 0; var wp1 = 0
+        var c2 = 0; var r2 = 0; var g2 = 0; var b2 = 0; var gp2 = 0; var wp2 = 0
         for (j in 0 until GRID) {
-            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
-            val row = y * stride
+            val py = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = py * stride
             for (i in 0 until GRID) {
-                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
-                val px = pixels[row + x]
+                val px = pixels[row + x0 + ((2 * i + 1) * w) / (2 * GRID)]
                 val r = (px shr 16) and 0xFF
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF
-                if (isSkin(r, g, b) || isDarkSkin(r, g, b) || isLightSkin(r, g, b)) skin++
-                else if (isGray(r, g, b)) gray++
+                if (isChromaticSkin(r, g, b)) {
+                    skin++
+                } else {
+                    val chroma = max(r, max(g, b)) - min(r, min(g, b))
+                    val isG = chroma < GRAY_SPREAD
+                    if (chroma < BUCKET_MAX_CHROMA) {
+                        val y = luma(r, g, b)
+                        val isW = isDarkSkin(r, g, b) || isLightSkin(r, g, b)
+                        when {
+                            y < BUCKET_DARK_Y -> {
+                                c0++; r0 += r; g0 += g; b0 += b
+                                if (isW) wp0++ else if (isG) gp0++
+                            }
+                            y < BUCKET_LIGHT_Y -> {
+                                c1++; r1 += r; g1 += g; b1 += b
+                                if (isW) wp1++ else if (isG) gp1++
+                            }
+                            else -> {
+                                c2++; r2 += r; g2 += g; b2 += b
+                                if (isW) wp2++ else if (isG) gp2++
+                            }
+                        }
+                    } else if (isG) {
+                        gray++
+                    }
+                }
+            }
+        }
+        // Resolve each bucket without allocating an array or lambda.
+        if (c0 > 0) {
+            val mr = r0 / c0; val mg = g0 / c0; val mb = b0 / c0
+            val hi = max(mr, max(mg, mb)); val mc = hi - min(mr, min(mg, mb))
+            when {
+                isDenoisedSkin(mr, mg, mb) -> skin += c0
+                wp0 * 2 >= c0 -> { skin += wp0; gray += gp0 }
+                mc < GRAY_SPREAD && (gp0 + wp0) * 3 >= c0 -> gray += c0
+                hi >= BRIGHT_GRAY_MIN_MAX && mc * 100 < hi * BRIGHT_GRAY_MAX_PCT -> {
+                    gray += c0 - wp0; skin += wp0
+                }
+                else -> { gray += gp0; skin += wp0 }
+            }
+        }
+        if (c1 > 0) {
+            val mr = r1 / c1; val mg = g1 / c1; val mb = b1 / c1
+            val hi = max(mr, max(mg, mb)); val mc = hi - min(mr, min(mg, mb))
+            when {
+                isDenoisedSkin(mr, mg, mb) -> skin += c1
+                wp1 * 2 >= c1 -> { skin += wp1; gray += gp1 }
+                mc < GRAY_SPREAD && (gp1 + wp1) * 3 >= c1 -> gray += c1
+                hi >= BRIGHT_GRAY_MIN_MAX && mc * 100 < hi * BRIGHT_GRAY_MAX_PCT -> {
+                    gray += c1 - wp1; skin += wp1
+                }
+                else -> { gray += gp1; skin += wp1 }
+            }
+        }
+        if (c2 > 0) {
+            val mr = r2 / c2; val mg = g2 / c2; val mb = b2 / c2
+            val hi = max(mr, max(mg, mb)); val mc = hi - min(mr, min(mg, mb))
+            when {
+                isDenoisedSkin(mr, mg, mb) -> skin += c2
+                wp2 * 2 >= c2 -> { skin += wp2; gray += gp2 }
+                mc < GRAY_SPREAD && (gp2 + wp2) * 3 >= c2 -> gray += c2
+                hi >= BRIGHT_GRAY_MIN_MAX && mc * 100 < hi * BRIGHT_GRAY_MAX_PCT -> {
+                    gray += c2 - wp2; skin += wp2
+                }
+                else -> { gray += gp2; skin += wp2 }
             }
         }
         val total = GRID * GRID
