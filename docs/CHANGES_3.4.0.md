@@ -1,4 +1,16 @@
-# 3.4.0
+# 3.4.0 — faster analysis, the last frame is never skipped, fair skin filter on every skin tone
+
+versionCode 80 (Wear unchanged). Owner's request (2026-12-07): make detection faster and more
+accurate, use the agents, ship 3.4.0. Owner decisions on the way: the FP32 model stays (INT8 "not
+yet", docs/INT8_DECISION.md); the skin filter is fixed for the darkest and lightest skin while the
+70 % minimum stays.
+
+Unchanged: per-class thresholds, the 0.60 floor, the 70 % skin minimum, the masked class set, the
+single model `safeframe_vision_320.onnx` (same file, SHA-256 and licence files), 320x320 input,
+`setIntraOpNumThreads(2)`, no thermal guard, the lane lock order. No wire, relay or iOS change.
+
+Not measurable here (no phone was connected): phone p90 per stage, battery temperature, heap peak at
+model load. Fill docs/PERF_BASELINE.md on a canary and compare `[PerfMetrics]` with 3.3.0.
 
 ## Accuracy diff tool (`tools/eval/accuracy_diff.py`)
 
