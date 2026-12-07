@@ -279,10 +279,11 @@ class Side:
         self.sensitive = ALL_SENSITIVE if cfg["coveredClasses"] else MASKED_CLASSES
 
 
-def infer(side, frame, ms):
-    """PreciseSpatialDetector's tiling, as benign_eval.Detector.detect, with the side's tile cap."""
+def tile_tensors(frame, cfg):
+    """PreciseSpatialDetector's tiling, as benign_eval.Detector.detect, with the config's tile cap:
+    [(input tensor, geometry, content pixels, offset x, offset y, span x, span y)]."""
     w, h = frame.size
-    tiles = 2 if side.cfg["tiles"] == 2 and max(w, h) / max(min(w, h), 1) >= be.MIN_ASPECT else 1
+    tiles = 2 if cfg["tiles"] == 2 and max(w, h) / max(min(w, h), 1) >= be.MIN_ASPECT else 1
     vertical = h >= w
     long_side = h if vertical else w
     tile_len = min(max(be.round_half_up(long_side * be.TILE_SPAN), 1), long_side)
@@ -297,17 +298,25 @@ def infer(side, frame, ms):
             left = 0 if tile == 0 else w - tile_len
             rect = (left, 0, left + tile_len, h)
         tw, th = rect[2] - rect[0], rect[3] - rect[1]
-        squash = side.cfg["tileGeometry"] == "squash" and tiles == 2 and vertical
+        squash = cfg["tileGeometry"] == "squash" and tiles == 2 and vertical
         g = be.SquashGeometry(tw, th) if squash else be.Geometry(tw, th)
         content = frame.crop(rect).resize((g.dw, g.dh), Image.BILINEAR)
         px = np.asarray(content, dtype=np.uint8)
         canvas = np.full((be.INPUT, be.INPUT, 3), be.PAD, dtype=np.uint8)
         canvas[g.pad_y:g.pad_y + g.dh, g.pad_x:g.pad_x + g.dw] = px
         x = (canvas.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+        outs.append((x, g, px, rect[0] / w, rect[1] / h, tw / w, th / h))
+    return outs
+
+
+def infer(side, frame, ms):
+    """The side's model on each tile: [(output, geometry, pixels, offsets and spans)]."""
+    outs = []
+    for x, *rest in tile_tensors(frame, side.cfg):
         t0 = time.perf_counter()
         out = side.session.run(None, {side.session.get_inputs()[0].name: x})[0][0]
         ms[side.model].append((time.perf_counter() - t0) * 1000)
-        outs.append((out, g, px, rect[0] / w, rect[1] / h, tw / w, th / h))
+        outs.append((out, *rest))
     return outs
 
 
@@ -364,6 +373,7 @@ def benign_part(n, seed, old_side, new_side):
     weak_masks = Counter()
     drift = defaultdict(list)  # per class: |score A - score B| of matched detections (model B only)
     top_drift = defaultdict(list)
+    box_iou = defaultdict(list)  # per class: IoU of the same detection's box in A and B
     same_infer = old_side.infer_key == new_side.infer_key
     compare_models = old_side.model != new_side.model
     for kind, screen in be.screens(n, seed):
@@ -398,10 +408,11 @@ def benign_part(n, seed, old_side, new_side):
             for i, j in match(a, b, 0.50):
                 if a[i][0] == b[j][0]:
                     drift[a[i][0]].append(abs(a[i][1] - b[j][1]))
+                    box_iou[a[i][0]].append(be.iou(a[i][2], b[j][2]))
             if len(outs_old) == len(outs_new):
                 for (oa, *_x), (ob, *_y) in zip(outs_old, outs_new):
-                    for cls in ALL_SENSITIVE:
-                        top_drift[cls].append(float(oa[4 + cls].max() - ob[4 + cls].max()))
+                    for cls in range(be.NUM_CLASSES):
+                        top_drift[cls].append((float(oa[4 + cls].max()), float(ob[4 + cls].max())))
         del screen, frame
     tot = print_table(rows, "OLD", "NEW")
     print(f"Images with at least one false mask: OLD {imgs['old']}/{n} ({imgs['old'] / max(n, 1):.1%}),"
@@ -416,18 +427,19 @@ def benign_part(n, seed, old_side, new_side):
               f" p90 {np.percentile(t, 90):.1f} ms over {len(t)} runs (this PC, 2 threads; use ort_bench.py for latency)")
     if compare_models:
         print()
-        print("Model drift, A -> B (same screens and tiles):")
-        print(f"  {'Class':<26} {'matched':>7} {'mean |ds|':>9} {'p90 |ds|':>9} {'max |ds|':>9} {'top-score shift':>16}")
-        for cls in ALL_SENSITIVE:
-            d, td = drift.get(cls, []), top_drift.get(cls, [])
-            if not d and not td:
-                continue
+        print("Model drift, A -> B (same screens and tiles). Candidates: detections over the class threshold"
+              " both models found (IoU >= 0.5). Top score: each tile's highest score for the class, all 18 classes.")
+        print(f"  {'Class':<26} {'cand':>5} {'mean|ds|':>8} {'max|ds|':>8} {'minIoU':>6}   {'top A max':>9} {'top B max':>9}"
+              f" {'mean|ds|':>8} {'p99|ds|':>8} {'max|ds|':>8} {'bias A-B':>9}")
+        for cls in range(be.NUM_CLASSES):
+            d, td = drift.get(cls, []), np.array(top_drift.get(cls, [(0.0, 0.0)]))
+            dt = np.abs(td[:, 0] - td[:, 1])
             mean = f"{np.mean(d):.4f}" if d else "-"
-            p90 = f"{np.percentile(d, 90):.4f}" if d else "-"
             mx = f"{np.max(d):.4f}" if d else "-"
-            shift = f"{np.mean(td):+.4f}" if td else "-"
-            print(f"  {name_of(cls):<26} {len(d):>7} {mean:>9} {p90:>9} {mx:>9} {shift:>16}")
-        print("  top-score shift = mean (A - B) of each tile's highest score for the class: positive = B scores lower.")
+            mi = f"{np.min(box_iou[cls]):.2f}" if box_iou.get(cls) else "-"
+            print(f"  {name_of(cls):<26} {len(d):>5} {mean:>8} {mx:>8} {mi:>6}   {td[:, 0].max():>9.3f} {td[:, 1].max():>9.3f}"
+                  f" {dt.mean():>8.4f} {np.percentile(dt, 99):>8.4f} {dt.max():>8.4f} {np.mean(td[:, 0] - td[:, 1]):>+9.4f}")
+        print("  bias A-B > 0: model B scores lower on average. minIoU: worst box agreement of a matched candidate.")
     print()
 
 

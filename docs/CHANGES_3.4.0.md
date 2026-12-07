@@ -104,3 +104,13 @@ uncompressed). Build, unit tests, SHA pin and licence files unchanged.
 Pending for a phone: the `ORT0`/`ORT1` p90 of the stage timing against the 3.3.0 baseline
 (docs/PERF_BASELINE.md; must be no worse), and the heap peak at model load (the 12.1 MB array is gone
 by construction; confirm in Android Studio's memory profiler on the canary).
+
+## INT8 evaluation (decision note only)
+
+`tools/eval/build_int8.py` builds a static QDQ INT8 candidate of the shipped model, calibrated on
+harmless generated screens only, into the git-ignored `_tmp_int8/`; `ort_bench.py --model-b`
+compares two models with the app's session options, and `accuracy_diff.py --model-b` now also
+reports box agreement and the top-score drift of all 18 classes. The best candidate is ~37 % faster
+on a PC and 3.4 MB instead of 12.2 MB, but drifts up to 0.36 in score and cannot be checked for
+recall without explicit images. Verdict and numbers: docs/INT8_DECISION.md. The app keeps the FP32
+model; no model, SHA-256 or licence file changed.

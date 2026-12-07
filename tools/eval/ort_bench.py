@@ -8,6 +8,7 @@ two-lane pattern the app runs: two sessions, one tile each, in parallel. Runs ar
 
   fixed : batch/height/width pinned to 1/320/320 (setSymbolicDimensionValue in the app)
   spin  : session.intra_op.allow_spinning = 1 (owner decision; burns CPU while waiting)
+  --model-b : the same session options on a candidate model (3.4.0, INT8 evaluation)
 
 Runtime A/B (3.4.0): two ONNX Runtime versions cannot live in one process, so each version runs
 in its own venv with --dump (the app's options as shipped, fixed dims included), several rounds
@@ -20,6 +21,7 @@ Examples:
     venv-1.17.0/Scripts/python tools/eval/ort_bench.py --dump a1.npz --pairs 150
     venv-1.32.0/Scripts/python tools/eval/ort_bench.py --dump b1.npz --pairs 150
     python tools/eval/ort_bench.py --compare a1.npz a2.npz --to b1.npz b2.npz
+    python tools/eval/ort_bench.py --model-b _tmp_int8/safeframe_vision_320_qdq_head_minmax.onnx
 """
 import argparse
 import os
@@ -128,6 +130,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--model', default=MODEL)
     ap.add_argument('--variant', choices=('fixed', 'spin', 'fixed+spin'), default='fixed')
+    ap.add_argument('--model-b', help='compare this model with --model, both with the app options of --variant')
     ap.add_argument('--pairs', type=int, default=300)
     ap.add_argument('--gap', type=float, default=0.15, help='seconds between tile pairs (0.15 ~ 5 FPS idle gap)')
     ap.add_argument('--dump', help='runtime A/B: write this runtime timings and outputs to an .npz')
@@ -144,7 +147,11 @@ def main():
     x = np.random.default_rng(0).random((1, 3, 320, 320), dtype=np.float32)
     feed = {'images': x}
     kw = dict(fixed='fixed' in a.variant, spin='spin' in a.variant)
-    lanes = {'today': [session(a.model), session(a.model)], a.variant: [session(a.model, **kw), session(a.model, **kw)]}
+    if a.model_b:
+        lanes = {'model': [session(a.model, **kw), session(a.model, **kw)],
+                 'model-b': [session(a.model_b, **kw), session(a.model_b, **kw)]}
+    else:
+        lanes = {'today': [session(a.model), session(a.model)], a.variant: [session(a.model, **kw), session(a.model, **kw)]}
     outs = {}
     for name, ss in lanes.items():
         for _ in range(10):
@@ -166,10 +173,10 @@ def main():
         print(f'{n:12s} pair wall p50 {np.median(r[:, 0]):6.2f} ms  p90 {np.percentile(r[:, 0], 90):6.2f} ms | '
               f'CPU p50 {np.median(r[:, 1]):6.2f} ms')
     ra, rb = np.array(res[names[0]]), np.array(res[names[1]])
-    print(f'{names[1]} vs today: wall p50 {100 * (np.median(rb[:, 0]) / np.median(ra[:, 0]) - 1):+.1f} %, '
+    print(f'{names[1]} vs {names[0]}: wall p50 {100 * (np.median(rb[:, 0]) / np.median(ra[:, 0]) - 1):+.1f} %, '
           f'CPU p50 {100 * (np.median(rb[:, 1]) / np.median(ra[:, 1]) - 1):+.1f} %')
     print(f'outputs bit-identical: {same} (max |diff| {diff:.2e})')
-    if kw['fixed']:
+    if kw['fixed'] and not a.model_b:
         print(f'optimized graph nodes: today {graph_nodes(a.model, False)}, fixed {graph_nodes(a.model, True)}')
 
 
