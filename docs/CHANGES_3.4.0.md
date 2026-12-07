@@ -25,3 +25,18 @@ First numbers (this PC, seed 2026):
   for MST 1–10 (already noted in CHANGES_3.2.0.md; the tool now shows it on every comparison).
 
 No app, relay or wire change.
+
+## Per-stage timing in `[PerfMetrics]` (#2, `metrics/StageTimes.kt`)
+
+The `[PerfMetrics]` line gave only the total latency and its p90, so nobody could say whether a
+frame's time goes to copying, packing, the model or the overlay. Every analysed live frame now
+records eight stages into fixed primitive rings (64 samples each, `System.nanoTime` at the call
+site, nothing allocated per frame; a unit test checks that 100 000 records allocate nothing): the
+frame copy, the tile pack and the ORT run per lane, the post stage (lane merge, NMS, mask rules,
+temporal confirm, plate memory), the policy + overlay call on the lane and the plate layout on the
+main thread. The 10 s line ends with `Szakasz p50/p90 ms: Másol …, Pakol0 …, Pakol1 …, ORT0 …,
+ORT1 …, Utó …, Overlay …, UI …` (appended last, like `Csempe-újra`). Proof Room photos are not
+timed; a lane kept by tile reuse records nothing for that frame. Detection behaviour is unchanged.
+
+No phone was connected while this was built, so the 3.3.0 baseline is a measuring procedure with
+an empty table in `docs/PERF_BASELINE.md`, to fill on the first 3.4.0 canary.

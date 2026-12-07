@@ -1,6 +1,7 @@
 package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.telemetry.DecisionLedger
 import com.childsafety.engine.telemetry.DetectionLog
 import android.content.Context
@@ -145,6 +146,11 @@ class PreciseSpatialDetector(
         var cachedGeometry: LetterboxGeometry? = null
         var cachedSkinRule = 0
         var cachedAdmitLow = false
+
+        // 3.4.0 (#2): this lane's pack and ORT run of the current frame (nanoseconds), written by
+        // the lane's worker and read after the join (the handoff is a monitor). -1 = not run.
+        var packNanos = -1L
+        var runNanos = -1L
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
@@ -183,6 +189,13 @@ class PreciseSpatialDetector(
     private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
 
     private val temporal = TemporalConfirm()
+
+    /**
+     * 3.4.0 (#2): lane merge + NMS + mask rules + temporal confirm of the last live frame
+     * (nanoseconds); the cascade adds the plate memory and records the post stage. -1 = none.
+     */
+    @Volatile var lastPostNanos = -1L
+        private set
 
     /** Tiles used on the last analysed frame (1 or 2). */
     @Volatile var lastTiles = 0
@@ -385,6 +398,7 @@ class PreciseSpatialDetector(
         if (lab == null) {
             temporal.begin(System.currentTimeMillis())
             pendingConfirmation = false
+            lastPostNanos = -1L
         }
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
@@ -409,6 +423,8 @@ class PreciseSpatialDetector(
                 lane.spanY = lane.tileRect.height().toFloat() / srcH
                 lane.admitLow = admitLow
                 lane.skinRule = tuning.skinRule
+                lane.packNanos = -1L
+                lane.runNanos = -1L
             }
             // Tile reuse: on a two-tile live frame where one tile did not move since its lane's last
             // run, that lane keeps its candidates and only the other tile runs (inline, one hop
@@ -456,9 +472,20 @@ class PreciseSpatialDetector(
                 }
             }
 
+            val postStart = System.nanoTime()
             val count = LaneMerge.merge(laneSets, tiles, merged)
             detections = finish(count, logging, tuning, tiles, lab)
-            if (lab == null) temporal.end()
+            if (lab == null) {
+                temporal.end()
+                lastPostNanos = System.nanoTime() - postStart
+                // 3.4.0 (#2): the lanes that ran on this live frame (a reused lane did not).
+                val timing = StageTimes.live
+                for (i in 0 until tiles) {
+                    val lane = tileLanes[i]
+                    if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
+                    if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
+                }
+            }
             consecutiveFailures = 0
             if (lab == null && changes != null) {
                 for (i in 0 until tiles) {
@@ -536,10 +563,14 @@ class PreciseSpatialDetector(
         try {
             lane.set.clear()
             ModelRuntime.preparePadding(lane.index, g)
+            val packStart = System.nanoTime()
             packTile(lane, srcBitmap, g)
+            val runStart = System.nanoTime()
             // The runtime swallows the native exception and answers false; re-throwing keeps the
             // detect() failure path (fail-closed + self-heal counter) exactly as it was.
             if (!ModelRuntime.runLane(lane.index)) throw IllegalStateException("inference failed")
+            lane.runNanos = System.nanoTime() - runStart
+            lane.packNanos = runStart - packStart
             collectLane(lane, g, lane.admitLow, lane.offX, lane.offY, lane.spanX, lane.spanY)
         } finally {
             lock.unlock()
