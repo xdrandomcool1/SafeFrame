@@ -3,9 +3,13 @@ package com.childsafety.engine.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.media.Image
 import android.media.ImageReader
 import android.os.SystemClock
+import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.ScanFrequency
@@ -64,6 +68,20 @@ class ScreenFrameProcessor(
     private val bufferPool: FrameBufferPool
 
     private var unpackBuffer: ByteBuffer? = null
+
+    // Where the screen sits in the captured frame (CaptureMapping, after 3.2.0). The capture
+    // surface keeps its start-time portrait size while the system mirrors the whole real display
+    // into it aspect-fit, so the frame is not the screen: a few pixels of pillarbox in portrait, a
+    // thin band in landscape. The real display size is polled on the capture thread at most every
+    // DISPLAY_POLL_MS into a reused Point; a new mapping is built only when it changed (rotation).
+    private val defaultDisplay: Display? = try {
+        (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+    } catch (_: Exception) {
+        null
+    }
+    private val realSize = Point()
+    private var displayPolledAt = 0L
+    @Volatile private var mapping: CaptureMapping? = null
 
     private var lastProcessTimestamp = 0L
 
@@ -234,6 +252,7 @@ class ScreenFrameProcessor(
         }
 
         lastProcessTimestamp = now
+        val frameMapping = refreshMapping(now)
         if (!beginProcessing()) {
             bufferPool.release(bitmap)
             return
@@ -253,7 +272,7 @@ class ScreenFrameProcessor(
         scope.launch {
             try {
                 if (!isPaused && !released) {
-                    processBitmap(bitmap, recommendedFps)
+                    processBitmap(bitmap, recommendedFps, frameMapping)
                 }
             } catch (_: Exception) {
             } finally {
@@ -330,20 +349,50 @@ class ScreenFrameProcessor(
         return true
     }
 
-    private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
+    /**
+     * Capture thread: the mapping for the frame just accepted. The real display size is read at most
+     * every [DISPLAY_POLL_MS] (no allocation unless the size changed); the overlay gets the same
+     * instance, so plates and the plate regions it publishes use the same geometry. Null when the
+     * display cannot be read: the frame is then treated as the screen, as before.
+     */
+    private fun refreshMapping(now: Long): CaptureMapping? {
+        val current = mapping
+        if (current != null && now - displayPolledAt < DISPLAY_POLL_MS) return current
+        displayPolledAt = now
+        val display = defaultDisplay ?: return current
+        try {
+            @Suppress("DEPRECATION")
+            display.getRealSize(realSize)
+        } catch (_: Exception) {
+            return current
+        }
+        if (realSize.x <= 0 || realSize.y <= 0) return current
+        if (current != null && current.matches(captureWidth, captureHeight, realSize.x, realSize.y)) return current
+        val fresh = CaptureMapping(captureWidth, captureHeight, realSize.x, realSize.y)
+        // The screen turned: the previous layout's boxes, history and held plates no longer fit
+        // the frame. Start from a clean slate on the lane, exactly as for a new app in front.
+        if (current != null) appChanged = true
+        mapping = fresh
+        overlayManager.captureMapping = fresh
+        return fresh
+    }
+
+    private fun processBitmap(bitmap: Bitmap, targetFps: Int, frameMapping: CaptureMapping?) {
         // 2.7.0: a new app in front starts from a clean slate (on this lane, never mid-inference).
         if (appChanged) {
             appChanged = false
             cascadeEngine.onAppChanged()
         }
         // Execute 3-Tier AI Cascade
-        val cascadeResult = cascadeEngine.processFrame(bitmap)
+        val cascadeResult = cascadeEngine.processFrame(bitmap, frameMapping)
 
-        // Resolve Policy Rules against Detections
+        // Resolve Policy Rules against Detections: frame boxes onto the real display (absolute
+        // plate coordinates) when the mapping is known, the old app-area scaling otherwise.
         val policyDecision = policyEngine.evaluate(
             evaluation = cascadeResult,
-            screenWidth = screenWidth,
-            screenHeight = screenHeight
+            screenWidth = frameMapping?.displayWidth ?: screenWidth,
+            screenHeight = frameMapping?.displayHeight ?: screenHeight,
+            mapping = frameMapping
         )
 
         // Update UI Overlay View
@@ -437,6 +486,8 @@ class ScreenFrameProcessor(
         // ceiling that still keeps the service's stop path well under ANR thresholds.
         private const val RELEASE_QUIESCE_TIMEOUT_MS = 2_000L
         private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
+        /** How often the real display size is re-read for the capture mapping (rotation). */
+        private const val DISPLAY_POLL_MS = 500L
         /** One covered moment per this interval at most: a long scroll through one post counts once. */
         private const val COVERED_INTERVAL_MS = 30_000L
         /** Detection log app name when the phone has no usage access (2.6.0). */

@@ -2,6 +2,7 @@ package com.childsafety.engine.policy
 
 import android.graphics.Rect
 import android.graphics.RectF
+import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.CascadeEvaluationResult
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
@@ -87,7 +88,14 @@ class PolicyEngine(
     fun evaluate(
         evaluation: CascadeEvaluationResult,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        /**
+         * Where the screen sits in the captured frame (after 3.2.0). The detections are
+         * frame-normalized; with a mapping they are first moved onto the real display, and
+         * [screenWidth] x [screenHeight] must then be the real display size in its current rotation
+         * (the plates use absolute display coordinates). Null = the frame is the screen (as before).
+         */
+        mapping: CaptureMapping? = null
     ): PolicyDecision {
         if (evaluation.frameSkippedDueToNoChange) {
             return lastDecision
@@ -103,7 +111,7 @@ class PolicyEngine(
                 // Nothing active yet, but we have stale detections from the failed run:
                 // re-evaluate them through the normal path so protection is not lost.
                 val salvaged = evaluation.copy(inferenceFailed = false)
-                return evaluate(salvaged, screenWidth, screenHeight)
+                return evaluate(salvaged, screenWidth, screenHeight, mapping)
             }
             if ((now0 - lastMaskTimestamp) < INFERENCE_FAILURE_GRACE_MS) {
                 return lastDecision
@@ -166,7 +174,11 @@ class PolicyEngine(
                     return fullDecision
                 }
 
-                val box = detection.boundingBox
+                val frameBox = detection.boundingBox
+                val box = if (mapping == null) frameBox else RectF(
+                    mapping.displayX(frameBox.left), mapping.displayY(frameBox.top),
+                    mapping.displayX(frameBox.right), mapping.displayY(frameBox.bottom)
+                )
                 // 2.7.0: bare genitalia/anus get a wider margin (25 %, up to 10 % of the screen),
                 // so an edge never shows next to the plate while the content moves.
                 val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL

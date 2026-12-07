@@ -106,6 +106,13 @@ class PreciseSpatialDetector(
     // Frame size of the current detect() call, for the box shape in screen pixels.
     private var frameW = 1
     private var frameH = 1
+    // The part of the frame that is the screen (CaptureMapping, after 3.2.0): the whole frame, or the
+    // band a rotated screen occupies in the portrait capture. Frame-normalized; set per detect().
+    private var regionT = 0f
+    private var regionW = 1f
+    private var regionH = 1f
+    /** Scratch for [FrameTiling.tileBounds] (left, top, right, bottom). */
+    private val tileBox = IntArray(4)
 
     // 2.13.0: the two tiles of a frame run on the two ModelRuntime lanes at the same time. Each
     // lane owns its letterbox bitmap, packed pixels and candidate/face scratch, so the pack + run
@@ -267,16 +274,30 @@ class PreciseSpatialDetector(
     @Synchronized
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
 
-    private fun detectInternal(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
+    /**
+     * Live screen frame with its [mapping] (where the screen sits in the frame). When the screen
+     * fills only a band of the frame ([CaptureMapping.cropForDetection]: a rotated screen in the
+     * portrait capture) only that band is tiled and analysed, and box sizes are measured against
+     * the screen, not the frame. Boxes stay frame-normalized. A null mapping, or one for another
+     * frame size, analyses the whole frame exactly as [detect] without it.
+     */
+    @Synchronized
+    fun detect(srcBitmap: Bitmap, mapping: CaptureMapping?): SpatialDetectionResult = detectInternal(srcBitmap, null, mapping)
+
+    private fun detectInternal(
+        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping? = null
+    ): SpatialDetectionResult {
         detecting = true
         try {
-            return detectFrame(srcBitmap, lab)
+            return detectFrame(srcBitmap, lab, mapping)
         } finally {
             detecting = false
         }
     }
 
-    private fun detectFrame(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
+    private fun detectFrame(
+        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping?
+    ): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
         if (!ModelRuntime.isReady()) {
@@ -318,10 +339,19 @@ class PreciseSpatialDetector(
         val srcH = srcBitmap.height
         frameW = srcW.coerceAtLeast(1)
         frameH = srcH.coerceAtLeast(1)
-        val tiles = min(FrameTiling.tileCount(srcW, srcH), tuning.tiles)
+        // The analysed region: the whole frame, or only the screen's band when the screen fills a
+        // small part of it (landscape in the portrait capture, CaptureMapping.cropForDetection).
+        val crop = mapping != null && mapping.cropForDetection &&
+            mapping.frameWidth == srcW && mapping.frameHeight == srcH
+        val rx = if (crop) mapping!!.contentLeft else 0
+        val ry = if (crop) mapping!!.contentTop else 0
+        val rw = if (crop) mapping!!.contentWidth else srcW
+        val rh = if (crop) mapping!!.contentHeight else srcH
+        regionT = ry.toFloat() / frameH
+        regionW = if (crop) rw.toFloat() / frameW else 1f
+        regionH = if (crop) rh.toFloat() / frameH else 1f
+        val tiles = min(FrameTiling.tileCount(rw, rh), tuning.tiles)
         lastTiles = tiles
-        val vertical = srcH >= srcW
-        val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
@@ -334,20 +364,20 @@ class PreciseSpatialDetector(
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
         // re-pads inside its lock when it was last padded for another layout (preparePadding).
-        val tileW = if (tiles == 1) srcW else tileLen
-        val tileH = if (tiles == 1) srcH else if (vertical) tileLen else srcH
-        val g = prepareGeometry(tileW, tileH)
+        // Tall two-tile frames keep the 2.13.0 square geometry (FrameTiling.STRETCH_TALL_TILES, an
+        // owner decision is pending); every other tile is letterboxed with its own aspect.
+        FrameTiling.tileBounds(rx, ry, rw, rh, tiles, 0, tileBox)
+        val tileW = tileBox[2] - tileBox[0]
+        val tileH = tileBox[3] - tileBox[1]
+        val g = if (FrameTiling.stretchesTiles(tiles, rw, rh)) prepareGeometry(tileH, tileH) else prepareGeometry(tileW, tileH)
 
         var lanesStuck = false
         try {
             val admitLow = logging || lab != null
             for (tile in 0 until tiles) {
                 val lane = tileLanes[tile]
-                when {
-                    tiles == 1 -> lane.tileRect.set(0, 0, srcW, srcH)
-                    vertical -> { val top = if (tile == 0) 0 else srcH - tileLen; lane.tileRect.set(0, top, srcW, top + tileLen) }
-                    else -> { val left = if (tile == 0) 0 else srcW - tileLen; lane.tileRect.set(left, 0, left + tileLen, srcH) }
-                }
+                FrameTiling.tileBounds(rx, ry, rw, rh, tiles, tile, tileBox)
+                lane.tileRect.set(tileBox[0], tileBox[1], tileBox[2], tileBox[3])
                 lane.offX = lane.tileRect.left.toFloat() / srcW
                 lane.offY = lane.tileRect.top.toFloat() / srcH
                 lane.spanX = lane.tileRect.width().toFloat() / srcW
@@ -531,7 +561,11 @@ class PreciseSpatialDetector(
             val b = offY + g.toNormY(cy + h / 2f) * spanY
             val bw = r - l
             val bh = b - t
-            if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
+            // Measured against the screen (the analysed region), which is the whole frame unless
+            // a rotated screen is cropped out of the portrait capture.
+            val sw = bw / regionW
+            val sh = bh / regionH
+            if (sw * sh < 0.00010f || sw < 0.009f || sh < 0.009f) continue
 
             val count = set.candCount
             var slot = count
@@ -581,14 +615,18 @@ class PreciseSpatialDetector(
             val i = nmsKeep[k]
             val cls = candCls[i]
             val score = candScore[i]
-            val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
+            // Share of the screen (the analysed region; the whole frame unless cropped).
+            val area = (candR[i] - candL[i]) * (candB[i] - candT[i]) / (regionW * regionH)
             // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
             // 3.2.0: never under MaskRules.MIN_MASK_SCORE (0.60).
             val th = MaskRules.floorThreshold(AppRules.threshold(classThreshold[cls], tuning.boost(app, cls)))
             val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
             // 2.8.0 rules (all off by default through MaskRules' defaults): a box in the status/nav
             // bar, a flat skin-coloured fill (clothing), and a small high-edge box (text, icons).
-            val chrome = ScreenBands.isInChrome(candT[i], candB[i], frameW.toFloat() / frameH)
+            val chrome = ScreenBands.isInChrome(
+                (candT[i] - regionT) / regionH, (candB[i] - regionT) / regionH,
+                regionW * frameW / (regionH * frameH)
+            )
             var decision = MaskRules.decide(
                 cls, score, area, candSkin[i], th, tuning, aspect,
                 spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome

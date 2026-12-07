@@ -51,6 +51,46 @@ object FrameTiling {
 
     /** Tile length in pixels along the long side (both tiles share it, so the geometry is reused). */
     fun tileLength(longSide: Int): Int = (longSide * TILE_SPAN).roundToInt().coerceIn(1, longSide)
+
+    /**
+     * Tile [index] of [tiles] (1 or 2) over the region [x], [y], [w] x [h] of a frame, written into
+     * [out] as left, top, right, bottom in frame pixels. One tile is the whole region; two run along
+     * the long side, each [tileLength] long and the full short side wide, the second one ending at
+     * the region's far edge. Both tiles have the same size, so one letterbox geometry fits both.
+     */
+    /**
+     * Whether a tall frame's tiles are stretched into the whole input instead of letterboxed.
+     *
+     * Since 2.13.0 the detector has built the geometry of a tall two-tile frame from
+     * tileLength x tileLength, so a 360 x 440 tile fills all of 320 x 320 (x 0.89, y 0.73: things
+     * look 1.22x wider) instead of 262 x 320 with gray bars (the GEMINI.md §3B text, and the
+     * pre-2.13.0 code). Measured with the model's face classes on harmless photos
+     * (tools/eval/geometry_eval.py): the stretch finds small faces more often (48.7 % vs 41.3 %,
+     * more pixels across) and large ones a little less well (box IoU 0.874 vs 0.889); false masks on
+     * 900 generated screens 7 vs 9 (benign_eval.py --tile-geometry). Kept as it ships until the
+     * owner decides; a landscape (wide) tile has always been letterboxed.
+     */
+    const val STRETCH_TALL_TILES = true
+
+    /** [STRETCH_TALL_TILES] applies to this region and tile count. */
+    fun stretchesTiles(tiles: Int, regionW: Int, regionH: Int): Boolean =
+        STRETCH_TALL_TILES && tiles == 2 && regionH >= regionW
+
+    fun tileBounds(x: Int, y: Int, w: Int, h: Int, tiles: Int, index: Int, out: IntArray) {
+        if (tiles <= 1) {
+            out[0] = x; out[1] = y; out[2] = x + w; out[3] = y + h
+            return
+        }
+        if (h >= w) {
+            val len = tileLength(h)
+            val top = y + if (index == 0) 0 else h - len
+            out[0] = x; out[1] = top; out[2] = x + w; out[3] = top + len
+        } else {
+            val len = tileLength(w)
+            val left = x + if (index == 0) 0 else w - len
+            out[0] = left; out[1] = y; out[2] = left + len; out[3] = y + h
+        }
+    }
 }
 
 /**
