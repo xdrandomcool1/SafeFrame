@@ -97,6 +97,11 @@ class ScreenFrameProcessor(
             if (!value) foregroundApps.invalidate()
         }
 
+    // 3.3.0: full-cover texts, read once (no per-frame string lookups).
+    private val blockTitle = context.getString(com.childsafety.engine.R.string.block_overlay_title)
+    private val blockSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_subtitle)
+    private val failClosedSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_fail_closed)
+
     private val foregroundApps = ForegroundAppTracker(context)
     private val ownPackage = context.packageName
     // Capture-thread only: whether the last frame was outside the watched apps.
@@ -395,15 +400,20 @@ class ScreenFrameProcessor(
             mapping = frameMapping
         )
 
-        // Update UI Overlay View
+        // Update UI Overlay View. 3.3.0: the full cover says why it is up (the texts are set on
+        // every blocked frame, so a cover after a fail-closed one never keeps the wrong words).
+        val failClosed = policyDecision.failClosed
         overlayManager.updateMasks(
             rawMasks = policyDecision.regionsToMask,
-            isFullScreenBlocked = policyDecision.isFullScreenBlocked
+            isFullScreenBlocked = policyDecision.isFullScreenBlocked,
+            blockTitle = if (policyDecision.isFullScreenBlocked) blockTitle else null,
+            blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle
         )
 
         // The parent gets "Felnőtt tartalom a képernyőn · időpont" (never the image), at most
-        // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well.
-        if (!cascadeResult.frameSkippedDueToNoChange &&
+        // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well. A fail-closed cover
+        // (3.3.0) found nothing, so it is neither counted nor reported.
+        if (!cascadeResult.frameSkippedDueToNoChange && !failClosed &&
             (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked)
         ) {
             val now = System.currentTimeMillis()

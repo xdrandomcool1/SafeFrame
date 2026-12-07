@@ -422,15 +422,19 @@ class PreciseSpatialDetector(
             }
             for (lane in tileLanes) if (lane.index != reuse) lane.cached = false
             lastReusedLane = reuse
-            if (tiles == 1 || reuse >= 0) {
-                // One tile to run: inline on the analysis thread, no worker hop.
-                laneTask(tileLanes[if (tiles == 1) 0 else 1 - reuse], srcBitmap, g)
-            } else {
+            run {
                 taskBitmap = srcBitmap
                 taskGeometry = g
                 // 2.13.1: both lanes at once on the reusable workers, bounded join (B3/B4).
+                // 3.3.0: one tile to run (a one-tile frame or tile reuse) goes to its lane's
+                // worker too, with the same bounded join: inline it had no time limit, so a native
+                // run that never returned stopped the analysis for good instead of failing closed.
                 val outcome = try {
-                    workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    if (tiles == 1 || reuse >= 0) {
+                        workers.runOne(if (tiles == 1) 0 else 1 - reuse, TILE_JOIN_TIMEOUT_MS)
+                    } else {
+                        workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    }
                 } finally {
                     taskBitmap = null
                     taskGeometry = null

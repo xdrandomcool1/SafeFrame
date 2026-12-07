@@ -657,3 +657,20 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
   covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
   masked. Underwear and swimwear are not masked either. No switch.
 
+## 32. Real-display plates, tile reuse, no silent stop (v3.3.0, owner's request)
+
+Full list: docs/CHANGES_3.3.0.md. Owner decisions (thresholds, 0.60 floor, size rule, 70 % skin,
+masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wire or relay change.
+
+- **`CaptureMapping`**: boxes go from the capture frame to the real display before the plates are
+  laid out; in landscape only the screen's band of the portrait capture is tiled.
+- **Tile reuse** (`TileReuse`, `ChangeDetector.markAnalysed` / `changedSince`, per-lane keyframes):
+  a still tile keeps its lane's candidates for at most 4 s; never both lanes, a one-tile frame, a
+  pending weak box or a Proof Room photo. `[PerfMetrics]` ends with `Csempe-újra: N%`.
+- **ONNX session**: batch/height/width pinned with `setSymbolicDimensionValue` (same file).
+- **Bounded single tile** (`LaneWorkers.runOne`): no tile runs inline any more; a stuck run fails
+  closed after 2 s instead of stopping the analysis.
+- **Fail-closed cover** (`PolicyEngine.FAIL_CLOSED_BLOCK_MS` = 8 s): no analysed frame for that long
+  covers the whole screen until one is analysed; `PolicyDecision.failClosed` keeps it out of the
+  covered count and the parent's signals.
+
