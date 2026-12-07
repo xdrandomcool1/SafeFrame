@@ -267,6 +267,17 @@ def portrait_false_alarm(box, cls, score, faces):
     return False
 
 
+class SquashGeometry(Geometry):
+    """2.13.0-3.2.0 app behaviour (--tile-geometry squash): a vertical tile's geometry was built from
+    tileLen x tileLen, so the 360x440 tile was stretched into the whole 320x320 input (no letterbox)."""
+
+    def __init__(self, w, h, size=INPUT):
+        super().__init__(h, h, size)
+
+
+TILE_GEOMETRY = "letterbox"
+
+
 class Detector:
     def __init__(self, model_path):
         opts = ort.SessionOptions()
@@ -292,7 +303,7 @@ class Detector:
                 left = 0 if tile == 0 else w - tile_len
                 rect = (left, 0, left + tile_len, h)
             tw, th = rect[2] - rect[0], rect[3] - rect[1]
-            g = Geometry(tw, th)
+            g = SquashGeometry(tw, th) if (TILE_GEOMETRY == "squash" and tiles == 2 and vertical) else Geometry(tw, th)
             content = frame.crop(rect).resize((g.dw, g.dh), Image.BILINEAR)
             px = np.asarray(content, dtype=np.uint8)
             canvas = np.full((INPUT, INPUT, 3), PAD, dtype=np.uint8)
@@ -722,7 +733,13 @@ def main(argv=None):
                         " 3.1 = fair share, 2.5 = the old share (both with the 0.20/0.30 minimums, no score floor)")
     p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
                    help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
+    p.add_argument("--capture-scale", type=int, choices=[2, 3], default=2,
+                   help="capture divisor: 2 = half resolution (the 2.4.0 setting, default), 3 = the app since 2.8.0")
+    p.add_argument("--tile-geometry", choices=["letterbox", "squash"], default="letterbox",
+                   help="squash = the 2.13.0-3.2.0 app bug (vertical tiles stretched to 320x320)")
     a = p.parse_args(argv)
+    global TILE_GEOMETRY
+    TILE_GEOMETRY = a.tile_geometry
     global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
     if a.skin_rule == "3.2":
@@ -745,7 +762,7 @@ def main(argv=None):
         imgs[kind] += 1
         screen = TRANSFORMS[a.transform](screen)
         w, h = screen.size
-        frame = screen.resize((max(1, w // 2), max(1, h // 2)), Image.BILINEAR)  # half-resolution capture
+        frame = screen.resize((max(1, w // a.capture_scale), max(1, h // a.capture_scale)), Image.BILINEAR)  # capture
         dets, _ = det.detect(frame)
         old = [d for d in dets if d[1] >= CLASS_THRESHOLD[d[0]]]
         new = []
