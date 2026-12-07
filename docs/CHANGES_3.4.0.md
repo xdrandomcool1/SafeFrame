@@ -40,3 +40,32 @@ timed; a lane kept by tile reuse records nothing for that frame. Detection behav
 
 No phone was connected while this was built, so the 3.3.0 baseline is a measuring procedure with
 an empty table in `docs/PERF_BASELINE.md`, to fill on the first 3.4.0 canary.
+
+## The last change before a still screen is analysed (`FrameThrottle`, #3)
+
+The VirtualDisplay only produces an image when the screen changes. `ScreenFrameProcessor` closed
+every image arriving within the frame interval of the last analysed one, and every image arriving
+while the lane was busy. When the last change of a burst landed there and the screen then stayed
+still, no later image came, so that content was never analysed: only the 8 s fail-closed cover
+(3.3.0 §6) would have covered it. Same at 2 FPS still mode and under a slower parent `ScanFrequency`.
+
+Now the newest such image is held (the `Image` itself, no copy) and analysed when its interval ends
+or the lane turns idle, unless a newer image replaced it or was analysed first. It goes through
+every gate again (pause, watched apps, current interval). At most one image is held, so the
+ImageReader's 3 buffers still leave two for the compositor and `acquireLatestImage`. Holding was
+chosen over an eager copy: a copy costs one bitmap copy per dropped frame (up to ~55 per second
+while scrolling at 60 Hz), and a closed buffer cannot be re-read at the deadline.
+
+- Change at t, change at t+50 ms, silence (5 FPS): the t+50 ms content is analysed at t+200 ms
+  (before: never until the fail-closed cover). Same at 500 ms and 2 s intervals.
+- 60 Hz scrolling for 3 s at 5 FPS: 16 analyses, never two within one interval, the last one on
+  the last content shown. The rate never goes above the throttle's.
+- The throttle now uses `SystemClock.uptimeMillis` (the wake is a Handler delay on that clock), so
+  a wall-clock change no longer stalls it.
+- The wake runs on the capture thread and catches everything; pause, frames outside the watched
+  apps and `release()` close the held image. No per-frame allocation (the wake is one reused
+  `Runnable`, re-posted only when its deadline changes).
+
+FPS values and the throttle policy are unchanged. Tests: `FrameThrottleTest` (8). On a phone:
+not yet confirmed (no device connected); check that a picture opened and left still is masked
+within one interval, and that `[PerfMetrics]` FPS does not rise while scrolling.
