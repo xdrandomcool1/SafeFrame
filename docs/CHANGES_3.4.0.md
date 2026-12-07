@@ -69,3 +69,38 @@ while scrolling at 60 Hz), and a closed buffer cannot be re-read at the deadline
 FPS values and the throttle policy are unchanged. Tests: `FrameThrottleTest` (8). On a phone:
 not yet confirmed (no device connected); check that a picture opened and left still is masked
 within one interval, and that `[PerfMetrics]` FPS does not rise while scrolling.
+
+## ONNX Runtime 1.23.2, the model memory-mapped (#4, `ModelRuntime`)
+
+`onnxruntime-android` 1.17.0 → 1.23.2. Every session option is unchanged (ALL_OPT, memory pattern,
+arena, SEQUENTIAL, no spinning, pinned symbolic dims, 2/1 measured intra-op threads, 1 inter-op
+thread, no EP). 1.23.2 has `createSession(ByteBuffer)`, so the model is now a read-only memory map
+of the uncompressed APK entry instead of a 12.1 MB `ByteArray` on the Java heap; the SHA-256 pin is
+checked on the mapped bytes (a unit test checks the buffer digest equals the array digest and moves
+nothing). The runtime keeps the mapping referenced while a session lives. Fallback for a compressed
+asset: read and copied into a direct buffer. minSdk: the 1.23.2 AAR needs API 24, the app is 29.
+
+Why 1.23.2 and not the newest (1.32.0): from 1.24 the native library roughly doubles (arm64
+`libonnxruntime.so` 16.0 MB at 1.17.0, 19.3 MB at 1.23.2, 36.3 MB at 1.32.0) and on the PC 1.32.0 is
+not faster than 1.23.2.
+
+PC A/B (`tools/eval/ort_bench.py --dump/--compare`, new: one venv per runtime, 4 alternating
+rounds × 150 two-lane pairs, 150 ms gap, the app's options; Windows, 12 threads, PC shared with
+other builds, so read the trend, not the decimals):
+
+| Runtime | Pair wall p50 | Pair wall p90 | vs 1.17.0 |
+|---|---|---|---|
+| 1.17.0 | 33.2 ms | 57.3 ms | — |
+| 1.23.2 | 28.3 ms | 47.0 ms | −14.8 % p50, −17.9 % p90 |
+| 1.32.0 | 30.3 ms | 51.1 ms | −8.9 % p50, −10.8 % p90 |
+
+The CPU-time column of the bench is not usable on Windows (`process_time` ticks in 15.6 ms).
+Outputs on the bench inputs (uniform noise and the app's screen-like warm-up pattern): bit-identical
+to 1.17.0 for both 1.23.2 and 1.32.0, max |diff| 0.
+
+APK size: release (arm64 + armv7) +5.4 MB, universal +10.1 MB (native libraries are stored
+uncompressed). Build, unit tests, SHA pin and licence files unchanged.
+
+Pending for a phone: the `ORT0`/`ORT1` p90 of the stage timing against the 3.3.0 baseline
+(docs/PERF_BASELINE.md; must be no worse), and the heap peak at model load (the 12.1 MB array is gone
+by construction; confirm in Android Studio's memory profiler on the canary).
