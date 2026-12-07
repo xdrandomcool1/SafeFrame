@@ -51,6 +51,93 @@ object FrameTiling {
 
     /** Tile length in pixels along the long side (both tiles share it, so the geometry is reused). */
     fun tileLength(longSide: Int): Int = (longSide * TILE_SPAN).roundToInt().coerceIn(1, longSide)
+
+    /**
+     * Tile [index] of [tiles] (1 or 2) over the region [x], [y], [w] x [h] of a frame, written into
+     * [out] as left, top, right, bottom in frame pixels. One tile is the whole region; two run along
+     * the long side, each [tileLength] long and the full short side wide, the second one ending at
+     * the region's far edge. Both tiles have the same size, so one letterbox geometry fits both.
+     */
+    /**
+     * Whether a tall frame's tiles are stretched into the whole input instead of letterboxed.
+     *
+     * Since 2.13.0 the detector has built the geometry of a tall two-tile frame from
+     * tileLength x tileLength, so a 360 x 440 tile fills all of 320 x 320 (x 0.89, y 0.73: things
+     * look 1.22x wider) instead of 262 x 320 with gray bars (the GEMINI.md §3B text, and the
+     * pre-2.13.0 code). Measured with the model's face classes on harmless photos
+     * (tools/eval/geometry_eval.py): the stretch finds small faces more often (48.7 % vs 41.3 %,
+     * more pixels across) and large ones a little less well (box IoU 0.874 vs 0.889); false masks on
+     * 900 generated screens 7 vs 9 (benign_eval.py --tile-geometry). Kept as it ships until the
+     * owner decides; a landscape (wide) tile has always been letterboxed.
+     */
+    const val STRETCH_TALL_TILES = true
+
+    /** [STRETCH_TALL_TILES] applies to this region and tile count. */
+    fun stretchesTiles(tiles: Int, regionW: Int, regionH: Int): Boolean =
+        STRETCH_TALL_TILES && tiles == 2 && regionH >= regionW
+
+    fun tileBounds(x: Int, y: Int, w: Int, h: Int, tiles: Int, index: Int, out: IntArray) {
+        if (tiles <= 1) {
+            out[0] = x; out[1] = y; out[2] = x + w; out[3] = y + h
+            return
+        }
+        if (h >= w) {
+            val len = tileLength(h)
+            val top = y + if (index == 0) 0 else h - len
+            out[0] = x; out[1] = top; out[2] = x + w; out[3] = top + len
+        } else {
+            val len = tileLength(w)
+            val left = x + if (index == 0) 0 else w - len
+            out[0] = left; out[1] = y; out[2] = left + len; out[3] = y + h
+        }
+    }
+}
+
+/**
+ * Tile reuse (after 3.2.0): where the detector asks whether a tile's pixels moved since its lane
+ * last ran the model ([ChangeDetector] implements it on the low-res luma it already keeps).
+ */
+interface TileChangeSource {
+    /** True when the frame-normalized region changed since [lane]'s keyframe, or when unknown. */
+    fun changedSince(lane: Int, l: Float, t: Float, r: Float, b: Float): Boolean
+    /** The current frame is now [lane]'s keyframe. */
+    fun markAnalysed(lane: Int)
+    /** No lane has a keyframe any more. */
+    fun invalidateLanes()
+}
+
+/**
+ * Tile reuse decision (after 3.2.0), pure. On a two-tile frame where only one tile's pixels moved
+ * (a video in the top half, typing on the keyboard at the bottom) the other lane keeps the
+ * candidates its model run produced on the same picture, instead of running the model again on
+ * it. Simulated harmless sequences (tools/eval/tile_reuse_sim.py): 48 % fewer tile model runs while
+ * a video plays in the top third, 40 % while typing, 22 % on a very slow scroll, none on a normal
+ * scroll, a still screen or a video across both tiles.
+ *
+ * A lane may be reused only when its cache is [valid] (same tile, layout, skin rule and logging
+ * mode as its last successful run, at most [MAX_AGE_MS] old) and its region is not [changed]
+ * since that run; never while a weak box waits for its second look ([pendingBefore]: it gets a
+ * real model run), never on a one-tile frame, and never both lanes (a frame that reached the model
+ * always runs it at least once).
+ */
+object TileReuse {
+    /** The longest a lane's candidates are reused: the cascade's forced rescan interval. */
+    const val MAX_AGE_MS = 4_000L
+
+    /** The lane (0 or 1) whose candidates are kept this frame, or -1: run every tile. */
+    fun pick(
+        tiles: Int, pendingBefore: Boolean,
+        valid0: Boolean, changed0: Boolean, valid1: Boolean, changed1: Boolean
+    ): Int {
+        if (tiles != 2 || pendingBefore) return -1
+        val keep0 = valid0 && !changed0
+        val keep1 = valid1 && !changed1
+        return when {
+            keep0 && !keep1 -> 0
+            keep1 && !keep0 -> 1
+            else -> -1
+        }
+    }
 }
 
 /**
@@ -139,10 +226,14 @@ object DetectionMath {
  * Pure arithmetic, no allocation: runs on the detector hot path.
  */
 object SkinTone {
-    /** Least skin share in the box for most classes. */
-    const val MIN_SKIN = 0.20f
-    /** Male chest (5) and belly (13): the classes a shirt fools most. */
-    const val MIN_SKIN_TORSO = 0.30f
+    /**
+     * Least skin share in the box for most classes. 3.2.0 (owner's request): a box is masked only
+     * when more than 70 % of it is skin-coloured, dark to light ([ratioSkin]); clothing is not
+     * masked. Until 3.1.0 this was 0.20 (and 0.30 for the torso).
+     */
+    const val MIN_SKIN = 0.70f
+    /** Male chest (5) and belly (13): the classes a shirt fools most. 3.2.0: the same 70 %. */
+    const val MIN_SKIN_TORSO = 0.70f
     /** Samples per side of the grid laid over the box (12 x 12 = 144 samples). */
     const val GRID = 12
     /** More gray samples than this share: the colour cannot decide, [ratio] answers -1. */
@@ -188,8 +279,10 @@ object SkinTone {
 
     /** 3.0.0 skin rule ([ratio]): the share of skin samples. The `skinRule: 1` kill switch. */
     const val RULE_STRICT = 1
-    /** 3.1.0 skin rule ([ratioFair]), the default: only confidently non-skin colour can drop a box. */
+    /** 3.1.0 skin rule ([ratioFair]): only confidently non-skin colour can drop a box. */
     const val RULE_FAIR = 2
+    /** 3.2.0 skin rule ([ratioSkin]), the default: the share of skin-coloured samples, dark to light. */
+    const val RULE_SKIN = 3
 
     /** Dark path ([isDarkSkin]): luma range. Under 12 is black, from 100 the [isSkin] box decides. */
     const val DARK_MIN_Y = 12
@@ -216,6 +309,25 @@ object SkinTone {
         if (y < DARK_MIN_Y || y >= DARK_MAX_Y) return false
         val chroma = r - b
         if (chroma < DARK_MIN_CHROMA || chroma * 100 < r * DARK_REL_CHROMA_PCT) return false
+        val hue60 = (g - b) * 60
+        return hue60 >= DARK_HUE_MIN * chroma && hue60 <= DARK_HUE_MAX * chroma
+    }
+
+    /** Light path ([isLightSkin]): least luma and least warm spread (r - b). */
+    const val LIGHT_MIN_Y = 150
+    const val LIGHT_MIN_CHROMA = 8
+
+    /**
+     * 3.2.0: the lightest skin tones (Monk Skin Tone 1-2) have a channel spread under
+     * [MIN_SKIN_CHROMA], so [isSkin] never accepts them. Here a bright (luma >= [LIGHT_MIN_Y]),
+     * warm (r >= g >= b) sample in that band, spread [LIGHT_MIN_CHROMA]..[MIN_SKIN_CHROMA]-1, with
+     * the hue window of [isDarkSkin] counts as skin. Cream and light beige surfaces pass too.
+     */
+    fun isLightSkin(r: Int, g: Int, b: Int): Boolean {
+        if (r < g || g < b) return false
+        val chroma = r - b
+        if (chroma < LIGHT_MIN_CHROMA || chroma >= MIN_SKIN_CHROMA) return false
+        if (luma(r, g, b) < LIGHT_MIN_Y) return false
         val hue60 = (g - b) * 60
         return hue60 >= DARK_HUE_MIN * chroma && hue60 <= DARK_HUE_MAX * chroma
     }
@@ -298,9 +410,47 @@ object SkinTone {
         return (total - notSkin).toFloat() / total
     }
 
-    /** The skin share of [rule] ([RULE_STRICT] or [RULE_FAIR]); one branch, no allocation. */
-    fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float =
-        if (rule == RULE_STRICT) ratio(pixels, stride, x0, y0, x1, y1) else ratioFair(pixels, stride, x0, y0, x1, y1)
+    /**
+     * 3.2.0 skin share (the default, [RULE_SKIN]), the owner's rule: "mask only when more than 70 %
+     * of the box is skin-coloured, dark to light". Like [ratio] (3.0.0) only skin samples count
+     * for the box, so clothing, gray and undecided samples count against it; unlike [ratio] the
+     * darkest ([isDarkSkin]) and the lightest ([isLightSkin]) skin tones are skin too. Both are
+     * tested before the gray test, because those tones have little channel spread.
+     *
+     * The same -1 as [ratio] when more than [MAX_GRAY] of the samples are gray (a black-and-white
+     * image: colour decides nothing, the mask stays). A skin-coloured fabric (brown, tan, beige,
+     * pink) is skin by colour, no colour rule can tell it apart (tools/eval/skin_fairness.py).
+     */
+    fun ratioSkin(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w <= 0 || h <= 0) return -1f
+        var skin = 0
+        var gray = 0
+        for (j in 0 until GRID) {
+            val y = y0 + ((2 * j + 1) * h) / (2 * GRID)
+            val row = y * stride
+            for (i in 0 until GRID) {
+                val x = x0 + ((2 * i + 1) * w) / (2 * GRID)
+                val px = pixels[row + x]
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                if (isSkin(r, g, b) || isDarkSkin(r, g, b) || isLightSkin(r, g, b)) skin++
+                else if (isGray(r, g, b)) gray++
+            }
+        }
+        val total = GRID * GRID
+        if (gray > MAX_GRAY * total) return -1f
+        return skin.toFloat() / total
+    }
+
+    /** The skin share of [rule] ([RULE_STRICT], [RULE_FAIR] or [RULE_SKIN]); no allocation. */
+    fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float = when (rule) {
+        RULE_STRICT -> ratio(pixels, stride, x0, y0, x1, y1)
+        RULE_FAIR -> ratioFair(pixels, stride, x0, y0, x1, y1)
+        else -> ratioSkin(pixels, stride, x0, y0, x1, y1)
+    }
 
     /**
      * Centre-weighted skin share (2.8.0, idea 64): the same [GRID] x [GRID] grid as [ratio], but
@@ -469,11 +619,11 @@ data class DetectionTuning(
      */
     val ringTolerance: Int = PlateMemory.RING_TOLERANCE,
     /**
-     * 3.1.0: which skin share the detector measures: [SkinTone.RULE_FAIR] (default, only
-     * confidently non-skin colour drops a box) or [SkinTone.RULE_STRICT] (the 3.0.0 share, the
-     * kill switch `"skinRule": 1`). Anything else takes the default.
+     * Which skin share the detector measures: [SkinTone.RULE_SKIN] (3.2.0 default, skin-coloured
+     * samples dark to light), [SkinTone.RULE_FAIR] (3.1.0, `"skinRule": 2`) or
+     * [SkinTone.RULE_STRICT] (3.0.0, `"skinRule": 1`). Anything else takes the default.
      */
-    val skinRule: Int = SkinTone.RULE_FAIR,
+    val skinRule: Int = SkinTone.RULE_SKIN,
     /**
      * 3.1.0: how many earlier analysed frames may confirm a weak detection ([TemporalConfirm]).
      * 2 (default) = "2 of the last 3 frames"; 1 = only the previous frame, the 3.0.0 rule and the
@@ -502,7 +652,7 @@ data class DetectionTuning(
             maxArea = if (maxArea.isNaN()) SizeRule.MAX_AREA else maxArea.coerceIn(MIN_HUGE_AREA, MAX_HUGE_AREA),
             holdMaxMs = holdMaxMs.coerceIn(0L, MAX_HOLD_MS),
             ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE),
-            skinRule = if (skinRule == SkinTone.RULE_STRICT || skinRule == SkinTone.RULE_FAIR) skinRule else SkinTone.RULE_FAIR,
+            skinRule = if (skinRule in SkinTone.RULE_STRICT..SkinTone.RULE_SKIN) skinRule else SkinTone.RULE_SKIN,
             confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW)
         )
     }
@@ -510,7 +660,8 @@ data class DetectionTuning(
     companion object {
         val DEFAULT = DetectionTuning()
 
-        const val MAX_MIN_SKIN = 0.40f
+        /** 3.2.0: 0.70, the built-in skin minimum; the relay may lower it, never raise it. */
+        const val MAX_MIN_SKIN = 0.70f
         const val MAX_SMALL_BOX_BOOST = 0.30f
         const val MAX_TINY_BOX_MIN_SCORE = 0.90f
         // Not in the owner's list, but needed for the same guarantee: "every box is tiny" with
@@ -580,6 +731,27 @@ object MaskRules {
     const val EXPLICIT_ALWAYS = 0.80f
 
     /**
+     * 3.2.0 (owner's request): no box under this score is masked, whatever its class threshold
+     * (those start at 0.30). Not remote-tunable. The detector applies it to the class threshold
+     * ([floorThreshold]), so the size rule, the temporal check and the ledger see it too.
+     */
+    const val MIN_MASK_SCORE = 0.60f
+
+    /**
+     * The NudeNet classes the detector looks at (argmax per column). 3.2.0 (owner's decision,
+     * 2026-12-06): the covered classes (0 genitalia, 15 anus, 16 breast, 17 buttocks covered) are
+     * no longer among them, so clothing is never masked, whatever its colour. Until 3.1.0 the list
+     * was 0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17.
+     */
+    val MASKED_CLASSES = intArrayOf(2, 3, 4, 5, 6, 13, 14)
+
+    /** 3.2.0: a covered-body-part class, never masked ([MASKED_CLASSES]). */
+    fun isCovered(cls: Int) = cls == 0 || cls == 15 || cls == 16 || cls == 17
+
+    /** [classThreshold] raised to [MIN_MASK_SCORE]. */
+    fun floorThreshold(classThreshold: Float): Float = max(classThreshold, MIN_MASK_SCORE)
+
+    /**
      * 2.7.0 shape rule: a box whose long side is more than this times its short side (in screen
      * pixels) is a line of text or a banner. NudeNet body-part boxes stay well under 4:1.
      */
@@ -629,7 +801,7 @@ object MaskRules {
      * The whole decision for one NMS survivor.
      *
      * Order (each step is the cheapest decisive test at that point):
-     *  1. class threshold → [BELOW]
+     *  1. class threshold, at least [MIN_MASK_SCORE] (3.2.0) → [BELOW]
      *  2. bare genitalia/anus at [EXPLICIT_ALWAYS] → [MASK] (never skipped by anything below)
      *  3. chrome band → [SKIP_CHROME] (unless the box is over [CHROME_MAX_AREA])
      *  4. [SizeRule] (small boxes need a higher score) → [SKIP_SIZE]
@@ -672,12 +844,14 @@ object MaskRules {
         edgeDensity: Float = -1f,
         chrome: Boolean = false
     ): Int {
-        if (score < classThreshold) return BELOW
+        // 3.2.0: the class threshold is never under MIN_MASK_SCORE, here and in the size rule.
+        val th = floorThreshold(classThreshold)
+        if (score < th) return BELOW
         if (isExplicitExposed(cls) && score >= EXPLICIT_ALWAYS) return MASK
         // Chrome: a status bar, a navigation bar or a tab bar. The smallest real body part is
         // larger than 3% of the screen; anything that fits the band is a UI label or an icon.
         if (chrome && area <= CHROME_MAX_AREA) return SKIP_CHROME
-        if (score < SizeRule.threshold(classThreshold, area, t)) return SKIP_SIZE
+        if (score < SizeRule.threshold(th, area, t)) return SKIP_SIZE
         // 2.8.0: a body part cannot cover a third of the screen (a detector bug), and it cannot be
         // a 4:1 strip (a banner). Both run before the skin filter, which is the costlier test.
         if (area > t.maxArea) return SKIP_HUGE

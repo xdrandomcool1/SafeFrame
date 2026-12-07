@@ -640,3 +640,40 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
   XNNPACK default, rotation/inversion recall not measurable without explicit images (never
   collected, downloaded or generated). No phone measurement yet.
 
+## 31. 70 % skin, no box under 60 % (v3.2.0, owner's request)
+
+Full list: docs/CHANGES_3.2.0.md. Class threshold table, size/shape rules, model, letterbox, tiles,
+threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
+
+- **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
+  `PreciseSpatialDetector.finish()` raise every class threshold to 0.60 before the size rule, the
+  temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged.
+- **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`; default `skinRule` 3 =
+  `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70, `MAX_MIN_SKIN` 0.70): only skin samples
+  (`isSkin`, `isDarkSkin`, `isLightSkin`) count for the box, so clothing of any non-skin colour,
+  gray and undecided samples count against it; mostly gray = -1 = mask kept. Skin-coloured fabric
+  is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the relay restore 3.1.0 / 3.0.0.
+- **No covered classes** (`MaskRules.MASKED_CLASSES` = 2, 3, 4, 5, 6, 13, 14; owner's decision):
+  covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
+  masked. Underwear and swimwear are not masked either. No switch.
+
+## 32. Real-display plates, tile reuse, no silent stop (v3.3.0, owner's request)
+
+Full list: docs/CHANGES_3.3.0.md. Owner decisions (thresholds, 0.60 floor, size rule, 70 % skin,
+masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wire or relay change.
+
+- **`CaptureMapping`**: boxes go from the capture frame to the real display before the plates are
+  laid out; in landscape only the screen's band of the portrait capture is tiled.
+- **Tile reuse** (`TileReuse`, `ChangeDetector.markAnalysed` / `changedSince`, per-lane keyframes):
+  a still tile keeps its lane's candidates for at most 4 s; never both lanes, a one-tile frame, a
+  pending weak box or a Proof Room photo. `[PerfMetrics]` ends with `Csempe-újra: N%`.
+- **ONNX session**: batch/height/width pinned with `setSymbolicDimensionValue` (same file).
+- **Bounded single tile** (`LaneWorkers.runOne`): no tile runs inline any more; a stuck run fails
+  closed after 2 s instead of stopping the analysis.
+- **Fail-closed cover** (`PolicyEngine.FAIL_CLOSED_BLOCK_MS` = 8 s): no analysed frame for that long
+  covers the whole screen until one is analysed; `PolicyDecision.failClosed` keeps it out of the
+  covered count and the parent's signals.
+- **No silent process death**: `ScreenFrameProcessor` (capture thread and frame lane), the model
+  loader thread and the overlay's main-thread update catch `Throwable`; a thrown frame is a failed
+  analysis (`failFrame`). A sticky restart of `UsageGuardService` (null intent = the process was
+  killed) shows the capture reminder at once.

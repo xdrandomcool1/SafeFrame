@@ -666,6 +666,7 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
          * (detection log, GEMINI.md §3A) before turning either on; the try/catch stays for the
          * devices where it throws.
          */
+        private const val INPUT_DIM = ModelRuntime.INPUT_SIZE.toLong()
         private const val ENABLE_NNAPI = false
         private const val ENABLE_XNNPACK = false
 
@@ -727,6 +728,20 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
             }
             if (ENABLE_XNNPACK) {
                 try { options.addXnnpack(emptyMap()) } catch (_: Exception) { }
+            }
+            // The model file declares batch/height/width as free dimensions (an Ultralytics dynamic
+            // export), so the optimizer cannot fold the anchor-grid subgraph (Shape, Range, Expand,
+            // ... about 30 small nodes) and recomputes it on every run. The app only ever feeds
+            // 1x3x320x320 (GEMINI.md §3B): pinning the dimensions in the session folds them once.
+            // Same file, same SHA-256, same threads; outputs bit-identical, the optimized graph has
+            // 175 nodes instead of 258. On a PC the time saved is within noise (-2..+1 %,
+            // tools/eval/ort_bench.py); the phone's gain is read from the PerfMetrics latency. A
+            // runtime without the option simply keeps the old graph.
+            try {
+                options.setSymbolicDimensionValue("batch", 1)
+                options.setSymbolicDimensionValue("height", INPUT_DIM)
+                options.setSymbolicDimensionValue("width", INPUT_DIM)
+            } catch (_: Throwable) {
             }
             // 2 performance cores by default: 4+ threads cause core thrashing and thermal buildup.
             options.setIntraOpNumThreads(threads)

@@ -9,7 +9,9 @@ letterbox with gray 114, NudeNet 320n, face suppression, one NMS) and counts the
 
 - 2.4.0: score >= class threshold;
 - 2.5.0: class threshold + size rule + skin filter (MaskRules.decide in ai/DetectionMath.kt); from
-  3.1.0 the skin filter is the app's fair share (SkinTone.ratioFair) unless --skin-rule 2.5.
+  3.1.0 the skin filter is the app's fair share (SkinTone.ratioFair) unless --skin-rule 2.5; from
+  3.2.0 the app's rules are --skin-rule 3.2 (SkinTone.ratioSkin over 70 %, no box under 0.60, no
+  covered classes; the 2.4.0 column then also leaves the covered classes out).
 
 Every mask on these images is a false mask. The images are never written to disk (AGENTS rule:
 no images are saved, sent or committed); only the counts are printed.
@@ -165,8 +167,39 @@ def skin_ratio_fair(px, x0, y0, x1, y1, grid=12):
     return -1.0 if gray > 0.70 * total else (total - not_skin) / total
 
 
-SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair}
-skin_share = skin_ratio_fair
+def is_light_skin(r, g, b):
+    """SkinTone.isLightSkin (3.2.0): bright, warm, spread 8..23, hue 4..52 degrees."""
+    if r < g or g < b:
+        return False
+    chroma = r - b
+    if chroma < 8 or chroma >= MIN_SKIN_CHROMA or ((77 * r + 150 * g + 29 * b) >> 8) < 150:
+        return False
+    return 4 * chroma <= (g - b) * 60 <= 52 * chroma
+
+
+def skin_ratio_32(px, x0, y0, x1, y1, grid=12):
+    """SkinTone.ratioSkin (3.2.0, the app's default): share of skin-coloured samples, dark to light."""
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return -1.0
+    skin = gray = 0
+    for j in range(grid):
+        y = y0 + ((2 * j + 1) * h) // (2 * grid)
+        for i in range(grid):
+            x = x0 + ((2 * i + 1) * w) // (2 * grid)
+            r, g, b = (int(v) for v in px[y, x])
+            if is_skin_28(r, g, b) or is_dark_skin(r, g, b) or is_light_skin(r, g, b):
+                skin += 1
+            elif is_gray(r, g, b):
+                gray += 1
+    total = grid * grid
+    return -1.0 if gray > 0.70 * total else skin / total
+
+
+SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32}
+skin_share = skin_ratio_32
+# 3.2.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules.
+MIN_MASK_SCORE = 0.60
 
 # 3.1.0: the same harmless screens seen through a filter, a theme or a rotated phone.
 def _sepia(im):
@@ -202,7 +235,7 @@ def size_threshold(th, area):
 
 def decide_250(cls, score, area, skin):
     """MaskRules.decide: 'mask', 'below', 'skin' or 'size'."""
-    th = CLASS_THRESHOLD[cls]
+    th = max(CLASS_THRESHOLD[cls], MIN_MASK_SCORE)
     if score < th:
         return "below"
     if cls in (4, 14, 6) and score >= EXPLICIT_ALWAYS:
@@ -234,6 +267,17 @@ def portrait_false_alarm(box, cls, score, faces):
     return False
 
 
+class SquashGeometry(Geometry):
+    """2.13.0-3.2.0 app behaviour (--tile-geometry squash): a vertical tile's geometry was built from
+    tileLen x tileLen, so the 360x440 tile was stretched into the whole 320x320 input (no letterbox)."""
+
+    def __init__(self, w, h, size=INPUT):
+        super().__init__(h, h, size)
+
+
+TILE_GEOMETRY = "letterbox"
+
+
 class Detector:
     def __init__(self, model_path):
         opts = ort.SessionOptions()
@@ -259,7 +303,7 @@ class Detector:
                 left = 0 if tile == 0 else w - tile_len
                 rect = (left, 0, left + tile_len, h)
             tw, th = rect[2] - rect[0], rect[3] - rect[1]
-            g = Geometry(tw, th)
+            g = SquashGeometry(tw, th) if (TILE_GEOMETRY == "squash" and tiles == 2 and vertical) else Geometry(tw, th)
             content = frame.crop(rect).resize((g.dw, g.dh), Image.BILINEAR)
             px = np.asarray(content, dtype=np.uint8)
             canvas = np.full((INPUT, INPUT, 3), PAD, dtype=np.uint8)
@@ -684,13 +728,25 @@ def main(argv=None):
     p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
-    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.1",
-                   help="skin share of the current rules: 3.1 = the app's fair share (default), 2.5 = the old one")
+    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.2",
+                   help="current rules: 3.2 = the app's (70 %% skin-coloured share, 60 %% minimum score; default),"
+                        " 3.1 = fair share, 2.5 = the old share (both with the 0.20/0.30 minimums, no score floor)")
     p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
                    help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
+    p.add_argument("--capture-scale", type=int, choices=[2, 3], default=2,
+                   help="capture divisor: 2 = half resolution (the 2.4.0 setting, default), 3 = the app since 2.8.0")
+    p.add_argument("--tile-geometry", choices=["letterbox", "squash"], default="letterbox",
+                   help="squash = the 2.13.0-3.2.0 app bug (vertical tiles stretched to 320x320)")
     a = p.parse_args(argv)
-    global skin_share
+    global TILE_GEOMETRY
+    TILE_GEOMETRY = a.tile_geometry
+    global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
+    if a.skin_rule == "3.2":
+        MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.60
+        SENSITIVE = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES: covered classes dropped
+    else:
+        MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.20, 0.30, 0.0
     model = os.path.join(MODELS, "safeframe_vision_320.onnx")
     det = Detector(model)
 
@@ -706,7 +762,7 @@ def main(argv=None):
         imgs[kind] += 1
         screen = TRANSFORMS[a.transform](screen)
         w, h = screen.size
-        frame = screen.resize((max(1, w // 2), max(1, h // 2)), Image.BILINEAR)  # half-resolution capture
+        frame = screen.resize((max(1, w // a.capture_scale), max(1, h // a.capture_scale)), Image.BILINEAR)  # capture
         dets, _ = det.detect(frame)
         old = [d for d in dets if d[1] >= CLASS_THRESHOLD[d[0]]]
         new = []
