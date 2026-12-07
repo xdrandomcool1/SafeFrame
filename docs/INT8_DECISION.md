@@ -1,7 +1,7 @@
 # INT8 decision note (3.4.0, ticket #8)
 
 **For the owner. Verdict: not yet. Keep the FP32 model in 3.4.0.** A static QDQ INT8 build is
-about 37 % faster on a PC and less than a third of the size, but its scores drift up to 0.36 from
+31–38 % faster on a PC and less than a third of the size, but its scores drift up to 0.36 from
 FP32, and whether it still finds real nudity cannot be measured with the material we are allowed
 to use. Nothing in the app changed: same model file, same SHA-256 pin, same licence files.
 
@@ -16,7 +16,7 @@ evaluation seed), cut exactly as the app cuts them. Five variants, kept out of g
 | --- | --- | --- | --- | --- |
 | none (whole graph INT8) | 3.4 MB | 0 | **every class score 0**: unusable | – |
 | decode (box/score decoding) | 3.4 MB | 0 | mean 0.07, max 0.19 | p50 −39 % |
-| **last** (decoding + last branch convs) | 3.4 MB | 0 | mean 0.07, max 0.18, top-score max 0.36 | **p50 −36 … −38 %** |
+| **last** (decoding + last branch convs) | 3.4 MB | 0 | mean 0.07, max 0.18, top-score max 0.36 | **p50 −31 … −38 %** |
 | head (whole detection head) | 5.6 MB | 1 (now strong, 0.63 → 0.85) | mean 0.07–0.09, max 0.22 | p50 −25 % |
 | head, percentile calibration | 5.6 MB | 1 | max 0.17, top-score max 0.52 | not measured |
 
@@ -24,7 +24,7 @@ FP32: 12.2 MB. "Score drift" is the score change of the same detection (same cla
 worst box IoU 0.84) on the harmless screens; "top-score" is each tile's highest score per class,
 over all 18 classes (`accuracy_diff.py --model-b`). Speed: `ort_bench.py --model-b`, the app's
 session options with pinned dims, two sessions in parallel, 200–300 interleaved pairs on this PC
-(x86, 2 threads each; onnxruntime 1.31, the PC's): FP32 pair p50 25–28 ms, `last` 16–17 ms. The CPU-time
+(x86, 2 threads each; onnxruntime 1.31, the PC's): FP32 pair p50 25–28 ms, `last` 12–17 ms (three runs). The CPU-time
 column is not usable on Windows (15.6 ms ticks). The best candidate
 is `last` (SHA-256 `17e47661…c5bc04`, reproducible byte for byte with the command below).
 
