@@ -129,6 +129,10 @@ class PreciseSpatialDetector(
         var contentCanvas: Canvas? = null
         val contentPixels = IntArray(PLANE)
         val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        // 3.4.0 (#6): one row per channel for the row-bulk pack ([TilePack]).
+        val rowR = FloatArray(INPUT_SIZE)
+        val rowG = FloatArray(INPUT_SIZE)
+        val rowB = FloatArray(INPUT_SIZE)
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -580,8 +584,9 @@ class PreciseSpatialDetector(
     /**
      * Scales [lane.tileRect] of the frame into the lane's letterbox content and packs it as
      * normalized CHW straight into that lane's input buffer. The padding area is written inside
-     * [laneTask] once per geometry change, so only the content rect is touched here; absolute
-     * puts keep the buffer position untouched and nothing is allocated or copied (GEMINI.md §3B).
+     * [laneTask] once per geometry change, so only the content rect is touched here; nothing is
+     * allocated (GEMINI.md §3B). 3.4.0 (#6): row-bulk puts ([TilePack]) instead of three absolute
+     * puts per pixel, same tensor bit for bit.
      */
     private fun packTile(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
         val bmp = lane.contentBitmap!!
@@ -590,19 +595,10 @@ class PreciseSpatialDetector(
         val dh = g.drawHeight
         val pixels = lane.contentPixels
         bmp.getPixels(pixels, 0, dw, 0, 0, dw, dh)
-        val buf = ModelRuntime.lanes[lane.index].inputBuffer
-        val lut = normLookup
-        var src = 0
-        for (y in 0 until dh) {
-            var dst = (y + g.padY) * INPUT_SIZE + g.padX
-            for (x in 0 until dw) {
-                val px = pixels[src++]
-                buf.put(dst, lut[(px shr 16) and 0xFF])
-                buf.put(PLANE + dst, lut[(px shr 8) and 0xFF])
-                buf.put(2 * PLANE + dst, lut[px and 0xFF])
-                dst++
-            }
-        }
+        TilePack.pack(
+            pixels, dw, dh, g.padX, g.padY, INPUT_SIZE,
+            ModelRuntime.lanes[lane.index].inputBuffer, normLookup, lane.rowR, lane.rowG, lane.rowB
+        )
     }
 
     /**

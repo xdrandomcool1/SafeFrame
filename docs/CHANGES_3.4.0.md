@@ -139,3 +139,34 @@ no warmer battery) is not met, so XNNPACK stays off in 3.4.0; numbers are in GEM
 Pending for a phone: the same A/B on an owner phone (arm64) with a `-Pxnnpack=true` build, reading
 `ORT0`/`ORT1`, CPU and battery temperature for video, typing and scrolling. The emulator result says
 nothing certain about ARM kernels, so this is the number that decides a later release.
+
+## Cheaper tile pack, same tensor (#6, `TilePack`)
+
+Gate: copy + scale + pack ≥ 15 % of the frame at p50. No phone was connected, so the gate was read
+on the x86_64 emulator with the app's own geometry and calls (androidTest `PackBenchTest`: a
+1080x2400 screen captured at a third, 360x800; a 55 % tile 360x440 stretched to 320x320; one ORT run
+with the app's options), three runs of 300 frames:
+
+| Stage (p50) | 3.3.0 | 3.4.0 |
+|---|---|---|
+| Frame copy (`copyPixelsFromBuffer`) | 0.20–0.23 ms | same |
+| Tile scale (`Canvas.drawBitmap`) | 0.43–0.56 ms | same |
+| `getPixels` | 0.27–0.35 ms | same |
+| CHW pack | 5.2–9.1 ms | 0.51–0.65 ms |
+| Share of copy + scale + pack + ORT run | 15.7–22.1 % | about 6 % |
+
+The cost was the pack loop itself: three absolute `FloatBuffer.put(index, value)` calls per pixel
+into the direct input buffer, 307 200 bounds-checked native stores per tile. `TilePack.pack` fills
+three plane rows on the heap and writes each with one bulk `put(float[], off, len)`. Same lookup
+table, same positions: the tensor is bit-identical (`TilePackTest` on four geometries and four
+harmless flat/gradient screens with a sentinel in the padding; `PackBenchTest` checks it again on
+the device). The scratch rows belong to each lane, so nothing is allocated per frame; the buffer's
+position is set back to 0 and only moves under the lane lock. `ChangeDetector`, tile reuse and the
+plate exemption read the bitmap and `contentPixels`, which are unchanged.
+
+The frame copy and the scale are already well under 1 ms each at the capture size, so packing
+straight from the ImageReader plane or sharing the tile overlap would win little; not done.
+
+Pending for a phone: the `Pakol0`/`Pakol1` p50 against the 3.3.0 baseline (docs/PERF_BASELINE.md).
+The emulator runs a debuggable APK on an x86 host; the ratio is the evidence, the phone gives the
+real milliseconds.
