@@ -177,6 +177,16 @@ class ScreenFrameProcessor(
     }
 
     override fun onImageAvailable(reader: ImageReader) {
+        // 3.3.0: nothing thrown here may reach the capture thread's looper. An uncaught error
+        // (an OutOfMemoryError while the phone is short of memory, a thread that cannot be
+        // started) killed the whole process, and with it the screen capture, silently.
+        try {
+            handleImage(reader)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun handleImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
         } catch (e: Exception) {
@@ -262,6 +272,17 @@ class ScreenFrameProcessor(
             bufferPool.release(bitmap)
             return
         }
+        try {
+            queueFrame(bitmap, now, foreground, recommendedFps, frameMapping)
+        } catch (t: Throwable) {
+            // The frame never reached the lane: free it, or isProcessing would stay set and every
+            // later frame would be dropped (the analysis would stop for good).
+            bufferPool.release(bitmap)
+            markIdle()
+        }
+    }
+
+    private fun queueFrame(bitmap: Bitmap, now: Long, foreground: String?, recommendedFps: Int, frameMapping: CaptureMapping?) {
         // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
         com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
         // 2.18.3: our plates as the overlay last laid them out (GEMINI.md §27); null switches the
@@ -279,7 +300,10 @@ class ScreenFrameProcessor(
                 if (!isPaused && !released) {
                     processBitmap(bitmap, recommendedFps, frameMapping)
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // 3.3.0: an Error (out of memory) is caught too, so it cannot kill the process,
+                // and the frame counts as a failed analysis for the fail-closed cover.
+                if (!released) runCatching { failFrame(frameMapping) }
             } finally {
                 bufferPool.release(bitmap)
                 markIdle()
@@ -380,6 +404,22 @@ class ScreenFrameProcessor(
         mapping = fresh
         overlayManager.captureMapping = fresh
         return fresh
+    }
+
+    /** 3.3.0: a frame whose analysis threw. The policy treats it as a failed run (fail closed). */
+    private fun failFrame(frameMapping: CaptureMapping?) {
+        val decision = policyEngine.evaluate(
+            evaluation = com.childsafety.engine.ai.CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true),
+            screenWidth = frameMapping?.displayWidth ?: screenWidth,
+            screenHeight = frameMapping?.displayHeight ?: screenHeight,
+            mapping = frameMapping
+        )
+        overlayManager.updateMasks(
+            rawMasks = decision.regionsToMask,
+            isFullScreenBlocked = decision.isFullScreenBlocked,
+            blockTitle = if (decision.isFullScreenBlocked) blockTitle else null,
+            blockSubtitle = if (!decision.isFullScreenBlocked) null else if (decision.failClosed) failClosedSubtitle else blockSubtitle
+        )
     }
 
     private fun processBitmap(bitmap: Bitmap, targetFps: Int, frameMapping: CaptureMapping?) {

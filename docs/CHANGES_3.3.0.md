@@ -52,7 +52,28 @@ ONNX errors). After 8 s without a single analysed frame the whole screen is cove
 újraindul, egy pillanat") until a frame is analysed again; the normal block grace then lifts it.
 This cover is not counted as covered content and never reported to the parent as an explicit image.
 
-## 7. Onboarding name field
+## 7. Nothing thrown on the capture path kills the process
+
+The owner reported that the protection stopped by itself in the background while the phone was in
+use. A crash of the process ends the screen capture, and only the child can allow it again. The
+frame lane caught only `Exception`, so an `Error` (an `OutOfMemoryError` on a phone short of memory)
+went uncaught and killed the process; so did anything thrown on the capture thread, on the model
+loader thread and in the overlay's main-thread update. Now:
+- `ScreenFrameProcessor.onImageAvailable` catches everything; a frame that failed between
+  `beginProcessing` and the lane hand-off is released and `isProcessing` cleared (before, it could
+  stay set and drop every later frame);
+- the frame lane catches `Throwable` and counts the frame as a failed analysis (`failFrame`), so the
+  fail-closed cover of §6 still comes;
+- the model loader thread and `SafetyOverlayManager`'s posted update catch everything.
+
+## 8. Asked again at once after a kill
+
+When the system kills the process anyway (low memory, an OEM battery manager), the sticky
+`UsageGuardService` is restarted with a null intent; it now shows the "allow screen capture"
+reminder at once instead of after the 2-minute unprotected-use check or the 15-minute watchdog.
+The capture itself cannot restart without the child (Android's single-use consent).
+
+## 9. Onboarding name field
 
 The name is typed left-aligned (`TextAlign.Start`), so the cursor starts at the left edge.
 

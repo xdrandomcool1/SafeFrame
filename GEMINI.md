@@ -673,4 +673,7 @@ masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wir
 - **Fail-closed cover** (`PolicyEngine.FAIL_CLOSED_BLOCK_MS` = 8 s): no analysed frame for that long
   covers the whole screen until one is analysed; `PolicyDecision.failClosed` keeps it out of the
   covered count and the parent's signals.
-
+- **No silent process death**: `ScreenFrameProcessor` (capture thread and frame lane), the model
+  loader thread and the overlay's main-thread update catch `Throwable`; a thrown frame is a failed
+  analysis (`failFrame`). A sticky restart of `UsageGuardService` (null intent = the process was
+  killed) shows the capture reminder at once.

@@ -325,7 +325,12 @@ class PreciseSpatialDetector(
             if (!loadInProgress && now - lastLoadAttemptMs > MODEL_RETRY_INTERVAL_MS) {
                 lastLoadAttemptMs = now
                 loadInProgress = true
-                Thread { try { ensureLoaded() } finally { loadInProgress = false } }.start()
+                // 3.3.0: nothing thrown on the loader thread may kill the process.
+                try {
+                    Thread { try { ensureLoaded() } catch (_: Throwable) { } finally { loadInProgress = false } }.start()
+                } catch (_: Throwable) {
+                    loadInProgress = false
+                }
             }
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
