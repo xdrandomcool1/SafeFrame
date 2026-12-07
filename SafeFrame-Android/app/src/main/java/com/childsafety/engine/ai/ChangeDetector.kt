@@ -32,12 +32,16 @@ class ChangeDetector(
     val lowResHeight: Int = 36,
     val changeThreshold: Float = 0.8f, // Ultra-sensitive threshold to catch all visual changes
     val skipThreshold: Float = 2.5f // Only this much change may reuse the previous detections
-) {
+) : TileChangeSource {
     companion object {
         private const val BLOCK_COLS = 8
         private const val BLOCK_ROWS = 8
         /** Luma spread (0..255) at or under which a frame counts as one flat colour. */
         const val BLANK_LUMA_SPREAD = 3
+        /** Detector lanes with a keyframe ([markAnalysed]); ModelRuntime.LANE_COUNT. */
+        const val LANES = 2
+        /** A block needs this many open low-res pixels inside the region to be scored there. */
+        private const val MIN_REGION_PIXELS = 4
     }
 
     private val totalPixels = lowResWidth * lowResHeight
@@ -74,6 +78,14 @@ class ChangeDetector(
         }
     }
     private val blockOpen = blockPixels.copyOf()
+
+    // Per-lane keyframes (tile reuse, after 3.2.0): the low-res luma of the frame on which each
+    // detector lane last ran the model. Unlike [hasChanged] (frame to frame) a region is compared
+    // with the picture its cached candidates came from, so slow drift still counts.
+    private val laneKey = Array(LANES) { ByteArray(totalPixels) }
+    private val laneKeyValid = BooleanArray(LANES)
+    private val regionSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
+    private val regionCounts = IntArray(BLOCK_COLS * BLOCK_ROWS)
 
     /**
      * 2.18.3: share of the blocks (not fully under a plate) that changed by at least
@@ -240,7 +252,65 @@ class ChangeDetector(
 
     fun getConsecutiveStaticFrames(): Int = consecutiveStaticFrames
 
+    /** The frame last scored by [hasChanged] becomes [lane]'s keyframe (the model just ran on it). */
+    @Synchronized
+    override fun markAnalysed(lane: Int) {
+        val current = previousLumaBuffer ?: return
+        if (lane !in 0 until LANES) return
+        System.arraycopy(current, 0, laneKey[lane], 0, totalPixels)
+        laneKeyValid[lane] = true
+    }
+
+    /** Forgets every lane's keyframe: the next [changedSince] answers true. */
+    @Synchronized
+    override fun invalidateLanes() {
+        java.util.Arrays.fill(laneKeyValid, false)
+    }
+
+    /**
+     * Whether the frame-normalized region [l, t, r, b] of the frame last scored by [hasChanged]
+     * differs from [lane]'s keyframe by at least [skipThreshold] (the most-changed block's average
+     * luma delta, the same measure and limit as [lastFrameChangedStrongly], over the low-res pixels
+     * inside the region grown by one pixel). Our own plates are left out as in [hasChanged]. True
+     * (= run the model) when there is no keyframe or nothing comparable: it never invents "unchanged".
+     */
+    @Synchronized
+    override fun changedSince(lane: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+        val current = previousLumaBuffer ?: return true
+        if (lane !in 0 until LANES || !laneKeyValid[lane]) return true
+        val key = laneKey[lane]
+        val x0 = maxOf(0, (l * lowResWidth).toInt() - 1)
+        val y0 = maxOf(0, (t * lowResHeight).toInt() - 1)
+        val x1 = minOf(lowResWidth, kotlin.math.ceil(r * lowResWidth).toInt() + 1)
+        val y1 = minOf(lowResHeight, kotlin.math.ceil(b * lowResHeight).toInt() + 1)
+        if (x1 <= x0 || y1 <= y0) return true
+        java.util.Arrays.fill(regionSums, 0L)
+        java.util.Arrays.fill(regionCounts, 0)
+        val skipExempt = anyExempt
+        for (y in y0 until y1) {
+            val rowBase = blockRowBase[y]
+            var i = y * lowResWidth + x0
+            for (x in x0 until x1) {
+                if (!(skipExempt && exempt[i])) {
+                    val idx = rowBase + blockColOf[x]
+                    regionSums[idx] += abs((current[i].toInt() and 0xFF) - (key[i].toInt() and 0xFF)).toLong()
+                    regionCounts[idx]++
+                }
+                i++
+            }
+        }
+        var scored = false
+        for (k in regionSums.indices) {
+            val n = regionCounts[k]
+            if (n < MIN_REGION_PIXELS) continue
+            scored = true
+            if (regionSums[k].toFloat() / n >= skipThreshold) return true
+        }
+        return !scored
+    }
+
     fun reset() {
+        java.util.Arrays.fill(laneKeyValid, false)
         previousLumaBuffer = null
         lastChangedShare = 0f
         consecutiveStaticFrames = 0

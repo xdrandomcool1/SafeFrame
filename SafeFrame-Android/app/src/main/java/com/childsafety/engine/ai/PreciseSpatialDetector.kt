@@ -137,9 +137,27 @@ class PreciseSpatialDetector(
         var admitLow = false
         /** 3.1.0: the frame's skin rule ([DetectionTuning.skinRule]), read by [collectLane]. */
         var skinRule = SkinTone.RULE_SKIN
+
+        // Tile reuse (TileReuse): what [set] was computed for on this lane's last successful run.
+        var cached = false
+        var cachedAt = 0L
+        val cachedRect = Rect()
+        var cachedGeometry: LetterboxGeometry? = null
+        var cachedSkinRule = 0
+        var cachedAdmitLow = false
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
+
+    /**
+     * Tile reuse (after 3.2.0): the live cascade's change detector, which tells whether a tile's
+     * pixels moved since its lane last ran the model. Null = every tile always runs (as before).
+     */
+    var tileChanges: TileChangeSource? = null
+
+    /** Lane whose candidates were kept on the last analysed frame (-1 = both ran). */
+    @Volatile var lastReusedLane = -1
+        private set
     private val laneSets = arrayOf(tileLanes[0].set, tileLanes[1].set)
 
     // Per-frame inputs every lane task reads (set before the workers start; the worker handoff
@@ -357,6 +375,8 @@ class PreciseSpatialDetector(
         var detections: List<DetectedObject> = emptyList()
         // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
         // or reset the temporal state of the running screen (GEMINI.md §12).
+        // A weak box of the previous frame waits for a real second look: no tile is reused then.
+        val pendingBefore = pendingConfirmation
         if (lab == null) {
             temporal.begin(System.currentTimeMillis())
             pendingConfirmation = false
@@ -385,9 +405,26 @@ class PreciseSpatialDetector(
                 lane.admitLow = admitLow
                 lane.skinRule = tuning.skinRule
             }
-            if (tiles == 1) {
-                // One tile: run inline on the analysis thread, no worker hop.
-                laneTask(tileLanes[0], srcBitmap, g)
+            // Tile reuse: on a two-tile live frame where one tile did not move since its lane's last
+            // run, that lane keeps its candidates and only the other tile runs (inline, one hop
+            // less). A Proof Room photo never reuses and always invalidates (it overwrites the sets).
+            val changes = tileChanges
+            val now = System.currentTimeMillis()
+            var reuse = -1
+            if (lab == null && changes != null && tiles == 2 && !pendingBefore) {
+                val ok0 = laneCacheValid(tileLanes[0], g, now)
+                val ok1 = laneCacheValid(tileLanes[1], g, now)
+                reuse = TileReuse.pick(
+                    tiles, pendingBefore,
+                    ok0, ok0 && laneChanged(changes, tileLanes[0], srcW, srcH),
+                    ok1, ok1 && laneChanged(changes, tileLanes[1], srcW, srcH)
+                )
+            }
+            for (lane in tileLanes) if (lane.index != reuse) lane.cached = false
+            lastReusedLane = reuse
+            if (tiles == 1 || reuse >= 0) {
+                // One tile to run: inline on the analysis thread, no worker hop.
+                laneTask(tileLanes[if (tiles == 1) 0 else 1 - reuse], srcBitmap, g)
             } else {
                 taskBitmap = srcBitmap
                 taskGeometry = g
@@ -414,9 +451,25 @@ class PreciseSpatialDetector(
             detections = finish(count, logging, tuning, tiles, lab)
             if (lab == null) temporal.end()
             consecutiveFailures = 0
+            if (lab == null && changes != null) {
+                for (i in 0 until tiles) {
+                    if (i == reuse) continue
+                    val lane = tileLanes[i]
+                    lane.cached = true
+                    lane.cachedAt = now
+                    lane.cachedRect.set(lane.tileRect)
+                    lane.cachedGeometry = g
+                    lane.cachedSkinRule = lane.skinRule
+                    lane.cachedAdmitLow = lane.admitLow
+                    changes.markAnalysed(i)
+                }
+            }
+            if (lab != null) for (lane in tileLanes) lane.cached = false
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
+            for (lane in tileLanes) lane.cached = false
+            lastReusedLane = -1
             if (lab == null) temporal.reset()
             // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
             // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
@@ -440,11 +493,25 @@ class PreciseSpatialDetector(
         if (!inferenceFailed) {
             // 2.12.0: no thermal guard. "Allowed" is only the remote config's tile cap; the
             // display p90 is computed in PerformanceMonitor from its own latency ring.
-            PerformanceMonitor.setTiles(tiles, tuning.tiles)
+            PerformanceMonitor.setTiles(tiles, tuning.tiles, if (lastReusedLane >= 0) 1 else 0)
             if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, tuning.tiles)
         }
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
+
+    /** Tile reuse: whether [lane]'s candidates still describe this frame's tile (see [TileReuse]). */
+    private fun laneCacheValid(lane: TileLane, g: LetterboxGeometry, now: Long): Boolean =
+        lane.cached && lane.cachedGeometry === g && lane.cachedRect == lane.tileRect &&
+            lane.cachedSkinRule == lane.skinRule && lane.cachedAdmitLow == lane.admitLow &&
+            now - lane.cachedAt in 0 until TileReuse.MAX_AGE_MS
+
+    /** Whether [lane]'s tile moved since the lane's keyframe (frame-normalized tile rect). */
+    private fun laneChanged(changes: TileChangeSource, lane: TileLane, srcW: Int, srcH: Int): Boolean =
+        changes.changedSince(
+            lane.index,
+            lane.tileRect.left.toFloat() / srcW, lane.tileRect.top.toFloat() / srcH,
+            lane.tileRect.right.toFloat() / srcW, lane.tileRect.bottom.toFloat() / srcH
+        )
 
     /**
      * One tile's full critical section on its lane: padding (when the lane was last padded for
@@ -678,6 +745,8 @@ class PreciseSpatialDetector(
     fun resetTemporal() {
         temporal.reset()
         pendingConfirmation = false
+        for (lane in tileLanes) lane.cached = false
+        tileChanges?.invalidateLanes()
     }
 
     /**

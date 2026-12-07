@@ -14,6 +14,12 @@ class SafetyCascadeEngine(
     val changeDetector: ChangeDetector = ChangeDetector(),
     val spatialDetector: PreciseSpatialDetector = PreciseSpatialDetector(context)
 ) {
+    init {
+        // Tile reuse (after 3.2.0): the detector asks the change detector whether a tile moved
+        // since its lane's last model run (TileReuse in DetectionMath.kt).
+        spatialDetector.tileChanges = changeDetector
+    }
+
     private var lastInferenceLatencyMs: Long = 5L
 
     private var lastDetections: List<DetectedObject> = emptyList()
