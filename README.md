@@ -66,7 +66,7 @@ Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote c
 
 ## Újdonságok a 3.4.0-ban (csak app, relé nem változott)
 
-- **Gyorsabb elemzés:** az ONNX Runtime 1.17.0-ról 1.23.2-re frissült, a modellfájl memóriába van leképezve. PC-n a kétsávos futás p50 ideje −15%, p90 ideje −18%, a kimenet bitre azonos. A csempe-előkészítés (`TilePack`) 5–9 ms-ról 0,5–0,65 ms-ra gyorsult. Az APK 5,4 MB-tal nagyobb.
+- **Gyorsabb elemzés:** az ONNX Runtime 1.17.0-ról 1.23.2-re frissült, a modellfájl memóriába van leképezve. A kimenet bitre azonos. A kiadáskor közölt PC-s −15% p50 / −18% p90 gyorsulást a nyugodt gépen végzett újramérés nem erősítette meg (−1,5% / −2,6%); ARM telefonon még nincs mérve. A csempe-előkészítés (`TilePack`) 5–9 ms-ról 0,5–0,65 ms-ra gyorsult. Az APK 5,4 MB-tal nagyobb.
 - **Az utolsó képkocka nem marad ki:** a `FrameThrottle` a legfrissebb eldobott képkockát is elemzi, amikor az intervallum lejár vagy a sáv felszabadul.
 - **Igazságosabb bőrszűrő a legvilágosabb és legsötétebb tónusoknál:** a 90%-ban bőrszínű dobozok téves eldobása zajos képnél 66–97%-ról 0–3%-ra csökkent; a ruha továbbra sem takar.
 - **Mérés:** szakaszonkénti idő a `[PerfMetrics]` sorban, `tools/eval/accuracy_diff.py`. Az INT8 modellt kipróbáltuk, FP32 marad ([docs/INT8_DECISION.md](docs/INT8_DECISION.md)). Telefonos mérés még nincs. [docs/CHANGES_3.4.0.md](docs/CHANGES_3.4.0.md)
