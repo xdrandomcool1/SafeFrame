@@ -253,6 +253,114 @@
     svg.classList.add('ready');
   }
 
+  // ================================================================ the demo button
+  // "Próbáld ki" links to the interactive demo at /demo. It starts hidden and shows only once
+  // /demo answers, so a relay without the demo never sends a visitor to a 404.
+  function probeDemo() {
+    var link = el('try-demo');
+    if (!link) return;
+    fetch('/demo', { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) { if (r.ok) link.hidden = false; })
+      .catch(function () { /* stays hidden */ });
+  }
+
+  // ================================================================ the film
+  // Relay 1.17.1: the film at the top of the page. Its captions are burned in, so it may start
+  // muted, once: never in a loop, and it stops on its last frame. It starts by itself only when
+  // nothing speaks against it (reduced motion, Save-Data, a 2g/3g link, a battery under 20% and not
+  // charging); otherwise it stays the still with a play button. Nothing of it loads before that.
+  // "Hang be" plays it from the start with sound. Out of view or in a hidden tab it pauses, and
+  // resumes only if it paused itself. The MP4 files are not in git: if the small one does not
+  // answer a HEAD request, the section hides itself.
+  function connectionIsLight() {
+    var conn = window.navigator && window.navigator.connection;
+    return !!(conn && (conn.saveData || /(^|-)2g$|^3g$/.test(conn.effectiveType || '')));
+  }
+
+  // 540p: narrow screens, Save-Data, 2g/3g. 1080p: the film is at least 1400 device pixels wide
+  // and the link is fast (4g, at least 5 Mbit/s where the browser says). 720p: everything else.
+  function filmSource(video) {
+    if (connectionIsLight() || window.matchMedia('(max-width: 820px)').matches) return video.getAttribute('data-src-small');
+    var conn = window.navigator && window.navigator.connection;
+    var fast = !conn || ((!conn.effectiveType || conn.effectiveType === '4g') && !(conn.downlink > 0 && conn.downlink < 5));
+    var px = (window.innerWidth || 0) * (window.devicePixelRatio || 1);
+    return video.getAttribute(fast && px >= 1400 ? 'data-src-hd' : 'data-src-large');
+  }
+
+  function setupFilm() {
+    var section = el('film');
+    var video = el('film-video');
+    var ui = el('film-ui');
+    var toggle = el('film-toggle');
+    var sound = el('film-sound');
+    if (!section || !video || !ui || !toggle || !sound) return;
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var autoPaused = false;
+
+    function label(btn, text) { var s = btn.querySelector('span'); if (s) s.textContent = text; }
+    function render() {
+      var playing = !video.paused && !video.ended;
+      toggle.setAttribute('data-state', playing ? 'pause' : 'play');
+      label(toggle, playing ? 'Szünet' : video.ended ? 'Újra' : 'Lejátszás');
+      label(sound, video.muted ? 'Hang be' : 'Hang ki');
+      sound.setAttribute('aria-label', video.muted ? 'Hang be, a film elölről indul' : 'Hang ki');
+    }
+    function load() {
+      if (!video.getAttribute('src')) video.setAttribute('src', filmSource(video));
+    }
+    function start(fromTop) {
+      load();
+      video.loop = false;
+      if (fromTop || video.ended) video.currentTime = 0;
+      autoPaused = false;
+      section.classList.add('vhero--on');
+      var p = video.play();
+      // Refused (iOS Low Power Mode, an autoplay policy): it stays the still with a play button.
+      if (p && p.catch) p.catch(function () { render(); });
+    }
+
+    toggle.addEventListener('click', function () {
+      if (!video.paused && !video.ended) { autoPaused = false; video.pause(); return; }
+      start(false);
+    });
+    sound.addEventListener('click', function () {
+      if (!video.muted) { video.muted = true; render(); return; }
+      video.muted = false;
+      start(true);
+    });
+    ['play', 'pause', 'ended', 'volumechange'].forEach(function (t) { video.addEventListener(t, render); });
+    // A missing file (a relay deployed without it): no broken player, the page starts at the hero.
+    video.addEventListener('error', function () { section.hidden = true; });
+
+    function holdWhile(hidden) {
+      if (hidden && !video.paused && !video.ended) { autoPaused = true; video.pause(); }
+      else if (!hidden && autoPaused) { autoPaused = false; var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+    }
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (e) { holdWhile(e[0].intersectionRatio < 0.25); }, { threshold: [0, 0.25] }).observe(section);
+    }
+    document.addEventListener('visibilitychange', function () { holdWhile(document.hidden); });
+    // Switching reduced motion on mid-film stops it where it is.
+    if (reduce.addEventListener) reduce.addEventListener('change', function (e) { if (e.matches && !video.paused) { autoPaused = false; video.pause(); } });
+
+    function lowBattery() {
+      var nav = window.navigator;
+      if (!nav || typeof nav.getBattery !== 'function') return Promise.resolve(false);
+      return nav.getBattery()
+        .then(function (b) { return !b.charging && b.level < 0.2; })
+        .catch(function () { return false; });
+    }
+
+    render();
+    fetch(video.getAttribute('data-src-small'), { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) { section.hidden = true; return; }
+        ui.hidden = false;
+        if (reduce.matches || connectionIsLight()) return;
+        return lowBattery().then(function (low) { if (!low) start(false); });
+      })
+      .catch(function () { section.hidden = true; });
+  }
   // ================================================================ choreography
   function startMotion() {
     var root = document.documentElement;
@@ -345,7 +453,9 @@
       if (nav.getAttribute('data-theme') !== theme) nav.setAttribute('data-theme', theme);
 
       // 01: copy lifts away, art sinks a little, the shadows drift
-      if (sy < geo.hero.h + 100) put(hero, '--hp', clamp(sy / geo.hero.h));
+      // 1.17.1: the film sits above the hero, so its progress counts from the hero's own top.
+      var hs = sy - geo.hero.top;
+      if (hs < geo.hero.h + 100) put(hero, '--hp', clamp(hs / geo.hero.h));
 
       decos.forEach(function (d, i) {
         var g = geo.decos[i];
@@ -488,6 +598,8 @@
   }
 
   loadRelease();
+  probeDemo();
+  setupFilm();
   // The connectors are drawn with or without motion; they follow every layout change.
   connectors();
   window.addEventListener('resize', connectors);

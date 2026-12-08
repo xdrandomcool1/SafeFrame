@@ -56,3 +56,7 @@ SafeFrame-iOS-Parent/Config/Info.plist
 SafeFrame-iOS-Parent/build/
 SafeFrame-iOS-Parent/SafeFrameParentKit/.build/
 SafeFrame-iOS-Parent/SafeFrameParentKit/.swiftpm/
+
+# Website film (relay 1.17.1): encoded from the owner's master file, shipped by deploy-relay.sh,
+# never committed. See docs/RUNBOOK.md "Website film".
+SafeFrame-Backend/web/static/film/*.mp4

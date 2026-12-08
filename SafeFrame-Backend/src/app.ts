@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
 import type { DeviceRow, Role, Store } from './store/types.js';
 
-export const VERSION = '1.16.0';
+export const VERSION = '1.17.2';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -379,7 +379,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // in the HTML, so a short cache keeps a release from needing a hard refresh.
     maxAge: 0,
     // 1.12.0: the telemetry page goes out only through its own routes (host gate, no-store, CSP).
-    allowedPath: (pathName) => pathName !== '/telemetria.html',
+    // 1.17.0: the demo page only through /demo, which adds its Content-Security-Policy.
+    allowedPath: (pathName) => pathName !== '/telemetria.html' && pathName !== '/demo.html',
   });
 
   // --- telemetry page (relay 1.12.0, docs/RUNBOOK.md "Telemetry page") ---
@@ -449,6 +450,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The retention explainer (docs/PRIVACY.md, in plain language): what the relay stores and what it
   // never stores. A page, not JSON, and it needs no script: the content is the HTML.
   app.get('/adatvedelem', (req, reply) => reply.sendFile('adatvedelem.html'));
+  // 1.17.0: the interactive demo (web/demo.html, static/demo-model.js, demo.js, demo.css): a child
+  // phone and a parent phone simulated in the visitor's browser, drawn pictures only. The policy
+  // makes "the demo sends nothing" a browser-enforced fact: own scripts and styles, no connections.
+  // GET answers HEAD too, which the landing page's "Próbáld ki" button checks before it shows.
+  app.get('/demo', (req, reply) => {
+    reply.header(
+      'content-security-policy',
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
+        "connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    return reply.sendFile('demo.html');
+  });
   app.get('/admin', async (req, reply) => {
     // A relay without a token has no upload page: saying so is friendlier than a broken form.
     if (!deps.adminToken) return reply.code(404).type('text/html; charset=utf-8').send(adminDisabledPage());

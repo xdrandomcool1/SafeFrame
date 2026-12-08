@@ -66,7 +66,10 @@ function fakeDocument(html: string) {
     const attrs = m[1]!;
     const cls = /\bclass="([^"]*)"/.exec(attrs)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
     const aria = /\baria-disabled="([^"]*)"/.exec(attrs)?.[1];
-    byId.set(m[2]!, new FakeElement(m[2]!, cls, aria ? { 'aria-disabled': aria } : {}));
+    const data = Object.fromEntries([...attrs.matchAll(/\b(data-[a-z-]+)="([^"]*)"/g)].map((d) => [d[1]!, d[2]!]));
+    const node = new FakeElement(m[2]!, cls, { ...data, ...(aria ? { 'aria-disabled': aria } : {}) });
+    node.hidden = /(?:^|\s)hidden(?=[\s=]|$)/.test(attrs);
+    byId.set(m[2]!, node);
   }
   return {
     byId,
@@ -249,15 +252,33 @@ describe('/admin upload (relay 1.13.0)', () => {
 const INDEX_HTML = readFileSync(join(web, 'index.html'), 'utf8');
 const SITE_JS = readFileSync(join(web, 'static', 'site.js'), 'utf8');
 
-function bootSite(answer: (path: string) => Answer) {
+function bootSite(
+  answer: (path: string, init?: { method?: string }) => Answer,
+  env: {
+    narrow?: boolean;
+    reduce?: boolean;
+    width?: number;
+    dpr?: number;
+    connection?: { saveData?: boolean; effectiveType?: string; downlink?: number };
+  } = {},
+) {
   const { byId, document } = fakeDocument(INDEX_HTML);
   byId.get('build-chip')!.textContent = 'Android';
   // No `html.motion`: the choreography stays off, only the release data loads.
-  const window = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const window = {
+    addEventListener() {},
+    navigator: { connection: env.connection },
+    innerWidth: env.width ?? 1280,
+    devicePixelRatio: env.dpr ?? 1,
+    matchMedia: (q: string) => ({
+      matches: (!!env.narrow && q.includes('max-width: 820px')) || (!!env.reduce && q.includes('reduce')),
+      addEventListener() {},
+    }),
+  };
   runInNewContext(SITE_JS, {
     window,
     document,
-    fetch: (path: string) => respond(answer(path)),
+    fetch: (path: string, init?: { method?: string }) => respond(answer(path, init)),
     Math,
     Error,
     String,
@@ -292,5 +313,143 @@ describe('download page release data (relay 1.13.0)', () => {
     expect(el('version').textContent).toBe('2.17.0');
     expect(el('build-chip').textContent).toBe('v2.17.0');
     expect(el('meta').textContent).toContain('build 70');
+  });
+});
+
+describe('the "Próbáld ki" button (relay 1.16.1)', () => {
+  const release = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
+
+  it('starts hidden in the page itself, so it never shows without the demo', () => {
+    expect(INDEX_HTML).toMatch(/<a class="btn btn--glass" id="try-demo" href="\/demo" hidden/);
+  });
+
+  it('shows once /demo answers a HEAD request', async () => {
+    const methods: string[] = [];
+    const el = bootSite((path, init) => {
+      if (path !== '/demo') return release(path);
+      methods.push(init?.method ?? 'GET');
+      return { status: 200 };
+    });
+    await settle();
+    expect(methods).toEqual(['HEAD']);
+    expect(el('try-demo').hidden).toBe(false);
+  });
+
+  it.each([
+    ['no demo on this relay (404)', { status: 404 } as Answer],
+    ['a server error (500)', { status: 500 } as Answer],
+    ['an unreachable server', 'offline' as const],
+  ])('stays hidden on %s', async (_name, answer) => {
+    const el = bootSite((path) => (path === '/demo' ? answer : release(path)));
+    await settle();
+    expect(el('try-demo').hidden).toBe(true);
+  });
+});
+
+describe('Gyakori kérdések (relay 1.16.1)', () => {
+  it('is reachable from the header and answers without JavaScript', () => {
+    expect(INDEX_HTML).toContain('<a href="#gyik">Kérdések</a>');
+    expect(INDEX_HTML).toContain('<section class="faq" id="gyik"');
+    const questions = INDEX_HTML.match(/<details class="qa"/g) ?? [];
+    expect(questions.length).toBeGreaterThanOrEqual(6);
+    // Every question has a summary and an answer; nothing in the section needs a script.
+    expect((INDEX_HTML.match(/<summary>/g) ?? []).length).toBe(questions.length);
+  });
+});
+
+describe('the film at the top of the page (relay 1.17.1)', () => {
+  const SMALL = '/static/film/safeframe-film-540.mp4';
+  const LARGE = '/static/film/safeframe-film-720.mp4';
+  const others = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
+  const section = /<section class="vhero"[^>]*>[\s\S]*?<\/section>/.exec(INDEX_HTML)?.[0] ?? '';
+
+  it('is the first section, muted, and never loops or loads by itself', () => {
+    expect(INDEX_HTML.indexOf('<section class="vhero"')).toBeLessThan(INDEX_HTML.indexOf('<section class="hero"'));
+    const video = /<video\b[^>]*>/.exec(section)?.[0] ?? '';
+    expect(video).toMatch(/\smuted\s/);
+    expect(video).toContain('preload="none"');
+    expect(video).not.toMatch(/\s(autoplay|loop)[\s>=]/);
+    expect(video).not.toMatch(/\ssrc=/);
+    // The people in the film are generated, and the parent's signals need a connection: both said.
+    expect(section).toContain('mesterséges intelligenciával');
+    expect(section).toContain('amikor a telefonnak van kapcsolata');
+  });
+
+  type Env = Parameters<typeof bootSite>[1];
+  async function boot(answer: Answer, env: Env = {}) {
+    const methods: string[] = [];
+    // The video element's media API, as far as site.js uses it.
+    const media = { paused: true, ended: false, muted: true, loop: true, currentTime: 12, plays: 0 };
+    const el = bootSite((path, init) => {
+      if (path !== SMALL) return others(path);
+      methods.push(init?.method ?? 'GET');
+      return answer;
+    }, env);
+    const video = el('film-video') as FakeElement & Record<string, unknown>;
+    Object.assign(video, media, {
+      play() { video.plays = (video.plays as number) + 1; video.paused = false; return Promise.resolve(); },
+      pause() { video.paused = true; },
+    });
+    await settle();
+    return { el, video, methods };
+  }
+
+  it.each([
+    ['no film on this relay (404)', { status: 404 } as Answer],
+    ['an unreachable server', 'offline' as const],
+  ])('hides itself on %s', async (_name, answer) => {
+    const { el, video } = await boot(answer);
+    expect(el('film').hidden).toBe(true);
+    expect(video.plays).toBe(0);
+  });
+
+  it('starts once, muted, without a loop, the 720p file on a wide screen', async () => {
+    const { el, video, methods } = await boot({ status: 200 });
+    expect(methods).toEqual(['HEAD']);
+    expect(el('film').hidden).toBe(false);
+    expect(el('film-ui').hidden).toBe(false);
+    expect(video.getAttribute('src')).toBe(LARGE);
+    expect(video.plays).toBe(1);
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(false);
+  });
+
+  it.each([
+    ['reduced motion', { reduce: true }],
+    ['Save-Data', { connection: { saveData: true } }],
+    ['a 3g connection', { connection: { effectiveType: '3g' } }],
+  ])('stays the still with %s, and plays the small file only on a click', async (_name, env) => {
+    const { el, video } = await boot({ status: 200 }, env);
+    expect(el('film-ui').hidden).toBe(false);
+    expect(video.plays).toBe(0);
+    expect(video.getAttribute('src')).toBeNull();
+    el('film-toggle').click();
+    expect(video.plays).toBe(1);
+    expect(video.getAttribute('src')).toBe((env as { reduce?: boolean }).reduce ? LARGE : SMALL);
+  });
+
+  it.each([
+    ['a 1920 px screen', { width: 1920 }, '/static/film/safeframe-film-1080.mp4'],
+    ['a 1280 px screen at 2x', { width: 1280, dpr: 2 }, '/static/film/safeframe-film-1080.mp4'],
+    ['a 1920 px screen on a slow 4g link', { width: 1920, connection: { effectiveType: '4g', downlink: 2 } }, LARGE],
+    ['a 1280 px screen at 1x', { width: 1280 }, LARGE],
+  ])('picks the right file on %s', async (_name, env, file) => {
+    const { video } = await boot({ status: 200 }, env);
+    expect(video.getAttribute('src')).toBe(file);
+  });
+
+  it('plays the 540p file on a narrow screen', async () => {
+    const { video } = await boot({ status: 200 }, { narrow: true });
+    expect(video.getAttribute('src')).toBe(SMALL);
+  });
+
+  it('"Hang be" plays from the start with sound; the toggle pauses', async () => {
+    const { el, video } = await boot({ status: 200 });
+    video.currentTime = 20;
+    el('film-sound').click();
+    expect(video.muted).toBe(false);
+    expect(video.currentTime).toBe(0);
+    el('film-toggle').click();
+    expect(video.paused).toBe(true);
   });
 });

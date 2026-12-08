@@ -271,6 +271,38 @@ final `http_status:404` catch-all must stay last.
 | Hosts on it | `safeframe-api.csg.technology`, `safeframe.csg.technology` → `http://api:8080` |
 | Relay | Proxmox `prxmox`, CT 133, `/opt/safeframe/SafeFrame-Backend` |
 
+### Website film (relay 1.17.1+, 1080p since 1.17.2)
+
+The landing page starts with the promo film, full width, above the hero. The two MP4 files are **not in
+git** (`.gitignore`); only the still `web/static/film/poster.webp` is. The master file
+(`fafeframe.mp4`, 1920 × 1080, 45 s, H.264 + AAC, 54 MB) stays outside the repository, on the build
+PC. Encode it into the web folder (metadata stripped, `faststart` so playback starts before the
+whole file is in):
+
+```bash
+cd SafeFrame-Backend/web/static/film
+ffmpeg -i fafeframe.mp4 -map_metadata -1 -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset slow -crf 25 \
+  -maxrate 1800k -bufsize 3600k -profile:v high -pix_fmt yuv420p -c:a aac -b:a 96k -ac 2 -movflags +faststart safeframe-film-720.mp4
+ffmpeg -i fafeframe.mp4 -map_metadata -1 -vf "scale=960:540:flags=lanczos" -c:v libx264 -preset slow -crf 27 \
+  -maxrate 1000k -bufsize 2000k -profile:v high -pix_fmt yuv420p -c:a aac -b:a 64k -ac 2 -movflags +faststart safeframe-film-540.mp4
+# the still (only when the film changes): 17 s in, the arch and the wordmark
+ffmpeg -ss 17 -i fafeframe.mp4 -frames:v 1 -c:v libwebp -quality 74 -map_metadata -1 poster.webp
+```
+
+About 16 MB (1080p, SSIM 0.99 against the master), 5.5 MB and 2.9 MB. `scripts/deploy-relay.sh` tars `web/` from the working copy, so the files
+ship with it (and land in each `.bak_*.tgz`). A plain `git pull && docker compose up -d --build api`
+on the host does not have them: copy them to `<dir>/web/static/film/` first. Without them nothing
+breaks: `site.js` shows the section only after `HEAD /static/film/safeframe-film-540.mp4` answers
+2xx.
+
+The film starts muted, once (its captions are burned in): no loop, it stops on its last frame,
+and "Hang be" plays it from the start with sound. With reduced motion, Save-Data, a 2g/3g link
+or a low battery it stays the still with a play button and downloads nothing before the click.
+Narrow screens (≤ 820 px), Save-Data and 2g/3g get the 540p file; a film at least 1400 device
+pixels wide on a fast link (4g, ≥ 5 Mbit/s where the browser says) gets 1080p (relay 1.17.2),
+everything else 720p. The page says the people in it are AI-generated and that requests
+and signals reach the parent only when the phone is online; keep both if the film is replaced.
+
 ## Publishing from the website (relay 1.9.0+)
 
 Set `SAFEFRAME_ADMIN_TOKEN` (32+ characters, `openssl rand -base64 36`) in the relay's `.env`, then
