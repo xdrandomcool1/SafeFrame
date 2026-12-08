@@ -1,6 +1,7 @@
 package com.childsafety.engine.metrics
 
 import android.content.Context
+import com.childsafety.engine.ai.GridScheduler
 import com.childsafety.engine.logging.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -201,7 +202,9 @@ object PerformanceMonitor {
                             "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""} | " +
                             "Csempe-újra: $reusePct%" +
                             // 3.4.0 (#2): p50/p90 per stage, appended last like the reuse share.
-                            " | ${StageTimes.live.formatSegment()}"
+                            " | ${StageTimes.live.formatSegment()}" +
+                            // 3.5.0: the grid scheduler's state, appended last (nothing parses it).
+                            " | ${schedulerSegment()}"
                 )
             }
         }
@@ -261,6 +264,38 @@ object PerformanceMonitor {
         windowTilesReused += reused
     }
 
+    /** [setScheduler] mode of the 3.4.0 tile path (`"scheduler": 0`). */
+    const val SCHEDULER_OFF = -1
+
+    // 3.5.0: the grid scheduler's state after the last analysed live frame (display only).
+    @Volatile private var schedulerMode = SCHEDULER_OFF
+    @Volatile private var schedulerHot = 0
+    @Volatile private var schedulerSweepMs = -1L
+
+    /**
+     * From the detector after every analysed live frame (no allocation): [mode] is
+     * GridScheduler.MODE_SEARCH / MODE_TRACK / MODE_BIG, or [SCHEDULER_OFF] on the tile path;
+     * [hotCells] the number of hot cells; [sweepMs] the last full sweep over all 11 regions (-1 none).
+     */
+    fun setScheduler(mode: Int, hotCells: Int, sweepMs: Long) {
+        schedulerMode = mode
+        schedulerHot = hotCells
+        schedulerSweepMs = sweepMs
+    }
+
+    /** "Rács: keres, forró 0, kör 2200ms" or "Rács: ki"; built once per log line. */
+    internal fun schedulerSegment(
+        mode: Int = schedulerMode, hot: Int = schedulerHot, sweepMs: Long = schedulerSweepMs
+    ): String {
+        val name = when (mode) {
+            GridScheduler.MODE_SEARCH -> "keres"
+            GridScheduler.MODE_TRACK -> "követ"
+            GridScheduler.MODE_BIG -> "nagy"
+            else -> return "Rács: ki"
+        }
+        return "Rács: $name, forró $hot, kör ${if (sweepMs >= 0L) "${sweepMs}ms" else "-"}"
+    }
+
     fun setEngineRunning(running: Boolean) {
         _metrics.value = _metrics.value.copy(isRunning = running)
     }
@@ -284,6 +319,9 @@ object PerformanceMonitor {
         latencyCount = 0
         latencySum = 0L
         StageTimes.live.reset()
+        schedulerMode = SCHEDULER_OFF
+        schedulerHot = 0
+        schedulerSweepMs = -1L
         _metrics.value = EngineMetricsSnapshot()
     }
 }

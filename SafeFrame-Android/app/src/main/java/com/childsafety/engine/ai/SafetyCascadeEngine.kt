@@ -210,10 +210,16 @@ class SafetyCascadeEngine(
         // a video player used to re-run the model on every frame because one block moved a little.
         changeDetector.hasChanged(frameBitmap)
         val changeScore = changeDetector.lastScore
+        // 3.5.0: on the grid path a strong change makes every part of the screen due again.
+        if (changeDetector.lastFrameChangedStrongly) spatialDetector.markScreenChanged()
 
         // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
         // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
-        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation) {
+        // 3.5.0: likewise while the grid has not yet looked at every part of a changed screen
+        // (one region per slot: a still screen would otherwise get one region every 4 s).
+        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation &&
+            !spatialDetector.sweepPending
+        ) {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
@@ -232,6 +238,7 @@ class SafetyCascadeEngine(
         // nothing for the model to find, so it is not run; the result is the same as a clean frame.
         if (changeDetector.lastFrameBlank) {
             memory.clear()
+            spatialDetector.onBlankFrame()
             lastDetections = emptyList()
             lastClassification = NO_CLASSIFICATION
             lastRealScanTimestampMs = System.currentTimeMillis()

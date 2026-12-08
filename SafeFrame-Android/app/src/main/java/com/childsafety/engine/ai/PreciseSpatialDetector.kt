@@ -194,6 +194,31 @@ class PreciseSpatialDetector(
 
     private val temporal = TemporalConfirm()
 
+    // 3.5.0: the grid path (DetectionTuning.scheduler == SCHEDULER_GRID, live frames only). One
+    // region per slot runs on lane 0; the other regions keep their boxes on the board, and the
+    // temporal check is kept per region. Lane 1 stays idle on this path (its session stays loaded
+    // for the switch back to the tile path). All of it is touched only inside detect() or the
+    // other @Synchronized entry points.
+    private val scheduler = GridScheduler { System.nanoTime() / 1_000_000L }
+    private val board = RegionBoard<DetectedObject>(MAX_DETECTIONS)
+    private val regionTemporal = RegionTemporal()
+    private val sweep = GridSweep()
+    /** The region's best candidate that passes the mask rules: what the scheduler is told. */
+    private val hotScore = RegionHotScore()
+    /** Wall time of the last grid slot (-1 = none since the last reset), for the slot interval. */
+    private var lastSlotAtMs = -1L
+    /** Regions whose last run held back a weak box ([MaskRules.SKIP_UNCONFIRMED]), bit per region. */
+    private var pendingRegions = 0
+    /** Which path the last live frame took (a switch resets the other path's state). */
+    private var gridActive = false
+
+    /**
+     * 3.5.0: part of the screen has not been analysed since its last strong change (grid path,
+     * [GridSweep]). The cascade then analyses the next frame instead of reusing this result.
+     */
+    @Volatile var sweepPending = false
+        private set
+
     /**
      * 3.4.0 (#2): lane merge + NMS + mask rules + temporal confirm of the last live frame
      * (nanoseconds); the cascade adds the plate memory and records the post stage. -1 = none.
@@ -390,6 +415,14 @@ class PreciseSpatialDetector(
         regionT = ry.toFloat() / frameH
         regionW = if (crop) rw.toFloat() / frameW else 1f
         regionH = if (crop) rh.toFloat() / frameH else 1f
+
+        // 3.5.0: the grid scheduler on live frames when the remote config switches it on
+        // ("scheduler": 1, canary phones); by default the 3.4.0 tile path below, unchanged. A
+        // switch either way starts the new path from a clean state.
+        val useGrid = tuning.usesGrid(live = lab == null)
+        if (lab == null && useGrid != gridActive) switchPath(useGrid)
+        if (useGrid) return detectGridFrame(srcBitmap, tuning, logging, rx, ry, rw, rh, startTime)
+
         val tiles = min(FrameTiling.tileCount(rw, rh), tuning.tiles)
         lastTiles = tiles
 
@@ -511,22 +544,7 @@ class PreciseSpatialDetector(
             for (lane in tileLanes) lane.cached = false
             lastReusedLane = -1
             if (lab == null) temporal.reset()
-            // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
-            // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
-            // also clears the ModelRuntime session and the remembered thread count; from 2.11.0
-            // the reload reads the same single model again (re-verified by its SHA-256).
-            // 2.13.1: never while one of this detector's lane tasks is still running, and
-            // ModelRuntime.invalidate takes both lane locks (bounded) before it closes anything;
-            // when it cannot, the counter stays at the limit and the next failure tries again.
-            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !lanesStuck && workers.isIdle()) {
-                if (ModelRuntime.invalidate(context, HEAL_LOCK_TIMEOUT_MS)) {
-                    consecutiveFailures = 0
-                    borrowed = false
-                    activeModelName = ""
-                    warmupMs = -1L
-                    lastLoadAttemptMs = 0L
-                }
-            }
+            selfHeal(lanesStuck)
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
@@ -537,6 +555,190 @@ class PreciseSpatialDetector(
             if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, tuning.tiles)
         }
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
+    }
+
+    /**
+     * 2.7.0 self-heal after a failed frame: a session that keeps failing is dropped; the next frame
+     * reloads it in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
+     * also clears the ModelRuntime session and the remembered thread count; from 2.11.0 the reload
+     * reads the same single model again (re-verified by its SHA-256).
+     * 2.13.1: never while one of this detector's lane tasks is still running, and
+     * ModelRuntime.invalidate takes both lane locks (bounded) before it closes anything; when it
+     * cannot, the counter stays at the limit and the next failure tries again.
+     */
+    private fun selfHeal(lanesStuck: Boolean) {
+        if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !lanesStuck && workers.isIdle()) {
+            if (ModelRuntime.invalidate(context, HEAL_LOCK_TIMEOUT_MS)) {
+                consecutiveFailures = 0
+                borrowed = false
+                activeModelName = ""
+                warmupMs = -1L
+                lastLoadAttemptMs = 0L
+            }
+        }
+    }
+
+    /**
+     * 3.5.0: one live slot of the grid path. The scheduler names one region; it is cut from the
+     * analysed area ([GridGeometry], the screen's band when [CaptureMapping] crops), scaled into
+     * lane 0's letterbox and run on lane 0's worker with the same 2 s bounded join as a one-tile
+     * frame (fail closed on a timeout; only lane 0's lock is taken, so the lock order holds). Its
+     * candidates are mapped to frame coordinates in [collectLane] (offset + span of the region), so
+     * the NMS, the size rule (against the whole screen), the skin filter and the region's own
+     * temporal history see full-screen boxes. The frame's boxes are the region's fresh ones plus
+     * the other regions' kept ones ([RegionBoard]); the cascade's plate memory and the overlay take
+     * them from there. Every slot is one analysed frame, so the FrameThrottle last-frame rule and
+     * the 8 s full cover apply per slot exactly as before.
+     */
+    private fun detectGridFrame(
+        srcBitmap: Bitmap, tuning: DetectionTuning, logging: Boolean,
+        rx: Int, ry: Int, rw: Int, rh: Int, startTime: Long
+    ): SpatialDetectionResult {
+        val srcW = srcBitmap.width
+        val srcH = srcBitmap.height
+        lastTiles = 1
+        lastReusedLane = -1
+        lastPostNanos = -1L
+        val region = scheduler.next()
+        val slotAtMs = System.currentTimeMillis()
+        // The pace of the slots, for the region's confirm window below (0 = not known yet).
+        val slotMs = if (lastSlotAtMs < 0L) 0L else (slotAtMs - lastSlotAtMs).coerceAtLeast(0L)
+        lastSlotAtMs = slotAtMs
+        val history = regionTemporal.begin(region, slotAtMs)
+        pendingConfirmation = false
+
+        // Every region of one layout has the cell's aspect ratio, so the cell's geometry serves
+        // the big tiles too (drawn into the same content rect at a smaller scale).
+        GridGeometry.bounds(0, rx, ry, rw, rh, tileBox)
+        val g = prepareGeometry(tileBox[2] - tileBox[0], tileBox[3] - tileBox[1])
+        GridGeometry.bounds(region, rx, ry, rw, rh, tileBox)
+        val lane = tileLanes[0]
+        lane.tileRect.set(tileBox[0], tileBox[1], tileBox[2], tileBox[3])
+        lane.offX = lane.tileRect.left.toFloat() / srcW
+        lane.offY = lane.tileRect.top.toFloat() / srcH
+        lane.spanX = lane.tileRect.width().toFloat() / srcW
+        lane.spanY = lane.tileRect.height().toFloat() / srcH
+        lane.admitLow = logging
+        lane.skinRule = tuning.skinRule
+        lane.packNanos = -1L
+        lane.runNanos = -1L
+
+        var inferenceFailed = false
+        val detections = ArrayList<DetectedObject>()
+        var lanesStuck = false
+        try {
+            taskBitmap = srcBitmap
+            taskGeometry = g
+            val outcome = try {
+                workers.runOne(0, TILE_JOIN_TIMEOUT_MS)
+            } finally {
+                taskBitmap = null
+                taskGeometry = null
+            }
+            when (outcome) {
+                LaneWorkers.OK -> Unit
+                LaneWorkers.FAILED -> throw workers.lastError ?: IllegalStateException("tile task failed")
+                else -> {
+                    // TIMED_OUT / BUSY: as on the tile path, fail closed and leave the lane alone.
+                    lanesStuck = true
+                    throw IllegalStateException("tile tasks did not finish")
+                }
+            }
+
+            val postStart = System.nanoTime()
+            val count = LaneMerge.merge(laneSets, 1, merged)
+            // Ticket E: the scheduler takes the region's best candidate that passes the mask rules
+            // (size rule, skin filter...; a weak one waiting for its confirmation included), not
+            // the raw model score, which sent harmless screens into tracking or big-tile mode.
+            hotScore.reset()
+            val fresh = finish(count, logging, tuning, 1, null, history, hotScore)
+            history.end()
+            pendingRegions = if (pendingConfirmation) {
+                pendingRegions or (1 shl region)
+            } else {
+                pendingRegions and (1 shl region).inv()
+            }
+            // A weak box of another region still waits for its region's next look.
+            pendingConfirmation = pendingRegions != 0
+            board.begin(region, lane.offX, lane.offY, lane.offX + lane.spanX, lane.offY + lane.spanY)
+            for (d in fresh) {
+                val box = d.boundingBox
+                board.add(region, box.left, box.top, box.right, box.bottom, TemporalConfirm.part(d.classId), d)
+            }
+            board.collect(region, detections)
+            scheduler.onResult(region, hotScore.best)
+            // Ticket E: the region's next run may be confirmed by this one as long as the scheduler
+            // (in its mode after this result) takes to come back, not just the 3.4.0 4.5 s.
+            regionTemporal.expect(region, scheduler.revisitSlots(region), slotMs)
+            sweep.analysed(region, System.nanoTime() / 1_000_000L)
+            sweepPending = sweep.pending
+            lastPostNanos = System.nanoTime() - postStart
+            val timing = StageTimes.live
+            if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0, lane.packNanos)
+            if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0, lane.runNanos)
+            consecutiveFailures = 0
+        } catch (t: Throwable) {
+            // Fail closed as on the tile path: the cascade keeps its last detections. The board
+            // keeps every region's boxes; this region's slot is lost and it stays due.
+            inferenceFailed = true
+            detections.clear()
+            regionTemporal.reset()
+            pendingRegions = 0
+            pendingConfirmation = false
+            selfHeal(lanesStuck)
+        }
+
+        val latencyMs = (System.nanoTime() - startTime) / 1_000_000
+        if (!inferenceFailed) {
+            PerformanceMonitor.setTiles(1, tuning.tiles, 0)
+            PerformanceMonitor.setScheduler(scheduler.mode, Integer.bitCount(scheduler.hotMask), sweep.lastSweepMs)
+            if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, tuning.tiles)
+        }
+        return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
+    }
+
+    /** 3.5.0: the live path changed (remote `scheduler`): both paths start from a clean state. */
+    private fun switchPath(grid: Boolean) {
+        gridActive = grid
+        temporal.reset()
+        pendingConfirmation = false
+        for (lane in tileLanes) lane.cached = false
+        lastReusedLane = -1
+        tileChanges?.invalidateLanes()
+        resetGrid()
+        if (!grid) PerformanceMonitor.setScheduler(PerformanceMonitor.SCHEDULER_OFF, 0, -1L)
+    }
+
+    /** 3.5.0: the grid path back to its initial state (search mode at c1r1, nothing kept). */
+    private fun resetGrid() {
+        scheduler.reset()
+        board.clear()
+        regionTemporal.reset()
+        sweep.reset()
+        pendingRegions = 0
+        lastSlotAtMs = -1L
+        sweepPending = gridActive && sweep.pending
+    }
+
+    /**
+     * 3.5.0: the screen changed strongly (cascade, before the frame is analysed): on the grid path
+     * every part of it needs a look again before a still screen may reuse the cached result.
+     */
+    @Synchronized
+    fun markScreenChanged() {
+        sweep.markChanged()
+        sweepPending = gridActive
+    }
+
+    /**
+     * 3.5.0: the cascade found a flat frame (nothing to find anywhere, no model run): the grid
+     * forgets every region's boxes and counts the whole screen as looked at.
+     */
+    @Synchronized
+    fun onBlankFrame() {
+        board.clear()
+        sweep.clearDirty()
+        sweepPending = false
     }
 
     /** Tile reuse: whether [lane]'s candidates still describe this frame's tile (see [TileReuse]). */
@@ -705,7 +907,8 @@ class PreciseSpatialDetector(
      */
     private fun finish(
         count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int,
-        lab: MutableList<BoxExplanation>? = null
+        lab: MutableList<BoxExplanation>? = null, history: TemporalConfirm = temporal,
+        hot: RegionHotScore? = null
     ): List<DetectedObject> {
         if (count == 0) return emptyList()
         val app = foregroundApp
@@ -734,9 +937,11 @@ class PreciseSpatialDetector(
                 cls, score, area, candSkin[i], th, tuning, aspect,
                 spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
             )
+            // 3.5.0 grid path: the post-filter score, before the temporal check.
+            hot?.offer(decision, score)
             if (lab == null) {
-                if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
-                if (decision == MaskRules.MASK && temporal.mustWait(
+                if (decision != MaskRules.BELOW) history.add(cls, candL[i], candT[i], candR[i], candB[i])
+                if (decision == MaskRules.MASK && history.mustWait(
                         cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
                         candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow
                     )
@@ -783,6 +988,8 @@ class PreciseSpatialDetector(
         pendingConfirmation = false
         for (lane in tileLanes) lane.cached = false
         tileChanges?.invalidateLanes()
+        // 3.5.0: the previous app's boxes, hot zones and region histories go with it.
+        resetGrid()
     }
 
     /**
@@ -811,6 +1018,7 @@ class PreciseSpatialDetector(
         warmupMs = -1L
         consecutiveFailures = 0
         merged.clear()
+        resetGrid()
         val idle = stopped && !detecting
         tileLanes.forEach { lane ->
             if (idle) lane.contentBitmap?.let { if (!it.isRecycled) it.recycle() }
