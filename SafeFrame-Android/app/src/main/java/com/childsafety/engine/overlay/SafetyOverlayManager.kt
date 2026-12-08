@@ -124,7 +124,11 @@ class SafetyOverlayManager(private val context: Context) {
         if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock) return
 
         mainHandler.post {
-            applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+            // 3.3.0: a window error on the main thread must not kill the process (and the capture).
+            try {
+                applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+            } catch (_: Throwable) {
+            }
         }
     }
 

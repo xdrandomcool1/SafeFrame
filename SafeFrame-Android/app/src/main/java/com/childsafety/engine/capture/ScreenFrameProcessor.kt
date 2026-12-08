@@ -79,6 +79,11 @@ class ScreenFrameProcessor(
             if (!value) foregroundApps.invalidate()
         }
 
+    // 3.3.0: full-cover texts, read once (no per-frame string lookups).
+    private val blockTitle = context.getString(com.childsafety.engine.R.string.block_overlay_title)
+    private val blockSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_subtitle)
+    private val failClosedSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_fail_closed)
+
     private val foregroundApps = ForegroundAppTracker(context)
     private val ownPackage = context.packageName
     // Capture-thread only: whether the last frame was outside the watched apps.
@@ -154,6 +159,16 @@ class ScreenFrameProcessor(
     }
 
     override fun onImageAvailable(reader: ImageReader) {
+        // 3.3.0: nothing thrown here may reach the capture thread's looper. An uncaught error
+        // (an OutOfMemoryError while the phone is short of memory, a thread that cannot be
+        // started) killed the whole process, and with it the screen capture, silently.
+        try {
+            handleImage(reader)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun handleImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
         } catch (e: Exception) {
@@ -238,6 +253,17 @@ class ScreenFrameProcessor(
             bufferPool.release(bitmap)
             return
         }
+        try {
+            queueFrame(bitmap, now, foreground, recommendedFps)
+        } catch (t: Throwable) {
+            // The frame never reached the lane: free it, or isProcessing would stay set and every
+            // later frame would be dropped (the analysis would stop for good).
+            bufferPool.release(bitmap)
+            markIdle()
+        }
+    }
+
+    private fun queueFrame(bitmap: Bitmap, now: Long, foreground: String?, recommendedFps: Int) {
         // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
         com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
         // 2.18.3: our plates as the overlay last laid them out (GEMINI.md §27); null switches the
@@ -255,7 +281,10 @@ class ScreenFrameProcessor(
                 if (!isPaused && !released) {
                     processBitmap(bitmap, recommendedFps)
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // 3.3.0: an Error (out of memory) is caught too, so it cannot kill the process,
+                // and the frame counts as a failed analysis for the fail-closed cover.
+                if (!released) runCatching { failFrame() }
             } finally {
                 bufferPool.release(bitmap)
                 markIdle()
@@ -330,6 +359,21 @@ class ScreenFrameProcessor(
         return true
     }
 
+    /** A frame whose analysis threw. The policy treats it as a failed run (fail closed). */
+    private fun failFrame() {
+        val decision = policyEngine.evaluate(
+            evaluation = com.childsafety.engine.ai.CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true),
+            screenWidth = screenWidth,
+            screenHeight = screenHeight
+        )
+        overlayManager.updateMasks(
+            rawMasks = decision.regionsToMask,
+            isFullScreenBlocked = decision.isFullScreenBlocked,
+            blockTitle = if (decision.isFullScreenBlocked) blockTitle else null,
+            blockSubtitle = if (!decision.isFullScreenBlocked) null else if (decision.failClosed) failClosedSubtitle else blockSubtitle
+        )
+    }
+
     private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
         // 2.7.0: a new app in front starts from a clean slate (on this lane, never mid-inference).
         if (appChanged) {
@@ -346,15 +390,20 @@ class ScreenFrameProcessor(
             screenHeight = screenHeight
         )
 
-        // Update UI Overlay View
+        // Update UI Overlay View. 3.3.0: the full cover says why it is up (the texts are set on
+        // every blocked frame, so a cover after a fail-closed one never keeps the wrong words).
+        val failClosed = policyDecision.failClosed
         overlayManager.updateMasks(
             rawMasks = policyDecision.regionsToMask,
-            isFullScreenBlocked = policyDecision.isFullScreenBlocked
+            isFullScreenBlocked = policyDecision.isFullScreenBlocked,
+            blockTitle = if (policyDecision.isFullScreenBlocked) blockTitle else null,
+            blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle
         )
 
         // The parent gets "Felnőtt tartalom a képernyőn · időpont" (never the image), at most
-        // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well.
-        if (!cascadeResult.frameSkippedDueToNoChange &&
+        // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well. A fail-closed cover
+        // (3.3.0) found nothing, so it is neither counted nor reported.
+        if (!cascadeResult.frameSkippedDueToNoChange && !failClosed &&
             (policyDecision.regionsToMask.isNotEmpty() || policyDecision.isFullScreenBlocked)
         ) {
             val now = System.currentTimeMillis()
