@@ -199,7 +199,9 @@ object PerformanceMonitor {
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
                             "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
                             "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""} | " +
-                            "Csempe-újra: $reusePct%"
+                            "Csempe-újra: $reusePct%" +
+                            // 3.4.0 (#2): p50/p90 per stage, appended last like the reuse share.
+                            " | ${StageTimes.live.formatSegment()}"
                 )
             }
         }
@@ -281,6 +283,7 @@ object PerformanceMonitor {
         latencyHead = 0
         latencyCount = 0
         latencySum = 0L
+        StageTimes.live.reset()
         _metrics.value = EngineMetricsSnapshot()
     }
 }

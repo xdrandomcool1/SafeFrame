@@ -1,6 +1,7 @@
 package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.telemetry.DecisionLedger
 import com.childsafety.engine.telemetry.DetectionLog
 import android.content.Context
@@ -128,6 +129,10 @@ class PreciseSpatialDetector(
         var contentCanvas: Canvas? = null
         val contentPixels = IntArray(PLANE)
         val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        // 3.4.0 (#6): one row per channel for the row-bulk pack ([TilePack]).
+        val rowR = FloatArray(INPUT_SIZE)
+        val rowG = FloatArray(INPUT_SIZE)
+        val rowB = FloatArray(INPUT_SIZE)
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -145,6 +150,11 @@ class PreciseSpatialDetector(
         var cachedGeometry: LetterboxGeometry? = null
         var cachedSkinRule = 0
         var cachedAdmitLow = false
+
+        // 3.4.0 (#2): this lane's pack and ORT run of the current frame (nanoseconds), written by
+        // the lane's worker and read after the join (the handoff is a monitor). -1 = not run.
+        var packNanos = -1L
+        var runNanos = -1L
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
@@ -183,6 +193,13 @@ class PreciseSpatialDetector(
     private val classThreshold = FloatArray(NUM_CLASSES) { getPerClassThreshold(it) }
 
     private val temporal = TemporalConfirm()
+
+    /**
+     * 3.4.0 (#2): lane merge + NMS + mask rules + temporal confirm of the last live frame
+     * (nanoseconds); the cascade adds the plate memory and records the post stage. -1 = none.
+     */
+    @Volatile var lastPostNanos = -1L
+        private set
 
     /** Tiles used on the last analysed frame (1 or 2). */
     @Volatile var lastTiles = 0
@@ -385,6 +402,7 @@ class PreciseSpatialDetector(
         if (lab == null) {
             temporal.begin(System.currentTimeMillis())
             pendingConfirmation = false
+            lastPostNanos = -1L
         }
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
@@ -409,6 +427,8 @@ class PreciseSpatialDetector(
                 lane.spanY = lane.tileRect.height().toFloat() / srcH
                 lane.admitLow = admitLow
                 lane.skinRule = tuning.skinRule
+                lane.packNanos = -1L
+                lane.runNanos = -1L
             }
             // Tile reuse: on a two-tile live frame where one tile did not move since its lane's last
             // run, that lane keeps its candidates and only the other tile runs (inline, one hop
@@ -456,9 +476,20 @@ class PreciseSpatialDetector(
                 }
             }
 
+            val postStart = System.nanoTime()
             val count = LaneMerge.merge(laneSets, tiles, merged)
             detections = finish(count, logging, tuning, tiles, lab)
-            if (lab == null) temporal.end()
+            if (lab == null) {
+                temporal.end()
+                lastPostNanos = System.nanoTime() - postStart
+                // 3.4.0 (#2): the lanes that ran on this live frame (a reused lane did not).
+                val timing = StageTimes.live
+                for (i in 0 until tiles) {
+                    val lane = tileLanes[i]
+                    if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
+                    if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
+                }
+            }
             consecutiveFailures = 0
             if (lab == null && changes != null) {
                 for (i in 0 until tiles) {
@@ -536,10 +567,14 @@ class PreciseSpatialDetector(
         try {
             lane.set.clear()
             ModelRuntime.preparePadding(lane.index, g)
+            val packStart = System.nanoTime()
             packTile(lane, srcBitmap, g)
+            val runStart = System.nanoTime()
             // The runtime swallows the native exception and answers false; re-throwing keeps the
             // detect() failure path (fail-closed + self-heal counter) exactly as it was.
             if (!ModelRuntime.runLane(lane.index)) throw IllegalStateException("inference failed")
+            lane.runNanos = System.nanoTime() - runStart
+            lane.packNanos = runStart - packStart
             collectLane(lane, g, lane.admitLow, lane.offX, lane.offY, lane.spanX, lane.spanY)
         } finally {
             lock.unlock()
@@ -549,8 +584,9 @@ class PreciseSpatialDetector(
     /**
      * Scales [lane.tileRect] of the frame into the lane's letterbox content and packs it as
      * normalized CHW straight into that lane's input buffer. The padding area is written inside
-     * [laneTask] once per geometry change, so only the content rect is touched here; absolute
-     * puts keep the buffer position untouched and nothing is allocated or copied (GEMINI.md §3B).
+     * [laneTask] once per geometry change, so only the content rect is touched here; nothing is
+     * allocated (GEMINI.md §3B). 3.4.0 (#6): row-bulk puts ([TilePack]) instead of three absolute
+     * puts per pixel, same tensor bit for bit.
      */
     private fun packTile(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
         val bmp = lane.contentBitmap!!
@@ -559,19 +595,10 @@ class PreciseSpatialDetector(
         val dh = g.drawHeight
         val pixels = lane.contentPixels
         bmp.getPixels(pixels, 0, dw, 0, 0, dw, dh)
-        val buf = ModelRuntime.lanes[lane.index].inputBuffer
-        val lut = normLookup
-        var src = 0
-        for (y in 0 until dh) {
-            var dst = (y + g.padY) * INPUT_SIZE + g.padX
-            for (x in 0 until dw) {
-                val px = pixels[src++]
-                buf.put(dst, lut[(px shr 16) and 0xFF])
-                buf.put(PLANE + dst, lut[(px shr 8) and 0xFF])
-                buf.put(2 * PLANE + dst, lut[px and 0xFF])
-                dst++
-            }
-        }
+        TilePack.pack(
+            pixels, dw, dh, g.padX, g.padY, INPUT_SIZE,
+            ModelRuntime.lanes[lane.index].inputBuffer, normLookup, lane.rowR, lane.rowG, lane.rowB
+        )
     }
 
     /**
