@@ -186,20 +186,13 @@ object PerformanceMonitor {
             // window still logs at once (lastLogTimestamp = 0), so a restart shows the line fast.
             if (now - lastLogTimestamp >= LOG_INTERVAL_MS) {
                 lastLogTimestamp = now
-                // Tile reuse (after 3.2.0): the share of tiles in this window whose candidates were
-                // kept instead of running the model again (appended last; nothing parses it).
-                val tilesDue = windowTiles
-                val reusePct = if (tilesDue > 0) windowTilesReused * 100 / tilesDue else 0
-                windowTiles = 0
-                windowTilesReused = 0
                 AppLogger.metric(
                     "PerfMetrics",
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
                             "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
-                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""} | " +
-                            "Csempe-újra: $reusePct%"
+                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}"
                 )
             }
         }
@@ -243,20 +236,10 @@ object PerformanceMonitor {
     @Volatile private var tilesAllowed = 2
     @Volatile private var latencyP90Ms = -1L
 
-    // Tile reuse counters of the current log window (display only: a lost update from a Proof Room
-    // photo on another thread only skews one 10 s percentage).
-    @Volatile private var windowTiles = 0
-    @Volatile private var windowTilesReused = 0
-
-    /**
-     * From the detector after every analysed frame (no allocation). [reused]: tiles of this frame
-     * whose candidates were kept instead of running the model (tile reuse, 0 or 1).
-     */
-    fun setTiles(used: Int, allowed: Int, reused: Int = 0) {
+    /** From the detector after every analysed frame (no allocation). */
+    fun setTiles(used: Int, allowed: Int) {
         tilesUsed = used
         tilesAllowed = allowed
-        windowTiles += used
-        windowTilesReused += reused
     }
 
     fun setEngineRunning(running: Boolean) {

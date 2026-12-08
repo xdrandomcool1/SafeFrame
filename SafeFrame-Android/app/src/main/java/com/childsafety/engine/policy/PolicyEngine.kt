@@ -2,7 +2,6 @@ package com.childsafety.engine.policy
 
 import android.graphics.Rect
 import android.graphics.RectF
-import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.CascadeEvaluationResult
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
@@ -30,13 +29,7 @@ data class PolicyDecision(
     val isFullScreenBlocked: Boolean,
     val regionsToMask: List<ResolvedMaskRegion>,
     val triggerCategory: SafetyCategory? = null,
-    val highestConfidence: Float = 0f,
-    /**
-     * 3.3.0: the full cover is up because the analysis itself has been failing for
-     * [PolicyEngine.FAIL_CLOSED_BLOCK_MS], not because something was found. Not counted as covered
-     * content and never reported to the parent as an explicit image.
-     */
-    val failClosed: Boolean = false
+    val highestConfidence: Float = 0f
 )
 
 class PolicyEngine(
@@ -46,10 +39,6 @@ class PolicyEngine(
     private var lastDecision = PolicyDecision(isFullScreenBlocked = false, regionsToMask = emptyList())
     private var lastMaskTimestamp = 0L
     private var lastBlockTimestamp = 0L
-    // 3.3.0: when the current run of failed analyses began (0 = the last frame was analysed).
-    private var failingSinceMs = 0L
-    /** [FAIL_CLOSED_BLOCK_MS]; tests shorten it. */
-    internal var failClosedAfterMs = FAIL_CLOSED_BLOCK_MS
 
     companion object {
         // Grace windows: how long masks / full-screen blocks stay latched when detections
@@ -58,20 +47,6 @@ class PolicyEngine(
         private const val MASK_GRACE_MS = 1000L
         private const val BLOCK_GRACE_MS = 1000L
         private const val INFERENCE_FAILURE_GRACE_MS = 5000L
-
-        /**
-         * 3.3.0 (fail closed): when no frame could be analysed for this long (model gone and not
-         * reloading, a stuck run, repeated ONNX errors) the whole screen is covered until a frame
-         * is analysed again. Before, the last decision was held forever, so a screen with nothing
-         * masked at the moment of the failure stayed open while the engine was blind.
-         */
-        const val FAIL_CLOSED_BLOCK_MS = 8_000L
-
-        private val FAIL_CLOSED_DECISION = PolicyDecision(
-            isFullScreenBlocked = true,
-            regionsToMask = emptyList(),
-            failClosed = true
-        )
 
         /**
          * 2.7.0: when the plates would cover more than this share of the screen, one calm full
@@ -112,14 +87,7 @@ class PolicyEngine(
     fun evaluate(
         evaluation: CascadeEvaluationResult,
         screenWidth: Int,
-        screenHeight: Int,
-        /**
-         * Where the screen sits in the captured frame (after 3.2.0). The detections are
-         * frame-normalized; with a mapping they are first moved onto the real display, and
-         * [screenWidth] x [screenHeight] must then be the real display size in its current rotation
-         * (the plates use absolute display coordinates). Null = the frame is the screen (as before).
-         */
-        mapping: CaptureMapping? = null
+        screenHeight: Int
     ): PolicyDecision {
         if (evaluation.frameSkippedDueToNoChange) {
             return lastDecision
@@ -131,21 +99,11 @@ class PolicyEngine(
         // evaluate this frame as safe. Hold the previous decision; if nothing is masked
         // yet, fall back to masking whatever the last good frame detected.
         if (evaluation.inferenceFailed) {
-            if (failingSinceMs == 0L) failingSinceMs = now0
-            if (now0 - failingSinceMs >= failClosedAfterMs) {
-                lastBlockTimestamp = now0
-                lastDecision = FAIL_CLOSED_DECISION
-                return FAIL_CLOSED_DECISION
-            }
             if (lastDecision.regionsToMask.isEmpty() && lastDecision.isFullScreenBlocked.not() && evaluation.detections.isNotEmpty()) {
                 // Nothing active yet, but we have stale detections from the failed run:
                 // re-evaluate them through the normal path so protection is not lost.
                 val salvaged = evaluation.copy(inferenceFailed = false)
-                // The salvage is not an analysed frame: the failure clock keeps running.
-                val since = failingSinceMs
-                val decision = evaluate(salvaged, screenWidth, screenHeight, mapping)
-                failingSinceMs = since
-                return decision
+                return evaluate(salvaged, screenWidth, screenHeight)
             }
             if ((now0 - lastMaskTimestamp) < INFERENCE_FAILURE_GRACE_MS) {
                 return lastDecision
@@ -154,7 +112,6 @@ class PolicyEngine(
             // rather than exposing content. Only clear when a healthy frame says it's safe.
             return lastDecision
         }
-        failingSinceMs = 0L
 
         // 1. Check if Tiny Classifier alone triggers emergency full-screen block
         evaluation.classification?.let { cls ->
@@ -209,11 +166,7 @@ class PolicyEngine(
                     return fullDecision
                 }
 
-                val frameBox = detection.boundingBox
-                val box = if (mapping == null) frameBox else RectF(
-                    mapping.displayX(frameBox.left), mapping.displayY(frameBox.top),
-                    mapping.displayX(frameBox.right), mapping.displayY(frameBox.bottom)
-                )
+                val box = detection.boundingBox
                 // 2.7.0: bare genitalia/anus get a wider margin (25 %, up to 10 % of the screen),
                 // so an edge never shows next to the plate while the content moves.
                 val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL

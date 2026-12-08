@@ -149,40 +149,4 @@ class LaneWorkersTest {
         assertEquals(setOf("lw-many-0", "lw-many-1"), names.toSet())
         assertTrue(w.close(1_000))
     }
-
-    // 3.3.0: one lane on its own worker, bounded like runAll (the old inline run had no limit).
-    @Test
-    fun runOneRunsOnlyThatLaneAndTimesOutWhenStuck() {
-        val ran = java.util.concurrent.ConcurrentLinkedQueue<Int>()
-        val release = CountDownLatch(1)
-        val stuck = java.util.concurrent.atomic.AtomicBoolean(false)
-        val w = LaneWorkers(2, "lw-one", LaneBody { lane ->
-            ran.add(lane)
-            if (stuck.get()) release.await(5, TimeUnit.SECONDS)
-        })
-        assertEquals(LaneWorkers.OK, w.runOne(1, 1_000))
-        assertEquals(listOf(1), ran.toList())
-        assertEquals(LaneWorkers.OK, w.runOne(0, 1_000))
-        assertEquals(listOf(1, 0), ran.toList())
-
-        stuck.set(true)
-        assertEquals(LaneWorkers.TIMED_OUT, w.runOne(1, 100))
-        assertFalse(w.isIdle())
-        assertEquals(LaneWorkers.BUSY, w.runOne(1, 100))
-        assertEquals(LaneWorkers.BUSY, w.runAll(2, 100))
-        stuck.set(false)
-        release.countDown()
-        awaitIdle(w)
-        assertEquals(LaneWorkers.OK, w.runOne(1, 1_000))
-        assertTrue(w.close(1_000))
-    }
-
-    @Test
-    fun runOneReportsALaneError() {
-        val boom = IllegalStateException("run failed")
-        val w = LaneWorkers(2, "lw-one-fail", LaneBody { throw boom })
-        assertEquals(LaneWorkers.FAILED, w.runOne(0, 1_000))
-        assertSame(boom, w.lastError)
-        assertTrue(w.close(1_000))
-    }
 }

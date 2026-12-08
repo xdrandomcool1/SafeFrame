@@ -93,13 +93,6 @@ class UsageGuardService : Service() {
         startInForeground()
         handler.removeCallbacks(tick)
         handler.post(tick)
-        // 3.3.0: a null intent is the system restarting this sticky service after the process was
-        // killed (low memory, an OEM battery manager). The screen capture died with the process
-        // and only the child can allow it again, so ask at once instead of after the 2-minute
-        // unprotected-use check or the 15-minute watchdog.
-        if (intent == null) {
-            handler.post { runCatching { com.childsafety.engine.capture.ProtectionController.remindIfNeeded(this) } }
-        }
         return START_STICKY
     }
 

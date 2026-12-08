@@ -30,8 +30,8 @@ class RemoteConfigTest {
         assertEquals(0.02f, t.smallBoxArea, 0f)
         assertEquals(0.006f, t.tinyBoxArea, 0f)
         assertEquals(0.90f, t.tinyBoxMinScore, 0f)
-        assertEquals(0.70f, t.minSkin, 0f)
-        assertEquals(0.70f, t.minSkinTorso, 0f)
+        assertEquals(0.40f, t.minSkin, 0f)
+        assertEquals(0.40f, t.minSkinTorso, 0f)
         assertEquals(2, t.tiles)
     }
 
