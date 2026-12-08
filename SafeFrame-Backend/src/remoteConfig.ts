@@ -46,6 +46,12 @@ export const remoteConfigSchema = z
      */
     confirmWindow: z.union([z.literal(1), z.literal(2)]).optional(),
     /**
+     * Relay 1.18.0, app 3.5.0+: how the live screen is analysed. 0 (the app's default) = the 3.4.0
+     * whole-screen tile path; 1 = the grid scheduler (one region of a 2 x 4 grid per slot,
+     * hot-zone tracking), for canary phones. Older apps ignore the field.
+     */
+    scheduler: z.union([z.literal(0), z.literal(1)]).optional(),
+    /**
      * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
      * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
      */
