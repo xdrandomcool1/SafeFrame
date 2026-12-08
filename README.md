@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy Android app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva. A szülőnek [iPhone app](SafeFrame-iOS-Parent/README.md) is van.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.4.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.17.2-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.5.0-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.18.0-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -57,6 +57,12 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 - **Önfrissítés:** a telefon a reléről frissíti magát, aláírt `latest.json` alapján.
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
+
+## Újdonságok a 3.5.0-ban (relé 1.18.0)
+
+- **Rácsos ütemező, alapból kikapcsolva (`scheduler: 0`):** bekapcsolva a képernyő 2 × 4 cellára és 3 kétsoros nagy csempére oszlik, és minden elemzés egy régiót néz meg; ahol takarandót talál, oda gyakrabban tér vissza. Kikapcsolva minden telefon pontosan a 3.4.0-s utat használja.
+- **Távoli kapcsoló:** a relé `config.json`-jában `"scheduler": 1` kapcsolja be a canary telefonokon, `0` vagy a mező törlése kapcsolja vissza, új APK nélkül. Előbb a relé 1.18.0-t kell telepíteni.
+- **Mért ár (szimuláció, telefon nélkül):** görgetéskor feleannyi modellfutás, de egy új tartalom legkésőbb 2,2 mp alatt kerül elemzésre 5 FPS-en (3.4.0: 0,2 mp), követés közben 5,6 mp, nagycsempés módban 6,4 mp. Szélesebb bekapcsolás előtt még javítandó a gyenge találatok megerősítése lassuló képkockasebességnél. [docs/CHANGES_3.5.0.md](docs/CHANGES_3.5.0.md)
 
 ## Újdonságok a 3.4.0-ban (csak app, relé nem változott)
 
@@ -235,7 +241,7 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: app **3.4.0** (versionCode 80), relé 1.17.2, iOS szülő 1.7.0. A Wear OS app **2.15.0** (versionCode 1067).
+- **`main`**: app **3.5.0** (versionCode 81), relé 1.18.0, iOS szülő 1.7.0. A Wear OS app **2.15.0** (versionCode 1067).
 - **Éles állapot** (2026-12-08): a GitHub-kiadás a v3.4.0; a telefonokra a relé admin oldaláról megy ki, ezért az éles stabil verziót a [safeframe.csg.technology](https://safeframe.csg.technology) mutatja. Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
 - Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.

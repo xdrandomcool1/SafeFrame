@@ -694,3 +694,34 @@ masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wir
   loader thread and the overlay's main-thread update catch `Throwable`; a thrown frame is a failed
   analysis (`failFrame`). A sticky restart of `UsageGuardService` (null intent = the process was
   killed) shows the capture reminder at once.
+
+## 33. Grid scheduler with hot-zone tracking, shipped OFF (v3.5.0, relay 1.18.0)
+
+Full list: docs/CHANGES_3.5.0.md. Owner's decision (2026-12-08): default `scheduler: 0`, the 3.4.0
+tile path; `"scheduler": 1` in the relay's config.json (relay 1.18.0+) turns the grid on for canary
+phones, `0` or no field turns it off again without an APK. Thresholds, 0.60 floor, 70 % skin,
+masked classes, model, 320 input, 2 threads, frame rates and the fail-closed cover are unchanged.
+
+- **Regions** (`GridRegions`, core; `GridGeometry`, app): 8 cells (2 columns x 4 rows) and 3 big
+  tiles (full-width bands of rows 1-2, 2-3, 3-4), each scaled to 320x320 and run on lane 0 through
+  `LaneWorkers.runOne` (2 s bounded join, fail closed). A landscape band turns the grid.
+- **`GridScheduler`** (core, pure, injected clock, no allocation): search = c1r1..c2r4, big 1-2,
+  2-3, 3-4 (11 slots). A cell result >= `HOT_SCORE` (0.60) starts tracking: hot cells take every
+  2nd slot, the background rounds give each neighbour of a hot cell a run every 2 rounds and every
+  other region every 4; 10 misses in a row cool a cell down. A big-tile hit in search starts
+  big-tile mode: the big tiles in turn, every 4th slot a cell (`BIG_CELL_EVERY_SLOTS`). 60 s
+  without a hit anywhere returns to search at c1r1. `revisitSlots` gives each region's revisit bound.
+- **Score that counts** (`RegionHotScore`): the best candidate `MaskRules.decide` would mask
+  (before the temporal check), never the raw model score.
+- **State per region**: `RegionBoard` keeps each region's boxes until it is analysed again (a new
+  look replaces boxes lying fully inside it); `RegionTemporal` keeps "2 of the last 3" per region
+  with a window of the revisit bound x slot interval (slot capped at 2 s, never under 4.5 s).
+- **`GridSweep`**: a strong change marks all 11 regions due; the cascade skips its still-screen
+  cache (`sweepPending`) until each was analysed; a flat frame clears it.
+- **Switching** (`DetectionTuning.scheduler`, clamped to 0/1; `usesGrid(live)`): a path switch, an
+  app change or a stop resets the grid state. The Proof Room never takes the grid.
+- `[PerfMetrics]` ends with `Rács: keres|követ|nagy, forró N, kör Nms` (`Rács: ki` on tiles).
+- Simulated (Python port of the scheduler, no phone): worst unmasked window 2.2 s search, 5.6 s
+  tracking, 6.4 s big-tile mode at 5 FPS (3.4.0: 0.2 s); model runs −50 % when scrolling.
+  Known open: the confirm window uses the last slot interval, so it is too short when the frame
+  rate drops (weak boxes only); fix before a wide rollout.
