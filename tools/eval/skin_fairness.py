@@ -67,89 +67,8 @@ def is_light_skin(r, g, b):
     return 4 * chroma <= (g - b) * 60 <= 52 * chroma
 
 
-def is_chromatic_skin(r, g, b):
-    """SkinTone.isChromaticSkin (3.4.0): YCbCr with magenta-cast Cb<=140 and bright pale MST 3-4."""
-    chroma = max(r, g, b) - min(r, g, b)
-    if chroma < MIN_SKIN_CHROMA:
-        return False
-    y = luma(r, g, b)
-    cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8)
-    cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8)
-    if y > 35 and 77 <= cb <= 140 and 133 <= cr <= 173:
-        return True
-    return y >= 160 and r + 5 >= g and g >= b and r - b >= 20 and 77 <= cb <= 127 and 129 <= cr <= 173
-
-
-def is_denoised_skin(r, g, b):
-    """SkinTone.isDenoisedSkin (3.4.0): tested on a luma-bucket average in ratioSkin."""
-    if is_chromatic_skin(r, g, b):
-        return True
-    y = luma(r, g, b)
-    if y < 12:
-        return False
-    chroma = max(r, g, b) - min(r, g, b)
-    if chroma < 6 or chroma >= 48:
-        return False
-    if r >= g and r >= b:
-        if g >= b:
-            if y < 100 and chroma * 100 < r * 12:
-                return False
-            return 4 * chroma <= (g - b) * 60 <= 52 * chroma
-        cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8)
-        cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8)
-        return 77 <= cb <= 140 and 132 <= cr <= 173
-    return False
-
-
 def share(samples, rule):
-    if rule == "skin":  # SkinTone.ratioSkin (3.4.0): luma-bucketed denoising for extreme tones
-        skin = gray = 0
-        c = [0, 0, 0]
-        sr = [0, 0, 0]
-        sg = [0, 0, 0]
-        sb = [0, 0, 0]
-        gp = [0, 0, 0]
-        wp = [0, 0, 0]
-        for r, g, b in samples:
-            if is_chromatic_skin(r, g, b):
-                skin += 1
-            else:
-                chroma = max(r, g, b) - min(r, g, b)
-                is_g = chroma < GRAY_SPREAD
-                if chroma < 48:
-                    y = luma(r, g, b)
-                    idx = 0 if y < 100 else (1 if y < 165 else 2)
-                    c[idx] += 1
-                    sr[idx] += r
-                    sg[idx] += g
-                    sb[idx] += b
-                    if is_dark_skin(r, g, b) or is_light_skin(r, g, b):
-                        wp[idx] += 1
-                    elif is_g:
-                        gp[idx] += 1
-                elif is_g:
-                    gray += 1
-        for idx in range(3):
-            n = c[idx]
-            if n > 0:
-                mr, mg, mb = sr[idx] // n, sg[idx] // n, sb[idx] // n
-                hi = max(mr, mg, mb)
-                mc = hi - min(mr, mg, mb)
-                if is_denoised_skin(mr, mg, mb):
-                    skin += n
-                elif wp[idx] * 2 >= n:
-                    skin += wp[idx]
-                    gray += gp[idx]
-                elif mc < GRAY_SPREAD and (gp[idx] + wp[idx]) * 3 >= n:
-                    gray += n
-                elif hi >= 120 and mc * 100 < hi * 17:
-                    gray += n - wp[idx]
-                    skin += wp[idx]
-                else:
-                    gray += gp[idx]
-                    skin += wp[idx]
-        return -1.0 if gray > MAX_GRAY * len(samples) else skin / len(samples)
-    if rule == "skin32":  # SkinTone.ratioSkin (3.2.0-3.3.0): dark and light skin tested per pixel
+    if rule == "skin":  # SkinTone.ratioSkin: dark and light skin are tested before the gray test
         skin = gray = 0
         for r, g, b in samples:
             if is_skin(r, g, b) or is_dark_skin(r, g, b) or is_light_skin(r, g, b):
@@ -210,7 +129,7 @@ def main():
             neutral.append(dn / tn)
             n_all += t
             d_all += d
-        label = {"strict": "3.0.0 strict", "fair": "3.1.0 fair  ", "skin32": "3.2.0 skin  ", "skin": "3.4.0 skin  "}[rule]
+        label = {"strict": "3.0.0 strict", "fair": "3.1.0 fair  ", "skin": "3.2.0 skin  "}[rule]
         print(f"{label} boxes wrongly dropped, all light/casts: "
               + " ".join(f"MST{i + 1} {v:4.0%}" for i, v in enumerate(rows)) + f" | all {d_all / n_all:.1%}")
         print(f"{label} neutral light (0.85, 1.0) only:      "

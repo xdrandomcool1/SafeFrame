@@ -11,7 +11,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import com.childsafety.engine.ai.CaptureMapping
-import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
@@ -138,10 +137,7 @@ class SafetyOverlayManager(private val context: Context) {
         mainHandler.post {
             // 3.3.0: a window error on the main thread must not kill the process (and the capture).
             try {
-                val uiStart = System.nanoTime()
                 applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
-                // 3.4.0 (#2): the plate layout on the main thread.
-                StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
             } catch (_: Throwable) {
             }
         }

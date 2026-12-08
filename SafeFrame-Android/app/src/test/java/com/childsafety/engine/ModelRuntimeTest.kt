@@ -14,7 +14,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -66,7 +65,7 @@ class ModelRuntimeTest {
         val created = ArrayList<FakeSession>()
         var closed = false
 
-        override fun create(model: ByteBuffer, threads: Int, lane: ModelRuntime.Lane): LaneSession? {
+        override fun create(bytes: ByteArray, threads: Int, lane: ModelRuntime.Lane): LaneSession? {
             if (threads in refuseThreads || lane.index in refuseLanes) return null
             return FakeSession(lane, threads, delayMs(threads), pinnedThrows).also { created += it }
         }
@@ -88,7 +87,7 @@ class ModelRuntimeTest {
         }
     }
 
-    private val model = ByteBuffer.wrap(ByteArray(16) { it.toByte() })
+    private val bytes = ByteArray(16) { it.toByte() }
     private val key = "Pixel 7|64|abc"
 
     private fun session(lane: Int) = ModelRuntime.lanes[lane].session as FakeSession?
@@ -107,7 +106,7 @@ class ModelRuntimeTest {
     fun memoMissMeasuresBothThreadCountsAndRemembersTheFaster() {
         val f = FakeFactory(delayMs = { if (it == 2) 25L else 0L })
         val memo = MapMemo()
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertTrue(ModelRuntime.isReady())
         assertEquals(1, ModelRuntime.intraOpThreads)
         assertEquals(ModelRuntime.MODEL_ASSET, ModelRuntime.activeAssetPath)
@@ -125,7 +124,7 @@ class ModelRuntimeTest {
     fun memoMissKeepsTwoThreadsWhenThatIsFaster() {
         val f = FakeFactory(delayMs = { if (it == 1) 25L else 0L })
         val memo = MapMemo()
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertEquals(2, ModelRuntime.intraOpThreads)
         assertEquals(2, session(0)!!.threads)
         assertEquals(2, session(1)!!.threads)
@@ -137,7 +136,7 @@ class ModelRuntimeTest {
     fun memoHitBuildsBothLanesWithTheRememberedThreadsWithoutMeasuring() {
         val f = FakeFactory()
         val memo = MapMemo(key, Memo(threads = 1, warmupMs = 41))
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertEquals(2, f.created.size)
         assertTrue(f.created.all { it.threads == 1 && !it.closed })
         assertEquals(1, ModelRuntime.intraOpThreads)
@@ -150,7 +149,7 @@ class ModelRuntimeTest {
     fun aMemoOfAnotherBuildOrPhoneIsIgnored() {
         val f = FakeFactory()
         val memo = MapMemo("Pixel 7|63|abc", Memo(threads = 1, warmupMs = 41))
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertEquals(3, f.created.size) // measured again
         assertEquals(1, memo.writes)
         assertEquals(key, memo.key)
@@ -160,7 +159,7 @@ class ModelRuntimeTest {
     fun aMemoThatCanNoLongerBuildIsForgottenAndMeasuredAgain() {
         val f = FakeFactory(refuseThreads = setOf(1))
         val memo = MapMemo(key, Memo(threads = 1, warmupMs = 41))
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertEquals(1, memo.clears)
         assertEquals(2, ModelRuntime.intraOpThreads)
         assertEquals(2, memo.memo!!.threads)
@@ -170,7 +169,7 @@ class ModelRuntimeTest {
     fun aRefusedModelLeavesTheRuntimeNotReady() {
         // SHA-256 pin mismatch / unbuildable session: the factory answers null.
         val f = FakeFactory(refuseThreads = setOf(1, 2))
-        assertFalse(ModelRuntime.loadWith(model, f, MapMemo(), key))
+        assertFalse(ModelRuntime.loadWith(bytes, f, MapMemo(), key))
         assertFalse(ModelRuntime.isReady())
         assertEquals("", ModelRuntime.activeAssetPath)
         assertFalse(ModelRuntime.runLane(0))
@@ -180,7 +179,7 @@ class ModelRuntimeTest {
     fun whenLaneOneCannotBeBuiltLaneZeroIsClosedToo() {
         val f = FakeFactory(refuseLanes = setOf(1))
         val memo = MapMemo()
-        assertFalse(ModelRuntime.loadWith(model, f, memo, key))
+        assertFalse(ModelRuntime.loadWith(bytes, f, memo, key))
         assertFalse(ModelRuntime.isReady())
         assertNull(session(0))
         assertTrue(f.created.all { it.closed })
@@ -190,17 +189,17 @@ class ModelRuntimeTest {
     @Test
     fun aWarmUpThatThrowsMeansNoSession() {
         val f = object : SessionFactory {
-            override fun create(model: ByteBuffer, threads: Int, lane: ModelRuntime.Lane): LaneSession =
+            override fun create(bytes: ByteArray, threads: Int, lane: ModelRuntime.Lane): LaneSession =
                 FakeSession(lane, threads, 0, pinnedThrows = false, runThrows = true)
             override fun close() {}
         }
-        assertFalse(ModelRuntime.loadWith(model, f, MapMemo(), key))
+        assertFalse(ModelRuntime.loadWith(bytes, f, MapMemo(), key))
         assertFalse(ModelRuntime.isReady())
     }
 
     @Test
     fun thePinnedPathWritesStraightIntoTheLaneBuffer() {
-        assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
         assertTrue(ModelRuntime.runLane(1))
         assertEquals(101f, ModelRuntime.lanes[1].outputBuffer.get(0), 0f)
         assertEquals(0, session(1)!!.copyRuns)
@@ -208,7 +207,7 @@ class ModelRuntimeTest {
 
     @Test
     fun aRejectedPinnedOutputFallsBackToTheCopyPathForGood() {
-        assertTrue(ModelRuntime.loadWith(model, FakeFactory(pinnedThrows = true), MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(pinnedThrows = true), MapMemo(key, Memo(2, 30)), key))
         assertTrue(ModelRuntime.runLane(0))
         assertEquals(200f, ModelRuntime.lanes[0].outputBuffer.get(0), 0f)
         assertTrue(ModelRuntime.runLane(0))
@@ -219,7 +218,7 @@ class ModelRuntimeTest {
 
     @Test
     fun aFailedRunAnswersFalseInsteadOfThrowing() {
-        assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
         session(0)!!.runThrows = true
         assertFalse(ModelRuntime.runLane(0))
         assertTrue(ModelRuntime.runLane(1))
@@ -239,7 +238,7 @@ class ModelRuntimeTest {
     fun invalidateClosesBothLanesAndForgetsTheMemo() {
         val f = FakeFactory()
         val memo = MapMemo()
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         val s0 = session(0)!!
         val s1 = session(1)!!
         ModelRuntime.borrow()
@@ -249,7 +248,7 @@ class ModelRuntimeTest {
         assertNull(memo.memo)
         assertFalse(f.closed) // the tensors stay until shutdown
         // The next load measures again (no memo) and works.
-        assertTrue(ModelRuntime.loadWith(model, f, memo, key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, memo, key))
         assertTrue(ModelRuntime.isReady())
         assertEquals(2, memo.writes) // first load + the re-measure after the invalidate
         assertEquals(key, memo.key)
@@ -257,7 +256,7 @@ class ModelRuntimeTest {
 
     @Test
     fun invalidateWaitsForABusyLaneAndClosesNothingWhenItStaysBusy() {
-        assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
         // Another detector (the Proof Room) is mid-run on lane 1.
@@ -289,7 +288,7 @@ class ModelRuntimeTest {
     @Test
     fun invalidateTakesTheLocksInOneOrderSoTwoHealersCannotDeadlock() {
         repeat(20) {
-            assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
+            assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
             val results = BooleanArray(2)
             val a = Thread { results[0] = ModelRuntime.invalidate(null as MemoStore?, 2_000) }
             val b = Thread { results[1] = ModelRuntime.invalidate(null as MemoStore?, 2_000) }
@@ -304,7 +303,7 @@ class ModelRuntimeTest {
     @Test
     fun shutdownClosesTheSessionsAndTheTensors() {
         val f = FakeFactory()
-        assertTrue(ModelRuntime.loadWith(model, f, MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, MapMemo(key, Memo(2, 30)), key))
         assertTrue(ModelRuntime.shutdown())
         assertTrue(f.created.all { it.closed })
         assertTrue(f.closed)
@@ -315,7 +314,7 @@ class ModelRuntimeTest {
     @Test
     fun releaseIfIdleKeepsBorrowedSessions() {
         val f = FakeFactory()
-        assertTrue(ModelRuntime.loadWith(model, f, MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, f, MapMemo(key, Memo(2, 30)), key))
         ModelRuntime.borrow()
         assertTrue(ModelRuntime.releaseIfIdle())
         assertTrue(ModelRuntime.isReady())
@@ -337,35 +336,9 @@ class ModelRuntimeTest {
         // Lane 1 is tracked on its own.
         assertTrue(ModelRuntime.preparePadding(1, live))
         // A reload writes the warm-up pattern over every lane: everyone re-pads.
-        assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
+        assertTrue(ModelRuntime.loadWith(bytes, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
         assertNotNull(session(0))
         assertTrue(ModelRuntime.preparePadding(0, live))
         assertTrue(ModelRuntime.preparePadding(1, live))
-    }
-
-    /**
-     * 3.4.0 (#4): the model is memory-mapped, so the SHA-256 pin runs over a ByteBuffer. It must
-     * give the array digest for the same bytes and leave the shared buffer's position alone (every
-     * session and the pin read the same mapped buffer).
-     */
-    @Test
-    fun bufferDigestMatchesArrayDigestAndKeepsPosition() {
-        val bytes = ByteArray(100_000) { (it * 31 + 7).toByte() }
-        val file = java.io.File.createTempFile("sf-model", ".bin")
-        try {
-            file.writeBytes(bytes)
-            val mapped = java.io.RandomAccessFile(file, "r").use {
-                it.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, bytes.size.toLong())
-            }
-            val expected = ModelRuntime.sha256Hex(bytes)
-            assertEquals(expected, ModelRuntime.sha256Hex(mapped))
-            assertEquals(0, mapped.position())
-            assertEquals(expected, ModelRuntime.sha256Hex(mapped)) // twice: nothing was consumed
-            val direct = ByteBuffer.allocateDirect(bytes.size).put(bytes).also { it.flip() }
-            assertEquals(expected, ModelRuntime.sha256Hex(direct))
-            assertEquals(bytes.size, direct.remaining())
-        } finally {
-            file.delete()
-        }
     }
 }

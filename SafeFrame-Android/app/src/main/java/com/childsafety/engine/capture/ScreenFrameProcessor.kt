@@ -8,7 +8,6 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.media.Image
 import android.media.ImageReader
-import android.os.Handler
 import android.os.SystemClock
 import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.SafetyCascadeEngine
@@ -18,7 +17,6 @@ import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
-import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
@@ -41,9 +39,7 @@ class ScreenFrameProcessor(
     val screenHeight: Int,
     val densityDpi: Int,
     val policyEngine: PolicyEngine,
-    val overlayManager: SafetyOverlayManager,
-    // The ImageReader's callback handler: the held trailing frame (3.4.0) is woken on this thread.
-    private val captureHandler: Handler
+    val overlayManager: SafetyOverlayManager
 ) : ImageReader.OnImageAvailableListener {
 
     // Single-lane dispatcher: frames are strictly serialized, so release() only ever has to
@@ -87,21 +83,7 @@ class ScreenFrameProcessor(
     private var displayPolledAt = 0L
     @Volatile private var mapping: CaptureMapping? = null
 
-    // 3.4.0 (#3): the throttle keeps the newest frame it drops and hands it back when the interval
-    // ends (FrameThrottle), so a last change followed by a still screen is analysed. Monotonic
-    // time (SystemClock.uptimeMillis): the wake is a Handler delay on the same clock.
-    private val throttle = FrameThrottle<Image> { image ->
-        try { image.close() } catch (_: Throwable) {}
-    }
-    // Capture thread: the dueAt the wake is posted for (NO_WAKE: none), so a burst of dropped
-    // frames with the same deadline does not re-post it for each one.
-    private var scheduledWakeAt = NO_WAKE
-    private val trailingWake = Runnable {
-        try {
-            onTrailingWake()
-        } catch (_: Throwable) {
-        }
-    }
+    private var lastProcessTimestamp = 0L
 
     // Written on the ImageReader handler thread, read/written from coroutine workers:
     // must be volatile for cross-core visibility (ARMv9 weak memory model).
@@ -165,7 +147,7 @@ class ScreenFrameProcessor(
                 com.childsafety.engine.config.RemoteConfig.init(context)
                 if (!released) cascadeEngine.warmUp()
             } finally {
-                onLaneIdle()
+                markIdle()
             }
         }
     }
@@ -194,46 +176,6 @@ class ScreenFrameProcessor(
         }
     }
 
-    /**
-     * The lane finished a frame (or the warm-up): idle, and a frame held meanwhile (3.4.0) is
-     * handed to the capture thread. isProcessing is cleared before hasHeld is read, so a frame held
-     * just before is seen here or by its own timer, which then finds the lane free: never by neither.
-     */
-    private fun onLaneIdle() {
-        markIdle()
-        if (throttle.hasHeld) {
-            try {
-                captureHandler.post(trailingWake)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    /** Capture thread: (re)posts the wake for the held frame's deadline. */
-    private fun scheduleTrailingWake(now: Long) {
-        val due = throttle.dueAt
-        if (scheduledWakeAt == due) return
-        scheduledWakeAt = due
-        captureHandler.removeCallbacks(trailingWake)
-        captureHandler.postDelayed(trailingWake, maxOf(0L, due - now))
-    }
-
-    /** Capture thread: the held frame's deadline passed, or the lane turned idle. */
-    private fun onTrailingWake() {
-        scheduledWakeAt = NO_WAKE
-        if (!throttle.hasHeld) return
-        val now = SystemClock.uptimeMillis()
-        val busy = isProcessing
-        val image = throttle.takeDue(now, busy)
-        if (image == null) {
-            // Woken early: wait for the deadline. Busy: the lane wakes this when it is idle.
-            if (!busy) scheduleTrailingWake(now)
-            return
-        }
-        // Goes through every gate again (pause, watched apps, current interval) as a new frame.
-        handleFrame(image)
-    }
-
     override fun onImageAvailable(reader: ImageReader) {
         // 3.3.0: nothing thrown here may reach the capture thread's looper. An uncaught error
         // (an OutOfMemoryError while the phone is short of memory, a thread that cannot be
@@ -250,23 +192,15 @@ class ScreenFrameProcessor(
         } catch (e: Exception) {
             null
         } ?: return
-        handleFrame(image)
-    }
 
-    /** Capture thread: a new image, or the held one when it is due (3.4.0). Owns [image]. */
-    private fun handleFrame(image: Image) {
         if (isPaused || released) {
             try { image.close() } catch (e: Exception) {}
-            throttle.clear()
             return
         }
 
-        // The cascade is already processing a frame: no queue builds up. 3.4.0: the newest such
-        // frame is held for when the lane is free instead of closed (FrameThrottle).
+        // Drop immediately if cascade is already processing a frame to avoid queue buildup
         if (isProcessing) {
-            val tick = SystemClock.uptimeMillis()
-            throttle.offerWhileBusy(image, tick)
-            scheduleTrailingWake(tick)
+            try { image.close() } catch (e: Exception) {}
             return
         }
 
@@ -283,7 +217,6 @@ class ScreenFrameProcessor(
         val watched = isWatched(protection, foreground)
         if (!watched) {
             try { image.close() } catch (e: Exception) {}
-            throttle.clear()
             if (!gatedOut) {
                 gatedOut = true
                 overlayManager.clearAll()
@@ -305,16 +238,13 @@ class ScreenFrameProcessor(
             overlayManager.setPersistenceMs(maxOf(1000L, protection.frequency.minIntervalMs * 3 / 2))
         }
 
-        // Smooth adaptive FPS: a frame within the interval is not analysed now. 3.4.0: the newest
-        // one is held and analysed when the interval ends, unless a newer frame came first.
-        val tick = SystemClock.uptimeMillis()
-        if (!throttle.offer(image, tick, minFrameIntervalMs)) {
-            scheduleTrailingWake(tick)
+        if (now - lastProcessTimestamp < minFrameIntervalMs) {
+            // Drop frame to enforce smooth adaptive FPS
+            try { image.close() } catch (e: Exception) {}
             return
         }
 
         val bitmap = bufferPool.acquire()
-        val copyStart = System.nanoTime()
         val copied = try {
             copyImageToBitmap(image, bitmap)
         } catch (e: IllegalStateException) {
@@ -335,9 +265,8 @@ class ScreenFrameProcessor(
             bufferPool.release(bitmap)
             return
         }
-        StageTimes.live.record(StageTimes.COPY, System.nanoTime() - copyStart)
 
-        throttle.markAnalysed(tick)
+        lastProcessTimestamp = now
         val frameMapping = refreshMapping(now)
         if (!beginProcessing()) {
             bufferPool.release(bitmap)
@@ -377,7 +306,7 @@ class ScreenFrameProcessor(
                 if (!released) runCatching { failFrame(frameMapping) }
             } finally {
                 bufferPool.release(bitmap)
-                onLaneIdle()
+                markIdle()
             }
         }
     }
@@ -501,7 +430,6 @@ class ScreenFrameProcessor(
         }
         // Execute 3-Tier AI Cascade
         val cascadeResult = cascadeEngine.processFrame(bitmap, frameMapping)
-        val overlayStart = System.nanoTime()
 
         // Resolve Policy Rules against Detections: frame boxes onto the real display (absolute
         // plate coordinates) when the mapping is known, the old app-area scaling otherwise.
@@ -521,10 +449,6 @@ class ScreenFrameProcessor(
             blockTitle = if (policyDecision.isFullScreenBlocked) blockTitle else null,
             blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle
         )
-        // 3.4.0 (#2): policy + overlay update on the lane, for analysed frames only.
-        if (!cascadeResult.frameSkippedDueToNoChange) {
-            StageTimes.live.record(StageTimes.OVERLAY, System.nanoTime() - overlayStart)
-        }
 
         // The parent gets "Felnőtt tartalom a képernyőn · időpont" (never the image), at most
         // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well. A fail-closed cover
@@ -592,14 +516,6 @@ class ScreenFrameProcessor(
         scope.cancel()
         cascadeEngine.close()
         bufferPool.clear()
-
-        // 3.4.0: no wake after the stop; the held frame is closed on its own thread (the reader is
-        // usually closed already, which frees it anyway).
-        try {
-            captureHandler.removeCallbacks(trailingWake)
-            captureHandler.post { throttle.clear() }
-        } catch (_: Throwable) {
-        }
     }
 
     companion object {
@@ -622,8 +538,6 @@ class ScreenFrameProcessor(
         private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
         /** How often the real display size is re-read for the capture mapping (rotation). */
         private const val DISPLAY_POLL_MS = 500L
-        /** No trailing-frame wake is posted (3.4.0). */
-        private const val NO_WAKE = Long.MIN_VALUE
         /** One covered moment per this interval at most: a long scroll through one post counts once. */
         private const val COVERED_INTERVAL_MS = 30_000L
         /** Detection log app name when the phone has no usage access (2.6.0). */

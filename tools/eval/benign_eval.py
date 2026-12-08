@@ -196,100 +196,8 @@ def skin_ratio_32(px, x0, y0, x1, y1, grid=12):
     return -1.0 if gray > 0.70 * total else skin / total
 
 
-def is_chromatic_skin(r, g, b):
-    """SkinTone.isChromaticSkin (3.4.0)."""
-    chroma = max(r, g, b) - min(r, g, b)
-    if chroma < MIN_SKIN_CHROMA:
-        return False
-    y = (77 * r + 150 * g + 29 * b) >> 8
-    cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8)
-    cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8)
-    if y > 35 and 77 <= cb <= 140 and 133 <= cr <= 173:
-        return True
-    return y >= 160 and r + 5 >= g and g >= b and r - b >= 20 and 77 <= cb <= 127 and 129 <= cr <= 173
-
-
-def is_denoised_skin(r, g, b):
-    """SkinTone.isDenoisedSkin (3.4.0)."""
-    if is_chromatic_skin(r, g, b):
-        return True
-    y = (77 * r + 150 * g + 29 * b) >> 8
-    if y < 12:
-        return False
-    chroma = max(r, g, b) - min(r, g, b)
-    if chroma < 6 or chroma >= 48:
-        return False
-    if r >= g and r >= b:
-        if g >= b:
-            if y < 100 and chroma * 100 < r * 12:
-                return False
-            return 4 * chroma <= (g - b) * 60 <= 52 * chroma
-        cb = 128 + ((-43 * r - 85 * g + 128 * b) >> 8)
-        cr = 128 + ((128 * r - 107 * g - 21 * b) >> 8)
-        return 77 <= cb <= 140 and 132 <= cr <= 173
-    return False
-
-
-def skin_ratio_34(px, x0, y0, x1, y1, grid=12):
-    """SkinTone.ratioSkin (3.4.0, the app's default): luma-bucketed denoising for MST 1-2 and 9-10."""
-    w, h = x1 - x0, y1 - y0
-    if w <= 0 or h <= 0:
-        return -1.0
-    skin = gray = 0
-    c = [0, 0, 0]
-    sr = [0, 0, 0]
-    sg = [0, 0, 0]
-    sb = [0, 0, 0]
-    gp = [0, 0, 0]
-    wp = [0, 0, 0]
-    for j in range(grid):
-        py = y0 + ((2 * j + 1) * h) // (2 * grid)
-        for i in range(grid):
-            xx = x0 + ((2 * i + 1) * w) // (2 * grid)
-            r, g, b = (int(v) for v in px[py, xx])
-            if is_chromatic_skin(r, g, b):
-                skin += 1
-            else:
-                chroma = max(r, g, b) - min(r, g, b)
-                is_g = chroma < 16
-                if chroma < 48:
-                    y = (77 * r + 150 * g + 29 * b) >> 8
-                    idx = 0 if y < 100 else (1 if y < 165 else 2)
-                    c[idx] += 1
-                    sr[idx] += r
-                    sg[idx] += g
-                    sb[idx] += b
-                    if is_dark_skin(r, g, b) or is_light_skin(r, g, b):
-                        wp[idx] += 1
-                    elif is_g:
-                        gp[idx] += 1
-                elif is_g:
-                    gray += 1
-    for idx in range(3):
-        n = c[idx]
-        if n > 0:
-            mr, mg, mb = sr[idx] // n, sg[idx] // n, sb[idx] // n
-            hi = max(mr, mg, mb)
-            mc = hi - min(mr, mg, mb)
-            if is_denoised_skin(mr, mg, mb):
-                skin += n
-            elif wp[idx] * 2 >= n:
-                skin += wp[idx]
-                gray += gp[idx]
-            elif mc < 16 and (gp[idx] + wp[idx]) * 3 >= n:
-                gray += n
-            elif hi >= 120 and mc * 100 < hi * 17:
-                gray += n - wp[idx]
-                skin += wp[idx]
-            else:
-                gray += gp[idx]
-                skin += wp[idx]
-    total = grid * grid
-    return -1.0 if gray > 0.70 * total else skin / total
-
-
-SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32, "3.4": skin_ratio_34}
-skin_share = skin_ratio_34
+SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32}
+skin_share = skin_ratio_32
 # 3.2.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules.
 MIN_MASK_SCORE = 0.60
 
@@ -820,9 +728,9 @@ def main(argv=None):
     p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
-    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.4",
-                   help="current rules: 3.4 = the app's (70 %% skin-coloured share with 3.4.0 extreme-tone fix, 60 %% minimum score; default),"
-                        " 3.2 = 3.2.0-3.3.0 per-pixel skin rule, 3.1 = fair share, 2.5 = the old share (last two: 0.20/0.30, no score floor)")
+    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.2",
+                   help="current rules: 3.2 = the app's (70 %% skin-coloured share, 60 %% minimum score; default),"
+                        " 3.1 = fair share, 2.5 = the old share (both with the 0.20/0.30 minimums, no score floor)")
     p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
                    help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
     p.add_argument("--capture-scale", type=int, choices=[2, 3], default=2,
@@ -834,7 +742,7 @@ def main(argv=None):
     TILE_GEOMETRY = a.tile_geometry
     global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
-    if a.skin_rule in ("3.2", "3.4"):
+    if a.skin_rule == "3.2":
         MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.60
         SENSITIVE = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES: covered classes dropped
     else:
