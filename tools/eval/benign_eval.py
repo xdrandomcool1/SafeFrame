@@ -30,14 +30,6 @@ makes the script exit 1 when more images than that get a false mask with the cur
 
     python tools/eval/benign_eval.py --dir tools/eval/screens -n 0
     python tools/eval/benign_eval.py --dir tools/eval/screens --max-false-rate 0.10
-
-3.5.0 grid scheduler (--grid): every one of the 11 grid regions is also run alone, as the grid path
-does, and the script counts the screens that would switch the scheduler out of search mode (a region
-score >= 0.60) with the raw model score and with the post-filter score the app uses since ticket E.
-Seed 2026, 150 screens, capture scale 3: raw 4/150, post-filter 3/150 (the 3 screens where a grid
-region would mask a box).
-
-    python tools/eval/benign_eval.py --grid --capture-scale 3
 """
 import argparse
 import math
@@ -377,25 +369,6 @@ class SquashGeometry(Geometry):
 
 TILE_GEOMETRY = "letterbox"
 
-# 3.5.0 grid (GridRegions / GridGeometry): cells 0..7 = col * 4 + row, big tiles 8..10 = rows 1-2,
-# 2-3, 3-4. HOT_SCORE: GridScheduler.HOT_SCORE.
-GRID_CELLS, GRID_COUNT = 8, 11
-HOT_SCORE = 0.60
-
-
-def grid_rect(region, w, h):
-    """GridGeometry.bounds: region of a w x h frame in pixels; a landscape frame turns the grid."""
-    if region < GRID_CELLS:
-        col, row = divmod(region, 4)
-        l, r, t, b = col / 2, (col + 1) / 2, row / 4, (row + 1) / 4
-    else:
-        first = region - GRID_CELLS
-        l, r, t, b = 0.0, 1.0, first / 4, (first + 2) / 4
-    if h < w:
-        l, r, t, b = t, b, l, r
-    x0, y0 = round_half_up(l * w), round_half_up(t * h)
-    return x0, y0, max(round_half_up(r * w), x0 + 1), max(round_half_up(b * h), y0 + 1)
-
 
 class Detector:
     def __init__(self, model_path):
@@ -423,36 +396,16 @@ class Detector:
                 rect = (left, 0, left + tile_len, h)
             tw, th = rect[2] - rect[0], rect[3] - rect[1]
             g = SquashGeometry(tw, th) if (TILE_GEOMETRY == "squash" and tiles == 2 and vertical) else Geometry(tw, th)
-            self._run(frame, rect, g, cands)
+            content = frame.crop(rect).resize((g.dw, g.dh), Image.BILINEAR)
+            px = np.asarray(content, dtype=np.uint8)
+            canvas = np.full((INPUT, INPUT, 3), PAD, dtype=np.uint8)
+            canvas[g.pad_y:g.pad_y + g.dh, g.pad_x:g.pad_x + g.dw] = px
+            x = (canvas.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+            out = self.session.run(None, {self.input_name: x})[0][0]  # (22, 2100)
+            off_x, off_y = rect[0] / w, rect[1] / h
+            span_x, span_y = tw / w, th / h
+            self._collect(out, g, px, off_x, off_y, span_x, span_y, cands)
         return self._finish(cands), tiles
-
-    def detect_grid(self, frame):
-        """3.5.0 grid path (PreciseSpatialDetector.detectGridFrame): every one of the 11 regions run
-        alone, each into the cell's letterbox geometry. Returns one (cls, score, area, skin) list
-        per region, in GridRegions order."""
-        w, h = frame.size
-        c = grid_rect(0, w, h)
-        g = Geometry(c[2] - c[0], c[3] - c[1])
-        out = []
-        for region in range(GRID_COUNT):
-            cands = []
-            self._run(frame, grid_rect(region, w, h), g, cands)
-            out.append(self._finish(cands))
-        return out
-
-    def _run(self, frame, rect, g, cands):
-        """One model run on frame[rect] letterboxed with [g]; its candidates into [cands]."""
-        w, h = frame.size
-        tw, th = rect[2] - rect[0], rect[3] - rect[1]
-        content = frame.crop(rect).resize((g.dw, g.dh), Image.BILINEAR)
-        px = np.asarray(content, dtype=np.uint8)
-        canvas = np.full((INPUT, INPUT, 3), PAD, dtype=np.uint8)
-        canvas[g.pad_y:g.pad_y + g.dh, g.pad_x:g.pad_x + g.dw] = px
-        x = (canvas.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
-        out = self.session.run(None, {self.input_name: x})[0][0]  # (22, 2100)
-        off_x, off_y = rect[0] / w, rect[1] / h
-        span_x, span_y = tw / w, th / h
-        self._collect(out, g, px, off_x, off_y, span_x, span_y, cands)
 
     def _collect(self, out, g, px, off_x, off_y, span_x, span_y, cands):
         def box(col):
@@ -858,32 +811,6 @@ def real_screens(folder):
                 yield "real", im.convert("RGB")
 
 
-def grid_screen(regions, grid):
-    """Adds one screen's grid results (detect_grid) to the [grid] counters: per score kind, whether
-    some cell / big tile reaches HOT_SCORE and which kind a search sweep would switch on first."""
-    best = {"raw": [], "post": []}
-    masked = False
-    for dets in regions:
-        raw = post = 0.0
-        for cls, s, area, skin in dets:
-            raw = max(raw, s)
-            if decide_250(cls, s, area, skin) == "mask":
-                post = max(post, s)
-                masked = True
-        best["raw"].append(raw)
-        best["post"].append(post)
-    grid["masked"] += int(masked)
-    for score, values in best.items():
-        cell = any(v >= HOT_SCORE for v in values[:GRID_CELLS])
-        big = any(v >= HOT_SCORE for v in values[GRID_CELLS:])
-        grid[score + "_cell"] += int(cell)
-        grid[score + "_big"] += int(big)
-        grid[score + "_any"] += int(cell or big)
-        first = next((r for r, v in enumerate(values) if v >= HOT_SCORE), None)
-        if first is not None:
-            grid[score + ("_first_cell" if first < GRID_CELLS else "_first_big")] += 1
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("-n", type=int, default=150, help="number of generated images (default 150, 0 = none)")
@@ -902,9 +829,6 @@ def main(argv=None):
                    help="capture divisor: 2 = half resolution (the 2.4.0 setting, default), 3 = the app since 2.8.0")
     p.add_argument("--tile-geometry", choices=["letterbox", "squash"], default="letterbox",
                    help="squash = the 2.13.0-3.2.0 app bug (vertical tiles stretched to 320x320)")
-    p.add_argument("--grid", action="store_true",
-                   help="3.5.0: also run the 11 grid regions one by one and count false mode switches"
-                        " (a region score >= 0.60 in search mode) with the raw score and the post-filter score")
     a = p.parse_args(argv)
     global TILE_GEOMETRY
     TILE_GEOMETRY = a.tile_geometry
@@ -922,7 +846,6 @@ def main(argv=None):
     images_masked = {"2.4.0": Counter(), "2.5.0": Counter()}
     masks = {"2.4.0": Counter(), "2.5.0": Counter()}
     per_class = defaultdict(lambda: Counter())
-    grid = Counter()
     t0 = time.time()
     sources = [screens(a.n, a.seed)]
     if a.dir:
@@ -946,8 +869,6 @@ def main(argv=None):
         masks["2.5.0"][kind] += len(new)
         images_masked["2.4.0"][kind] += int(bool(old))
         images_masked["2.5.0"][kind] += int(bool(new))
-        if a.grid:
-            grid_screen(det.detect_grid(frame), grid)
         del screen, frame
     dt = time.time() - t0
 
@@ -973,18 +894,6 @@ def main(argv=None):
         print("Per class: masks with 2.4.0 -> kept by 2.5.0, dropped by the skin filter / the size rule")
         for name, c in sorted(per_class.items(), key=lambda kv: -kv[1]["2.4.0"]):
             print(f"  {name:<18} {c['2.4.0']:>4} -> {c['2.5.0']:>4}   skin {c['skin']:>4}   size {c['size']:>4}")
-    if a.grid:
-        print()
-        print("3.5.0 grid, every region alone (search order c1r1..c2r4, big 1-2, 2-3, 3-4). A false mode switch is")
-        print("a harmless screen where a region scores >= 0.60: a cell starts tracking, a big tile big-tile mode.")
-        for score in ("raw", "post"):
-            label = "raw model score" if score == "raw" else "post-filter score (size rule, skin filter...)"
-            any_i = grid[score + "_any"]
-            print(f"  {label}: {any_i}/{total} ({any_i / total:.1%}) screens switch"
-                  f" (a cell: {grid[score + '_cell']}, a big tile: {grid[score + '_big']});"
-                  f" first switch of a sweep: tracking {grid[score + '_first_cell']}, big-tile {grid[score + '_first_big']}")
-        g_i = grid["masked"]
-        print(f"  screens with a mask in some region: {g_i}/{total} ({g_i / total:.1%})")
     if imgs["real"]:
         r_i = images_masked["2.5.0"]["real"]
         print()

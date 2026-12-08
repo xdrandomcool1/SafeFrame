@@ -756,20 +756,8 @@ data class DetectionTuning(
      * 2 (default) = "2 of the last 3 frames"; 1 = only the previous frame, the 3.0.0 rule and the
      * kill switch `"confirmWindow": 1`. Held inside 1..[TemporalConfirm.MAX_WINDOW].
      */
-    val confirmWindow: Int = TemporalConfirm.DEFAULT_WINDOW,
-    /**
-     * 3.5.0: how the live screen is analysed. [SCHEDULER_TILES] (0, default; owner's decision
-     * 2026-12-08): the 3.4.0 path, the whole screen as one or two tiles every frame.
-     * [SCHEDULER_GRID] (1): one grid region per slot, chosen by [GridScheduler] (2 x 4 cells and
-     * three big tiles, hot-zone tracking), switched on per phone with `"scheduler": 1` in the
-     * relay's config.json for canary phones. Anything else takes the default. The Proof Room always
-     * uses the tile path (a photo is analysed whole).
-     */
-    val scheduler: Int = SCHEDULER_TILES
+    val confirmWindow: Int = TemporalConfirm.DEFAULT_WINDOW
 ) {
-    /** 3.5.0: whether a frame takes the grid path: live frames with [scheduler] on, never a photo. */
-    fun usesGrid(live: Boolean): Boolean = live && scheduler == SCHEDULER_GRID
-
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
     fun boost(app: String, cls: Int): Float {
         val b = appBoost[app] ?: return 0f
@@ -792,18 +780,12 @@ data class DetectionTuning(
             holdMaxMs = holdMaxMs.coerceIn(0L, MAX_HOLD_MS),
             ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE),
             skinRule = if (skinRule in SkinTone.RULE_STRICT..SkinTone.RULE_SKIN) skinRule else SkinTone.RULE_SKIN,
-            confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW),
-            scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_TILES
+            confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW)
         )
     }
 
     companion object {
         val DEFAULT = DetectionTuning()
-
-        /** 3.5.0 [scheduler]: the 3.4.0 whole-screen tile path (default). */
-        const val SCHEDULER_TILES = 0
-        /** 3.5.0 [scheduler]: the grid scheduler (canary phones, `"scheduler": 1`). */
-        const val SCHEDULER_GRID = 1
 
         /** 3.2.0: 0.70, the built-in skin minimum; the relay may lower it, never raise it. */
         const val MAX_MIN_SKIN = 0.70f
@@ -1116,16 +1098,12 @@ class TemporalConfirm(private val capacity: Int = 64) {
     private var curCount = 0
     private var curAt = 0L
 
-    /**
-     * Starts a frame analysed at [now]. Earlier frames more than [maxGapMs] ago do not confirm.
-     * 3.5.0: the grid path passes its region's revisit window ([RegionTemporal]); every other
-     * caller keeps [MAX_GAP_MS].
-     */
-    fun begin(now: Long, maxGapMs: Long = MAX_GAP_MS) {
+    /** Starts a frame analysed at [now]. */
+    fun begin(now: Long) {
         curCount = 0
         curAt = now
-        if (prevAt == Long.MIN_VALUE || now - prevAt > maxGapMs) prevCount = 0
-        if (prev2At == Long.MIN_VALUE || now - prev2At > maxGapMs) prev2Count = 0
+        if (prevAt == Long.MIN_VALUE || now - prevAt > MAX_GAP_MS) prevCount = 0
+        if (prev2At == Long.MIN_VALUE || now - prev2At > MAX_GAP_MS) prev2Count = 0
     }
 
     /**
