@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
@@ -124,7 +125,9 @@ class SafetyOverlayManager(private val context: Context) {
         if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock) return
 
         mainHandler.post {
+            val uiStart = System.nanoTime()
             applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+            StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
         }
     }
 

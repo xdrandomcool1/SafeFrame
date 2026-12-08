@@ -116,6 +116,7 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
   [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, 1 csempe])
   ```
   (`Csempe` from 2.5.0: tiles on the last frame / tiles allowed. From 2.12.0 the one-tile suffix reads "1 csempe"; the old "hővédelem" named the thermal guard, which 2.12.0 removed, §11.)
+  The line ends with `| Szakasz p50/p90 ms: Másol a/b, Pakol0 a/b, Pakol1 a/b, ORT0 a/b, ORT1 a/b, Utó a/b, Overlay a/b, UI a/b` (`-` = fewer than 5 samples): per-stage frame timing from `metrics/StageTimes.kt`, no allocation per frame. Stage meanings and the measuring procedure: docs/PERF_BASELINE.md.
 
 ---
 
