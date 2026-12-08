@@ -2,8 +2,8 @@
 
 Szülői felügyelet Androidra, ami nem kémkedik: **AI képernyővédelem**, ami a telefonon fut és fekete négyzettel takarja el a felnőtt tartalmat bármelyik app felett, időkeret, családi megállapodás, időkérések, jelzések és a gyerek helyzete. Egy Android app két szereppel: a gyerek telefonja és a szülő telefonja, végponttól végpontig titkosítva. A szülőnek [iPhone app](SafeFrame-iOS-Parent/README.md) is van.
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.5.0-blue.svg?style=flat)](#kiadás)
-[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.18.0-blue.svg?style=flat)](#kiadás)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.1.1-blue.svg?style=flat)](#kiadás)
+[![Relé](https://img.shields.io/badge/Rel%C3%A9-1.17.2-blue.svg?style=flat)](#kiadás)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 
@@ -34,7 +34,7 @@ A „Mit lát a SafeFrame?” oldalon a gyerek mindig megnézheti, mit lát a sz
 2. A gyerek telefonja ehhez elküldi az appjai listáját (csak a nevüket). A választás titkosítva megy vissza.
 3. Az Android csak a gyerek telefonján engedi a képernyő elemzését: ott értesítés és egy kártya a „Ma” oldalon nyitja meg a rendszer ablakát („Indítás most”). Újraindítás után újra kéri.
 4. A kiválasztott appokban a modell (SafeFrame Vision: NudeNet 320n alapú, AGPL-3.0; FP32, 320×320, 2.11.0-tól minden telefonon ugyanaz) a beállított gyakorisággal nézi a képernyőt, és ha felnőtt tartalmat lát, fekete négyzetet tesz rá. Más appokban semmit nem néz, és a takarás azonnal eltűnik.
-5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar (3.2.0-tól csak a 70%-nál bőrszínűbb doboz takar, 0,60 alatti pontszámnál soha); a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. A magas (vagy széles) képernyőt két átfedő csempében elemzi; 2.13.0-tól a két csempe párhuzamosan fut, két modell-példányon. 2.12.0 óta nincs hőmérséklet-kapu: mindig mindkét csempe fut (csak a távoli beállítás korlátozhatja egyre), az akku hőmérsékletét a „Ma” oldal és a teljesítménynapló mutatja.
+5. 2.5.0-tól a takarás előtt két ellenőrzés fut: ahol a dobozban alig van bőr (póló, felső, ruha), ott nem takar (3.1.0-tól igazságosabb bőrszűrővel, amely a legvilágosabb és legsötétebb bőrtónusokat is felismeri); a képernyő 1%-ánál kisebb dobozra (szöveg, ikon, bélyegkép) magasabb pontszám kell. A magas (vagy széles) képernyőt két átfedő csempében elemzi; 2.13.0-tól a két csempe párhuzamosan fut, két modell-példányon. 2.12.0 óta nincs hőmérséklet-kapu: mindig mindkét csempe fut (csak a távoli beállítás korlátozhatja egyre), az akku hőmérsékletét a „Ma” oldal és a teljesítménynapló mutatja.
 6. 2.6.0-tól a gyenge találatot csak megerősítés után takarja (egy képkockás téves riasztás nem villan fel), 3.1.0-tól elég, ha a két előző elemzett képkocka egyikén ott volt ugyanaz a testrész; az erős találatot azonnal. A szülő a gyerek telefonján hiányzó használati hozzáférésről figyelmeztetést kap.
 7. Ha a védelem használat közben leáll, a szülő jelzést kap, a gyerek telefonja pedig újra kéri az engedélyt. 3.0.0-tól akkor is szól, ha a telefont feloldás után védelem nélkül használják (2 perc bekapcsolt képernyő után, egy leállásról csak egyszer).
 8. 2.7.0-tól a takarásról testrészenként dönt (egy erős „has” doboz nem nyelhet el egy átfedő csupasz nemi szervet), a hosszú, vékony doboz (szövegsor, banner) nem takar, a görgetett kép is megerősíti a gyenge találatot, és ha a képernyő nagy része takarva lenne, egy teljes takarás jön. Energiatakarékos módban és alacsony akkunál nincs mozgás közbeni gyorsítás.
@@ -58,27 +58,10 @@ Részletek: [GEMINI.md](GEMINI.md) §3 és §11, [ARCHITECTURE.md](docs/ARCHITEC
 
 Lépésenként: [RUNBOOK.md](docs/RUNBOOK.md) („Canary release”, „Remote config”, „Detection log”).
 
-## Újdonságok a 3.5.0-ban (relé 1.18.0)
+## Újdonságok a 3.1.1-ben (relé 1.17.2)
 
-- **Rácsos ütemező, alapból kikapcsolva (`scheduler: 0`):** bekapcsolva a képernyő 2 × 4 cellára és 3 kétsoros nagy csempére oszlik, és minden elemzés egy régiót néz meg; ahol takarandót talál, oda gyakrabban tér vissza. Kikapcsolva minden telefon pontosan a 3.4.0-s utat használja.
-- **Távoli kapcsoló:** a relé `config.json`-jában `"scheduler": 1` kapcsolja be a canary telefonokon, `0` vagy a mező törlése kapcsolja vissza, új APK nélkül. Előbb a relé 1.18.0-t kell telepíteni.
-- **Mért ár (szimuláció, telefon nélkül):** görgetéskor feleannyi modellfutás, de egy új tartalom legkésőbb 2,2 mp alatt kerül elemzésre 5 FPS-en (3.4.0: 0,2 mp), követés közben 5,6 mp, nagycsempés módban 6,4 mp. Szélesebb bekapcsolás előtt még javítandó a gyenge találatok megerősítése lassuló képkockasebességnél. [docs/CHANGES_3.5.0.md](docs/CHANGES_3.5.0.md)
-
-## Újdonságok a 3.4.0-ban (csak app, relé nem változott)
-
-- **Gyorsabb elemzés:** az ONNX Runtime 1.17.0-ról 1.23.2-re frissült, a modellfájl memóriába van leképezve. PC-n a kétsávos futás p50 ideje −15%, p90 ideje −18%, a kimenet bitre azonos. A csempe-előkészítés (`TilePack`) 5–9 ms-ról 0,5–0,65 ms-ra gyorsult. Az APK 5,4 MB-tal nagyobb.
-- **Az utolsó képkocka nem marad ki:** a `FrameThrottle` a legfrissebb eldobott képkockát is elemzi, amikor az intervallum lejár vagy a sáv felszabadul.
-- **Igazságosabb bőrszűrő a legvilágosabb és legsötétebb tónusoknál:** a 90%-ban bőrszínű dobozok téves eldobása zajos képnél 66–97%-ról 0–3%-ra csökkent; a ruha továbbra sem takar.
-- **Mérés:** szakaszonkénti idő a `[PerfMetrics]` sorban, `tools/eval/accuracy_diff.py`. Az INT8 modellt kipróbáltuk, FP32 marad ([docs/INT8_DECISION.md](docs/INT8_DECISION.md)). Telefonos mérés még nincs. [docs/CHANGES_3.4.0.md](docs/CHANGES_3.4.0.md)
-
-## Újdonságok a 3.3.0-ban
-
-- **A takarás pontos helyre kerül**, fekvő képernyőn is (a lapok eddig elcsúsztak vagy nem fedtek). A csempe újraelemzése kimarad, ha csak a képernyő másik fele mozog.
-- **A modell nem állhat le csendben:** minden futásnak 2 mp a korlátja, 8 mp elemzés nélkül teljes takarás jön, a váratlan hibák nem állítják le az appot, és kilövés után az „engedélyezd újra” értesítés azonnal megjelenik. [docs/CHANGES_3.3.0.md](docs/CHANGES_3.3.0.md)
-
-## Újdonságok a 3.2.0-ban
-
-- Csak akkor takar, ha a doboz több mint 70%-a bőrszínű, és 0,60 alatti pontszámú dobozt soha nem takar; a fedett testrész-osztályok (ruha, fehérnemű, fürdőruha) nem takarnak. [docs/CHANGES_3.2.0.md](docs/CHANGES_3.2.0.md)
+- **3.1.0 viselkedés visszaállítása (`versionCode` 82, Wear `1082`):** a tulajdonos a 3.1.0 kiadást ítélte a legjobb buildnek, ezért a `main` ág visszaáll a 3.1.0 app- és detektálási viselkedésére, a weboldal-fejlesztések (relé 1.17.2, 1080p promófilm, `/demo`, GYIK) megtartásával.
+- **Az újabb fejlesztések (3.2.0–3.5.0, relé 1.18.0) a `develop` ágon élnek.** Új funkciók a `develop` ágra mennek, a `main` csak tulajdonos által jóváhagyott kiadásokat kap ([CONTRIBUTING.md](CONTRIBUTING.md)). [docs/CHANGES_3.1.1.md](docs/CHANGES_3.1.1.md)
 
 ## Újdonságok a relé 1.15.0–1.17.2-ben (weboldal)
 
@@ -241,9 +224,10 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: app **3.5.0** (versionCode 81), relé 1.18.0, iOS szülő 1.7.0. A Wear OS app **2.15.0** (versionCode 1067).
-- **Éles állapot** (2026-12-08): a GitHub-kiadás a v3.4.0; a telefonokra a relé admin oldaláról megy ki, ezért az éles stabil verziót a [safeframe.csg.technology](https://safeframe.csg.technology) mutatja. Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
-- Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `main`-re, ha a telefonon is bevált.
+- **`main`**: app **3.1.1** (versionCode 82), Wear OS **3.1.1** (versionCode 1082), relé 1.17.2, iOS szülő 1.7.0. Csak a tulajdonos által jóváhagyott kiadások kerülnek ide.
+- **`develop`**: újabb fejlesztések (3.2.0–3.5.0+, relé 1.18.0+). Minden új funkció erre az ágra készül ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Éles állapot** (2026-12-08): a telefonokra a relé admin oldaláról megy ki az app, ezért az éles stabil verziót a [safeframe.csg.technology](https://safeframe.csg.technology) mutatja. Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
+- Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `develop` ágra; a `main` ágra csak tulajdonos által jóváhagyott kiadás kerül.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
 ## Fejlesztés

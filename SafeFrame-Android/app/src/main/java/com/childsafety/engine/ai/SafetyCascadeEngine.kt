@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.childsafety.engine.metrics.PerformanceMonitor
-import com.childsafety.engine.metrics.StageTimes
 
 /**
  * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
@@ -15,12 +14,6 @@ class SafetyCascadeEngine(
     val changeDetector: ChangeDetector = ChangeDetector(),
     val spatialDetector: PreciseSpatialDetector = PreciseSpatialDetector(context)
 ) {
-    init {
-        // Tile reuse (after 3.2.0): the detector asks the change detector whether a tile moved
-        // since its lane's last model run (TileReuse in DetectionMath.kt).
-        spatialDetector.tileChanges = changeDetector
-    }
-
     private var lastInferenceLatencyMs: Long = 5L
 
     private var lastDetections: List<DetectedObject> = emptyList()
@@ -198,10 +191,9 @@ class SafetyCascadeEngine(
     }
 
     /**
-     * Evaluates a frame through the fast AI cascade. [mapping]: where the screen sits in this frame
-     * (null = the whole frame); a rotated screen is analysed on its own band (CaptureMapping).
+     * Evaluates a frame through the fast AI cascade.
      */
-    fun processFrame(frameBitmap: Bitmap, mapping: CaptureMapping? = null): CascadeEvaluationResult {
+    fun processFrame(frameBitmap: Bitmap): CascadeEvaluationResult {
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
@@ -210,16 +202,10 @@ class SafetyCascadeEngine(
         // a video player used to re-run the model on every frame because one block moved a little.
         changeDetector.hasChanged(frameBitmap)
         val changeScore = changeDetector.lastScore
-        // 3.5.0: on the grid path a strong change makes every part of the screen due again.
-        if (changeDetector.lastFrameChangedStrongly) spatialDetector.markScreenChanged()
 
         // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
         // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
-        // 3.5.0: likewise while the grid has not yet looked at every part of a changed screen
-        // (one region per slot: a still screen would otherwise get one region every 4 s).
-        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation &&
-            !spatialDetector.sweepPending
-        ) {
+        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation) {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
@@ -238,7 +224,6 @@ class SafetyCascadeEngine(
         // nothing for the model to find, so it is not run; the result is the same as a clean frame.
         if (changeDetector.lastFrameBlank) {
             memory.clear()
-            spatialDetector.onBlankFrame()
             lastDetections = emptyList()
             lastClassification = NO_CLASSIFICATION
             lastRealScanTimestampMs = System.currentTimeMillis()
@@ -252,12 +237,11 @@ class SafetyCascadeEngine(
         }
 
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
-        val spatialResult = spatialDetector.detect(frameBitmap, mapping)
+        val spatialResult = spatialDetector.detect(frameBitmap)
         // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
         // plate is on them, the content around it is unchanged and the hold time has not passed
         // (PlateMemory). A failed run leaves the memory alone (the last detections are kept).
         val tuning = DetectionTuning.current
-        val memoryStart = System.nanoTime()
         val detections = when {
             spatialResult.inferenceFailed -> spatialResult.detections
             tuning.holdMaxMs <= 0L -> {
@@ -277,12 +261,6 @@ class SafetyCascadeEngine(
                     sampleFrame = null
                 }
             }
-        }
-
-        // 3.4.0 (#2): the post stage = the detector's merge/NMS/mask rules + the plate memory.
-        val detectorPost = spatialDetector.lastPostNanos
-        if (!spatialResult.inferenceFailed && detectorPost >= 0L) {
-            StageTimes.live.record(StageTimes.POST, detectorPost + (System.nanoTime() - memoryStart))
         }
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }

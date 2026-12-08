@@ -50,9 +50,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 ### A. Model Asset (one model on every phone, v2.11.0)
 - **The only model:** `models/safeframe_vision_320.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
 - **Name and origin:** "SafeFrame Vision" is the app's name for NudeNet 320n (Ultralytics YOLOv8 export). Only the file name changed; the bytes and SHA-256 are the same. The model is AGPL-3.0 (its own ONNX metadata): keep `assets/licenses/MODEL-NOTICE.txt`, `assets/licenses/AGPL-3.0.txt`, the metadata and the attribution on the Integrity screen.
-- **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with the app's ORT, 1.23.2 since 3.4.0), never as a second file or a race.
-- **Runtime (3.4.0):** `onnxruntime-android` 1.23.2 (was 1.17.0; minSdk 24 vs the app's 29). The model is memory-mapped from the uncompressed APK entry and handed to `createSession(ByteBuffer)` (the 12 MB `ByteArray` heap copy is gone); the SHA-256 pin runs on the mapped bytes. Why 1.23.2 and not the newest 1.3x: from 1.24 the native library roughly doubles (arm64 `libonnxruntime.so` 19 MB at 1.23.2, 36 MB at 1.32.0) with no PC speed gain over 1.23.2; outputs bit-identical to 1.17.0 on the bench inputs (docs/CHANGES_3.4.0.md).
-- **Execution providers (3.4.0, #5):** NNAPI off (deprecated from Android 15). XNNPACK **off** in every shipped build; `-Pxnnpack=true` makes an A/B test build (`BuildConfig.XNNPACK`, own thread memo). Its thread pool is separate from ORT's, so its `intra_op_num_threads` gets the same measured 1/2; with SEQUENTIAL execution only one pool works at a time. Measured with the app's exact options (`OrtSessionOptions`, androidTest `OrtEpBenchTest`, two lanes in parallel, 2 × 200 pairs) on the x86_64 emulator (4 vCPU, ORT 1.23.2): CPU EP pair p50 76–93 ms / p90 153–183 ms, XNNPACK +50 % p50 / +75–79 % p90 slower; outputs agree (class scores max |diff| 1.8e-7, boxes 2.1e-4 px). The PC Python wheels have no XNNPACK EP. Turn it on only if an owner phone shows ORT p90 −15 % or better with no warmer battery (the `ORT0`/`ORT1` stages of `[PerfMetrics]`, docs/PERF_BASELINE.md).
+- **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with ORT 1.17.0), never as a second file or a race.
 - **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
 - **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90 and battery temperature on a canary before a full release (docs/RUNBOOK.md "Single model"). Since 2.12.0 there is no thermal guard — nothing slows the phone down for you, so read these numbers deliberately.
@@ -72,7 +70,6 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
 - **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/CHANGES_2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/CHANGES_2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
-- **Tile pack (3.4.0, #6):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The 3.3.0 loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
 
 ### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)
 - **Active Motion / Scrolling:** Target **5 FPS** (`minFrameIntervalMs = 200ms`).
@@ -119,7 +116,6 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
   [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, 1 csempe])
   ```
   (`Csempe` from 2.5.0: tiles on the last frame / tiles allowed. From 2.12.0 the one-tile suffix reads "1 csempe"; the old "hővédelem" named the thermal guard, which 2.12.0 removed, §11.)
-  From 3.2.0 the line ends with `| Csempe-újra: N%` (§ tile reuse); from 3.4.0 after that `| Szakasz p50/p90 ms: Másol a/b, Pakol0 a/b, Pakol1 a/b, ORT0 a/b, ORT1 a/b, Utó a/b, Overlay a/b, UI a/b` (`-` = fewer than 5 samples): per-stage frame timing from `metrics/StageTimes.kt`, no allocation per frame. Stage meanings and the measuring procedure: docs/PERF_BASELINE.md.
 
 ---
 
@@ -653,75 +649,17 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
   XNNPACK default, rotation/inversion recall not measurable without explicit images (never
   collected, downloaded or generated). No phone measurement yet.
 
-## 31. 70 % skin, no box under 60 % (v3.2.0, owner's request)
+## 31. Restore 3.1.0 on main (v3.1.1, versionCode 82, Wear 1082, relay 1.17.2)
 
-Full list: docs/CHANGES_3.2.0.md. Class threshold table, size/shape rules, model, letterbox, tiles,
-threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
+Full note: docs/CHANGES_3.1.1.md.
 
-- **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
-  `PreciseSpatialDetector.finish()` raise every class threshold to 0.60 before the size rule, the
-  temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged.
-- **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`, 3.4.0 #9 `isChromaticSkin` /
-  `isDenoisedSkin`; default `skinRule` 3 = `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70,
-  `MAX_MIN_SKIN` 0.70): only skin samples count for the box, so clothing of any non-skin colour,
-  gray and undecided samples count against it; mostly gray = -1 = mask kept. Since 3.4.0 (#9),
-  `ratioSkin` counts chromatic skin immediately (`isChromaticSkin`) and averages low-chroma samples
-  (< 48) in three luma buckets (stack primitives only, zero allocation) so σ = 7 sensor noise no
-  longer drops Monk Skin Tone 1–2 and 9–10 (`isDenoisedSkin`); clothing with skin at the neck still
-  drops. Skin-coloured fabric is skin by colour. `skinRule` 2 / 1 and a lower `minSkin` from the
-  relay restore 3.1.0 / 3.0.0.
-- **No covered classes** (`MaskRules.MASKED_CLASSES` = 2, 3, 4, 5, 6, 13, 14; owner's decision):
-  covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
-  masked. Underwear and swimwear are not masked either. No switch.
+- **Behaviour:** exact 3.1.0 app, detector, skin filter (`SkinTone.ratioFair` + `isDarkSkin`),
+  "2 of the last 3" `TemporalConfirm`, per-class thresholds, and eval tools. Phones already on
+  3.5.0 (`versionCode` 81) refuse a downgrade, so 3.1.1 uses `versionCode` 82 (Wear `1082`).
+- **Relay (`1.17.2`):** keeps all website work on `main` (1080p landing page film, `/demo`
+  interactive emulator, FAQ, README/RUNBOOK updates) and serves the 1.16.0 remote config fields
+  (`skinRule`, `confirmWindow`) without the 1.18.0 `scheduler` field.
+- **Branching (`CONTRIBUTING.md`):** 3.2.0–3.5.0+ (70 % skin, 0.60 floor, covered-class removal,
+  3.3.0/3.4.0, 3.5.0 grid scheduler, relay 1.18.0) live on branch `develop`. New feature work
+  targets `develop`; `main` only receives owner-approved releases.
 
-## 32. Real-display plates, tile reuse, no silent stop (v3.3.0, owner's request)
-
-Full list: docs/CHANGES_3.3.0.md. Owner decisions (thresholds, 0.60 floor, size rule, 70 % skin,
-masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wire or relay change.
-
-- **`CaptureMapping`**: boxes go from the capture frame to the real display before the plates are
-  laid out; in landscape only the screen's band of the portrait capture is tiled.
-- **Tile reuse** (`TileReuse`, `ChangeDetector.markAnalysed` / `changedSince`, per-lane keyframes):
-  a still tile keeps its lane's candidates for at most 4 s; never both lanes, a one-tile frame, a
-  pending weak box or a Proof Room photo. `[PerfMetrics]` ends with `Csempe-újra: N%`.
-- **ONNX session**: batch/height/width pinned with `setSymbolicDimensionValue` (same file).
-- **Bounded single tile** (`LaneWorkers.runOne`): no tile runs inline any more; a stuck run fails
-  closed after 2 s instead of stopping the analysis.
-- **Fail-closed cover** (`PolicyEngine.FAIL_CLOSED_BLOCK_MS` = 8 s): no analysed frame for that long
-  covers the whole screen until one is analysed; `PolicyDecision.failClosed` keeps it out of the
-  covered count and the parent's signals.
-- **No silent process death**: `ScreenFrameProcessor` (capture thread and frame lane), the model
-  loader thread and the overlay's main-thread update catch `Throwable`; a thrown frame is a failed
-  analysis (`failFrame`). A sticky restart of `UsageGuardService` (null intent = the process was
-  killed) shows the capture reminder at once.
-
-## 33. Grid scheduler with hot-zone tracking, shipped OFF (v3.5.0, relay 1.18.0)
-
-Full list: docs/CHANGES_3.5.0.md. Owner's decision (2026-12-08): default `scheduler: 0`, the 3.4.0
-tile path; `"scheduler": 1` in the relay's config.json (relay 1.18.0+) turns the grid on for canary
-phones, `0` or no field turns it off again without an APK. Thresholds, 0.60 floor, 70 % skin,
-masked classes, model, 320 input, 2 threads, frame rates and the fail-closed cover are unchanged.
-
-- **Regions** (`GridRegions`, core; `GridGeometry`, app): 8 cells (2 columns x 4 rows) and 3 big
-  tiles (full-width bands of rows 1-2, 2-3, 3-4), each scaled to 320x320 and run on lane 0 through
-  `LaneWorkers.runOne` (2 s bounded join, fail closed). A landscape band turns the grid.
-- **`GridScheduler`** (core, pure, injected clock, no allocation): search = c1r1..c2r4, big 1-2,
-  2-3, 3-4 (11 slots). A cell result >= `HOT_SCORE` (0.60) starts tracking: hot cells take every
-  2nd slot, the background rounds give each neighbour of a hot cell a run every 2 rounds and every
-  other region every 4; 10 misses in a row cool a cell down. A big-tile hit in search starts
-  big-tile mode: the big tiles in turn, every 4th slot a cell (`BIG_CELL_EVERY_SLOTS`). 60 s
-  without a hit anywhere returns to search at c1r1. `revisitSlots` gives each region's revisit bound.
-- **Score that counts** (`RegionHotScore`): the best candidate `MaskRules.decide` would mask
-  (before the temporal check), never the raw model score.
-- **State per region**: `RegionBoard` keeps each region's boxes until it is analysed again (a new
-  look replaces boxes lying fully inside it); `RegionTemporal` keeps "2 of the last 3" per region
-  with a window of the revisit bound x slot interval (slot capped at 2 s, never under 4.5 s).
-- **`GridSweep`**: a strong change marks all 11 regions due; the cascade skips its still-screen
-  cache (`sweepPending`) until each was analysed; a flat frame clears it.
-- **Switching** (`DetectionTuning.scheduler`, clamped to 0/1; `usesGrid(live)`): a path switch, an
-  app change or a stop resets the grid state. The Proof Room never takes the grid.
-- `[PerfMetrics]` ends with `Rács: keres|követ|nagy, forró N, kör Nms` (`Rács: ki` on tiles).
-- Simulated (Python port of the scheduler, no phone): worst unmasked window 2.2 s search, 5.6 s
-  tracking, 6.4 s big-tile mode at 5 FPS (3.4.0: 0.2 s); model runs −50 % when scrolling.
-  Known open: the confirm window uses the last slot interval, so it is too short when the frame
-  rate drops (weak boxes only); fix before a wide rollout.

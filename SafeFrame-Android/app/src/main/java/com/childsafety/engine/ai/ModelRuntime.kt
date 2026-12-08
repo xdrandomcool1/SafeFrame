@@ -10,7 +10,6 @@ import com.childsafety.engine.BuildConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -134,20 +133,6 @@ object ModelRuntime {
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    /** The same digest over [model]'s remaining bytes; [model]'s position is left untouched. */
-    fun sha256Hex(model: ByteBuffer): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        md.update(model.duplicate())
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    /**
-     * 3.4.0 (#4): the model the sessions were built from (a read-only map of the APK asset). Kept
-     * referenced while any lane holds a session, so the mapping can never be unmapped by the GC
-     * under the runtime; it is file-backed page cache, not Java heap.
-     */
-    private var modelBuffer: ByteBuffer? = null
-
     /** Marks that a detector is using the session (so [releaseIfIdle] leaves it alone). */
     @Synchronized
     fun borrow() {
@@ -230,8 +215,8 @@ object ModelRuntime {
                 }
                 val f = factory ?: OrtSessionFactory.create() ?: return@synchronized
                 factory = f
-                val model = readModel(context) ?: return@synchronized
-                loaded = loadLocked(model, f, PrefsMemoStore(appContext), memoKey())
+                val bytes = readModelBytes(context) ?: return@synchronized
+                loaded = loadLocked(bytes, f, PrefsMemoStore(appContext), memoKey())
             }
         }
         return loaded
@@ -241,7 +226,7 @@ object ModelRuntime {
      * Test entry point (ModelRuntimeTest): the same load as [ensureLoaded] with a fake ORT
      * binding and memo store, under the same locks.
      */
-    internal fun loadWith(model: ByteBuffer, f: SessionFactory, memo: MemoStore, key: String): Boolean {
+    internal fun loadWith(bytes: ByteArray, f: SessionFactory, memo: MemoStore, key: String): Boolean {
         var loaded = false
         withAllLaneLocks(LOCK_TIMEOUT_MS) {
             synchronized(this) {
@@ -250,22 +235,22 @@ object ModelRuntime {
                     return@synchronized
                 }
                 factory = f
-                loaded = loadLocked(model, f, memo, key)
+                loaded = loadLocked(bytes, f, memo, key)
             }
         }
         return loaded
     }
 
     /** Caller holds both lane locks and the monitor. */
-    private fun loadLocked(model: ByteBuffer, f: SessionFactory, memoStore: MemoStore, key: String): Boolean {
+    private fun loadLocked(bytes: ByteArray, f: SessionFactory, memoStore: MemoStore, key: String): Boolean {
         lanes.forEach {
             fillWarmupPattern(it.inputBuffer)
             it.paddedFor = null // the warm-up pattern overwrote every detector's padding
         }
         val memo = try { memoStore.read(key) } catch (t: Throwable) { null }
         if (memo != null) {
-            if (buildLanes(f, model, memo.threads)) {
-                adoptState(memo.threads, memo.warmupMs, model)
+            if (buildLanes(f, bytes, memo.threads)) {
+                adoptState(memo.threads, memo.warmupMs)
                 return true
             }
             // The remembered setup can no longer run (damaged file, OS/driver change): forget it
@@ -273,7 +258,7 @@ object ModelRuntime {
             closeAllLanes()
             try { memoStore.clear() } catch (_: Throwable) { }
         }
-        return measureAndBuild(f, memoStore, key, model)
+        return measureAndBuild(f, memoStore, key, bytes)
     }
 
     /**
@@ -354,13 +339,13 @@ object ModelRuntime {
      * what keeps the phone cool. Measurement sessions are bound to lane 0's tensors (not yet in
      * use); the winning session is adopted as lane 0 as-is, lane 1 is built with the same options.
      */
-    private fun measureAndBuild(f: SessionFactory, memoStore: MemoStore, key: String, model: ByteBuffer): Boolean {
+    private fun measureAndBuild(f: SessionFactory, memoStore: MemoStore, key: String, bytes: ByteArray): Boolean {
         val probe = lanes[0]
         var best: LaneSession? = null
         var bestThreads = 2
         var bestMs = Long.MAX_VALUE
 
-        val two = f.create(model, 2, probe)
+        val two = f.create(bytes, 2, probe)
         if (two != null) {
             probe.usePinnedOutput = true
             val ms = warmUp(probe, two, timed = true)
@@ -371,7 +356,7 @@ object ModelRuntime {
             }
         }
         val bestPinned = probe.usePinnedOutput
-        val one = f.create(model, 1, probe)
+        val one = f.create(bytes, 1, probe)
         if (one != null) {
             probe.usePinnedOutput = true
             val ms = warmUp(probe, one, timed = true)
@@ -387,27 +372,27 @@ object ModelRuntime {
         val winner = best ?: return false
         // Lane 0 keeps the measured winner (already bound and warmed); lane 1 joins it.
         probe.session = winner
-        if (!buildLane(f, model, bestThreads, lanes[1])) {
+        if (!buildLane(f, bytes, bestThreads, lanes[1])) {
             closeAllLanes()
             return false
         }
-        adoptState(bestThreads, bestMs, model)
+        adoptState(bestThreads, bestMs)
         try { memoStore.write(key, Memo(bestThreads, bestMs)) } catch (_: Throwable) { }
         return true
     }
 
     /** Builds both lanes with the remembered thread count (memo hit; each lane warms once). */
-    private fun buildLanes(f: SessionFactory, model: ByteBuffer, threads: Int): Boolean {
-        if (!buildLane(f, model, threads, lanes[0])) return false
-        if (!buildLane(f, model, threads, lanes[1])) {
+    private fun buildLanes(f: SessionFactory, bytes: ByteArray, threads: Int): Boolean {
+        if (!buildLane(f, bytes, threads, lanes[0])) return false
+        if (!buildLane(f, bytes, threads, lanes[1])) {
             closeAllLanes()
             return false
         }
         return true
     }
 
-    private fun buildLane(f: SessionFactory, model: ByteBuffer, threads: Int, lane: Lane): Boolean {
-        val s = f.create(model, threads, lane) ?: return false
+    private fun buildLane(f: SessionFactory, bytes: ByteArray, threads: Int, lane: Lane): Boolean {
+        val s = f.create(bytes, threads, lane) ?: return false
         lane.usePinnedOutput = true
         lane.session = s
         if (warmUp(lane, s, timed = false) < 0) {
@@ -419,39 +404,43 @@ object ModelRuntime {
     }
 
     /**
-     * 3.4.0 (#4): [MODEL_ASSET] as a read-only memory map of the APK entry.
+     * Reads [MODEL_ASSET] into one exactly-sized byte array.
      *
      * The .onnx file is stored uncompressed (`noCompress += "onnx"` in app/build.gradle.kts), so
-     * `openFd` gives its offset and length inside the APK and the 12 MB FP32 file is mapped, not
-     * copied onto the Java heap: onnxruntime-android 1.23 takes a direct `ByteBuffer`
-     * (`createSession(ByteBuffer)`; 1.17 only had `byte[]`). The SHA-256 pin is checked on the
-     * mapped bytes ([OrtSessionFactory.create]) exactly as on the array before. The mapping stays
-     * valid after the channel is closed.
-     *
-     * Fallback (a compressed asset in some future build, a vendor AssetManager quirk): the bytes
-     * are read and copied into a direct buffer, because the native call reads the buffer's address.
+     * `openFd` gives the exact length: one allocation instead of `readBytes()`'s growing buffer
+     * (which copies the 12 MB FP32 file several times on the way). A memory map would avoid the
+     * heap copy entirely, but onnxruntime-android 1.17 only offers `createSession(byte[])` and
+     * `createSession(path)` — there is no `createSession(ByteBuffer)` overload to hand a mapped
+     * buffer to, so the copy stays (once per process thanks to the session cache above).
      */
-    private fun readModel(context: Context): ByteBuffer? {
+    private fun readModelBytes(context: Context): ByteArray? {
         try {
             context.assets.openFd(MODEL_ASSET).use { afd ->
                 val length = afd.length
                 if (length <= 0L || length > Int.MAX_VALUE) throw IllegalStateException("bad asset length")
+                val bytes = ByteArray(length.toInt())
                 afd.createInputStream().use { stream ->
-                    return stream.channel.map(FileChannel.MapMode.READ_ONLY, afd.startOffset, length)
+                    var off = 0
+                    while (off < bytes.size) {
+                        val n = stream.read(bytes, off, bytes.size - off)
+                        if (n <= 0) break
+                        off += n
+                    }
+                    if (off != bytes.size) throw IllegalStateException("short read")
                 }
+                return bytes
             }
         } catch (t: Throwable) {
+            // Compressed asset in some future build, or a vendor AssetManager quirk.
             return try {
-                val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
-                ByteBuffer.allocateDirect(bytes.size).put(bytes).also { it.flip() }
+                context.assets.open(MODEL_ASSET).use { it.readBytes() }
             } catch (t2: Throwable) {
                 null
             }
         }
     }
 
-    private fun adoptState(threads: Int, ms: Long, model: ByteBuffer) {
-        modelBuffer = model
+    private fun adoptState(threads: Int, ms: Long) {
         activeAssetPath = MODEL_ASSET
         intraOpThreads = threads
         warmupMs = ms
@@ -552,7 +541,6 @@ object ModelRuntime {
             lane.session = null
             lane.usePinnedOutput = true
         }
-        modelBuffer = null
         activeAssetPath = ""
         warmupMs = -1L
     }
@@ -569,9 +557,7 @@ object ModelRuntime {
      * covers a phone whose big.LITTLE layout differs.
      */
     private fun memoKey(): String =
-        Build.MODEL + "|" + BuildConfig.VERSION_CODE + "|" + BuildConfig.MODEL_SHA256 +
-            // 3.4.0 (#5): an XNNPACK test build measures its own thread count.
-            (if (BuildConfig.XNNPACK) "|xnnpack" else "")
+        Build.MODEL + "|" + BuildConfig.VERSION_CODE + "|" + BuildConfig.MODEL_SHA256
 }
 
 /** The remembered thread count and its warm-up latency. */
@@ -602,11 +588,10 @@ internal interface LaneSession : AutoCloseable {
 /** Builds [LaneSession]s; the ORT one also owns the per-lane tensors until [close]. */
 internal interface SessionFactory : AutoCloseable {
     /**
-     * A session of [model] (its remaining bytes; its position is not moved) with [threads]
-     * intra-op threads, bound to [lane]'s buffers, or null when the bytes fail the SHA-256 pin or
-     * the session cannot be built.
+     * A session of [bytes] with [threads] intra-op threads, bound to [lane]'s buffers, or null
+     * when the bytes fail the SHA-256 pin or the session cannot be built.
      */
-    fun create(model: ByteBuffer, threads: Int, lane: ModelRuntime.Lane): LaneSession?
+    fun create(bytes: ByteArray, threads: Int, lane: ModelRuntime.Lane): LaneSession?
 
     override fun close()
 }
@@ -674,6 +659,16 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
     private val outputTensors = arrayOfNulls<OnnxTensor>(ModelRuntime.LANE_COUNT)
 
     companion object {
+        /**
+         * Execution providers. Both are OFF: neither has been measured on the owner's phones
+         * with this graph yet, and a wrong EP is worse than none (NNAPI silently falls back to
+         * CPU after a long partition, XNNPACK re-orders the CPU kernels). Re-measure on-device
+         * (detection log, GEMINI.md §3A) before turning either on; the try/catch stays for the
+         * devices where it throws.
+         */
+        private const val ENABLE_NNAPI = false
+        private const val ENABLE_XNNPACK = false
+
         fun create(): OrtSessionFactory? = try {
             OrtSessionFactory(OrtEnvironment.getEnvironment())
         } catch (t: Throwable) {
@@ -703,20 +698,40 @@ private class OrtSessionFactory private constructor(private val env: OrtEnvironm
         return input to output
     }
 
-    override fun create(model: ByteBuffer, threads: Int, lane: ModelRuntime.Lane): LaneSession? {
+    override fun create(bytes: ByteArray, threads: Int, lane: ModelRuntime.Lane): LaneSession? {
         // Pinned at build time (app/build.gradle.kts fails the build when the model is missing),
         // so the pin is never empty in a real APK; a mismatch refuses the session.
         val expected = BuildConfig.MODEL_SHA256
-        if (expected.isEmpty() || ModelRuntime.sha256Hex(model) != expected) return null
+        if (expected.isEmpty() || ModelRuntime.sha256Hex(bytes) != expected) return null
         val (input, output) = tensorsFor(lane) ?: return null
-        val options = try {
-            OrtSessionOptions.build(threads, BuildConfig.XNNPACK)
-        } catch (t: Throwable) {
-            return null
-        }
+        val options = OrtSession.SessionOptions()
         return try {
-            // A duplicate per session: ORT reads position..limit, the shared buffer never moves.
-            val session = env.createSession(model.duplicate(), options)
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            options.setMemoryPatternOptimization(true)
+            options.setCPUArenaAllocator(true)
+            // One inference lane per session: the detector runs one tile per lane at a time, and
+            // letting ORT split a single graph over threads only adds sync overhead at 320x320.
+            try {
+                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            } catch (_: Exception) {
+            }
+            // ORT worker threads otherwise spin-wait for the next run between our frames. At a
+            // 200 ms frame interval (GEMINI.md §3C) that is a whole core burning power for nothing,
+            // the biggest hidden thermal cost of the app. Let them sleep instead.
+            try {
+                options.addConfigEntry("session.intra_op.allow_spinning", "0")
+            } catch (_: Exception) {
+            }
+            if (ENABLE_NNAPI) {
+                try { options.addNnapi() } catch (_: Exception) { }
+            }
+            if (ENABLE_XNNPACK) {
+                try { options.addXnnpack(emptyMap()) } catch (_: Exception) { }
+            }
+            // 2 performance cores by default: 4+ threads cause core thrashing and thermal buildup.
+            options.setIntraOpNumThreads(threads)
+            options.setInterOpNumThreads(1)
+            val session = env.createSession(bytes, options)
             OrtLaneSession(
                 session,
                 mapOf(session.inputNames.first() to input),
@@ -759,75 +774,5 @@ private class OrtLaneSession(
 
     override fun close() {
         session.close()
-    }
-}
-
-/**
- * The app's ONNX Runtime session options (GEMINI.md §3A), in one place so the on-device EP
- * benchmark (androidTest `OrtEpBenchTest`) builds exactly the sessions the app runs. The caller
- * closes the returned options after `createSession` (the native session copies them).
- *
- * Execution providers: NNAPI stays OFF (deprecated from Android 15, silently falls back to CPU
- * after a long partition). XNNPACK is OFF unless the build says otherwise ([BuildConfig.XNNPACK],
- * `-Pxnnpack=true`, test builds only, 3.4.0 #5): it has not been measured on the owner's phones and
- * a wrong EP is worse than none. XNNPACK has its own thread pool, separate from ORT's intra-op pool,
- * so its `intra_op_num_threads` is set to the same measured count (1 or 2); with SEQUENTIAL
- * execution the two pools never run at once, so a lane still keeps at most that many threads busy.
- * The try/catch stays for the devices where adding the EP throws.
- */
-internal object OrtSessionOptions {
-    private const val INPUT_DIM = ModelRuntime.INPUT_SIZE.toLong()
-    private const val ENABLE_NNAPI = false
-
-    fun build(threads: Int, xnnpack: Boolean): OrtSession.SessionOptions {
-        val options = OrtSession.SessionOptions()
-        try {
-            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            options.setMemoryPatternOptimization(true)
-            options.setCPUArenaAllocator(true)
-            // One inference lane per session: the detector runs one tile per lane at a time, and
-            // letting ORT split a single graph over threads only adds sync overhead at 320x320.
-            try {
-                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
-            } catch (_: Exception) {
-            }
-            // ORT worker threads otherwise spin-wait for the next run between our frames. At a
-            // 200 ms frame interval (GEMINI.md §3C) that is a whole core burning power for nothing,
-            // the biggest hidden thermal cost of the app. Let them sleep instead.
-            try {
-                options.addConfigEntry("session.intra_op.allow_spinning", "0")
-            } catch (_: Exception) {
-            }
-            if (ENABLE_NNAPI) {
-                try { options.addNnapi() } catch (_: Exception) { }
-            }
-            if (xnnpack) {
-                try {
-                    options.addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
-                } catch (_: Exception) {
-                }
-            }
-            // The model file declares batch/height/width as free dimensions (an Ultralytics dynamic
-            // export), so the optimizer cannot fold the anchor-grid subgraph (Shape, Range, Expand,
-            // ... about 30 small nodes) and recomputes it on every run. The app only ever feeds
-            // 1x3x320x320 (GEMINI.md §3B): pinning the dimensions in the session folds them once.
-            // Same file, same SHA-256, same threads; outputs bit-identical, the optimized graph has
-            // 175 nodes instead of 258. On a PC the time saved is within noise (-2..+1 %,
-            // tools/eval/ort_bench.py); the phone's gain is read from the PerfMetrics latency. A
-            // runtime without the option simply keeps the old graph.
-            try {
-                options.setSymbolicDimensionValue("batch", 1)
-                options.setSymbolicDimensionValue("height", INPUT_DIM)
-                options.setSymbolicDimensionValue("width", INPUT_DIM)
-            } catch (_: Throwable) {
-            }
-            // 2 performance cores by default: 4+ threads cause core thrashing and thermal buildup.
-            options.setIntraOpNumThreads(threads)
-            options.setInterOpNumThreads(1)
-        } catch (t: Throwable) {
-            try { options.close() } catch (_: Throwable) { }
-            throw t
-        }
-        return options
     }
 }

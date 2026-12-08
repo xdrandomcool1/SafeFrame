@@ -42,12 +42,10 @@ class ExplanationTest {
         edgeDensity: Float = -1f,
         chrome: Boolean = false
     ): BoxExplanation {
-        // 3.2.0: finish() raises the class threshold to MaskRules.MIN_MASK_SCORE first.
-        val th = MaskRules.floorThreshold(threshold)
-        val decision = MaskRules.decide(cls, score, area, skin, th, d, aspect, spread, edgeDensity, chrome)
+        val decision = MaskRules.decide(cls, score, area, skin, threshold, d, aspect, spread, edgeDensity, chrome)
         return BoxExplanation(
-            classId = cls, score = score, area = area, skin = skin, threshold = th,
-            required = SizeRule.threshold(th, area, d), aspect = aspect,
+            classId = cls, score = score, area = area, skin = skin, threshold = threshold,
+            required = SizeRule.threshold(threshold, area, d), aspect = aspect,
             decision = decision, box = RectF(0.1f, 0.1f, 0.5f, 0.5f)
         )
     }
@@ -205,8 +203,8 @@ class ExplanationTest {
             Case("mask", 16, 0.60f, 0.05f, 1f, 0.38f, "mask"),
             // Over the threshold, too little skin (a shirt over a chest).
             Case("skin", 5, 0.70f, 0.05f, 0.05f, 0.50f, "skin"),
-            // Over the class threshold (raised to 0.60), under the size rule (0.80).
-            Case("size", 16, 0.70f, 0.005f, 1f, 0.38f, "size"),
+            // Over the class threshold, under the size rule.
+            Case("size", 16, 0.50f, 0.005f, 1f, 0.38f, "size"),
             // A body part covering half the screen: a detector bug.
             Case("huge", 16, 0.90f, 0.50f, 1f, 0.38f, "huge"),
             // An 8:1 strip: a text line, whatever the class.
@@ -216,9 +214,9 @@ class ExplanationTest {
             // In the status bar.
             Case("chrome", 16, 0.90f, 0.02f, 1f, 0.38f, "chrome", chrome = true),
             // Small, skin-coloured and perfectly flat: a printed shirt.
-            Case("flat", 5, 0.85f, 0.005f, 1f, 0.50f, "flat", spread = 1f),
+            Case("flat", 5, 0.75f, 0.005f, 1f, 0.50f, "flat", spread = 1f),
             // Small and full of edges: text or an icon.
-            Case("edge", 5, 0.85f, 0.005f, 1f, 0.50f, "edge", edge = 0.80f)
+            Case("edge", 5, 0.75f, 0.005f, 1f, 0.50f, "edge", edge = 0.80f)
         ).forEach { c ->
             val e = explain(c.cls, c.score, c.area, c.skin, c.threshold, c.aspect, c.spread, c.edge, c.chrome)
             assertEquals(c.name, c.token, Explanation.decisionToken(e.decision))

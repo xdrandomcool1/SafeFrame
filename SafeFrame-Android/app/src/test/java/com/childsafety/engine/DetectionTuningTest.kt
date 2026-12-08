@@ -2,7 +2,6 @@ package com.childsafety.engine
 
 import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.MaskRules
-import com.childsafety.engine.ai.SkinTone
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -24,9 +23,8 @@ class DetectionTuningTest {
         assertEquals(0.02f, t.smallBoxArea, 0f)
         assertEquals(0.006f, t.tinyBoxArea, 0f)
         assertEquals(0.90f, t.tinyBoxMinScore, 0f)
-        // 3.2.0: the cap is the built-in 70 % (DetectionTuning.MAX_MIN_SKIN).
-        assertEquals(0.70f, t.minSkin, 0f)
-        assertEquals(0.70f, t.minSkinTorso, 0f)
+        assertEquals(0.40f, t.minSkin, 0f)
+        assertEquals(0.40f, t.minSkinTorso, 0f)
         assertEquals(2, t.tiles)
     }
 
@@ -41,7 +39,7 @@ class DetectionTuningTest {
         assertEquals(0f, t.tinyBoxArea, 0f)
         assertEquals(0.80f, t.tinyBoxMinScore, 0f)
         assertEquals(0f, t.minSkin, 0f)
-        assertEquals(SkinTone.MIN_SKIN_TORSO, t.minSkinTorso, 0f)
+        assertEquals(0.30f, t.minSkinTorso, 0f)
         assertEquals(2, t.tiles)
     }
 
@@ -58,12 +56,12 @@ class DetectionTuningTest {
 
     @Test
     fun theWorstCaseStillMasksAClearDetection() {
-        // Everything at its loosest limit: a 3% box of clear bare skin (80 % skin) at 0.75 is still masked.
+        // Everything at its loosest limit: a 3% box of clear bare skin at 0.75 is still masked.
         val worst = DetectionTuning(
             smallBoxBoost = 9f, smallBoxArea = 9f, tinyBoxArea = 9f, tinyBoxMinScore = 9f,
             minSkin = 9f, minSkinTorso = 9f, tiles = 1
         ).clamped()
-        assertEquals(MaskRules.MASK, MaskRules.decide(3, 0.75f, 0.03f, 0.8f, 0.32f, worst))
+        assertEquals(MaskRules.MASK, MaskRules.decide(3, 0.75f, 0.03f, 0.5f, 0.32f, worst))
         // and a strong bare-genitalia detection of any size or colour.
         assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.0005f, 0f, 0.30f, worst))
     }

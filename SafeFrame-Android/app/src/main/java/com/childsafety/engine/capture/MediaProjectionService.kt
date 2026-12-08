@@ -343,8 +343,7 @@ class MediaProjectionService : Service() {
             screenHeight = height,
             densityDpi = density,
             policyEngine = policyEngine,
-            overlayManager = overlayManager,
-            captureHandler = handler
+            overlayManager = overlayManager
         )
         frameProcessor = processor
 

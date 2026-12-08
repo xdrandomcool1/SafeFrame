@@ -1,7 +1,6 @@
 package com.childsafety.engine.metrics
 
 import android.content.Context
-import com.childsafety.engine.ai.GridScheduler
 import com.childsafety.engine.logging.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -187,24 +186,13 @@ object PerformanceMonitor {
             // window still logs at once (lastLogTimestamp = 0), so a restart shows the line fast.
             if (now - lastLogTimestamp >= LOG_INTERVAL_MS) {
                 lastLogTimestamp = now
-                // Tile reuse (after 3.2.0): the share of tiles in this window whose candidates were
-                // kept instead of running the model again (appended last; nothing parses it).
-                val tilesDue = windowTiles
-                val reusePct = if (tilesDue > 0) windowTilesReused * 100 / tilesDue else 0
-                windowTiles = 0
-                windowTilesReused = 0
                 AppLogger.metric(
                     "PerfMetrics",
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
                             "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
-                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""} | " +
-                            "Csempe-újra: $reusePct%" +
-                            // 3.4.0 (#2): p50/p90 per stage, appended last like the reuse share.
-                            " | ${StageTimes.live.formatSegment()}" +
-                            // 3.5.0: the grid scheduler's state, appended last (nothing parses it).
-                            " | ${schedulerSegment()}"
+                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}"
                 )
             }
         }
@@ -248,52 +236,10 @@ object PerformanceMonitor {
     @Volatile private var tilesAllowed = 2
     @Volatile private var latencyP90Ms = -1L
 
-    // Tile reuse counters of the current log window (display only: a lost update from a Proof Room
-    // photo on another thread only skews one 10 s percentage).
-    @Volatile private var windowTiles = 0
-    @Volatile private var windowTilesReused = 0
-
-    /**
-     * From the detector after every analysed frame (no allocation). [reused]: tiles of this frame
-     * whose candidates were kept instead of running the model (tile reuse, 0 or 1).
-     */
-    fun setTiles(used: Int, allowed: Int, reused: Int = 0) {
+    /** From the detector after every analysed frame (no allocation). */
+    fun setTiles(used: Int, allowed: Int) {
         tilesUsed = used
         tilesAllowed = allowed
-        windowTiles += used
-        windowTilesReused += reused
-    }
-
-    /** [setScheduler] mode of the 3.4.0 tile path (`"scheduler": 0`). */
-    const val SCHEDULER_OFF = -1
-
-    // 3.5.0: the grid scheduler's state after the last analysed live frame (display only).
-    @Volatile private var schedulerMode = SCHEDULER_OFF
-    @Volatile private var schedulerHot = 0
-    @Volatile private var schedulerSweepMs = -1L
-
-    /**
-     * From the detector after every analysed live frame (no allocation): [mode] is
-     * GridScheduler.MODE_SEARCH / MODE_TRACK / MODE_BIG, or [SCHEDULER_OFF] on the tile path;
-     * [hotCells] the number of hot cells; [sweepMs] the last full sweep over all 11 regions (-1 none).
-     */
-    fun setScheduler(mode: Int, hotCells: Int, sweepMs: Long) {
-        schedulerMode = mode
-        schedulerHot = hotCells
-        schedulerSweepMs = sweepMs
-    }
-
-    /** "Rács: keres, forró 0, kör 2200ms" or "Rács: ki"; built once per log line. */
-    internal fun schedulerSegment(
-        mode: Int = schedulerMode, hot: Int = schedulerHot, sweepMs: Long = schedulerSweepMs
-    ): String {
-        val name = when (mode) {
-            GridScheduler.MODE_SEARCH -> "keres"
-            GridScheduler.MODE_TRACK -> "követ"
-            GridScheduler.MODE_BIG -> "nagy"
-            else -> return "Rács: ki"
-        }
-        return "Rács: $name, forró $hot, kör ${if (sweepMs >= 0L) "${sweepMs}ms" else "-"}"
     }
 
     fun setEngineRunning(running: Boolean) {
@@ -318,10 +264,6 @@ object PerformanceMonitor {
         latencyHead = 0
         latencyCount = 0
         latencySum = 0L
-        StageTimes.live.reset()
-        schedulerMode = SCHEDULER_OFF
-        schedulerHot = 0
-        schedulerSweepMs = -1L
         _metrics.value = EngineMetricsSnapshot()
     }
 }

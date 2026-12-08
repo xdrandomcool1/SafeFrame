@@ -129,11 +129,8 @@ class SkinToneTest {
 
     @Test
     fun remoteMinSkinIsUsed() {
-        // 3.2.0: the built-in minimum is 70 %; the relay may only lower it.
-        val loose = DetectionTuning(minSkin = 0.4f, minSkinTorso = 0.4f)
-        assertEquals(MaskRules.SKIP_SKIN, MaskRules.decide(16, 0.9f, bigBox, 0.35f, 0.38f, loose))
-        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.9f, bigBox, 0.45f, 0.38f, loose))
-        assertEquals(MaskRules.SKIP_SKIN, MaskRules.decide(16, 0.9f, bigBox, 0.45f, 0.38f, DetectionTuning.DEFAULT))
-        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.9f, bigBox, 0.75f, 0.38f, DetectionTuning.DEFAULT))
+        val strict = DetectionTuning(minSkin = 0.4f, minSkinTorso = 0.4f)
+        assertEquals(MaskRules.SKIP_SKIN, MaskRules.decide(16, 0.9f, bigBox, 0.35f, 0.38f, strict))
+        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.9f, bigBox, 0.35f, 0.38f, DetectionTuning.DEFAULT))
     }
 }

@@ -64,28 +64,12 @@ class LaneWorkers(
      */
     fun runAll(count: Int, timeoutMs: Long): Int {
         require(count in 1..laneCount)
-        return runLanes(0, count, timeoutMs)
-    }
-
-    /**
-     * 3.3.0: runs only `body.run(lane)` on that lane's worker, with the same bounded wait and
-     * answers as [runAll]. A one-tile frame (and the tile-reuse frame that runs a single lane)
-     * used to run inline on the analysis thread with no time limit, so one native run that never
-     * returned froze the analysis for good; now it times out and the frame fails closed.
-     */
-    fun runOne(lane: Int, timeoutMs: Long): Int {
-        require(lane in 0 until laneCount)
-        return runLanes(lane, 1, timeoutMs)
-    }
-
-    private fun runLanes(first: Int, count: Int, timeoutMs: Long): Int {
-        val end = first + count
         synchronized(gate) {
-            for (i in first until end) if (pending[i] || running[i]) return BUSY
+            for (i in 0 until count) if (pending[i] || running[i]) return BUSY
             lastError = null
             call++
             remaining = count
-            for (i in first until end) {
+            for (i in 0 until count) {
                 ensureThread(i)
                 taskCall[i] = call
                 pending[i] = true
