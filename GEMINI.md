@@ -649,3 +649,17 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
   XNNPACK default, rotation/inversion recall not measurable without explicit images (never
   collected, downloaded or generated). No phone measurement yet.
 
+## 31. Restore 3.1.0 on main (v3.1.1, versionCode 82, Wear 1082, relay 1.17.2)
+
+Full note: docs/CHANGES_3.1.1.md.
+
+- **Behaviour:** exact 3.1.0 app, detector, skin filter (`SkinTone.ratioFair` + `isDarkSkin`),
+  "2 of the last 3" `TemporalConfirm`, per-class thresholds, and eval tools. Phones already on
+  3.5.0 (`versionCode` 81) refuse a downgrade, so 3.1.1 uses `versionCode` 82 (Wear `1082`).
+- **Relay (`1.17.2`):** keeps all website work on `main` (1080p landing page film, `/demo`
+  interactive emulator, FAQ, README/RUNBOOK updates) and serves the 1.16.0 remote config fields
+  (`skinRule`, `confirmWindow`) without the 1.18.0 `scheduler` field.
+- **Branching (`CONTRIBUTING.md`):** 3.2.0–3.5.0+ (70 % skin, 0.60 floor, covered-class removal,
+  3.3.0/3.4.0, 3.5.0 grid scheduler, relay 1.18.0) live on branch `develop`. New feature work
+  targets `develop`; `main` only receives owner-approved releases.
+
