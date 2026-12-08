@@ -15,8 +15,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 77
-        versionName = "3.1.0"
+        versionCode = 80
+        versionName = "3.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
@@ -46,6 +46,10 @@ android {
         val modelSha = MessageDigest.getInstance("SHA-256").digest(modelFile.readBytes())
             .joinToString("") { "%02x".format(it) }
         buildConfigField("String", "MODEL_SHA256", "\"$modelSha\"")
+        // 3.4.0 (#5): the XNNPACK execution provider stays OFF in every shipped build. Only an A/B
+        // test build turns it on: ./gradlew assembleRelease -Pxnnpack=true (GEMINI.md §3A).
+        val xnnpack = (project.findProperty("xnnpack") as String?)?.toBoolean() == true
+        buildConfigField("boolean", "XNNPACK", xnnpack.toString())
         // Hungarian first, English second; drops library translations we never show.
         resourceConfigurations += listOf("hu", "en")
         vectorDrawables {
@@ -224,7 +228,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // ONNX Runtime Mobile for Real-World AI Models (NudeNet, YOLOv8)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

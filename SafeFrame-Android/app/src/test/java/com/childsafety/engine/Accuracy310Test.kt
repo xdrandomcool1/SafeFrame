@@ -37,7 +37,8 @@ class Accuracy310Test {
 
     private fun shareOf(rule: Int, px: IntArray) = SkinTone.ratioFor(rule, px, 24, 0, 0, 24, 24)
 
-    private fun dropped(share: Float, min: Float = SkinTone.MIN_SKIN_TORSO) = share >= 0f && share < min
+    /** 3.1.0 minimums (torso 0.30, others 0.20): this file tests the 3.1.0 rules, kept as switches. */
+    private fun dropped(share: Float, min: Float = 0.30f) = share >= 0f && share < min
 
     private val backgrounds = listOf(
         argb(245, 245, 245), argb(15, 15, 15), argb(40, 80, 200), argb(40, 140, 60),
@@ -82,7 +83,7 @@ class Accuracy310Test {
         for (shirt in listOf(argb(30, 60, 160), argb(220, 20, 20), argb(255, 140, 0), argb(20, 120, 60))) {
             val px = box(hex(monk[4]), shirt, skinRows = 4)
             val share = shareOf(SkinTone.RULE_FAIR, px)
-            assertTrue("shirt $shirt kept", dropped(share, SkinTone.MIN_SKIN))
+            assertTrue("shirt $shirt kept", dropped(share, 0.20f))
             assertEquals(MaskRules.SKIP_SKIN, MaskRules.decide(16, 0.6f, 0.05f, share, 0.38f, DetectionTuning.DEFAULT))
         }
     }
@@ -148,13 +149,15 @@ class Accuracy310Test {
 
     @Test
     fun defaultsAndKillSwitches() {
-        assertEquals(SkinTone.RULE_FAIR, DetectionTuning.DEFAULT.skinRule)
+        // 3.2.0: the default is the skin-coloured share; 2 and 1 stay as switches.
+        assertEquals(SkinTone.RULE_SKIN, DetectionTuning.DEFAULT.skinRule)
+        assertEquals(SkinTone.RULE_FAIR, RemoteConfig.parse(JSONObject("{\"skinRule\":2}")).skinRule)
         assertEquals(2, DetectionTuning.DEFAULT.confirmWindow)
         val off = RemoteConfig.parse(JSONObject("""{"skinRule":1,"confirmWindow":1}"""))
         assertEquals(SkinTone.RULE_STRICT, off.skinRule)
         assertEquals(1, off.confirmWindow)
         val hostile = RemoteConfig.parse(JSONObject("""{"skinRule":7,"confirmWindow":9}"""))
-        assertEquals(SkinTone.RULE_FAIR, hostile.skinRule)
+        assertEquals(SkinTone.RULE_SKIN, hostile.skinRule)
         assertEquals(TemporalConfirm.MAX_WINDOW, hostile.confirmWindow)
         assertEquals(1, RemoteConfig.parse(JSONObject("""{"confirmWindow":0}""")).confirmWindow)
         assertEquals(DetectionTuning.DEFAULT, RemoteConfig.parse(JSONObject("""{"skinRule":"x","confirmWindow":null}""")))

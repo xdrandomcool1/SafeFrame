@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import com.childsafety.engine.ai.CaptureMapping
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
@@ -73,6 +75,16 @@ class SafetyOverlayManager(private val context: Context) {
     @Volatile var plateRegions: FloatArray? = null
         private set
 
+    /**
+     * Where the screen sits in the captured frame (set by the frame processor, after 3.2.0). With
+     * it the plates are laid out in absolute real-display coordinates ([screenWidth] x
+     * [screenHeight] = the real display in its current rotation) and [plateRegions] are published
+     * in frame coordinates, the ones the change detector and the plate memory sample in. Until
+     * 3.2.0 a plate's (x, y) was measured from the status bar's bottom edge and scaled to the app
+     * area, so it landed up to a status bar too low in portrait and far off in landscape.
+     */
+    @Volatile var captureMapping: CaptureMapping? = null
+
     // canDrawOverlays() performs a WindowManager binder call; it must not run per frame.
     @Volatile private var cachedOverlayPermission = false
     @Volatile private var lastOverlayPermissionCheckMs = 0L
@@ -124,13 +136,20 @@ class SafetyOverlayManager(private val context: Context) {
         if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock) return
 
         mainHandler.post {
-            applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+            // 3.3.0: a window error on the main thread must not kill the process (and the capture).
+            try {
+                val uiStart = System.nanoTime()
+                applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+                // 3.4.0 (#2): the plate layout on the main thread.
+                StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private fun screenWidth(): Int = context.resources.displayMetrics.widthPixels
+    private fun screenWidth(): Int = captureMapping?.displayWidth ?: context.resources.displayMetrics.widthPixels
 
-    private fun screenHeight(): Int = context.resources.displayMetrics.heightPixels
+    private fun screenHeight(): Int = captureMapping?.displayHeight ?: context.resources.displayMetrics.heightPixels
 
     private fun applyMasksOnMainThread(
         masks: List<ResolvedMaskRegion>,
@@ -252,10 +271,16 @@ class SafetyOverlayManager(private val context: Context) {
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.OPAQUE
             ).apply {
+                // After 3.2.0: (x, y) are absolute display coordinates. Without these the window
+                // manager fits an overlay into the system bars (WindowLayout.computeFrames), so
+                // y = 0 was the status bar's bottom edge while the capture starts at the top.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 gravity = Gravity.TOP or Gravity.START
                 x = initialX
                 y = initialY
@@ -399,6 +424,7 @@ class SafetyOverlayManager(private val context: Context) {
     private fun publishPlateRegions() {
         val w = screenWidth().toFloat()
         val h = screenHeight().toFloat()
+        val m = captureMapping
         val last = plateRegions
         if (trackedPlates.isEmpty() || w <= 0f || h <= 0f) {
             if (last != null) plateRegions = null
@@ -408,8 +434,8 @@ class SafetyOverlayManager(private val context: Context) {
         if (same && last != null) {
             for (i in trackedPlates.indices) {
                 val p = trackedPlates[i].params
-                if (last[i * 4] != p.x / w || last[i * 4 + 1] != p.y / h ||
-                    last[i * 4 + 2] != (p.x + p.width) / w || last[i * 4 + 3] != (p.y + p.height) / h
+                if (last[i * 4] != regionX(m, p.x / w) || last[i * 4 + 1] != regionY(m, p.y / h) ||
+                    last[i * 4 + 2] != regionX(m, (p.x + p.width) / w) || last[i * 4 + 3] != regionY(m, (p.y + p.height) / h)
                 ) {
                     same = false
                     break
@@ -420,13 +446,18 @@ class SafetyOverlayManager(private val context: Context) {
         val out = FloatArray(trackedPlates.size * 4)
         for (i in trackedPlates.indices) {
             val p = trackedPlates[i].params
-            out[i * 4] = p.x / w
-            out[i * 4 + 1] = p.y / h
-            out[i * 4 + 2] = (p.x + p.width) / w
-            out[i * 4 + 3] = (p.y + p.height) / h
+            out[i * 4] = regionX(m, p.x / w)
+            out[i * 4 + 1] = regionY(m, p.y / h)
+            out[i * 4 + 2] = regionX(m, (p.x + p.width) / w)
+            out[i * 4 + 3] = regionY(m, (p.y + p.height) / h)
         }
         plateRegions = out
     }
+
+    /** Display-normalized plate edge to the frame coordinates the capture side samples in. */
+    private fun regionX(m: CaptureMapping?, displayX: Float): Float = m?.frameX(displayX) ?: displayX
+
+    private fun regionY(m: CaptureMapping?, displayY: Float): Float = m?.frameY(displayY) ?: displayY
 
     private fun setupPlateListeners(tp: TrackedPlate) {
         val plate = tp.plate

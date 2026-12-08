@@ -174,5 +174,47 @@ class PolicyEngineTest {
         )
         assertTrue(engine.evaluate(failedEvaluation, 1080, 2400).isFullScreenBlocked)
     }
-}
 
+    // 3.3.0: a screen with nothing masked must not stay open while the analysis keeps failing.
+    @Test
+    fun prolongedInferenceFailureCoversTheWholeScreenUntilAFrameIsAnalysed() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        engine.failClosedAfterMs = 100L
+        val failed = CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true)
+        val first = engine.evaluate(failed, 1080, 2400)
+        assertFalse(first.isFullScreenBlocked)
+        assertFalse(first.failClosed)
+
+        Thread.sleep(150)
+        val covered = engine.evaluate(failed, 1080, 2400)
+        assertTrue(covered.isFullScreenBlocked)
+        assertTrue(covered.failClosed)
+        assertTrue(engine.hasActiveMasks())
+        // An unchanged (skipped) frame keeps the cover.
+        assertTrue(engine.evaluate(CascadeEvaluationResult(frameSkippedDueToNoChange = true), 1080, 2400).isFullScreenBlocked)
+
+        // A frame is analysed again: the cover stays for the block grace, then lifts.
+        val clean = CascadeEvaluationResult(frameSkippedDueToNoChange = false)
+        assertTrue(engine.evaluate(clean, 1080, 2400).isFullScreenBlocked)
+        Thread.sleep(1200)
+        val released = engine.evaluate(clean, 1080, 2400)
+        assertFalse(released.isFullScreenBlocked)
+        assertFalse(released.failClosed)
+
+        // The failure clock starts over after a healthy frame.
+        assertFalse(engine.evaluate(failed, 1080, 2400).isFullScreenBlocked)
+    }
+
+    @Test
+    fun shortInferenceFailuresNeverCoverTheScreen() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        engine.failClosedAfterMs = 300L
+        val failed = CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true)
+        val clean = CascadeEvaluationResult(frameSkippedDueToNoChange = false)
+        repeat(5) {
+            assertFalse(engine.evaluate(failed, 1080, 2400).isFullScreenBlocked)
+            Thread.sleep(100)
+            assertFalse(engine.evaluate(clean, 1080, 2400).isFullScreenBlocked)
+        }
+    }
+}
