@@ -22,7 +22,11 @@ import android.os.Process
  */
 class ForegroundAppTracker(private val context: Context) {
 
-    private val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+    private val usm = try {
+        context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+    } catch (_: Throwable) {
+        null
+    }
     private val event = UsageEvents.Event()
     private var queriedUntil = 0L
     private var polledAt = 0L
@@ -43,8 +47,12 @@ class ForegroundAppTracker(private val context: Context) {
      * only made once per [IDLE_POLL_MS] instead of once per [POLL_MS]. The first poll after start
      * (or after [invalidate]) always queries, whatever the hint says.
      */
-    fun poll(now: Long = System.currentTimeMillis(), force: Boolean = true) {
-        val intervalMs = if (force || queriedUntil == 0L) POLL_MS else IDLE_POLL_MS
+    fun poll(
+        now: Long = System.currentTimeMillis(),
+        force: Boolean = true,
+        minIntervalMs: Long = POLL_MS
+    ) {
+        val intervalMs = if (force || queriedUntil == 0L) minIntervalMs else IDLE_POLL_MS
         if (now - polledAt < intervalMs) return
         polledAt = now
         if (accessCheckedAt == 0L || now - accessCheckedAt >= ACCESS_CHECK_MS) {
@@ -56,13 +64,17 @@ class ForegroundAppTracker(private val context: Context) {
         val from = if (queriedUntil == 0L) now - FIRST_LOOKBACK_MS else queriedUntil - OVERLAP_MS
         val events = try {
             manager.queryEvents(from, now)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return
         } ?: return
         var last: String? = null
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = event.packageName
+        try {
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = event.packageName
+            }
+        } catch (_: Throwable) {
+            return
         }
         if (last != null) current = last
         queriedUntil = now
@@ -78,13 +90,15 @@ class ForegroundAppTracker(private val context: Context) {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         @Suppress("DEPRECATION")
         ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         false
     }
 
     companion object {
         /** 2.8.0 (idea 57): was 500 ms; the query is a binder call to the system service. */
         const val POLL_MS = 1_500L
+        /** Faster poll while the VirtualDisplay surface is detached for an unwatched app. */
+        const val DETACHED_POLL_MS = 500L
         /**
          * Ceiling for a caller that keeps saying "nothing changed". A visible app switch always
          * moves pixels, so the hint is right in practice; this bounds how long a screen that

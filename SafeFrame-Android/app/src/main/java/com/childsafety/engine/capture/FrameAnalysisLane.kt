@@ -27,6 +27,8 @@ internal class FrameAnalysisLane<T : Any>(
     private val onFrame: FrameConsumer<T>,
     private val onRelease: (T) -> Unit,
     private val onError: (Throwable, Int, Int) -> Unit = { _, _, _ -> },
+    /** 3.2.1: after each frame or the warm-up, once [isBusy] is false again (never throws out). */
+    private val onIdle: () -> Unit = {},
     private val threadFactory: (Runnable, String) -> Thread = { r, name ->
         Thread(r, name).apply { isDaemon = true }
     }
@@ -243,6 +245,10 @@ internal class FrameAnalysisLane<T : Any>(
             busy = false
             isBusy = false
             gate.notifyAll()
+        }
+        try {
+            onIdle()
+        } catch (_: Throwable) {
         }
     }
 }

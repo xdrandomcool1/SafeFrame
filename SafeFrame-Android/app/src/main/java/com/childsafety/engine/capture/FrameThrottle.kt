@@ -25,6 +25,8 @@ package com.childsafety.engine.capture
 internal class FrameThrottle<T : Any>(private val discard: (T) -> Unit) {
 
     private var lastAnalysedAt = 0L
+    // Volatile: reset() may come from another thread (resume, surface re-attach).
+    @Volatile
     private var analysedOnce = false
     private var lastIntervalMs = 0L
     private var held: T? = null
@@ -69,6 +71,14 @@ internal class FrameThrottle<T : Any>(private val discard: (T) -> Unit) {
     fun markAnalysed(now: Long) {
         lastAnalysedAt = now
         analysedOnce = true
+    }
+
+    /**
+     * 3.2.1: the next offered frame is analysed at once (resume, surface re-attach, resize), as if
+     * none had been analysed yet. A held frame stays held (capture thread only).
+     */
+    fun reset() {
+        analysedOnce = false
     }
 
     /** Pause, a frame outside the watched apps, release: the held frame is not wanted any more. */

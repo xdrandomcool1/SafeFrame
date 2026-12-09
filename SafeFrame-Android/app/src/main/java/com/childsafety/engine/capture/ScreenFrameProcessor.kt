@@ -2,11 +2,11 @@ package com.childsafety.engine.capture
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.PixelFormat
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.SystemClock
+import com.childsafety.engine.ai.CascadeEvaluationResult
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.ScanFrequency
@@ -17,64 +17,57 @@ import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantLock
 
 /**
  * High-performance processor that pulls raw frames from ImageReader, converts them via buffer pool,
- * executes the 3-tier AI cascade, resolves policies, and updates overlays.
+ * executes the 3-tier AI cascade on a zero-allocation single worker lane, resolves policies, and
+ * updates overlays.
  */
 class ScreenFrameProcessor(
     private val context: Context,
-    val screenWidth: Int,
-    val screenHeight: Int,
+    screenWidth: Int,
+    screenHeight: Int,
     val densityDpi: Int,
     val policyEngine: PolicyEngine,
     val overlayManager: SafetyOverlayManager,
     // The ImageReader's callback handler: the held trailing frame (3.4.0) is woken on this thread.
-    private val captureHandler: Handler
+    private val captureHandler: Handler,
+    private val onTargetFrequencyChanged: ((ScanFrequency) -> Unit)? = null,
+    private val onGatedOutChanged: ((gatedOut: Boolean, canDetach: Boolean) -> Unit)? = null,
+    private val onFrameArrived: (() -> Unit)? = null
 ) : ImageReader.OnImageAvailableListener {
 
-    // Single-lane dispatcher: frames are strictly serialized, so release() only ever has to
-    // wait for one in-flight inference and the ONNX session can never be closed mid-run
-    // from a concurrent worker (native use-after-free crash on stop).
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val cascadeEngine = SafetyCascadeEngine(context)
 
-    // 2.8.0 (idea 46/47): capture at a third of the screen instead of half. On a 1080x2400 phone
-    // half was 540x1200 = 2.59 MB of RGBA per frame copied into a pooled bitmap; a third is
-    // 360x800 = 1.15 MB (-56 %, ~7 MB/s less memory traffic at 5 FPS) and the three ImageReader
-    // buffers shrink the same way. The model input barely changes: a tile keeps the frame's
-    // aspect (FrameTiling takes 55 % of the long side), so 540x660 and 360x440 both letterbox to
-    // ~262x320. What the tile carries in real screen pixels drops from 540x660 to 360x440, i.e.
-    // the compositor resamples 1080 px down to 360 instead of 540 before the model sees it, so
-    // fine detail (small faces, thin straps) is softer. Detection quality must therefore be
-    // re-measured on a phone with the detection log (docs/RUNBOOK.md "Detection log") before this
-    // stays; set CAPTURE_SCALE back to 2 to compare.
-    // The scale is clamped so a small screen does not lose all detail (short side >= 360 px) and a
-    // tablet/desktop mode does not pay for pixels the model never sees (long side <= 1600 px), and
-    // both sides are rounded down to a multiple of 8: an 8-aligned width keeps the ImageReader row
-    // stride padding-free on most compositors, so copyImageToBitmap takes the fast bulk path.
-    val captureWidth: Int
-    val captureHeight: Int
+    @Volatile
+    var screenWidth: Int = screenWidth
+        private set
 
-    private val bufferPool: FrameBufferPool
+    @Volatile
+    var screenHeight: Int = screenHeight
+        private set
 
-    private var unpackBuffer: ByteBuffer? = null
+    // 2.8.0 (idea 46/47) + 3.2.1: capture at a third of the screen with 64-px width alignment so
+    // Adreno/Mali/Exynos gralloc buffers arrive padding-free (single copy, no unpackBuffer).
+    private val initialCaptureSize = captureSizeFor(screenWidth, screenHeight)
+
+    @Volatile
+    var captureWidth: Int = initialCaptureSize[0]
+        private set
+
+    @Volatile
+    var captureHeight: Int = initialCaptureSize[1]
+        private set
+
+    // Single-slot lane holds at most 1 in-flight bitmap; 2 pooled slots suffice instead of 3.
+    private val bufferPool = FrameBufferPool(captureWidth, captureHeight, maxPoolSize = 2)
+    private val frameCopy = FrameCopy()
 
     // Trailing-frame throttle: keeps the newest frame it drops and hands it back when the interval
     // ends (FrameThrottle), so a last change followed by a still screen is analysed. Monotonic
     // time (SystemClock.uptimeMillis): the wake is a Handler delay on the same clock.
-    private val throttle = FrameThrottle<Image> { image ->
-        try { image.close() } catch (_: Throwable) {}
-    }
+    private val throttle = FrameThrottle<Image> { image -> closeQuietly(image) }
     // Capture thread: the dueAt the wake is posted for (NO_WAKE: none), so a burst of dropped
     // frames with the same deadline does not re-post it for each one.
     private var scheduledWakeAt = NO_WAKE
@@ -85,28 +78,29 @@ class ScreenFrameProcessor(
         }
     }
 
-    // Written on the ImageReader handler thread, read/written from coroutine workers:
-    // must be volatile for cross-core visibility (ARMv9 weak memory model).
-    @Volatile
-    private var isProcessing = false
-
-    @Volatile
-    var isPaused: Boolean = false
-        set(value) {
-            field = value
-            if (!value) foregroundApps.invalidate()
-        }
-
     // 3.3.0: full-cover texts, read once (no per-frame string lookups).
     private val blockTitle = context.getString(com.childsafety.engine.R.string.block_overlay_title)
     private val blockSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_subtitle)
     private val failClosedSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_fail_closed)
 
+    @Volatile
+    var isPaused: Boolean = false
+        set(value) {
+            field = value
+            if (!value) {
+                foregroundApps.invalidate()
+                resetThrottle()
+            }
+        }
+
     private val foregroundApps = ForegroundAppTracker(context)
     private val ownPackage = context.packageName
+
     // Capture-thread only: whether the last frame was outside the watched apps.
     private var gatedOut = false
+    private var lastCanDetach = false
     private var appliedFrequency: ScanFrequency? = null
+
     // Capture thread (idea 58): the parent's settings and the last watch decision. watches() is
     // only recomputed when the protection object or the foreground app actually changed, so a
     // static screen at 5 FPS does not repeat the same set lookup 5 times a second.
@@ -114,75 +108,84 @@ class ScreenFrameProcessor(
     private var cachedForeground: String? = null
     private var cachedWatched = false
     private var watchCacheValid = false
+
     // Worker-lane only: last time an "explicit image" signal was recorded for the parent.
     private var signalRecordedAt = 0L
+
     // Worker-lane only: last time today's "covered" count went up (2.7.0, at most every 30 s).
     private var coveredCountedAt = 0L
+
     // Capture thread: the app in front on the last watched frame; a change is handed to the lane.
     private var lastForeground: String? = null
-    @Volatile private var appChanged = false
+
+    @Volatile
+    private var appChanged = false
+
+    @Volatile
+    private var dimensionsChanged = false
 
     @Volatile
     private var released = false
 
-    // 2.8.0 (idea 60): release() waits on this condition instead of polling isProcessing every
-    // 10 ms; the worker signals it in its finally block. A condition (not Any.wait) because Kotlin
-    // does not expose the monitor methods on Any, and no new dependency is needed.
-    private val idleLock = ReentrantLock()
-    private val idleSignal = idleLock.newCondition()
+    // Single-slot reusable analysis lane: frames are strictly serialized with zero per-frame
+    // coroutine/lambda allocation, bounded quiesce in release(), and Throwable isolation.
+    private val analysisLane = FrameAnalysisLane<Bitmap>(
+        threadName = "SafeFrame-AnalysisLane",
+        onFrame = ::runFrameOnLane,
+        onRelease = { bitmap -> bufferPool.release(bitmap) },
+        onError = { _, frameScreenW, frameScreenH ->
+            if (!released) runCatching { failFrame(frameScreenW, frameScreenH) }
+        },
+        onIdle = ::onLaneIdle
+    )
 
     init {
-        val size = captureSizeFor(screenWidth, screenHeight)
-        captureWidth = size[0]
-        captureHeight = size[1]
-        bufferPool = FrameBufferPool(captureWidth, captureHeight)
-
-        com.childsafety.engine.telemetry.DetectionLog.init(context)
+        runCatching { com.childsafety.engine.telemetry.DetectionLog.init(context) }
         // Model load + warm-up runs on the single inference lane before any frame is
-        // accepted (isProcessing drops frames meanwhile), keeping it off the main thread.
-        isProcessing = true
-        scope.launch {
-            try {
-                // Cached remote tuning (disk read) on the inference lane, before the first frame.
-                com.childsafety.engine.config.RemoteConfig.init(context)
-                if (!released) cascadeEngine.warmUp()
-            } finally {
-                onLaneIdle()
-            }
-        }
-    }
-
-    /** Sets isProcessing under the lock and reports whether the frame may still be processed. */
-    private fun beginProcessing(): Boolean {
-        idleLock.lock()
-        try {
-            // Re-checked under the lock: release() may have passed its own check meanwhile.
-            if (released) return false
-            isProcessing = true
-            return true
-        } finally {
-            idleLock.unlock()
-        }
-    }
-
-    /** Clears isProcessing and wakes release(); the only place a frame ends. */
-    private fun markIdle() {
-        idleLock.lock()
-        try {
-            isProcessing = false
-            idleSignal.signalAll()
-        } finally {
-            idleLock.unlock()
+        // accepted (analysisLane.isBusy drops frames meanwhile), keeping it off the main thread.
+        analysisLane.submitWarmUp {
+            // Cached remote tuning (disk read) on the inference lane, before the first frame.
+            runCatching { com.childsafety.engine.config.RemoteConfig.init(context) }
+            if (!released) cascadeEngine.warmUp()
         }
     }
 
     /**
-     * The lane finished a frame (or the warm-up): idle, and a frame held meanwhile (3.4.0) is
-     * handed to the capture thread. isProcessing is cleared before hasHeld is read, so a frame held
-     * just before is seen here or by its own timer, which then finds the lane free: never by neither.
+     * Updates logical screen and capture surface dimensions after `onCapturedContentResize`.
+     * Called on the capture handler thread before the resized surface is attached.
+     */
+    fun updateDimensions(
+        newScreenWidth: Int,
+        newScreenHeight: Int,
+        newCaptureWidth: Int,
+        newCaptureHeight: Int
+    ) {
+        if (newScreenWidth <= 0 || newScreenHeight <= 0 || newCaptureWidth <= 0 || newCaptureHeight <= 0) return
+        val changed = newScreenWidth != screenWidth ||
+            newScreenHeight != screenHeight ||
+            newCaptureWidth != captureWidth ||
+            newCaptureHeight != captureHeight
+        if (!changed) return
+        screenWidth = newScreenWidth
+        screenHeight = newScreenHeight
+        captureWidth = newCaptureWidth
+        captureHeight = newCaptureHeight
+        bufferPool.resize(newCaptureWidth, newCaptureHeight)
+        dimensionsChanged = true
+        resetThrottle()
+    }
+
+    /** Ensures the very next frame after resume or surface re-attach is analysed immediately. */
+    fun resetThrottle() {
+        throttle.reset()
+    }
+
+    /**
+     * Lane thread: the lane finished a frame (or the warm-up) and is idle; a frame held meanwhile
+     * (3.4.0) is handed to the capture thread. The lane clears isBusy before this reads hasHeld, so
+     * a frame held just before is seen here or by its own timer, which then finds the lane free.
      */
     private fun onLaneIdle() {
-        markIdle()
         if (throttle.hasHeld) {
             try {
                 captureHandler.post(trailingWake)
@@ -205,7 +208,7 @@ class ScreenFrameProcessor(
         scheduledWakeAt = NO_WAKE
         if (!throttle.hasHeld) return
         val now = SystemClock.uptimeMillis()
-        val busy = isProcessing
+        val busy = analysisLane.isBusy
         val image = throttle.takeDue(now, busy)
         if (image == null) {
             // Woken early: wait for the deadline. Busy: the lane wakes this when it is idle.
@@ -216,10 +219,42 @@ class ScreenFrameProcessor(
         handleFrame(image)
     }
 
+    /**
+     * Polled on the capture handler thread while the VirtualDisplay surface is detached because
+     * the foreground app was outside the parent's watched list. Returns true when capture must
+     * re-attach immediately (child returned to a watched app or usage access was revoked).
+     */
+    fun pollWhileGatedOut(now: Long = System.currentTimeMillis()): Boolean = try {
+        if (released || isPaused) {
+            false
+        } else {
+            foregroundApps.poll(now, force = true, minIntervalMs = ForegroundAppTracker.DETACHED_POLL_MS)
+            val protection = FamilyStore.state.value.protection
+            val foreground = foregroundApps.current
+            val watched = isWatched(protection, foreground)
+            val canDetach = canDetachWhileGatedOut(protection, foreground)
+            if (watched || !canDetach) {
+                gatedOut = false
+                lastCanDetach = false
+                if (foreground != lastForeground) {
+                    lastForeground = foreground
+                    appChanged = true
+                }
+                resetThrottle()
+                true
+            } else {
+                false
+            }
+        }
+    } catch (_: Throwable) {
+        // Fail closed: re-attach on any unexpected error.
+        gatedOut = false
+        lastCanDetach = false
+        true
+    }
+
     override fun onImageAvailable(reader: ImageReader) {
-        // 3.3.0: nothing thrown here may reach the capture thread's looper. An uncaught error
-        // (an OutOfMemoryError while the phone is short of memory, a thread that cannot be
-        // started) killed the whole process, and with it the screen capture, silently.
+        // Nothing thrown here may escape to the capture HandlerThread looper and kill the process.
         try {
             handleImage(reader)
         } catch (_: Throwable) {
@@ -229,23 +264,28 @@ class ScreenFrameProcessor(
     private fun handleImage(reader: ImageReader) {
         val image = try {
             reader.acquireLatestImage()
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             null
         } ?: return
+
+        try {
+            onFrameArrived?.invoke()
+        } catch (_: Throwable) {
+        }
         handleFrame(image)
     }
 
     /** Capture thread: a new image, or the held one when it is due (3.4.0). Owns [image]. */
     private fun handleFrame(image: Image) {
         if (isPaused || released) {
-            try { image.close() } catch (e: Exception) {}
+            closeQuietly(image)
             throttle.clear()
             return
         }
 
         // The cascade is already processing a frame: no queue builds up. 3.4.0: the newest such
         // frame is held for when the lane is free instead of closed (FrameThrottle).
-        if (isProcessing) {
+        if (analysisLane.isBusy) {
             val tick = SystemClock.uptimeMillis()
             throttle.offerWhileBusy(image, tick)
             scheduleTrailingWake(tick)
@@ -264,15 +304,25 @@ class ScreenFrameProcessor(
         val foreground = foregroundApps.current
         val watched = isWatched(protection, foreground)
         if (!watched) {
-            try { image.close() } catch (e: Exception) {}
+            closeQuietly(image)
             throttle.clear()
+            val canDetach = canDetachWhileGatedOut(protection, foreground)
             if (!gatedOut) {
                 gatedOut = true
-                overlayManager.clearAll()
+                lastCanDetach = canDetach
+                runCatching { overlayManager.clearAll() }
+                runCatching { onGatedOutChanged?.invoke(true, canDetach) }
+            } else if (lastCanDetach != canDetach) {
+                lastCanDetach = canDetach
+                runCatching { onGatedOutChanged?.invoke(true, canDetach) }
             }
             return
         }
-        gatedOut = false
+        if (gatedOut) {
+            gatedOut = false
+            lastCanDetach = false
+            runCatching { onGatedOutChanged?.invoke(false, false) }
+        }
         if (foreground != lastForeground) {
             lastForeground = foreground
             appChanged = true
@@ -284,7 +334,10 @@ class ScreenFrameProcessor(
         if (protection.frequency != appliedFrequency) {
             appliedFrequency = protection.frequency
             // A slower scan keeps a plate up until the next look, so content cannot flash through.
-            overlayManager.setPersistenceMs(maxOf(1000L, protection.frequency.minIntervalMs * 3 / 2))
+            runCatching {
+                overlayManager.setPersistenceMs(maxOf(1000L, protection.frequency.minIntervalMs * 3 / 2))
+            }
+            runCatching { onTargetFrequencyChanged?.invoke(protection.frequency) }
         }
 
         // Smooth adaptive FPS: a frame within the interval is not analysed now. 3.4.0: the newest
@@ -295,73 +348,60 @@ class ScreenFrameProcessor(
             return
         }
 
-        val bitmap = bufferPool.acquire()
+        val bitmap = try {
+            bufferPool.acquire()
+        } catch (_: Throwable) {
+            closeQuietly(image)
+            return
+        }
         val copyStart = System.nanoTime()
         val copied = try {
             copyImageToBitmap(image, bitmap)
-        } catch (e: IllegalStateException) {
-            // Image was invalidated concurrently during screen-off or display transition
-            false
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             false
         } finally {
-            try {
-                image.close()
-            } catch (e: Exception) {
-                // Ignore close exceptions
-            }
+            closeQuietly(image)
         }
         if (!copied) {
-            // Nothing was copied: the bitmap still shows the previous frame. Drop it without
-            // advancing the throttle, so the next image is analysed at once.
+            // Nothing was copied: the bitmap still holds the previous frame (or image size was
+            // mid-resize). Drop without advancing the throttle so the next image runs at once.
             bufferPool.release(bitmap)
             return
         }
         StageTimes.live.record(StageTimes.COPY, System.nanoTime() - copyStart)
 
-        throttle.markAnalysed(tick)
-        if (!beginProcessing()) {
-            bufferPool.release(bitmap)
-            return
+        val accepted = try {
+            // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
+            com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
+            // 2.18.3: our plates as the overlay last laid them out (GEMINI.md §27); null switches
+            // the plate exemption and the ring rule off together with the plate memory.
+            cascadeEngine.setPlateRegions(
+                if (com.childsafety.engine.ai.DetectionTuning.current.holdMaxMs > 0L) overlayManager.plateRegions else null
+            )
+            // Detection log (debug, off by default): which app the scores below belong to.
+            com.childsafety.engine.ai.PreciseSpatialDetector.foregroundApp = foreground.orEmpty()
+            com.childsafety.engine.telemetry.DetectionLog.currentApp =
+                foreground ?: if (foregroundApps.hasAccess) "" else NO_USAGE_ACCESS
+
+            analysisLane.trySubmit(bitmap, recommendedFps, screenWidth, screenHeight)
+        } catch (_: Throwable) {
+            false
         }
-        try {
-            queueFrame(bitmap, now, foreground, recommendedFps)
-        } catch (t: Throwable) {
-            // The frame never reached the lane: free it, or isProcessing would stay set and every
-            // later frame would be dropped (the analysis would stop for good).
+
+        if (accepted) {
+            throttle.markAnalysed(tick)
+        } else {
             bufferPool.release(bitmap)
-            markIdle()
         }
     }
 
-    private fun queueFrame(bitmap: Bitmap, now: Long, foreground: String?, recommendedFps: Int) {
-        // Remote tuning: at most hourly, fetched on its own thread (GEMINI.md §11).
-        com.childsafety.engine.config.RemoteConfig.maybeRefresh(now)
-        // 2.18.3: our plates as the overlay last laid them out (GEMINI.md §27); null switches the
-        // plate exemption and the ring rule off together with the plate memory.
-        cascadeEngine.setPlateRegions(
-            if (com.childsafety.engine.ai.DetectionTuning.current.holdMaxMs > 0L) overlayManager.plateRegions else null
-        )
-        // Detection log (debug, off by default): which app the scores below belong to.
-        com.childsafety.engine.ai.PreciseSpatialDetector.foregroundApp = foreground.orEmpty()
-        com.childsafety.engine.telemetry.DetectionLog.currentApp =
-            foreground ?: if (foregroundApps.hasAccess) "" else NO_USAGE_ACCESS
-
-        scope.launch {
-            try {
-                if (!isPaused && !released) {
-                    processBitmap(bitmap, recommendedFps)
-                }
-            } catch (_: Throwable) {
-                // 3.3.0: an Error (out of memory) is caught too, so it cannot kill the process,
-                // and the frame counts as a failed analysis for the fail-closed cover.
-                if (!released) runCatching { failFrame() }
-            } finally {
-                bufferPool.release(bitmap)
-                onLaneIdle()
-            }
-        }
-    }
+    /**
+     * Detaching the VirtualDisplay surface for an unwatched app is only safe when UsageStatsManager
+     * is genuinely available and reported the foreground app (or protection itself is disabled);
+     * otherwise stay fail-closed attached.
+     */
+    private fun canDetachWhileGatedOut(protection: ScreenProtection, foreground: String?): Boolean =
+        !protection.enabled || (foregroundApps.hasAccess && foreground != null)
 
     /**
      * Whether the app in front is watched, cached by (protection, foreground) as in idea 58.
@@ -381,61 +421,49 @@ class ScreenFrameProcessor(
     }
 
     /**
-     * Copies the image into [bitmap]. Returns false when nothing was copied: the pooled bitmap
-     * still holds the *previous* frame then, so the caller must drop it instead of analysing a
-     * stale screen (2.14.1 — a silent failure used to re-analyse the old frame as new).
+     * Copies [image] into [bitmap]. Returns false when nothing was copied (dimension mismatch
+     * mid-resize, invalid plane, or buffer error) so the caller drops it instead of analysing a
+     * stale screen. Tight-stride frames copy directly without an intermediate unpack buffer.
      */
     private fun copyImageToBitmap(image: Image, bitmap: Bitmap): Boolean {
         val planes = try {
             image.planes
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             return false
         }
         if (planes.isNullOrEmpty()) return false
         val plane = planes[0] ?: return false
         val buffer: ByteBuffer = try {
             plane.buffer
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             return false
-        }
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-        val rowPadding = rowStride - pixelStride * image.width
+        } ?: return false
 
-        if (rowPadding == 0) {
-            buffer.rewind()
-            bitmap.copyPixelsFromBuffer(buffer)
-        } else {
-            val imgW = image.width
-            val imgH = image.height
-            val rowLen = imgW * pixelStride
-            val totalBytes = imgW * imgH * 4
+        val prepared = frameCopy.prepareRgbaBuffer(
+            src = buffer,
+            imageWidth = image.width,
+            imageHeight = image.height,
+            targetWidth = bitmap.width,
+            targetHeight = bitmap.height,
+            pixelStride = plane.pixelStride,
+            rowStride = plane.rowStride
+        ) ?: return false
 
-            val unpack = unpackBuffer?.takeIf { it.capacity() >= totalBytes }
-                ?: ByteBuffer.allocateDirect(totalBytes).order(ByteOrder.nativeOrder()).also { unpackBuffer = it }
-            unpack.clear()
-
-            // Direct-to-direct bulk copy per row (no intermediate heap array)
-            val capacity = buffer.capacity()
-            for (y in 0 until imgH) {
-                val start = y * rowStride
-                buffer.limit(start + rowLen)
-                buffer.position(start)
-                unpack.put(buffer)
-            }
-            buffer.limit(capacity)
-            unpack.flip()
-            bitmap.copyPixelsFromBuffer(unpack)
-        }
+        bitmap.copyPixelsFromBuffer(prepared)
         return true
     }
 
+    private fun runFrameOnLane(bitmap: Bitmap, targetFps: Int, frameScreenWidth: Int, frameScreenHeight: Int) {
+        if (isPaused || released) return
+        processBitmap(bitmap, targetFps, frameScreenWidth, frameScreenHeight)
+    }
+
     /** A frame whose analysis threw. The policy treats it as a failed run (fail closed). */
-    private fun failFrame() {
+    private fun failFrame(frameScreenWidth: Int, frameScreenHeight: Int) {
         val decision = policyEngine.evaluate(
-            evaluation = com.childsafety.engine.ai.CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true),
-            screenWidth = screenWidth,
-            screenHeight = screenHeight
+            evaluation = CascadeEvaluationResult(frameSkippedDueToNoChange = false, inferenceFailed = true),
+            screenWidth = frameScreenWidth,
+            screenHeight = frameScreenHeight
         )
         overlayManager.updateMasks(
             rawMasks = decision.regionsToMask,
@@ -445,10 +473,17 @@ class ScreenFrameProcessor(
         )
     }
 
-    private fun processBitmap(bitmap: Bitmap, targetFps: Int) {
-        // 2.7.0: a new app in front starts from a clean slate (on this lane, never mid-inference).
-        if (appChanged) {
+    private fun processBitmap(
+        bitmap: Bitmap,
+        targetFps: Int,
+        frameScreenWidth: Int,
+        frameScreenHeight: Int
+    ) {
+        // 2.7.0 + 3.2.1: a new app in front or a display resize starts from a clean slate
+        // (on this lane, never mid-inference).
+        if (appChanged || dimensionsChanged) {
             appChanged = false
+            dimensionsChanged = false
             cascadeEngine.onAppChanged()
         }
         // Execute 3-Tier AI Cascade
@@ -458,8 +493,8 @@ class ScreenFrameProcessor(
         // Resolve Policy Rules against Detections
         val policyDecision = policyEngine.evaluate(
             evaluation = cascadeResult,
-            screenWidth = screenWidth,
-            screenHeight = screenHeight
+            screenWidth = frameScreenWidth,
+            screenHeight = frameScreenHeight
         )
 
         // Update UI Overlay View. 3.3.0: the full cover says why it is up (the texts are set on
@@ -508,41 +543,40 @@ class ScreenFrameProcessor(
         )
     }
 
+    private fun closeQuietly(image: Image) {
+        try {
+            image.close()
+        } catch (_: Throwable) {
+        }
+    }
+
     /**
      * Tears the processor down safely:
      * 1. Stop accepting new frames (released flag guards both the callback and the worker).
      * 2. Bounded-wait for the in-flight inference so the ONNX session is never closed
      *    while native code is still executing (use-after-free crash on stop).
-     * 3. Cancel the scope (fixes the coroutine scope leak) and free pooled bitmaps.
+     * 3. Close the cascade engine, free pooled bitmaps, and drop any fallback unpack buffer.
      */
     fun release() {
         released = true
         isPaused = true
 
-        // 2.8.0 (idea 60): the worker signals idleSignal in its finally block, so this waits
-        // instead of polling every 10 ms (a 160 ms inference was ~16 wake-ups before). The 2 s
-        // ceiling is unchanged: a stuck inference must not hold the service's stop path.
-        idleLock.lock()
         try {
-            val deadline = SystemClock.elapsedRealtime() + RELEASE_QUIESCE_TIMEOUT_MS
-            while (isProcessing) {
-                val remainingMs = deadline - SystemClock.elapsedRealtime()
-                if (remainingMs <= 0L) break
-                try {
-                    idleSignal.await(remainingMs, TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    break
-                }
-            }
-        } finally {
-            idleLock.unlock()
+            analysisLane.close(RELEASE_QUIESCE_TIMEOUT_MS)
+        } catch (_: Throwable) {
         }
-
-        scope.cancel()
-        cascadeEngine.close()
-        bufferPool.clear()
-
+        try {
+            cascadeEngine.close()
+        } catch (_: Throwable) {
+        }
+        try {
+            bufferPool.clear()
+        } catch (_: Throwable) {
+        }
+        try {
+            frameCopy.clear()
+        } catch (_: Throwable) {
+        }
         // 3.4.0: no wake after the stop; the held frame is closed on its own thread (the reader is
         // usually closed already, which frees it anyway).
         try {
@@ -553,18 +587,7 @@ class ScreenFrameProcessor(
     }
 
     companion object {
-        /**
-         * 2.8.0 (idea 46/47): divisor between the screen and the capture surface. 3 = a third
-         * (360x800 on a 1080x2400 phone instead of 540x1200). Set it back to 2 to compare
-         * detection quality on a phone without touching anything else.
-         */
-        const val CAPTURE_SCALE = 3
-        /** A third of a small screen would be too coarse: the short side aims at >= this. */
-        private const val MIN_SHORT_SIDE_PX = 360
-        /** Tablets and desktop mode: the 320 px model never sees more than this anyway. */
-        private const val MAX_LONG_SIDE_PX = 1600
-        /** Both sides are rounded down to this (multiple of 8: keeps the ImageReader row stride aligned). */
-        private const val SIZE_ALIGNMENT = 8
+        const val CAPTURE_SCALE = FrameCopy.CAPTURE_SCALE
 
         // A full cascade inference is ~160ms even on mid-range hardware; 2s is a generous
         // ceiling that still keeps the service's stop path well under ANR thresholds.
@@ -572,32 +595,15 @@ class ScreenFrameProcessor(
         private const val SIGNAL_INTERVAL_MS = 10 * 60_000L
         /** No trailing-frame wake is posted. */
         private const val NO_WAKE = Long.MIN_VALUE
+
         /** One covered moment per this interval at most: a long scroll through one post counts once. */
         private const val COVERED_INTERVAL_MS = 30_000L
+
         /** Detection log app name when the phone has no usage access (2.6.0). */
         const val NO_USAGE_ACCESS = "(no-usage-access)"
 
-        /**
-         * Capture surface for a [width] x [height] screen: screen / [CAPTURE_SCALE], clamped to a
-         * [MIN_SHORT_SIDE_PX] short side and a [MAX_LONG_SIDE_PX] long side, then rounded down to
-         * a multiple of [SIZE_ALIGNMENT]. Called once per processor, never per frame.
-         *
-         * The two clamps can contradict each other on an extreme aspect (a foldable in desktop
-         * mode, a 1:5 surface): the short side wins, because too few pixels there is what makes
-         * the detector blind, while a long side over the cap only costs memory the model cannot
-         * use. On any normal phone the result is simply screen / [CAPTURE_SCALE].
-         */
-        internal fun captureSizeFor(width: Int, height: Int): IntArray {
-            val longSide = maxOf(width, height)
-            val shortSide = minOf(width, height)
-            var divisor = CAPTURE_SCALE
-            // Small screen: a third would be too coarse, so fall back towards half / full.
-            while (divisor > 1 && shortSide / divisor < MIN_SHORT_SIDE_PX) divisor--
-            // Huge surface (tablet, desktop mode): more pixels than the model can use.
-            while (longSide / divisor > MAX_LONG_SIDE_PX && shortSide / (divisor + 1) >= MIN_SHORT_SIDE_PX) divisor++
-            val w = (width / divisor) / SIZE_ALIGNMENT * SIZE_ALIGNMENT
-            val h = (height / divisor) / SIZE_ALIGNMENT * SIZE_ALIGNMENT
-            return intArrayOf(maxOf(w, SIZE_ALIGNMENT), maxOf(h, SIZE_ALIGNMENT))
-        }
+        /** Delegates to [FrameCopy.captureSizeFor] (64-px width alignment, aspect-preserving). */
+        internal fun captureSizeFor(width: Int, height: Int): IntArray =
+            FrameCopy.captureSizeFor(width, height)
     }
 }
