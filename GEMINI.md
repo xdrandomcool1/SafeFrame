@@ -51,7 +51,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **The only model:** `models/safeframe_vision_320.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
 - **Name and origin:** "SafeFrame Vision" is the app's name for NudeNet 320n (Ultralytics YOLOv8 export). Only the file name changed; the bytes and SHA-256 are the same. The model is AGPL-3.0 (its own ONNX metadata): keep `assets/licenses/MODEL-NOTICE.txt`, `assets/licenses/AGPL-3.0.txt`, the metadata and the attribution on the Integrity screen.
 - **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with the app's ORT, 1.23.2 since 3.4.0), never as a second file or a race.
-- **Runtime (3.4.0):** `onnxruntime-android` 1.23.2 (was 1.17.0; minSdk 24 vs the app's 29). The model is memory-mapped from the uncompressed APK entry and handed to `createSession(ByteBuffer)` (the 12 MB `ByteArray` heap copy is gone); the SHA-256 pin runs on the mapped bytes. Why 1.23.2 and not the newest 1.3x: from 1.24 the native library roughly doubles (arm64 `libonnxruntime.so` 19 MB at 1.23.2, 36 MB at 1.32.0) with no PC speed gain over 1.23.2; outputs bit-identical to 1.17.0 on the bench inputs (docs/CHANGES_3.4.0.md).
+- **Runtime (3.4.0; in 3.2.1 too):** `onnxruntime-android` 1.23.2 (was 1.17.0; minSdk 24 vs the app's 29). The model is memory-mapped from the uncompressed APK entry and handed to `createSession(ByteBuffer)` (the 12 MB `ByteArray` heap copy is gone); the SHA-256 pin runs on the mapped bytes. Why 1.23.2 and not the newest 1.3x: from 1.24 the native library roughly doubles (arm64 `libonnxruntime.so` 19 MB at 1.23.2, 36 MB at 1.32.0) with no PC speed gain over 1.23.2; outputs bit-identical to 1.17.0 on the bench inputs (docs/CHANGES_3.4.0.md).
 - **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
 - **Risk to watch:** on phones that ran INT8 before, FP32 can be slower or warmer (weak and armv7 phones especially). Check `[METRIC] [PerfMetrics]` latency/p90 and battery temperature on a canary before a full release (docs/RUNBOOK.md "Single model"). Since 2.12.0 there is no thermal guard — nothing slows the phone down for you, so read these numbers deliberately.
@@ -71,7 +71,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
 - **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/CHANGES_2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/CHANGES_2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
-- **Tile pack (3.4.0, #6):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The 3.3.0 loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
+- **Tile pack (3.4.0 #6; in 3.2.1 too):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The older loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
 
 ### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)
 - **Active Motion / Scrolling:** Target **5 FPS** (`minFrameIntervalMs = 200ms`).
@@ -650,7 +650,7 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
 
 - **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
   `PreciseSpatialDetector.finish()` raise every class threshold to 0.60 before the size rule, the
-  temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged.
+  temporal check and the ledger. Not remote-tunable. Bare genitalia/anus ≥ 0.80 unchanged. **Removed in 3.2.1** (owner's decision, §32).
 - **Skin-coloured share** (`SkinTone.ratioSkin`, `isLightSkin`; default `skinRule` 3 =
   `RULE_SKIN`; `MIN_SKIN` = `MIN_SKIN_TORSO` = 0.70, `MAX_MIN_SKIN` 0.70): only skin samples
   (`isSkin`, `isDarkSkin`, `isLightSkin`) count for the box, so clothing of any non-skin colour,
@@ -660,3 +660,21 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
   covered genitalia/anus/breast/buttocks (0, 15, 16, 17) are not candidates, so clothing is never
   masked. Underwear and swimwear are not masked either. No switch.
 
+## 32. Speed release on the 3.2.0 rules, no 0.60 floor (v3.2.1)
+
+Full list: docs/CHANGES_3.2.1.md. Built on 3.2.0 (`946ef24`), versionCode 83. Measured on PC only.
+
+- **No floor** (owner's decision): `MaskRules.MIN_MASK_SCORE` / `floorThreshold` removed; the per-class
+  thresholds decide (explicit 0.30, exposed breast/buttocks 0.32, male chest 0.50, belly 0.55). 70 %
+  skin, `MASKED_CLASSES`, size/shape rules unchanged. `LaneMerge.PORTRAIT_MAX_SCORE` (0.55) is live
+  again. Harmless screens: false-mask images 2 → 9 of 150, scrolled false plates 17 → 65 of 1 200.
+- **Taken from 3.3.0/3.4.0:** `TilePack` (§3B), ORT 1.23.2 memory-mapped (§3A), pinned input dims,
+  `FrameThrottle` (the last dropped frame is analysed), tile reuse (`TileReuse`: a still tile keeps its
+  candidates when only the other tile moved; never both, never a one-tile frame, never while a weak
+  box waits, max 4 s, `"tiles": 1` = off), `LaneWorkers.runOne` (bounded join for one-tile runs) with
+  the 8 s fail-closed cover and the `Throwable`-proof capture path, `StageTimes` in `[PerfMetrics]`.
+- **New:** `OutputScan`: `collectLane` copies the face rows and the `MASKED_CLASSES` rows of the
+  output once each (bulk `get`) instead of 18 900 absolute direct-buffer reads per tile; bit-identical
+  (`OutputScanTest`). Do not go back to per-anchor absolute gets on the output buffer.
+- **No skin prefilter:** bare genitalia/anus ≥ 0.80 is masked whatever the colour and a mostly gray
+  box keeps its mask, so no colour test can prove that a tile's model run cannot mask anything.
