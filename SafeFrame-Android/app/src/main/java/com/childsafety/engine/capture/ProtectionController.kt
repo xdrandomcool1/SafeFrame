@@ -47,28 +47,32 @@ object ProtectionController {
      * change, at boot and by the watchdog, so a revoked consent or a killed process is caught up.
      */
     fun applyDns(context: Context) {
-        val s = FamilyStore.state.value
-        if (!s.onboarded || s.role != DeviceRole.CHILD) return
-        FamilyDnsService.apply(context)
+        runCatching {
+            val s = FamilyStore.state.value
+            if (!s.onboarded || s.role != DeviceRole.CHILD) return
+            FamilyDnsService.apply(context)
+        }
     }
 
     /** Called after a parent's change arrived (SyncRunner). */
     fun onParentChanged(context: Context) {
-        val s = FamilyStore.state.value
-        if (s.role != DeviceRole.CHILD) return
-        // Before the AI branch: the DNS filter is independent of that toggle.
-        applyDns(context)
-        if (!s.protection.enabled) {
-            cancelReminder(context)
-            if (MediaProjectionService.isServiceRunning || s.screenProtectionEnabled) stop(context)
-            return
+        runCatching {
+            val s = FamilyStore.state.value
+            if (s.role != DeviceRole.CHILD) return
+            // Before the AI branch: the DNS filter is independent of that toggle.
+            applyDns(context)
+            if (!s.protection.enabled) {
+                cancelReminder(context)
+                if (MediaProjectionService.isServiceRunning || s.screenProtectionEnabled) stop(context)
+                return
+            }
+            if (!MediaProjectionService.isServiceRunning) remind(context)
         }
-        if (!MediaProjectionService.isServiceRunning) remind(context)
     }
 
     /** Stops capture on purpose (parent's "off", parent view, "Minden adat törlése"). */
     fun stop(context: Context) {
-        FamilyStore.update { it.copy(screenProtectionEnabled = false) }
+        runCatching { FamilyStore.update { it.copy(screenProtectionEnabled = false) } }
         if (MediaProjectionService.isServiceRunning) {
             runCatching {
                 context.startService(
@@ -80,10 +84,12 @@ object ProtectionController {
 
     /** Boot, watchdog, a stopped capture: ask the child to allow screen capture again. */
     fun remindIfNeeded(context: Context) {
-        // 2.10.1: the same two moments keep the family DNS filter honest (off stays off, on is
-        // started again after a reboot or an OEM kill, or the consent is asked for once more).
-        applyDns(context)
-        if (wanted() && !MediaProjectionService.isServiceRunning) remind(context)
+        runCatching {
+            // 2.10.1: the same two moments keep the family DNS filter honest (off stays off, on is
+            // started again after a reboot or an OEM kill, or the consent is asked for once more).
+            applyDns(context)
+            if (wanted() && !MediaProjectionService.isServiceRunning) remind(context)
+        }
     }
 
     /**
@@ -96,31 +102,33 @@ object ProtectionController {
      */
     @Synchronized
     fun remind(context: Context) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        val now = System.currentTimeMillis()
-        if (now - lastRemindAt(context) < REMIND_MIN_INTERVAL_MS) return
-        ChildSafetyApplication.ensureChannel(context)
-        val open = PendingIntent.getActivity(
-            context, NOTIFICATION_ID,
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_START_PROTECTION, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val n = NotificationCompat.Builder(context, ChildSafetyApplication.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_safeframe)
-            .setContentTitle(context.getString(R.string.protection_remind_title))
-            .setContentText(context.getString(R.string.protection_remind_text))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.protection_remind_text)))
-            .setContentIntent(open)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setAutoCancel(true)
-            .build()
-        val posted = runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }.isSuccess
-        if (posted) recordRemind(context, now)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return
+            val now = System.currentTimeMillis()
+            if (now - lastRemindAt(context) < REMIND_MIN_INTERVAL_MS) return
+            ChildSafetyApplication.ensureChannel(context)
+            val open = PendingIntent.getActivity(
+                context, NOTIFICATION_ID,
+                Intent(context, MainActivity::class.java)
+                    .putExtra(EXTRA_START_PROTECTION, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = NotificationCompat.Builder(context, ChildSafetyApplication.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_safeframe)
+                .setContentTitle(context.getString(R.string.protection_remind_title))
+                .setContentText(context.getString(R.string.protection_remind_text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.protection_remind_text)))
+                .setContentIntent(open)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .build()
+            val posted = runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }.isSuccess
+            if (posted) recordRemind(context, now)
+        }
     }
 
     private fun lastRemindAt(context: Context): Long = runCatching {

@@ -172,6 +172,8 @@ class ScreenFrameProcessor(
         captureHeight = newCaptureHeight
         bufferPool.resize(newCaptureWidth, newCaptureHeight)
         dimensionsChanged = true
+        // A frame held from the old reader has the old size: drop it (capture thread).
+        throttle.clear()
         resetThrottle()
     }
 
