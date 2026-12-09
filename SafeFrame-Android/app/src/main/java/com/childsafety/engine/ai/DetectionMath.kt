@@ -643,12 +643,10 @@ object MaskRules {
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f
 
-    /**
-     * 3.2.0 (owner's request): no box under this score is masked, whatever its class threshold
-     * (those start at 0.30). Not remote-tunable. The detector applies it to the class threshold
-     * ([floorThreshold]), so the size rule, the temporal check and the ledger see it too.
-     */
-    const val MIN_MASK_SCORE = 0.60f
+    // 3.2.1 (owner's decision): the 3.2.0 score floor (MIN_MASK_SCORE 0.60, floorThreshold) is
+    // gone. The per-class thresholds apply again (explicit 0.30, exposed breast/buttocks 0.32,
+    // male chest 0.50, belly 0.55); the 70 % skin rule, the masked-class set and the size and
+    // shape rules stay as in 3.2.0.
 
     /**
      * The NudeNet classes the detector looks at (argmax per column). 3.2.0 (owner's decision,
@@ -660,9 +658,6 @@ object MaskRules {
 
     /** 3.2.0: a covered-body-part class, never masked ([MASKED_CLASSES]). */
     fun isCovered(cls: Int) = cls == 0 || cls == 15 || cls == 16 || cls == 17
-
-    /** [classThreshold] raised to [MIN_MASK_SCORE]. */
-    fun floorThreshold(classThreshold: Float): Float = max(classThreshold, MIN_MASK_SCORE)
 
     /**
      * 2.7.0 shape rule: a box whose long side is more than this times its short side (in screen
@@ -714,7 +709,7 @@ object MaskRules {
      * The whole decision for one NMS survivor.
      *
      * Order (each step is the cheapest decisive test at that point):
-     *  1. class threshold, at least [MIN_MASK_SCORE] (3.2.0) → [BELOW]
+     *  1. class threshold → [BELOW]
      *  2. bare genitalia/anus at [EXPLICIT_ALWAYS] → [MASK] (never skipped by anything below)
      *  3. chrome band → [SKIP_CHROME] (unless the box is over [CHROME_MAX_AREA])
      *  4. [SizeRule] (small boxes need a higher score) → [SKIP_SIZE]
@@ -757,14 +752,13 @@ object MaskRules {
         edgeDensity: Float = -1f,
         chrome: Boolean = false
     ): Int {
-        // 3.2.0: the class threshold is never under MIN_MASK_SCORE, here and in the size rule.
-        val th = floorThreshold(classThreshold)
-        if (score < th) return BELOW
+        // 3.2.1: no score floor any more (3.2.0 raised every threshold to 0.60 here).
+        if (score < classThreshold) return BELOW
         if (isExplicitExposed(cls) && score >= EXPLICIT_ALWAYS) return MASK
         // Chrome: a status bar, a navigation bar or a tab bar. The smallest real body part is
         // larger than 3% of the screen; anything that fits the band is a UI label or an icon.
         if (chrome && area <= CHROME_MAX_AREA) return SKIP_CHROME
-        if (score < SizeRule.threshold(th, area, t)) return SKIP_SIZE
+        if (score < SizeRule.threshold(classThreshold, area, t)) return SKIP_SIZE
         // 2.8.0: a body part cannot cover a third of the screen (a detector bug), and it cannot be
         // a 4:1 strip (a banner). Both run before the skin filter, which is the costlier test.
         if (area > t.maxArea) return SKIP_HUGE

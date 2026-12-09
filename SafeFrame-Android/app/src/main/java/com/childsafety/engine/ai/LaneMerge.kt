@@ -58,7 +58,11 @@ object LaneMerge {
     /** 2.8.0: the same face found in both overlapping tiles is collected once (IoU, normalized). */
     const val FACE_DEDUP_IOU = 0.5f
 
-    /** Above this score a candidate is never dropped as a portrait false alarm. */
+    /**
+     * Above this score a candidate is never dropped as a portrait false alarm. Dead in 3.2.0 (its
+     * 0.60 floor left no candidate under 0.55); 3.2.1 removed the floor, so the rule works again
+     * exactly as until 3.1.0.
+     */
     const val PORTRAIT_MAX_SCORE = 0.55f
 
     /** Merges `lanes[0 until tileCount]` into [out] (cleared first). Returns the candidate count. */

@@ -11,7 +11,8 @@ letterbox with gray 114, NudeNet 320n, face suppression, one NMS) and counts the
 - 2.5.0: class threshold + size rule + skin filter (MaskRules.decide in ai/DetectionMath.kt); from
   3.1.0 the skin filter is the app's fair share (SkinTone.ratioFair) unless --skin-rule 2.5; from
   3.2.0 the app's rules are --skin-rule 3.2 (SkinTone.ratioSkin over 70 %, no box under 0.60, no
-  covered classes; the 2.4.0 column then also leaves the covered classes out).
+  covered classes; the 2.4.0 column then also leaves the covered classes out); from 3.2.1 the
+  default is --skin-rule 3.2.1 (the same, without the 0.60 floor: the class thresholds apply).
 
 Every mask on these images is a false mask. The images are never written to disk (AGENTS rule:
 no images are saved, sent or committed); only the counts are printed.
@@ -196,9 +197,10 @@ def skin_ratio_32(px, x0, y0, x1, y1, grid=12):
     return -1.0 if gray > 0.70 * total else skin / total
 
 
-SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32}
+SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32, "3.2.1": skin_ratio_32}
 skin_share = skin_ratio_32
-# 3.2.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules.
+# 3.2.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules and
+# for 3.2.1, which removed the floor (owner's decision).
 MIN_MASK_SCORE = 0.60
 
 # 3.1.0: the same harmless screens seen through a filter, a theme or a rotated phone.
@@ -717,16 +719,18 @@ def main(argv=None):
     p.add_argument("--dir", help="folder of real harmless screenshots (PNG/JPG), added to the generated ones")
     p.add_argument("--max-false-rate", type=float,
                    help="exit 1 if the share of images with a false mask (current rules) is over this, e.g. 0.10")
-    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.2",
-                   help="current rules: 3.2 = the app's (70 %% skin-coloured share, 60 %% minimum score; default),"
+    p.add_argument("--skin-rule", choices=sorted(SKIN_RULE), default="3.2.1",
+                   help="current rules: 3.2.1 = the app's (70 %% skin-coloured share, class thresholds; default),"
+                        " 3.2 = the same with the 3.2.0 60 %% minimum score,"
                         " 3.1 = fair share, 2.5 = the old share (both with the 0.20/0.30 minimums, no score floor)")
     p.add_argument("--transform", choices=sorted(TRANSFORMS), default="none",
                    help="3.1.0: look at every screen through a filter (gray, sepia, warm, cool), inverted, rotated or dim")
     a = p.parse_args(argv)
     global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
-    if a.skin_rule == "3.2":
-        MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.60
+    if a.skin_rule in ("3.2", "3.2.1"):
+        MIN_SKIN, MIN_SKIN_TORSO = 0.70, 0.70
+        MIN_MASK_SCORE = 0.60 if a.skin_rule == "3.2" else 0.0
         SENSITIVE = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES: covered classes dropped
     else:
         MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.20, 0.30, 0.0

@@ -9,8 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 3.2.0, the owner's two rules: no box under 60 % is masked, and a box is masked only when more
- * than 70 % of it is skin-coloured, dark to light (clothing is not masked). Colour swatches only:
+ * 3.2.0, the owner's rule: a box is masked only when more than 70 % of it is skin-coloured, dark
+ * to light (clothing is not masked). 3.2.1 (owner's decision) dropped the 3.2.0 0.60 score floor:
+ * the per-class thresholds apply again. Colour swatches only:
  * no image of a person is used or generated (tools/eval/skin_fairness.py measures the same rule).
  */
 class Accuracy320Test {
@@ -46,24 +47,27 @@ class Accuracy320Test {
         else -> 0.35f
     }
 
-    // --- 60 % minimum score ---
+    // --- 3.2.1: the per-class thresholds, no 0.60 floor ---
 
     @Test
-    fun nothingUnderSixtyPercentIsMasked() {
-        for (cls in intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)) {
+    fun theClassThresholdDecidesAgain() {
+        for (cls in MaskRules.MASKED_CLASSES) {
             val th = classThreshold(cls)
-            for (score in floatArrayOf(0.30f, 0.38f, 0.50f, 0.59f)) {
-                assertEquals("cls $cls at $score", MaskRules.BELOW, MaskRules.decide(cls, score, bigBox, 1f, th, DetectionTuning.DEFAULT))
-            }
-            assertEquals("cls $cls at 0.60", MaskRules.MASK, MaskRules.decide(cls, 0.60f, bigBox, 1f, th, DetectionTuning.DEFAULT))
+            assertEquals("cls $cls under", MaskRules.BELOW, MaskRules.decide(cls, th - 0.01f, bigBox, 1f, th, DetectionTuning.DEFAULT))
+            assertEquals("cls $cls at", MaskRules.MASK, MaskRules.decide(cls, th, bigBox, 1f, th, DetectionTuning.DEFAULT))
         }
     }
 
     @Test
-    fun theFloorRaisesLowThresholdsOnly() {
-        assertEquals(0.60f, MaskRules.floorThreshold(0.30f), 0f)
-        assertEquals(0.60f, MaskRules.floorThreshold(0.38f), 0f)
-        assertEquals(0.75f, MaskRules.floorThreshold(0.75f), 0f)
+    fun noFloorUnderSixtyPercent() {
+        // 3.2.0 answered BELOW for all of these; 3.2.1 masks them (big box, all skin).
+        assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.30f, bigBox, 1f, 0.30f, DetectionTuning.DEFAULT))
+        assertEquals(MaskRules.MASK, MaskRules.decide(3, 0.32f, bigBox, 1f, 0.32f, DetectionTuning.DEFAULT))
+        assertEquals(MaskRules.MASK, MaskRules.decide(2, 0.45f, bigBox, 1f, 0.32f, DetectionTuning.DEFAULT))
+        assertEquals(MaskRules.MASK, MaskRules.decide(5, 0.50f, bigBox, 1f, 0.50f, DetectionTuning.DEFAULT))
+        assertEquals(MaskRules.MASK, MaskRules.decide(13, 0.55f, bigBox, 1f, 0.55f, DetectionTuning.DEFAULT))
+        // The 70 % skin rule still holds under 0.60.
+        assertEquals(MaskRules.SKIP_SKIN, MaskRules.decide(3, 0.40f, bigBox, 0.50f, 0.32f, DetectionTuning.DEFAULT))
         // A strong bare-genitalia box keeps its short-cut, whatever the colour or size.
         assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.0005f, 0f, 0.30f, DetectionTuning.DEFAULT))
     }

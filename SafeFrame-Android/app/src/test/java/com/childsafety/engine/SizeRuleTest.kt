@@ -34,10 +34,10 @@ class SizeRuleTest {
 
     @Test
     fun decisionsSaySizeWhenTheSizeRuleSkips() {
-        // Covered breast on a 0.5% box: the class threshold 0.38 is raised to 0.60 (3.2.0
-        // MaskRules.MIN_MASK_SCORE), so the size rule needs 0.80.
-        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.80f, 0.005f, 1f, 0.38f, d))
-        assertEquals(MaskRules.SKIP_SIZE, MaskRules.decide(16, 0.79f, 0.005f, 1f, 0.38f, d))
+        // Covered breast 0.60 on a 0.5% box: class threshold met (0.38), size rule needs 0.58
+        // (3.2.1: no 0.60 floor any more, as until 3.1.0).
+        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.60f, 0.005f, 1f, 0.38f, d))
+        assertEquals(MaskRules.SKIP_SIZE, MaskRules.decide(16, 0.57f, 0.005f, 1f, 0.38f, d))
         // Tiny text-sized box at 0.75: skipped for size; at 0.81 masked.
         assertEquals(MaskRules.SKIP_SIZE, MaskRules.decide(3, 0.75f, 0.001f, 1f, 0.32f, d))
         assertEquals(MaskRules.MASK, MaskRules.decide(3, 0.81f, 0.001f, 1f, 0.32f, d))

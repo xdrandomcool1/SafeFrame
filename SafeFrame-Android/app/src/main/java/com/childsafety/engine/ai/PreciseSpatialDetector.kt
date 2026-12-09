@@ -583,8 +583,8 @@ class PreciseSpatialDetector(
             val score = candScore[i]
             val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
             // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
-            // 3.2.0: never under MaskRules.MIN_MASK_SCORE (0.60).
-            val th = MaskRules.floorThreshold(AppRules.threshold(classThreshold[cls], tuning.boost(app, cls)))
+            // 3.2.1: no 0.60 floor any more (owner's decision), the class threshold applies.
+            val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
             val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
             // 2.8.0 rules (all off by default through MaskRules' defaults): a box in the status/nav
             // bar, a flat skin-coloured fill (clothing), and a small high-edge box (text, icons).
