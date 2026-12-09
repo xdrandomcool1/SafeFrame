@@ -76,11 +76,42 @@ no allocation per frame. PC JVM: 17.7 µs → 10.6 µs per tile, i.e. nothing ne
 where per-element direct-buffer access is costlier (the same pattern made the old pack 10× slower on
 the emulator), the gain is expected to be larger but is not measured.
 
+## 4. Capture side (MediaProjection)
+
+Written in a separate session on `feat/3.2.1-capture` (four commits) and merged here; the 3.4.0
+trailing frame, the 3.3.0 fail-closed cover texts and `StageTimes` were kept on top of it.
+
+- **Compositor rate hint** (`CaptureSurfaceController`, `Surface.setFrameRate`, API 30+): the capture
+  surface asks for 12 Hz at the default `ScanFrequency` (4 / 2 / 1 Hz for the parent's slower
+  settings), above the 8 FPS analysis ceiling, so SurfaceFlinger does not composite the mirror at
+  90–120 Hz for frames that are dropped anyway. Keyed to the parent's setting, not to the 2 FPS still
+  mode, so motion after a still screen is not held back by the hint.
+- **No surface while nothing is watched** (`setSurface(null)`): outside the parent's watched apps the
+  VirtualDisplay is detached, only when usage access reports the app in front (otherwise it stays
+  attached, fail closed). The foreground app is polled meanwhile; a watched app, lost usage access or
+  any error re-attaches at once, and a watchdog nudges the surface once when no frame arrives within 200 ms of an attach.
+- **`onCapturedContentResize`** (API 34+): a rotated or resized captured surface gets a new
+  `ImageReader` of the new size, `ScreenFrameProcessor.updateDimensions` resizes the bitmap pool, and
+  the next frame starts from a clean slate (same as an app change); a frame held from the old reader is
+  dropped.
+- **Fewer copies:** the capture width is rounded up to a multiple of 64 px (256-byte RGBA rows) with
+  the height following the screen's aspect, so typical gralloc buffers arrive without row padding and
+  the per-frame unpack copy disappears (`FrameCopy`; padded rows still work, through one reused
+  buffer). The scale is unchanged (a third of the screen); a 1080 x 2400 screen now captures 384 x 853
+  instead of 360 x 800, a few more pixels for the model, not fewer.
+- **Zero-allocation analysis lane** (`FrameAnalysisLane`): one reusable thread instead of a coroutine
+  launch per frame, bounded quiesce on release, `Throwable` isolation, 2 pooled bitmaps instead of 3.
+  It reports when it is idle again, which wakes the held trailing frame.
+
+Measured: unit tests only (`CaptureSurfaceControllerTest`, `FrameCopyTest`, `FrameAnalysisLaneTest`,
+`CaptureMergeTest`); no PC number is meaningful for SurfaceFlinger or gralloc. **OEM behaviour is
+unverified**: whether a vendor honours `setFrameRate` on a virtual display's surface, whether its
+gralloc really gives padding-free rows at 64 px, and how `setSurface(null)` / re-attach and
+`onCapturedContentResize` behave on Samsung, Xiaomi and other skins must be checked on phones.
+`[PerfMetrics]` `Másol` (copy) and battery power are the numbers to watch.
+
 ## Left out, and why
 
-- **MediaProjection / capture tuning** (`setFrameRate`, `setSurface(null)` while idle,
-  `onCapturedContentResize`, `ScreenFrameProcessor` copies): done in a separate branch
-  (`feat/3.2.1-capture`) by another session; to be added on top when it is finished.
 - **Skin-density prefilter** (research report §3.2): not lossless under the current rules. Bare
   genitalia/anus ≥ 0.80 is masked whatever the colour, and a mostly gray box keeps its mask, so a
   tile with no skin-coloured window can still produce a mask; skipping its model run could lose it.
@@ -98,5 +129,6 @@ the emulator), the gain is expected to be larger but is not measured.
 
 `./gradlew testDebugUnitTest :core:test` green; new or ported: `Accuracy320Test` (per-class
 thresholds, no floor), `OutputScanTest`, `TilePackTest`, `TileReuseTest`, `FrameThrottleTest`,
-`StageTimesTest`, `LaneWorkersTest`, `PolicyEngineTest`, `ModelRuntimeTest`. `:app:assembleDebug`
+`StageTimesTest`, `LaneWorkersTest`, `PolicyEngineTest`, `ModelRuntimeTest`, and for the capture side
+`CaptureSurfaceControllerTest`, `FrameCopyTest`, `FrameAnalysisLaneTest`, `CaptureMergeTest`. `:app:assembleDebug`
 builds `SafeFrame-v3.2.1-debug.apk`.

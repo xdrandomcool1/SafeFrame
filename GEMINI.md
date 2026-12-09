@@ -678,3 +678,9 @@ Full list: docs/CHANGES_3.2.1.md. Built on 3.2.0 (`946ef24`), versionCode 83. Me
   (`OutputScanTest`). Do not go back to per-anchor absolute gets on the output buffer.
 - **No skin prefilter:** bare genitalia/anus ≥ 0.80 is masked whatever the colour and a mostly gray
   box keeps its mask, so no colour test can prove that a tile's model run cannot mask anything.
+- **Capture (merged from `feat/3.2.1-capture`):** `CaptureSurfaceController` (`Surface.setFrameRate`
+  to the scan rate, `setSurface(null)` outside the watched apps only when usage access names the app
+  in front, re-attach on any doubt, `onCapturedContentResize` → new reader +
+  `ScreenFrameProcessor.updateDimensions`), `FrameCopy` (width rounded up to 64 px, aspect kept, scale
+  still a third), `FrameAnalysisLane` (one reusable thread, `onIdle` wakes the trailing frame). Unit
+  tests only; OEM behaviour unverified.
