@@ -11,7 +11,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.policy.SafetyCategory
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -126,6 +125,11 @@ class PreciseSpatialDetector(
         val rowR = FloatArray(INPUT_SIZE)
         val rowG = FloatArray(INPUT_SIZE)
         val rowB = FloatArray(INPUT_SIZE)
+        // 3.2.1: per-anchor scores read row by row from the output ([OutputScan]).
+        val scanRow = FloatArray(NUM_ANCHORS)
+        val faceBest = FloatArray(NUM_ANCHORS)
+        val classBest = FloatArray(NUM_ANCHORS)
+        val classBestCls = IntArray(NUM_ANCHORS)
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -589,12 +593,18 @@ class PreciseSpatialDetector(
         val out = ModelRuntime.lanes[lane.index].outputBuffer
         val set = lane.set
         val n = NUM_ANCHORS
+        // 3.2.1: the face and class scores of every anchor in bulk (same values, see OutputScan);
+        // the box rows are still read per hit below.
+        val faceBest = lane.faceBest
+        val classBest = lane.classBest
+        val classBestCls = lane.classBestCls
+        OutputScan.scan(out, n, 1, 12, MaskRules.MASKED_CLASSES, lane.scanRow, faceBest, classBest, classBestCls)
 
         // Pass 1: faces (for portrait false-alarm suppression), into the lane's list. The overlap
         // region shows the same face in both tiles; cross-tile duplicates are removed in
         // [LaneMerge.merge], this pass only removes the ones this tile collected twice.
         for (col in 0 until n) {
-            val faceScore = max(out.get((4 + 1) * n + col), out.get((4 + 12) * n + col))
+            val faceScore = faceBest[col]
             if (faceScore >= FACE_THRESHOLD && set.faceCount < MAX_FACES) {
                 val cx = out.get(col); val cy = out.get(n + col)
                 val w = out.get(2 * n + col); val h = out.get(3 * n + col)
@@ -613,13 +623,9 @@ class PreciseSpatialDetector(
 
         // Pass 2: sensitive candidates, early-rejected by per-class threshold
         for (col in 0 until n) {
-            var best = 0f
-            var cls = -1
             // 3.2.0: covered classes are not candidates any more (MaskRules.MASKED_CLASSES).
-            for (c in MaskRules.MASKED_CLASSES) {
-                val s = out.get((4 + c) * n + col)
-                if (s > best) { best = s; cls = c }
-            }
+            val best = classBest[col]
+            val cls = classBestCls[col]
             // With the detection log on, weaker candidates are kept too (logged, never masked).
             // The Proof Room (2.10.0) does the same without logging: showing the boxes the model
             // nearly masked is the whole point of that screen.
