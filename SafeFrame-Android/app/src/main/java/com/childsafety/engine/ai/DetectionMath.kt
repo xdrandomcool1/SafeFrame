@@ -54,6 +54,53 @@ object FrameTiling {
 }
 
 /**
+ * Tile reuse (after 3.2.0): where the detector asks whether a tile's pixels moved since its lane
+ * last ran the model ([ChangeDetector] implements it on the low-res luma it already keeps).
+ */
+interface TileChangeSource {
+    /** True when the frame-normalized region changed since [lane]'s keyframe, or when unknown. */
+    fun changedSince(lane: Int, l: Float, t: Float, r: Float, b: Float): Boolean
+    /** The current frame is now [lane]'s keyframe. */
+    fun markAnalysed(lane: Int)
+    /** No lane has a keyframe any more. */
+    fun invalidateLanes()
+}
+
+/**
+ * Tile reuse decision (after 3.2.0), pure. On a two-tile frame where only one tile's pixels moved
+ * (a video in the top half, typing on the keyboard at the bottom) the other lane keeps the
+ * candidates its model run produced on the same picture, instead of running the model again on
+ * it. Simulated harmless sequences (tools/eval/tile_reuse_sim.py): 48 % fewer tile model runs while
+ * a video plays in the top third, 40 % while typing, 22 % on a very slow scroll, none on a normal
+ * scroll, a still screen or a video across both tiles.
+ *
+ * A lane may be reused only when its cache is [valid] (same tile, layout, skin rule and logging
+ * mode as its last successful run, at most [MAX_AGE_MS] old) and its region is not [changed]
+ * since that run; never while a weak box waits for its second look ([pendingBefore]: it gets a
+ * real model run), never on a one-tile frame, and never both lanes (a frame that reached the model
+ * always runs it at least once).
+ */
+object TileReuse {
+    /** The longest a lane's candidates are reused: the cascade's forced rescan interval. */
+    const val MAX_AGE_MS = 4_000L
+
+    /** The lane (0 or 1) whose candidates are kept this frame, or -1: run every tile. */
+    fun pick(
+        tiles: Int, pendingBefore: Boolean,
+        valid0: Boolean, changed0: Boolean, valid1: Boolean, changed1: Boolean
+    ): Int {
+        if (tiles != 2 || pendingBefore) return -1
+        val keep0 = valid0 && !changed0
+        val keep1 = valid1 && !changed1
+        return when {
+            keep0 && !keep1 -> 0
+            keep1 && !keep0 -> 1
+            else -> -1
+        }
+    }
+}
+
+/**
  * Allocation-free box math on primitive arrays for the detector hot path.
  */
 object DetectionMath {
