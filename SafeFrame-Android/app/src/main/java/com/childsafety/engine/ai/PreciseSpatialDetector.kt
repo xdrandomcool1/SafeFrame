@@ -287,7 +287,12 @@ class PreciseSpatialDetector(
             if (!loadInProgress && now - lastLoadAttemptMs > MODEL_RETRY_INTERVAL_MS) {
                 lastLoadAttemptMs = now
                 loadInProgress = true
-                Thread { try { ensureLoaded() } finally { loadInProgress = false } }.start()
+                // 3.3.0: nothing thrown on the loader thread may kill the process.
+                try {
+                    Thread { try { ensureLoaded() } catch (_: Throwable) { } finally { loadInProgress = false } }.start()
+                } catch (_: Throwable) {
+                    loadInProgress = false
+                }
             }
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
@@ -356,15 +361,18 @@ class PreciseSpatialDetector(
                 lane.admitLow = admitLow
                 lane.skinRule = tuning.skinRule
             }
-            if (tiles == 1) {
-                // One tile: run inline on the analysis thread, no worker hop.
-                laneTask(tileLanes[0], srcBitmap, g)
-            } else {
+            run {
                 taskBitmap = srcBitmap
                 taskGeometry = g
                 // 2.13.1: both lanes at once on the reusable workers, bounded join (B3/B4).
+                // Single-tile runs go to lane 0's worker with the same bounded join: inline they
+                // had no time limit, so a stuck native run stopped analysis instead of failing closed.
                 val outcome = try {
-                    workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    if (tiles == 1) {
+                        workers.runOne(0, TILE_JOIN_TIMEOUT_MS)
+                    } else {
+                        workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    }
                 } finally {
                     taskBitmap = null
                     taskGeometry = null
