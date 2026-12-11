@@ -224,10 +224,12 @@ Azonnali értesítéshez (FCM) lásd a [RUNBOOK.md](docs/RUNBOOK.md) „Enable A
 
 ## Ágak és verziók
 
-- **`main`**: app **3.1.1** (versionCode 82), Wear OS **3.1.1** (versionCode 1082), relé 1.17.2, iOS szülő 1.7.0. Csak a tulajdonos által jóváhagyott kiadások kerülnek ide.
-- **`develop`**: újabb fejlesztések (3.2.0–3.5.0+, relé 1.18.0+). Minden új funkció erre az ágra készül ([CONTRIBUTING.md](CONTRIBUTING.md)).
-- **Éles állapot** (2026-12-08): a telefonokra a relé admin oldaláról megy ki az app, ezért az éles stabil verziót a [safeframe.csg.technology](https://safeframe.csg.technology) mutatja. Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
-- Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `develop` ágra; a `main` ágra csak tulajdonos által jóváhagyott kiadás kerül.
+- **`main`**: app **3.1.1** (versionCode 82), Wear OS **3.1.1** (versionCode 1082), relé 1.17.2, iOS szülő 1.7.0. Csak a tulajdonos által jóváhagyott kiadások kerülnek ide, közvetlenül nem lehet rá pusholni.
+- **`develop`**: a 3.2.0–3.5.0 fejlesztések (tag: `v3.5.0`, versionCode 81, relé 1.18.0). A `main` ezekre visszavonásokat (revert) tett a 3.1.1-ben, ezért a `main`-t **nem szabad** a `develop`-ba egyesíteni, mert elvenné a fejlesztéseket; ami kell belőle, azt külön át kell venni.
+- **`feat/3.2.1-speed`**: külön vonal a 3.2.0-ból (tag: `v3.2.1`, versionCode 83, Wear 1083): a 0,60-as pontszámküszöb nélkül, a 3.3.0/3.4.0 sebességi elemekkel és az új képkocka-rögzítéssel. Nincs beolvasztva sehova; a tulajdonos dönti el, melyik vonal lesz a következő kiadás.
+- **Nyitott PR-ek:** a 3.1-es visszaportok (#33–#37: szakaszidők, `TilePack`, ORT 1.23.2, utolsó képkocka, összeomlásbiztos rögzítés) a `main`-re, a README-javítás (#31) a `develop`-ra, a `.gitignore` (#29) a `main`-re. Mind jóváhagyásra vár.
+- **Éles állapot** (2026-12-11): a telefonokra a relé admin oldaláról megy ki az app, ezért az éles stabil verziót a [safeframe.csg.technology](https://safeframe.csg.technology) mutatja. A relé élesben az 1.18.0-t futtatja (a `develop`-ról; visszafelé kompatibilis, a `scheduler` mező nem kötelező). Új verzió canaryként is kimehet a tesztelőtelefonokra ([RUNBOOK.md](docs/RUNBOOK.md) „Canary release”).
+- Új munka külön ágon készül (`feature/...`, `fix/...`), és pull requesttel kerül a `develop` ágra; a `main` ágra csak tulajdonos által jóváhagyott kiadás kerül. A `versionCode` egyetlen közös számláló: a 82 és a 83 már foglalt, a következő szabad szám előtt nézd meg a `main`-t, a `develop`-ot és a `feat/3.2.1-speed`-et is.
 - Minden kiadott verzió kap egy `vX.Y.Z` taget.
 
 ## Fejlesztés
