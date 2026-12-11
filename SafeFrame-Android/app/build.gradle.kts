@@ -224,7 +224,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // ONNX Runtime Mobile for Real-World AI Models (NudeNet, YOLOv8)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")
