@@ -513,6 +513,37 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    FP32 model).
 5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
 
+### Accuracy diff: old vs new rules or model (3.4.0)
+
+Before any detection change ships (a remote config, a rule, the runtime, preprocessing, a new
+model file), run one command that shows what it adds and what it drops, per NudeNet class:
+
+```bash
+python tools/eval/accuracy_diff.py --old default --new my-config.json --log dist/detections/*.ndjson
+python tools/eval/accuracy_diff.py --old 3.1.0 --new default            # app versions
+python tools/eval/accuracy_diff.py --old default --new default --model-b candidate.onnx
+python tools/eval/test_accuracy_diff.py                                  # the tool's own checks
+```
+
+- `--old` / `--new`: a preset (`default` = `3.3.0`, `3.2.0`, `3.1.0`) or a JSON file with the
+  remote-config fields above, clamped exactly as the app clamps them (an unknown field is refused,
+  as the relay does). Three built-in rules that are never remote can be set for comparing app
+  versions: `minMaskScore` (0.60), `coveredClasses` (false) and `tileGeometry` (`letterbox`, or
+  `squash` for the 2.13.0–3.2.0 tile bug).
+- `--model-b`: a candidate model for the NEW side; the OLD side keeps the shipped
+  `safeframe_vision_320.onnx`. Same config on both sides = a pure model comparison: masks
+  kept/dropped/added, per-class score drift and time per tile. Latency proper: `ort_bench.py --model`.
+- Three parts, all numbers: (1) the detection log, every line decided again with both configs
+  (masked / dropped / added per class; lines the phone skipped for wait, shape, aspect, flat, edge
+  or chrome are not replayable and keep the phone's verdict; a `skinRule` change is not replayable
+  from a log); (2) the 150 harmless generated screens of `benign_eval.py`, where every mask is a
+  false mask; (3) the skin swatches of `skin_fairness.py` per Monk Skin Tone.
+- No log on this PC? The tool says so and runs parts 2 and 3. The newest real log here is
+  `dist/detections/` (2026-11-23/24, app 2.3.0–2.5.0); for current phones switch the debug log on
+  for a day (steps 1–3) and copy the files. Phone ids are never printed; never commit the logs.
+- Needs `numpy onnxruntime pillow`. Read "dropped" on a log as "masks the new side gives up" (no
+  ground truth there) and on the harmless screens as "false masks removed".
+
 ### Telemetry page (relay 1.12.0+)
 
 The same numbers in a browser, on its own hostname, behind a password. It is the easier way to

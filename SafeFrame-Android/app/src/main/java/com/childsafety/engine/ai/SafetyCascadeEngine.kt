@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 
 /**
  * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
@@ -242,6 +243,7 @@ class SafetyCascadeEngine(
         // plate is on them, the content around it is unchanged and the hold time has not passed
         // (PlateMemory). A failed run leaves the memory alone (the last detections are kept).
         val tuning = DetectionTuning.current
+        val memoryStart = System.nanoTime()
         val detections = when {
             spatialResult.inferenceFailed -> spatialResult.detections
             tuning.holdMaxMs <= 0L -> {
@@ -261,6 +263,12 @@ class SafetyCascadeEngine(
                     sampleFrame = null
                 }
             }
+        }
+
+        // 3.4.0 (#2): the post stage = the detector's merge/NMS/mask rules + the plate memory.
+        val detectorPost = spatialDetector.lastPostNanos
+        if (!spatialResult.inferenceFailed && detectorPost >= 0L) {
+            StageTimes.live.record(StageTimes.POST, detectorPost + (System.nanoTime() - memoryStart))
         }
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }

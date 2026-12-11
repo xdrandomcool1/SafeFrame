@@ -13,6 +13,7 @@ import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
@@ -212,6 +213,7 @@ class ScreenFrameProcessor(
         }
 
         val bitmap = bufferPool.acquire()
+        val copyStart = System.nanoTime()
         val copied = try {
             copyImageToBitmap(image, bitmap)
         } catch (e: IllegalStateException) {
@@ -232,6 +234,7 @@ class ScreenFrameProcessor(
             bufferPool.release(bitmap)
             return
         }
+        StageTimes.live.record(StageTimes.COPY, System.nanoTime() - copyStart)
 
         lastProcessTimestamp = now
         if (!beginProcessing()) {
@@ -338,6 +341,7 @@ class ScreenFrameProcessor(
         }
         // Execute 3-Tier AI Cascade
         val cascadeResult = cascadeEngine.processFrame(bitmap)
+        val overlayStart = System.nanoTime()
 
         // Resolve Policy Rules against Detections
         val policyDecision = policyEngine.evaluate(
@@ -351,6 +355,10 @@ class ScreenFrameProcessor(
             rawMasks = policyDecision.regionsToMask,
             isFullScreenBlocked = policyDecision.isFullScreenBlocked
         )
+        // 3.4.0 (#2): policy + overlay update on the lane, for analysed frames only.
+        if (!cascadeResult.frameSkippedDueToNoChange) {
+            StageTimes.live.record(StageTimes.OVERLAY, System.nanoTime() - overlayStart)
+        }
 
         // The parent gets "Felnőtt tartalom a képernyőn · időpont" (never the image), at most
         // once per SIGNAL_INTERVAL_MS; FamilyStore merges repeats as well.

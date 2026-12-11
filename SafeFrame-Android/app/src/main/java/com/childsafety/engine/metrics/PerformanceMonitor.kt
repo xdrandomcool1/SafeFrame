@@ -192,7 +192,9 @@ object PerformanceMonitor {
                             "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
                             "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
-                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}"
+                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""}" +
+                            // Per-stage p50/p90 timing, appended last.
+                            " | ${StageTimes.live.formatSegment()}"
                 )
             }
         }
@@ -264,6 +266,7 @@ object PerformanceMonitor {
         latencyHead = 0
         latencyCount = 0
         latencySum = 0L
+        StageTimes.live.reset()
         _metrics.value = EngineMetricsSnapshot()
     }
 }
