@@ -1,6 +1,6 @@
 # SafeFrame Szülő (iOS parent app): simulator screenshots of every screen in demo mode, so the UI
 # can be seen without a Mac. Builds the XcodeGen project for the simulator (Debug, unsigned), runs
-# tools/screens/ios_screens.py and uploads the PNGs as the `ios-screens` artifact.
+# tools/screens/capture_ios_screenshots.py and uploads the PNGs as the `ios-screens` artifact.
 #
 # Demo data only (the simulated child, no relay, no secrets). macOS minutes are not free on a
 # private repository: it runs only on the iOS rework branches or by hand, one run per branch at a
@@ -13,7 +13,7 @@ on:
     branches: ["feat/ios-rework", "ci/ios-screens/**"]
     paths:
       - "SafeFrame-iOS-Parent/**"
-      - "tools/screens/ios_screens.py"
+      - "tools/screens/capture_ios_screenshots.py"
       - ".github/workflows/ios-parent-screens.yml"
 
 concurrency:
@@ -48,7 +48,7 @@ jobs:
 
       - name: Screenshots (demo mode)
         working-directory: SafeFrame-iOS-Parent
-        run: python3 ../tools/screens/ios_screens.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens
+        run: python3 ../tools/screens/capture_ios_screenshots.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens
 
       - uses: actions/upload-artifact@v4
         if: always()

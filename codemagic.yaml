@@ -67,9 +67,9 @@ workflows:
       - name: Harmless-screen gate
         script: |
           pip install onnxruntime pillow numpy
-          python -m py_compile tools/eval/replay.py tools/eval/benign_eval.py
+          python -m py_compile tools/eval/detection_log_replay.py tools/eval/false_positive_eval.py
           # 150 generated harmless screens with the app's only model (FP32, 2.11.0). 2.5.0 baseline: 10.7%.
-          python tools/eval/benign_eval.py -n 150 --model fp32 --seed 2026 --max-false-rate 0.13
+          python tools/eval/false_positive_eval.py -n 150 --model fp32 --seed 2026 --max-false-rate 0.13
     artifacts:
       - SafeFrame-Android/**/build/test-results/**/*.xml
 
@@ -118,7 +118,7 @@ workflows:
           xcodebuild build -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Debug \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build/sim \
             CODE_SIGNING_ALLOWED=NO | xcpretty
-          python3 ../tools/screens/ios_screens.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens/ios
+          python3 ../tools/screens/capture_ios_screenshots.py build/sim/Build/Products/Debug-iphonesimulator/SafeFrameParent.app build/screens/ios
       - name: Package IPA
         script: |
           cd SafeFrame-iOS-Parent
