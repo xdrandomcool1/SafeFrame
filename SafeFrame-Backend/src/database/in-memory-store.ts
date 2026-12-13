@@ -1,4 +1,4 @@
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './types.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
 
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {

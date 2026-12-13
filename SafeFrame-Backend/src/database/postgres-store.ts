@@ -1,8 +1,8 @@
 import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as s from './schema.js';
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './types.js';
+import * as s from './database-tables.js';
+import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
 
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
