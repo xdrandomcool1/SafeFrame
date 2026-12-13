@@ -9,12 +9,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.js",
-    "dev": "tsx watch src/server.ts",
+    "start": "node dist/start-server.js",
+    "dev": "tsx watch src/start-server.ts",
     "lint": "tsc --noEmit && eslint .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node dist/migrate.js"
+    "db:migrate": "node dist/database/run-db-migrations.js"
   },
   "dependencies": {
     "@fastify/multipart": "^9.4.0",

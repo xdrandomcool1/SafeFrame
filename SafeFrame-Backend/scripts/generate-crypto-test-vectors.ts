@@ -4,7 +4,7 @@ import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import {
   b64u, canonicalRequest, deviceIdFor, ed25519PrivateKey, pairKey, sasIndices, SAS_EMOJI, seal, signRequest, x25519Shared,
-} from '../src/crypto.js';
+} from '../src/api/signature-crypto.js';
 
 const bytes = (start: number, n = 32) => Buffer.from(Array.from({ length: n }, (_, i) => (start + i) & 0xff));
 

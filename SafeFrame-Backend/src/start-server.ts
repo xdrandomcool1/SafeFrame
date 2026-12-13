@@ -1,12 +1,12 @@
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
-import { googleVerifier } from './google.js';
-import { createPushSender } from './push.js';
-import { releasesFrom } from './releases.js';
-import { remoteConfigFrom } from './remoteConfig.js';
-import { detectionLogIn } from './telemetry.js';
-import { MemoryStore } from './store/memory.js';
-import { PgStore } from './store/pg.js';
+import { buildApp } from './api/http-routes.js';
+import { loadConfig } from './server-config.js';
+import { googleVerifier } from './api/google-signin-verify.js';
+import { createPushSender } from './notifications/push-notifications.js';
+import { releasesFrom } from './releases/app-update-releases.js';
+import { remoteConfigFrom } from './releases/remote-config.js';
+import { detectionLogIn } from './telemetry/detection-log-storage.js';
+import { MemoryStore } from './database/in-memory-store.js';
+import { PgStore } from './database/postgres-store.js';
 
 const PURGE_INTERVAL_MS = 60_000;
 /**
