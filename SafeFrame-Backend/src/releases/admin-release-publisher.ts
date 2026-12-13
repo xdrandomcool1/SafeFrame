@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readApk, type ApkInfo } from './apk.js';
-import { sha256 } from './crypto.js';
+import { readApk, type ApkInfo } from './apk-reader.js';
+import { sha256 } from '../api/signature-crypto.js';
 
 /**
  * Publishing an app release from the web (relay 1.9.0, docs/RUNBOOK.md "Publishing from the

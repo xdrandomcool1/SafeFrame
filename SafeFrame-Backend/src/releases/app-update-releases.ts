@@ -2,7 +2,7 @@ import { createReadStream, type ReadStream } from 'node:fs';
 import { stat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { sha256 } from './crypto.js';
+import { sha256 } from '../api/signature-crypto.js';
 
 /**
  * The Android app's self-update (docs/RUNBOOK.md "App updates"). The releases directory holds the
