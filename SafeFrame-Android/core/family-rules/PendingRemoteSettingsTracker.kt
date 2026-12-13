@@ -1,7 +1,7 @@
 package com.childsafety.engine.family
 
 /**
- * 2.17.0: the parent's phone manages everything the child's "parent mode" used to (docs/CHANGES_2.17.0.md).
+ * 2.17.0: the parent's phone manages everything the child's "parent mode" used to (docs/changelogs/android/v2.17.0.md).
  *
  * Pure Kotlin (no Android imports), mirrored by SafeFrameParentKit `RemoteControl.swift`; shared
  * vectors in docs/test-vectors/remote-control.json.

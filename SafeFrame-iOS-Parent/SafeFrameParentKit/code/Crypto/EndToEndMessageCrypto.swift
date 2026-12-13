@@ -6,7 +6,7 @@ import Crypto
 #endif
 
 /// Wire primitives from docs/PAIRING_PROTOCOL.md. Mirrored in SafeFrame-Android/core
-/// `WireCrypto.kt` and SafeFrame-Backend `src/crypto.ts`; all three reproduce
+/// `EndToEndMessageCrypto.kt` and SafeFrame-Backend `src/api/signature-crypto.ts`; all three reproduce
 /// docs/test-vectors/envelope.json.
 public enum WireCrypto {
 

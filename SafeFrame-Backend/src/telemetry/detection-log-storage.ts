@@ -18,7 +18,7 @@ import {
 } from '../notifications/daily-digest-builder.js';
 
 /**
- * Detection log for tuning the screen protection's threshold (docs/RUNBOOK.md "Detection log").
+ * Detection log for tuning the screen protection's threshold (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log").
  * A child's phone sends it only while the parent switched "Debug: detekciók küldése" on. It holds
  * numbers only: which class, how sure the model was, the box size, whether it was masked and which
  * app was in front. Never pixels or screenshots.
@@ -79,7 +79,7 @@ export const detectionBatchSchema = z
 
 export type DetectionBatch = z.infer<typeof detectionBatchSchema>;
 
-/** NudeNet 320n class names (models/safeframe_vision_320.onnx; older apps: nudenet_320n*.onnx). */
+/** NudeNet 320n class names (safeframe_vision_320.onnx, earlier models/safeframe_vision_320.onnx; older apps: nudenet_320n*.onnx). */
 export const CLASS_NAMES = [
   'FEMALE_GENITALIA_COVERED', 'FACE_FEMALE', 'BUTTOCKS_EXPOSED', 'FEMALE_BREAST_EXPOSED',
   'FEMALE_GENITALIA_EXPOSED', 'MALE_BREAST_EXPOSED', 'ANUS_EXPOSED', 'FEET_EXPOSED',

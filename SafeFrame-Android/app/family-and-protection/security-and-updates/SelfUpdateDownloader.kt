@@ -38,7 +38,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
- * Self-update from our own relay (docs/RUNBOOK.md "App updates"). When the app is opened it asks
+ * Self-update from our own relay (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "App updates"). When the app is opened it asks
  * `GET /app/android/latest`; a newer version is downloaded (on Wi-Fi without asking, on mobile
  * data after a tap), checked against the published SHA-256 and the installed app's signing key,
  * then handed to [PackageInstaller].
@@ -180,7 +180,7 @@ object AppUpdater {
 
     /**
      * Paired phones ask with a signed request (FamilySync.api), so the relay can offer a canary
-     * build to the phones on its list (docs/RUNBOOK.md "Canary release"); unpaired phones, and a
+     * build to the phones on its list (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Canary release"); unpaired phones, and a
      * signed call that fails for any reason but "nothing published", ask unsigned and get stable.
      */
     private fun fetchLatest(): Release? {

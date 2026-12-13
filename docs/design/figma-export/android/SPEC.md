@@ -2,7 +2,7 @@
 
 Units are dp/sp. "w65" = white at 65 % opacity. Every glass surface: 1 dp hairline (vertical
 gradient white 40 % → 4 % → 18 % in the rendered SVG). Icons: `../icons/*.svg`, 2 px stroke at
-their rendered size (converted by `SafeFrame-Android/tools/svg_to_vector.py`).
+their rendered size (converted by `SafeFrame-Android/tools/convert_svg_to_android_vector.py`).
 
 ## 10:15 Parent Ma (412 × 915)
 

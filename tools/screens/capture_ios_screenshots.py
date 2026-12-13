@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Screenshots of SafeFrame Szülő (iOS) in demo mode on a simulator, for comparing with the
-Android parent screens (android_screens.py). Usage: ios_screens.py <App.app> <out dir>.
+Android parent screens (capture_android_screenshots.py). Usage: capture_ios_screenshots.py <App.app> <out dir>.
 
 The app (1.4.0+) reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab
 picks the tab (today, location, protection, limits, settings), -sfPage pushes a page (signals,

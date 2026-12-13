@@ -118,7 +118,7 @@ function adminDisabledPage(): string {
 <p class="lede">Ezen a szerveren nincs beállítva a <code class="mono">SAFEFRAME_ADMIN_TOKEN</code>,
 ezért nincs webes feltöltő. A kiadás ilyenkor a régi úton megy: <code class="mono">gradlew
 publishUpdate</code>, majd a két fájl a szerver <code class="mono">releases/</code> könyvtárába
-(docs/RUNBOOK.md).</p>
+(docs/OPERATIONS_AND_DEPLOY_GUIDE.md).</p>
 <p><a class="btn ghost" href="/">Vissza a letöltő oldalra</a></p>
 </main></div></body></html>`;
 }
@@ -181,7 +181,7 @@ function telemetryDisabledPage(): string {
 <h1>Ez az oldal itt <em>ki van kapcsolva</em>.</h1>
 <p class="lede">A szerveren nincs beállítva telemetria-jelszó (<code>SAFEFRAME_TELEMETRY_PASSWORD</code>),
 ezért a detekciós napló nem nézhető meg innen. Az összesítő a szerveren továbbra is elérhető
-(docs/RUNBOOK.md, „Detection log”).</p></main></body></html>`;
+(docs/OPERATIONS_AND_DEPLOY_GUIDE.md, „Detection log”).</p></main></body></html>`;
 }
 
 /** 1.12.0: the telemetry page reached over plain HTTP through Cloudflare. The password never goes over it. */
@@ -349,7 +349,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
-  // 1.9.0: release uploads (docs/RUNBOOK.md "Publishing from the website"). Attached only when the
+  // 1.9.0: release uploads (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website"). Attached only when the
   // operator token is configured, so nothing changes on a relay that does not publish this way.
   if (deps.adminToken) {
     await app.register(multipart, {
@@ -383,7 +383,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     allowedPath: (pathName) => pathName !== '/telemetria.html' && pathName !== '/demo.html',
   });
 
-  // --- telemetry page (relay 1.12.0, docs/RUNBOOK.md "Telemetry page") ---
+  // --- telemetry page (relay 1.12.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Telemetry page") ---
   const telemetryHosts = new Set((deps.telemetryHosts ?? []).map((h) => hostOf(h)).filter(Boolean));
   /**
    * 1.12.0: password login. The operator types the password once; the relay answers with a signed,
@@ -542,7 +542,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return sendCached(req, reply, forPhones, 'no-cache', etagOfVersion(version ?? 'none'));
   });
 
-  // --- the download page (relay 1.9.0, docs/RUNBOOK.md "Download page") ---
+  // --- the download page (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Download page") ---
   // The page's own build: all ABIs, so the link works on any phone and on an emulator.
   app.get<{ Params: { versionCode: string } }>(
     '/app/android/universal/:versionCode',
@@ -621,7 +621,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     buildStatusDocument({ version: VERSION, startedAt, now, releases: deps.releases, downloads }),
   );
 
-  // --- publishing from the website (relay 1.9.0, docs/RUNBOOK.md "Publishing from the website") ---
+  // --- publishing from the website (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website") ---
   // Everything under /admin needs the operator token. A missing token on the server disables the
   // whole area (404), so a relay that never sets one is not an exposed upload endpoint.
   // 1.12.0: wrong tokens are counted per client (10 per 15 minutes), on every admin endpoint.

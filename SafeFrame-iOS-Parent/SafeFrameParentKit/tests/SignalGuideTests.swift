@@ -1,7 +1,7 @@
 import XCTest
 @testable import SafeFrameParentKit
 
-/// Mirrors Android `app/src/test/.../SignalGuideTest.kt` (3.0.0).
+/// Mirrors Android `app/tests/unit/ui/SignalGuideTest.kt` (3.0.0).
 final class SignalGuideTests: XCTestCase {
     func testEveryCategoryHasAGuide() {
         for c in SignalCategory.allCases {

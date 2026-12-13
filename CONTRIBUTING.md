@@ -30,5 +30,5 @@ cd SafeFrame-Backend && npm test
 cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test
 
 # Benign false-positive gate
-python tools/eval/benign_eval.py -n 150 --max-false-rate 0.13
+python tools/eval/false_positive_eval.py -n 150 --max-false-rate 0.13
 ```

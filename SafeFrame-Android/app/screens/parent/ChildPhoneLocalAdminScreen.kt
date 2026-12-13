@@ -64,7 +64,7 @@ private enum class AdminPage { MAIN, SCREEN, PIN, PAIRING, TRANSPARENCY, PRIVACY
 /**
  * 2.17.0, child's phone: the PIN-protected area that replaced the parent tabs. The rules (limits,
  * protection, agreement, the child phone's settings) are set on the parent's phone; only what is
- * bound to this phone stays here, each for a reason (docs/CHANGES_2.17.0.md):
+ * bound to this phone stays here, each for a reason (docs/changelogs/android/v2.17.0.md):
  * - Android permissions and system dialogs (usage access, overlay, notifications, battery,
  *   location, keyboard, uninstall protection, screen capture, the DNS filter's VPN consent);
  * - recovery: pairing, PIN change, wiping this phone (the parent's phone may be lost);

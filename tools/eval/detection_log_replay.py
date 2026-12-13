@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replays a SafeFrame detection log with the 2.5.0 size rule (docs/RUNBOOK.md "Detection log").
+"""Replays a SafeFrame detection log with the 2.5.0 size rule (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log").
 
 Input: one or more NDJSON files from the relay's detections/ directory
 (detections-YYYY-MM-DD.ndjson). Output, per NudeNet class: how many detections the phone masked

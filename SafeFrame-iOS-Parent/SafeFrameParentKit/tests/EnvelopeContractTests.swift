@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import SafeFrameParentKit
 
-/// Repo root, found from this file: Tests/SafeFrameParentKitTests → SafeFrameParentKit → SafeFrame-iOS-Parent → repo.
+/// Repo root, found from this file: tests → SafeFrameParentKit → SafeFrame-iOS-Parent → repo.
 func repoFile(_ relative: String, from file: String = #filePath) throws -> Data {
     var dir = URL(fileURLWithPath: file).deletingLastPathComponent()
     for _ in 0..<6 {

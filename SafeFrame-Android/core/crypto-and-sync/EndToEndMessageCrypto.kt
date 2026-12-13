@@ -18,7 +18,7 @@ import java.util.Base64
 
 /**
  * Wire primitives from docs/PAIRING_PROTOCOL.md. Mirrored in SafeFrameKit (Swift) and
- * SafeFrame-Backend/src/crypto.ts; all three must reproduce docs/test-vectors/envelope.json.
+ * SafeFrame-Backend/src/api/signature-crypto.ts; all three must reproduce docs/test-vectors/envelope.json.
  */
 object WireCrypto {
 

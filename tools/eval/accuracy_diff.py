@@ -2,7 +2,7 @@
 """Accuracy diff (3.4.0): what a detection change adds and drops, per class, in one command.
 
 Compares two sides, OLD and NEW. A side is a rule config (the remote config JSON of
-docs/RUNBOOK.md "Remote config", or a preset name) and a model (the shipped FP32 file, or
+docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config", or a preset name) and a model (the shipped FP32 file, or
 --model-b for the NEW side). Three inputs, none of them an explicit image (AGENTS.md §16):
 
 1. Detection logs (--log, the relay's detections-YYYY-MM-DD.ndjson): every logged detection is
@@ -282,7 +282,7 @@ class Side:
 
 
 def tile_tensors(frame, cfg):
-    """PreciseSpatialDetector's tiling, as benign_eval.Detector.detect, with the config's tile cap:
+    """PreciseSpatialDetector's tiling, as false_positive_eval.Detector.detect, with the config's tile cap:
     [(input tensor, geometry, content pixels, offset x, offset y, span x, span y)]."""
     w, h = frame.size
     tiles = 2 if cfg["tiles"] == 2 and max(w, h) / max(min(w, h), 1) >= be.MIN_ASPECT else 1

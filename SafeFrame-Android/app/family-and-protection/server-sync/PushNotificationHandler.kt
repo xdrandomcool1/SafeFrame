@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 /**
  * Optional instant delivery through FCM. The relay sends a data-only wake-up (family id and a
  * cursor, never plaintext); the app then runs a normal sync round and posts the notification
- * itself. Off unless the Firebase project values are set at build time (docs/RUNBOOK.md); without
+ * itself. Off unless the Firebase project values are set at build time (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); without
  * them the app keeps polling as before.
  */
 object Push {

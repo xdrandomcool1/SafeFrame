@@ -83,7 +83,7 @@ final class AppModel {
         applyLaunchRoute()
     }
 
-    /// Simulator screenshots (tools/screens/ios_screens.py): `-sfTab limits` opens a tab,
+    /// Simulator screenshots (tools/screens/capture_ios_screenshots.py): `-sfTab limits` opens a tab,
     /// `-sfPage allowedApps` pushes a page on it, `-sfLock YES` shows the lock screen.
     private func applyLaunchRoute() {
         let d = UserDefaults.standard

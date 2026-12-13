@@ -1,4 +1,4 @@
-SafeFrame Vision (models/safeframe_vision_320.onnx)
+SafeFrame Vision (safeframe_vision_320.onnx)
 
 "SafeFrame Vision" is the name this app uses for a third-party detector model.
 The model file is distributed unmodified; only its file name was changed.

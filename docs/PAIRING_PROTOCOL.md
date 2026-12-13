@@ -170,7 +170,7 @@ PIN offline. `pinKey`, `verifier` and `pinConfirm` are per session and die with 
 | 2.14.x | 2.14.x | 1.11.0 | legacy session without verifier, PIN typed on the child's phone as before — until `SAFEFRAME_REQUIRE_PIN_PAIRING=true`, which answers `426 app_update_required` |
 
 - **Already paired families** keep working unchanged: pairing happens once; sync, envelopes and
-  `pin_update` are the same messages. No wire message in `sync/FamilyActions.kt` changed.
+  `pin_update` are the same messages. No wire message in `app/family-and-protection/server-sync/FamilyMessageBuilders.kt` changed.
 - **Deploy order**: relay 1.11.0 (with migration `0002_family_pin.sql`) first, then the apps.
   Turn on `SAFEFRAME_REQUIRE_PIN_PAIRING` only when the update counter shows the old apps are gone.
 - **Setup interrupted** on the child: the PIN is stored when confirmed; a restart at the recovery
@@ -257,7 +257,7 @@ SAS emoji list (index 0–63):
 ## Restore with Google (optional)
 
 A parent phone can keep a code-locked copy of the family key on the relay
-(`core/crypto/FamilyBackup.kt`, SafeFrameParentKit `Crypto/FamilyBackup.swift` (iOS parent 1.5.0), vectors in
+(`core/crypto-and-sync/EncryptedFamilyKeyBackup.kt`, SafeFrameParentKit `SafeFrameParentKit/code/Crypto/EncryptedFamilyKeyBackup.swift` (iOS parent 1.5.0), vectors in
 `docs/test-vectors/backup.json`):
 
 1. `POST /accounts/google {idToken}` (signed device request). The relay verifies the Google ID

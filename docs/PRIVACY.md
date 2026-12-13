@@ -90,7 +90,7 @@ share is one number per box; the pixels it is counted from never leave the phone
 **Who can see it.** The log is not public and is not shown to parents. Two ways to read it, both
 operator-only:
 
-- on the server itself (`curl` over SSH, docs/RUNBOOK.md "Detection log"), where it is host-only;
+- on the server itself (`curl` over SSH, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log"), where it is host-only;
 - since relay 1.12.0, the telemetry page at `telemetria.csg.technology`, which needs a
   password (`SAFEFRAME_TELEMETRY_PASSWORD`, set only on the server) and shows **aggregates only**:
   per day, class, app (package name) and phone type, plus latency and battery temperature. It never

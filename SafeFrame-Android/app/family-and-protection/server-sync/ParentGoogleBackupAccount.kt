@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * Optional parent account: "Belépés Google-lel" so a new phone can restore the family.
  * The relay keeps a hash of the Google subject and the family key sealed under a 12-character
  * restore code that only the parent knows (core FamilyBackup). Off unless the build has a
- * Google Web client id (docs/RUNBOOK.md "Enable Google sign-in").
+ * Google Web client id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in").
  *
  * 2.18.0, several children: one backup per child's family, all under one code. The code-derived
  * key stays in this phone's secure store ([SEALING_KEY]), so a child added later is backed up

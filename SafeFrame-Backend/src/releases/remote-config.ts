@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 /**
- * Detector tuning without a new APK (docs/RUNBOOK.md "Remote config"): `config.json` in the
+ * Detector tuning without a new APK (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config"): `config.json` in the
  * releases directory, served as `GET /app/android/config`. The app fetches it at most hourly and
  * clamps every value again (DetectionTuning.clamped), so even a compromised relay cannot switch the
  * protection off; the limits below only catch typos early. The per-class thresholds are never remote.

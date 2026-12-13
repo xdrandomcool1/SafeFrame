@@ -813,7 +813,7 @@ internal object OrtSessionOptions {
             // 1x3x320x320 (GEMINI.md §3B): pinning the dimensions in the session folds them once.
             // Same file, same SHA-256, same threads; outputs bit-identical, the optimized graph has
             // 175 nodes instead of 258. On a PC the time saved is within noise (-2..+1 %,
-            // tools/eval/ort_bench.py); the phone's gain is read from the PerfMetrics latency. A
+            // tools/eval/onnx_benchmark.py); the phone's gain is read from the PerfMetrics latency. A
             // runtime without the option simply keeps the old graph.
             try {
                 options.setSymbolicDimensionValue("batch", 1)

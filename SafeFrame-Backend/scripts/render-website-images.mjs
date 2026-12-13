@@ -3,7 +3,7 @@
 // and web/static/og-image.jpg (1200x630, the link preview in Messenger, Viber, Facebook).
 // The fonts and images come from web/static, so the picture matches the page.
 //
-//   node scripts/render-web-images.mjs      (needs Playwright with Chromium on the machine)
+//   node scripts/render-website-images.mjs      (needs Playwright with Chromium on the machine)
 //
 // Run it again after changing the mark, the tagline or the palette, and commit the two files.
 import { readFileSync } from 'node:fs';

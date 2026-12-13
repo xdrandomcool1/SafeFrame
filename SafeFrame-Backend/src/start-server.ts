@@ -26,7 +26,7 @@ const store = cfg.databaseUrl ? new PgStore(cfg.databaseUrl) : new MemoryStore()
 const push = createPushSender(cfg);
 const google = cfg.googleClientIds.length ? googleVerifier(cfg.googleClientIds) : undefined;
 const releases = cfg.releasesDir ? releasesFrom(cfg.releasesDir) : undefined;
-// config.json lives next to latest.json (docs/RUNBOOK.md "Remote config").
+// config.json lives next to latest.json (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config").
 const remoteConfig = cfg.releasesDir ? remoteConfigFrom(cfg.releasesDir) : undefined;
 const detections = cfg.detectionsDir
   ? detectionLogIn(cfg.detectionsDir, { retentionDays: cfg.detectionsRetentionDays })

@@ -4,7 +4,7 @@
 #
 # Optional repository secret SAFEFRAME_API_BASE_URL (the relay, same value as the Android build).
 # Without it the app asks for the relay address on the welcome screen.
-# Optional repository secret GOOGLE_IOS_CLIENT_ID (1.5.0, docs/RUNBOOK.md): without it there is no
+# Optional repository secret GOOGLE_IOS_CLIENT_ID (1.5.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md): without it there is no
 # "Belépés Google-lel" button.
 name: iOS parent IPA
 

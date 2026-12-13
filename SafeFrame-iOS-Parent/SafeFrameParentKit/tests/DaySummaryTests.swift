@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import SafeFrameParentKit
 
-/// Mirrors Android `core/src/test/.../DaySummaryTest.kt`.
+/// Mirrors Android `core/tests/DaySummaryTest.kt`.
 final class DaySummaryTests: XCTestCase {
     override func setUp() {
         var c = Calendar(identifier: .gregorian)

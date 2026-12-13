@@ -11,7 +11,7 @@ import { releasesFrom } from '../src/releases/app-update-releases.js';
 import { MemoryStore } from '../src/database/in-memory-store.js';
 
 /**
- * Relay 1.9.0: publishing a release from the website (docs/RUNBOOK.md "Publishing from the
+ * Relay 1.9.0: publishing a release from the website (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the
  * website"). The APKs here are built by `fakeApk` — a real zip with a real binary
  * AndroidManifest.xml, so the manifest reader is exercised, not stubbed. `readApk` is separately
  * checked against the APKs the Gradle build produces.
