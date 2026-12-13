@@ -10,7 +10,7 @@ import { MemoryStore } from '../src/database/in-memory-store.js';
 import { detectionLogIn } from '../src/telemetry/detection-log-storage.js';
 import { client, newDevice, register } from './test-helpers.js';
 
-/** Relay 1.12.0: the telemetry page, its password login and its data endpoint (docs/RUNBOOK.md). */
+/** Relay 1.12.0: the telemetry page, its password login and its data endpoint (docs/OPERATIONS_AND_DEPLOY_GUIDE.md). */
 
 const PASSWORD = 'correct horse battery staple';
 const TOKEN = 'a'.repeat(48);

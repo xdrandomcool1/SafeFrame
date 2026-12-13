@@ -40,7 +40,7 @@ const schema = z.object({
    */
   detectionsRetentionDays: z.coerce.number().int().min(2).max(365).default(30),
   /**
-   * 1.9.0: the operator token for publishing a release from the website (docs/RUNBOOK.md
+   * 1.9.0: the operator token for publishing a release from the website (docs/OPERATIONS_AND_DEPLOY_GUIDE.md
    * "Publishing from the website"). Unset = the upload endpoints answer 404, so a relay without it
    * behaves exactly as before.
    */
@@ -51,12 +51,12 @@ const schema = z.object({
    */
   requirePinPairing: z.boolean().default(false),
   /**
-   * 1.12.0: hostnames that serve the telemetry page through Cloudflare (docs/RUNBOOK.md
+   * 1.12.0: hostnames that serve the telemetry page through Cloudflare (docs/OPERATIONS_AND_DEPLOY_GUIDE.md
    * "Telemetry page"). Comma-separated; `none` = host-only.
    */
   telemetryHosts: z.array(z.string()).default([]),
   /**
-   * 1.12.0: the telemetry page's login password (docs/RUNBOOK.md "Telemetry page"). The operator
+   * 1.12.0: the telemetry page's login password (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Telemetry page"). The operator
    * types it once and the relay hands back a signed, HttpOnly session cookie. Unset = the page is
    * disabled; it never falls back to a token in the browser.
    *

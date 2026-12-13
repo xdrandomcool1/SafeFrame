@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { sha256 } from '../api/signature-crypto.js';
 
 /**
- * The Android app's self-update (docs/RUNBOOK.md "App updates"). The releases directory holds the
+ * The Android app's self-update (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "App updates"). The releases directory holds the
  * signed APK(s) and a `latest.json` written by the Gradle `publishUpdate` task. Nothing here is
  * secret: the APK is the same one parents sideload, and the phone only installs it when it is
  * signed with the key of the installed app.
@@ -53,7 +53,7 @@ const rolloutSchema = z
   .strict();
 
 /**
- * Relay 1.9.0 (docs/RUNBOOK.md "Universal APK"): the download page's build. It carries every ABI so
+ * Relay 1.9.0 (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Universal APK"): the download page's build. It carries every ABI so
  * it installs anywhere, while the self-update keeps getting the smaller arm-only APK. Same version
  * as the stable release; the publish endpoint refuses a mismatch.
  */

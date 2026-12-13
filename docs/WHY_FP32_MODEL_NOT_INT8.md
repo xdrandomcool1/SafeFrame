@@ -8,7 +8,7 @@ to use. Nothing in the app changed: same model file, same SHA-256 pin, same lice
 ## What was built
 
 One static QDQ model from the shipped `safeframe_vision_320.onnx` (NudeNet 320n, AGPL-3.0), with
-`tools/eval/build_int8.py`: onnxruntime 1.31 `quantize_static`, per-channel QInt8 weights, QUInt8
+`tools/eval/build_int8_model.py`: onnxruntime 1.31 `quantize_static`, per-channel QInt8 weights, QUInt8
 activations, calibrated on 400 tiles of 200 generated harmless screens (seed 4242, never the
 evaluation seed), cut exactly as the app cuts them. Five variants, kept out of git in `_tmp_int8/`:
 
@@ -22,7 +22,7 @@ evaluation seed), cut exactly as the app cuts them. Five variants, kept out of g
 
 FP32: 12.2 MB. "Score drift" is the score change of the same detection (same class, box IoU ≥ 0.5;
 worst box IoU 0.84) on the harmless screens; "top-score" is each tile's highest score per class,
-over all 18 classes (`accuracy_diff.py --model-b`). Speed: `ort_bench.py --model-b`, the app's
+over all 18 classes (`accuracy_diff.py --model-b`). Speed: `onnx_benchmark.py --model-b`, the app's
 session options with pinned dims, two sessions in parallel, 200–300 interleaved pairs on this PC
 (x86, 2 threads each; onnxruntime 1.31, the PC's): FP32 pair p50 25–28 ms, `last` 12–17 ms (three runs). The CPU-time
 column is not usable on Windows (15.6 ms ticks). The best candidate
@@ -65,9 +65,9 @@ attribution, docs/CHANGES and GEMINI.md §3A. Build:
 
 ```bash
 pip install onnx onnxruntime pillow numpy
-python tools/eval/build_int8.py --exclude last        # -> _tmp_int8/safeframe_vision_320_qdq_last_minmax.onnx
+python tools/eval/build_int8_model.py --exclude last        # -> _tmp_int8/safeframe_vision_320_qdq_last_minmax.onnx
 python tools/eval/accuracy_diff.py --model-b _tmp_int8/safeframe_vision_320_qdq_last_minmax.onnx
-python tools/eval/ort_bench.py --model-b _tmp_int8/safeframe_vision_320_qdq_last_minmax.onnx
+python tools/eval/onnx_benchmark.py --model-b _tmp_int8/safeframe_vision_320_qdq_last_minmax.onnx
 ```
 
 Question for the owner: is any score drift acceptable on the masked classes, and how much?

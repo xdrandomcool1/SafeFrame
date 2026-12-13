@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys this checkout's relay code to the server (docs/RUNBOOK.md "Deploy script").
+# Deploys this checkout's relay code to the server (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Deploy script").
 # Run on the build PC (Git Bash / Linux / macOS) from anywhere:
 #
 #   SafeFrame-Backend/scripts/deploy-relay.sh            # host prxmox, container 133

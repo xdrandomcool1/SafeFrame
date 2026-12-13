@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
  * `addAllowedApplication`, so the system sends only the lookups for [DNS_ADDRESS] into the tunnel;
  * web traffic never passes through this process.
  *
- * Limits (docs/RUNBOOK.md "Family DNS"): apps with their own DNS-over-HTTPS (some browsers' "secure
+ * Limits (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Family DNS"): apps with their own DNS-over-HTTPS (some browsers' "secure
  * DNS") and the system's strict Private DNS bypass it; only one VPN can run at a time.
  */
 class FamilyDnsService : VpnService() {

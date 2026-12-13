@@ -131,7 +131,7 @@ SafeFrame-Backend/scripts/deploy-relay.sh --host prxmox --ct 133 --dir /path/to/
 
 Old `.bak_*.tgz` files can be deleted by hand once the new version runs well.
 
-Check migrations without applying them: `docker compose run --rm api node dist/migrate.js --dry-run`.
+Check migrations without applying them: `docker compose run --rm api node dist/database/run-db-migrations.js --dry-run`.
 
 ### Post-deploy verification (relay 1.8.0+)
 
@@ -324,7 +324,7 @@ Then, on `https://safeframe.csg.technology/admin`:
    download page starts offering it at once.
 
 The relay reads `package`, `versionCode` and `versionName` out of the uploaded APK itself
-(`src/apk.ts`), so a typed-in version cannot be wrong, and it refuses: a different package, a
+(`src/releases/apk-reader.ts`), so a typed-in version cannot be wrong, and it refuses: a different package, a
 downgrade, a second build under a version number already in use, and a universal upload that does
 not match the published release. It does **not** verify the signature — the phone does that
 (`AppUpdater.signedLikeMe`) before PackageInstaller ever sees the file; the relay's job is to serve
@@ -352,10 +352,10 @@ stable `publishUpdate` does.
 
 ## Single model (app 2.11.0+)
 
-From 2.11.0 every phone runs one model, `models/safeframe_vision_320.onnx` (FP32; named
+From 2.11.0 every phone runs one model, `app/ai/model/safeframe_vision_320.onnx` (FP32; named
 `nudenet_320n.onnx` up to 2.14.0, same bytes). The INT8 file and the
-per-phone model race are gone (GEMINI.md §3A, docs/CHANGES_2.11.0.md). The build stops with
-`Detector model missing` if the file is not in `app/src/main/assets/models/`.
+per-phone model race are gone (GEMINI.md §3A, docs/changelogs/android/v2.11.0.md). The build stops with
+`Detector model missing` if the file is not in `app/ai/model/`.
 
 Check after a build that the APK holds exactly one model:
 
@@ -373,7 +373,7 @@ protection running for 15–30 minutes of normal use (TikTok, Instagram):
 3. Tiles: Védelem → Teljesítmény "Csempék". `1 / 1` for long means the remote config allows only
    one tile (since 2.12.0 there is no thermal guard to drop to one): detection quality is lower
    there.
-4. Integrity screen: file `models/safeframe_vision_320.onnx`, SHA-256 "Egyezik".
+4. Integrity screen: file `safeframe_vision_320.onnx`, SHA-256 "Egyezik".
 
 Only if those look acceptable: `./gradlew publishUpdate` (stable) or the website upload. If a phone
 type is clearly too hot or slow, roll back (below) and report the phone model.
@@ -471,7 +471,7 @@ keep their last config); the app clamps again, so a compromised relay cannot swi
 protection off. The per-class thresholds are never remote. Deleting `config.json` sends the
 phones back to the defaults within an hour. Check: `curl https://<api>/app/android/config`.
 
-Try values on old logs first: `python tools/eval/replay.py --small-box-boost 0.15 dist/detections/*.ndjson`.
+Try values on old logs first: `python tools/eval/detection_log_replay.py --small-box-boost 0.15 dist/detections/*.ndjson`.
 
 On the phone: opening the app asks `GET /app/android/latest` (at most every 30 minutes). A newer
 version downloads on Wi-Fi without asking (on mobile data after "Letöltés"), is checked against the
@@ -507,9 +507,9 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
 4. Replay old logs with the 2.5.0 size rule on the build PC (copy the files to `dist/detections/`;
    they contain device ids, never commit them):
    ```bash
-   python tools/eval/replay.py dist/detections/*.ndjson
+   python tools/eval/detection_log_replay.py dist/detections/*.ndjson
    ```
-   False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/benign_eval.py`
+   False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/false_positive_eval.py`
    (`pip install onnxruntime pillow numpy`; images stay in memory; from 2.11.0 always the app's one
    FP32 model).
 5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
@@ -533,11 +533,11 @@ python tools/eval/test_accuracy_diff.py                                  # the t
   `squash` for the 2.13.0–3.2.0 tile bug).
 - `--model-b`: a candidate model for the NEW side; the OLD side keeps the shipped
   `safeframe_vision_320.onnx`. Same config on both sides = a pure model comparison: masks
-  kept/dropped/added, per-class score drift and time per tile. Latency proper: `ort_bench.py --model`.
+  kept/dropped/added, per-class score drift and time per tile. Latency proper: `onnx_benchmark.py --model`.
 - Three parts, all numbers: (1) the detection log, every line decided again with both configs
   (masked / dropped / added per class; lines the phone skipped for wait, shape, aspect, flat, edge
   or chrome are not replayable and keep the phone's verdict; a `skinRule` change is not replayable
-  from a log); (2) the 150 harmless generated screens of `benign_eval.py`, where every mask is a
+  from a log); (2) the 150 harmless generated screens of `false_positive_eval.py`, where every mask is a
   false mask; (3) the skin swatches of `skin_fairness.py` per Monk Skin Tone.
 - No log on this PC? The tool says so and runs parts 2 and 3. The newest real log here is
   `dist/detections/` (2026-11-23/24, app 2.3.0–2.5.0); for current phones switch the debug log on
@@ -639,8 +639,8 @@ Deploy the relay first (`deploy-relay.sh`, then `scripts/verify-deploy.sh https:
 --expect-version 1.8.0`), then publish the app. The 2.8.0 detection log sends five new `why` codes
 (`huge`, `aspect`, `flat`, `edge`, `chrome`). **Relays before 1.11.2 did not accept them**: the
 upload schema is strict, so a batch holding one was answered 400 and the phone kept resending it
-(docs/CHANGES_relay_1.11.2.md). A new reason in the app must be added to `SKIP_REASONS` in
-`SafeFrame-Backend/src/digest.ts` and the relay deployed before the app is published. 2.8.0 also asks `/health/deep` nowhere — it is
+(docs/changelogs/backend/v1.11.2.md). A new reason in the app must be added to `SKIP_REASONS` in
+`SafeFrame-Backend/src/notifications/daily-digest-builder.ts` and the relay deployed before the app is published. 2.8.0 also asks `/health/deep` nowhere — it is
 for operators only — and the app tolerates a missing `rollout` block, so a 1.7.0 relay keeps serving
 2.8.0 phones correctly; only the new summary and the percentage rollout need 1.8.0.
 

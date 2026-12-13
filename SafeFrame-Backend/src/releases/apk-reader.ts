@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 
 /**
- * Just enough APK reading to publish a release safely (relay 1.9.0, docs/RUNBOOK.md "Universal
+ * Just enough APK reading to publish a release safely (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Universal
  * APK"): the zip entries, and the `package` / `versionCode` / `versionName` of the binary
  * AndroidManifest.xml. The operator uploads a file; the manifest is what phones will compare
  * against, so the relay reads it instead of trusting a typed-in version number.

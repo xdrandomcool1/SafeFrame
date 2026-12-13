@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that a relay deployment actually works (relay 1.8.0, docs/RUNBOOK.md "Deploy verification").
+# Checks that a relay deployment actually works (relay 1.8.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Deploy verification").
 # Run on the build PC after deploy-relay.sh, or any time from anywhere:
 #
 #   SafeFrame-Backend/scripts/verify-deploy.sh https://api.<domain>

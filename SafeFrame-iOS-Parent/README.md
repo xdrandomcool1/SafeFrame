@@ -25,7 +25,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   navigation bar switches. An iPhone paired before 1.5.0 keeps its child as the first one.
 - **Google restore** (1.5.0, optional): Beállítások → Fiók és mentés, and "Visszaállítás
   Google-fiókból" on the welcome screen. No Google SDK: PKCE with an iOS OAuth client, `openid`
-  only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/RUNBOOK.md "Enable Google sign-in").
+  only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in").
 - **Five tabs** (1.4.0, the system tab bar, each tab its own navigation stack): Ma · Hol van? ·
   Védelem · Korlátok · Beállítások. The agreement lives under Korlátok.
 - **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
@@ -61,7 +61,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 ## Design (1.4.0)
 
 Native iOS structure in the forest style of the website and the Android 2.16+ app
-(docs/DESIGN_SYSTEM.md "iOS parent app", docs/CHANGES_ios-parent_1.4.0.md): the system tab bar,
+(docs/DESIGN_SYSTEM.md "iOS parent app", docs/changelogs/ios-parent/v1.4.0.md): the system tab bar,
 navigation stacks with large titles, inset lists, sheets, menus, pickers and toggles, which adopt
 Liquid Glass by themselves; near-black forest page with the olive-branch shadow and grain, sand
 paper cards for the light moments (time request, SOS, the child's day), one terracotta primary
@@ -69,7 +69,7 @@ action, the sandstone arch on the welcome screen. Inter (variable, weight and op
 through font axes, Dynamic Type via `UIFontMetrics`), Anton for figures and the wordmark,
 JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF Symbols.
 
-Motion is one-shot only (`App/Design/Motion.swift`): staggered reveals, the ring sweep, minute
+Motion is one-shot only (`App/Design/AnimationsAndMotion.swift`): staggered reveals, the ring sweep, minute
 count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
 shake on a wrong PIN, a success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode
 show final states. Glass buttons sit only in bars that float over the content (the welcome
@@ -108,7 +108,7 @@ IPA (it never signs or logs in to Apple); `SF_IPA_OUT=<dir>` copies it there as
 `project.yml` (override with `SF_BUILD_NUMBER`).
 
 Screenshots without a Mac: `.github/workflows/ios-parent-screens.yml` builds for the simulator on a
-GitHub macOS runner (no signing) and runs `tools/screens/ios_screens.py`, which opens every screen
+GitHub macOS runner (no signing) and runs `tools/screens/capture_ios_screenshots.py`, which opens every screen
 in demo mode through launch arguments (`-sfDemo`, `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`,
 `-sfScrollBottom`) and uploads the PNGs as the `ios-screens` artifact.
 

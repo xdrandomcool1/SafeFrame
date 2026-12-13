@@ -67,7 +67,7 @@ object FrameTiling {
      * pre-2.13.0 code). Measured with the model's face classes on harmless photos
      * (tools/eval/geometry_eval.py): the stretch finds small faces more often (48.7 % vs 41.3 %,
      * more pixels across) and large ones a little less well (box IoU 0.874 vs 0.889); false masks on
-     * 900 generated screens 7 vs 9 (benign_eval.py --tile-geometry). Kept as it ships until the
+     * 900 generated screens 7 vs 9 (false_positive_eval.py --tile-geometry). Kept as it ships until the
      * owner decides; a landscape (wide) tile has always been letterboxed.
      */
     const val STRETCH_TALL_TILES = true
@@ -395,7 +395,7 @@ object SkinTone {
      * about half; with this rule 2.7 %, and 0 % in neutral light; tools/eval/skin_fairness.py).
      * Coloured shirts, sky and grass are still dropped. On 150 generated harmless screens in 8
      * looks (plain, gray, sepia, warm, cool, inverted, rotated, dim) it added 1 false mask in
-     * 1 200 (tools/eval/benign_eval.py --transform). The same -1 as [ratio] when
+     * 1 200 (tools/eval/false_positive_eval.py --transform). The same -1 as [ratio] when
      * more than [MAX_GRAY] of the samples are gray, so [MaskRules.SKIP_FLAT] keeps its meaning.
      */
     fun ratioFair(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
@@ -609,7 +609,7 @@ object SkinTone {
      * [ratio] (a mostly gray box still answers -1).
      *
      * [ratio] stays the detector's default; switching to this one is a one-line change after a
-     * phone test (docs/RUNBOOK.md "Detection log") shows the weighted share separates shirts from
+     * phone test (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log") shows the weighted share separates shirts from
      * skin better on real frames.
      */
     fun ratioWeighted(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
@@ -1032,7 +1032,7 @@ object MaskRules {
      * over 6, so the limit sits between them with room on both sides.
      *
      * A starting value from the 2026-11-23 detection-log report, not yet measured on real frames:
-     * confirm it with a phone test before relying on it (docs/RUNBOOK.md "Detection log").
+     * confirm it with a phone test before relying on it (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log").
      */
     const val MIN_SPREAD = 6f
 
@@ -1218,7 +1218,7 @@ object MaskRules {
  * (A, -, A, -) was never masked with the previous frame alone; now it is from its second hit on.
  * A detection the model sees on consecutive frames is masked exactly as early as before (second
  * analysed frame: 200 ms at 5 FPS). Measured on 150 scrolled harmless sequences (8 frames each):
- * plates on 61 of 1 200 frames instead of 60 (tools/eval/confirm_sim.py). Window 1 = 3.0.0.
+ * plates on 61 of 1 200 frames instead of 60 (tools/eval/temporal_confirm_sim.py). Window 1 = 3.0.0.
  *
  * Frames further apart than [MAX_GAP_MS] do not confirm each other. Fixed arrays, no allocation.
  * Not thread-safe: one instance per detector, called from its analysis thread.

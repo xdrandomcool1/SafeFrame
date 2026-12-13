@@ -13,7 +13,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Detection log for tuning the threshold (docs/RUNBOOK.md "Detection log"). Off by default; the
+ * Detection log for tuning the threshold (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log"). Off by default; the
  * parent switches it on in the parent view on the child's phone, and the child sees it in
  * "Mit lát?". While on, every detection the model scores at [LOG_MIN_SCORE] or more is recorded
  * (also the ones below the masking threshold) and sent every 30 seconds to our relay

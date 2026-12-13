@@ -71,7 +71,7 @@ struct WelcomeScreen: View {
                     pairing = true
                 }
                 SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
-                // 1.5.0: only when the build has a Google client id (docs/RUNBOOK.md).
+                // 1.5.0: only when the build has a Google client id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
                 if ParentAccount.shared.isConfigured {
                     Button("Visszaállítás Google-fiókból") {
                         if needsRelay {

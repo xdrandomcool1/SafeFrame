@@ -187,7 +187,7 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val MEDIUM = DpSize(250.dp, 110.dp)
 
         private fun c(day: Long, night: Long) = ColorProvider(Color(day), Color(night))
-        // Same tokens as ui/theme/Theme.kt, light by day and dark by night.
+        // Same tokens as app/screens/theme/ForestColorAndFontTheme.kt, light by day and dark by night.
         // 2.16: the site's palette (paper by day, forest by night); the names are kept for the callers.
 private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
         private val Glass = c(0xFFEFE8DA, 0xFF222C25)

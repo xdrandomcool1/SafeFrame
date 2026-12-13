@@ -1,4 +1,4 @@
-// Key rotation (2.6.0, docs/RUNBOOK.md "Signing keys"), applied by :app and :wear (the watch app
+// Key rotation (2.6.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys"), applied by :app and :wear (the watch app
 // must keep the phone app's signer for the Wearable Data Layer).
 //
 // AGP signs the release APK with the first key (v1/v2/v3/v4). rotateReleaseSigning signs it again
@@ -11,7 +11,7 @@
 // The module sets `ext.rotatedApkName` (a closure returning the APK file name) before applying.
 //
 // 2.9.0 adds two optional hooks:
-//   ext.rotatedUniversalApkName  a second closure, for the universal build (docs/RUNBOOK.md
+//   ext.rotatedUniversalApkName  a second closure, for the universal build (docs/OPERATIONS_AND_DEPLOY_GUIDE.md
 //                                "Universal APK"); it registers rotateUniversalSigning.
 //   ext.apkCopyDirs              directories every rotated APK is copied to (repository root,
 //                                Z:\APKs). The copy has to happen HERE and not in
@@ -57,7 +57,7 @@ def signOne = { File apk ->
     if (next == null || lineage == null) {
         if (!(findProperty("allowOldKeyOnly")?.toString()?.toBoolean())) {
             throw new GradleException("SAFEFRAME_NEXT_KEYSTORE_PATH / SAFEFRAME_LINEAGE_PATH missing: a release " +
-                "signed only with the old key cannot update phones on 2.6.0+. Set them (docs/RUNBOOK.md " +
+                "signed only with the old key cannot update phones on 2.6.0+. Set them (docs/OPERATIONS_AND_DEPLOY_GUIDE.md " +
                 "\"Signing keys\") or pass -PallowOldKeyOnly=true.")
         }
         logger.warn("rotateReleaseSigning: no lineage, ${apk.name} stays signed with the old key only")

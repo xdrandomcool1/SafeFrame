@@ -7,7 +7,7 @@ import com.childsafety.engine.R
 
 /**
  * The Figma icon set (docs/design/figma-export/icons), generated as vector drawables by
- * tools/svg_to_vector.py. Each one keeps Figma's 2 dp stroke at the size named in its suffix
+ * tools/convert_svg_to_android_vector.py. Each one keeps Figma's 2 dp stroke at the size named in its suffix
  * (no suffix = the size it has in the Android frames).
  */
 object SfIcons {

@@ -6,7 +6,7 @@ import SafeFrameParentKit
 /// (docs/PAIRING_PROTOCOL.md "Restore with Google"; the same relay calls and backup format as
 /// Android `sync/ParentAccount.kt`). The relay keeps a hash of the Google subject and each child's
 /// family key sealed under a 12-character restore code that only the parent knows. Off unless the
-/// build has an iOS Google client id (Info.plist `SFGoogleClientId`, docs/RUNBOOK.md).
+/// build has an iOS Google client id (Info.plist `SFGoogleClientId`, docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
 ///
 /// Several children: one backup per child's family, all under one code. The code-derived key stays
 /// in the Keychain (`sf.backup.key`), so a child added later is backed up without asking for it.

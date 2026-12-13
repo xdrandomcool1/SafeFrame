@@ -19,7 +19,7 @@ android {
         versionName = "3.5.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Relay base URL (docs/RUNBOOK.md); empty = sync off, the app works fully offline.
+        // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); empty = sync off, the app works fully offline.
         val apiBase = System.getenv("SAFEFRAME_API_BASE_URL")
             ?: Properties().apply {
                 val f = rootProject.file("local.properties")
@@ -71,7 +71,7 @@ android {
             fun secret(name: String): String? =
                 System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name)
 
-            // The keystore lives outside the repo from 2.6.0 (docs/RUNBOOK.md "Signing keys").
+            // The keystore lives outside the repo from 2.6.0 (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys").
             val keyStoreFile = secret("SAFEFRAME_KEYSTORE_PATH")?.let { file(it) }
                 ?: file(System.getProperty("user.home") + "/.safeframe/keys/safeframe-release.jks")
             val storePass = secret("SAFEFRAME_KEYSTORE_PASSWORD")
@@ -118,7 +118,7 @@ android {
                 "proguard-rules.pro"
             )
         }
-        // 2.9.0: the one APK that installs everywhere (docs/RUNBOOK.md "Universal APK"). The
+        // 2.9.0: the one APK that installs everywhere (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Universal APK"). The
         // download page hands out this build, so a parent (and the emulator) needs no ABI guess;
         // the phones' own self-update keeps getting the smaller arm-only `release` build above.
         // Same signing key and same R8 rules as release: it must be installable over it.
@@ -226,7 +226,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
-    // Installs the bundled baseline profile (src/main/baseline-prof.txt) for faster cold start
+    // Installs the bundled baseline profile (android-resources/baseline-profile/baseline-prof.txt) for faster cold start
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.activity:activity-compose:1.8.2")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
@@ -311,10 +311,10 @@ extra["rotatedUniversalApkName"] =
 extra["apkCopyDirs"] = listOfNotNull(rootDir.parentFile, File("Z:/APKs").takeIf { it.isAbsolute })
 apply(from = rootProject.file("gradle/rotate-signing.gradle"))
 
-// Self-update (docs/RUNBOOK.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
+// Self-update (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
 // the signed release APK and writes it with latest.json to <repo>/dist/update/, ready to copy into
 // the relay's releases/ directory. A stable publish replaces latest.json (and ends any canary).
-// Canary (docs/RUNBOOK.md "Canary release"): `-Pcanary=true -PcanaryDevices=id1,id2` reads the
+// Canary (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Canary release"): `-Pcanary=true -PcanaryDevices=id1,id2` reads the
 // current dist/update/latest.json, keeps its stable part byte-for-byte in meaning, and writes only
 // the `canary` block; the stable APK is not touched.
 tasks.register("publishUpdate") {

@@ -5,7 +5,7 @@ import { readApk, type ApkInfo } from './apk-reader.js';
 import { sha256 } from '../api/signature-crypto.js';
 
 /**
- * Publishing an app release from the web (relay 1.9.0, docs/RUNBOOK.md "Publishing from the
+ * Publishing an app release from the web (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the
  * website"). Until now a release reached the server only as two files copied by hand (`latest.json`
  * last, after the APK), which is easy to get wrong and impossible to do from a phone.
  *

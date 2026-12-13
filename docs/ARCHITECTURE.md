@@ -23,7 +23,7 @@ SafeFrame/
 | Parent app | parent phone (Android parent role, or the iPhone app SafeFrame-iOS-Parent) | yes (family data) | Shows Ma / Hol van? / Korlátok / Megállapodás, answers requests, edits limits, chooses which of the child's apps the AI screen protection watches and how often, sends quick actions. |
 | Watch app | watch | yes, via phone | Mirror of the paired phone over the Wear Data Layer. Never talks to the backend. |
 | Widgets, tiles | phone | yes (local) | Read the local family state written by the app. |
-| Sync rounds | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min). Android adds FCM wake-ups when the build has a Firebase project (sync/Push.kt). |
+| Sync rounds | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min). Android adds FCM wake-ups when the build has a Firebase project (app/family-and-protection/server-sync/PushNotificationHandler.kt). |
 | Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
 
 ## Shared domain model (`:core`, wire JSON)
@@ -125,11 +125,11 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
   INTERNET is used only by the `:core` sync client. AI screen protection: MediaProjection +
   SafeFrame Vision (NudeNet 320n based, FP32) + opaque black `MaskPlateView` plates in
   `TYPE_APPLICATION_OVERLAY` windows (GEMINI.md §3). The parent's `protection_update` chooses
-  the watched apps (foreground app from UsageStatsManager, `capture/ForegroundAppTracker.kt`;
+  the watched apps (foreground app from UsageStatsManager, `app/ai/screen-capture/TrackCurrentOpenApp.kt`;
   unknown app = watched, fail closed) and a scan-frequency floor on the adaptive 2/5/8 FPS policy
   (`ScanFrequency`: REALTIME 0 ms, BALANCED 500 ms, SAVER 1 s, LOW 2 s). Android only lets the
   child's phone grant screen capture, so a parent's "on" posts a reminder that opens the system
-  dialog (`capture/ProtectionController.kt`); a capture the system ends while the phone is in use
+  dialog (`app/ai/screen-capture/StartStopProtectionController.kt`); a capture the system ends while the phone is in use
   sends a `SCREEN_PROTECTION_OFF` signal. Parent phone: "Hol van?" tab (OpenStreetMap map in the app,
   "open in maps" hands the point to the maps app), Quick Settings tiles (Szünet / Alvásidő / +15) and a Glance
   widget (2×2, 4×1, 4×2). Child phone: location via `LocationManager` PendingIntent updates,
@@ -137,6 +137,6 @@ Details in [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md).
 - **Wear OS** (`:wear`, same applicationId and key as the phone) – child: time ring and a
   rotary-crown minute picker; parent: Ma, the pending request with Mehet / +15 / Most nem, quick
   actions; a tile and a complication (SHORT_TEXT, RANGED_VALUE). State comes from the phone as one
-  Data Layer item (`/safeframe/state`, `core/watch/WatchContract.kt`), actions go back as messages
+  Data Layer item (`/safeframe/state`, `core/watch-contract/PhoneToWatchMessageContract.kt`), actions go back as messages
   (`/safeframe/action`). No INTERNET permission.
 - **Backend** – Node 22, Fastify, Zod, PostgreSQL 16, Docker Compose, Prometheus `/metrics`.

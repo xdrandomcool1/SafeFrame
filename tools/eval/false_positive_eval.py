@@ -20,7 +20,7 @@ no images are saved, sent or committed); only the counts are printed.
     python tools/eval/false_positive_eval.py                 # 150 images, the app's only model (FP32)
     python tools/eval/false_positive_eval.py -n 300 --seed 7
 
-From 2.11.0 the app ships one model (models/safeframe_vision_320.onnx, FP32) on every phone, so this
+From 2.11.0 the app ships one model (app/ai/model/safeframe_vision_320.onnx, FP32) on every phone, so this
 script only runs that one. --model fp32 is still accepted (codemagic.yaml passes it).
 
 Real harmless screenshots (2.6.0): put PNG/JPG screenshots of harmless screens (feeds, menus,

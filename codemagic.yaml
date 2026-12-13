@@ -7,7 +7,7 @@
 #   android_signing   : SAFEFRAME_KEYSTORE_BASE64, SAFEFRAME_KEYSTORE_PASSWORD,
 #                       SAFEFRAME_KEY_ALIAS, SAFEFRAME_KEY_PASSWORD,
 #                       2.6.0 key rotation: SAFEFRAME_NEXT_KEYSTORE_BASE64, SAFEFRAME_NEXT_KEYSTORE_PASSWORD,
-#                       SAFEFRAME_NEXT_KEY_ALIAS, SAFEFRAME_LINEAGE_BASE64 (docs/RUNBOOK.md "Signing keys")
+#                       SAFEFRAME_NEXT_KEY_ALIAS, SAFEFRAME_LINEAGE_BASE64 (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys")
 #   backend_registry  : REGISTRY, REGISTRY_USER, REGISTRY_PASSWORD, IMAGE_NAME
 
 workflows:
@@ -157,7 +157,7 @@ workflows:
           npm run lint
           npm test
       - name: Migrations dry run
-        script: cd SafeFrame-Backend && npm run build && node dist/migrate.js --dry-run
+        script: cd SafeFrame-Backend && npm run build && node dist/database/run-db-migrations.js --dry-run
       - name: Docker image
         script: |
           cd SafeFrame-Backend

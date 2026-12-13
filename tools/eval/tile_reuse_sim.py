@@ -2,7 +2,7 @@
 """Tile reuse (after 3.2.0): model runs saved on harmless synthetic screen sequences.
 
 Replays the cascade's frame gate (ChangeDetector 64x36, 8x8 blocks, 0.8 / 2.5, forced rescan
-every 4 s, 2 / 5 / 8 FPS) on generated screens (benign_eval's feed, chat and grid pages, coloured
+every 4 s, 2 / 5 / 8 FPS) on generated screens (false_positive_eval's feed, chat and grid pages, coloured
 shapes as a "video", a keyboard being typed on) and counts tile model runs:
 
   today  : every analysed two-tile frame runs both tiles;

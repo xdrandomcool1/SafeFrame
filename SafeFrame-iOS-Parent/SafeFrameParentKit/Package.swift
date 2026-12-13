@@ -18,8 +18,8 @@ let package = Package(
     targets: [
         .target(
             name: "SafeFrameParentKit",
-            path: "code",
-            dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]
+            dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))],
+            path: "code"
         ),
         .testTarget(name: "SafeFrameParentKitTests", dependencies: ["SafeFrameParentKit"], path: "tests")
     ]

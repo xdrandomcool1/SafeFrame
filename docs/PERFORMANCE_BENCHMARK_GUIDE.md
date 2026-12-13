@@ -2,7 +2,7 @@
 
 Where an analysed frame spends its time, per stage, so every speed change from 3.4.0 on is judged
 against a number from the same phone and the same scene. The stage timing itself shipped in 3.4.0
-(`metrics/StageTimes.kt`, docs/CHANGES_3.4.0.md §1).
+(`app/ai/performance/PipelineStageTimers.kt`, docs/changelogs/android/v3.4.0.md §1).
 
 ## What the line shows
 

@@ -1,8 +1,8 @@
 # SafeFrame design system: the site's forest style (v2.16)
 
-Code: `SafeFrame-Android/app/src/main/java/com/childsafety/engine/ui/theme/` (`Theme.kt`,
-`Surfaces.kt`, `SfImages.kt`) and `ui/components/` (`Components.kt`, `Hero.kt`, `Motion.kt`,
-`ProtectionPreview.kt`, `PinPad.kt`). Dark only.
+Code: `SafeFrame-Android/app/screens/theme/` (`ForestColorAndFontTheme.kt`, `CardAndPageSurfaces.kt`,
+`ForestBackgroundImages.kt`) and `app/screens/components/` (`SharedUiComponents.kt`, `ForestHeroVisuals.kt`,
+`ScreenAnimationsAndMotion.kt`, `LiveProtectionPreviewCard.kt`, `NumericPinKeypad.kt`). Dark only.
 
 The app now looks like the website (safeframe.csg.technology, `SafeFrame-Backend/web/`): a dark,
 cinematic near-black forest green, off-white text, sand light, sage, a little terracotta, warm
@@ -51,7 +51,7 @@ hairline pill), `GlassChip` (selected = sand), `InfoChip`, `TimeRing` (twelve ti
 terracotta arc with a lamp at its head), `QuickTile`, `StatTile`, `Avatar` (sand disc), `TabBar`
 (night pill; the off-white indicator springs between tabs), `WeekBars`, `ProgressBar`, `PlateMark`.
 
-Hero pieces (`Hero.kt`): `ArchStage` (the site's arch with glow, floor, rising content and a
+Hero pieces (`app/screens/components/ForestHeroVisuals.kt`): `ArchStage` (the site's arch with glow, floor, rising content and a
 one-shot light sheen — AGSL `RuntimeShader` on Android 13+, a gradient band before),
 `PhoneMock` (metal frame, bezel, island, glass reflection), `ProtectionPreview` (the site's hero
 feed with the opaque plate sweeping over one picture), `SandDust` (sand grains: beam, burst,
@@ -104,8 +104,8 @@ references (≈ 3.2 MB in all).
 
 ## iOS parent app (SafeFrame Szülő 1.4.0)
 
-Code: `SafeFrame-iOS-Parent/App/Design/` (`Theme.swift`, `Surfaces.swift`, `Components.swift`,
-`Motion.swift`). The same palette and textures as above, on native iOS structure: the identity is
+Code: `SafeFrame-iOS-Parent/App/Design/` (`ForestColorAndFontTheme.swift`, `CardAndPageSurfaces.swift`,
+`SharedUiComponents.swift`, `AnimationsAndMotion.swift`). The same palette and textures as above, on native iOS structure: the identity is
 in colour, type, the sand cards and the arch, the behaviour is the system's.
 
 - **Structure:** system tab bar, `NavigationStack` with Inter large titles, inset grouped lists on

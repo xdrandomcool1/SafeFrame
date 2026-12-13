@@ -3,7 +3,7 @@
 
 Never for the app as it stands: AGENTS.md §3 makes the model an owner decision, and a future INT8
 build must be ONE static QDQ model for every phone. The output goes to _tmp_int8/ (git-ignored);
-compare it with accuracy_diff.py --model-b and onnx_benchmark.py --model-b, see docs/INT8_DECISION.md.
+compare it with accuracy_diff.py --model-b and onnx_benchmark.py --model-b, see docs/WHY_FP32_MODEL_NOT_INT8.md.
 
 Calibration uses only the harmless generated screens of false_positive_eval.py, cut into the app's
 tiles (half-resolution capture, two overlapping tiles, 320x320 letterbox with gray 114), with a
