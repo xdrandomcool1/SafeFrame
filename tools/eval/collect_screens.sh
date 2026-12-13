@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes harmless screenshots from a test phone or emulator for tools/eval/benign_eval.py --dir.
+# Takes harmless screenshots from a test phone or emulator for tools/eval/false_positive_eval.py --dir.
 # Open a harmless screen (feed, menu, chat, shop) on the phone, press Enter here, repeat; Ctrl+C ends.
 # The files go to tools/eval/screens/ (git-ignored). Never use a child's phone for this, and never
 # commit or send the screenshots: they are only for local evaluation.

@@ -3,7 +3,7 @@
 
 Two parts, no explicit image anywhere:
 
-1. False plates: harmless generated screens (benign_eval.py) scrolled frame by frame (random 0..45
+1. False plates: harmless generated screens (false_positive_eval.py) scrolled frame by frame (random 0..45
    px per frame, sensor noise), each frame through the app pipeline (two tiles, 320x320 letterbox,
    the fair skin share, the mask rules), then the temporal check with window 1 and window 2.
    Counts frames that show a plate. Every plate here is a false plate.
@@ -12,8 +12,8 @@ Two parts, no explicit image anywhere:
    at 5 FPS with 700 ms plate persistence (GEMINI.md §3C, §6). Strong detections (score >=
    threshold + 0.15) and bare genitalia/anus >= 0.80 are masked at once in both rules.
 
-    python tools/eval/confirm_sim.py              # 150 sequences x 8 frames + the Monte Carlo
-    python tools/eval/confirm_sim.py -n 0         # Monte Carlo only (no model)
+    python tools/eval/temporal_confirm_sim.py              # 150 sequences x 8 frames + the Monte Carlo
+    python tools/eval/temporal_confirm_sim.py -n 0         # Monte Carlo only (no model)
 """
 import argparse
 import os
@@ -23,7 +23,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import benign_eval as be  # noqa: E402
+import false_positive_eval as be  # noqa: E402
 
 PART = {3: 1, 16: 1, 2: 2, 17: 2, 0: 3, 4: 3, 14: 4, 6: 5, 15: 5, 5: 6, 13: 7}
 MARGIN, MATCH_IOU = 0.15, 0.30

@@ -16,12 +16,12 @@ alternating A, B, A, B, and --compare reads the dumps: pair wall/CPU p50/p90 per
 max |diff| of the outputs on the same input (uniform noise and a screen-like pattern).
 
 Examples:
-    python tools/eval/ort_bench.py                     # today vs fixed dims, 150 ms between pairs
-    python tools/eval/ort_bench.py --variant spin --gap 0
-    venv-1.17.0/Scripts/python tools/eval/ort_bench.py --dump a1.npz --pairs 150
-    venv-1.32.0/Scripts/python tools/eval/ort_bench.py --dump b1.npz --pairs 150
-    python tools/eval/ort_bench.py --compare a1.npz a2.npz --to b1.npz b2.npz
-    python tools/eval/ort_bench.py --model-b _tmp_int8/safeframe_vision_320_qdq_head_minmax.onnx
+    python tools/eval/onnx_benchmark.py                     # today vs fixed dims, 150 ms between pairs
+    python tools/eval/onnx_benchmark.py --variant spin --gap 0
+    venv-1.17.0/Scripts/python tools/eval/onnx_benchmark.py --dump a1.npz --pairs 150
+    venv-1.32.0/Scripts/python tools/eval/onnx_benchmark.py --dump b1.npz --pairs 150
+    python tools/eval/onnx_benchmark.py --compare a1.npz a2.npz --to b1.npz b2.npz
+    python tools/eval/onnx_benchmark.py --model-b _tmp_int8/safeframe_vision_320_qdq_head_minmax.onnx
 """
 import argparse
 import os
@@ -32,7 +32,7 @@ import time
 import numpy as np
 import onnxruntime as ort
 
-MODEL = 'SafeFrame-Android/app/src/main/assets/models/safeframe_vision_320.onnx'
+MODEL = 'SafeFrame-Android/app/ai/model/safeframe_vision_320.onnx'
 
 
 def session(path, fixed=False, spin=False, threads=2):

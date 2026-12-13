@@ -17,8 +17,8 @@ Every mask on these images is a false mask. The images are never written to disk
 no images are saved, sent or committed); only the counts are printed.
 
     pip install onnxruntime pillow numpy
-    python tools/eval/benign_eval.py                 # 150 images, the app's only model (FP32)
-    python tools/eval/benign_eval.py -n 300 --seed 7
+    python tools/eval/false_positive_eval.py                 # 150 images, the app's only model (FP32)
+    python tools/eval/false_positive_eval.py -n 300 --seed 7
 
 From 2.11.0 the app ships one model (models/safeframe_vision_320.onnx, FP32) on every phone, so this
 script only runs that one. --model fp32 is still accepted (codemagic.yaml passes it).
@@ -28,8 +28,8 @@ chat, shops) into tools/eval/screens/ (git-ignored, never committed; tools/eval/
 takes them from a test phone or emulator over adb) and add --dir. Release gate: --max-false-rate
 makes the script exit 1 when more images than that get a false mask with the current rules.
 
-    python tools/eval/benign_eval.py --dir tools/eval/screens -n 0
-    python tools/eval/benign_eval.py --dir tools/eval/screens --max-false-rate 0.10
+    python tools/eval/false_positive_eval.py --dir tools/eval/screens -n 0
+    python tools/eval/false_positive_eval.py --dir tools/eval/screens --max-false-rate 0.10
 
 3.5.0 grid scheduler (--grid): every one of the 11 grid regions is also run alone, as the grid path
 does, and the script counts the screens that would switch the scheduler out of search mode (a region
@@ -37,7 +37,7 @@ score >= 0.60) with the raw model score and with the post-filter score the app u
 Seed 2026, 150 screens, capture scale 3: raw 4/150, post-filter 3/150 (the 3 screens where a grid
 region would mask a box).
 
-    python tools/eval/benign_eval.py --grid --capture-scale 3
+    python tools/eval/false_positive_eval.py --grid --capture-scale 3
 """
 import argparse
 import math
@@ -53,7 +53,7 @@ import onnxruntime as ort
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MODELS = os.path.join(ROOT, "SafeFrame-Android", "app", "src", "main", "assets", "models")
+MODELS = os.path.join(ROOT, "SafeFrame-Android", "app", "ai", "model")
 
 # --- the app's constants (PreciseSpatialDetector / DetectionMath) ---
 INPUT = 320

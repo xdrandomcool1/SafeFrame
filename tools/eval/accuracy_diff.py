@@ -9,15 +9,15 @@ docs/RUNBOOK.md "Remote config", or a preset name) and a model (the shipped FP32
    decided again with both configs (MaskRules.decide as far as a log line allows). Per class:
    masked by OLD, masked by NEW, kept, dropped, added. The model cannot be replayed on a log (it
    holds numbers, not images), so --model-b does not change this part.
-2. The harmless generated screens of benign_eval.py (-n, default 150): each screen runs through
+2. The harmless generated screens of false_positive_eval.py (-n, default 150): each screen runs through
    both sides (half-resolution capture, tiles, 320x320 letterbox, part-aware NMS, the mask rules).
    Every mask there is a false mask: "dropped" is good, "added" is bad. With --model-b also the
    per-class score drift between the two models and the time per tile.
 3. Skin swatches (skin_fairness.py): per Monk Skin Tone, how often a skin box is dropped by each
    side's skin rule, and whether clearly non-skin boxes are still dropped.
 
-Only numbers are printed; phone ids never are (replay.py rule). Needs numpy, onnxruntime and
-Pillow (the same as benign_eval.py).
+Only numbers are printed; phone ids never are (detection_log_replay.py rule). Needs numpy, onnxruntime and
+Pillow (the same as false_positive_eval.py).
 
     python tools/eval/accuracy_diff.py --old 3.1.0 --new default
     python tools/eval/accuracy_diff.py --old default --new my-config.json --log dist/detections/*.ndjson
@@ -43,8 +43,8 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import benign_eval as be  # noqa: E402
-import replay  # noqa: E402
+import false_positive_eval as be  # noqa: E402
+import detection_log_replay as replay  # noqa: E402
 import skin_fairness as sf  # noqa: E402
 
 SHIPPED_MODEL = os.path.join(be.MODELS, "safeframe_vision_320.onnx")
@@ -192,7 +192,7 @@ def print_table(rows, old_label, new_label, note=""):
 
 # --- 1. detection logs ---
 def dedup(lines):
-    """The relay's rule (replay.py): the same box again (phone, class, area ±2 %, 10 s) counts once."""
+    """The relay's rule (detection_log_replay.py): the same box again (phone, class, area ±2 %, 10 s) counts once."""
     recent, out = defaultdict(list), []
     for l in sorted(lines, key=lambda l: (l.get("d", ""), l.get("t", l.get("rt", 0)))):
         t, area, key = l.get("t", l.get("rt", 0)), float(l.get("a", 0.0)), (l.get("d", ""), int(l.get("cls", 0)))
@@ -427,7 +427,7 @@ def benign_part(n, seed, old_side, new_side):
     for model, t in ms.items():
         label = "model B" if compare_models and model == new_side.model else "model A"
         print(f"Time per tile, {label} ({os.path.basename(model)}): median {np.median(t):.1f} ms,"
-              f" p90 {np.percentile(t, 90):.1f} ms over {len(t)} runs (this PC, 2 threads; use ort_bench.py for latency)")
+              f" p90 {np.percentile(t, 90):.1f} ms over {len(t)} runs (this PC, 2 threads; use onnx_benchmark.py for latency)")
     if compare_models:
         print()
         print("Model drift, A -> B (same screens and tiles). Candidates: detections over the class threshold"

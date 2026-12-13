@@ -3,15 +3,15 @@
 
 Never for the app as it stands: AGENTS.md §3 makes the model an owner decision, and a future INT8
 build must be ONE static QDQ model for every phone. The output goes to _tmp_int8/ (git-ignored);
-compare it with accuracy_diff.py --model-b and ort_bench.py --model-b, see docs/INT8_DECISION.md.
+compare it with accuracy_diff.py --model-b and onnx_benchmark.py --model-b, see docs/INT8_DECISION.md.
 
-Calibration uses only the harmless generated screens of benign_eval.py, cut into the app's
+Calibration uses only the harmless generated screens of false_positive_eval.py, cut into the app's
 tiles (half-resolution capture, two overlapping tiles, 320x320 letterbox with gray 114), with a
 seed the evaluation does not use. No image is written to disk.
 
     pip install onnx onnxruntime pillow numpy
-    python tools/eval/build_int8.py                       # --exclude head, MinMax, 200 screens
-    python tools/eval/build_int8.py --exclude none --method percentile
+    python tools/eval/build_int8_model.py                       # --exclude head, MinMax, 200 screens
+    python tools/eval/build_int8_model.py --exclude none --method percentile
 
 --exclude keeps part of the YOLOv8 detection head (/model.22/) in FP32:
   none    every node quantized
@@ -36,10 +36,10 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import accuracy_diff as ad  # noqa: E402
-import benign_eval as be  # noqa: E402
+import false_positive_eval as be  # noqa: E402
 
 OUT_DIR = os.path.join(be.ROOT, "_tmp_int8")
-CALIB_SEED = 4242  # benign_eval.py / accuracy_diff.py evaluate on 2026, confirm_sim.py on 7
+CALIB_SEED = 4242  # false_positive_eval.py / accuracy_diff.py evaluate on 2026, temporal_confirm_sim.py on 7
 LETTERBOX = {"tiles": 2, "tileGeometry": "letterbox"}
 
 

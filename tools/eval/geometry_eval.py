@@ -17,7 +17,7 @@ Three measurements, each runnable on its own; nothing is written to disk:
              crop), with a resized virtual display as the reference.
   squash     Tall two-tile frames: since 2.13.0 a 360x440 tile is stretched into 320x320
              (FrameTiling.STRETCH_TALL_TILES) instead of letterboxed to 262x320. Same face proxy,
-             small and large faces. False masks: benign_eval.py --tile-geometry squash|letterbox.
+             small and large faces. False masks: false_positive_eval.py --tile-geometry squash|letterbox.
 
 The only photo is scikit-image's "astronaut" (public-domain NASA portrait). Never use or
 generate explicit images for this. Requires numpy, pillow, onnxruntime, scikit-image.
@@ -33,7 +33,7 @@ import os
 import numpy as np
 from PIL import Image
 
-import benign_eval as be
+import false_positive_eval as be
 
 # --------------------------------------------------------------------------- plates
 

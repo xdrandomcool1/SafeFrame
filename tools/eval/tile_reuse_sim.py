@@ -19,7 +19,7 @@ import random
 import numpy as np
 from PIL import Image, ImageDraw
 
-import benign_eval as be
+import false_positive_eval as be
 
 LW, LH, BC, BR = 64, 36, 8, 8
 SKIP = 2.5

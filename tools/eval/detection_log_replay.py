@@ -10,9 +10,9 @@ The skin filter cannot be replayed: logs from 2.4.0 and older carry no skin shar
 
 Only numbers are read and printed. Phone ids are never printed. Python 3.8+, standard library only.
 
-    python tools/eval/replay.py dist/detections/*.ndjson
-    python tools/eval/replay.py --app com.instagram.android --no-dedup detections-2026-11-23.ndjson
-    python tools/eval/replay.py --small-box-boost 0.15 --tiny-box-min-score 0.75 dist/detections/*.ndjson
+    python tools/eval/detection_log_replay.py dist/detections/*.ndjson
+    python tools/eval/detection_log_replay.py --app com.instagram.android --no-dedup detections-2026-11-23.ndjson
+    python tools/eval/detection_log_replay.py --small-box-boost 0.15 --tiny-box-min-score 0.75 dist/detections/*.ndjson
 """
 import argparse
 import glob
