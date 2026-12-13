@@ -72,7 +72,7 @@ object ModelRuntime {
      * "SafeFrame Vision" is the NudeNet 320n model under the app's name; origin and license are in
      * assets/licenses/MODEL-NOTICE.txt.
      */
-    const val MODEL_ASSET = "models/safeframe_vision_320.onnx"
+    const val MODEL_ASSET = "safeframe_vision_320.onnx"
 
     private const val WARMUP_RUNS = 3
 
