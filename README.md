@@ -72,21 +72,41 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Technikai felépítés
 
+A kód funkciók szerint van csoportosítva: ami egy feladathoz tartozik (például a modell, a felismerő, a képernyőrögzítés és a fekete takarás), az egy mappában van, mély csomagútvonalak nélkül.
+
 ```text
 SafeFrame/
-├── SafeFrame-Android/     Kotlin + Jetpack Compose
-│                          app/   AI képernyővédelem (ai/), billentyűzet (keyboard/), képernyők (screens/), szinkron és védelem (family-and-protection/)
-│                          core/  modellek, titkosítás, szinkron, ütemezés, szövegbiztonság
-│                          wear/  Wear OS óra
-├── SafeFrame-Backend/     vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
-├── SafeFrame-iOS-Parent/  szülői iPhone app: SwiftUI, SafeFrameParentKit
-├── tools/                 a felismerés mérése (eval/) és képernyőkép-eszközök (screens/)
-└── docs/                  architektúra, adatvédelem, párosítási protokoll, dizájnrendszer, változásnaplók
+├── SafeFrame-Android/        Kotlin + Jetpack Compose
+│   ├── app/
+│   │   ├── ai/               SafeFrame Vision modell (model/), felismerő, képernyőrögzítés, fekete takarás, szabályok, mérések
+│   │   ├── keyboard/         SafeFrame billentyűzet és szótárak
+│   │   ├── screens/          gyerek, szülő, beállítás és párosítás képernyői, közös elemek, téma
+│   │   ├── family-and-protection/  szinkron, időkeret, DNS-szűrő, helyzet, védelem és frissítés, óra és widget
+│   │   ├── android-resources/      AndroidManifest.xml, szövegek, ikonok, betűtípusok, licencek
+│   │   └── tests/            egységtesztek (unit/) és készüléken futó mérések (device-benchmarks/)
+│   ├── core/                 közös, tiszta Kotlin logika: rácsütemező, titkosítás és szinkron, családi szabályok, szövegbiztonság, óra-protokoll
+│   └── wear/                 Wear OS óra (code/, android-resources/)
+├── SafeFrame-Backend/        vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
+│   ├── src/                  api/, database/, releases/, telemetry/, notifications/
+│   └── web/                  weboldal, demó, kiadásfeltöltő és telemetria oldal
+├── SafeFrame-iOS-Parent/     szülői iPhone app: SwiftUI (App/), protokoll-könyvtár (SafeFrameParentKit/code, tests)
+├── tools/                    a felismerés mérése (eval/) és képernyőkép-eszközök (screens/)
+└── docs/                     architektúra, adatvédelem, párosítási protokoll, üzemeltetés, dizájnrendszer, változásnaplók
 ```
+
+Minden mappáról bővebben: [PROJECT_MAP.md](PROJECT_MAP.md), [SafeFrame-Android/README.md](SafeFrame-Android/README.md), [SafeFrame-Backend/README.md](SafeFrame-Backend/README.md), [SafeFrame-iOS-Parent/README.md](SafeFrame-iOS-Parent/README.md), [tools/README.md](tools/README.md) és [docs/README.md](docs/README.md).
 
 A három platform (Kotlin, TypeScript és Swift) ugyanazokat a közös tesztvektorokat használja, így a titkosítás és az üzenetformátum minden oldalon bizonyíthatóan egyezik. A felismerés minőségét automatizált mérések ellenőrzik: ártalmatlan képernyőkön a téves takarások arányát, a bőrtónus-skála (Monk Skin Tone) minden árnyalatán a helyes takarások megmaradását, valamint az időbeli megerősítés hatását. A méréshez kizárólag színmintákat és ártalmatlan képernyőket használunk, explicit képet soha.
 
-Részletes leírás: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A tesztek komponensenként futtathatók:
+
+```text
+SafeFrame-Android/                      ./gradlew :core:test :app:testDebugUnitTest
+SafeFrame-Backend/                      npm ci && npm test
+SafeFrame-iOS-Parent/SafeFrameParentKit/  swift test
+```
+
+Részletes leírás: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), üzemeltetés és kiadás: [docs/OPERATIONS_AND_DEPLOY_GUIDE.md](docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
 
 ## Kipróbálás
 
