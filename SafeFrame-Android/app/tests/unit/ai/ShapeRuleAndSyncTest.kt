@@ -28,7 +28,7 @@ import org.junit.Before
 import org.junit.Test
 
 /** The 2.7.0 detector rules and family-sync changes. */
-class Release270Test {
+class ShapeRuleAndSyncTest {
 
     @Before fun reset() = FamilyStore.wipe()
 

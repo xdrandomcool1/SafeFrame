@@ -23,7 +23,7 @@ class SignalGuideTest {
     private class Res(val strings: Map<String, String>, val arrays: Map<String, List<String>>)
 
     private fun load(dir: String): Res {
-        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(find("src/main/res/$dir/strings_v300.xml"))
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(find("android-resources/res/$dir/strings_signal_guide.xml"))
         val strings = HashMap<String, String>()
         val arrays = HashMap<String, List<String>>()
         val s = doc.getElementsByTagName("string")
@@ -38,7 +38,7 @@ class SignalGuideTest {
 
     /** category -> key prefix, read from SignalGuide.kt itself so code and resources cannot drift. */
     private fun mapping(): Map<String, String> {
-        val src = find("src/main/java/com/childsafety/engine/ui/parent/SignalGuide.kt").readText()
+        val src = find("screens/parent/ParentSignalAdviceGuide.kt").readText()
         val re = Regex("""SignalCategory\.(\w+) -> SignalGuide\(R\.string\.guide_(\w+)_what, R\.array\.guide_(\w+)_steps, R\.string\.guide_(\w+)_ask\)""")
         return re.findAll(src).associate { m ->
             val (cat, a, b, c) = m.destructured

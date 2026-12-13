@@ -13,7 +13,7 @@ import org.junit.Test
  * than 70 % of it is skin-coloured, dark to light (clothing is not masked). Colour swatches only:
  * no image of a person is used or generated (tools/eval/skin_fairness.py measures the same rule).
  */
-class Accuracy320Test {
+class SkinThresholdAndFloorTest {
 
     private fun argb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
 

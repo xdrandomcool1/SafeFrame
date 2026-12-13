@@ -20,7 +20,7 @@ import org.junit.Before
 import org.junit.Test
 
 /** 2.6.0 messages: SOS, battery / coverage / week in the heartbeat, timed pause, places, school time. */
-class FamilyActions260Test {
+class FamilyActionsMessagesTest {
 
     /** A fixed "now" for the whole test: the location handler rejects a fix older than a day. */
     private val T0 = 1_766_000_000_000L

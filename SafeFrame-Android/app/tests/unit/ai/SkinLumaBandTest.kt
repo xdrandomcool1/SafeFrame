@@ -14,7 +14,7 @@ import java.util.Random
  * owner's 70 % skin minimum, while clothing with skin at the neck stays dropped. Colour swatches
  * only; no image of a person is used or generated.
  */
-class Accuracy340SkinTest {
+class SkinLumaBandTest {
 
     private fun argb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
 

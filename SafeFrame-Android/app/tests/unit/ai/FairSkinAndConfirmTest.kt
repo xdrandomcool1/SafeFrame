@@ -16,7 +16,7 @@ import org.junit.Test
  * the "2 of the last 3 frames" confirmation, with their kill switches. Colour swatches only: no
  * image of a person is used or generated (tools/eval/skin_fairness.py measures the same rule).
  */
-class Accuracy310Test {
+class FairSkinAndConfirmTest {
 
     private fun argb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     private fun hex(h: Int) = argb((h shr 16) and 0xFF, (h shr 8) and 0xFF, h and 0xFF)

@@ -19,7 +19,7 @@ class KeyboardSuggestTest {
 
     private fun asset(name: String): String {
         val f = generateSequence(File("").absoluteFile) { it.parentFile }
-            .flatMap { sequenceOf(File(it, "src/main/assets/keyboard/$name"), File(it, "app/src/main/assets/keyboard/$name")) }
+            .flatMap { sequenceOf(File(it, "keyboard/dictionaries/$name"), File(it, "app/keyboard/dictionaries/$name")) }
             .first { it.exists() }
         return f.readText(Charsets.UTF_8)
     }
