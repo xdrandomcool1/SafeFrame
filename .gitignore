@@ -60,3 +60,9 @@ SafeFrame-iOS-Parent/SafeFrameParentKit/.swiftpm/
 # Website film (relay 1.17.1): encoded from the owner's master file, shipped by deploy-relay.sh,
 # never committed. See docs/RUNBOOK.md "Website film".
 SafeFrame-Backend/web/static/film/*.mp4
+.mcp.json
+.agentsroom/handoff-transcript-*.txt
+.agentsroom/handoff-summary-*.md
+.agentsroom/fork-context-*.txt
+.agentsroom/transfer-context-*.txt
+.agentsroom/handoff-context-*.txt
