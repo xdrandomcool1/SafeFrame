@@ -39,7 +39,7 @@ android {
         // 2.11.0: one detector model on every phone (ModelRuntime.MODEL_ASSET), pinned by SHA-256
         // at build time; ModelRuntime refuses a session whose bytes do not match. With a single
         // model a missing file would be a silent loss of protection, so the build stops instead.
-        val modelFile = file("src/main/assets/models/safeframe_vision_320.onnx")
+        val modelFile = file("ai/model/safeframe_vision_320.onnx")
         if (!modelFile.isFile || modelFile.length() == 0L) {
             throw GradleException("Detector model missing: ${modelFile.path} (GEMINI.md §3A)")
         }
@@ -165,6 +165,43 @@ android {
 
     androidResources {
         noCompress += "onnx"
+    }
+
+    sourceSets {
+        getByName("main") {
+            manifest.srcFile("android-resources/AndroidManifest.xml")
+            java.setSrcDirs(
+                listOf(
+                    "ai/detector",
+                    "ai/screen-capture",
+                    "ai/black-overlay",
+                    "ai/safety-rules",
+                    "ai/performance",
+                    "keyboard",
+                    "screens",
+                    "family-and-protection"
+                )
+            )
+            resources.setSrcDirs(emptyList<String>())
+            res.setSrcDirs(listOf("android-resources/res"))
+            assets.setSrcDirs(
+                listOf(
+                    "ai/model",
+                    "keyboard/dictionaries",
+                    "android-resources/assets"
+                )
+            )
+            baselineProfiles.setSrcDirs(listOf("android-resources/baseline-profile"))
+        }
+        getByName("debug") {
+            res.setSrcDirs(listOf("android-resources/debug-res"))
+        }
+        getByName("test") {
+            java.setSrcDirs(listOf("tests/unit"))
+        }
+        getByName("androidTest") {
+            java.setSrcDirs(listOf("tests/device-benchmarks"))
+        }
     }
 
     applicationVariants.all {
