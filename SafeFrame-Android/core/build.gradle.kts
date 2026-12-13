@@ -11,6 +11,22 @@ java {
 
 kotlin {
     jvmToolchain(17)
+    sourceSets {
+        val main by getting {
+            kotlin.setSrcDirs(
+                listOf(
+                    "ai-grid",
+                    "crypto-and-sync",
+                    "family-rules",
+                    "text-safety",
+                    "watch-contract"
+                )
+            )
+        }
+        val test by getting {
+            kotlin.setSrcDirs(listOf("tests"))
+        }
+    }
 }
 
 dependencies {
