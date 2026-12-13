@@ -2,6 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.5.9-blue.svg?style=flat)](docs/changelogs/android/v3.5.9.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -62,18 +63,25 @@ Az alkalmazásban nincs analitika, reklám vagy követő kód. A „Minden adat 
 
 A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban, az iPhone alkalmazásban és a weboldalon. Az animációk soha nem ismétlődnek: minden mozgás néhány másodpercen belül megáll, vagy csak az ujjat és a görgetést követi. Az „Animációk eltávolítása” beállítás és az energiatakarékos mód mellett csak a végállapot látszik. Ennek technikai oka is van: a folyamatos mozgás feleslegesen terhelné a képernyőt elemző modellt és az akkumulátort. A billentyűzet TalkBackkel is használható. Részletek: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 
+## Aktuális verzió
+
+- **Android alkalmazás:** `3.5.9` (`versionCode 87`) — alapértelmezett háromnégyzetes + nyolccellás ütemező, görgetési mód, akár 28 pontosan illeszkedő takarólap, 4 / 10 / 15 FPS elemzési sebesség és teljes kijelzőméretű rögzítés. Részletek: [docs/changelogs/android/v3.5.9.md](docs/changelogs/android/v3.5.9.md).
+- **Szülői iPhone alkalmazás (SafeFrame Szülő):** `1.7.0` — natív SwiftUI felület, több gyerek kezelése, napi összefoglaló és jelzés-útmutatók.
+- **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
+- **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.
+
 ## Technikai felépítés
 
 ```text
 SafeFrame/
 ├── SafeFrame-Android/     Kotlin + Jetpack Compose
-│                          :app   telefon, gyerek és szülő szerep, AI képernyővédelem, billentyűzet
-│                          :wear  Wear OS óra
-│                          :core  modellek, titkosítás, szinkron, ütemezés
+│                          app/   AI képernyővédelem (ai/), billentyűzet (keyboard/), képernyők (screens/), szinkron és védelem (family-and-protection/)
+│                          core/  modellek, titkosítás, szinkron, ütemezés, szövegbiztonság
+│                          wear/  Wear OS óra
 ├── SafeFrame-Backend/     vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
 ├── SafeFrame-iOS-Parent/  szülői iPhone app: SwiftUI, SafeFrameParentKit
-├── tools/eval/            a felismerés mérése: téves takarás, bőrtónus-méltányosság, megerősítés
-└── docs/                  architektúra, adatvédelem, párosítási protokoll, dizájnrendszer
+├── tools/                 a felismerés mérése (eval/) és képernyőkép-eszközök (screens/)
+└── docs/                  architektúra, adatvédelem, párosítási protokoll, dizájnrendszer, változásnaplók
 ```
 
 A három platform (Kotlin, TypeScript és Swift) ugyanazokat a közös tesztvektorokat használja, így a titkosítás és az üzenetformátum minden oldalon bizonyíthatóan egyezik. A felismerés minőségét automatizált mérések ellenőrzik: ártalmatlan képernyőkön a téves takarások arányát, a bőrtónus-skála (Monk Skin Tone) minden árnyalatán a helyes takarások megmaradását, valamint az időbeli megerősítés hatását. A méréshez kizárólag színmintákat és ártalmatlan képernyőket használunk, explicit képet soha.

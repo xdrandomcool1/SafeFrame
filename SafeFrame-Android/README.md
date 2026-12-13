@@ -1,0 +1,46 @@
+# SafeFrame Android (`SafeFrame-Android/`)
+
+Flat, feature-grouped structure — no `src/main/java/com/childsafety/engine/` nesting. Everything that belongs together is in ONE folder.
+
+## Folder Map
+
+```text
+SafeFrame-Android/
+├── app/
+│   ├── ai/                         <-- ALL AI & SCREEN MASKING TOGETHER
+│   │   ├── model/                  <-- safeframe_vision_320.onnx (SafeFrame Vision ONNX model)
+│   │   ├── detector/               <-- Runtime, detector, coordinator, tiling, skin filter, plate memory
+│   │   ├── screen-capture/         <-- MediaProjection capture service, frame buffer & throttling
+│   │   ├── black-overlay/          <-- Black mask plates, full-screen cover, anti-flicker filter
+│   │   ├── safety-rules/           <-- Mask decision engine, content categories, remote config
+│   │   └── performance/            <-- FPS/battery monitor, stage timers, metric logger, decision log
+│   ├── keyboard/                   <-- ALL KEYBOARD CODE & DICTIONARIES TOGETHER
+│   │   ├── dictionaries/           <-- hu.txt, en.txt
+│   │   ├── emoji/                  <-- Emoji list
+│   │   ├── swipe-typing/           <-- Swipe typing decoder
+│   │   ├── typing-rules/           <-- Shift/caps, clipboard history, auto-spacing
+│   │   ├── keys-and-layouts/       <-- Key models, hitboxes, HU/EN layouts
+│   │   ├── word-suggestions/       <-- Offline autocomplete & dictionary parser
+│   │   └── ui/                     <-- Keyboard canvas, colors, icons, popups, panels
+│   ├── screens/                    <-- ALL APP SCREENS & VISUAL THEME TOGETHER
+│   │   ├── child/                  <-- Child home, status banner, extra-time request sheets
+│   │   ├── parent/                 <-- Parent home, limits, location, proof room, alerts, settings
+│   │   ├── setup-and-pairing/      <-- First-time onboarding & QR/PIN pairing
+│   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, animations
+│   │   └── theme/                  <-- Forest colors, fonts, icons, background images
+│   ├── family-and-protection/      <-- ALL SYNC, LIMITS, DNS, LOCATION, SECURITY & UPDATES
+│   │   ├── family-data/            <-- Local family database, active child selector, app usage reader
+│   │   ├── server-sync/            <-- Encrypted sync, keystore vault, push, SOS, Google backup
+│   │   ├── screen-time-limits/     <-- Screen-time guard service & limit-reached screen
+│   │   ├── dns-filter/             <-- Local family DNS VPN filter
+│   │   ├── location/               <-- Optional child location reporter
+│   │   ├── security-and-updates/   <-- Parent PIN, uninstall block, boot/watchdog, self-updater
+│   │   └── watch-and-widget/       <-- Wear OS bridge, Quick Settings tile, home widget
+│   ├── android-resources/          <-- AndroidManifest.xml, baseline-profile/, assets/licenses/, res/, debug-res/
+│   └── tests/                      <-- unit/ (ai/, family-and-sync/, keyboard/, ui/) + device-benchmarks/
+│
+├── core/                           <-- Shared pure-Kotlin logic (ai-grid/, crypto-and-sync/, family-rules/, text-safety/, watch-contract/, tests/)
+├── wear/                           <-- Wear OS watch app (code/, android-resources/)
+├── gradle/                         <-- Gradle wrapper & APK key-rotation signing script
+└── tools/                          <-- fake_tiktok_scroll_test.html, convert_svg_to_android_vector.py
+```

@@ -35,7 +35,7 @@ This document is the authoritative project context and guidelines for AI coding 
   - `versionName`: Semantic versioning `MAJOR.MINOR.PATCH` (e.g., `0.1.0`).
   - When releasing, synchronize version strings across:
     - `app/build.gradle.kts` (`versionCode`, `versionName`) and `wear/build.gradle.kts` (`1000 + versionCode`)
-    - `README.md` (badges, release notes) and `docs/CHANGES_<version>.md`
+    - `README.md` (badges, release notes) and `docs/changelogs/android/v<version>.md`
     - (The old `ui/MainScreen.kt` header badge no longer exists; the version is shown on the Settings screen from `BuildConfig`.)
 - **Cryptographic Release Signing (Keystore):**
   - 2.6.0: keys outside the repo in `%USERPROFILE%\.safeframe\keys\` (old: `safeframe-release.jks`, alias `safeframe`, RSA 2048; new: `safeframe-release-2.jks`, alias `safeframe2`, RSA 4096; `safeframe-lineage.bin`). Paths and passwords only in the gitignored `local.properties` (or CI environment). The old key and its password were in git history up to 2.5.0, so it was rotated.
@@ -51,7 +51,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
 - **The only model:** `models/safeframe_vision_320.onnx` (~12.1 MB, FP32, output `1x22x2100`) = `ModelRuntime.MODEL_ASSET`. Every phone runs the same file, so the same screen gets the same scores on every phone.
 - **Name and origin:** "SafeFrame Vision" is the app's name for NudeNet 320n (Ultralytics YOLOv8 export). Only the file name changed; the bytes and SHA-256 are the same. The model is AGPL-3.0 (its own ONNX metadata): keep `assets/licenses/MODEL-NOTICE.txt`, `assets/licenses/AGPL-3.0.txt`, the metadata and the attribution on the Integrity screen.
 - **Why not INT8 any more (owner decision, 2.11.0):** until 2.10.x a per-phone race picked between a *dynamically* quantized INT8 file (3.2 MB, 64 `ConvInteger` nodes) and the FP32 file, so detection and speed differed per phone. The dynamic INT8 graph does not even load on ONNX Runtime 1.22.0 x86 (`NOT_IMPLEMENTED ... ConvInteger(10)`), and its behaviour on the app's ORT 1.17.0 on ARM was never verified. It was removed from the APK. A later INT8 build may only come back as **one static QDQ model for every phone** (real screenshot calibration, detection head kept in FP32, per-class score and box agreement with FP32, measured on ARM with the app's ORT, 1.23.2 since 3.4.0), never as a second file or a race.
-- **Runtime (3.4.0):** `onnxruntime-android` 1.23.2 (was 1.17.0; minSdk 24 vs the app's 29). The model is memory-mapped from the uncompressed APK entry and handed to `createSession(ByteBuffer)` (the 12 MB `ByteArray` heap copy is gone); the SHA-256 pin runs on the mapped bytes. Why 1.23.2 and not the newest 1.3x: from 1.24 the native library roughly doubles (arm64 `libonnxruntime.so` 19 MB at 1.23.2, 36 MB at 1.32.0) with no PC speed gain over 1.23.2; outputs bit-identical to 1.17.0 on the bench inputs (docs/CHANGES_3.4.0.md).
+- **Runtime (3.4.0):** `onnxruntime-android` 1.23.2 (was 1.17.0; minSdk 24 vs the app's 29). The model is memory-mapped from the uncompressed APK entry and handed to `createSession(ByteBuffer)` (the 12 MB `ByteArray` heap copy is gone); the SHA-256 pin runs on the mapped bytes. Why 1.23.2 and not the newest 1.3x: from 1.24 the native library roughly doubles (arm64 `libonnxruntime.so` 19 MB at 1.23.2, 36 MB at 1.32.0) with no PC speed gain over 1.23.2; outputs bit-identical to 1.17.0 on the bench inputs (docs/changelogs/android/v3.4.0.md).
 - **Execution providers (3.4.0, #5):** NNAPI off (deprecated from Android 15). XNNPACK **off** in every shipped build; `-Pxnnpack=true` makes an A/B test build (`BuildConfig.XNNPACK`, own thread memo). Its thread pool is separate from ORT's, so its `intra_op_num_threads` gets the same measured 1/2; with SEQUENTIAL execution only one pool works at a time. Measured with the app's exact options (`OrtSessionOptions`, androidTest `OrtEpBenchTest`, two lanes in parallel, 2 × 200 pairs) on the x86_64 emulator (4 vCPU, ORT 1.23.2): CPU EP pair p50 76–93 ms / p90 153–183 ms, XNNPACK +50 % p50 / +75–79 % p90 slower; outputs agree (class scores max |diff| 1.8e-7, boxes 2.1e-4 px). The PC Python wheels have no XNNPACK EP. Turn it on only if an owner phone shows ORT p90 −15 % or better with no warmer battery (the `ORT0`/`ORT1` stages of `[PerfMetrics]`, docs/PERF_BASELINE.md).
 - **Per phone only the thread count is measured:** 2 vs 1 intra-op threads on the same model; the faster is kept and remembered in `sf_model_runtime` (key `Build.MODEL` + `versionCode` + `BuildConfig.MODEL_SHA256`). Threads change speed and heat, never a score.
 - **Pinning:** `BuildConfig.MODEL_SHA256` is computed from the asset at build time; `app/build.gradle.kts` **fails the build** if the file is missing (with one model a missing file is a silent loss of protection). `ModelRuntime` refuses a session whose bytes do not match. Self-heal (5 failed runs) reloads the same model.
@@ -70,7 +70,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `ai/DetectionMath.kt`), padding gray 114/255.
-- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/CHANGES_2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/CHANGES_2.13.1.md).
+- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `ai/DetectionMath.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/changelogs/android/v2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/changelogs/android/v2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 - **Tile pack (3.4.0, #6):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The 3.3.0 loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
 
@@ -161,19 +161,19 @@ Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 dist
 - **Size rule** (`SizeRule`): a box under 1% of the screen needs class threshold + 0.20 (max 0.90); under 0.3% at least 0.80.
 - **Decision** (`MaskRules.decide`, used by `finish()`): class threshold → (bare genitalia/anus 4, 14, 6 at ≥ 0.80: always mask) → size rule → skin filter. The result (`MASK`, `BELOW`, `SKIP_SKIN`, `SKIP_SIZE`) goes to the detection log as `why`. The per-class thresholds (§4) are unchanged.
 - **Remote config** (`config/RemoteConfig.kt`, `DetectionTuning`): `GET /app/android/config` (relay `releases/config.json`) at most hourly while the protection runs, own thread, cached in SharedPreferences. Fields `smallBoxBoost, smallBoxArea, tinyBoxArea, tinyBoxMinScore, minSkin, minSkinTorso, tiles`. `DetectionTuning.clamped()` holds them inside limits (skin ≤ 0.4, boost ≤ 0.3, tiny min score ≤ 0.9, areas ≤ 2× default, tiles 1|2, NaN → default) so a compromised relay cannot switch the protection off. Class thresholds are never remote. One snapshot (`DetectionTuning.current`) is read per frame.
-- **Thermal guard — REMOVED in 2.12.0** (owner decision for the demo build, docs/CHANGES_2.12.0.md): until 2.11.0 it ran one tile over 38 °C battery or a p90 over 170 ms and went back to two under 35 °C / 130 ms. Since 2.12.0 `ThermalGuard` does not exist: both tiles always run (the remote `tiles` cap can still force one), the 8 FPS boost is not temperature-gated, the guard's per-frame p90 sort is gone, `PerformanceMonitor` computes the display p90 from its own ring once per second (raw frame latency, no two-tile equivalence), and the child banner has no `DegradedHeat` state. Watch the battery temperature on real phones by hand — nothing intervenes any more.
+- **Thermal guard — REMOVED in 2.12.0** (owner decision for the demo build, docs/changelogs/android/v2.12.0.md): until 2.11.0 it ran one tile over 38 °C battery or a p90 over 170 ms and went back to two under 35 °C / 130 ms. Since 2.12.0 `ThermalGuard` does not exist: both tiles always run (the remote `tiles` cap can still force one), the 8 FPS boost is not temperature-gated, the guard's per-frame p90 sort is gone, `PerformanceMonitor` computes the display p90 from its own ring once per second (raw frame latency, no two-tile equivalence), and the child banner has no `DegradedHeat` state. Watch the battery temperature on real phones by hand — nothing intervenes any more.
 - **Canary** (`update/AppUpdater.kt`, relay `releases.ts`): paired phones ask `GET /app/android/latest` signed (`FamilySync.api`); the relay answers the `canary` block of `latest.json` to listed devices, stable to everyone else and to unsigned requests. `publishUpdate -Pcanary=true -PcanaryDevices=…` writes only the canary block. docs/RUNBOOK.md "Canary release", "Going back".
 - **Detection log 2.5.0**: batch `device` (manufacturer + model); per event `k` (skin share), `tl` (tiles), `why` (`skin`/`size`); per minute `perf` {p50, p90, temp, tl}. The relay learnt these first (1.5.0); its summary counts the same box once per 10 s and breaks down by phone type.
-- **Tools**: `tools/eval/replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/benign_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
+- **Tools**: `tools/eval/detection_log_replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/false_positive_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
 
 ## 12. Temporal check, per-app rules, usage access status, PR checks (v2.6.0)
 - **Temporal check** (`TemporalConfirm` in `ai/DetectionMath.kt`): a detection that `MaskRules.decide` would mask but that scores under its effective threshold + `confirmMargin` (default 0.15, remote 0..0.3, 0 = off) is masked only if the previous analysed frame (at most 2.5 s earlier, so the slowest scan frequency still confirms) had a box of the same body part (covered and exposed match) with IoU >= 0.30. Strong detections and bare genitalia/anus >= 0.80 are masked at once. Fixed arrays swapped per frame, no allocation. Logged as `why: "wait"` (relay 1.6.0+).
 - **Per-app rules** (`AppRules`, remote config `apps`): `{"com.zhiliaoapp.musically": {"16": 0.25}}` raises a class threshold in one app by at most 0.30, capped at 0.90; never for 4/14/6. Only raises, so a compromised relay can make the protection stricter, not weaker than these limits. `PreciseSpatialDetector.foregroundApp` is set by the frame processor.
 - **Usage access status**: the child's heartbeat carries `usageAccess`; the parent's AI protection screen warns when it is false (without it the app choice is ignored and every app is watched). The detection log writes `(no-usage-access)` instead of an empty app name.
-- **PR checks**: Codemagic `android-checks` on pull requests into `main`: unit tests and `tools/eval/benign_eval.py --max-false-rate 0.13` (150 generated screens, FP32). `--dir tools/eval/screens` adds real harmless screenshots (git-ignored, `tools/eval/collect_screens.sh`).
+- **PR checks**: Codemagic `android-checks` on pull requests into `main`: unit tests and `tools/eval/false_positive_eval.py --max-false-rate 0.13` (150 generated screens, FP32). `--dir tools/eval/screens` adds real harmless screenshots (git-ignored, `tools/eval/collect_screens.sh`).
 
 ## 13. Detector refinements and family features (v2.7.0, relay 1.7.0)
-Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
+Full list: docs/changelogs/android/v2.7.0.md. Class thresholds unchanged.
 - **Part-aware NMS**: `greedyNms(..., group = candPart)`; a box suppresses only boxes of the same `TemporalConfirm.part`. Covered/exposed of one part still collapse.
 - **Portrait rule** never applies to classes 4/14/6.
 - **Shape rule** (`MaskRules.SKIP_SHAPE`, log `why: "shape"`, relay 1.7.0+): box aspect in screen pixels > `MAX_ASPECT` (6) is not masked, except bare genitalia/anus ≥ 0.80. Checked after the size rule, before the skin filter.
@@ -191,12 +191,12 @@ Full list: docs/CHANGES_2.7.0.md. Class thresholds unchanged.
 - **Relay 1.7.0**: `/ready`, ETag/304 on `/app/android/config` and `/latest`, security headers + `x-request-id`, duration histogram, pairing/purge counters, pairing 20/min/device, envelopes > 1 day ahead refused, `more` on message pages, `?format=csv` summary, `_comment` in `config.json`, `RATE_LIMIT_PER_MINUTE`.
 
 ## 14. Cost, feedback and health (v2.8.0, relay 1.8.0)
-Full list: docs/CHANGES_2.8.0.md. Class thresholds unchanged. Every new detection rule is reachable
+Full list: docs/changelogs/android/v2.8.0.md. Class thresholds unchanged. Every new detection rule is reachable
 only through a defaulted parameter, so the 2.7.0 decisions remain the default.
 - **`PerfBreakdown`** (`metrics/PerfBreakdown.kt`): capture / pack / infer / post per frame, p50+p90 per
   stage, one `[METRIC] [Breakdown]` line every 10 s. Measure before optimising; the split is the
   input of every latency decision below. **Removed in 2.12.0** along with the rest of the dead
-  telemetry (docs/CHANGES_2.12.0.md) — `PerfMetrics` is the surviving metric line (§5).
+  telemetry (docs/changelogs/android/v2.12.0.md) — `PerfMetrics` is the surviving metric line (§5).
 - **`ModelRuntime`** (`ai/ModelRuntime.kt`): the `OrtEnvironment` + `OrtSession` + shared tensors live
   for the process, so `PreciseSpatialDetector.close()` no longer re-reads the model. The thread
   count and a key of `Build.MODEL` + `versionCode` + model SHA are remembered in
@@ -263,7 +263,7 @@ Full list: docs/RUNBOOK.md "Universal APK", "Download page", "Publishing from th
   `demo.js` + `demo.css`): an interactive simulation of a child phone and a parent phone with a
   test panel and an envelope log, drawn pictures only, CSP `connect-src 'none'`; `/demo.html` is
   not served directly. `demo-model.js` is pure state and follows the app's wire types; tested in
-  `test/demo-page.test.ts`. See docs/CHANGES_relay_1.17.0.md.
+  `test/demo-page.test.ts`. See docs/changelogs/backend/v1.17.0.md.
 - **`GET /app/android/download`**: the page's JSON (`versionCode`, `versionName`, `notes`, `file`,
   `sha256`, `size`, `downloadPath`, `abis`). Never the canary. `GET /app/android/universal/:code`
   serves the all-ABI APK.
@@ -354,7 +354,7 @@ ring rule, §27) on the owner's go-ahead; `ScrollEstimator` in the same file is 
 
 ## 18. One detector model on every phone (v2.11.0)
 
-Full list: docs/CHANGES_2.11.0.md. No threshold, size/skin rule, `TemporalConfirm`, `FrameTiling`,
+Full list: docs/changelogs/android/v2.11.0.md. No threshold, size/skin rule, `TemporalConfirm`, `FrameTiling`,
 letterbox, FPS target or thermal-guard limit changed in 2.11.0 (the guard itself was removed in
 2.12.0, §11); the model weights are the same FP32 file that shipped before.
 - `ModelRuntime.ensureLoaded(context)` loads `MODEL_ASSET` only. The INT8/FP32 race,
@@ -362,13 +362,13 @@ letterbox, FPS target or thermal-guard limit changed in 2.11.0 (the guard itself
   `PreciseSpatialDetector`, `PerformanceMonitor`, the Metrics and Integrity screens).
 - Kept: 2 vs 1 thread measurement, the memo, SHA-256 check, the process-wide session,
   `laneLock` pair, pinned output, the allocation-free hot path.
-- `tools/eval/benign_eval.py` runs FP32 only (`--model fp32` is still accepted for old command lines).
+- `tools/eval/false_positive_eval.py` runs FP32 only (`--model fp32` is still accepted for old command lines).
 - Release order: canary first (`gradlew publishUpdate -Pcanary=true`), then everyone, because FP32
   can be slower or warmer where INT8 ran before (§3A, docs/RUNBOOK.md "Single model").
 
 ## 19. Parallel tiles, and the 2.13.1 fix (v2.13.0 / v2.13.1)
 
-Full lists: docs/CHANGES_2.13.0.md, docs/CHANGES_2.13.1.md. No threshold, size/skin rule,
+Full lists: docs/changelogs/android/v2.13.0.md, docs/changelogs/android/v2.13.1.md. No threshold, size/skin rule,
 `TemporalConfirm`, `FrameTiling`, letterbox, NMS, mask rule, detection log or Decision Ledger output
 changed. One model (`models/safeframe_vision_320.onnx`, FP32, SHA-256 pinned), no thermal guard (§11).
 
@@ -390,7 +390,7 @@ changed. One model (`models/safeframe_vision_320.onnx`, FP32, SHA-256 pinned), n
 
 ## 20. Feedback motion (v2.14.0)
 
-Full list: docs/CHANGES_2.14.0.md. Detection, thresholds, frame rate and relay protocol unchanged.
+Full list: docs/changelogs/android/v2.14.0.md. Detection, thresholds, frame rate and relay protocol unchanged.
 (2.16.0: superseded by the motion system in §23; these feedback animations are part of it.)
 
 - `ui/components/Motion.kt` holds `rememberReduceMotion` (moved out of `OnboardingFlow`).
@@ -405,7 +405,7 @@ Full list: docs/CHANGES_2.14.0.md. Detection, thresholds, frame rate and relay p
 ## 21. Robustness fixes (v2.14.1)
 
 Fourteen defects from a four-way code review, fixed without changing intended behaviour.
-Full list: docs/CHANGES_2.14.1.md. Relay 1.10.0 and the wire protocol unchanged.
+Full list: docs/changelogs/android/v2.14.1.md. Relay 1.10.0 and the wire protocol unchanged.
 
 - **The family sync can no longer be wedged by malformed relay data.** `SyncEngine.pull` skips
   a bad row (cursor still advances), `FileSyncStore.load` drops a damaged outbox row, a 2xx
@@ -428,7 +428,7 @@ Full list: docs/CHANGES_2.14.1.md. Relay 1.10.0 and the wire protocol unchanged.
 
 ## 22. Gboard-style keyboard and one family PIN (v2.15.0, relay 1.11.0, iOS parent 1.2.0)
 
-Full list: docs/CHANGES_2.15.0.md. Detection, thresholds, frame rate and the family wire messages
+Full list: docs/changelogs/android/v2.15.0.md. Detection, thresholds, frame rate and the family wire messages
 are unchanged. **Deploy relay 1.11.0 before the apps.**
 
 - **Keyboard** (`keyboard/`): pure logic in `model/` (`Layouts`, `KeyGeometry` — gap-free hit
@@ -458,7 +458,7 @@ are unchanged. **Deploy relay 1.11.0 before the apps.**
 
 ## 23. Redesign and motion system (v2.16.0)
 
-Full list: docs/CHANGES_2.16.0.md (hotfix: docs/CHANGES_2.16.1.md — app fonts load OptionalLocal, the AGSL sheen has a crash-loop guard, crop math is clamped; keep it that way for new device-dependent paths). Detection, thresholds, model, frame rate, protection logic,
+Full list: docs/changelogs/android/v2.16.0.md (hotfix: docs/changelogs/android/v2.16.1.md — app fonts load OptionalLocal, the AGSL sheen has a crash-loop guard, crop math is clamped; keep it that way for new device-dependent paths). Detection, thresholds, model, frame rate, protection logic,
 sync message bodies, privacy and logging are unchanged; this is a UI release.
 
 - Every screen follows the site (§7, docs/DESIGN_SYSTEM.md). Keyboard, mask/block overlays, widget
@@ -486,7 +486,7 @@ sync message bodies, privacy and logging are unchanged; this is a UI release.
 
 ## 24. Remote management of the child's phone (v2.17.0, iOS parent 1.3.0)
 
-Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md §8.
+Full list and inventory: docs/changelogs/android/v2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md §8.
 
 - Model: `core/family/RemoteControl.kt` (`ChildSettings`, `Caps`, `AppliedRevisions`,
   `ChildDeviceStatus`, `ApplyState`) mirrored in SafeFrameParentKit `Model/RemoteControl.swift`.
@@ -507,7 +507,7 @@ Full list and inventory: docs/CHANGES_2.17.0.md. Wire: docs/PAIRING_PROTOCOL.md 
 
 ## 25. iOS parent app rework (iOS parent 1.4.0, build 4)
 
-Full list with the 1.3.0 evidence: docs/CHANGES_ios-parent_1.4.0.md. UI only: `SafeFrameParentKit`,
+Full list with the 1.3.0 evidence: docs/changelogs/ios-parent/v1.4.0.md. UI only: `SafeFrameParentKit`,
 the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 children work as with
 1.3.0).
 
@@ -532,7 +532,7 @@ the wire bodies, the relay and the Android side are unchanged (Android 2.17.0 ch
 
 ## 26. Several children, Google restore on the iPhone (v2.18.0, iOS parent 1.5.0, relay 1.14.0)
 
-Full list: docs/CHANGES_2.18.0.md, docs/CHANGES_relay_1.14.0.md; protocol: docs/PAIRING_PROTOCOL.md
+Full list: docs/changelogs/android/v2.18.0.md, docs/changelogs/backend/v1.14.0.md; protocol: docs/PAIRING_PROTOCOL.md
 §3 "Several children" and "Restore with Google" step 4. Owner decisions taken by default (the plan's
 five questions): direction A, Google only for restoring, one family PIN, a second parent pairs per
 child, at most 8 children.
@@ -563,7 +563,7 @@ child, at most 8 children.
 
 ## 27. Still screen: the plate stays put (v2.18.3, relay 1.14.1)
 
-Full list: docs/CHANGES_2.18.3.md, docs/CHANGES_relay_1.14.1.md. Thresholds, size/skin/shape
+Full list: docs/changelogs/android/v2.18.3.md, docs/changelogs/backend/v1.14.1.md. Thresholds, size/skin/shape
 rules, `TemporalConfirm`, tiling, letterbox and threads unchanged.
 
 - **Why.** The MediaProjection capture includes our `TYPE_APPLICATION_OVERLAY` plates. On the next
@@ -597,7 +597,7 @@ rules, `TemporalConfirm`, tiling, letterbox and threads unchanged.
 
 ## 28. Day summary, state-change motion, offline rows (v2.19.0, iOS parent 1.6.0)
 
-Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
+Full list: docs/changelogs/android/v2.19.0.md. UI only: no wire, relay or detection change.
 
 - **Mai összefoglaló.** `core/family/DaySummary.kt` = SafeFrameParentKit `Model/DaySummary.swift`
   (same cases in `DaySummaryTest` / `DaySummaryTests`; change both together). Unknown stays null
@@ -615,7 +615,7 @@ Full list: docs/CHANGES_2.19.0.md. UI only: no wire, relay or detection change.
 
 ## 29. Unprotected use, calmer choices, signal guide (v3.0.0, iOS parent 1.7.0)
 
-Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
+Full list: docs/changelogs/android/v3.0.0.md. No wire, relay or detection change.
 
 - **Unprotected use.** `core/family/UnprotectedUse.kt` (`UnprotectedUseWatch`, `UnprotectedUseTest`)
   fed by `UsageGuardService.countCoverage`: 2 min of screen-on use without the wanted protection
@@ -627,13 +627,13 @@ Full list: docs/CHANGES_3.0.0.md. No wire, relay or detection change.
   adds ACTION_DIAL to 116111.
 - **Covers.** `MaskPlateView` second row "Bezárom" / "Szólok valakinek" only where it fits;
   `FullScreenBlockView` second button and the Kék Vonal line.
-- **Signal guide.** Android `ui/parent/SignalGuide.kt` + `strings_v300.xml`; iOS
+- **Signal guide.** Android `ui/parent/SignalGuide.kt` + `strings_signal_guide.xml`; iOS
   `SafeFrameParentKit/Model/SignalGuide.swift` (same Hungarian text) + `SignalGuideSheet`. From the
   category only: never add a sentence that implies the parent sees the content.
 
 ## 30. Fairer skin filter, "2 of the last 3" (v3.1.0, relay 1.16.0)
 
-Full list: docs/CHANGES_3.1.0.md. Class thresholds, size/shape rules, model, letterbox, tiles,
+Full list: docs/changelogs/android/v3.1.0.md. Class thresholds, size/shape rules, model, letterbox, tiles,
 threads, plate memory unchanged. Both changes only add masks; `{"skinRule": 1, "confirmWindow": 1}`
 in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts both keys).
 
@@ -641,13 +641,13 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
   default `RULE_FAIR` = 2): only clearly non-skin colour counts against a box; skin, dark skin, gray
   and undecided samples count for it; mostly gray still gives -1. The 3.0.0 share missed Monk
   Skin Tone 1-2 and 9-10 (synthetic swatches: 29 % of correct boxes dropped → 2.7 %), and dropped
-  boxes are missed masks. `tools/eval/skin_fairness.py` mirrors both rules; `benign_eval.py`
+  boxes are missed masks. `tools/eval/skin_fairness.py` mirrors both rules; `false_positive_eval.py`
   uses the fair share by default (`--skin-rule 2.5` for the old one, `--transform` for gray,
   sepia, warm, cool, invert, rot90, dim).
 - **2 of the last 3** (`TemporalConfirm` window, `DetectionTuning.confirmWindow`, default 2): a
   weak detection is confirmed by either of the two previous analysed frames (each ≤ 4.5 s), so a
   borderline hit-miss-hit image is masked; consecutive hits are as fast as before. Three fixed
-  array sets rotate in `end()`. `tools/eval/confirm_sim.py` measures false plates on scrolled
+  array sets rotate in `end()`. `tools/eval/temporal_confirm_sim.py` measures false plates on scrolled
   harmless screens (60 → 61 of 1 200) and the latency Monte Carlo.
 - Not done, with reasons in CHANGES_3.1.0.md: covered classes kept, no extra tiling, no INT8, no
   XNNPACK default, rotation/inversion recall not measurable without explicit images (never
@@ -655,7 +655,7 @@ in the remote config restores the 3.0.0 decisions exactly (relay 1.16.0 accepts 
 
 ## 31. 70 % skin, no box under 60 % (v3.2.0, owner's request)
 
-Full list: docs/CHANGES_3.2.0.md. Class threshold table, size/shape rules, model, letterbox, tiles,
+Full list: docs/changelogs/android/v3.2.0.md. Class threshold table, size/shape rules, model, letterbox, tiles,
 threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
 
 - **60 % floor** (`MaskRules.MIN_MASK_SCORE`, `floorThreshold`): `decide` and
@@ -676,7 +676,7 @@ threads, plate memory, "2 of the last 3" unchanged; no wire or relay change.
 
 ## 32. Real-display plates, tile reuse, no silent stop (v3.3.0, owner's request)
 
-Full list: docs/CHANGES_3.3.0.md. Owner decisions (thresholds, 0.60 floor, size rule, 70 % skin,
+Full list: docs/changelogs/android/v3.3.0.md. Owner decisions (thresholds, 0.60 floor, size rule, 70 % skin,
 masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wire or relay change.
 
 - **`CaptureMapping`**: boxes go from the capture frame to the real display before the plates are
@@ -697,7 +697,7 @@ masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wir
 
 ## 33. Grid scheduler with hot-zone tracking, shipped OFF (v3.5.0, relay 1.18.0)
 
-Full list: docs/CHANGES_3.5.0.md. Owner's decision (2026-12-08): default `scheduler: 0`, the 3.4.0
+Full list: docs/changelogs/android/v3.5.0.md. Owner's decision (2026-12-08): default `scheduler: 0`, the 3.4.0
 tile path; `"scheduler": 1` in the relay's config.json (relay 1.18.0+) turns the grid on for canary
 phones, `0` or no field turns it off again without an APK. Thresholds, 0.60 floor, 70 % skin,
 masked classes, model, 320 input, 2 threads, frame rates and the fail-closed cover are unchanged.
