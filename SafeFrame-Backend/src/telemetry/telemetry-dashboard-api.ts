@@ -9,8 +9,8 @@
  * never a single raw line, never a file to download.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { SKIP_REASONS, type SkipCounts } from './digest.js';
-import { SUMMARY_THRESHOLDS, type Summary } from './telemetry.js';
+import { SKIP_REASONS, type SkipCounts } from '../notifications/daily-digest-builder.js';
+import { SUMMARY_THRESHOLDS, type Summary } from './detection-log-storage.js';
 
 /**
  * The app's per-class mask thresholds (PreciseSpatialDetector.getPerClassThreshold, app 2.17.0).

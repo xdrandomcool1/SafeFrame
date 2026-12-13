@@ -15,7 +15,7 @@ import {
   type DayDigest,
   type DetectionLine,
   type SkipCounts,
-} from './digest.js';
+} from '../notifications/daily-digest-builder.js';
 
 /**
  * Detection log for tuning the screen protection's threshold (docs/RUNBOOK.md "Detection log").

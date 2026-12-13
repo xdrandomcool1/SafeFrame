@@ -2,8 +2,8 @@
 // user sees is produced on the device after decryption. Tokens are never logged.
 import { connect, type ClientHttp2Session } from 'node:http2';
 import { createPrivateKey, createSign, sign as nodeSign } from 'node:crypto';
-import type { Config } from './config.js';
-import type { DeviceRow } from './store/types.js';
+import type { Config } from '../server-config.js';
+import type { DeviceRow } from '../database/store-interface.js';
 
 export interface PushPayload {
   familyId: string;
