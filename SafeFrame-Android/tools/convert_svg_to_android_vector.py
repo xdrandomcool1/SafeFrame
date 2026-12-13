@@ -10,7 +10,7 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ICONS = ROOT / "docs/design/figma-export/icons"
-OUT = ROOT / "SafeFrame-Android/app/src/main/res/drawable"
+OUT = ROOT / "SafeFrame-Android/app/android-resources/res/drawable"
 
 # drawable name -> (svg file, rendered size in dp)
 VARIANTS = {
