@@ -171,8 +171,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     private fun loadDictionaries() {
         typing.execute {
-            val hu = runCatching { WordList.parse("hu", assets.open("keyboard/hu.txt").bufferedReader().readText()) }.getOrNull()
-            val en = runCatching { WordList.parse("en", assets.open("keyboard/en.txt").bufferedReader().readText()) }.getOrNull()
+            val hu = runCatching { WordList.parse("hu", assets.open("hu.txt").bufferedReader().readText()) }.getOrNull()
+            val en = runCatching { WordList.parse("en", assets.open("en.txt").bufferedReader().readText()) }.getOrNull()
             huList = hu
             enList = en
             main.post { rebuildSuggester() }
