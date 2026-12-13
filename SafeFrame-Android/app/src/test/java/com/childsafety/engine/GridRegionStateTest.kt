@@ -1,0 +1,333 @@
+package com.childsafety.engine
+
+import com.childsafety.engine.ai.CaptureMapping
+import com.childsafety.engine.ai.DetectionTuning
+import com.childsafety.engine.ai.GridGeometry
+import com.childsafety.engine.ai.GridRegions
+import com.childsafety.engine.ai.GridScheduler
+import com.childsafety.engine.ai.GridSweep
+import com.childsafety.engine.ai.LetterboxGeometry
+import com.childsafety.engine.ai.MaskRules
+import com.childsafety.engine.ai.RegionBoard
+import com.childsafety.engine.ai.RegionHotScore
+import com.childsafety.engine.ai.RegionTemporal
+import com.childsafety.engine.ai.TemporalConfirm
+import com.childsafety.engine.capture.ScreenFrameProcessor
+import com.childsafety.engine.config.RemoteConfig
+import com.childsafety.engine.metrics.PerformanceMonitor
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 3.6.0: the 3-square live analysis path — 320 px capture sizing, three overlapping exact squares,
+ * per-square board & temporal confirm (with cross-square overlap confirm and FPS-drop floor),
+ * 3-square sweep, and the `scheduler` switch (default ON, 0 = legacy fallback).
+ */
+class GridRegionStateTest {
+
+    private fun bounds(region: Int, x: Int, y: Int, w: Int, h: Int): IntArray =
+        IntArray(4).also { GridGeometry.bounds(region, x, y, w, h, it) }
+
+    // --- Capture size (640 px short side) & 11-square multi-scale GridGeometry ---
+
+    @Test
+    fun captureSizeIs640PxShortSideAndFillsFull640PxContentWidth() {
+        for ((dw, dh) in listOf(
+            1080 to 2400, 1080 to 2340, 1080 to 1920,
+            720 to 1600, 1440 to 3200, 1080 to 1080, 240 to 480
+        )) {
+            val size = ScreenFrameProcessor.captureSizeFor(dw, dh)
+            val cw = size[0]
+            val ch = size[1]
+            assertTrue("capture width >= 640 for $dw x $dh (got $cw)", cw >= 640)
+            assertTrue("capture height >= 640 for $dw x $dh (got $ch)", ch >= 640)
+            assertEquals("width multiple of 8", 0, cw % 8)
+            assertEquals("height multiple of 8", 0, ch % 8)
+            val map = CaptureMapping(cw, ch, dw, dh)
+            assertEquals("full 640px content width for $dw x $dh", 640, map.contentWidth)
+        }
+        assertArrayEquals(intArrayOf(640, 1424), ScreenFrameProcessor.captureSizeFor(1080, 2400))
+        assertArrayEquals(intArrayOf(640, 1392), ScreenFrameProcessor.captureSizeFor(1080, 2340))
+        assertArrayEquals(intArrayOf(640, 1144), ScreenFrameProcessor.captureSizeFor(1080, 1920))
+        assertArrayEquals(intArrayOf(1424, 640), ScreenFrameProcessor.captureSizeFor(2400, 1080))
+    }
+
+    @Test
+    fun portraitDividesIntoThreeBigAndEightSmallOverlappingSquaresWithZeroPadding() {
+        val b0 = bounds(0, 0, 0, 640, 1424)
+        val b1 = bounds(1, 0, 0, 640, 1424)
+        val b2 = bounds(2, 0, 0, 640, 1424)
+        assertArrayEquals(intArrayOf(0, 0, 640, 640), b0)
+        assertArrayEquals(intArrayOf(0, 392, 640, 1032), b1)
+        assertArrayEquals(intArrayOf(0, 784, 640, 1424), b2)
+        // Small squares: 2x4 overlapping 384x384 squares (128 px H-overlap, 37 px V-overlap).
+        val s0 = bounds(3, 0, 0, 640, 1424)
+        val s1 = bounds(4, 0, 0, 640, 1424)
+        val s7 = bounds(10, 0, 0, 640, 1424)
+        assertArrayEquals(intArrayOf(0, 0, 384, 384), s0)
+        assertArrayEquals(intArrayOf(256, 0, 640, 384), s1)
+        assertArrayEquals(intArrayOf(256, 1040, 640, 1424), s7)
+        // All 11 squares share the exact 320x320 zero-padding letterbox geometry.
+        val g = LetterboxGeometry(s0[2] - s0[0], s0[3] - s0[1], 320)
+        assertEquals(320, g.drawWidth)
+        assertEquals(320, g.drawHeight)
+        assertEquals(0, g.padX)
+        assertEquals(0, g.padY)
+    }
+
+    @Test
+    fun analysedAreaOffsetAndLandscapeBandAreKept() {
+        assertArrayEquals(intArrayOf(10, 20, 650, 660), bounds(0, 10, 20, 640, 1424))
+        assertArrayEquals(intArrayOf(10, 20 + 392, 650, 20 + 1032), bounds(1, 10, 20, 640, 1424))
+        assertArrayEquals(intArrayOf(10, 20 + 784, 650, 20 + 1424), bounds(2, 10, 20, 640, 1424))
+        // Landscape cropped band: 640x288 -> three 288x288 big squares left, middle, right.
+        assertArrayEquals(intArrayOf(0, 568, 288, 856), bounds(0, 0, 568, 640, 288))
+        assertArrayEquals(intArrayOf(176, 568, 464, 856), bounds(1, 0, 568, 640, 288))
+        assertArrayEquals(intArrayOf(352, 568, 640, 856), bounds(2, 0, 568, 640, 288))
+    }
+
+    // --- RegionBoard: state per square + overlap replacement ---
+
+    private fun collect(board: RegionBoard<String>, fresh: Int): List<String> =
+        ArrayList<String>().also { board.collect(fresh, it) }
+
+    @Test
+    fun aSquareKeepsItsBoxesWhileOtherSquaresRun() {
+        val board = RegionBoard<String>(8)
+        // Box in top-only part of sq1 (0..0.45).
+        board.begin(0, 0f, 0f, 1f, 0.45f)
+        board.add(0, 0.2f, 0.05f, 0.6f, 0.20f, 1, "breast@sq1")
+        // sq2 (0.275..0.725) and sq3 (0.55..1.0) run and find nothing: sq1's box stays.
+        board.begin(1, 0f, 0.275f, 1f, 0.725f)
+        assertEquals(listOf("breast@sq1"), collect(board, 1))
+        board.begin(2, 0f, 0.55f, 1f, 1f)
+        assertEquals(listOf("breast@sq1"), collect(board, 2))
+    }
+
+    @Test
+    fun overlappingSquarePreservesOtherSquareDetectionsAndDedupes() {
+        val board = RegionBoard<String>(8)
+        board.begin(0, 0f, 0f, 1f, 0.45f)
+        board.add(0, 0.2f, 0.05f, 0.5f, 0.20f, 1, "top only")
+        board.add(0, 0.2f, 0.30f, 0.5f, 0.42f, 1, "inside overlap")
+        // sq2 runs and misses "inside overlap" (e.g. near sq2's clipped top edge or under a plate):
+        // sq1 keeps its own boxes until sq1 itself revisits (2-4 slots) or a scene cut clears all.
+        board.begin(1, 0f, 0.275f, 1f, 0.725f)
+        assertEquals(listOf("top only", "inside overlap"), collect(board, 1))
+        // When sq1 itself runs clean, sq1's boxes clear immediately.
+        board.begin(0, 0f, 0f, 1f, 0.45f)
+        assertEquals(emptyList<String>(), collect(board, 0))
+    }
+
+    @Test
+    fun freshBoxesComeFirstAndDuplicatesAcrossOverlapCollapse() {
+        val board = RegionBoard<String>(8)
+        board.begin(0, 0f, 0f, 1f, 0.45f)
+        board.add(0, 0.30f, 0.25f, 0.60f, 0.40f, 1, "sq1: breast")
+        board.add(0, 0.30f, 0.25f, 0.60f, 0.40f, 2, "sq1: buttocks")
+        // sq2 starts at 0.275, so the sq1 boxes are partly outside sq2 and remain on sq1; sq2 finds
+        // the same breast slightly shifted -> deduped against fresh sq2, buttocks stays.
+        board.begin(1, 0f, 0.275f, 1f, 0.725f)
+        board.add(1, 0.31f, 0.26f, 0.60f, 0.40f, 1, "sq2: breast")
+        assertEquals(listOf("sq2: breast", "sq1: buttocks"), collect(board, 1))
+    }
+
+    @Test
+    fun aFullSquareRefusesMoreAndClearForgetsAll() {
+        val board = RegionBoard<String>(2)
+        board.begin(2, 0f, 0.55f, 1f, 1f)
+        assertTrue(board.add(2, 0.1f, 0.7f, 0.3f, 0.8f, 1, "a"))
+        assertTrue(board.add(2, 0.4f, 0.7f, 0.6f, 0.8f, 1, "b"))
+        assertFalse(board.add(2, 0.7f, 0.7f, 0.9f, 0.8f, 1, "c"))
+        assertEquals(2, board.total())
+        board.clear()
+        assertEquals(0, board.total())
+    }
+
+    // --- RegionTemporal: per-square 2-of-3, cross-square overlap confirm, FPS-drop floor ---
+
+    private fun weakWaits(rt: RegionTemporal, region: Int, now: Long): Boolean =
+        rt.mustWait(region, 3, 0.62f, 0.60f, 0.15f, 0.2f, 0.30f, 0.5f, 0.42f, window = 2, now = now)
+
+    @Test
+    fun weakBoxConfirmsInSameSquareAndAcrossOverlappingSquareImmediately() {
+        val rt = RegionTemporal()
+        // First sighting in sq0 at t=1000 -> waits.
+        val t0 = rt.begin(0, 1_000L)
+        assertTrue(weakWaits(rt, 0, 1_000L))
+        t0.add(3, 0.2f, 0.30f, 0.5f, 0.42f)
+        t0.end()
+
+        // Next slot (66 ms later): sq1 sees the same box in the overlap -> confirmed at once!
+        rt.begin(1, 1_066L)
+        assertFalse(weakWaits(rt, 1, 1_066L))
+        rt.of(1).end()
+
+        // Too old for cross-square confirm (> CROSS_REGION_GAP_MS) -> does not cross-confirm.
+        rt.begin(2, 1_000L + RegionTemporal.CROSS_REGION_GAP_MS + 1)
+        assertTrue(weakWaits(rt, 2, 1_000L + RegionTemporal.CROSS_REGION_GAP_MS + 1))
+        rt.of(2).end()
+    }
+
+    @Test
+    fun twoOfLastThreeWorksEvenAcrossSlowRevisitsAndFpsDrops() {
+        // 3.5.0 known open fix: dropping from 15 FPS (66 ms) to 4 FPS (250 ms) or 2 FPS (500 ms)
+        // keeps the confirm window >= MAX_GAP_MS (4.5 s), and prev2 uses 2x the window so A, -, A
+        // still confirms even at ScanFrequency.LOW (2 s/slot).
+        val rt = RegionTemporal()
+        rt.expect(0, revisitSlots = 4, slotMs = 2_000L) // (4+1) * 2000 = 10_000 ms
+        assertEquals(10_000L, rt.maxGapMs(0))
+
+        val t0 = rt.begin(0, 0L)
+        t0.add(3, 0.1f, 0.1f, 0.3f, 0.2f)
+        t0.end()
+
+        // Miss at t=8_000 ms (within 10 s).
+        rt.begin(0, 8_000L).end()
+
+        // Second hit at t=16_000 ms (prev2 is 16 s ago <= 2 * 10 s = 20 s): confirmed!
+        rt.begin(0, 16_000L)
+        assertFalse(rt.mustWait(0, 3, 0.62f, 0.60f, 0.15f, 0.1f, 0.1f, 0.3f, 0.2f, window = 2, now = 16_000L))
+        rt.of(0).end()
+
+        // Floor on fast slotMs: even 66 ms slots get at least MAX_GAP_MS (4.5 s).
+        assertEquals(TemporalConfirm.MAX_GAP_MS, RegionTemporal.gapFor(4, 66L))
+        assertEquals(TemporalConfirm.MAX_GAP_MS, RegionTemporal.gapFor(3, 0L))
+        // Capped at MAX_SLOT_MS (2 s).
+        assertEquals(RegionTemporal.gapFor(4, 2_000L), RegionTemporal.gapFor(4, 4_000L))
+    }
+
+    // --- GridSweep: 11-square coverage and dual-lane sweep time ---
+
+    @Test
+    fun changedScreenStaysPendingUntilAllElevenSquaresAreCovered() {
+        val s = GridSweep()
+        assertTrue(s.pending)
+        assertTrue(s.isDirty(0))
+        for (r in 0 until GridRegions.COUNT - 1) {
+            s.analysed(r, 1_000L + r * 30L)
+            assertFalse(s.isDirty(r))
+            assertTrue(s.pending)
+        }
+        s.analysed(GridRegions.COUNT - 1, 1_300L)
+        assertFalse(s.pending)
+        assertEquals(300L, s.lastSweepMs)
+
+        // clearRegion marks unchanged cached squares clean without stalling sweepPending.
+        s.markChanged()
+        assertEquals(GridRegions.ALL_MASK, s.dirtyRegions)
+        for (r in 1 until GridRegions.COUNT) s.clearRegion(r)
+        s.analysed(0, 1_400L)
+        assertFalse(s.pending)
+    }
+
+    @Test
+    fun afterACutAllElevenSquaresFinishWithinTenDualLaneSlotsInEveryMode() {
+        val pair = IntArray(2)
+        for (hotCount in listOf(0, 1, 2, 5, 11)) {
+            for (cutAt in 0 until 6) {
+                val scheduler = GridScheduler { 0L }
+                val sweep = GridSweep()
+                for (r in 0 until hotCount) scheduler.onResult(r, 0.9f)
+                repeat(cutAt) {
+                    scheduler.nextPair(GridRegions.ALL_MASK, pair)
+                    for (lane in 0..1) {
+                        val r = pair[lane]
+                        if (r >= 0) scheduler.onResult(r, if (r < hotCount) 0.9f else 0f)
+                    }
+                }
+                sweep.markChanged()
+                var slots = 0
+                while (sweep.pending) {
+                    // On a static follow-up sweep only still-dirty regions stay eligible (6 slots max!).
+                    scheduler.nextPair(sweep.dirtyRegions, pair)
+                    for (lane in 0..1) {
+                        val r = pair[lane]
+                        if (r >= 0) {
+                            sweep.analysed(r, slots * 40L)
+                            scheduler.onResult(r, if (r < hotCount) 0.9f else 0f)
+                        }
+                    }
+                    slots++
+                }
+                assertTrue("hotCount=$hotCount cutAt=$cutAt took $slots slots", slots <= 6)
+            }
+        }
+    }
+
+    // --- Remote switch: 3-square path is default ON, 0 is fallback ---
+
+    @Test
+    fun schedulerDefaultsToThreeSquarePathAndZeroSwitchesToLegacyTiles() {
+        assertEquals(DetectionTuning.SCHEDULER_GRID, DetectionTuning.DEFAULT.scheduler)
+        assertTrue(DetectionTuning.DEFAULT.usesGrid(live = true))
+        assertFalse(DetectionTuning.DEFAULT.usesGrid(live = false)) // Proof Room always uses whole-image tiles
+        assertEquals(DetectionTuning.DEFAULT, RemoteConfig.parse(JSONObject("{}")))
+        assertEquals(DetectionTuning.DEFAULT, RemoteConfig.parse(JSONObject("""{"scheduler":1}""")))
+
+        val legacy = RemoteConfig.parse(JSONObject("""{"scheduler":0}"""))
+        assertEquals(DetectionTuning.SCHEDULER_TILES, legacy.scheduler)
+        assertFalse(legacy.usesGrid(live = true))
+
+        // Invalid values clamp back to the default (3-square path).
+        for (json in listOf("""{"scheduler":2}""", """{"scheduler":-1}""", """{"scheduler":"x"}""", """{"scheduler":null}""")) {
+            assertEquals(json, DetectionTuning.SCHEDULER_GRID, RemoteConfig.parse(JSONObject(json)).scheduler)
+        }
+    }
+
+    @Test
+    fun onlyACandidateTheMaskRulesWouldMaskMakesASquareHot() {
+        val tuning = DetectionTuning.DEFAULT
+        val th = MaskRules.floorThreshold(0.32f)
+        val hot = RegionHotScore()
+        val shirt = MaskRules.decide(3, 0.90f, 0.02f, 0.20f, th, tuning)
+        assertEquals(MaskRules.SKIP_SKIN, shirt)
+        hot.offer(shirt, 0.90f)
+        assertEquals(0f, hot.best)
+        val scheduler = GridScheduler { 0L }
+        scheduler.onResult(1, hot.best)
+        assertEquals(GridScheduler.MODE_SEARCH, scheduler.mode)
+
+        val weak = MaskRules.decide(3, 0.48f, 0.02f, 0.90f, th, tuning)
+        assertEquals(MaskRules.MASK, weak)
+        hot.offer(weak, 0.48f)
+        scheduler.onResult(1, hot.best)
+        assertEquals(GridScheduler.MODE_TRACK, scheduler.mode)
+        assertTrue(scheduler.isHot(1))
+    }
+
+    @Test
+    fun perfMetricsShowTheThreeSquareSchedulerState() {
+        assertEquals("Rács: ki", PerformanceMonitor.schedulerSegment(PerformanceMonitor.SCHEDULER_OFF, 0, -1L))
+        assertEquals("Rács: keres, forró 0, kör -", PerformanceMonitor.schedulerSegment(GridScheduler.MODE_SEARCH, 0, -1L))
+        assertEquals("Rács: követ, forró 1, kör 200ms", PerformanceMonitor.schedulerSegment(GridScheduler.MODE_TRACK, 1, 200L))
+    }
+
+    @Test
+    fun maskMergeAllowsTwelveSeparateBlackPlatesInsteadOfCappingAtThree() {
+        assertTrue(com.childsafety.engine.policy.MaskMerge.MAX_REGIONS >= 10)
+        // 3 columns x 4 rows of separate 100x100 boxes on a 1080x2400 screen (~4.6% total area).
+        val count = 12
+        val quads = FloatArray(count * 4)
+        var i = 0
+        for (row in 0 until 4) {
+            for (col in 0 until 3) {
+                val l = 60f + col * 340f
+                val t = 80f + row * 560f
+                quads[i * 4] = l
+                quads[i * 4 + 1] = t
+                quads[i * 4 + 2] = l + 100f
+                quads[i * 4 + 3] = t + 100f
+                i++
+            }
+        }
+        val groups = com.childsafety.engine.policy.MaskMerge.groupIndices(
+            quads, count, com.childsafety.engine.policy.MaskMerge.MAX_REGIONS, gapPx = 13, screenArea = 1080 * 2400
+        )
+        assertEquals(12, groups.size)
+    }
+}

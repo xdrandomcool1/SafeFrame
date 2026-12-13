@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 
 /**
  * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
@@ -14,6 +15,12 @@ class SafetyCascadeEngine(
     val changeDetector: ChangeDetector = ChangeDetector(),
     val spatialDetector: PreciseSpatialDetector = PreciseSpatialDetector(context)
 ) {
+    init {
+        // Tile reuse (after 3.2.0): the detector asks the change detector whether a tile moved
+        // since its lane's last model run (TileReuse in DetectionMath.kt).
+        spatialDetector.tileChanges = changeDetector
+    }
+
     private var lastInferenceLatencyMs: Long = 5L
 
     private var lastDetections: List<DetectedObject> = emptyList()
@@ -21,6 +28,12 @@ class SafetyCascadeEngine(
         emptyMap(), 0f, com.childsafety.engine.policy.SafetyCategory.SAFE, false, 0
     )
     private var lastRealScanTimestampMs = 0L
+
+    // 3.5.8: adaptive scroll / localized-motion tracking (written on inference lane; volatile for follow-up checks).
+    @Volatile private var scrollModeActive = false
+    private var lastBroadScrollAtMs = 0L
+    @Volatile private var activeMovingBlockMask = 0L
+    private var lastLocalMotionAtMs = 0L
 
     /**
      * 2.18.3: masked boxes kept while our own plate hides them from the capture (GEMINI.md §27).
@@ -52,11 +65,13 @@ class SafetyCascadeEngine(
         // persistence and the 10 s box-level dedupe in the relay keep this invisible to the parent.
         private const val FORCED_RESCAN_INTERVAL_MS = 4000L
 
-        // Frame-rate policy (see GEMINI.md section 3C). 2.12.0: the battery temperature no
-        // longer gates the boost (the thermal guard was removed; owner decision).
-        const val FPS_STILL = 2
-        const val FPS_DEFAULT = 5
-        const val FPS_MOTION_BOOST = 8
+        // Frame-rate policy (3.6.0): with 1 square (320x320) per slot instead of 2 parallel tiles,
+        // the per-slot cost is halved, allowing higher FPS and much faster reaction within the same
+        // CPU/thermal budget (10 FPS default = 10 runs/s, 15 FPS motion boost = 15 runs/s vs 3.4.0's
+        // 16 runs/s; still screen runs 0 inferences/s once the 3-square sweep completes).
+        const val FPS_STILL = 4
+        const val FPS_DEFAULT = 10
+        const val FPS_MOTION_BOOST = 15
 
         /**
          * [boostAllowed] (2.7.0): false in battery saver mode or on a low battery that is not
@@ -74,10 +89,22 @@ class SafetyCascadeEngine(
         )
 
         /** A sample this dark is our black plate (or a black bar), not content. */
-        const val PLATE_LUMA = 8
+        const val PLATE_LUMA = 16
 
         /** Gap between a plate's edge and its ring, as a share of the frame side. */
         const val RING_GAP = 0.012f
+
+        /**
+         * 3.5.7: share of open blocks changing *strongly* (>= skipThreshold) that counts as a
+         * fast swipe / scene cut even when system chrome + plates cover half the display.
+         */
+        const val SCENE_CUT_STRONG_SHARE = 0.35f
+
+        /**
+         * 3.5.8: how long broad scroll / localized motion mode stays latched after the last moving
+         * frame before seamlessly refining down into precise small stacked boxes.
+         */
+        const val SCROLL_HOLD_MS = 320L
 
         private fun luma(px: Int): Int =
             (77 * ((px shr 16) and 0xFF) + 150 * ((px shr 8) and 0xFF) + 29 * (px and 0xFF)) shr 8
@@ -101,9 +128,25 @@ class SafetyCascadeEngine(
             return black / 36f
         }
 
-        /** Luma at a frame-normalized point; -1 off the frame or when black. */
-        private fun ringSample(bmp: Bitmap, x: Float, y: Float): Int {
+        /** Slack around active plates so a stacked neighbour's edge/watermark never poisons a ring. */
+        private const val PLATE_EDGE_SLACK = 0.008f
+
+        private fun insideAnyPlate(regions: FloatArray?, x: Float, y: Float): Boolean {
+            if (regions == null) return false
+            var k = 0
+            while (k + 3 < regions.size) {
+                if (x >= regions[k] - PLATE_EDGE_SLACK && x <= regions[k + 2] + PLATE_EDGE_SLACK &&
+                    y >= regions[k + 1] - PLATE_EDGE_SLACK && y <= regions[k + 3] + PLATE_EDGE_SLACK
+                ) return true
+                k += 4
+            }
+            return false
+        }
+
+        /** Luma at a frame-normalized point; -1 off the frame, inside any plate, or when black. */
+        private fun ringSample(bmp: Bitmap, x: Float, y: Float, regions: FloatArray?): Int {
             if (x < 0f || y < 0f || x >= 1f || y >= 1f) return -1
+            if (insideAnyPlate(regions, x, y)) return -1
             val w = bmp.width
             val h = bmp.height
             val v = luma(bmp.getPixel((x * w).toInt().coerceIn(0, w - 1), (y * h).toInt().coerceIn(0, h - 1)))
@@ -112,19 +155,29 @@ class SafetyCascadeEngine(
 
         /**
          * Index of the plate in [regions] (normalized l, t, r, b quadruples) that holds the centre
-         * of [box] (the smallest one if several do), or -1. Pure.
+         * of [box], preferring the plate with the highest IoU with [box] (tightest match, smaller
+         * area as tie-breaker) so a smaller stacked neighbour plate never hijacks [box]'s ring
+         * signature. Returns -1 when no plate holds the centre. Pure.
          */
         fun plateFor(regions: FloatArray?, box: RectF): Int {
             if (regions == null) return -1
             val cx = (box.left + box.right) / 2f
             val cy = (box.top + box.bottom) / 2f
             var best = -1
+            var bestIou = -1f
             var bestArea = Float.MAX_VALUE
             var k = 0
             while (k + 3 < regions.size) {
-                if (cx >= regions[k] && cx <= regions[k + 2] && cy >= regions[k + 1] && cy <= regions[k + 3]) {
-                    val area = (regions[k + 2] - regions[k]) * (regions[k + 3] - regions[k + 1])
-                    if (area < bestArea) { bestArea = area; best = k }
+                val rl = regions[k]; val rt = regions[k + 1]
+                val rr = regions[k + 2]; val rb = regions[k + 3]
+                if (cx >= rl && cx <= rr && cy >= rt && cy <= rb) {
+                    val v = DetectionMath.iou(rl, rt, rr, rb, box.left, box.top, box.right, box.bottom)
+                    val area = (rr - rl) * (rb - rt)
+                    if (v > bestIou + 1e-6f || (kotlin.math.abs(v - bestIou) <= 1e-6f && area < bestArea)) {
+                        bestIou = v
+                        bestArea = area
+                        best = k
+                    }
                 }
                 k += 4
             }
@@ -134,8 +187,8 @@ class SafetyCascadeEngine(
         /**
          * Ring signature of the plate over [box] (PlateMemory.RingSampler): [out] gets the luma of
          * 7 + 7 samples along the top and bottom and 5 + 5 along the sides of the plate grown by
-         * [RING_GAP]; -1 for a sample off the frame or black (another plate, a black bar). False
-         * when no plate holds the box.
+         * [RING_GAP]; -1 for a sample off the frame, inside any stacked neighbour plate, or black.
+         * False when no plate holds the box.
          */
         fun ringSignature(bmp: Bitmap, box: RectF, regions: FloatArray?, out: IntArray): Boolean {
             val k = plateFor(regions, box)
@@ -148,14 +201,14 @@ class SafetyCascadeEngine(
             for (i in 0 until 7) {
                 if (n + 1 >= out.size) break
                 val x = l + (r - l) * (i + 0.5f) / 7f
-                out[n++] = ringSample(bmp, x, t)
-                out[n++] = ringSample(bmp, x, b)
+                out[n++] = ringSample(bmp, x, t, regions)
+                out[n++] = ringSample(bmp, x, b, regions)
             }
             for (i in 0 until 5) {
                 if (n + 1 >= out.size) break
                 val y = t + (b - t) * (i + 0.5f) / 5f
-                out[n++] = ringSample(bmp, l, y)
-                out[n++] = ringSample(bmp, r, y)
+                out[n++] = ringSample(bmp, l, y, regions)
+                out[n++] = ringSample(bmp, r, y, regions)
             }
             while (n < out.size) out[n++] = -1
             return true
@@ -178,6 +231,20 @@ class SafetyCascadeEngine(
         spatialDetector.resetTemporal()
         memory.clear()
         lastRealScanTimestampMs = 0L
+        scrollModeActive = false
+        lastBroadScrollAtMs = 0L
+        activeMovingBlockMask = 0L
+        lastLocalMotionAtMs = 0L
+    }
+
+    /**
+     * 3.6.0: one or more black plates just lifted off the screen. Force an immediate fresh 3-square
+     * sweep on the next frame (never short-circuit) so anything still uncovered is re-masked at once.
+     */
+    fun onPlateRemoved() {
+        changeDetector.invalidateLanes()
+        spatialDetector.markScreenChanged()
+        lastRealScanTimestampMs = 0L
     }
 
     /**
@@ -191,9 +258,10 @@ class SafetyCascadeEngine(
     }
 
     /**
-     * Evaluates a frame through the fast AI cascade.
+     * Evaluates a frame through the fast AI cascade. [mapping]: where the screen sits in this frame
+     * (null = the whole frame); a rotated screen is analysed on its own band (CaptureMapping).
      */
-    fun processFrame(frameBitmap: Bitmap): CascadeEvaluationResult {
+    fun processFrame(frameBitmap: Bitmap, mapping: CaptureMapping? = null): CascadeEvaluationResult {
         val totalStartTime = System.nanoTime()
 
         // TIER 0: Temporal Change Tracking for metrics and adaptive FPS (< 0.2 ms)
@@ -202,11 +270,50 @@ class SafetyCascadeEngine(
         // a video player used to re-run the model on every frame because one block moved a little.
         changeDetector.hasChanged(frameBitmap)
         val changeScore = changeDetector.lastScore
+        val nowMs = System.currentTimeMillis()
+        // 3.5.0: on the grid path a strong change makes every part of the screen due again.
+        if (changeDetector.lastFrameChangedStrongly) spatialDetector.markScreenChanged()
+
+        // 3.5.8: adaptive scroll vs still / localized-motion state machine.
+        // Broad page scroll -> fast 3-big-square scanning + fewer, larger merged shields.
+        // Still or localized motion -> motionless regions immediately use precise small stacked boxes,
+        // and ~320 ms after scrolling/motion stops, big shields refine into crisp small stacked boxes.
+        var modeRefined = false
+        if (changeDetector.lastFrameBlank) {
+            scrollModeActive = false
+            activeMovingBlockMask = 0L
+        } else if (changeDetector.lastFrameBroadScroll) {
+            scrollModeActive = true
+            lastBroadScrollAtMs = nowMs
+            activeMovingBlockMask = -1L
+        } else {
+            if (scrollModeActive && nowMs - lastBroadScrollAtMs >= SCROLL_HOLD_MS) {
+                scrollModeActive = false
+                activeMovingBlockMask = 0L
+                modeRefined = true
+                spatialDetector.markSmallSquaresDirty()
+            }
+            if (!scrollModeActive) {
+                val localMask = changeDetector.lastStrongBlockMask
+                if (localMask != 0L) {
+                    activeMovingBlockMask = localMask
+                    lastLocalMotionAtMs = nowMs
+                } else if (activeMovingBlockMask != 0L && nowMs - lastLocalMotionAtMs >= SCROLL_HOLD_MS) {
+                    activeMovingBlockMask = 0L
+                    modeRefined = true
+                    spatialDetector.markSmallSquaresDirty()
+                }
+            }
+        }
+
+        val activeSweepPending = if (scrollModeActive) spatialDetector.bigSweepPending else spatialDetector.sweepPending
 
         // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
         // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
-        if (!changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation) {
-            val nowMs = System.currentTimeMillis()
+        // 3.5.0: likewise while the grid has not yet looked at every part of a changed screen.
+        if (!modeRefined && !changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation &&
+            !activeSweepPending
+        ) {
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
                 return CascadeEvaluationResult(
@@ -214,7 +321,9 @@ class SafetyCascadeEngine(
                     changeScore = changeScore,
                     classification = lastClassification,
                     detections = lastDetections,
-                    totalLatencyMs = 0
+                    totalLatencyMs = 0,
+                    scrollMode = scrollModeActive,
+                    movingBlockMask = if (scrollModeActive) -1L else activeMovingBlockMask
                 )
             }
             // Static for too long: fall through to a forced full scan below
@@ -224,6 +333,7 @@ class SafetyCascadeEngine(
         // nothing for the model to find, so it is not run; the result is the same as a clean frame.
         if (changeDetector.lastFrameBlank) {
             memory.clear()
+            spatialDetector.onBlankFrame()
             lastDetections = emptyList()
             lastClassification = NO_CLASSIFICATION
             lastRealScanTimestampMs = System.currentTimeMillis()
@@ -232,16 +342,21 @@ class SafetyCascadeEngine(
                 changeScore = changeScore,
                 classification = NO_CLASSIFICATION,
                 detections = emptyList(),
-                totalLatencyMs = (System.nanoTime() - totalStartTime) / 1_000_000
+                totalLatencyMs = (System.nanoTime() - totalStartTime) / 1_000_000,
+                sceneCut = true
             )
         }
 
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
-        val spatialResult = spatialDetector.detect(frameBitmap)
+        val sceneCut = changeDetector.lastChangedShare >= PlateMemory.SCENE_CUT_SHARE ||
+            changeDetector.lastStrongChangedShare >= SCENE_CUT_STRONG_SHARE
+        if (sceneCut) spatialDetector.onSceneCut()
+        val spatialResult = spatialDetector.detect(frameBitmap, mapping, scrollMode = scrollModeActive)
         // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
         // plate is on them, the content around it is unchanged and the hold time has not passed
         // (PlateMemory). A failed run leaves the memory alone (the last detections are kept).
         val tuning = DetectionTuning.current
+        val memoryStart = System.nanoTime()
         val detections = when {
             spatialResult.inferenceFailed -> spatialResult.detections
             tuning.holdMaxMs <= 0L -> {
@@ -249,7 +364,6 @@ class SafetyCascadeEngine(
                 spatialResult.detections
             }
             else -> {
-                val sceneCut = changeDetector.lastChangedShare >= PlateMemory.SCENE_CUT_SHARE
                 sampleFrame = frameBitmap
                 try {
                     memory.merge(
@@ -261,6 +375,12 @@ class SafetyCascadeEngine(
                     sampleFrame = null
                 }
             }
+        }
+
+        // 3.4.0 (#2): the post stage = the detector's merge/NMS/mask rules + the plate memory.
+        val detectorPost = spatialDetector.lastPostNanos
+        if (!spatialResult.inferenceFailed && detectorPost >= 0L) {
+            StageTimes.live.record(StageTimes.POST, detectorPost + (System.nanoTime() - memoryStart))
         }
 
         val maxSuspicious = detections.maxByOrNull { it.confidence }
@@ -292,15 +412,32 @@ class SafetyCascadeEngine(
             classification = classification,
             detections = detections,
             totalLatencyMs = totalLatency,
-            inferenceFailed = spatialResult.inferenceFailed
+            inferenceFailed = spatialResult.inferenceFailed,
+            sceneCut = sceneCut,
+            scrollMode = scrollModeActive,
+            movingBlockMask = if (scrollModeActive) -1L else activeMovingBlockMask,
+            modeRefined = modeRefined
         )
     }
 
     /**
-     * Still/reading (>10 static frames, ~2 s): 2 FPS. Settling: 5 FPS. Real motion: 5 FPS,
-     * boosted to 8 FPS unless the battery is low and not charging or battery saver is on
-     * (2.12.0: the battery temperature no longer gates it). A single changed frame resets the
-     * static counter, so the next frame is already back at the higher rate.
+     * 3.5.8: during active scrolling only the 3 big squares need immediate follow-ups; once settled
+     * into precision mode all 11 squares (including the 8 small high-res squares) finish sweeping.
+     */
+    val sweepPending: Boolean
+        get() = if (scrollModeActive) spatialDetector.bigSweepPending else spatialDetector.sweepPending
+
+    /** 3.5.8: scroll or localized motion is latched and must run a settle refinement into small boxes. */
+    val scrollRefinePending: Boolean
+        get() = scrollModeActive || activeMovingBlockMask != 0L
+
+    /** 3.6.0: either unscanned squares remain or a weak box is waiting for its second look. */
+    val needsFollowUp: Boolean get() = sweepPending || spatialDetector.pendingConfirmation
+
+    /**
+     * Still/reading (>10 static frames): 4 FPS (0 model runs once the 3-square sweep finishes).
+     * Settling / battery saver: 10 FPS. Active motion: 15 FPS unless battery saver or low battery
+     * without charging. A single changed frame resets the static counter immediately.
      */
     fun computeRecommendedFps(): Int = recommendedFps(
         changeDetector.getConsecutiveStaticFrames(),

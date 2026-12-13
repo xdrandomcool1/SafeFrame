@@ -2,10 +2,10 @@
 
 ## Branching model
 
-- **`develop`** — target branch for all new feature work, experiments, and post-3.1.x changes
-  (3.2.0–3.5.0+ and relay 1.18.0+ live here). Open feature PRs against `develop`.
-- **`main`** — receives **only owner-approved releases** (currently restored to the `3.1.1` line,
-  relay `1.17.2`). Do not push directly to `main`; open a PR for owner review.
+- **`develop`** — target branch for all new feature work and experiments. Open feature PRs
+  against `develop`.
+- **`main`** — receives **only owner-approved releases** (currently `3.5.9`, versionCode 87,
+  relay `1.18.0`). Do not push directly to `main`; open a PR for owner review.
 
 ## Architecture & rules
 

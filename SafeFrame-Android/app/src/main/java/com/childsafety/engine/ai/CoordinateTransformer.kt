@@ -23,12 +23,12 @@ object CoordinateTransformer {
         val right = (normalizedBox.right * screenWidth).toInt() + paddingPx
         val bottom = (normalizedBox.bottom * screenHeight).toInt() + paddingPx
 
-        return Rect(
-            left.coerceIn(0, screenWidth),
-            top.coerceIn(0, screenHeight),
-            right.coerceIn(0, screenWidth),
-            bottom.coerceIn(0, screenHeight)
-        )
+        return Rect().apply {
+            this.left = left.coerceIn(0, screenWidth)
+            this.top = top.coerceIn(0, screenHeight)
+            this.right = right.coerceIn(0, screenWidth)
+            this.bottom = bottom.coerceIn(0, screenHeight)
+        }
     }
 
     /**

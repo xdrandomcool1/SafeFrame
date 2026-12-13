@@ -328,9 +328,19 @@ class MediaProjectionService : Service() {
         projectionCallback = callback
         projection.registerCallback(callback, handler)
 
+        // 3.6.0: size the capture surface from the real display dimensions (including system bars)
+        // so the mirrored display fills the full 320 px width with zero horizontal pillarbox bars.
         val displayMetrics = resources.displayMetrics
-        val width = displayMetrics.widthPixels
-        val height = displayMetrics.heightPixels
+        val realSize = android.graphics.Point(displayMetrics.widthPixels, displayMetrics.heightPixels)
+        try {
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?.getRealSize(realSize)
+        } catch (_: Exception) {
+        }
+        val width = if (realSize.x > 0) realSize.x else displayMetrics.widthPixels
+        val height = if (realSize.y > 0) realSize.y else displayMetrics.heightPixels
         val density = displayMetrics.densityDpi
 
         // Attach overlay window
@@ -343,7 +353,8 @@ class MediaProjectionService : Service() {
             screenHeight = height,
             densityDpi = density,
             policyEngine = policyEngine,
-            overlayManager = overlayManager
+            overlayManager = overlayManager,
+            captureHandler = handler
         )
         frameProcessor = processor
 

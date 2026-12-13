@@ -12,8 +12,8 @@ import android.graphics.Rect
  */
 object MaskMerge {
 
-    /** At most this many plates per frame. */
-    const val MAX_REGIONS = 3
+    /** At most this many simultaneous stacked plates per frame (3.5.6: allows 20+ independent plates). */
+    const val MAX_REGIONS = 28
 
     /**
      * Regions closer than this in both axes belong to the same object (12 dp). The policy has no
@@ -77,7 +77,14 @@ object MaskMerge {
                 if (regions[index].confidence > regions[strongest].confidence) strongest = index
             }
             merged.add(
-                regions[strongest].copy(screenBounds = Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()))
+                regions[strongest].copy(
+                    screenBounds = Rect().apply {
+                        this.left = left.toInt()
+                        this.top = top.toInt()
+                        this.right = right.toInt()
+                        this.bottom = bottom.toInt()
+                    }
+                )
             )
         }
 

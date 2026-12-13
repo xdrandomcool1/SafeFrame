@@ -299,6 +299,16 @@ describe('Android self-update', () => {
       rmSync(join(dir, 'config.json'));
     });
 
+    it('serves the 3.5.0 scheduler switch both ways (relay 1.18.0)', async () => {
+      for (const cfg of [{ scheduler: 0 }, { scheduler: 1, tiles: 2 }]) {
+        writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
+        const res = await app.inject({ method: 'GET', url: '/app/android/config' });
+        expect(res.statusCode, JSON.stringify(cfg)).toBe(200);
+        expect(res.json()).toEqual(cfg);
+        rmSync(join(dir, 'config.json'));
+      }
+    });
+
     it('refuses values outside the limits or unknown fields', async () => {
       for (const bad of [
         { minSkin: 0.9 }, { tiles: 3 }, { smallBoxBoost: -0.1 }, { classThreshold: 0.9 },
@@ -306,6 +316,7 @@ describe('Android self-update', () => {
         { apps: { 'com.x': { '16': -0.1 } } },
         { holdMaxMs: 200_000 }, { holdMaxMs: -1 }, { holdMaxMs: 1.5 }, { ringTolerance: 1 }, { ringTolerance: 40 },
         { skinRule: 0 }, { skinRule: 3 }, { confirmWindow: 0 }, { confirmWindow: 3 }, { confirmWindow: 1.5 },
+        { scheduler: 2 }, { scheduler: -1 }, { scheduler: 0.5 }, { scheduler: '0' }, { scheduler: true },
       ]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(bad));
         // a new mtime for every write

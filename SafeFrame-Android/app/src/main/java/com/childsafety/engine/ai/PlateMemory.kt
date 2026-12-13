@@ -30,9 +30,11 @@ import kotlin.math.abs
 class PlateMemory {
     companion object {
         const val HOLD_MAX_MS = 30_000L
-        const val MIN_BLACK = 0.80f
-        const val MATCH_IOU = 0.30f
-        const val MAX_ENTRIES = 16
+        /** Share of near-black pixels inside the box: allows the "SafeFrame" mark and debug label. */
+        const val MIN_BLACK = 0.55f
+        /** 3.5.6: only genuine same-object detections refresh an entry; overlapping neighbours stack. */
+        const val MATCH_IOU = 0.50f
+        const val MAX_ENTRIES = 48
         /** Share of change-detector blocks that changed, without a scroll, that counts as a new scene. */
         const val SCENE_CUT_SHARE = 0.60f
         const val CONFIRM_MARGIN = 0.25f
@@ -42,7 +44,11 @@ class PlateMemory {
         /** Fewer comparable ring samples than this: the ring decides nothing, the hold stays. */
         const val MIN_RING_SAMPLES = 6
         /** Default mean luma difference (0..255) over which the ring counts as changed. */
-        const val RING_TOLERANCE = 8
+        const val RING_TOLERANCE = 14
+
+        private const val RING_VERIFIED_STILL = 0
+        private const val RING_INCONCLUSIVE = 1
+        private const val RING_CHANGED = 2
 
         /** Classes whose new boxes may wait for a second look (covered parts, male chest, belly). */
         fun confirmable(cls: Int): Boolean = cls == 0 || cls == 15 || cls == 16 || cls == 17 || cls == 5 || cls == 13
@@ -169,15 +175,20 @@ class PlateMemory {
             p--
         }
 
-        // Unmatched remembered boxes: still masked only while our plate visibly covers them and
-        // the content around the plate has not changed.
+        // Unmatched remembered boxes: still masked while our plate visibly covers them and
+        // the content around the plate has not changed. When the ring around the plate is
+        // actively readable and unchanged, refresh confirmedAt so a still screen never drops
+        // its plate after holdMaxMs; when the ring is absent or unreadable, holdMaxMs still caps it.
         var k = entries.size - 1
         while (k >= 0) {
             val e = entries[k]
             if (!matched[k]) {
-                if (now - e.confirmedAt < holdMaxMs && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK &&
-                    ringUnchanged(e, ring, ringTolerance)
-                ) {
+                val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
+                val ringState = if (blackOk) checkRing(e, ring, ringTolerance) else RING_CHANGED
+                if (blackOk && ringState == RING_VERIFIED_STILL) {
+                    e.confirmedAt = now
+                    out.add(e.obj)
+                } else if (blackOk && ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
                     out.add(e.obj)
                 } else {
                     entries.removeAt(k)
@@ -189,19 +200,26 @@ class PlateMemory {
     }
 
     /**
-     * True while the ring around the box's plate looks as it did when the hold began. The first
-     * held analysis takes the signature. No plate or too few usable samples: the ring decides
-     * nothing and the hold stays (fail closed), bounded by the hold time and the black test.
+     * Checks the ring around [e]'s plate:
+     * - [RING_VERIFIED_STILL]: the ring was sampled and matches the stored signature within [tolerance]
+     *   (direct proof the surrounding content has not moved).
+     * - [RING_INCONCLUSIVE]: no ring sampler, first capture, no plate, or too few readable samples
+     *   (fall back to the black check bounded by `holdMaxMs`).
+     * - [RING_CHANGED]: surrounding content changed -> release the plate at once.
      */
-    private fun ringUnchanged(e: Entry, ring: RingSampler?, tolerance: Int): Boolean {
-        if (ring == null) return true
+    private fun checkRing(e: Entry, ring: RingSampler?, tolerance: Int): Int {
+        if (ring == null) return RING_INCONCLUSIVE
         if (!e.ringValid) {
             e.ringValid = ring.sample(e.obj.boundingBox, e.ring)
-            return true
+            return RING_INCONCLUSIVE
         }
-        if (!ring.sample(e.obj.boundingBox, ringNow)) return true
+        if (!ring.sample(e.obj.boundingBox, ringNow)) return RING_INCONCLUSIVE
         val d = ringDistance(e.ring, ringNow)
-        return d < 0f || d <= tolerance
+        return when {
+            d < 0f -> RING_INCONCLUSIVE
+            d <= tolerance -> RING_VERIFIED_STILL
+            else -> RING_CHANGED
+        }
     }
 
     private fun needsConfirmation(d: DetectedObject): Boolean {

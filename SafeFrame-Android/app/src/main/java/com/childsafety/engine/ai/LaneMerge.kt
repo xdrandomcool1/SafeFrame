@@ -15,6 +15,10 @@ class CandidateSet(val maxCandidates: Int, val maxFaces: Int) {
     val cls = IntArray(maxCandidates)
     /** Skin share in each candidate's box (SkinTone.ratio, -1 = colour cannot decide). */
     val skin = FloatArray(maxCandidates)
+    /** 3.5.5: outside Skin Halo bands (top, bottom, sides) for covered bikini vs clothing gating. */
+    val haloTop = FloatArray(maxCandidates)
+    val haloBottom = FloatArray(maxCandidates)
+    val haloSide = FloatArray(maxCandidates)
     /** 2.8.0: luma spread of the box (SkinTone.spread, -1 = no information): flat fill = clothing. */
     val spread = FloatArray(maxCandidates)
     /** 2.8.0: edge density of the box (EdgeDensity.ratio, -1 = no information): text and icons. */
@@ -103,6 +107,9 @@ object LaneMerge {
                 out.score[slot] = best; out.cls[slot] = cls; out.part[slot] = lane.part[i]
                 out.l[slot] = l; out.t[slot] = t; out.r[slot] = r; out.b[slot] = b
                 out.skin[slot] = lane.skin[i]
+                out.haloTop[slot] = lane.haloTop[i]
+                out.haloBottom[slot] = lane.haloBottom[i]
+                out.haloSide[slot] = lane.haloSide[i]
                 out.spread[slot] = lane.spread[i]
                 out.edge[slot] = lane.edge[i]
             }
