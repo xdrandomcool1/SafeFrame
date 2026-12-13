@@ -2,10 +2,10 @@
 // `docker compose up -d db` locally); skipped otherwise.
 import { describe, it } from 'vitest';
 import postgres from 'postgres';
-import { runMigrations } from '../src/migrate.js';
-import { PgStore } from '../src/store/pg.js';
-import { apiSuite } from './api.suite.js';
-import { pinSuite } from './pin.suite.js';
+import { runMigrations } from '../src/database/run-db-migrations.js';
+import { PgStore } from '../src/database/postgres-store.js';
+import { apiSuite } from './shared-api-tests.js';
+import { pinSuite } from './shared-pin-tests.js';
 
 const url = process.env.DATABASE_URL;
 

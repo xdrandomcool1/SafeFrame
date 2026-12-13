@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, etagOfVersion, LIMITS, matchesEtag, VERSION } from '../src/app.js';
-import { loadConfig } from '../src/config.js';
-import { RecordingPushSender } from '../src/push.js';
-import { releasesFrom } from '../src/releases.js';
-import { remoteConfigFrom } from '../src/remoteConfig.js';
-import { MemoryStore } from '../src/store/memory.js';
-import { detectionLogIn } from '../src/telemetry.js';
-import { client, newDevice, register, signedHeaders } from './helpers.js';
+import { buildApp, etagOfVersion, LIMITS, matchesEtag, VERSION } from '../src/api/http-routes.js';
+import { loadConfig } from '../src/server-config.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { releasesFrom } from '../src/releases/app-update-releases.js';
+import { remoteConfigFrom } from '../src/releases/remote-config.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
+import { detectionLogIn } from '../src/telemetry/detection-log-storage.js';
+import { client, newDevice, register, signedHeaders } from './test-helpers.js';
 
 const DAY = 24 * 3600_000;
 

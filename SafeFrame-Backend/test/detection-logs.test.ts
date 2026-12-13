@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { RecordingPushSender } from '../src/push.js';
-import { MemoryStore } from '../src/store/memory.js';
-import { detectionLogIn } from '../src/telemetry.js';
-import { client, newDevice, register } from './helpers.js';
+import { buildApp } from '../src/api/http-routes.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
+import { detectionLogIn } from '../src/telemetry/detection-log-storage.js';
+import { client, newDevice, register } from './test-helpers.js';
 
 describe('detection log', () => {
   let dir: string;

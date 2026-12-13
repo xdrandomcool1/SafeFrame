@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { readApk } from '../src/apk.js';
-import { RecordingPushSender } from '../src/push.js';
-import { releasesFrom } from '../src/releases.js';
-import { MemoryStore } from '../src/store/memory.js';
+import { buildApp } from '../src/api/http-routes.js';
+import { readApk } from '../src/releases/apk-reader.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { releasesFrom } from '../src/releases/app-update-releases.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
 
 /**
  * Relay 1.9.0: publishing a release from the website (docs/RUNBOOK.md "Publishing from the
@@ -393,7 +393,7 @@ describe('publishing from the website', () => {
     expect((await app.inject({ method: 'GET', url: '/static/style.css' })).statusCode).toBe(404);
     // No directory listing (a directory is refused, never listed), and nothing above the root.
     expect([403, 404]).toContain((await app.inject({ method: 'GET', url: '/static/' })).statusCode);
-    expect((await app.inject({ method: 'GET', url: '/../src/app.ts' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/../src/http-routes.ts' })).statusCode).toBe(404);
   });
 
   it('shows the operator what is published', async () => {

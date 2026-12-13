@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { RecordingPushSender } from '../src/push.js';
-import { MemoryStore } from '../src/store/memory.js';
+import { buildApp } from '../src/api/http-routes.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
 
 /**
  * Relay 1.17.0: the /demo page. The route and its policy, the page's promises (no network, no

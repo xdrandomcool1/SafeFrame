@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, LIMITS, requestIdFrom } from '../src/app.js';
-import { RecordingPushSender } from '../src/push.js';
-import { remoteConfigFrom } from '../src/remoteConfig.js';
-import { MemoryStore } from '../src/store/memory.js';
-import { detectionLogIn, summaryCsv } from '../src/telemetry.js';
-import { client, envelopeFor, newDevice, pair, register } from './helpers.js';
+import { buildApp, LIMITS, requestIdFrom } from '../src/api/http-routes.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { remoteConfigFrom } from '../src/releases/remote-config.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
+import { detectionLogIn, summaryCsv } from '../src/telemetry/detection-log-storage.js';
+import { client, envelopeFor, newDevice, pair, register } from './test-helpers.js';
 
 describe('relay 1.7.0', () => {
   let dir: string;

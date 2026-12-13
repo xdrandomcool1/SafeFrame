@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { detectionLogIn, summaryCsv, summaryJson, summaryText } from '../src/telemetry.js';
+import { detectionLogIn, summaryCsv, summaryJson, summaryText } from '../src/telemetry/detection-log-storage.js';
 
 const DAY = 24 * 3600_000;
 const NOW = Date.UTC(2026, 10, 25, 12, 0, 0); // 2026-11-25 12:00 UTC

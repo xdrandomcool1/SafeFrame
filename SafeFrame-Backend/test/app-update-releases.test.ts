@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { RecordingPushSender } from '../src/push.js';
-import { releasesFrom, rolloutBucket } from '../src/releases.js';
-import { remoteConfigFrom } from '../src/remoteConfig.js';
-import { MemoryStore } from '../src/store/memory.js';
-import { client, newDevice, register, signedHeaders } from './helpers.js';
+import { buildApp } from '../src/api/http-routes.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { releasesFrom, rolloutBucket } from '../src/releases/app-update-releases.js';
+import { remoteConfigFrom } from '../src/releases/remote-config.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
+import { client, newDevice, register, signedHeaders } from './test-helpers.js';
 
 describe('Android self-update', () => {
   let dir: string;

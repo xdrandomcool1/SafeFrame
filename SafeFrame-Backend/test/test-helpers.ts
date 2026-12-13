@@ -1,6 +1,6 @@
 import { generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { b64u, canonicalRequest, deviceIdFor, seal, signRequest } from '../src/crypto.js';
+import { b64u, canonicalRequest, deviceIdFor, seal, signRequest } from '../src/api/signature-crypto.js';
 
 export interface TestDevice {
   id: string;

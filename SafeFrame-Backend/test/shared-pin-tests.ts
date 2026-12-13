@@ -3,11 +3,11 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, LIMITS, pinLockoutMs } from '../src/app.js';
-import { b64u, pinConfirm, pinHash, pinVerifier } from '../src/crypto.js';
-import { RecordingPushSender } from '../src/push.js';
-import type { Store } from '../src/store/types.js';
-import { client, newDevice, register, type TestDevice } from './helpers.js';
+import { buildApp, LIMITS, pinLockoutMs } from '../src/api/http-routes.js';
+import { b64u, pinConfirm, pinHash, pinVerifier } from '../src/api/signature-crypto.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import type { Store } from '../src/database/store-interface.js';
+import { client, newDevice, register, type TestDevice } from './test-helpers.js';
 
 const ITER = 10_000;
 

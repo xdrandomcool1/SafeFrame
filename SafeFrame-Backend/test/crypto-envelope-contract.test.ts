@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   b64u, canonicalRequest, deviceIdFor, ed25519PrivateKey, open, pairKey, pinConfirm, pinHash, pinVerifier, sasIndices, SAS_EMOJI, seal, signRequest, verifyRequest, x25519Shared,
-} from '../src/crypto.js';
+} from '../src/api/signature-crypto.js';
 
 const v = JSON.parse(readFileSync(new URL('../../docs/test-vectors/envelope.json', import.meta.url), 'utf8'));
 const d = b64u.decode;

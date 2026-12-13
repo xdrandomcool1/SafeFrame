@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { digestDay, digestLines, emptyDigest, type DetectionLine } from '../src/digest.js';
+import { digestDay, digestLines, emptyDigest, type DetectionLine } from '../src/notifications/daily-digest-builder.js';
 
 // One day of the log, as telemetry.ts writes it: numbers only.
 const base = { v: '2.7.0', mdl: 'nudenet_320n_int8.onnx', rt: 1_700_000_000_000 };

@@ -2,10 +2,10 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp, LIMITS, VERSION } from '../src/app.js';
-import { RecordingPushSender } from '../src/push.js';
-import type { Store } from '../src/store/types.js';
-import { client, envelopeFor, newDevice, pair, register, signedHeaders, type TestDevice } from './helpers.js';
+import { buildApp, LIMITS, VERSION } from '../src/api/http-routes.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import type { Store } from '../src/database/store-interface.js';
+import { client, envelopeFor, newDevice, pair, register, signedHeaders, type TestDevice } from './test-helpers.js';
 
 export function apiSuite(name: string, makeStore: () => Promise<Store>) {
   describe(name, () => {

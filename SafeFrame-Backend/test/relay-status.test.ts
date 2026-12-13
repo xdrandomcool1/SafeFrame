@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp, VERSION } from '../src/app.js';
-import { DOWNLOADS_FILE, downloadCounterIn } from '../src/downloads.js';
-import { RecordingPushSender } from '../src/push.js';
-import { releasesFrom } from '../src/releases.js';
-import { MemoryStore } from '../src/store/memory.js';
+import { buildApp, VERSION } from '../src/api/http-routes.js';
+import { DOWNLOADS_FILE, downloadCounterIn } from '../src/releases/public-apk-downloads.js';
+import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { releasesFrom } from '../src/releases/app-update-releases.js';
+import { MemoryStore } from '../src/database/in-memory-store.js';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
