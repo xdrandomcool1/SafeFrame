@@ -8,17 +8,17 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
-import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './crypto.js';
-import { downloadCounterIn } from './downloads.js';
-import type { GoogleVerifier } from './google.js';
-import { describeReleases, publishRelease, PublishError, type Channel } from './publish.js';
-import { pushPayloadFor, type PushSender } from './push.js';
-import type { ReleaseSource } from './releases.js';
-import type { RemoteConfigSource } from './remoteConfig.js';
-import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from './dashboard.js';
-import { buildStatusDocument, noReleasePage, statusPage } from './status.js';
-import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from './telemetry.js';
-import type { DeviceRow, Role, Store } from './store/types.js';
+import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './signature-crypto.js';
+import { downloadCounterIn } from '../releases/public-apk-downloads.js';
+import type { GoogleVerifier } from './google-signin-verify.js';
+import { describeReleases, publishRelease, PublishError, type Channel } from '../releases/admin-release-publisher.js';
+import { pushPayloadFor, type PushSender } from '../notifications/push-notifications.js';
+import type { ReleaseSource } from '../releases/app-update-releases.js';
+import type { RemoteConfigSource } from '../releases/remote-config.js';
+import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from '../telemetry/telemetry-dashboard-api.js';
+import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-status.js';
+import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
+import type { DeviceRow, Role, Store } from '../database/store-interface.js';
 
 export const VERSION = '1.18.0';
 
@@ -307,7 +307,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     durations.observe({ route }, reply.elapsedTime / 1000);
   });
 
-  // --- the download page's counter (see `src/downloads.ts`) ---
+  // --- the download page's counter (see `src/public-apk-downloads.ts`) ---
   // Counted from the response, not from the request: only a GET that answered 2xx is a download
   // (a HEAD probe, a 404 for a version that was never published, or a rate-limited retry is not).
   // An APK transfer the phone cut off halfway still counts: this is "downloads started", which is
@@ -368,7 +368,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // The website (relay 1.9.0): a static download page and the operator's upload page. Served from
   // this service rather than a second one, so a release and the page that offers it cannot drift.
-  const webDir = deps.webDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
+  const webDir = deps.webDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
   await app.register(fastifyStatic, {
     root: webDir,
     prefix: '/',
@@ -590,7 +590,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     );
   });
 
-  // --- the download page's status document and its counter (see `src/downloads.ts`) ---
+  // --- the download page's status document and its counter (see `src/public-apk-downloads.ts`) ---
   // The download without JavaScript: the page's link points here, and this picks the build the page
   // would have offered. A redirect, so the request that counts is still the APK route above.
   app.get('/letoltes', async (req, reply) => {
@@ -687,7 +687,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   /**
-   * 1.12.0: the telemetry page's data: aggregates of the detection log (src/dashboard.ts), never a
+   * 1.12.0: the telemetry page's data: aggregates of the detection log (src/telemetry-dashboard-api.ts), never a
    * device id or a raw line. Needs the login session cookie (the page's path) or, for curl on the
    * host, the admin token in the Authorization header — never a credential in the URL.
    */

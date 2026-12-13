@@ -1,5 +1,5 @@
-import type { DownloadCounter, DownloadTotals } from './downloads.js';
-import type { ReleaseSource } from './releases.js';
+import type { DownloadCounter, DownloadTotals } from '../releases/public-apk-downloads.js';
+import type { ReleaseSource } from '../releases/app-update-releases.js';
 
 /**
  * The relay's public status surface: a JSON document for monitors and the download page, and two
@@ -24,7 +24,7 @@ export interface StatusDocument {
     /** A percentage rollout of the canary is staged. */
     rollout: boolean;
   };
-  /** The same numbers the counter keeps (`src/downloads.ts`), one per channel plus the total. */
+  /** The same numbers the counter keeps (`src/public-apk-downloads.ts`), one per channel plus the total. */
   downloads: DownloadTotals;
 }
 
