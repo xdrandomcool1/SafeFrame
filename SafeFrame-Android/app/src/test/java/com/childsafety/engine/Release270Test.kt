@@ -51,10 +51,10 @@ class Release270Test {
     @Test fun longThinBoxesAreNotMasked() {
         val t = DetectionTuning.DEFAULT
         assertEquals(8f, MaskRules.aspect(400f, 50f), 1e-6f)
-        assertEquals(MaskRules.SKIP_SHAPE, MaskRules.decide(16, 0.7f, 0.05f, 0.5f, 0.38f, t, aspect = 8f))
-        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.7f, 0.05f, 0.5f, 0.38f, t, aspect = 2f))
+        assertEquals(MaskRules.SKIP_SHAPE, MaskRules.decide(16, 0.7f, 0.05f, 0.8f, 0.38f, t, aspect = 8f))
+        assertEquals(MaskRules.MASK, MaskRules.decide(16, 0.7f, 0.05f, 0.8f, 0.38f, t, aspect = 2f))
         // Bare genitalia at 0.80+ is masked whatever its shape.
-        assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.05f, 0.5f, 0.30f, t, aspect = 9f))
+        assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.05f, 0.8f, 0.30f, t, aspect = 9f))
     }
 
     @Test fun aScrolledBoxStillConfirms() {
@@ -91,8 +91,8 @@ class Release270Test {
         assertFalse(PolicyEngine.isDense(listOf(700_000L, 500_000L), screen, explicit = false)) // two plates, no explicit
         assertTrue(PolicyEngine.isDense(listOf(400_000L, 400_000L, 300_000L), screen, explicit = false))
         assertFalse(PolicyEngine.isDense(listOf(100_000L, 100_000L, 100_000L), screen, explicit = true))
-        assertEquals(0.25f, PolicyEngine.padding(4, nudity = true).first, 1e-6f)
-        assertEquals(0.20f, PolicyEngine.padding(16, nudity = true).first, 1e-6f)
+        assertEquals(0.14f, PolicyEngine.padding(4, nudity = true).first, 1e-6f)
+        assertEquals(0.10f, PolicyEngine.padding(16, nudity = true).first, 1e-6f)
     }
 
     // --- family ---

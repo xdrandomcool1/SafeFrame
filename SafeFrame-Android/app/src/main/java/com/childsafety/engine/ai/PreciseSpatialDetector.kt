@@ -1,6 +1,7 @@
 package com.childsafety.engine.ai
 
 import com.childsafety.engine.metrics.PerformanceMonitor
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.telemetry.DecisionLedger
 import com.childsafety.engine.telemetry.DetectionLog
 import android.content.Context
@@ -41,7 +42,6 @@ class PreciseSpatialDetector(
 
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
-        private val SENSITIVE_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
 
         fun getPerClassThreshold(classId: Int): Float {
             return when (classId) {
@@ -107,6 +107,13 @@ class PreciseSpatialDetector(
     // Frame size of the current detect() call, for the box shape in screen pixels.
     private var frameW = 1
     private var frameH = 1
+    // The part of the frame that is the screen (CaptureMapping, after 3.2.0): the whole frame, or the
+    // band a rotated screen occupies in the portrait capture. Frame-normalized; set per detect().
+    private var regionT = 0f
+    private var regionW = 1f
+    private var regionH = 1f
+    /** Scratch for [FrameTiling.tileBounds] (left, top, right, bottom). */
+    private val tileBox = IntArray(4)
 
     // 2.13.0: the two tiles of a frame run on the two ModelRuntime lanes at the same time. Each
     // lane owns its letterbox bitmap, packed pixels and candidate/face scratch, so the pack + run
@@ -122,6 +129,12 @@ class PreciseSpatialDetector(
         var contentCanvas: Canvas? = null
         val contentPixels = IntArray(PLANE)
         val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        // 3.4.0 (#6): one row per channel for the row-bulk pack ([TilePack]).
+        val rowR = FloatArray(INPUT_SIZE)
+        val rowG = FloatArray(INPUT_SIZE)
+        val rowB = FloatArray(INPUT_SIZE)
+        /** 3.5.5: pre-allocated `[top, bottom, side]` scratch for [SkinTone.haloFor]. */
+        val haloScratch = FloatArray(3)
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -130,11 +143,37 @@ class PreciseSpatialDetector(
         var spanY = 1f
         var admitLow = false
         /** 3.1.0: the frame's skin rule ([DetectionTuning.skinRule]), read by [collectLane]. */
-        var skinRule = SkinTone.RULE_FAIR
+        var skinRule = SkinTone.RULE_SKIN
+
+        // Tile reuse (TileReuse): what [set] was computed for on this lane's last successful run.
+        var cached = false
+        var cachedAt = 0L
+        val cachedRect = Rect()
+        var cachedGeometry: LetterboxGeometry? = null
+        var cachedSkinRule = 0
+        var cachedAdmitLow = false
+
+        // 3.4.0 (#2): this lane's pack and ORT run of the current frame (nanoseconds), written by
+        // the lane's worker and read after the join (the handoff is a monitor). -1 = not run.
+        var packNanos = -1L
+        var runNanos = -1L
     }
 
     private val tileLanes = arrayOf(TileLane(0), TileLane(1))
+
+    /**
+     * Tile reuse (after 3.2.0): the live cascade's change detector, which tells whether a tile's
+     * pixels moved since its lane last ran the model. Null = every tile always runs (as before).
+     */
+    var tileChanges: TileChangeSource? = null
+
+    /** Lane whose candidates were kept on the last analysed frame (-1 = both ran). */
+    @Volatile var lastReusedLane = -1
+        private set
     private val laneSets = arrayOf(tileLanes[0].set, tileLanes[1].set)
+    private val laneSet0 = arrayOf(tileLanes[0].set)
+    private val laneSet1 = arrayOf(tileLanes[1].set)
+    private val pairBox = IntArray(2)
 
     // Per-frame inputs every lane task reads (set before the workers start; the worker handoff
     // is a monitor, so the writes are visible to them).
@@ -160,6 +199,49 @@ class PreciseSpatialDetector(
 
     private val temporal = TemporalConfirm()
 
+    // 3.5.4: multi-scale 11-square dual-lane path (3 big full-width squares + 8 small 2x4
+    // overlapping squares). Two distinct squares run in parallel every slot on lanes 0 & 1; static
+    // squares are reused via ChangeDetector so moving zones get up to 100 % of both lanes.
+    private val scheduler = GridScheduler { System.nanoTime() / 1_000_000L }
+    private val board = RegionBoard<DetectedObject>(32)
+    private val regionTemporal = RegionTemporal()
+    private val sweep = GridSweep()
+    /** The square's best candidate that passes the mask rules: what the scheduler is told. */
+    private val hotScore = RegionHotScore()
+    /** Wall time of the last 3-square slot (-1 = none since the last reset), for the slot interval. */
+    private var lastSlotAtMs = -1L
+    /** Squares whose last run held back a weak box ([MaskRules.SKIP_UNCONFIRMED]), bit per square. */
+    private var pendingRegions = 0
+    /** Per-square cache timestamps (ms; 0 = invalid) and shared cache key for unchanged-square skip. */
+    private val regionCachedAt = LongArray(GridRegions.COUNT)
+    private var regionCachedGeometry: LetterboxGeometry? = null
+    private var regionCachedSkinRule = 0
+    private var regionCachedAdmitLow = false
+    private var regionCachedRx = -1
+    private var regionCachedRy = -1
+    private var regionCachedRw = -1
+    private var regionCachedRh = -1
+    /** Which path the last live frame took (a switch resets the other path's state). */
+    private var gridActive = false
+
+    /**
+     * 3.5.0: part of the screen has not been analysed since its last strong change (grid path,
+     * [GridSweep]). The cascade then analyses the next frame instead of reusing this result.
+     */
+    @Volatile var sweepPending = false
+        private set
+
+    /** 3.5.8: at least one of the 3 big squares (`b1..b3`) still needs a look during scrolling. */
+    @Volatile var bigSweepPending = false
+        private set
+
+    /**
+     * 3.4.0 (#2): lane merge + NMS + mask rules + temporal confirm of the last live frame
+     * (nanoseconds); the cascade adds the plate memory and records the post stage. -1 = none.
+     */
+    @Volatile var lastPostNanos = -1L
+        private set
+
     /** Tiles used on the last analysed frame (1 or 2). */
     @Volatile var lastTiles = 0
         private set
@@ -184,11 +266,19 @@ class PreciseSpatialDetector(
     private val candB = merged.b
     private val candCls = merged.cls
     private val candSkin = merged.skin
+    private val candHaloTop = merged.haloTop
+    private val candHaloBottom = merged.haloBottom
+    private val candHaloSide = merged.haloSide
     private val candSpread = merged.spread
     private val candEdge = merged.edge
     private val candPart = merged.part
     private val nmsOrder = IntArray(MAX_CANDIDATES)
     private val nmsKeep = IntArray(MAX_DETECTIONS)
+    // 3.5.5: confirmed bare BELLY boxes of the current frame, for adjacent bikini-top/bottom anchoring.
+    private val bellyL = FloatArray(8)
+    private val bellyT = FloatArray(8)
+    private val bellyR = FloatArray(8)
+    private val bellyB = FloatArray(8)
 
     fun isModelLoaded(): Boolean = ModelRuntime.isReady()
 
@@ -268,16 +358,36 @@ class PreciseSpatialDetector(
     @Synchronized
     fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
 
-    private fun detectInternal(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
+    /**
+     * Live screen frame with its [mapping] (where the screen sits in the frame). When the screen
+     * fills only a band of the frame ([CaptureMapping.cropForDetection]: a rotated screen in the
+     * portrait capture) only that band is tiled and analysed, and box sizes are measured against
+     * the screen, not the frame. Boxes stay frame-normalized. A null mapping, or one for another
+     * frame size, analyses the whole frame exactly as [detect] without it.
+     */
+    @Synchronized
+    fun detect(
+        srcBitmap: Bitmap,
+        mapping: CaptureMapping?,
+        scrollMode: Boolean = false
+    ): SpatialDetectionResult = detectInternal(srcBitmap, null, mapping, scrollMode)
+
+    private fun detectInternal(
+        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping? = null,
+        scrollMode: Boolean = false
+    ): SpatialDetectionResult {
         detecting = true
         try {
-            return detectFrame(srcBitmap, lab)
+            return detectFrame(srcBitmap, lab, mapping, scrollMode)
         } finally {
             detecting = false
         }
     }
 
-    private fun detectFrame(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult {
+    private fun detectFrame(
+        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping?,
+        scrollMode: Boolean = false
+    ): SpatialDetectionResult {
         val startTime = System.nanoTime()
 
         if (!ModelRuntime.isReady()) {
@@ -287,7 +397,12 @@ class PreciseSpatialDetector(
             if (!loadInProgress && now - lastLoadAttemptMs > MODEL_RETRY_INTERVAL_MS) {
                 lastLoadAttemptMs = now
                 loadInProgress = true
-                Thread { try { ensureLoaded() } finally { loadInProgress = false } }.start()
+                // 3.3.0: nothing thrown on the loader thread may kill the process.
+                try {
+                    Thread { try { ensureLoaded() } catch (_: Throwable) { } finally { loadInProgress = false } }.start()
+                } catch (_: Throwable) {
+                    loadInProgress = false
+                }
             }
             return SpatialDetectionResult(emptyList(), (System.nanoTime() - startTime) / 1_000_000, true)
         }
@@ -319,52 +434,95 @@ class PreciseSpatialDetector(
         val srcH = srcBitmap.height
         frameW = srcW.coerceAtLeast(1)
         frameH = srcH.coerceAtLeast(1)
-        val tiles = min(FrameTiling.tileCount(srcW, srcH), tuning.tiles)
+        // The analysed region: the whole frame, or only the screen's band when the screen fills a
+        // small part of it (landscape in the portrait capture, CaptureMapping.cropForDetection).
+        val crop = mapping != null && mapping.cropForDetection &&
+            mapping.frameWidth == srcW && mapping.frameHeight == srcH
+        val rx = if (crop) mapping!!.contentLeft else 0
+        val ry = if (crop) mapping!!.contentTop else 0
+        val rw = if (crop) mapping!!.contentWidth else srcW
+        val rh = if (crop) mapping!!.contentHeight else srcH
+        regionT = ry.toFloat() / frameH
+        regionW = if (crop) rw.toFloat() / frameW else 1f
+        regionH = if (crop) rh.toFloat() / frameH else 1f
+
+        // 3.5.0: the grid scheduler on live frames when the remote config switches it on
+        // ("scheduler": 1, canary phones); by default the 3.4.0 tile path below, unchanged. A
+        // switch either way starts the new path from a clean state.
+        val useGrid = tuning.usesGrid(live = lab == null)
+        if (lab == null && useGrid != gridActive) switchPath(useGrid)
+        if (useGrid) return detectGridFrame(srcBitmap, tuning, logging, rx, ry, rw, rh, startTime, scrollMode)
+
+        val tiles = min(FrameTiling.tileCount(rw, rh), tuning.tiles)
         lastTiles = tiles
-        val vertical = srcH >= srcW
-        val tileLen = if (tiles == 1) 0 else FrameTiling.tileLength(if (vertical) srcH else srcW)
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
         // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
         // or reset the temporal state of the running screen (GEMINI.md §12).
+        // A weak box of the previous frame waits for a real second look: no tile is reused then.
+        val pendingBefore = pendingConfirmation
         if (lab == null) {
             temporal.begin(System.currentTimeMillis())
             pendingConfirmation = false
+            lastPostNanos = -1L
         }
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
         // re-pads inside its lock when it was last padded for another layout (preparePadding).
-        val tileW = if (tiles == 1) srcW else tileLen
-        val tileH = if (tiles == 1) srcH else if (vertical) tileLen else srcH
-        val g = prepareGeometry(tileW, tileH)
+        // Tall two-tile frames keep the 2.13.0 square geometry (FrameTiling.STRETCH_TALL_TILES, an
+        // owner decision is pending); every other tile is letterboxed with its own aspect.
+        FrameTiling.tileBounds(rx, ry, rw, rh, tiles, 0, tileBox)
+        val tileW = tileBox[2] - tileBox[0]
+        val tileH = tileBox[3] - tileBox[1]
+        val g = if (FrameTiling.stretchesTiles(tiles, rw, rh)) prepareGeometry(tileH, tileH) else prepareGeometry(tileW, tileH)
 
         var lanesStuck = false
         try {
             val admitLow = logging || lab != null
             for (tile in 0 until tiles) {
                 val lane = tileLanes[tile]
-                when {
-                    tiles == 1 -> lane.tileRect.set(0, 0, srcW, srcH)
-                    vertical -> { val top = if (tile == 0) 0 else srcH - tileLen; lane.tileRect.set(0, top, srcW, top + tileLen) }
-                    else -> { val left = if (tile == 0) 0 else srcW - tileLen; lane.tileRect.set(left, 0, left + tileLen, srcH) }
-                }
+                FrameTiling.tileBounds(rx, ry, rw, rh, tiles, tile, tileBox)
+                lane.tileRect.set(tileBox[0], tileBox[1], tileBox[2], tileBox[3])
                 lane.offX = lane.tileRect.left.toFloat() / srcW
                 lane.offY = lane.tileRect.top.toFloat() / srcH
                 lane.spanX = lane.tileRect.width().toFloat() / srcW
                 lane.spanY = lane.tileRect.height().toFloat() / srcH
                 lane.admitLow = admitLow
                 lane.skinRule = tuning.skinRule
+                lane.packNanos = -1L
+                lane.runNanos = -1L
             }
-            if (tiles == 1) {
-                // One tile: run inline on the analysis thread, no worker hop.
-                laneTask(tileLanes[0], srcBitmap, g)
-            } else {
+            // Tile reuse: on a two-tile live frame where one tile did not move since its lane's last
+            // run, that lane keeps its candidates and only the other tile runs (inline, one hop
+            // less). A Proof Room photo never reuses and always invalidates (it overwrites the sets).
+            val changes = tileChanges
+            val now = System.currentTimeMillis()
+            var reuse = -1
+            if (lab == null && changes != null && tiles == 2 && !pendingBefore) {
+                val ok0 = laneCacheValid(tileLanes[0], g, now)
+                val ok1 = laneCacheValid(tileLanes[1], g, now)
+                reuse = TileReuse.pick(
+                    tiles, pendingBefore,
+                    ok0, ok0 && laneChanged(changes, tileLanes[0], srcW, srcH),
+                    ok1, ok1 && laneChanged(changes, tileLanes[1], srcW, srcH)
+                )
+            }
+            for (lane in tileLanes) if (lane.index != reuse) lane.cached = false
+            lastReusedLane = reuse
+            run {
                 taskBitmap = srcBitmap
                 taskGeometry = g
                 // 2.13.1: both lanes at once on the reusable workers, bounded join (B3/B4).
+                // 3.3.0: one tile to run (a one-tile frame or tile reuse) goes to its lane's
+                // worker too, with the same bounded join: inline it had no time limit, so a native
+                // run that never returned stopped the analysis for good instead of failing closed.
                 val outcome = try {
-                    workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    if (tiles == 1 || reuse >= 0) {
+                        workers.runOne(if (tiles == 1) 0 else 1 - reuse, TILE_JOIN_TIMEOUT_MS)
+                    } else {
+                        workers.runAll(tiles, TILE_JOIN_TIMEOUT_MS)
+                    }
                 } finally {
                     taskBitmap = null
                     taskGeometry = null
@@ -381,41 +539,366 @@ class PreciseSpatialDetector(
                 }
             }
 
+            val postStart = System.nanoTime()
             val count = LaneMerge.merge(laneSets, tiles, merged)
             detections = finish(count, logging, tuning, tiles, lab)
-            if (lab == null) temporal.end()
+            if (lab == null) {
+                temporal.end()
+                lastPostNanos = System.nanoTime() - postStart
+                // 3.4.0 (#2): the lanes that ran on this live frame (a reused lane did not).
+                val timing = StageTimes.live
+                for (i in 0 until tiles) {
+                    val lane = tileLanes[i]
+                    if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
+                    if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
+                }
+            }
             consecutiveFailures = 0
+            if (lab == null && changes != null) {
+                for (i in 0 until tiles) {
+                    if (i == reuse) continue
+                    val lane = tileLanes[i]
+                    lane.cached = true
+                    lane.cachedAt = now
+                    lane.cachedRect.set(lane.tileRect)
+                    lane.cachedGeometry = g
+                    lane.cachedSkinRule = lane.skinRule
+                    lane.cachedAdmitLow = lane.admitLow
+                    changes.markAnalysed(i)
+                }
+            }
+            if (lab != null) for (lane in tileLanes) lane.cached = false
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
+            for (lane in tileLanes) lane.cached = false
+            lastReusedLane = -1
             if (lab == null) temporal.reset()
-            // 2.7.0 self-heal: a session that keeps failing is dropped; the next frame reloads it
-            // in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
-            // also clears the ModelRuntime session and the remembered thread count; from 2.11.0
-            // the reload reads the same single model again (re-verified by its SHA-256).
-            // 2.13.1: never while one of this detector's lane tasks is still running, and
-            // ModelRuntime.invalidate takes both lane locks (bounded) before it closes anything;
-            // when it cannot, the counter stays at the limit and the next failure tries again.
-            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !lanesStuck && workers.isIdle()) {
-                if (ModelRuntime.invalidate(context, HEAL_LOCK_TIMEOUT_MS)) {
-                    consecutiveFailures = 0
-                    borrowed = false
-                    activeModelName = ""
-                    warmupMs = -1L
-                    lastLoadAttemptMs = 0L
-                }
-            }
+            selfHeal(lanesStuck)
         }
 
         val latencyMs = (System.nanoTime() - startTime) / 1_000_000
         if (!inferenceFailed) {
             // 2.12.0: no thermal guard. "Allowed" is only the remote config's tile cap; the
             // display p90 is computed in PerformanceMonitor from its own latency ring.
-            PerformanceMonitor.setTiles(tiles, tuning.tiles)
+            PerformanceMonitor.setTiles(tiles, tuning.tiles, if (lastReusedLane >= 0) 1 else 0)
             if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, tuning.tiles)
         }
         return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
     }
+
+    /**
+     * 2.7.0 self-heal after a failed frame: a session that keeps failing is dropped; the next frame
+     * reloads it in the background (the policy keeps the last masks meanwhile). From 2.8.0 the drop
+     * also clears the ModelRuntime session and the remembered thread count; from 2.11.0 the reload
+     * reads the same single model again (re-verified by its SHA-256).
+     * 2.13.1: never while one of this detector's lane tasks is still running, and
+     * ModelRuntime.invalidate takes both lane locks (bounded) before it closes anything; when it
+     * cannot, the counter stays at the limit and the next failure tries again.
+     */
+    private fun selfHeal(lanesStuck: Boolean) {
+        if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !lanesStuck && workers.isIdle()) {
+            if (ModelRuntime.invalidate(context, HEAL_LOCK_TIMEOUT_MS)) {
+                consecutiveFailures = 0
+                borrowed = false
+                activeModelName = ""
+                warmupMs = -1L
+                lastLoadAttemptMs = 0L
+            }
+        }
+    }
+
+    /**
+     * 3.5.4: one live slot of the 11-square dual-lane path (3 big full-width squares `b1..b3` +
+     * 8 small overlapping squares `s1..s8` at 1.67x higher resolution). Picks up to 2 distinct
+     * eligible squares and runs them in parallel on lanes 0 & 1 (`workers.runAll(2)`) with the 2 s
+     * bounded join (fail closed on timeout). Static unchanged squares (< 4 s old, no pending weak
+     * box) are skipped so active zones receive full dual-lane FPS.
+     */
+    private fun detectGridFrame(
+        srcBitmap: Bitmap, tuning: DetectionTuning, logging: Boolean,
+        rx: Int, ry: Int, rw: Int, rh: Int, startTime: Long, scrollMode: Boolean = false
+    ): SpatialDetectionResult {
+        val srcW = srcBitmap.width
+        val srcH = srcBitmap.height
+        lastReusedLane = -1
+        lastPostNanos = -1L
+        val slotAtMs = System.currentTimeMillis()
+        // The pace of the slots, for each region's confirm window below (0 = not known yet).
+        val slotMs = if (lastSlotAtMs < 0L) 0L else (slotAtMs - lastSlotAtMs).coerceAtLeast(0L)
+        lastSlotAtMs = slotAtMs
+
+        // All 11 regions (3 big + 8 small) are true squares (w == h), so one zero-padding 320x320
+        // geometry serves both lanes simultaneously with zero aspect-ratio distortion.
+        val g = prepareGeometry(INPUT_SIZE, INPUT_SIZE)
+
+        // Per-region change reuse: skip regions whose pixels have not moved since their last run
+        // (< 4 s) and that have no pending weak box, unless all 11 are unchanged (forced rescan).
+        val changes = tileChanges
+        val cacheLayoutOk = regionCachedGeometry === g &&
+            regionCachedSkinRule == tuning.skinRule &&
+            regionCachedAdmitLow == logging &&
+            regionCachedRx == rx && regionCachedRy == ry &&
+            regionCachedRw == rw && regionCachedRh == rh
+        if (!cacheLayoutOk) {
+            regionCachedAt.fill(0L)
+            regionCachedGeometry = g
+            regionCachedSkinRule = tuning.skinRule
+            regionCachedAdmitLow = logging
+            regionCachedRx = rx; regionCachedRy = ry; regionCachedRw = rw; regionCachedRh = rh
+        }
+        var eligibleMask = GridRegions.ALL_MASK
+        var reusedCount = 0
+        if (changes != null) {
+            var mask = 0
+            for (r in 0 until GridRegions.COUNT) {
+                val fresh = regionCachedAt[r] > 0L &&
+                    slotAtMs - regionCachedAt[r] in 0 until TileReuse.MAX_AGE_MS &&
+                    (pendingRegions and (1 shl r)) == 0
+                if (fresh) {
+                    GridGeometry.bounds(r, rx, ry, rw, rh, tileBox)
+                    val changed = changes.changedSince(
+                        r,
+                        tileBox[0].toFloat() / srcW, tileBox[1].toFloat() / srcH,
+                        tileBox[2].toFloat() / srcW, tileBox[3].toFloat() / srcH
+                    )
+                    if (!changed) {
+                        sweep.clearRegion(r)
+                        continue
+                    }
+                }
+                mask = mask or (1 shl r)
+            }
+            if (mask != 0) {
+                eligibleMask = mask
+                reusedCount = GridRegions.COUNT - Integer.bitCount(mask)
+            }
+        }
+
+        // 3.5.8: while broadly scrolling, focus BOTH parallel ONNX lanes on the 3 big full-width
+        // squares (`b1..b3`) so the whole screen is covered in ~1.5 slots (~70 ms) instead of 6.
+        // The moment scrolling settles, `markSmallSquaresDirty()` sweeps all 8 small high-res squares.
+        val effectiveEligible = if (scrollMode) {
+            val big = eligibleMask and GridRegions.BIG_MASK
+            if (big != 0) big else GridRegions.BIG_MASK
+        } else {
+            eligibleMask
+        }
+        scheduler.nextPair(effectiveEligible, pairBox)
+        val r0 = pairBox[0]
+        val r1 = pairBox[1]
+        val activeCount = if (r1 >= 0) 2 else 1
+        lastTiles = activeCount
+
+        prepareGridLane(tileLanes[0], r0, rx, ry, rw, rh, srcW, srcH, logging, tuning.skinRule)
+        if (r1 >= 0) {
+            prepareGridLane(tileLanes[1], r1, rx, ry, rw, rh, srcW, srcH, logging, tuning.skinRule)
+        }
+
+        var inferenceFailed = false
+        val detections = ArrayList<DetectedObject>()
+        var lanesStuck = false
+        try {
+            taskBitmap = srcBitmap
+            taskGeometry = g
+            val outcome = try {
+                if (activeCount == 2) {
+                    workers.runAll(2, TILE_JOIN_TIMEOUT_MS)
+                } else {
+                    workers.runOne(0, TILE_JOIN_TIMEOUT_MS)
+                }
+            } finally {
+                taskBitmap = null
+                taskGeometry = null
+            }
+            when (outcome) {
+                LaneWorkers.OK -> Unit
+                LaneWorkers.FAILED -> throw workers.lastError ?: IllegalStateException("tile task failed")
+                else -> {
+                    lanesStuck = true
+                    throw IllegalStateException("tile tasks did not finish")
+                }
+            }
+
+            val postStart = System.nanoTime()
+            val sweepNowMs = postStart / 1_000_000L
+            commitGridLane(r0, laneSet0, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
+            if (r1 >= 0) {
+                commitGridLane(r1, laneSet1, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
+            }
+            pendingConfirmation = pendingRegions != 0
+            sweepPending = sweep.pending
+            bigSweepPending = sweep.bigPending
+            board.collect(r0, r1, detections)
+
+            lastPostNanos = System.nanoTime() - postStart
+            val timing = StageTimes.live
+            for (i in 0 until activeCount) {
+                val lane = tileLanes[i]
+                if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
+                if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
+            }
+            consecutiveFailures = 0
+        } catch (t: Throwable) {
+            inferenceFailed = true
+            detections.clear()
+            regionTemporal.reset()
+            regionCachedAt.fill(0L)
+            changes?.invalidateLanes()
+            pendingRegions = 0
+            pendingConfirmation = false
+            selfHeal(lanesStuck)
+        }
+
+        val latencyMs = (System.nanoTime() - startTime) / 1_000_000
+        if (!inferenceFailed) {
+            PerformanceMonitor.setTiles(activeCount, GridRegions.COUNT, reusedCount, considered = activeCount + reusedCount)
+            PerformanceMonitor.setScheduler(scheduler.mode, Integer.bitCount(scheduler.hotMask), sweep.lastSweepMs)
+            if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, GridRegions.COUNT)
+        }
+        return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
+    }
+
+    private fun prepareGridLane(
+        lane: TileLane, region: Int, rx: Int, ry: Int, rw: Int, rh: Int,
+        srcW: Int, srcH: Int, admitLow: Boolean, skinRule: Int
+    ) {
+        GridGeometry.bounds(region, rx, ry, rw, rh, tileBox)
+        lane.tileRect.set(tileBox[0], tileBox[1], tileBox[2], tileBox[3])
+        lane.offX = lane.tileRect.left.toFloat() / srcW
+        lane.offY = lane.tileRect.top.toFloat() / srcH
+        lane.spanX = lane.tileRect.width().toFloat() / srcW
+        lane.spanY = lane.tileRect.height().toFloat() / srcH
+        lane.admitLow = admitLow
+        lane.skinRule = skinRule
+        lane.packNanos = -1L
+        lane.runNanos = -1L
+    }
+
+    private fun commitGridLane(
+        region: Int, laneSet: Array<CandidateSet>, tuning: DetectionTuning, logging: Boolean,
+        activeCount: Int, slotAtMs: Long, slotMs: Long, sweepNowMs: Long, changes: TileChangeSource?,
+        scrollMode: Boolean = false
+    ) {
+        val history = regionTemporal.begin(region, slotAtMs)
+        pendingConfirmation = false
+        val count = LaneMerge.merge(laneSet, 1, merged)
+        hotScore.reset()
+        val fresh = finish(count, logging, tuning, activeCount, null, history, hotScore, region, slotAtMs, scrollMode)
+        history.end()
+        pendingRegions = if (pendingConfirmation) {
+            pendingRegions or (1 shl region)
+        } else {
+            pendingRegions and (1 shl region).inv()
+        }
+        board.begin(region)
+        for (d in fresh) {
+            val box = d.boundingBox
+            board.add(region, box.left, box.top, box.right, box.bottom, TemporalConfirm.part(d.classId), d)
+        }
+        scheduler.onResult(region, hotScore.best)
+        regionTemporal.expect(region, scheduler.revisitSlots(region), slotMs)
+        sweep.analysed(region, sweepNowMs)
+        if (changes != null) {
+            changes.markAnalysed(region)
+            regionCachedAt[region] = slotAtMs
+        }
+    }
+
+    /** 3.5.0: the live path changed (remote `scheduler`): both paths start from a clean state. */
+    private fun switchPath(grid: Boolean) {
+        gridActive = grid
+        temporal.reset()
+        pendingConfirmation = false
+        for (lane in tileLanes) lane.cached = false
+        lastReusedLane = -1
+        tileChanges?.invalidateLanes()
+        resetGrid()
+        if (!grid) PerformanceMonitor.setScheduler(PerformanceMonitor.SCHEDULER_OFF, 0, -1L)
+    }
+
+    /** 3.6.0: the 3-square path back to its initial state (search mode at sq1, nothing kept). */
+    private fun resetGrid() {
+        scheduler.reset()
+        board.clear()
+        regionTemporal.reset()
+        sweep.reset()
+        regionCachedAt.fill(0L)
+        pendingRegions = 0
+        lastSlotAtMs = -1L
+        sweepPending = gridActive && sweep.pending
+        bigSweepPending = gridActive && sweep.bigPending
+    }
+
+    /**
+     * 3.5.0: the screen changed strongly (cascade, before the frame is analysed): on the grid path
+     * every part of it needs a look again before a still screen may reuse the cached result.
+     */
+    @Synchronized
+    fun markScreenChanged() {
+        sweep.markChanged()
+        sweepPending = gridActive
+        bigSweepPending = gridActive
+    }
+
+    /**
+     * 3.5.8: scroll just settled into still/precision mode — mark all 8 small high-res squares
+     * (`s1..s8`) dirty and invalidate their caches so the precise small-box pass always runs.
+     */
+    @Synchronized
+    fun markSmallSquaresDirty() {
+        sweep.markSmallDirty()
+        for (r in GridRegions.BIG_COUNT until GridRegions.COUNT) {
+            regionCachedAt[r] = 0L
+        }
+        sweepPending = gridActive && sweep.pending
+        bigSweepPending = gridActive && sweep.bigPending
+    }
+
+    /**
+     * 3.6.0: full scene cut (e.g. switched photo/page): drop previous scene's board boxes and
+     * cached square keyframes immediately so all 3 squares sweep fresh with zero ghost plates.
+     */
+    @Synchronized
+    fun onSceneCut() {
+        board.clear()
+        regionCachedAt.fill(0L)
+        tileChanges?.invalidateLanes()
+        sweep.markChanged()
+        sweepPending = gridActive
+        bigSweepPending = gridActive
+    }
+
+    /**
+     * 3.5.0: the cascade found a flat frame (nothing to find anywhere, no model run): the grid
+     * forgets every region's boxes, cached keyframes and pending confirmations, and counts the
+     * whole screen as looked at.
+     */
+    @Synchronized
+    fun onBlankFrame() {
+        board.clear()
+        sweep.clearDirty()
+        regionCachedAt.fill(0L)
+        tileChanges?.invalidateLanes()
+        pendingRegions = 0
+        pendingConfirmation = false
+        sweepPending = false
+        bigSweepPending = false
+    }
+
+    /** Tile reuse: whether [lane]'s candidates still describe this frame's tile (see [TileReuse]). */
+    private fun laneCacheValid(lane: TileLane, g: LetterboxGeometry, now: Long): Boolean =
+        lane.cached && lane.cachedGeometry === g && lane.cachedRect == lane.tileRect &&
+            lane.cachedSkinRule == lane.skinRule && lane.cachedAdmitLow == lane.admitLow &&
+            now - lane.cachedAt in 0 until TileReuse.MAX_AGE_MS
+
+    /** Whether [lane]'s tile moved since the lane's keyframe (frame-normalized tile rect). */
+    private fun laneChanged(changes: TileChangeSource, lane: TileLane, srcW: Int, srcH: Int): Boolean =
+        changes.changedSince(
+            lane.index,
+            lane.tileRect.left.toFloat() / srcW, lane.tileRect.top.toFloat() / srcH,
+            lane.tileRect.right.toFloat() / srcW, lane.tileRect.bottom.toFloat() / srcH
+        )
 
     /**
      * One tile's full critical section on its lane: padding (when the lane was last padded for
@@ -431,10 +914,14 @@ class PreciseSpatialDetector(
         try {
             lane.set.clear()
             ModelRuntime.preparePadding(lane.index, g)
+            val packStart = System.nanoTime()
             packTile(lane, srcBitmap, g)
+            val runStart = System.nanoTime()
             // The runtime swallows the native exception and answers false; re-throwing keeps the
             // detect() failure path (fail-closed + self-heal counter) exactly as it was.
             if (!ModelRuntime.runLane(lane.index)) throw IllegalStateException("inference failed")
+            lane.runNanos = System.nanoTime() - runStart
+            lane.packNanos = runStart - packStart
             collectLane(lane, g, lane.admitLow, lane.offX, lane.offY, lane.spanX, lane.spanY)
         } finally {
             lock.unlock()
@@ -443,30 +930,30 @@ class PreciseSpatialDetector(
 
     /**
      * Scales [lane.tileRect] of the frame into the lane's letterbox content and packs it as
-     * normalized CHW straight into that lane's input buffer. The padding area is written inside
-     * [laneTask] once per geometry change, so only the content rect is touched here; absolute
-     * puts keep the buffer position untouched and nothing is allocated or copied (GEMINI.md §3B).
+     * normalized CHW straight into that lane's input buffer.
+     *
+     * 3.6.0 fast path: when [lane.tileRect] already matches the target draw size (320x320 squares
+     * on a 320-wide capture), pixels are read directly from [srcBitmap] via `getPixels` with zero
+     * `Canvas.drawBitmap` scaling and zero double-resampling blur.
      */
     private fun packTile(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
-        val bmp = lane.contentBitmap!!
-        lane.contentCanvas!!.drawBitmap(srcBitmap, lane.tileRect, lane.contentRect, lane.scalePaint)
         val dw = g.drawWidth
         val dh = g.drawHeight
         val pixels = lane.contentPixels
-        bmp.getPixels(pixels, 0, dw, 0, 0, dw, dh)
-        val buf = ModelRuntime.lanes[lane.index].inputBuffer
-        val lut = normLookup
-        var src = 0
-        for (y in 0 until dh) {
-            var dst = (y + g.padY) * INPUT_SIZE + g.padX
-            for (x in 0 until dw) {
-                val px = pixels[src++]
-                buf.put(dst, lut[(px shr 16) and 0xFF])
-                buf.put(PLANE + dst, lut[(px shr 8) and 0xFF])
-                buf.put(2 * PLANE + dst, lut[px and 0xFF])
-                dst++
-            }
+        val r = lane.tileRect
+        if (r.width() == dw && r.height() == dh &&
+            r.left >= 0 && r.top >= 0 && r.right <= srcBitmap.width && r.bottom <= srcBitmap.height
+        ) {
+            srcBitmap.getPixels(pixels, 0, dw, r.left, r.top, dw, dh)
+        } else {
+            val bmp = lane.contentBitmap!!
+            lane.contentCanvas!!.drawBitmap(srcBitmap, r, lane.contentRect, lane.scalePaint)
+            bmp.getPixels(pixels, 0, dw, 0, 0, dw, dh)
         }
+        TilePack.pack(
+            pixels, dw, dh, g.padX, g.padY, INPUT_SIZE,
+            ModelRuntime.lanes[lane.index].inputBuffer, normLookup, lane.rowR, lane.rowG, lane.rowB
+        )
     }
 
     /**
@@ -510,11 +997,11 @@ class PreciseSpatialDetector(
             }
         }
 
-        // Pass 2: sensitive candidates, early-rejected by per-class threshold
+        // Pass 2: sensitive candidates (exposed + Skin-Halo-gated covered), early-rejected by per-class threshold
         for (col in 0 until n) {
             var best = 0f
             var cls = -1
-            for (c in SENSITIVE_CLASSES) {
+            for (c in MaskRules.DETECTED_CLASSES) {
                 val s = out.get((4 + c) * n + col)
                 if (s > best) { best = s; cls = c }
             }
@@ -531,7 +1018,11 @@ class PreciseSpatialDetector(
             val b = offY + g.toNormY(cy + h / 2f) * spanY
             val bw = r - l
             val bh = b - t
-            if (bw * bh < 0.00010f || bw < 0.009f || bh < 0.009f) continue
+            // Measured against the screen (the analysed region), which is the whole frame unless
+            // a rotated screen is cropped out of the portrait capture.
+            val sw = bw / regionW
+            val sh = bh / regionH
+            if (sw * sh < 0.00010f || sw < 0.009f || sh < 0.009f) continue
 
             val count = set.candCount
             var slot = count
@@ -547,28 +1038,40 @@ class PreciseSpatialDetector(
             set.score[slot] = best; set.cls[slot] = cls; set.part[slot] = TemporalConfirm.part(cls)
             set.l[slot] = l; set.t[slot] = t; set.r[slot] = r; set.b[slot] = b
             // Box measures on this lane's letterbox content (contentPixels holds this tile's
-            // pixels): model space minus the padding, stride drawWidth. The three measures share
-            // the same clamped box, so skin, flatness and edge density describe the same pixels.
+            // pixels): model space minus the padding, stride drawWidth. The measures share the
+            // same clamped box, so skin, halo, flatness and edge density describe the same pixels.
             val dw = g.drawWidth
             val dh = g.drawHeight
             val x0 = (cx - w / 2f - g.padX).toInt().coerceIn(0, dw)
             val y0 = (cy - h / 2f - g.padY).toInt().coerceIn(0, dh)
             val x1 = (cx + w / 2f - g.padX).toInt().coerceIn(0, dw)
             val y1 = (cy + h / 2f - g.padY).toInt().coerceIn(0, dh)
-            // 3.1.0: the fair share by default ([SkinTone.ratioFair]); "skinRule": 1 = 3.0.0.
+            // 3.2.0: the skin-coloured share by default ([SkinTone.ratioSkin]); "skinRule": 2 = 3.1.0, 1 = 3.0.0.
             set.skin[slot] = SkinTone.ratioFor(lane.skinRule, lane.contentPixels, dw, x0, y0, x1, y1)
             set.spread[slot] = SkinTone.spread(lane.contentPixels, dw, x0, y0, x1, y1)
             set.edge[slot] = EdgeDensity.ratio(lane.contentPixels, dw, x0, y0, x1, y1)
+            if (MaskRules.isCovered(cls)) {
+                SkinTone.haloFor(lane.skinRule, lane.contentPixels, dw, dh, x0, y0, x1, y1, lane.haloScratch)
+                set.haloTop[slot] = lane.haloScratch[0]
+                set.haloBottom[slot] = lane.haloScratch[1]
+                set.haloSide[slot] = lane.haloScratch[2]
+            } else {
+                set.haloTop[slot] = -1f
+                set.haloBottom[slot] = -1f
+                set.haloSide[slot] = -1f
+            }
         }
     }
 
     /**
      * One NMS over every tile's candidates (overlap duplicates collapse), then per survivor the
-     * class threshold, the size rule and the skin check (MaskRules), and the log.
+     * class threshold, the size rule and the skin/halo check (MaskRules), and the log.
      */
     private fun finish(
         count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int,
-        lab: MutableList<BoxExplanation>? = null
+        lab: MutableList<BoxExplanation>? = null, history: TemporalConfirm = temporal,
+        hot: RegionHotScore? = null, regionIndex: Int = -1, slotAtMs: Long = 0L,
+        scrollMode: Boolean = false
     ): List<DetectedObject> {
         if (count == 0) return emptyList()
         val app = foregroundApp
@@ -576,29 +1079,102 @@ class PreciseSpatialDetector(
         val kept = DetectionMath.greedyNms(
             candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS, candPart
         )
+        // 3.5.5 pre-pass: collect confirmed bare BELLY (13) boxes in this tile so adjacent bikini
+        // tops (16) and bottoms (0, 15, 17) can use them as an anatomical anchor.
+        var bellyCount = 0
+        for (k in 0 until kept) {
+            val i = nmsKeep[k]
+            if (candCls[i] != 13 || bellyCount >= bellyL.size) continue
+            val area = (candR[i] - candL[i]) * (candB[i] - candT[i]) / (regionW * regionH)
+            val th = MaskRules.floorThreshold(AppRules.threshold(classThreshold[13], tuning.boost(app, 13)))
+            val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
+            val chrome = ScreenBands.isInChrome(
+                (candT[i] - regionT) / regionH, (candB[i] - regionT) / regionH,
+                regionW * frameW / (regionH * frameH)
+            )
+            val d = MaskRules.decide(
+                13, candScore[i], area, candSkin[i], th, tuning, aspect,
+                spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
+            )
+            if (d == MaskRules.MASK) {
+                bellyL[bellyCount] = candL[i]
+                bellyT[bellyCount] = candT[i]
+                bellyR[bellyCount] = candR[i]
+                bellyB[bellyCount] = candB[i]
+                bellyCount++
+            }
+        }
+
         val result = ArrayList<DetectedObject>(kept)
         for (k in 0 until kept) {
             val i = nmsKeep[k]
             val cls = candCls[i]
             val score = candScore[i]
-            val area = (candR[i] - candL[i]) * (candB[i] - candT[i])
-            // Per-app rule (remote config, 2.6.0): only ever raises the class threshold.
-            val th = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
+            // Share of the screen (the analysed region; the whole frame unless cropped).
+            val area = (candR[i] - candL[i]) * (candB[i] - candT[i]) / (regionW * regionH)
+            val appTh = AppRules.threshold(classThreshold[cls], tuning.boost(app, cls))
             val aspect = MaskRules.aspect((candR[i] - candL[i]) * frameW, (candB[i] - candT[i]) * frameH)
-            // 2.8.0 rules (all off by default through MaskRules' defaults): a box in the status/nav
-            // bar, a flat skin-coloured fill (clothing), and a small high-edge box (text, icons).
-            val chrome = ScreenBands.isInChrome(candT[i], candB[i], frameW.toFloat() / frameH)
-            var decision = MaskRules.decide(
-                cls, score, area, candSkin[i], th, tuning, aspect,
-                spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
+            val chrome = ScreenBands.isInChrome(
+                (candT[i] - regionT) / regionH, (candB[i] - regionT) / regionH,
+                regionW * frameW / (regionH * frameH)
             )
+            val covered = MaskRules.isCovered(cls)
+            val th: Float
+            var decision: Int
+            if (covered) {
+                val expectBellyBelow = cls == 16
+                var bellyAdj = false
+                for (b in 0 until bellyCount) {
+                    if (MaskRules.isAdjacentBelly(
+                            candL[i], candT[i], candR[i], candB[i],
+                            bellyL[b], bellyT[b], bellyR[b], bellyB[b], expectBellyBelow
+                        )
+                    ) {
+                        bellyAdj = true
+                        break
+                    }
+                }
+                if (!bellyAdj && regionIndex >= 0) {
+                    bellyAdj = board.hasAdjacentBelly(candL[i], candT[i], candR[i], candB[i], expectBellyBelow)
+                }
+                th = max(appTh, if (bellyAdj) MaskRules.MIN_MASK_SCORE else MaskRules.BIKINI_MIN_SCORE)
+                decision = MaskRules.decideCovered(
+                    cls, score, area, candHaloTop[i], candHaloBottom[i], candHaloSide[i],
+                    appTh, tuning, aspect, chrome, bellyAdj
+                )
+            } else {
+                // Never under MaskRules.MIN_MASK_SCORE (0.45).
+                th = MaskRules.floorThreshold(appTh)
+                decision = MaskRules.decide(
+                    cls, score, area, candSkin[i], th, tuning, aspect,
+                    spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
+                )
+            }
+            // Post-filter score, before the temporal check.
+            hot?.offer(decision, score)
             if (lab == null) {
-                if (decision != MaskRules.BELOW) temporal.add(cls, candL[i], candT[i], candR[i], candB[i])
-                if (decision == MaskRules.MASK && temporal.mustWait(
-                        cls, score, SizeRule.threshold(th, area, tuning), tuning.confirmMargin,
+                // Only remember covered boxes that actually passed the bikini Skin Halo (never plain shirts).
+                if (decision != MaskRules.BELOW && (!covered || decision == MaskRules.MASK)) {
+                    history.add(cls, candL[i], candT[i], candR[i], candB[i])
+                }
+                val effectiveThreshold = SizeRule.threshold(th, area, tuning)
+                // 3.5.8: during fast scrolling, shield exposed detections on the VERY FIRST frame
+                // (never wait for a second look after content has already scrolled past), while
+                // keeping temporal confirmation on covered classes so clothing stays false-alarm free.
+                val waits = if (decision != MaskRules.MASK || (scrollMode && !covered)) {
+                    false
+                } else if (regionIndex >= 0) {
+                    regionTemporal.mustWait(
+                        regionIndex, cls, score, effectiveThreshold, tuning.confirmMargin,
+                        candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow, slotAtMs
+                    )
+                } else {
+                    history.mustWait(
+                        cls, score, effectiveThreshold, tuning.confirmMargin,
                         candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow
                     )
-                ) {
+                }
+                if (waits) {
                     decision = MaskRules.SKIP_UNCONFIRMED
                     pendingConfirmation = true
                 }
@@ -639,6 +1215,10 @@ class PreciseSpatialDetector(
     fun resetTemporal() {
         temporal.reset()
         pendingConfirmation = false
+        for (lane in tileLanes) lane.cached = false
+        tileChanges?.invalidateLanes()
+        // 3.5.0: the previous app's boxes, hot zones and region histories go with it.
+        resetGrid()
     }
 
     /**
@@ -667,6 +1247,7 @@ class PreciseSpatialDetector(
         warmupMs = -1L
         consecutiveFailures = 0
         merged.clear()
+        resetGrid()
         val idle = stopped && !detecting
         tileLanes.forEach { lane ->
             if (idle) lane.contentBitmap?.let { if (!it.isRecycled) it.recycle() }

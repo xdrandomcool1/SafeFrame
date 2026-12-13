@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.3.0: the full cover while the analysis itself is failing (fail closed). -->
+<resources>
+    <string name="block_overlay_fail_closed">Protection is restarting, one moment</string>
+</resources>
