@@ -17,8 +17,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 82
-        versionName = "3.1.1"
+        versionCode = 1000 + 67
+        versionName = "2.15.0"
         resourceConfigurations += listOf("hu", "en")
     }
 
@@ -65,6 +65,14 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.11" }
+
+    sourceSets {
+        getByName("main") {
+            manifest.srcFile("android-resources/AndroidManifest.xml")
+            java.setSrcDirs(listOf("code"))
+            res.setSrcDirs(listOf("android-resources/res"))
+        }
+    }
 
     applicationVariants.all {
         outputs.all {
