@@ -8,7 +8,7 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
  * without flickering or premature mask disappearance when the screen is static.
  */
 class DebounceFilter(
-    private var persistenceMs: Long = 1000L // 1000ms temporal persistence prevents flickering while avoiding stale plates
+    private var persistenceMs: Long = 400L // 3.5.7: bridges dropouts without sticking stale plates after scroll
 ) {
     data class ActiveMaskEntry(
         var region: ResolvedMaskRegion,
@@ -26,7 +26,7 @@ class DebounceFilter(
         this.persistenceMs = ms
     }
 
-    /** Screen size in pixels; the matching radius is 0.35 of its shorter side. */
+    /** Screen size in pixels; the matching radius follows [RegionMatcher.MAX_DISTANCE_SHARE]. */
     @Synchronized
     fun setScreenSize(width: Int, height: Int) {
         val distance = RegionMatcher.maxDistancePx(width, height)
@@ -34,8 +34,8 @@ class DebounceFilter(
     }
 
     /**
-     * Updates tracked regions with new detections.
-     * Retains active regions across frames without flickering when screen is static.
+     * Updates tracked regions with new detections using global-best pairing so closely stacked
+     * plates never swap identities or jump between neighbouring body parts.
      */
     @Synchronized
     fun filter(incomingRegions: List<ResolvedMaskRegion>, currentTimeMs: Long = System.currentTimeMillis()): List<ResolvedMaskRegion> {
@@ -47,64 +47,81 @@ class DebounceFilter(
             return activeEntries.map { it.region }
         }
 
-        val sortedIncoming = incomingRegions.sortedBy { it.screenBounds.top }
+        val unmatchedIncoming = incomingRegions.toMutableList()
         val matchedEntries = mutableSetOf<ActiveMaskEntry>()
 
-        for (incoming in sortedIncoming) {
-            // 2.8.0 (idea 79): the same matcher the overlay manager uses, one threshold table.
-            val matching = RegionMatcher.bestMatch(
-                target = incoming.screenBounds,
-                candidates = activeEntries,
-                bounds = { it.region.screenBounds },
-                maxDistancePx = maxMatchDistancePx,
-                skip = { it in matchedEntries }
-            )
+        // Global-best pairing (closest pair first, identical to SafetyOverlayManager) so two
+        // adjacent or stacked detections always stay glued to their own plates.
+        while (unmatchedIncoming.isNotEmpty()) {
+            var bestDist = Double.MAX_VALUE
+            var bestIdx = -1
+            var bestEntry: ActiveMaskEntry? = null
 
-            if (matching != null) {
-                matchedEntries.add(matching)
-                val oldB = matching.region.screenBounds
-                val newB = incoming.screenBounds
-                val dx = Math.abs(newB.centerX() - oldB.centerX())
-                val dy = Math.abs(newB.centerY() - oldB.centerY())
-                val dw = Math.abs(newB.width() - oldB.width())
-                val dh = Math.abs(newB.height() - oldB.height())
-
-                // Deadband + EMA Smoothing:
-                // - Micro-drift (< 6px): completely freeze old bounds to eliminate all vibrating / shiver
-                // - Fast movement (> 40px): snap immediately to prevent exposing sensitive content
-                // - Continuous motion (6..40px): interpolate smoothly (EMA 0.4 old / 0.6 new) to glide without jumping
-                // - Scrolled (> half the box height): snap, so the plate follows the content instead of
-                //   lagging a frame behind it (2.8.0, idea 81)
-                val stableBounds = when {
-                    dx < 6 && dy < 6 && dw < 6 && dh < 6 -> oldB
-                    dx > 40 || dy > 40 || dw > 40 || dh > 40 -> newB
-                    dy > oldB.height() / 2 -> newB
-                    else -> Rect(
-                        (oldB.left * 0.40f + newB.left * 0.60f).toInt(),
-                        (oldB.top * 0.40f + newB.top * 0.60f).toInt(),
-                        (oldB.right * 0.40f + newB.right * 0.60f).toInt(),
-                        (oldB.bottom * 0.40f + newB.bottom * 0.60f).toInt()
-                    )
+            for (i in unmatchedIncoming.indices) {
+                val bounds = unmatchedIncoming[i].screenBounds
+                val candidate = RegionMatcher.bestMatch(
+                    target = bounds,
+                    candidates = activeEntries,
+                    bounds = { it.region.screenBounds },
+                    maxDistancePx = maxMatchDistancePx,
+                    skip = { it in matchedEntries }
+                ) ?: continue
+                val dist = RegionMatcher.centerDistance(bounds, candidate.region.screenBounds)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestIdx = i
+                    bestEntry = candidate
                 }
-
-                matching.region = incoming.copy(
-                    screenBounds = stableBounds,
-                    confidence = maxOf(matching.region.confidence, incoming.confidence)
-                )
-                matching.lastSeenTimestamp = currentTimeMs
-            } else {
-                val newEntry = ActiveMaskEntry(incoming, currentTimeMs)
-                activeEntries.add(newEntry)
-                matchedEntries.add(newEntry)
             }
+
+            if (bestEntry == null || bestIdx < 0) break
+
+            val incoming = unmatchedIncoming.removeAt(bestIdx)
+            matchedEntries.add(bestEntry)
+            val oldB = bestEntry.region.screenBounds
+            val newB = incoming.screenBounds
+            val oldW = (oldB.right - oldB.left).coerceAtLeast(0)
+            val oldH = (oldB.bottom - oldB.top).coerceAtLeast(0)
+            val newW = (newB.right - newB.left).coerceAtLeast(0)
+            val newH = (newB.bottom - newB.top).coerceAtLeast(0)
+            val dx = Math.abs((newB.left + newB.right) - (oldB.left + oldB.right)) / 2
+            val dy = Math.abs((newB.top + newB.bottom) - (oldB.top + oldB.bottom)) / 2
+            val dw = Math.abs(newW - oldW)
+            val dh = Math.abs(newH - oldH)
+
+            // Deadband + EMA Smoothing:
+            // - Micro-drift (< 6px): completely freeze old bounds to eliminate all vibrating / shiver
+            // - Fast movement (> 40px) or scroll (> half box height): snap immediately
+            // - Continuous motion (6..40px): interpolate smoothly (EMA 0.4 old / 0.6 new)
+            val stableBounds = when {
+                dx < 6 && dy < 6 && dw < 6 && dh < 6 -> oldB
+                dx > 40 || dy > 40 || dw > 40 || dh > 40 -> newB
+                oldH > 0 && dy > oldH / 2 -> newB
+                else -> Rect().apply {
+                    left = (oldB.left * 0.40f + newB.left * 0.60f).toInt()
+                    top = (oldB.top * 0.40f + newB.top * 0.60f).toInt()
+                    right = (oldB.right * 0.40f + newB.right * 0.60f).toInt()
+                    bottom = (oldB.bottom * 0.40f + newB.bottom * 0.60f).toInt()
+                }
+            }
+
+            bestEntry.region = incoming.copy(
+                screenBounds = stableBounds,
+                confidence = maxOf(bestEntry.region.confidence, incoming.confidence)
+            )
+            bestEntry.lastSeenTimestamp = currentTimeMs
         }
 
-        // Expire entries older than persistenceMs
-        // If there are incoming regions and an old entry was NOT matched, keep for 800ms
-        // so brief model dropouts or fast scrolls do not cause flickering
+        // Unmatched detections spawn their own independent stacked entries instead of stealing.
+        for (incoming in unmatchedIncoming) {
+            val newEntry = ActiveMaskEntry(incoming, currentTimeMs)
+            activeEntries.add(newEntry)
+            matchedEntries.add(newEntry)
+        }
+
+        // Expire entries that have not been seen for > persistenceMs.
         activeEntries.removeAll { entry ->
-            val maxAge = if (entry in matchedEntries) persistenceMs else 800L
-            (currentTimeMs - entry.lastSeenTimestamp) > maxAge
+            (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
         }
 
         return activeEntries.map { it.region }
@@ -116,6 +133,6 @@ class DebounceFilter(
     }
 
     private companion object {
-        const val DEFAULT_MATCH_DISTANCE_PX = 300
+        const val DEFAULT_MATCH_DISTANCE_PX = 86
     }
 }

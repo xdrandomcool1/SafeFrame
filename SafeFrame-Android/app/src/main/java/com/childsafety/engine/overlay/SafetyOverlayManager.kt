@@ -29,20 +29,28 @@ class SafetyOverlayManager(private val context: Context) {
     companion object {
         private const val OVERLAY_PERMISSION_CACHE_MS = 5_000L
 
-        /** 2.8.0 (idea 78): x/y/width/height snap to this grid before updateViewLayout. */
-        private const val GRID_PX = 8
+        /** 3.5.5: tighter 4 px compositor snap grid for razor-sharp plate alignment. */
+        private const val GRID_PX = 4
 
-        /** Plate margins around the detected box (vertical buffer for scrolling momentum). */
-        private const val MARGIN_X = 20
-        private const val MARGIN_Y = 24
+        /** Tight plate rim around the PolicyEngine-padded box (keeps plates centred on small targets). */
+        private const val MARGIN_X = 6
+        private const val MARGIN_Y = 8
 
-        private const val MIN_PLATE_PX = 40
-        private const val PLATE_EXPIRY_MS = 1000L
+        private const val MIN_PLATE_PX = 32
+        private const val PLATE_EXPIRY_MS = 350L
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val debounceFilter = DebounceFilter(persistenceMs = 1000L)
+    private val debounceFilter = DebounceFilter(persistenceMs = 400L)
+
+    /** 3.5.7: guarantees unmatched plates expire on schedule even if VirtualDisplay stops emitting frames. */
+    private val expiryCleanup = Runnable {
+        try {
+            expireStalePlatesOnMainThread()
+        } catch (_: Throwable) {
+        }
+    }
 
     private class TrackedPlate(
         val plate: MaskPlateView,
@@ -74,6 +82,12 @@ class SafetyOverlayManager(private val context: Context) {
      */
     @Volatile var plateRegions: FloatArray? = null
         private set
+
+    /**
+     * 3.6.0: notified on the main thread right after one or more expired plates are removed so the
+     * processor immediately forces a fresh 3-square sweep on the newly uncovered screen.
+     */
+    @Volatile var onPlatesRemoved: (() -> Unit)? = null
 
     /**
      * Where the screen sits in the captured frame (set by the frame processor, after 3.2.0). With
@@ -123,12 +137,16 @@ class SafetyOverlayManager(private val context: Context) {
         isFullScreenBlocked: Boolean,
         blockTitle: String? = null,
         blockSubtitle: String? = null,
-        blockInstruction: String? = null
+        blockInstruction: String? = null,
+        sceneCut: Boolean = false
     ) {
         if (!isAttached || !canDrawOverlaysCached()) return
 
         // Rotation changes the screen under the filter; two int reads per frame are cheap.
         debounceFilter.setScreenSize(screenWidth(), screenHeight())
+        // 3.5.7: on a fast swipe / scene cut, forget old-scene entries immediately so stale plates
+        // drop at once instead of hiding the new screen for seconds.
+        if (sceneCut) debounceFilter.clear()
         val smoothedMasks = debounceFilter.filter(rawMasks)
 
         // Nothing to show and nothing to remove: skip the main-thread dispatch entirely.
@@ -139,7 +157,7 @@ class SafetyOverlayManager(private val context: Context) {
             // 3.3.0: a window error on the main thread must not kill the process (and the capture).
             try {
                 val uiStart = System.nanoTime()
-                applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction)
+                applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction, sceneCut)
                 // 3.4.0 (#2): the plate layout on the main thread.
                 StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
             } catch (_: Throwable) {
@@ -156,7 +174,8 @@ class SafetyOverlayManager(private val context: Context) {
         fullScreenBlock: Boolean,
         blockTitle: String? = null,
         blockSubtitle: String? = null,
-        blockInstruction: String? = null
+        blockInstruction: String? = null,
+        sceneCut: Boolean = false
     ) {
         // 1. Handle Full Screen Block
         if (fullScreenBlock) {
@@ -205,15 +224,28 @@ class SafetyOverlayManager(private val context: Context) {
         val now = System.currentTimeMillis()
 
         if (masks.isEmpty()) {
+            var removedViews: MutableList<MaskPlateView>? = null
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
-                if (now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
-                    try { windowManager.removeView(tp.plate) } catch (_: Exception) {}
+                if (sceneCut || now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                    (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                     it.remove()
                 }
             }
+            // Update plateRegions BEFORE removeView triggers SurfaceFlinger's next frame so
+            // ChangeDetector never treats newly uncovered pixels as exempt.
             syncOverlayStateFlags()
+            removedViews?.let { views ->
+                for (v in views) {
+                    try { windowManager.removeView(v) } catch (_: Exception) {}
+                }
+                onPlatesRemoved?.invoke()
+            }
+            if (trackedPlates.isNotEmpty()) {
+                mainHandler.removeCallbacks(expiryCleanup)
+                mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
+            }
             return
         }
 
@@ -311,19 +343,23 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Expire plates that have not been seen for > 1000ms
+        // Expire plates that have not been seen for > PLATE_EXPIRY_MS (or immediately on a scene cut).
+        var removedViews: MutableList<MaskPlateView>? = null
+        var hasUnmatchedRemaining = false
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates && (now - tp.lastSeenMs > PLATE_EXPIRY_MS)) {
-                try {
-                    windowManager.removeView(tp.plate)
-                } catch (_: Exception) {}
-                it.remove()
+            if (tp !in matchedPlates) {
+                if (sceneCut || now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                    (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
+                    it.remove()
+                } else {
+                    hasUnmatchedRemaining = true
+                }
             }
         }
 
-        // Update layout with Deadband & EMA Smoothing (100% frozen on static screen, glide smoothly on scroll)
+        // Update layout with Deadband & snappy EMA Smoothing (100% frozen on static screen, fast tracking on motion)
         for (tp in trackedPlates) {
             // A plate the child is dragging follows the finger, not the content.
             if (tp.plate.isDragging) continue
@@ -351,18 +387,18 @@ class SafetyOverlayManager(private val context: Context) {
 
             // Micro-drift (< 6px): completely freeze (no WindowManager layout calls, zero jitter on static screen)
             if (dx >= 6 || dy >= 6 || dw >= 6 || dh >= 6) {
-                if (dx > 40 || dy > 40) {
+                if (dx > 28 || dy > 28 || dw > 28 || dh > 28) {
                     // Fast movement / scroll jump: snap immediately to avoid exposing content
                     tp.stableX = targetX
                     tp.stableY = targetY
                     tp.stableWidth = desiredW
                     tp.stableHeight = desiredH
                 } else {
-                    // Smooth continuous motion: glide with Exponential Moving Average (EMA)
-                    tp.stableX = (tp.stableX * 0.40f + targetX * 0.60f).toInt().coerceIn(0, maxOf(0, screenW - MIN_PLATE_PX))
-                    tp.stableY = (tp.stableY * 0.40f + targetY * 0.60f).toInt().coerceIn(0, maxOf(0, screenH - MIN_PLATE_PX))
-                    tp.stableWidth = (tp.stableWidth * 0.40f + desiredW * 0.60f).toInt().coerceIn(MIN_PLATE_PX, screenW)
-                    tp.stableHeight = (tp.stableHeight * 0.40f + desiredH * 0.60f).toInt().coerceIn(MIN_PLATE_PX, screenH)
+                    // Smooth continuous motion: snappy EMA (0.25 old / 0.75 new)
+                    tp.stableX = (tp.stableX * 0.25f + targetX * 0.75f).toInt().coerceIn(0, maxOf(0, screenW - MIN_PLATE_PX))
+                    tp.stableY = (tp.stableY * 0.25f + targetY * 0.75f).toInt().coerceIn(0, maxOf(0, screenH - MIN_PLATE_PX))
+                    tp.stableWidth = (tp.stableWidth * 0.25f + desiredW * 0.75f).toInt().coerceIn(MIN_PLATE_PX, screenW)
+                    tp.stableHeight = (tp.stableHeight * 0.25f + desiredH * 0.75f).toInt().coerceIn(MIN_PLATE_PX, screenH)
                 }
             }
 
@@ -385,7 +421,40 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
+        // Publish updated plateRegions BEFORE removeView so newly uncovered pixels are never exempt.
         syncOverlayStateFlags()
+        removedViews?.let { views ->
+            for (v in views) {
+                try { windowManager.removeView(v) } catch (_: Exception) {}
+            }
+            onPlatesRemoved?.invoke()
+        }
+        if (hasUnmatchedRemaining) {
+            mainHandler.removeCallbacks(expiryCleanup)
+            mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
+        }
+    }
+
+    /** 3.5.7: main-thread sweep that removes expired plates even on a completely still screen. */
+    private fun expireStalePlatesOnMainThread() {
+        if (trackedPlates.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var removedViews: MutableList<MaskPlateView>? = null
+        val it = trackedPlates.iterator()
+        while (it.hasNext()) {
+            val tp = it.next()
+            if (now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
+                it.remove()
+            }
+        }
+        removedViews?.let { views ->
+            syncOverlayStateFlags()
+            for (v in views) {
+                try { windowManager.removeView(v) } catch (_: Exception) {}
+            }
+            onPlatesRemoved?.invoke()
+        }
     }
 
     private fun overlayType(): Int =
@@ -484,6 +553,7 @@ class SafetyOverlayManager(private val context: Context) {
     }
 
     private fun removeAllPlates() {
+        mainHandler.removeCallbacks(expiryCleanup)
         for (tp in trackedPlates) {
             try {
                 windowManager.removeView(tp.plate)

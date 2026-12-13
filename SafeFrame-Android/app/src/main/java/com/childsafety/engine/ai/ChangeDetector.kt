@@ -38,10 +38,38 @@ class ChangeDetector(
         private const val BLOCK_ROWS = 8
         /** Luma spread (0..255) at or under which a frame counts as one flat colour. */
         const val BLANK_LUMA_SPREAD = 3
-        /** Detector lanes with a keyframe ([markAnalysed]); ModelRuntime.LANE_COUNT. */
-        const val LANES = 2
+        /** Detector lanes/regions with a keyframe ([markAnalysed]): all 11 multi-scale squares (3.5.4). */
+        const val LANES = GridRegions.COUNT
         /** A block needs this many open low-res pixels inside the region to be scored there. */
         private const val MIN_REGION_PIXELS = 4
+        /** 3.5.8: vertical rows (out of 8) with strong change that indicate broad page scrolling. */
+        const val BROAD_SCROLL_MIN_ROWS = 4
+        /** 3.5.8: minimum strong-changed block share paired with [BROAD_SCROLL_MIN_ROWS]. */
+        const val BROAD_SCROLL_MIN_SHARE = 0.25f
+        /** 3.5.9: frames & wall-time cooldown over which a lifted/shrunk plate's pixels cannot trigger scroll/motion. */
+        private const val LIFT_COOLDOWN_FRAMES = 3
+        private const val LIFT_COOLDOWN_MS = 550L
+
+        /**
+         * 3.5.8: true when any 8x8 block overlapping the frame-normalized box `[l, t, r, b]` is
+         * set in [blockMask] (pure bit arithmetic, zero allocation). Used so localized motion
+         * (e.g. a video in one area) never degrades the motionless parts of the screen out of
+         * precise small-box mode.
+         */
+        fun isRegionMoving(blockMask: Long, l: Float, t: Float, r: Float, b: Float): Boolean {
+            if (blockMask == 0L) return false
+            val c0 = (l * BLOCK_COLS).toInt().coerceIn(0, BLOCK_COLS - 1)
+            val c1 = ((r * BLOCK_COLS).toInt()).coerceIn(c0, BLOCK_COLS - 1)
+            val r0 = (t * BLOCK_ROWS).toInt().coerceIn(0, BLOCK_ROWS - 1)
+            val r1 = ((b * BLOCK_ROWS).toInt()).coerceIn(r0, BLOCK_ROWS - 1)
+            for (row in r0..r1) {
+                val base = row * BLOCK_COLS
+                for (col in c0..c1) {
+                    if ((blockMask and (1L shl (base + col))) != 0L) return true
+                }
+            }
+            return false
+        }
     }
 
     private val totalPixels = lowResWidth * lowResHeight
@@ -49,6 +77,8 @@ class ChangeDetector(
     private val currentLumaBuffer = ByteArray(totalPixels)
     private val pixelIntBuffer = IntArray(totalPixels)
     private val blockSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
+    private val motionBlockSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
+    private val motionBlockOpen = IntArray(BLOCK_COLS * BLOCK_ROWS)
 
     // Block lookup tables: avoid per-pixel division/modulo in the scoring loop
     private val blockColOf = IntArray(lowResWidth) { it * BLOCK_COLS / lowResWidth }
@@ -70,6 +100,11 @@ class ChangeDetector(
     @Volatile private var exemptRegions: FloatArray? = null
     private var builtRegions: FloatArray? = null
     private val exempt = BooleanArray(totalPixels)
+    private val prevExemptScratch = BooleanArray(totalPixels)
+    /** 3.5.9: per-pixel cooldown for pixels that just stopped being covered by our own black plates. */
+    private val liftedFrames = ByteArray(totalPixels)
+    private val liftedUntilMs = LongArray(totalPixels)
+    private var anyLifted = false
     private var anyExempt = false
     /** Pixels per block (fixed) and of them those not under a plate; rebuilt with the regions. */
     private val blockPixels = IntArray(BLOCK_COLS * BLOCK_ROWS).also { counts ->
@@ -93,6 +128,30 @@ class ChangeDetector(
      */
     var lastChangedShare: Float = 0f
         private set
+
+    /**
+     * 3.5.7: share of open blocks that changed *strongly* (>= [skipThreshold]). Catches fast
+     * swipes / page flips even when top/bottom chrome and active plates cover half the screen,
+     * while ignoring subtle brightness/compression jitter.
+     */
+    var lastStrongChangedShare: Float = 0f
+        private set
+
+    /** 3.5.8: number of vertical rows (0..8) containing at least one strongly changed block. */
+    var lastStrongChangedRows: Int = 0
+        private set
+
+    /** 3.5.8: 64-bit mask of strongly changed 8x8 blocks on the last frame (bit `row * 8 + col`). */
+    var lastStrongBlockMask: Long = 0L
+        private set
+
+    /**
+     * 3.5.8: true when strong motion spans across the screen (scrolling / swiping) rather than
+     * staying confined to one localized area (e.g. a small video player or animated widget).
+     */
+    val lastFrameBroadScroll: Boolean
+        get() = lastStrongChangedShare >= SafetyCascadeEngine.SCENE_CUT_STRONG_SHARE ||
+            (lastStrongChangedRows >= BROAD_SCROLL_MIN_ROWS && lastStrongChangedShare >= BROAD_SCROLL_MIN_SHARE)
 
     /** Score of the last [hasChanged] call (most-changed block's average luma delta). */
     var lastScore: Float = 0f
@@ -126,28 +185,61 @@ class ChangeDetector(
         exemptRegions = regions
     }
 
-    private fun rebuildExempt(regions: FloatArray?) {
+    private fun rebuildExempt(regions: FloatArray?, nowMs: Long) {
         builtRegions = regions
+        val hadExempt = anyExempt
+        if (hadExempt) {
+            System.arraycopy(exempt, 0, prevExemptScratch, 0, totalPixels)
+        }
         java.util.Arrays.fill(exempt, false)
         System.arraycopy(blockPixels, 0, blockOpen, 0, blockPixels.size)
         anyExempt = false
-        if (regions == null || regions.size < 4) return
-        var k = 0
-        while (k + 3 < regions.size) {
-            // One low-res pixel of slack: the plate's edge blends with the content when downscaled.
-            val x0 = maxOf(0, (regions[k] * lowResWidth).toInt() - 1)
-            val y0 = maxOf(0, (regions[k + 1] * lowResHeight).toInt() - 1)
-            val x1 = minOf(lowResWidth - 1, (regions[k + 2] * lowResWidth).toInt() + 1)
-            val y1 = minOf(lowResHeight - 1, (regions[k + 3] * lowResHeight).toInt() + 1)
-            for (y in y0..y1) for (x in x0..x1) {
-                val i = y * lowResWidth + x
-                if (!exempt[i]) {
-                    exempt[i] = true
-                    blockOpen[blockRowBase[y] + blockColOf[x]]--
-                    anyExempt = true
+        if (regions != null && regions.size >= 4) {
+            var k = 0
+            while (k + 3 < regions.size) {
+                // One low-res pixel of slack: the plate's edge blends with the content when downscaled.
+                val x0 = maxOf(0, (regions[k] * lowResWidth).toInt() - 1)
+                val y0 = maxOf(0, (regions[k + 1] * lowResHeight).toInt() - 1)
+                val x1 = minOf(lowResWidth - 1, (regions[k + 2] * lowResWidth).toInt() + 1)
+                val y1 = minOf(lowResHeight - 1, (regions[k + 3] * lowResHeight).toInt() + 1)
+                for (y in y0..y1) for (x in x0..x1) {
+                    val i = y * lowResWidth + x
+                    if (!exempt[i]) {
+                        exempt[i] = true
+                        blockOpen[blockRowBase[y] + blockColOf[x]]--
+                        anyExempt = true
+                    }
+                }
+                k += 4
+            }
+        }
+        // 3.5.9: any pixel that was under one of our plates (plus a 1-px rim for downscale blur)
+        // and is no longer covered enters a short motion/scroll cooldown. That lets the AI rescan
+        // the newly uncovered content immediately without ever mistaking our own disappearing big
+        // box for user scrolling or a scene cut (breaks the infinite clicking chain reaction).
+        if (hadExempt) {
+            val expires = nowMs + LIFT_COOLDOWN_MS
+            for (y in 0 until lowResHeight) {
+                val rowBase = y * lowResWidth
+                for (x in 0 until lowResWidth) {
+                    val i = rowBase + x
+                    if (prevExemptScratch[i] && !exempt[i]) {
+                        val yMin = maxOf(0, y - 1)
+                        val yMax = minOf(lowResHeight - 1, y + 1)
+                        val xMin = maxOf(0, x - 1)
+                        val xMax = minOf(lowResWidth - 1, x + 1)
+                        for (ny in yMin..yMax) {
+                            val nRow = ny * lowResWidth
+                            for (nx in xMin..xMax) {
+                                val ni = nRow + nx
+                                liftedFrames[ni] = LIFT_COOLDOWN_FRAMES.toByte()
+                                liftedUntilMs[ni] = expires
+                            }
+                        }
+                        anyLifted = true
+                    }
                 }
             }
-            k += 4
         }
     }
 
@@ -172,12 +264,19 @@ class ChangeDetector(
     @Synchronized
     internal fun evaluatePixels(pixels: IntArray): Boolean {
         val prev = previousLumaBuffer
+        val nowMs = System.nanoTime() / 1_000_000L
         val regions = exemptRegions
-        if (regions !== builtRegions) rebuildExempt(regions)
+        if (regions !== builtRegions) rebuildExempt(regions, nowMs)
         val skipExempt = anyExempt
+        val trackLifted = anyLifted
         java.util.Arrays.fill(blockSums, 0L)
+        if (trackLifted) {
+            java.util.Arrays.fill(motionBlockSums, 0L)
+            java.util.Arrays.fill(motionBlockOpen, 0)
+        }
         var minLuma = 255
         var maxLuma = 0
+        var stillAnyLifted = false
 
         var i = 0
         for (row in 0 until lowResHeight) {
@@ -192,13 +291,30 @@ class ChangeDetector(
                 if (y < minLuma) minLuma = y
                 if (y > maxLuma) maxLuma = y
                 currentLumaBuffer[i] = y.toByte()
-                if (prev != null && !(skipExempt && exempt[i])) {
+                val isEx = skipExempt && exempt[i]
+                var isLifted = false
+                if (trackLifted) {
+                    val lf = liftedFrames[i].toInt()
+                    val activeTime = liftedUntilMs[i] > nowMs
+                    if (lf > 0 || activeTime) {
+                        isLifted = true
+                        if (lf > 0) liftedFrames[i] = (lf - 1).toByte()
+                        if (lf > 1 || activeTime) stillAnyLifted = true
+                    }
+                }
+                if (prev != null && !isEx) {
                     val idx = rowBase + blockColOf[col]
-                    blockSums[idx] = blockSums[idx] + abs(y - (prev[i].toInt() and 0xFF))
+                    val diff = abs(y - (prev[i].toInt() and 0xFF))
+                    blockSums[idx] = blockSums[idx] + diff
+                    if (trackLifted && !isLifted) {
+                        motionBlockSums[idx] = motionBlockSums[idx] + diff
+                        motionBlockOpen[idx]++
+                    }
                 }
                 i++
             }
         }
+        if (trackLifted) anyLifted = stillAnyLifted
 
         lastFrameBlank = maxLuma - minLuma <= BLANK_LUMA_SPREAD
 
@@ -209,17 +325,22 @@ class ChangeDetector(
             lastScore = 100f
             lastFrameChangedStrongly = true
             lastChangedShare = 1f
+            lastStrongChangedShare = 1f
+            lastStrongChangedRows = BLOCK_ROWS
+            lastStrongBlockMask = -1L
             return true
         }
 
-        // Max of per-block average deltas: any single region changing is enough to trigger.
-        // Without plates every block is divided by the same pixelsPerBlock as before 2.18.3, so
-        // the tuned thresholds keep their meaning; a block partly under a plate is averaged over
-        // its open pixels only, so a change next to a plate is not diluted by the exempt ones.
+        // Max of per-block average deltas: any single region changing is enough to trigger AI rescan.
+        // Motion / scroll / scene-cut metrics exclude BOTH current plates and just-lifted plate
+        // footprints so our own disappearing/shrinking big plates never trigger scroll mode again.
         val pixelsPerBlock = totalPixels / (BLOCK_COLS * BLOCK_ROWS)
         var maxDelta = 0f
-        var openBlocks = 0
+        var motionOpenBlocks = 0
         var changedBlocks = 0
+        var strongChangedBlocks = 0
+        var strongRowsMask = 0
+        var strongMask = 0L
         for (b in blockSums.indices) {
             val delta = if (!skipExempt) {
                 blockSums[b].toFloat() / pixelsPerBlock
@@ -228,12 +349,28 @@ class ChangeDetector(
                 if (open <= 0) continue
                 blockSums[b].toFloat() / (pixelsPerBlock.toFloat() * open / blockPixels[b])
             }
-            openBlocks++
-            if (delta >= changeThreshold) changedBlocks++
             if (delta > maxDelta) maxDelta = delta
+
+            val motionDelta = if (!trackLifted) {
+                delta
+            } else {
+                val mOpen = motionBlockOpen[b]
+                if (mOpen <= 0) continue
+                motionBlockSums[b].toFloat() / (pixelsPerBlock.toFloat() * mOpen / blockPixels[b])
+            }
+            motionOpenBlocks++
+            if (motionDelta >= changeThreshold) changedBlocks++
+            if (motionDelta >= skipThreshold) {
+                strongChangedBlocks++
+                strongRowsMask = strongRowsMask or (1 shl (b / BLOCK_COLS))
+                strongMask = strongMask or (1L shl b)
+            }
         }
         val averageDelta = maxDelta
-        lastChangedShare = if (openBlocks == 0) 0f else changedBlocks.toFloat() / openBlocks
+        lastChangedShare = if (motionOpenBlocks == 0) 0f else changedBlocks.toFloat() / motionOpenBlocks
+        lastStrongChangedShare = if (motionOpenBlocks == 0) 0f else strongChangedBlocks.toFloat() / motionOpenBlocks
+        lastStrongChangedRows = Integer.bitCount(strongRowsMask)
+        lastStrongBlockMask = strongMask
 
         // Store copy for next evaluation
         System.arraycopy(currentLumaBuffer, 0, prev, 0, totalPixels)
@@ -311,8 +448,14 @@ class ChangeDetector(
 
     fun reset() {
         java.util.Arrays.fill(laneKeyValid, false)
+        java.util.Arrays.fill(liftedFrames, 0)
+        java.util.Arrays.fill(liftedUntilMs, 0L)
+        anyLifted = false
         previousLumaBuffer = null
         lastChangedShare = 0f
+        lastStrongChangedShare = 0f
+        lastStrongChangedRows = 0
+        lastStrongBlockMask = 0L
         consecutiveStaticFrames = 0
         lastFrameBlank = false
         lastFrameChangedStrongly = false

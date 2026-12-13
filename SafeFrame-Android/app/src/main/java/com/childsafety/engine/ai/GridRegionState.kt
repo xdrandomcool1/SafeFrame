@@ -1,52 +1,38 @@
 package com.childsafety.engine.ai
 
-import kotlin.math.roundToInt
-
 /**
- * 3.5.0: where a [GridRegions] region lies in the analysed part of a frame, in frame pixels.
+ * 3.6.0: where each of the 3 overlapping [GridRegions] squares lies in the analysed part of a
+ * frame, in frame pixels.
  *
- * The grid is defined for a portrait screen (2 columns x 4 rows). A landscape screen (the region is
- * wider than tall: a rotated screen's band, CaptureMapping.cropForDetection) is the same grid
- * turned: the "rows" run left to right and the "columns" top to bottom, so a cell stays roughly
- * square (a 2400 x 1080 screen: 600 x 540 cells instead of 1200 x 270 slivers). Neighbours and the
- * scheduler's order are unchanged. Pure arithmetic, no allocation.
+ * Delegates straight to [GridRegions.bounds]: portrait screens split top/middle/bottom into three
+ * `w x w` squares (320x320 on a 320-wide capture), landscape bands split left/middle/right into
+ * three `h x h` squares. All three regions share the same pixel dimensions, so one letterbox
+ * geometry serves them all with zero padding and zero stretch. Pure arithmetic, no allocation.
  */
 object GridGeometry {
 
     /**
-     * Region [region] of the analysed area [x], [y], [w] x [h] into [out] as left, top, right,
-     * bottom (frame pixels). Every region of one layout has the same aspect ratio (a cell is w/2 x
-     * h/4, a big tile w x h/2), so one letterbox geometry fits them all.
+     * Square [region] (0..2) of the analysed area [x], [y], [w] x [h] into [out] as left, top,
+     * right, bottom (frame pixels).
      */
     fun bounds(region: Int, x: Int, y: Int, w: Int, h: Int, out: IntArray) {
-        val portrait = h >= w
-        val fx0 = if (portrait) GridRegions.left(region) else GridRegions.top(region)
-        val fx1 = if (portrait) GridRegions.right(region) else GridRegions.bottom(region)
-        val fy0 = if (portrait) GridRegions.top(region) else GridRegions.left(region)
-        val fy1 = if (portrait) GridRegions.bottom(region) else GridRegions.right(region)
-        out[0] = x + (fx0 * w).roundToInt()
-        out[1] = y + (fy0 * h).roundToInt()
-        out[2] = (x + (fx1 * w).roundToInt()).coerceAtLeast(out[0] + 1)
-        out[3] = (y + (fy1 * h).roundToInt()).coerceAtLeast(out[1] + 1)
+        GridRegions.bounds(region, x, y, w, h, out)
     }
 }
 
 /**
- * 3.5.0: the masked boxes of every grid region, as last analysed. Only one region runs the model
- * per slot, so a frame's boxes are that region's fresh ones plus what the other regions found on
- * their own last run: a region keeps its boxes until it is analysed again (state per region, not
- * per frame).
+ * 3.6.0: the masked boxes of each of the 3 overlapping squares, as last analysed. Only one square
+ * runs the model per slot, so a frame's boxes are that square's fresh ones plus what the other two
+ * squares found on their own last run: a square keeps its boxes until it is analysed again.
  *
- * The latest look at an area wins: when a region is analysed ([begin]), its own old boxes go, and
- * so does every other region's box that lies entirely inside the analysed rectangle (a cell run
- * replaces the boxes a big tile found inside that cell, a big-tile run those of its four cells),
- * because that area has just been looked at again. A box only partly inside stays with its region.
- * A box the new look does not find because our own black plate hides it is kept by [PlateMemory]
- * in the cascade, exactly as on the 3.4.0 path (the capture records our plates).
+ * The latest look at an area wins: when a square is analysed ([begin]), its own old boxes go, and
+ * so does any other square's box that lies entirely inside the freshly analysed square (e.g. a box
+ * in the overlap between sq1 and sq2 is immediately refreshed or dropped when sq2 runs). A box
+ * only partly inside stays with its square. A box hidden by our own black plate is kept by
+ * [PlateMemory] in the cascade.
  *
- * Boxes are frame-normalized; [part] is [TemporalConfirm.part] of the class. [T] is the caller's
- * payload (the detector stores its [DetectedObject]s, so a replayed box is the same object and
- * nothing is allocated). Fixed arrays, no allocation after construction. Not thread-safe.
+ * Boxes are frame-normalized; [part] is [TemporalConfirm.part] of the class. Fixed arrays, no
+ * allocation after construction. Not thread-safe.
  */
 class RegionBoard<T : Any>(private val perRegion: Int = 60) {
 
@@ -69,28 +55,28 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
     /** Boxes currently kept for [region]. */
     fun count(region: Int): Int = count[region]
 
-    /** All boxes kept, over every region. */
+    /** All boxes kept, over every square. */
     fun total(): Int = count.sum()
 
     /**
-     * [region] has just been analysed over the frame-normalized rectangle [rl]..[rr] x [rt]..[rb]:
-     * its own boxes are dropped, and every other region's box that lies entirely inside it.
+     * [region] is about to be updated with its fresh detections: drops only [region]'s own old
+     * boxes. Other overlapping squares keep their own boxes (they revisit quickly on the dual-lane
+     * scheduler and [collect] deduplicates shared objects by IoU), so a target near another
+     * square's clipped border or covered by a newly placed plate is never erased mid-sweep.
      */
-    fun begin(region: Int, rl: Float, rt: Float, rr: Float, rb: Float) {
+    fun begin(region: Int) {
         clearRegion(region)
-        for (other in 0 until GridRegions.COUNT) {
-            if (other == region || count[other] == 0) continue
-            val base = other * perRegion
-            var i = 0
-            while (i < count[other]) {
-                val k = base + i
-                if (l[k] >= rl - EDGE && t[k] >= rt - EDGE && r[k] <= rr + EDGE && b[k] <= rb + EDGE) {
-                    removeAt(other, i)
-                } else {
-                    i++
-                }
-            }
-        }
+    }
+
+    /** Overload kept for source compatibility with callers passing region bounds. */
+    fun begin(
+        region: Int,
+        @Suppress("UNUSED_PARAMETER") rl: Float,
+        @Suppress("UNUSED_PARAMETER") rt: Float,
+        @Suppress("UNUSED_PARAMETER") rr: Float,
+        @Suppress("UNUSED_PARAMETER") rb: Float
+    ) {
+        clearRegion(region)
     }
 
     /** Adds one of [region]'s fresh boxes; false when the region is full (the box is not kept). */
@@ -106,23 +92,41 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
     }
 
     /**
-     * Appends the frame's boxes to [out]: every box of [fresh] (the region analysed now) first,
-     * then the other regions' boxes in region order, minus those that duplicate a box already
-     * handed out (same body part, IoU >= [dedupeIou]: one object seen by a cell and by a big tile).
-     * [fresh] = -1 treats every region alike. Returns the number appended.
+     * Appends the frame's boxes to [out]: every box of [fresh] (the square analysed now) first,
+     * then the other squares' boxes in region order, minus those that duplicate a box already
+     * handed out (same body part, IoU >= [dedupeIou]: one object seen in two overlapping squares).
+     * [fresh] = -1 treats every square alike. Returns the number appended.
      */
     @Suppress("UNCHECKED_CAST")
-    fun collect(fresh: Int, out: MutableList<T>, dedupeIou: Float = DEDUPE_IOU): Int {
+    fun collect(fresh: Int, out: MutableList<T>, dedupeIou: Float = DEDUPE_IOU): Int =
+        collect(fresh, -1, out, dedupeIou)
+
+    /**
+     * Dual-lane overload: appends boxes of [fresh0] and [fresh1] (the two squares run in parallel
+     * in this slot) first, then the remaining squares, deduplicating overlaps across big and small
+     * squares (same body part, IoU >= [dedupeIou]).
+     */
+    @Suppress("UNCHECKED_CAST")
+    fun collect(fresh0: Int, fresh1: Int, out: MutableList<T>, dedupeIou: Float = DEDUPE_IOU): Int {
         var n = 0
-        if (fresh in 0 until GridRegions.COUNT) {
-            val base = fresh * perRegion
-            for (i in 0 until count[fresh]) {
+        if (fresh0 in 0 until GridRegions.COUNT) {
+            val base = fresh0 * perRegion
+            for (i in 0 until count[fresh0]) {
                 n = emit(base + i, n)
                 out.add(payload[base + i] as T)
             }
         }
+        if (fresh1 in 0 until GridRegions.COUNT && fresh1 != fresh0) {
+            val base = fresh1 * perRegion
+            for (i in 0 until count[fresh1]) {
+                val k = base + i
+                if (duplicate(k, n, dedupeIou)) continue
+                n = emit(k, n)
+                out.add(payload[k] as T)
+            }
+        }
         for (region in 0 until GridRegions.COUNT) {
-            if (region == fresh) continue
+            if (region == fresh0 || region == fresh1) continue
             val base = region * perRegion
             for (i in 0 until count[region]) {
                 val k = base + i
@@ -138,24 +142,28 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
         for (region in 0 until GridRegions.COUNT) clearRegion(region)
     }
 
+    /**
+     * 3.5.5: whether any region currently holds a confirmed bare BELLY box (body part 7) directly
+     * adjacent to `[cl, ct, cr, cb]` (below for `BREAST_COVERED`, above for bikini bottom). Zero alloc.
+     */
+    fun hasAdjacentBelly(cl: Float, ct: Float, cr: Float, cb: Float, expectBellyBelow: Boolean): Boolean {
+        for (region in 0 until GridRegions.COUNT) {
+            val base = region * perRegion
+            for (i in 0 until count[region]) {
+                val k = base + i
+                if (part[k] != BELLY_PART) continue
+                if (MaskRules.isAdjacentBelly(cl, ct, cr, cb, l[k], t[k], r[k], b[k], expectBellyBelow)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private fun clearRegion(region: Int) {
         val base = region * perRegion
         for (i in 0 until count[region]) payload[base + i] = null
         count[region] = 0
-    }
-
-    /** Removes entry [i] of [region], keeping the order of the rest. */
-    private fun removeAt(region: Int, i: Int) {
-        val base = region * perRegion
-        val last = count[region] - 1
-        for (j in i until last) {
-            val d = base + j
-            val s = d + 1
-            l[d] = l[s]; t[d] = t[s]; r[d] = r[s]; b[d] = b[s]
-            part[d] = part[s]; payload[d] = payload[s]
-        }
-        payload[base + last] = null
-        count[region] = last
     }
 
     private fun emit(k: Int, n: Int): Int {
@@ -178,25 +186,24 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
 
         /** Rounding slack for "entirely inside" (frame-normalized, about 1 px of a 720 px frame). */
         const val EDGE = 0.0015f
+
+        /** [TemporalConfirm.part] for exposed BELLY (class 13), used as bikini anchor. */
+        private const val BELLY_PART = 7
     }
 }
 
 /**
- * 3.5.0: the temporal check ([TemporalConfirm], "2 of the last 3") kept per grid region. A region's
- * history moves only when that region is analysed, so a weak box is confirmed by an earlier run of
- * the same region (its last one or the one before), never by a slot that looked somewhere else, and
- * never by a replayed box of the [RegionBoard] (a replay is not a second look). A weak box passes the
- * mask rules at [GridScheduler.HOT_SCORE] or more (the 0.60 floor), so its cell turns hot (a big
- * tile: big-tile mode) and is analysed again soon.
+ * 3.6.0: the temporal check ([TemporalConfirm], "2 of the last 3") kept per square, plus fast
+ * cross-square confirmation in the overlap zones.
  *
- * How far apart two runs of a region may be and still confirm each other (ticket E): the 3.4.0
- * frame gap [TemporalConfirm.MAX_GAP_MS] (4.5 s) is shorter than the scheduler's revisit of a quiet
- * region (up to 26 slots while tracking: 5.2 s at 5 FPS, 13 s at 2 FPS), so a weak box there could
- * never confirm. After each run of a region, [expect] records the scheduler's revisit bound for it
- * in slots ([GridScheduler.revisitSlots]) times the slot interval; the region's next run accepts
- * its earlier runs within that time, never less than MAX_GAP_MS. The slot interval counts at most
- * [MAX_SLOT_MS], so the window is bounded by the scheduler's longest revisit at the slowest scan
- * pace (a cell in big-tile mode at ScanFrequency.LOW: 33 x 2 s).
+ * Each square has its own history so other squares never evict it. Its `prev2` window is twice the
+ * revisit window (`maxGapMs * 2`), so "2 of the last 3" stays intact even on slow scan rates, and
+ * [gapFor] enforces a floor of [MIN_SLOT_MS] so a sudden FPS drop (15 -> 4 FPS) never shortens the
+ * confirm window below the slow revisit time (fixing the 3.5.0 open issue).
+ *
+ * Because adjacent squares overlap by ~39 %, [mustWait] also accepts confirmation from another
+ * square's most recent run within [CROSS_REGION_GAP_MS]: a weak detection seen in two overlapping
+ * squares confirms on the very next slot instead of waiting for a full revisit.
  *
  * Fixed instances and arrays, no allocation after construction. Not thread-safe.
  */
@@ -204,53 +211,73 @@ class RegionTemporal(capacity: Int = 64) {
     private val regions = Array(GridRegions.COUNT) { TemporalConfirm(capacity) }
     private val maxGapMs = LongArray(GridRegions.COUNT) { TemporalConfirm.MAX_GAP_MS }
 
-    /** The history of [region]; add/mustWait/end on it as on the 3.4.0 frame history. */
+    /** The history of [region]; add/mustWait/end on it as on the frame history. */
     fun of(region: Int): TemporalConfirm = regions[region]
 
     /** Starts a run of [region] at [now] with the confirm window [expect] set after its last run. */
-    fun begin(region: Int, now: Long): TemporalConfirm =
-        regions[region].also { it.begin(now, maxGapMs[region]) }
+    fun begin(region: Int, now: Long): TemporalConfirm {
+        val gap = maxGapMs[region]
+        return regions[region].also { it.begin(now, gap, gap * 2L) }
+    }
 
     /** The confirm window [region]'s next run will use, ms. */
     fun maxGapMs(region: Int): Long = maxGapMs[region]
 
     /**
+     * Whether a weak detection in [region] at [now] must wait for another look: confirmed either by
+     * [region]'s own history ("2 of the last 3") or by an adjacent overlapping square that saw the
+     * same body part at the same screen location within [CROSS_REGION_GAP_MS].
+     */
+    fun mustWait(
+        region: Int, cls: Int, score: Float, threshold: Float, margin: Float,
+        l: Float, t: Float, r: Float, b: Float, window: Int, now: Long
+    ): Boolean {
+        if (!regions[region].mustWait(cls, score, threshold, margin, l, t, r, b, window)) return false
+        for (other in 0 until GridRegions.COUNT) {
+            if (other == region) continue
+            if (regions[other].seenInLast(cls, l, t, r, b, now, CROSS_REGION_GAP_MS)) return false
+        }
+        return true
+    }
+
+    /**
      * [region] has just run; the scheduler brings it back within [revisitSlots] slots of about
-     * [slotMs] each (one slot more is allowed for the jitter of the frame clock).
+     * [slotMs] each (one slot more is allowed for the jitter of the frame clock, floored at
+     * [MIN_SLOT_MS] so an FPS drop never invalidates a pending confirmation).
      */
     fun expect(region: Int, revisitSlots: Int, slotMs: Long) {
         maxGapMs[region] = gapFor(revisitSlots, slotMs)
     }
 
-    /** Forgets every region's history (app change, failed run, path switch). */
+    /** Forgets every square's history (app change, failed run, path switch). */
     fun reset() {
         for (t in regions) t.reset()
         maxGapMs.fill(TemporalConfirm.MAX_GAP_MS)
     }
 
     companion object {
-        /**
-         * The longest slot interval taken into account: the slowest scan frequency (one frame every
-         * 2 s, ScanFrequency.LOW). A longer pause (a still screen's 4 s rescan) is not a revisit
-         * pace, so it does not stretch the window further.
-         */
+        /** Floor on the slot interval (still-screen pace: 4 FPS = 250 ms) for FPS-drop safety. */
+        const val MIN_SLOT_MS = 250L
+
+        /** Longest slot interval taken into account: ScanFrequency.LOW (2 s). */
         const val MAX_SLOT_MS = 2_000L
+
+        /** Window in which an overlapping neighbour square's last run confirms a weak box. */
+        const val CROSS_REGION_GAP_MS = 1_500L
 
         /** The confirm window for a revisit within [revisitSlots] slots of [slotMs]. Pure. */
         fun gapFor(revisitSlots: Int, slotMs: Long): Long {
-            val slot = slotMs.coerceIn(0L, MAX_SLOT_MS)
+            val slot = slotMs.coerceIn(MIN_SLOT_MS, MAX_SLOT_MS)
             return ((revisitSlots.coerceAtLeast(0) + 1L) * slot).coerceAtLeast(TemporalConfirm.MAX_GAP_MS)
         }
     }
 }
 
 /**
- * 3.5.0 ticket E: the score a grid region reports to [GridScheduler.onResult]. Only a candidate the
- * mask rules would mask ([MaskRules.MASK] from [MaskRules.decide]: class threshold with the 0.60
- * floor, size rule, shape, skin filter) counts, before the temporal check, so a weak box waiting for
- * its second look still makes its region hot and brings it back soon. Until then the raw model
- * score was used, and harmless screens whose boxes the filters drop entered tracking or big-tile
- * mode (tools/eval/benign_eval.py --grid). Primitive field only.
+ * The score a square reports to [GridScheduler.onResult]. Only a candidate the mask rules would
+ * mask ([MaskRules.MASK] from [MaskRules.decide]: class threshold with the 0.45 floor, size rule,
+ * shape, skin filter) counts, before the temporal check, so a weak box waiting for its second look
+ * still makes its square hot and brings it back in 2 slots. Primitive field only.
  */
 class RegionHotScore {
     /** Best counted score since [reset]; 0 when none. */
@@ -268,27 +295,22 @@ class RegionHotScore {
 }
 
 /**
- * 3.5.0: which regions still need a look, and how long a full sweep takes.
+ * 3.6.0: which of the 3 squares still need a look after a screen change, and how long a full
+ * 3-square sweep takes.
  *
- * Coverage: a bit per region, the 8 cells and the 3 big tiles. A strong change of the screen
- * ([markChanged]) sets all of them; an analysed region clears its own bit only. While any bit is set
- * ([pending]) the cascade does not reuse its cached result on a still screen, so after a change
- * every region is analysed once before the 4 s rescan applies (without this a still screen would be
- * analysed only every 4 s, one region at a time). Ticket E: until then a big tile cleared its four
- * cells, so a box across a cell seam (whole only in a big tile) or a box whole only in a cell could
- * wait for the rescans, up to 16.9 s and 32.4 s after a cut.
- *
- * Sweep time: the milliseconds between the start of a sweep and the moment every one of the 11
- * regions has been analysed at least once since, for `[PerfMetrics]`. -1 until a sweep completes.
+ * A strong screen change ([markChanged]) sets all 3 bits; analysing a square ([analysed]) or
+ * verifying its pixels are unchanged since a recent run ([clearRegion]) clears its bit. While any
+ * bit is set ([pending]) the cascade does not reuse the whole-screen still cache and
+ * `ScreenFrameProcessor` finishes the remaining squares even if the screen stops emitting frames.
  *
  * Primitive fields only. Not thread-safe.
  */
 class GridSweep {
-    /** Regions (bit per [GridRegions] region) not analysed since the last strong change. */
+    /** Squares (bit 0..2) not analysed since the last strong change. */
     var dirtyRegions: Int = GridRegions.ALL_MASK
         private set
 
-    /** Duration of the last completed sweep, ms; -1 before the first. */
+    /** Duration of the last completed 3-square sweep, ms; -1 before the first. */
     var lastSweepMs: Long = -1L
         private set
 
@@ -297,8 +319,24 @@ class GridSweep {
 
     val pending: Boolean get() = dirtyRegions != 0
 
+    /** 3.5.8: true while any of the 3 big squares (`b1..b3`) still needs a look during scrolling. */
+    val bigPending: Boolean get() = (dirtyRegions and GridRegions.BIG_MASK) != 0
+
+    fun isDirty(region: Int): Boolean = region in 0 until GridRegions.COUNT && (dirtyRegions and (1 shl region)) != 0
+
     fun markChanged() {
         dirtyRegions = GridRegions.ALL_MASK
+    }
+
+    /** 3.5.8: marks the 8 small high-res squares (`s1..s8`) dirty for post-scroll precision refinement. */
+    fun markSmallDirty() {
+        dirtyRegions = dirtyRegions or GridRegions.SMALL_MASK
+    }
+
+    /** Marks [region] clean because its pixels did not change since its cached run. */
+    fun clearRegion(region: Int) {
+        if (region !in 0 until GridRegions.COUNT) return
+        dirtyRegions = dirtyRegions and (1 shl region).inv()
     }
 
     /** [region] was analysed at [nowMs]. */
@@ -319,7 +357,7 @@ class GridSweep {
         dirtyRegions = 0
     }
 
-    /** Back to the initial state: everything needs a look, no sweep under way. */
+    /** Back to the initial state: all 3 squares need a look, no sweep under way. */
     fun reset() {
         dirtyRegions = GridRegions.ALL_MASK
         seen = 0

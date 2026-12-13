@@ -2,6 +2,7 @@ package com.childsafety.engine
 
 import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.MaskRules
+import com.childsafety.engine.ai.SizeRule
 import com.childsafety.engine.ai.SkinTone
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -37,9 +38,9 @@ class DetectionTuningTest {
             minSkin = -3f, minSkinTorso = Float.NaN, tiles = 0
         ).clamped()
         assertEquals(0f, t.smallBoxBoost, 0f)
-        assertEquals(0.01f, t.smallBoxArea, 0f)
+        assertEquals(SizeRule.SMALL_BOX_AREA, t.smallBoxArea, 0f)
         assertEquals(0f, t.tinyBoxArea, 0f)
-        assertEquals(0.80f, t.tinyBoxMinScore, 0f)
+        assertEquals(SizeRule.TINY_BOX_MIN_SCORE, t.tinyBoxMinScore, 0f)
         assertEquals(0f, t.minSkin, 0f)
         assertEquals(SkinTone.MIN_SKIN_TORSO, t.minSkinTorso, 0f)
         assertEquals(2, t.tiles)

@@ -45,7 +45,8 @@ class ConfigTest(unittest.TestCase):
             cfg(threshold=0.9)
 
     def test_presets(self):
-        self.assertEqual(cfg("3.4.0"), cfg("default"))
+        self.assertEqual(cfg("default")["minMaskScore"], 0.45)
+        self.assertEqual(cfg("3.4.0")["minMaskScore"], 0.60)
         self.assertEqual(cfg("3.3.0")["skinVersion"], "3.2")
         self.assertEqual(cfg("default")["skinVersion"], "3.4")
         old = cfg("3.1.0")
@@ -58,11 +59,12 @@ class DecideTest(unittest.TestCase):
         self.c = cfg()
 
     def test_floor_and_explicit(self):
-        self.assertEqual(ad.decide(3, 0.55, 0.05, 0.9, self.c), "below")  # 0.60 floor over 0.32
+        self.assertEqual(ad.decide(3, 0.44, 0.05, 0.9, self.c), "below")  # 0.45 floor over 0.32
+        self.assertEqual(ad.decide(3, 0.45, 0.05, 0.9, self.c), "mask")   # 0.45 floor met
         self.assertEqual(ad.decide(4, 0.85, 0.0001, 0.0, self.c), "mask")  # explicit >= 0.80, any size/skin
 
     def test_size_huge_shape_skin(self):
-        self.assertEqual(ad.decide(3, 0.70, 0.005, 0.9, self.c), "size")  # small box needs 0.80
+        self.assertEqual(ad.decide(3, 0.50, 0.001, 0.9, self.c), "size")  # small box (< 0.2%) needs 0.55
         self.assertEqual(ad.decide(3, 0.70, 0.40, 0.9, self.c), "huge")
         self.assertEqual(ad.decide(3, 0.70, 0.05, 0.9, self.c, aspect=7), "shape")
         self.assertEqual(ad.decide(3, 0.70, 0.05, 0.9, self.c, aspect=5), "aspect")
@@ -74,8 +76,8 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(ad.decide(16, 0.9, 0.05, 0.9, cfg("3.1.0")), "mask")
 
     def test_weak(self):
-        self.assertTrue(ad.weak(3, 0.70, 0.05, self.c))   # under 0.60 + 0.15
-        self.assertFalse(ad.weak(3, 0.80, 0.05, self.c))
+        self.assertTrue(ad.weak(3, 0.55, 0.05, self.c))   # under 0.45 + 0.15
+        self.assertFalse(ad.weak(3, 0.65, 0.05, self.c))
         self.assertFalse(ad.weak(14, 0.81, 0.05, self.c))
 
 

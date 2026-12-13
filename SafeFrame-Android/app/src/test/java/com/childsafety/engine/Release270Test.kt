@@ -91,8 +91,8 @@ class Release270Test {
         assertFalse(PolicyEngine.isDense(listOf(700_000L, 500_000L), screen, explicit = false)) // two plates, no explicit
         assertTrue(PolicyEngine.isDense(listOf(400_000L, 400_000L, 300_000L), screen, explicit = false))
         assertFalse(PolicyEngine.isDense(listOf(100_000L, 100_000L, 100_000L), screen, explicit = true))
-        assertEquals(0.25f, PolicyEngine.padding(4, nudity = true).first, 1e-6f)
-        assertEquals(0.20f, PolicyEngine.padding(16, nudity = true).first, 1e-6f)
+        assertEquals(0.14f, PolicyEngine.padding(4, nudity = true).first, 1e-6f)
+        assertEquals(0.10f, PolicyEngine.padding(16, nudity = true).first, 1e-6f)
     }
 
     // --- family ---

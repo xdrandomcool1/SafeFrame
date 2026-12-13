@@ -51,16 +51,16 @@ SHIPPED_MODEL = os.path.join(be.MODELS, "safeframe_vision_320.onnx")
 
 # --- configs (DetectionTuning + the built-in 3.2.0 rules) ---
 REMOTE_DEFAULTS = {
-    "smallBoxBoost": 0.20, "smallBoxArea": 0.01, "tinyBoxArea": 0.003, "tinyBoxMinScore": 0.80,
+    "smallBoxBoost": 0.10, "smallBoxArea": 0.002, "tinyBoxArea": 0.0005, "tinyBoxMinScore": 0.65,
     "minSkin": 0.70, "minSkinTorso": 0.70, "tiles": 2, "confirmMargin": 0.15, "maxArea": 0.35,
-    "holdMaxMs": 30000, "ringTolerance": 8, "skinRule": 3, "confirmWindow": 2, "apps": {},
+    "holdMaxMs": 30000, "ringTolerance": 14, "skinRule": 3, "confirmWindow": 2, "apps": {},
 }
-BUILT_IN_DEFAULTS = {"minMaskScore": 0.60, "coveredClasses": False, "tileGeometry": "letterbox", "skinVersion": "3.4"}
+BUILT_IN_DEFAULTS = {"minMaskScore": 0.45, "coveredClasses": False, "tileGeometry": "letterbox", "skinVersion": "3.4"}
 PRESETS = {
     "default": {},
-    "3.4.0": {},
-    "3.3.0": {"skinVersion": "3.2"},
-    "3.2.0": {"tileGeometry": "squash", "skinVersion": "3.2"},
+    "3.4.0": {"minMaskScore": 0.60},
+    "3.3.0": {"minMaskScore": 0.60, "skinVersion": "3.2"},
+    "3.2.0": {"minMaskScore": 0.60, "tileGeometry": "squash", "skinVersion": "3.2"},
     "3.1.0": {"skinRule": 2, "minSkin": 0.20, "minSkinTorso": 0.30, "minMaskScore": 0.0,
               "coveredClasses": True, "tileGeometry": "squash", "skinVersion": "3.2"},
 }

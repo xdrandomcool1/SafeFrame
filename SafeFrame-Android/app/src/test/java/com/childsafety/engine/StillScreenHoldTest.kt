@@ -47,8 +47,13 @@ class StillScreenHoldTest {
         for (t in 1..20) {
             assertEquals(1, m.merge(emptyList(), t * 1_000L, false, ring = ring, blackShare = black).size)
         }
-        ring.value = 124 // within the default tolerance (8)
+        ring.value = 124 // within the default tolerance
         assertEquals(1, m.merge(emptyList(), 21_000, false, ring = ring, blackShare = black).size)
+        // As long as the ring is readable and unchanged, the plate stays well past HOLD_MAX_MS
+        // (never vanishes on a still screen), and still drops at once when content changes.
+        assertEquals(1, m.merge(emptyList(), 300_000, false, ring = ring, blackShare = black).size)
+        ring.value = 50
+        assertEquals(0, m.merge(emptyList(), 300_200, false, ring = ring, blackShare = black).size)
     }
 
     @Test

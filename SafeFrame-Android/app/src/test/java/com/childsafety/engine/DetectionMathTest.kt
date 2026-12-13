@@ -99,12 +99,12 @@ class DetectionMathTest {
     @Test
     fun fpsPolicyBoostsOnMotion() {
         // Still/reading
-        assertEquals(2, SafetyCascadeEngine.recommendedFps(11))
+        assertEquals(4, SafetyCascadeEngine.recommendedFps(11))
         // Settling
-        assertEquals(5, SafetyCascadeEngine.recommendedFps(5))
+        assertEquals(10, SafetyCascadeEngine.recommendedFps(5))
         // Motion: always boosts — 2.12.0 removed the battery-temperature gate
-        assertEquals(8, SafetyCascadeEngine.recommendedFps(0))
+        assertEquals(15, SafetyCascadeEngine.recommendedFps(0))
         // Battery saver / low battery keeps the default rate
-        assertEquals(5, SafetyCascadeEngine.recommendedFps(0, boostAllowed = false))
+        assertEquals(10, SafetyCascadeEngine.recommendedFps(0, boostAllowed = false))
     }
 }

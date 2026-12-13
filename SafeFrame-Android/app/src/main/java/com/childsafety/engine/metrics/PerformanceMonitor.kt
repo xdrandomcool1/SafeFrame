@@ -1,7 +1,9 @@
 package com.childsafety.engine.metrics
 
 import android.content.Context
+import com.childsafety.engine.ai.GridRegions
 import com.childsafety.engine.ai.GridScheduler
+import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.logging.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 data class EngineMetricsSnapshot(
     val currentFps: Float = 0f,
-    val targetFps: Int = 5,
+    val targetFps: Int = SafetyCascadeEngine.FPS_DEFAULT,
     val avgInferenceLatencyMs: Float = 0f,
     val framesProcessedTotal: Long = 0L,
     val framesSkippedNoChange: Long = 0L,
@@ -31,7 +33,7 @@ data class EngineMetricsSnapshot(
     /** 2.7.0: median warm-up of the model, tiles and the thermal state (2.11.0: one model, no choice). */
     val warmupMs: Long = -1L,
     val tilesUsed: Int = 0,
-    val tilesAllowed: Int = 2,
+    val tilesAllowed: Int = GridRegions.COUNT,
     val latencyP90Ms: Long = -1L,
     val thermalStatus: Int = 0,
     val charging: Boolean = false,
@@ -242,10 +244,9 @@ object PerformanceMonitor {
         return m.charging || m.batteryPct <= 0f || m.batteryPct > LOW_BATTERY_PCT
     }
 
-    // Tile state (2.12.0): tiles used on the last frame and tiles the remote config allows.
-    // There is no thermal guard any more — nothing lowers the tile count on heat or slowness.
+    // Tile state: tiles used on the last frame and tiles/squares allowed (3 on the 3-square path).
     @Volatile private var tilesUsed = 0
-    @Volatile private var tilesAllowed = 2
+    @Volatile private var tilesAllowed = GridRegions.COUNT
     @Volatile private var latencyP90Ms = -1L
 
     // Tile reuse counters of the current log window (display only: a lost update from a Proof Room
@@ -254,28 +255,28 @@ object PerformanceMonitor {
     @Volatile private var windowTilesReused = 0
 
     /**
-     * From the detector after every analysed frame (no allocation). [reused]: tiles of this frame
-     * whose candidates were kept instead of running the model (tile reuse, 0 or 1).
+     * From the detector after every analysed frame (no allocation). [reused]: tiles/squares of this
+     * frame whose cached results were kept instead of running the model.
      */
-    fun setTiles(used: Int, allowed: Int, reused: Int = 0) {
+    fun setTiles(used: Int, allowed: Int, reused: Int = 0, considered: Int = used) {
         tilesUsed = used
         tilesAllowed = allowed
-        windowTiles += used
+        windowTiles += considered
         windowTilesReused += reused
     }
 
-    /** [setScheduler] mode of the 3.4.0 tile path (`"scheduler": 0`). */
+    /** [setScheduler] mode of the legacy tile path (`"scheduler": 0`). */
     const val SCHEDULER_OFF = -1
 
-    // 3.5.0: the grid scheduler's state after the last analysed live frame (display only).
+    // 3.6.0: the 3-square scheduler's state after the last analysed live frame (display only).
     @Volatile private var schedulerMode = SCHEDULER_OFF
     @Volatile private var schedulerHot = 0
     @Volatile private var schedulerSweepMs = -1L
 
     /**
      * From the detector after every analysed live frame (no allocation): [mode] is
-     * GridScheduler.MODE_SEARCH / MODE_TRACK / MODE_BIG, or [SCHEDULER_OFF] on the tile path;
-     * [hotCells] the number of hot cells; [sweepMs] the last full sweep over all 11 regions (-1 none).
+     * GridScheduler.MODE_SEARCH / MODE_TRACK, or [SCHEDULER_OFF] on the tile path;
+     * [hotCells] the number of hot squares; [sweepMs] the last full 3-square sweep (-1 none).
      */
     fun setScheduler(mode: Int, hotCells: Int, sweepMs: Long) {
         schedulerMode = mode
@@ -283,14 +284,13 @@ object PerformanceMonitor {
         schedulerSweepMs = sweepMs
     }
 
-    /** "Rács: keres, forró 0, kör 2200ms" or "Rács: ki"; built once per log line. */
+    /** "Rács: keres, forró 0, kör 200ms" or "Rács: ki"; built once per log line. */
     internal fun schedulerSegment(
         mode: Int = schedulerMode, hot: Int = schedulerHot, sweepMs: Long = schedulerSweepMs
     ): String {
         val name = when (mode) {
             GridScheduler.MODE_SEARCH -> "keres"
             GridScheduler.MODE_TRACK -> "követ"
-            GridScheduler.MODE_BIG -> "nagy"
             else -> return "Rács: ki"
         }
         return "Rács: $name, forró $hot, kör ${if (sweepMs >= 0L) "${sweepMs}ms" else "-"}"

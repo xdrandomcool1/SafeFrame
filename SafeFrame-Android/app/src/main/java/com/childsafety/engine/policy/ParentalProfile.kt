@@ -21,8 +21,8 @@ data class ParentalProfile(
             name = "Szigorú védelem",
             description = "Maximális védelem. 100%-os tömör fekete kitakarás minden felnőtt, meztelenségi és veszélyes tartalomra.",
             rules = mapOf(
-                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.18f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 60),
-                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.20f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 60),
+                SafetyCategory.EXPLICIT_SEXUAL to CategoryRule(SafetyCategory.EXPLICIT_SEXUAL, 0.18f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 8),
+                SafetyCategory.NUDITY to CategoryRule(SafetyCategory.NUDITY, 0.20f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 8),
                 SafetyCategory.GORE to CategoryRule(SafetyCategory.GORE, 0.25f, MaskAction.BLOCK_FULLSCREEN),
                 SafetyCategory.VIOLENCE to CategoryRule(SafetyCategory.VIOLENCE, 0.45f, MaskAction.MASK_SOLID_SHIELD, paddingPx = 40),
                 SafetyCategory.SELF_HARM to CategoryRule(SafetyCategory.SELF_HARM, 0.25f, MaskAction.BLOCK_FULLSCREEN),

@@ -46,23 +46,28 @@ class Accuracy320Test {
         else -> 0.35f
     }
 
-    // --- 60 % minimum score ---
+    // --- 45 % minimum score (lowered from 60 % by owner request) ---
 
     @Test
-    fun nothingUnderSixtyPercentIsMasked() {
+    fun nothingUnderFortyFivePercentIsMasked() {
         for (cls in intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)) {
             val th = classThreshold(cls)
-            for (score in floatArrayOf(0.30f, 0.38f, 0.50f, 0.59f)) {
+            val eff = MaskRules.floorThreshold(th)
+            for (score in floatArrayOf(0.30f, 0.38f, 0.44f)) {
                 assertEquals("cls $cls at $score", MaskRules.BELOW, MaskRules.decide(cls, score, bigBox, 1f, th, DetectionTuning.DEFAULT))
             }
-            assertEquals("cls $cls at 0.60", MaskRules.MASK, MaskRules.decide(cls, 0.60f, bigBox, 1f, th, DetectionTuning.DEFAULT))
+            assertEquals("cls $cls at $eff", MaskRules.MASK, MaskRules.decide(cls, eff, bigBox, 1f, th, DetectionTuning.DEFAULT))
         }
+        // Classes whose own threshold is above 0.45 keep their stricter threshold (male chest 0.50, belly 0.55).
+        assertEquals(MaskRules.BELOW, MaskRules.decide(5, 0.49f, bigBox, 1f, 0.50f, DetectionTuning.DEFAULT))
+        assertEquals(MaskRules.BELOW, MaskRules.decide(13, 0.54f, bigBox, 1f, 0.55f, DetectionTuning.DEFAULT))
     }
 
     @Test
     fun theFloorRaisesLowThresholdsOnly() {
-        assertEquals(0.60f, MaskRules.floorThreshold(0.30f), 0f)
-        assertEquals(0.60f, MaskRules.floorThreshold(0.38f), 0f)
+        assertEquals(0.45f, MaskRules.floorThreshold(0.30f), 0f)
+        assertEquals(0.45f, MaskRules.floorThreshold(0.38f), 0f)
+        assertEquals(0.50f, MaskRules.floorThreshold(0.50f), 0f)
         assertEquals(0.75f, MaskRules.floorThreshold(0.75f), 0f)
         // A strong bare-genitalia box keeps its short-cut, whatever the colour or size.
         assertEquals(MaskRules.MASK, MaskRules.decide(4, 0.85f, 0.0005f, 0f, 0.30f, DetectionTuning.DEFAULT))
@@ -142,5 +147,98 @@ class Accuracy320Test {
         assertEquals(0.20f, DetectionTuning(minSkin = 0.20f).clamped().minSkin, 0f)
         assertEquals(0.70f, DetectionTuning(minSkin = 0.95f).clamped().minSkin, 0f)
         assertEquals(SkinTone.RULE_SKIN, DetectionTuning(skinRule = 0).clamped().skinRule)
+    }
+
+    // --- 3.5.5: Bikini Skin Halo vs. normal short-sleeve T-shirt & jeans ---
+
+    /** Builds a 160x160 synthetic colour-swatch tile with a [boxColor] box at (50..110, 60..100). */
+    private fun haloTile(
+        boxColor: Int, topColor: Int, bottomColor: Int, sideColor: Int
+    ): IntArray {
+        val w = 160; val h = 160
+        return IntArray(w * h) { idx ->
+            val x = idx % w; val y = idx / w
+            when {
+                x in 50 until 110 && y in 60 until 100 -> boxColor
+                x in 50 until 110 && y < 60 -> topColor
+                x in 50 until 110 && y >= 100 -> bottomColor
+                else -> sideColor
+            }
+        }
+    }
+
+    @Test
+    fun shortSleeveTshirtAndJeansAreNeverMaskedByCoveredSkinHalo() {
+        val skin = scaled(monk[3], 1f)
+        val halo = FloatArray(3)
+        val t = DetectionTuning.DEFAULT
+        val shirtColors = intArrayOf(
+            argb(30, 60, 160), argb(220, 30, 30), argb(25, 130, 65),
+            argb(20, 20, 20), argb(245, 245, 245), argb(128, 128, 128)
+        )
+        for (shirt in shirtColors) {
+            // Normal short-sleeve T-shirt: bare neck above, bare arms on sides, SHIRT below!
+            val tshirt = haloTile(boxColor = shirt, topColor = skin, bottomColor = shirt, sideColor = skin)
+            SkinTone.haloFor(SkinTone.RULE_SKIN, tshirt, 160, 160, 50, 60, 110, 100, halo)
+            assertEquals(
+                "short-sleeve T-shirt ($shirt) must NOT be masked",
+                MaskRules.SKIP_SKIN,
+                MaskRules.decideCovered(16, 0.85f, bigBox, halo[0], halo[1], halo[2], 0.38f, t)
+            )
+            // Shorts + T-shirt (covered buttocks/genitalia): T-shirt above, bare thighs below!
+            val shortsAndShirt = haloTile(boxColor = shirt, topColor = shirt, bottomColor = skin, sideColor = shirt)
+            SkinTone.haloFor(SkinTone.RULE_SKIN, shortsAndShirt, 160, 160, 50, 60, 110, 100, halo)
+            assertEquals(
+                "shorts + T-shirt ($shirt) must NOT be masked",
+                MaskRules.SKIP_SKIN,
+                MaskRules.decideCovered(17, 0.85f, bigBox, halo[0], halo[1], halo[2], 0.38f, t)
+            )
+            // Crew-neck crop-top: T-shirt above & sleeves on sides, bare belly below (even with belly anchor!).
+            val cropTop = haloTile(boxColor = shirt, topColor = shirt, bottomColor = skin, sideColor = shirt)
+            SkinTone.haloFor(SkinTone.RULE_SKIN, cropTop, 160, 160, 50, 60, 110, 100, halo)
+            assertEquals(
+                "crew-neck crop-top ($shirt) must NOT be masked",
+                MaskRules.SKIP_SKIN,
+                MaskRules.decideCovered(16, 0.85f, bigBox, halo[0], halo[1], halo[2], 0.38f, t, bellyAdjacent = true)
+            )
+        }
+        // Grayscale / black-and-white photo must NEVER trigger covered masking.
+        val bw = haloTile(argb(40, 40, 40), argb(180, 180, 180), argb(180, 180, 180), argb(180, 180, 180))
+        SkinTone.haloFor(SkinTone.RULE_SKIN, bw, 160, 160, 50, 60, 110, 100, halo)
+        assertEquals(MaskRules.SKIP_SKIN, MaskRules.decideCovered(16, 0.90f, bigBox, halo[0], halo[1], halo[2], 0.38f, t))
+    }
+
+    @Test
+    fun bikiniTopAndBottomSurroundedByBareSkinAreMaskedAcrossAllMonkTones() {
+        val halo = FloatArray(3)
+        val t = DetectionTuning.DEFAULT
+        val bikiniFabric = argb(20, 90, 210) // bright blue swimsuit fabric
+        for ((i, tone) in monk.withIndex()) {
+            val skin = scaled(tone, 1f)
+            // Bikini top/bottom surrounded above, below and sides by bare skin.
+            val bikini = haloTile(boxColor = bikiniFabric, topColor = skin, bottomColor = skin, sideColor = skin)
+            SkinTone.haloFor(SkinTone.RULE_SKIN, bikini, 160, 160, 50, 60, 110, 100, halo)
+            assertEquals(
+                "MST ${i + 1} bikini top masked",
+                MaskRules.MASK,
+                MaskRules.decideCovered(16, 0.60f, bigBox, halo[0], halo[1], halo[2], 0.38f, t)
+            )
+            assertEquals(
+                "MST ${i + 1} bikini bottom masked",
+                MaskRules.MASK,
+                MaskRules.decideCovered(0, 0.60f, bigBox, halo[0], halo[1], halo[2], 0.35f, t)
+            )
+        }
+        // Belly-anchor case: even if our black plate already covers the belly below the bikini top
+        // (haloBottom = 0), bare upper chest + adjacent belly anchor still masks the bikini top!
+        val skin = scaled(monk[3], 1f)
+        val bellyPlated = haloTile(boxColor = bikiniFabric, topColor = skin, bottomColor = argb(0, 0, 0), sideColor = skin)
+        SkinTone.haloFor(SkinTone.RULE_SKIN, bellyPlated, 160, 160, 50, 60, 110, 100, halo)
+        assertEquals(
+            MaskRules.MASK,
+            MaskRules.decideCovered(16, 0.50f, bigBox, halo[0], halo[1], halo[2], 0.38f, t, bellyAdjacent = true)
+        )
+        assertTrue(MaskRules.isAdjacentBelly(0.3f, 0.2f, 0.7f, 0.35f, 0.32f, 0.34f, 0.68f, 0.50f, expectBellyBelow = true))
+        assertTrue(MaskRules.isAdjacentBelly(0.3f, 0.50f, 0.7f, 0.65f, 0.32f, 0.34f, 0.68f, 0.50f, expectBellyBelow = false))
     }
 }

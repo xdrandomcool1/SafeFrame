@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.CascadeEvaluationResult
+import com.childsafety.engine.ai.ChangeDetector
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
 
@@ -53,9 +54,9 @@ class PolicyEngine(
 
     companion object {
         // Grace windows: how long masks / full-screen blocks stay latched when detections
-        // stop or inference fails. Long enough to cover model dropouts, short enough to
-        // release shortly after content is genuinely gone.
-        private const val MASK_GRACE_MS = 1000L
+        // stop or inference fails. PlateMemory already holds genuine still-screen plates;
+        // 450 ms bridges brief dropouts without keeping ghost plates stuck after a scroll.
+        private const val MASK_GRACE_MS = 450L
         private const val BLOCK_GRACE_MS = 1000L
         private const val INFERENCE_FAILURE_GRACE_MS = 5000L
 
@@ -90,16 +91,66 @@ class PolicyEngine(
         }
 
         /**
-         * 2.8.0: the merge gap (12 dp) as a share of the screen's shorter side, so the policy stays
-         * free of a Context/density read. ~32 px on a 1080-wide phone, i.e. the 12 dp of a 2.75x screen.
+         * 3.5.6: actual non-overlapping share of the display covered by [regions] (`0f..1f`),
+         * sampled on a 16x32 coarse grid (zero allocation). Stacked / overlapping plates never
+         * double-count toward the full-screen dense cover threshold.
          */
-        const val MERGE_GAP_SHARE = 0.03f
+        internal fun unionCoverage(
+            regions: List<ResolvedMaskRegion>,
+            screenWidth: Int,
+            screenHeight: Int
+        ): Float {
+            if (regions.isEmpty() || screenWidth <= 0 || screenHeight <= 0) return 0f
+            val cols = 16
+            val rows = 32
+            var covered = 0
+            for (r in 0 until rows) {
+                val y = ((2 * r + 1) * screenHeight) / (2 * rows)
+                for (c in 0 until cols) {
+                    val x = ((2 * c + 1) * screenWidth) / (2 * cols)
+                    for (i in regions.indices) {
+                        val b = regions[i].screenBounds
+                        if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) {
+                            covered++
+                            break
+                        }
+                    }
+                }
+            }
+            return covered.toFloat() / (cols * rows)
+        }
 
-        /** Extra margin around a box (share of its side, min, max): bare genitalia/anus get more. */
+        /**
+         * Tight merge gap (~13 px on a 1080-wide phone): merges split boxes on the same object
+         * while keeping adjacent thumbnails/people as separate crisp black plates.
+         */
+        const val MERGE_GAP_SHARE = 0.012f
+
+        /** 3.5.8: scroll/motion mode caps plates to fewer, larger merged shields for rapid coverage. */
+        const val SCROLL_MAX_REGIONS = 6
+        /** 3.5.8: generous merge gap (~70 px on 1080p) to fuse adjacent boxes while scrolling. */
+        const val SCROLL_MERGE_GAP_SHARE = 0.065f
+        /** 3.5.8: minimum extra pixel edge cushion added to moving/scrolling shields. */
+        const val SCROLL_EXTRA_PADDING_PX = 16
+        /** 3.5.8: slightly higher union cap while scrolling so big shields don't trigger full-screen cover needlessly. */
+        const val SCROLL_DENSE_COVERAGE = 0.72f
+
+        /**
+         * 3.5.8: generous motion/scroll padding (wider vertically along scroll travel so fast-moving
+         * explicit content cannot slip out from under a plate between frames).
+         */
+        fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.24f).coerceIn(0.032f, 0.095f)
+        fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.34f).coerceIn(0.042f, 0.135f)
+
+        /**
+         * 3.5.5: tight proportional margin around a detected box (share of its side, min, max).
+         * Keeps plates dead-centre and crisp even on 1/8-screen thumbnails instead of inflating
+         * small detections by hundreds of fixed pixels.
+         */
         fun padding(classId: Int, nudity: Boolean): Triple<Float, Float, Float> = when {
-            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> Triple(0.25f, 0.03f, 0.10f)
-            nudity -> Triple(0.20f, 0.02f, 0.08f)
-            else -> Triple(0.12f, 0.02f, 0.06f)
+            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> Triple(0.14f, 0.006f, 0.045f)
+            nudity -> Triple(0.10f, 0.004f, 0.035f)
+            else -> Triple(0.08f, 0.004f, 0.03f)
         }
     }
 
@@ -121,11 +172,42 @@ class PolicyEngine(
          */
         mapping: CaptureMapping? = null
     ): PolicyDecision {
-        if (evaluation.frameSkippedDueToNoChange) {
+        if (evaluation.frameSkippedDueToNoChange && !evaluation.modeRefined) {
+            val now = System.currentTimeMillis()
+            // 3.5.7: only refresh the anti-flicker grace latch when detections are ACTUALLY still
+            // held (e.g. by PlateMemory on a still screen). When the last real scan already dropped
+            // the old boxes (detections is empty), do NOT keep extending stale plates for 4-5 s!
+            if (lastDecision.isFullScreenBlocked) {
+                lastBlockTimestamp = now
+                return lastDecision
+            }
+            if (lastDecision.regionsToMask.isNotEmpty()) {
+                if (evaluation.detections.isNotEmpty()) {
+                    lastMaskTimestamp = now
+                    return lastDecision
+                }
+                if ((now - lastMaskTimestamp) < MASK_GRACE_MS) {
+                    return lastDecision
+                }
+                val safeDecision = PolicyDecision(
+                    isFullScreenBlocked = false,
+                    regionsToMask = emptyList(),
+                    triggerCategory = null,
+                    highestConfidence = 0f
+                )
+                lastDecision = safeDecision
+                return safeDecision
+            }
             return lastDecision
         }
 
         val now0 = System.currentTimeMillis()
+
+        // 3.5.7: on a fast swipe / scene cut, never carry the previous scene's grace latch across
+        // into the new scene (old plates must clear immediately so new content is scanned cleanly).
+        if (evaluation.sceneCut && !evaluation.inferenceFailed) {
+            lastMaskTimestamp = 0L
+        }
 
         // Fail-closed: when the AI itself failed (model missing, ONNX error), do NOT
         // evaluate this frame as safe. Hold the previous decision; if nothing is masked
@@ -186,7 +268,10 @@ class PolicyEngine(
         if (activeDetections.isNotEmpty()) {
             lastMaskTimestamp = now
 
-            val candidateRegions = mutableListOf<ResolvedMaskRegion>()
+            // 3.5.8: split detections into motionless (precise small stacked boxes, up to 28) vs
+            // scrolling/locally moving (fewer, larger merged protective shields, up to 6).
+            val stillCandidates = mutableListOf<ResolvedMaskRegion>()
+            val movingCandidates = mutableListOf<ResolvedMaskRegion>()
             var triggerCategory: SafetyCategory? = null
             var maxConfidence = 0f
 
@@ -210,108 +295,135 @@ class PolicyEngine(
                 }
 
                 val frameBox = detection.boundingBox
-                val box = if (mapping == null) frameBox else RectF(
-                    mapping.displayX(frameBox.left), mapping.displayY(frameBox.top),
-                    mapping.displayX(frameBox.right), mapping.displayY(frameBox.bottom)
+                val box = if (mapping == null) frameBox else RectF().apply {
+                    left = mapping.displayX(frameBox.left); top = mapping.displayY(frameBox.top)
+                    right = mapping.displayX(frameBox.right); bottom = mapping.displayY(frameBox.bottom)
+                }
+                val boxW = (box.right - box.left).coerceAtLeast(0f)
+                val boxH = (box.bottom - box.top).coerceAtLeast(0f)
+                val boxMoving = evaluation.scrollMode || ChangeDetector.isRegionMoving(
+                    evaluation.movingBlockMask, frameBox.left, frameBox.top, frameBox.right, frameBox.bottom
                 )
-                // 2.7.0: bare genitalia/anus get a wider margin (25 %, up to 10 % of the screen),
-                // so an edge never shows next to the plate while the content moves.
-                val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
-                val (share, minPad, maxPad) = padding(detection.classId, nudity)
-                val padX = (box.width() * share).coerceIn(minPad, maxPad)
-                val padY = (box.height() * share).coerceIn(minPad, maxPad)
-                val expandedBox = RectF(
-                    (box.left - padX).coerceIn(0f, 1f),
-                    (box.top - padY).coerceIn(0f, 1f),
-                    (box.right + padX).coerceIn(0f, 1f),
-                    (box.bottom + padY).coerceIn(0f, 1f)
-                )
+                val padX: Float
+                val padY: Float
+                val extraPx: Int
+                if (boxMoving) {
+                    padX = scrollPadX(boxW)
+                    padY = scrollPadY(boxH)
+                    extraPx = maxOf(rule.paddingPx, SCROLL_EXTRA_PADDING_PX)
+                } else {
+                    val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
+                    val (share, minPad, maxPad) = padding(detection.classId, nudity)
+                    padX = (boxW * share).coerceIn(minPad, maxPad)
+                    padY = (boxH * share).coerceIn(minPad, maxPad)
+                    extraPx = rule.paddingPx
+                }
+                val expandedBox = RectF().apply {
+                    left = (box.left - padX).coerceIn(0f, 1f)
+                    top = (box.top - padY).coerceIn(0f, 1f)
+                    right = (box.right + padX).coerceIn(0f, 1f)
+                    bottom = (box.bottom + padY).coerceIn(0f, 1f)
+                }
 
                 val screenRect = CoordinateTransformer.mapNormalizedToScreen(
                     normalizedBox = expandedBox,
                     screenWidth = screenWidth,
                     screenHeight = screenHeight,
-                    paddingPx = rule.paddingPx
+                    paddingPx = extraPx
                 )
 
-                candidateRegions.add(
-                    ResolvedMaskRegion(
-                        category = detection.category,
-                        action = rule.action,
-                        screenBounds = screenRect,
-                        confidence = detection.confidence,
-                        classId = detection.classId,
-                        skin = detection.skin,
-                        threshold = detection.threshold
-                    )
+                val resolved = ResolvedMaskRegion(
+                    category = detection.category,
+                    action = rule.action,
+                    screenBounds = screenRect,
+                    confidence = detection.confidence,
+                    classId = detection.classId,
+                    skin = detection.skin,
+                    threshold = detection.threshold
                 )
+                if (boxMoving) movingCandidates.add(resolved) else stillCandidates.add(resolved)
             }
 
-            // Deterministic spatial sorting before deduplication ensures identical merge behavior every single frame
-            candidateRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+            val screenArea = screenWidth.toLong() * screenHeight
+            val cappedScreenArea = if (screenArea <= Int.MAX_VALUE) screenArea.toInt() else Int.MAX_VALUE
 
-            // Clean Deduplication: Only merge masks that physically overlap on the same anatomical feature
-            // Keeps distinct items (e.g. bikini top, belly, bikini bottom) separated into multiple crisp boxes
-            val distinctRegions = mutableListOf<ResolvedMaskRegion>()
-            for (region in candidateRegions) {
-                val existingIndex = distinctRegions.indexOfFirst { existing ->
-                    val iou = computeIoU(existing.screenBounds, region.screenBounds)
-                    val interArea = computeIntersectionArea(existing.screenBounds, region.screenBounds)
-                    val minArea = minOf(
-                        existing.screenBounds.width().toLong() * existing.screenBounds.height(),
-                        region.screenBounds.width().toLong() * region.screenBounds.height()
-                    )
-                    val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
-                    iou > 0.35f || overlapRatio > 0.55f
+            // 1) Motionless regions: precise small stacked boxes (3.5.6/3.5.7 mode, up to 28 plates).
+            val stillFinal = if (stillCandidates.isEmpty()) {
+                emptyList()
+            } else {
+                stillCandidates.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                val distinctStill = mutableListOf<ResolvedMaskRegion>()
+                for (region in stillCandidates) {
+                    val existingIndex = distinctStill.indexOfFirst { existing ->
+                        val iou = computeIoU(existing.screenBounds, region.screenBounds)
+                        val interArea = computeIntersectionArea(existing.screenBounds, region.screenBounds)
+                        val minArea = minOf(
+                            (existing.screenBounds.right - existing.screenBounds.left).coerceAtLeast(0).toLong() *
+                                (existing.screenBounds.bottom - existing.screenBounds.top).coerceAtLeast(0),
+                            (region.screenBounds.right - region.screenBounds.left).coerceAtLeast(0).toLong() *
+                                (region.screenBounds.bottom - region.screenBounds.top).coerceAtLeast(0)
+                        )
+                        val overlapRatio = if (minArea > 0) interArea.toFloat() / minArea.toFloat() else 0f
+                        iou > 0.65f || overlapRatio > 0.80f
+                    }
+
+                    if (existingIndex >= 0) {
+                        val existing = distinctStill[existingIndex]
+                        val mergedBounds = Rect().apply {
+                            left = minOf(existing.screenBounds.left, region.screenBounds.left)
+                            top = minOf(existing.screenBounds.top, region.screenBounds.top)
+                            right = maxOf(existing.screenBounds.right, region.screenBounds.right)
+                            bottom = maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
+                        }
+                        distinctStill[existingIndex] = existing.copy(
+                            screenBounds = mergedBounds,
+                            confidence = maxOf(existing.confidence, region.confidence),
+                            classId = if (region.confidence > existing.confidence) region.classId else existing.classId,
+                            skin = if (region.confidence > existing.confidence) region.skin else existing.skin,
+                            threshold = if (region.confidence > existing.confidence) region.threshold else existing.threshold
+                        )
+                    } else {
+                        distinctStill.add(region)
+                    }
                 }
-
-                if (existingIndex >= 0) {
-                    val existing = distinctRegions[existingIndex]
-                    val mergedBounds = Rect(
-                        minOf(existing.screenBounds.left, region.screenBounds.left),
-                        minOf(existing.screenBounds.top, region.screenBounds.top),
-                        maxOf(existing.screenBounds.right, region.screenBounds.right),
-                        maxOf(existing.screenBounds.bottom, region.screenBounds.bottom)
-                    )
-                    distinctRegions[existingIndex] = existing.copy(
-                        screenBounds = mergedBounds,
-                        confidence = maxOf(existing.confidence, region.confidence),
-                        // The label follows the strongest detection: its class, skin and threshold.
-                        classId = if (region.confidence > existing.confidence) region.classId else existing.classId,
-                        skin = if (region.confidence > existing.confidence) region.skin else existing.skin,
-                        threshold = if (region.confidence > existing.confidence) region.threshold else existing.threshold
+                distinctStill.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                if (distinctStill.size > MaskMerge.MAX_REGIONS) {
+                    MaskMerge.merge(
+                        regions = distinctStill,
+                        maxRegions = MaskMerge.MAX_REGIONS,
+                        gapPx = (minOf(screenWidth, screenHeight) * MERGE_GAP_SHARE).toInt(),
+                        screenArea = cappedScreenArea
                     )
                 } else {
-                    distinctRegions.add(region)
+                    distinctStill
                 }
             }
 
-            // Deterministic spatial sorting (top-to-bottom, left-to-right) prevents index oscillation across frames
-            distinctRegions.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+            // 2) Scrolling / locally moving regions: fewer, larger merged protective shields (max 6).
+            val movingFinal = if (movingCandidates.isEmpty()) {
+                emptyList()
+            } else {
+                movingCandidates.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                MaskMerge.merge(
+                    regions = movingCandidates,
+                    maxRegions = SCROLL_MAX_REGIONS,
+                    gapPx = (minOf(screenWidth, screenHeight) * SCROLL_MERGE_GAP_SHARE).toInt(),
+                    screenArea = cappedScreenArea
+                )
+            }
 
-            // 2.8.0 (idea 77): a frame can carry up to 60 detections and every plate is its own
-            // window. Neighbouring regions merge here, on this (worker) thread, before any window
-            // exists, and never more than MaskMerge.MAX_REGIONS survive.
-            val screenArea = screenWidth.toLong() * screenHeight
-            val mergedRegions = MaskMerge.merge(
-                regions = distinctRegions,
-                maxRegions = MaskMerge.MAX_REGIONS,
-                gapPx = (minOf(screenWidth, screenHeight) * MERGE_GAP_SHARE).toInt(),
-                screenArea = if (screenArea <= Int.MAX_VALUE) screenArea.toInt() else Int.MAX_VALUE
-            )
+            val finalRegions = when {
+                movingFinal.isEmpty() -> stillFinal
+                stillFinal.isEmpty() -> movingFinal
+                else -> (stillFinal + movingFinal).sortedWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+            }
 
-            // 2.7.0: most of the screen covered anyway: one full cover instead of a patchwork.
-            // 2.8.0: checked on the merged list as well as on the detections themselves, so the
-            // >50 % case keeps turning into the full-screen cover (merging alone would reduce it to
-            // one calm plate, which is what a two-detection frame should get).
-            val explicit = mergedRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL } ||
-                distinctRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL }
-            val mergedAreas = mergedRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() }
-            val dense = isDense(mergedAreas, screenArea, explicit) || isDense(
-                distinctRegions.map { it.screenBounds.width().toLong() * it.screenBounds.height() },
-                screenArea,
-                explicit
-            )
+            // True union coverage (never double-counts stacked plates): switch to one full-screen
+            // cover only when the actual covered display area exceeds 65 % (72 % during scroll).
+            val explicit = finalRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL }
+            val unionShare = unionCoverage(finalRegions, screenWidth, screenHeight)
+            val denseThreshold = if (evaluation.scrollMode) SCROLL_DENSE_COVERAGE else 0.65f
+            val dense = (finalRegions.size >= 3 || explicit) && unionShare > denseThreshold
             if (dense) {
                 lastBlockTimestamp = now
                 val fullDecision = PolicyDecision(
@@ -326,7 +438,7 @@ class PolicyEngine(
 
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
-                regionsToMask = mergedRegions,
+                regionsToMask = finalRegions,
                 triggerCategory = triggerCategory,
                 highestConfidence = maxConfidence
             )
@@ -382,8 +494,8 @@ class PolicyEngine(
 
         if (interLeft >= interRight || interTop >= interBottom) return 0f
         val intersectionArea = (interRight - interLeft).toLong() * (interBottom - interTop)
-        val area1 = r1.width().toLong() * r1.height()
-        val area2 = r2.width().toLong() * r2.height()
+        val area1 = (r1.right - r1.left).coerceAtLeast(0).toLong() * (r1.bottom - r1.top).coerceAtLeast(0)
+        val area2 = (r2.right - r2.left).coerceAtLeast(0).toLong() * (r2.bottom - r2.top).coerceAtLeast(0)
         val unionArea = area1 + area2 - intersectionArea
         return if (unionArea > 0) intersectionArea.toFloat() / unionArea.toFloat() else 0f
     }

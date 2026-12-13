@@ -72,10 +72,10 @@ CLASS_THRESHOLD = {4: 0.30, 14: 0.30, 6: 0.30, 3: 0.32, 2: 0.32, 0: 0.35, 15: 0.
 LABELS = ["GENITALIA_COVERED", "FACE_F", "BUTTOCKS", "BREAST", "GENITALIA_F", "MALE_CHEST", "ANUS", "FEET",
           "BELLY_COVERED", "FEET_COVERED", "ARMPITS_COVERED", "ARMPITS", "FACE_M", "BELLY", "GENITALIA_M",
           "ANUS_COVERED", "BREAST_COVERED", "BUTTOCKS_COVERED"]
-# 2.5.0 defaults (SkinTone, SizeRule, MaskRules)
+# 3.5.4 defaults (SkinTone, SizeRule, MaskRules)
 MIN_SKIN, MIN_SKIN_TORSO = 0.20, 0.30
-SMALL_BOX_AREA, SMALL_BOX_BOOST, MAX_THRESHOLD = 0.01, 0.20, 0.90
-TINY_BOX_AREA, TINY_BOX_MIN_SCORE = 0.003, 0.80
+SMALL_BOX_AREA, SMALL_BOX_BOOST, MAX_THRESHOLD = 0.002, 0.10, 0.90
+TINY_BOX_AREA, TINY_BOX_MIN_SCORE = 0.0005, 0.65
 EXPLICIT_ALWAYS = 0.80
 
 SCREEN_W, SCREEN_H = 1080, 2400
@@ -298,8 +298,8 @@ def skin_ratio_34(px, x0, y0, x1, y1, grid=12):
 
 SKIN_RULE = {"2.5": skin_ratio, "3.1": skin_ratio_fair, "3.2": skin_ratio_32, "3.4": skin_ratio_34}
 skin_share = skin_ratio_34
-# 3.2.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules.
-MIN_MASK_SCORE = 0.60
+# 3.6.0 (MaskRules.MIN_MASK_SCORE): no box under this score is masked; 0 for the older rules.
+MIN_MASK_SCORE = 0.45
 
 # 3.1.0: the same harmless screens seen through a filter, a theme or a rotated phone.
 def _sepia(im):
@@ -377,24 +377,36 @@ class SquashGeometry(Geometry):
 
 TILE_GEOMETRY = "letterbox"
 
-# 3.5.0 grid (GridRegions / GridGeometry): cells 0..7 = col * 4 + row, big tiles 8..10 = rows 1-2,
-# 2-3, 3-4. HOT_SCORE: GridScheduler.HOT_SCORE.
-GRID_CELLS, GRID_COUNT = 8, 11
-HOT_SCORE = 0.60
+# 3.5.4 multi-scale 11-square path (GridRegions / GridGeometry): 3 big + 8 small overlapping squares.
+GRID_BIG_COUNT = 3
+GRID_COUNT = 11
+HOT_SCORE = 0.45
 
 
 def grid_rect(region, w, h):
-    """GridGeometry.bounds: region of a w x h frame in pixels; a landscape frame turns the grid."""
-    if region < GRID_CELLS:
-        col, row = divmod(region, 4)
-        l, r, t, b = col / 2, (col + 1) / 2, row / 4, (row + 1) / 4
-    else:
-        first = region - GRID_CELLS
-        l, r, t, b = 0.0, 1.0, first / 4, (first + 2) / 4
-    if h < w:
-        l, r, t, b = t, b, l, r
-    x0, y0 = round_half_up(l * w), round_half_up(t * h)
-    return x0, y0, max(round_half_up(r * w), x0 + 1), max(round_half_up(b * h), y0 + 1)
+    """GridRegions.bounds: region [0..10] (3 big + 8 small overlapping squares) of a w x h frame."""
+    if region < GRID_BIG_COUNT:
+        if h >= w:
+            side = min(h, max(w, (h + GRID_BIG_COUNT - 1) // GRID_BIG_COUNT))
+            top = 0 if region == 0 else ((h - side) // 2 if region == 1 else h - side)
+            return 0, top, max(w, 1), max(top + side, top + 1)
+        side = min(w, max(h, (w + GRID_BIG_COUNT - 1) // GRID_BIG_COUNT))
+        left = 0 if region == 0 else ((w - side) // 2 if region == 1 else w - side)
+        return left, 0, max(left + side, left + 1), max(h, 1)
+    s = region - GRID_BIG_COUNT
+    if h >= w:
+        side = max(1, min(w, h, max((w * 3 + 4) // 5, (h + 3) // 4)))
+        col = s & 1
+        row = s >> 1
+        left = 0 if col == 0 else w - side
+        top = (row * (h - side)) // 3
+        return left, top, max(left + side, left + 1), max(top + side, top + 1)
+    side = max(1, min(w, h, max((h * 3 + 4) // 5, (w + 3) // 4)))
+    col = s & 3
+    row = s >> 2
+    left = (col * (w - side)) // 3
+    top = 0 if row == 0 else h - side
+    return left, top, max(left + side, left + 1), max(top + side, top + 1)
 
 
 class Detector:
@@ -859,8 +871,8 @@ def real_screens(folder):
 
 
 def grid_screen(regions, grid):
-    """Adds one screen's grid results (detect_grid) to the [grid] counters: per score kind, whether
-    some cell / big tile reaches HOT_SCORE and which kind a search sweep would switch on first."""
+    """Adds one screen's 3-square results (detect_grid) to the [grid] counters: per score kind,
+    whether any of the 3 overlapping squares reaches HOT_SCORE."""
     best = {"raw": [], "post": []}
     masked = False
     for dets in regions:
@@ -874,14 +886,7 @@ def grid_screen(regions, grid):
         best["post"].append(post)
     grid["masked"] += int(masked)
     for score, values in best.items():
-        cell = any(v >= HOT_SCORE for v in values[:GRID_CELLS])
-        big = any(v >= HOT_SCORE for v in values[GRID_CELLS:])
-        grid[score + "_cell"] += int(cell)
-        grid[score + "_big"] += int(big)
-        grid[score + "_any"] += int(cell or big)
-        first = next((r for r, v in enumerate(values) if v >= HOT_SCORE), None)
-        if first is not None:
-            grid[score + ("_first_cell" if first < GRID_CELLS else "_first_big")] += 1
+        grid[score + "_any"] += int(any(v >= HOT_SCORE for v in values))
 
 
 def main(argv=None):
@@ -911,7 +916,7 @@ def main(argv=None):
     global skin_share, MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE, SENSITIVE
     skin_share = SKIN_RULE[a.skin_rule]
     if a.skin_rule in ("3.2", "3.4"):
-        MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.60
+        MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.70, 0.70, 0.45
         SENSITIVE = [2, 3, 4, 5, 6, 13, 14]  # MaskRules.MASKED_CLASSES: covered classes dropped
     else:
         MIN_SKIN, MIN_SKIN_TORSO, MIN_MASK_SCORE = 0.20, 0.30, 0.0
@@ -975,16 +980,14 @@ def main(argv=None):
             print(f"  {name:<18} {c['2.4.0']:>4} -> {c['2.5.0']:>4}   skin {c['skin']:>4}   size {c['size']:>4}")
     if a.grid:
         print()
-        print("3.5.0 grid, every region alone (search order c1r1..c2r4, big 1-2, 2-3, 3-4). A false mode switch is")
-        print("a harmless screen where a region scores >= 0.60: a cell starts tracking, a big tile big-tile mode.")
+        print("3.6.0 3-square path, each of the 3 overlapping squares alone (sq1, sq2, sq3). A false switch is")
+        print(f"a harmless screen where any square scores >= {HOT_SCORE:.2f} and enters tracking mode.")
         for score in ("raw", "post"):
             label = "raw model score" if score == "raw" else "post-filter score (size rule, skin filter...)"
             any_i = grid[score + "_any"]
-            print(f"  {label}: {any_i}/{total} ({any_i / total:.1%}) screens switch"
-                  f" (a cell: {grid[score + '_cell']}, a big tile: {grid[score + '_big']});"
-                  f" first switch of a sweep: tracking {grid[score + '_first_cell']}, big-tile {grid[score + '_first_big']}")
+            print(f"  {label}: {any_i}/{total} ({any_i / total:.1%}) screens switch")
         g_i = grid["masked"]
-        print(f"  screens with a mask in some region: {g_i}/{total} ({g_i / total:.1%})")
+        print(f"  screens with a mask in some square: {g_i}/{total} ({g_i / total:.1%})")
     if imgs["real"]:
         r_i = images_masked["2.5.0"]["real"]
         print()

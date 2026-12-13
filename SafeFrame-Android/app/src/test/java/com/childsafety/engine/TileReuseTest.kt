@@ -107,11 +107,24 @@ class TileReuseTest {
         d.evaluatePixels(content)
         d.markAnalysed(0)
         d.evaluatePixels(content)
-        assertTrue(d.changedSince(5, 0f, 0f, 1f, 1f))
+        assertTrue(d.changedSince(99, 0f, 0f, 1f, 1f))
         // A region outside the frame has nothing to compare: it never counts as unchanged.
         assertTrue(d.changedSince(0, 1.5f, 0f, 2f, 1f))
         // A still region of the frame is unchanged.
         assertFalse(d.changedSince(0, 0.25f, 0.25f, 0.75f, 0.75f))
+    }
+
+    @Test
+    fun allElevenMultiScaleSquaresHaveIndependentKeyframes() {
+        val d = ChangeDetector()
+        d.evaluatePixels(content)
+        for (r in 0 until ChangeDetector.LANES) d.markAnalysed(r)
+        d.evaluatePixels(topMoved(37))
+        // Only the top half moved: big top (0) & small top-left (3) changed; big bottom (2) & small bottom-right (10) did not.
+        assertTrue(d.changedSince(0, 0f, 0f, 1f, 0.45f))
+        assertTrue(d.changedSince(3, 0f, 0f, 0.6f, 0.27f))
+        assertFalse(d.changedSince(2, 0f, 0.55f, 1f, 1f))
+        assertFalse(d.changedSince(10, 0.4f, 0.73f, 1f, 1f))
     }
 
     @Test

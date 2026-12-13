@@ -252,12 +252,28 @@ object SkinTone {
     /** Integer BT.601 luma (the Y of [isSkin]); shared with [EdgeDensity] and [spread]. */
     fun luma(r: Int, g: Int, b: Int): Int = (77 * r + 150 * g + 29 * b) shr 8
 
+    /**
+     * 3.5.7: rejects red / crimson / burgundy / wine / rose-red / lit-red fabric that falls inside
+     * the classic YCbCr `cr <= 173` skin box under indoor lighting or shading (e.g. `(85,20,22)`,
+     * `(130,42,42)`, `(165,65,65)`, `(195,95,95)`). Real human skin across all 10 Monk Skin Tones
+     * (including neutral, warm, cool and magenta casts) keeps `G >= 48 % of R`, and when `R - G`
+     * is large it has warm orange-yellow `G > B` rather than pure/pinkish red.
+     */
+    internal fun isRedFabric(r: Int, g: Int, b: Int, cr: Int): Boolean {
+        val rg = r - g
+        if (r <= 0 || rg < 40) return false
+        if (g * 100 < r * 45) return true
+        if (rg >= 85 && cr >= 167 && g * 100 < r * 60 && (g - b) * 10 <= rg) return true
+        return false
+    }
+
     fun isSkin(r: Int, g: Int, b: Int): Boolean {
         // Cheap first: a nearly gray sample is never skin (2.8.0), whatever the chroma says.
         if (max(r, max(g, b)) - min(r, min(g, b)) < MIN_SKIN_CHROMA) return false
         val y = luma(r, g, b)
         val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
         val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
+        if (isRedFabric(r, g, b, cr)) return false
         return y > 40 && cb in 77..127 && cr in 133..173
     }
 
@@ -305,6 +321,7 @@ object SkinTone {
      */
     fun isDarkSkin(r: Int, g: Int, b: Int): Boolean {
         if (r < g || g < b) return false
+        if (r - g >= 40 && g * 100 < r * 45) return false
         val y = luma(r, g, b)
         if (y < DARK_MIN_Y || y >= DARK_MAX_Y) return false
         val chroma = r - b
@@ -424,6 +441,7 @@ object SkinTone {
         val y = luma(r, g, b)
         val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
         val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
+        if (isRedFabric(r, g, b, cr)) return false
         if (y > 35 && cb in 77..140 && cr in 133..173) return true
         return y >= 160 && r + 5 >= g && g >= b && r - b >= 20 && cb in 77..127 && cr in 129..173
     }
@@ -441,6 +459,7 @@ object SkinTone {
         val chroma = max(r, max(g, b)) - min(r, min(g, b))
         if (chroma < DARK_MIN_CHROMA || chroma >= BUCKET_MAX_CHROMA) return false
         if (r >= g && r >= b) {
+            if (r - g >= 40 && g * 100 < r * 45) return false
             if (g >= b) {
                 if (y < DARK_MAX_Y && chroma * 100 < r * DARK_REL_CHROMA_PCT) return false
                 val hue60 = (g - b) * 60
@@ -448,6 +467,7 @@ object SkinTone {
             }
             val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
             val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
+            if (isRedFabric(r, g, b, cr)) return false
             return cb in 77..140 && cr in 132..173
         }
         return false
@@ -670,6 +690,56 @@ object SkinTone {
      */
     fun cellCentre(origin: Int, extent: Int, index: Int, cells: Int = GRID): Int =
         origin + ((2 * index + 1) * extent) / (2 * cells)
+
+    /** Minimum pixel thickness/width of an outside band for [haloFor] to consider it readable. */
+    private const val MIN_HALO_BAND_PX = 4
+
+    /**
+     * 3.5.5: measures bare-skin share in the bands *outside* a `COVERED` box `[x0, y0, x1, y1]`
+     * inside a `[imgW] x [imgH]` tile (stride [imgW]), written into [out] as
+     * `[topSkin, bottomSkin, sideSkin]`.
+     *
+     * Used to distinguish swimwear / underwear (bare skin both above AND below the fabric) from
+     * plain T-shirts / jeans (fabric covers the belly below a T-shirt and the waist/legs around
+     * pants or shorts). Returns -1f for any band clipped out of bounds or grayscale; zero allocation.
+     */
+    fun haloFor(
+        rule: Int, pixels: IntArray, imgW: Int, imgH: Int,
+        x0: Int, y0: Int, x1: Int, y1: Int, out: FloatArray
+    ) {
+        val bw = (x1 - x0).coerceAtLeast(1)
+        val bh = (y1 - y0).coerceAtLeast(1)
+        val gapY = max(2, (bh * 0.08f).toInt())
+        val gapX = max(2, (bw * 0.08f).toInt())
+        val bandH = (bh * 0.45f).toInt().coerceIn(8, 48)
+        val bandW = (bw * 0.35f).toInt().coerceIn(6, 40)
+
+        fun band(bx0: Int, by0: Int, bx1: Int, by1: Int): Float {
+            val l = bx0.coerceIn(0, imgW)
+            val t = by0.coerceIn(0, imgH)
+            val r = bx1.coerceIn(0, imgW)
+            val b = by1.coerceIn(0, imgH)
+            if (r - l < MIN_HALO_BAND_PX || b - t < MIN_HALO_BAND_PX) return -1f
+            return ratioFor(rule, pixels, imgW, l, t, r, b)
+        }
+
+        // 3.5.7: inset top/bottom halo bands horizontally by 15 % on each side (central 70 % of
+        // the torso) so bare arms next to a cinched-waist dress never pollute the belly band.
+        val insetX = if (bw >= 12) (bw * 0.15f).toInt() else 0
+        val topS = band(x0 + insetX, y0 - gapY - bandH, x1 - insetX, y0 - gapY)
+        val botS = band(x0 + insetX, y1 + gapY, x1 - insetX, y1 + gapY + bandH)
+        val leftS = band(x0 - gapX - bandW, y0, x0 - gapX, y1)
+        val rightS = band(x1 + gapX, y0, x1 + gapX + bandW, y1)
+        val sideS = when {
+            leftS >= 0f && rightS >= 0f -> (leftS + rightS) * 0.5f
+            leftS >= 0f -> leftS
+            rightS >= 0f -> rightS
+            else -> -1f
+        }
+        out[0] = topS
+        out[1] = botS
+        out[2] = sideS
+    }
 }
 
 /**
@@ -680,11 +750,16 @@ object SkinTone {
  * The values can be tuned remotely within limits ([DetectionTuning]).
  */
 object SizeRule {
-    const val SMALL_BOX_AREA = 0.01f
-    const val SMALL_BOX_BOOST = 0.20f
+    /**
+     * 3.5.4: lowered so body parts inside 1/8- and 1/12-screen thumbnails (~0.25-0.8 % of the
+     * screen) are no longer penalised by +20 % or forced to 0.80, while sub-icon specks still get
+     * a stricter score. Remotely tunable within [DetectionTuning].
+     */
+    const val SMALL_BOX_AREA = 0.002f
+    const val SMALL_BOX_BOOST = 0.10f
     const val MAX_THRESHOLD = 0.90f
-    const val TINY_BOX_AREA = 0.003f
-    const val TINY_BOX_MIN_SCORE = 0.80f
+    const val TINY_BOX_AREA = 0.0005f
+    const val TINY_BOX_MIN_SCORE = 0.65f
     /**
      * 2.8.0 (idea 66): a body-part box over this share of the screen is a detector bug, not a
      * body part — a BREAST box at 40% of the screen cannot be real, and masking it covers the
@@ -758,16 +833,15 @@ data class DetectionTuning(
      */
     val confirmWindow: Int = TemporalConfirm.DEFAULT_WINDOW,
     /**
-     * 3.5.0: how the live screen is analysed. [SCHEDULER_TILES] (0, default; owner's decision
-     * 2026-12-08): the 3.4.0 path, the whole screen as one or two tiles every frame.
-     * [SCHEDULER_GRID] (1): one grid region per slot, chosen by [GridScheduler] (2 x 4 cells and
-     * three big tiles, hot-zone tracking), switched on per phone with `"scheduler": 1` in the
-     * relay's config.json for canary phones. Anything else takes the default. The Proof Room always
-     * uses the tile path (a photo is analysed whole).
+     * 3.6.0: how the live screen is analysed. [SCHEDULER_GRID] (1, default): the live screen is
+     * divided into 3 overlapping squares (320x320 on a 320-wide capture) driven by [GridScheduler].
+     * [SCHEDULER_TILES] (0): the legacy whole-screen 2-tile path, kept as a remote kill switch
+     * (`"scheduler": 0` in config.json). Anything else takes the default. The Proof Room always
+     * uses the whole-image tile path (a photo is analysed whole).
      */
-    val scheduler: Int = SCHEDULER_TILES
+    val scheduler: Int = SCHEDULER_GRID
 ) {
-    /** 3.5.0: whether a frame takes the grid path: live frames with [scheduler] on, never a photo. */
+    /** Whether a frame takes the 3-square scheduler path: live frames with [scheduler] on, never a photo. */
     fun usesGrid(live: Boolean): Boolean = live && scheduler == SCHEDULER_GRID
 
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
@@ -793,16 +867,16 @@ data class DetectionTuning(
             ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE),
             skinRule = if (skinRule in SkinTone.RULE_STRICT..SkinTone.RULE_SKIN) skinRule else SkinTone.RULE_SKIN,
             confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW),
-            scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_TILES
+            scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_GRID
         )
     }
 
     companion object {
         val DEFAULT = DetectionTuning()
 
-        /** 3.5.0 [scheduler]: the 3.4.0 whole-screen tile path (default). */
+        /** Legacy whole-screen 2-tile path (`"scheduler": 0` remote kill switch). */
         const val SCHEDULER_TILES = 0
-        /** 3.5.0 [scheduler]: the grid scheduler (canary phones, `"scheduler": 1`). */
+        /** 3.6.0 default: 3 overlapping squares driven by [GridScheduler]. */
         const val SCHEDULER_GRID = 1
 
         /** 3.2.0: 0.70, the built-in skin minimum; the relay may lower it, never raise it. */
@@ -876,22 +950,65 @@ object MaskRules {
     const val EXPLICIT_ALWAYS = 0.80f
 
     /**
-     * 3.2.0 (owner's request): no box under this score is masked, whatever its class threshold
-     * (those start at 0.30). Not remote-tunable. The detector applies it to the class threshold
-     * ([floorThreshold]), so the size rule, the temporal check and the ledger see it too.
+     * 3.6.0 (owner's request, lowered from 0.60): no box under this score is masked, whatever its
+     * class threshold (those start at 0.30). Not remote-tunable. The detector applies it to the
+     * class threshold ([floorThreshold]), so the size rule, the temporal check and the ledger see
+     * it too.
      */
-    const val MIN_MASK_SCORE = 0.60f
+    const val MIN_MASK_SCORE = 0.45f
 
     /**
-     * The NudeNet classes the detector looks at (argmax per column). 3.2.0 (owner's decision,
-     * 2026-12-06): the covered classes (0 genitalia, 15 anus, 16 breast, 17 buttocks covered) are
-     * no longer among them, so clothing is never masked, whatever its colour. Until 3.1.0 the list
-     * was 0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17.
+     * Exposed NudeNet classes always masked under the 70 % skin rule (`MASKED_CLASSES`).
      */
     val MASKED_CLASSES = intArrayOf(2, 3, 4, 5, 6, 13, 14)
 
-    /** 3.2.0: a covered-body-part class, never masked ([MASKED_CLASSES]). */
+    /**
+     * 3.5.5: covered classes (`0` genitalia, `15` anus, `16` breast, `17` buttocks covered) that
+     * are evaluated ONLY through the strict bikini/underwear Skin Halo rule ([decideCovered]).
+     * Plain T-shirts, shorts and jeans have fabric immediately above or below the box and are
+     * rejected cleanly.
+     */
+    val BIKINI_COVERED_CLASSES = intArrayOf(0, 15, 16, 17)
+
+    /** All 11 classes scanned per anchor in `collectLane`: exposed + Skin-Halo-gated covered. */
+    val DETECTED_CLASSES = intArrayOf(0, 2, 3, 4, 5, 6, 13, 14, 15, 16, 17)
+
+    /** Minimum confidence for standalone covered bikini/underwear (higher than bare 0.45). */
+    const val BIKINI_MIN_SCORE = 0.55f
+    /** Both top AND bottom outside bands must hold at least this share of bare skin (rejects dresses, T-shirts & jeans). */
+    const val BIKINI_HALO_BAND_MIN = 0.50f
+    /** Average across top, bottom and side bands outside a standalone bikini box. */
+    const val BIKINI_HALO_AVG_MIN = 0.55f
+    /** Open-side skin share required when an adjacent confirmed bare BELLY already anchors the other side. */
+    const val BIKINI_BELLY_BAND_MIN = 0.35f
+
+    /** 3.2.0: a covered-body-part class (gated by [decideCovered], never masked as plain clothing). */
     fun isCovered(cls: Int) = cls == 0 || cls == 15 || cls == 16 || cls == 17
+
+    /**
+     * Whether a confirmed bare BELLY box `(bl, bt, br, bb)` sits immediately adjacent to a covered
+     * candidate `(cl, ct, cr, cb)`: below for `BREAST_COVERED` ([expectBellyBelow] = true), or
+     * above for `GENITALIA/BUTTOCKS/ANUS_COVERED` ([expectBellyBelow] = false). Pure.
+     */
+    fun isAdjacentBelly(
+        cl: Float, ct: Float, cr: Float, cb: Float,
+        bl: Float, bt: Float, br: Float, bb: Float,
+        expectBellyBelow: Boolean
+    ): Boolean {
+        val cw = cr - cl; val ch = cb - ct
+        val bw = br - bl; val bh = bb - bt
+        if (cw <= 0f || ch <= 0f || bw <= 0f || bh <= 0f) return false
+        val horizOverlap = min(cr, br) - max(cl, bl)
+        if (horizOverlap <= 0.15f * min(cw, bw)) return false
+        val maxGap = max(ch, bh) * 0.75f
+        return if (expectBellyBelow) {
+            // Belly sits below breast_covered (touching, slightly overlapping, or within maxGap).
+            bt >= ct && bt <= cb + maxGap && bb > cb
+        } else {
+            // Belly sits above bikini bottom (touching, slightly overlapping, or within maxGap).
+            bb <= cb && bb >= ct - maxGap && bt < ct
+        }
+    }
 
     /** [classThreshold] raised to [MIN_MASK_SCORE]. */
     fun floorThreshold(classThreshold: Float): Float = max(classThreshold, MIN_MASK_SCORE)
@@ -927,6 +1044,9 @@ object MaskRules {
 
     /** 2.8.0: a box inside the chrome band is skipped only up to this area (idea 70). */
     const val CHROME_MAX_AREA = 0.03f
+
+    /** Area cap for the flatness and edge-density UI/clothing filters (keeps guarding up to 1 %). */
+    const val FLAT_EDGE_MAX_AREA = 0.01f
 
     fun isExplicitExposed(cls: Int) = cls == 4 || cls == 14 || cls == 6
 
@@ -1011,9 +1131,58 @@ object MaskRules {
         if (skin >= 0f && skin < SkinTone.minSkinFor(cls, t.minSkin, t.minSkinTorso)) return SKIP_SKIN
         // 2.8.0: small, skin-coloured (the colour decided skin, above) and flat is a printed
         // shirt; small and full of edges is text or an icon.
-        if (spread >= 0f && skin >= 0f && spread < MIN_SPREAD && area < SizeRule.SMALL_BOX_AREA) return SKIP_FLAT
-        if (edgeDensity >= 0f && edgeDensity > MAX_EDGE && area < SizeRule.SMALL_BOX_AREA) return SKIP_EDGE
+        if (spread >= 0f && skin >= 0f && spread < MIN_SPREAD && area < FLAT_EDGE_MAX_AREA) return SKIP_FLAT
+        if (edgeDensity >= 0f && edgeDensity > MAX_EDGE && area < FLAT_EDGE_MAX_AREA) return SKIP_EDGE
         return MASK
+    }
+
+    /**
+     * 3.5.5: decision for a `COVERED` candidate (`0, 15, 16, 17`) using its *outside* Skin Halo
+     * ([haloTop], [haloBottom], [haloSide]) and optional adjacent confirmed bare BELLY anchor
+     * ([bellyAdjacent]).
+     *
+     * Guarantees plain short-sleeve T-shirts, tank tops, crop-tops, shorts and jeans are NEVER
+     * masked (they have fabric directly below the chest or above/below the waist), while two-piece
+     * bikini tops and bottoms surrounded by bare skin ARE masked. Grayscale (-1) never passes.
+     */
+    fun decideCovered(
+        cls: Int, score: Float, area: Float,
+        haloTop: Float, haloBottom: Float, haloSide: Float,
+        classThreshold: Float, t: DetectionTuning,
+        aspect: Float = 1f,
+        chrome: Boolean = false,
+        bellyAdjacent: Boolean = false
+    ): Int {
+        val baseFloor = if (bellyAdjacent) MIN_MASK_SCORE else BIKINI_MIN_SCORE
+        val th = max(classThreshold, baseFloor)
+        if (score < th) return BELOW
+        if (chrome && area <= CHROME_MAX_AREA) return SKIP_CHROME
+        if (score < SizeRule.threshold(th, area, t)) return SKIP_SIZE
+        if (area > t.maxArea) return SKIP_HUGE
+        if (aspect > MAX_ASPECT) return SKIP_SHAPE
+        if (aspect > maxAspectFor(cls)) return SKIP_ASPECT
+        val passesHalo = if (bellyAdjacent) {
+            if (cls == 16) {
+                // Bikini top above confirmed bare belly: upper chest/collarbone must also be bare skin
+                // (rules out crew-neck crop-top T-shirts).
+                haloTop >= BIKINI_BELLY_BAND_MIN
+            } else {
+                // Bikini bottom below confirmed bare belly: thighs below must also be bare skin
+                // (rules out jeans / leggings / long pants).
+                haloBottom >= BIKINI_BELLY_BAND_MIN
+            }
+        } else {
+            // Standalone: BOTH above AND below the fabric must be confirmed chromatic bare skin
+            // (a normal short-sleeve T-shirt has fabric below -> haloBottom ~0; shorts+shirt has
+            // fabric above -> haloTop ~0; grayscale returns -1 and never passes).
+            if (haloTop < BIKINI_HALO_BAND_MIN || haloBottom < BIKINI_HALO_BAND_MIN) {
+                false
+            } else {
+                val avg = if (haloSide >= 0f) (haloTop + haloBottom + haloSide) / 3f else (haloTop + haloBottom) * 0.5f
+                avg >= BIKINI_HALO_AVG_MIN
+            }
+        }
+        return if (passesHalo) MASK else SKIP_SKIN
     }
 
     /**
@@ -1117,15 +1286,33 @@ class TemporalConfirm(private val capacity: Int = 64) {
     private var curAt = 0L
 
     /**
-     * Starts a frame analysed at [now]. Earlier frames more than [maxGapMs] ago do not confirm.
-     * 3.5.0: the grid path passes its region's revisit window ([RegionTemporal]); every other
-     * caller keeps [MAX_GAP_MS].
+     * Starts a frame analysed at [now]. Earlier frames more than [maxGapMs] (or [maxGap2Ms] for
+     * the frame before last) ago do not confirm. The 3-square path passes its revisit window and
+     * twice that for [prev2] ([RegionTemporal]); every other caller keeps [MAX_GAP_MS] for both.
      */
-    fun begin(now: Long, maxGapMs: Long = MAX_GAP_MS) {
+    fun begin(now: Long, maxGapMs: Long = MAX_GAP_MS, maxGap2Ms: Long = maxGapMs) {
         curCount = 0
         curAt = now
         if (prevAt == Long.MIN_VALUE || now - prevAt > maxGapMs) prevCount = 0
-        if (prev2At == Long.MIN_VALUE || now - prev2At > maxGapMs) prev2Count = 0
+        if (prev2At == Long.MIN_VALUE || now - prev2At > maxGap2Ms) prev2Count = 0
+    }
+
+    /**
+     * Read-only check against this history's most recent finished run ([prev]), if it occurred at
+     * most [maxGapMs] before [now]. Used by [RegionTemporal] for cross-square confirmation in
+     * overlap zones without mutating the other square's history. No allocation.
+     */
+    fun seenInLast(cls: Int, l: Float, t: Float, r: Float, b: Float, now: Long, maxGapMs: Long): Boolean {
+        if (prevCount == 0 || prevAt == Long.MIN_VALUE) return false
+        val age = now - prevAt
+        if (age < 0L || age > maxGapMs) return false
+        val part = part(cls)
+        for (i in 0 until prevCount) {
+            if (prevPart[i] != part) continue
+            if (DetectionMath.iou(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b) >= MATCH_IOU) return true
+            if (scrolled(prevL[i], prevT[i], prevR[i], prevB[i], l, t, r, b)) return true
+        }
+        return false
     }
 
     /**

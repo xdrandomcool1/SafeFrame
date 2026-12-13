@@ -201,12 +201,12 @@ class ExplanationTest {
         listOf(
             // Under its class threshold.
             Case("below", 16, 0.30f, 0.05f, 1f, 0.38f, "below"),
-            // Masked.
-            Case("mask", 16, 0.60f, 0.05f, 1f, 0.38f, "mask"),
+            // Masked (at the 0.45 floor).
+            Case("mask", 16, 0.45f, 0.05f, 1f, 0.38f, "mask"),
             // Over the threshold, too little skin (a shirt over a chest).
             Case("skin", 5, 0.70f, 0.05f, 0.05f, 0.50f, "skin"),
-            // Over the class threshold (raised to 0.60), under the size rule (0.80).
-            Case("size", 16, 0.70f, 0.005f, 1f, 0.38f, "size"),
+            // Over the class threshold (raised to 0.45), under the size rule (0.55 for 0.1 % box).
+            Case("size", 16, 0.50f, 0.001f, 1f, 0.38f, "size"),
             // A body part covering half the screen: a detector bug.
             Case("huge", 16, 0.90f, 0.50f, 1f, 0.38f, "huge"),
             // An 8:1 strip: a text line, whatever the class.
