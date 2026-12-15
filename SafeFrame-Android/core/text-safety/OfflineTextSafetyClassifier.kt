@@ -39,9 +39,14 @@ class LexiconTextRiskClassifier(
 
     override fun classify(text: String): RiskAssessment {
         if (text.isBlank()) return RiskAssessment.NONE
+        // Only the tail matters while typing; also bounds the work per keystroke.
+        val tail = if (text.length > MAX_CHARS) text.substring(text.length - MAX_CHARS) else text
         if (lexicon === RiskLexicon.DEFAULT && SafeFrameNative.enabled) {
             val out = nativeOut.get()!!
-            if (SafeFrameNative.nativeTextClassifyDefault(text, out)) {
+            // 3.6.0: the tail is cut here (UTF-16 units, as below) and handed over, so the native
+            // classifier sees exactly the same text; it used to cut 500 Unicode scalars itself,
+            // which differs from this path for long text with emoji (surrogate pairs).
+            if (SafeFrameNative.nativeTextClassifyDefault(tail, out)) {
                 val lvlIdx = out[0]
                 val catIdx = out[1]
                 if (lvlIdx <= 0 || catIdx < 0) return RiskAssessment.NONE
@@ -54,8 +59,6 @@ class LexiconTextRiskClassifier(
                 return RiskAssessment(RiskLevel.entries[lvlIdx], cats[catIdx], scores)
             }
         }
-        // Only the tail matters while typing; also bounds the work per keystroke.
-        val tail = if (text.length > MAX_CHARS) text.substring(text.length - MAX_CHARS) else text
         val normalized = TextNormalizer.normalize(tail)
         val tokens = normalized.trim().split(' ').filter { it.isNotEmpty() }
         val folded = TextNormalizer.foldForPatterns(tail)
