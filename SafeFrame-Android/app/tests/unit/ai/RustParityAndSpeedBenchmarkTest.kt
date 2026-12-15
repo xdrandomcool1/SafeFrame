@@ -12,6 +12,7 @@ import com.childsafety.engine.policy.MaskMerge
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.TextNormalizer
 import org.junit.After
+import org.junit.Assume
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +34,13 @@ class RustParityAndSpeedBenchmarkTest {
 
     @Test
     fun rustNativeEngineLoadsAndMatchesKotlinExactlyAndBenchmarks() {
-        assertTrue("SafeFrameNative must be loaded for parity & benchmark verification", SafeFrameNative.isAvailable)
+        // 3.6.0: without the host library (no cargo on the machine) the test is skipped, not failed;
+        // CI builds the library first and runs it with -Psafeframe.requireNative=true semantics via
+        // the system property below, so a silently missing library cannot pass there.
+        if (System.getProperty("safeframe.requireNative") == "true") {
+            assertTrue("SafeFrameNative must be loaded (safeframe.requireNative=true)", SafeFrameNative.isAvailable)
+        }
+        Assume.assumeTrue("host safeframe_native library not built (cargo missing)", SafeFrameNative.isAvailable)
 
         val rng = Random(2026)
 
@@ -370,5 +377,99 @@ class RustParityAndSpeedBenchmarkTest {
         println("=== SAFEFRAME RUST vs KOTLIN BENCHMARK RESULTS ===")
         rows.forEach { println(it) }
         println("==================================================")
+        System.getProperty("safeframe.benchOut")?.let { path ->
+            val f = java.io.File(path)
+            f.parentFile?.mkdirs()
+            f.writeText(rows.joinToString("\n", postfix = "\n"))
+        }
+    }
+
+    /**
+     * 3.6.0: randomised differential parity (fixed seeds, so a failure always reproduces). Each
+     * trial compares the Kotlin reference with the Rust path on fresh random inputs; the earlier
+     * single-input checks could not catch a divergence that only shows on some layouts.
+     */
+    @Test
+    fun randomisedDifferentialParity() {
+        if (System.getProperty("safeframe.requireNative") == "true") {
+            assertTrue("SafeFrameNative must be loaded (safeframe.requireNative=true)", SafeFrameNative.isAvailable)
+        }
+        Assume.assumeTrue("host safeframe_native library not built (cargo missing)", SafeFrameNative.isAvailable)
+        val rng = Random(360)
+
+        // Greedy NMS: random counts, overlaps and groups.
+        repeat(200) { trial ->
+            val n = 1 + rng.nextInt(150)
+            val sc = FloatArray(n) { rng.nextFloat() }
+            val bl = FloatArray(n) { rng.nextFloat() * 0.8f }
+            val bt = FloatArray(n) { rng.nextFloat() * 0.8f }
+            val br = FloatArray(n) { i -> bl[i] + 0.01f + rng.nextFloat() * 0.3f }
+            val bb = FloatArray(n) { i -> bt[i] + 0.01f + rng.nextFloat() * 0.3f }
+            val grp = if (rng.nextBoolean()) IntArray(n) { rng.nextInt(5) } else null
+            val iou = 0.2f + rng.nextFloat() * 0.6f
+            val maxKeep = 1 + rng.nextInt(80)
+            val oK = IntArray(n); val kK = IntArray(maxKeep)
+            val oR = IntArray(n); val kR = IntArray(maxKeep)
+            SafeFrameNative.bypassForBenchmark = true
+            val a = DetectionMath.greedyNms(sc, bl, bt, br, bb, n, iou, oK, kK, maxKeep, grp)
+            SafeFrameNative.bypassForBenchmark = false
+            val b = DetectionMath.greedyNms(sc, bl, bt, br, bb, n, iou, oR, kR, maxKeep, grp)
+            assertEquals("nms count trial=$trial", a, b)
+            assertArrayEquals("nms keep trial=$trial", kK.copyOf(a), kR.copyOf(b))
+        }
+
+        // MaskMerge.groupIndices: random plate layouts, caps and gaps.
+        repeat(200) { trial ->
+            val n = 1 + rng.nextInt(48)
+            val quads = FloatArray(n * 4)
+            for (i in 0 until n) {
+                val l = rng.nextInt(1000).toFloat(); val t = rng.nextInt(2300).toFloat()
+                quads[i * 4] = l; quads[i * 4 + 1] = t
+                quads[i * 4 + 2] = l + 10 + rng.nextInt(400); quads[i * 4 + 3] = t + 10 + rng.nextInt(500)
+            }
+            val maxRegions = 1 + rng.nextInt(28)
+            val gap = rng.nextInt(80)
+            SafeFrameNative.bypassForBenchmark = true
+            val gk = MaskMerge.groupIndices(quads, n, maxRegions, gap, 1080 * 2400)
+            SafeFrameNative.bypassForBenchmark = false
+            val gr = MaskMerge.groupIndices(quads, n, maxRegions, gap, 1080 * 2400)
+            assertEquals("mask merge groups trial=$trial", gk.size, gr.size)
+            for (i in gk.indices) assertArrayEquals("mask merge group $i trial=$trial", gk[i], gr[i])
+        }
+
+        // ChangeDetector over frame sequences with plates coming and going (exempt + lift cooldown):
+        // the exact inputs the anti-flicker path depends on.
+        val w = 64; val h = 36
+        val kt = run { SafeFrameNative.bypassForBenchmark = true; ChangeDetector() }
+        val rs = run { SafeFrameNative.bypassForBenchmark = false; ChangeDetector() }
+        var frame = IntArray(w * h) { (0xFF shl 24) or (rng.nextInt(256) shl 16) or (rng.nextInt(256) shl 8) or rng.nextInt(256) }
+        repeat(120) { step ->
+            val next = frame.copyOf()
+            val changes = rng.nextInt(400)
+            for (k in 0 until changes) {
+                val i = rng.nextInt(w * h)
+                next[i] = (0xFF shl 24) or (rng.nextInt(256) shl 16) or (rng.nextInt(256) shl 8) or rng.nextInt(256)
+            }
+            val plates: FloatArray? = when (step % 7) {
+                0 -> null
+                1, 2 -> floatArrayOf(0.2f, 0.2f, 0.5f, 0.6f)
+                3 -> floatArrayOf(0.2f, 0.2f, 0.5f, 0.6f, 0.6f, 0.1f, 0.9f, 0.3f)
+                else -> if (rng.nextBoolean()) floatArrayOf(rng.nextFloat() * 0.5f, rng.nextFloat() * 0.5f, 0.6f, 0.9f) else null
+            }
+            // Same array instance for both: each detector rebuilds when the reference changes.
+            kt.setExemptRegions(plates); rs.setExemptRegions(plates)
+            SafeFrameNative.bypassForBenchmark = true
+            val ck = kt.evaluatePixels(next)
+            SafeFrameNative.bypassForBenchmark = false
+            val cr = rs.evaluatePixels(next)
+            assertEquals("changed step=$step", ck, cr)
+            assertEquals("score step=$step", kt.lastScore, rs.lastScore, 1e-4f)
+            assertEquals("changedShare step=$step", kt.lastChangedShare, rs.lastChangedShare, 1e-6f)
+            assertEquals("strongShare step=$step", kt.lastStrongChangedShare, rs.lastStrongChangedShare, 1e-6f)
+            assertEquals("strongMask step=$step", kt.lastStrongBlockMask, rs.lastStrongBlockMask)
+            assertEquals("blank step=$step", kt.lastFrameBlank, rs.lastFrameBlank)
+            frame = next
+        }
+        rs.close()
     }
 }

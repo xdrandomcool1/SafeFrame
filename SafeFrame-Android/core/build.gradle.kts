@@ -35,6 +35,9 @@ tasks.withType<Test>().configureEach {
     if (rustReleaseDir.isDirectory) {
         systemProperty("java.library.path", rustReleaseDir.absolutePath)
     }
+    // 3.6.0: CI passes -PrequireNative=true so the native/BouncyCastle differential tests fail
+    // (instead of skipping) when the host library was not built.
+    systemProperty("safeframe.requireNative", (findProperty("requireNative") ?: "false").toString())
 }
 
 dependencies {

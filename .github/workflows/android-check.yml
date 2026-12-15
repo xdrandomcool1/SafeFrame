@@ -1,14 +1,28 @@
-# SafeFrame Android: compile + unit tests on a Linux runner, for branches built without a local
-# Android SDK (cloud sessions). No signing, no APK, no secrets: `local.properties` does not exist
-# here, so the release keystore and the Google client id stay empty, as on any fresh checkout.
+# SafeFrame Android: Rust engine + compile + unit tests on a Linux runner, for branches built
+# without a local Android SDK (cloud sessions) and for every pull request. No signing, no APK, no
+# secrets: `local.properties` does not exist here, so the release keystore and the Google client id
+# stay empty, as on any fresh checkout.
+#
+# 3.6.0: the Rust engine (`SafeFrame-Android/rust-core`) is checked here too: cargo test + clippy on
+# the host, cross-builds for the three Android ABIs with the runner's NDK (sizes reported for
+# panic=unwind vs panic=abort), the host library for the JNI parity / crypto differential tests
+# (which must not skip: -PrequireNative=true), and host timings for the step summary. The backend
+# tests run as their own job.
 name: Android check
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/**"]
+  pull_request:
     paths:
       - "SafeFrame-Android/**"
+      - "SafeFrame-Backend/**"
+      - "docs/test-vectors/**"
+      - ".github/workflows/android-check.yml"
+  push:
+    branches: ["claude/**", "feat/**"]
+    paths:
+      - "SafeFrame-Android/**"
+      - "SafeFrame-Backend/**"
       - "docs/test-vectors/**"
       - ".github/workflows/android-check.yml"
 
@@ -17,9 +31,80 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  rust:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: SafeFrame-Android/rust-core
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain and Android targets
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          rustc --version
+          cargo --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-${{ hashFiles('SafeFrame-Android/rust-core/Cargo.lock') }}
+
+      - name: cargo test (host)
+        run: cargo test --release
+
+      - name: cargo clippy -D warnings
+        run: cargo clippy --all-targets --release -- -D warnings
+
+      - name: Cross-build Android ABIs (panic=unwind shipped, panic=abort for comparison)
+        run: |
+          NDK_BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android29-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$NDK_BIN/armv7a-linux-androideabi29-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android29-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android29-clang"
+          export CC_armv7_linux_androideabi="$NDK_BIN/armv7a-linux-androideabi29-clang"
+          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android29-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export AR_armv7_linux_androideabi="$NDK_BIN/llvm-ar"
+          export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
+          {
+            echo "### libsafeframe_native.so size (bytes)"
+            echo ""
+            echo "| target | panic=unwind (3.6.0) | panic=abort (3.5.9) |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            cargo build --profile android --target "$t"
+            CARGO_PROFILE_ANDROID_PANIC=abort cargo build --profile android --target "$t" --target-dir target-abort
+            u=$(stat -c %s "target/$t/android/libsafeframe_native.so")
+            a=$(stat -c %s "target-abort/$t/android/libsafeframe_native.so")
+            echo "| $t | $u | $a |" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Host kernel timings (panic=unwind vs panic=abort)
+        run: |
+          SAFEFRAME_BENCH_OUT=/tmp/bench-unwind.txt cargo run --release --example bench_kernels
+          CARGO_PROFILE_RELEASE_PANIC=abort SAFEFRAME_BENCH_OUT=/tmp/bench-abort.txt \
+            cargo run --release --example bench_kernels --target-dir target-abort
+          SAFEFRAME_BENCH_OUT=/tmp/bench-unwind2.txt cargo run --release --example bench_kernels
+          {
+            echo "### Rust kernels on the runner (no JNI), panic=unwind"
+            echo '```'; cat /tmp/bench-unwind.txt; echo '```'
+            echo "### Same, panic=abort"
+            echo '```'; cat /tmp/bench-abort.txt; echo '```'
+            echo "### panic=unwind again (run-to-run noise)"
+            echo '```'; cat /tmp/bench-unwind2.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: SafeFrame-Android
@@ -33,9 +118,59 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Rust toolchain and Android targets
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      # The host library must exist before Gradle configures :core (java.library.path).
+      - name: Host JNI library
+        working-directory: SafeFrame-Android/rust-core
+        run: cargo build --release --lib
+
       # gradle.properties pins the owner's Windows JDK; point Gradle at the runner's one instead.
-      - name: Unit tests and Kotlin compile (core, app, wear)
+      # requireRust: a missing cargo/NDK fails instead of skipping. requireNative: the parity and
+      # crypto differential tests fail instead of skipping when the host library does not load.
+      - name: Unit tests (native engine), Kotlin compile, Android JNI libs
         run: |
           chmod +x gradlew
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" \
-            :core:test :app:testDebugUnitTest :app:compileDebugKotlin :wear:compileDebugKotlin
+            -PrequireRust=true -PrequireNative=true -PbenchOut="$RUNNER_TEMP/jni-bench.txt" \
+            :core:test :app:testDebugUnitTest :app:compileDebugKotlin :wear:compileDebugKotlin \
+            :app:mergeDebugJniLibFolders
+
+      - name: JNI benchmark summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/jni-bench.txt" ]; then
+            {
+              echo "### Kotlin vs Rust via JNI (runner JVM, warmed up)"
+              echo '```'; cat "$RUNNER_TEMP/jni-bench.txt"; echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The same tests once more on the Kotlin reference paths only (library removed): both
+      # paths must stay green, the fallback is what runs when the engine is unavailable.
+      - name: Unit tests (Kotlin fallback only)
+        run: |
+          rm -f rust-core/target/release/libsafeframe_native.so
+          ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -x :app:buildRustHost \
+            :core:test --rerun :app:testDebugUnitTest --rerun
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: SafeFrame-Backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: SafeFrame-Backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test

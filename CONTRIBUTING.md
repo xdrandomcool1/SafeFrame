@@ -4,7 +4,7 @@
 
 - **`develop`** — target branch for all new feature work and experiments. Open feature PRs
   against `develop`.
-- **`main`** — receives **only owner-approved releases** (currently `3.5.9`, versionCode 87,
+- **`main`** — receives **only owner-approved releases** (currently `3.6.0`, versionCode 88,
   relay `1.18.0`). Do not push directly to `main`; open a PR for owner review.
 
 ## Architecture & rules

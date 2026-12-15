@@ -1,10 +1,32 @@
 // Builds `rust-core` (`libsafeframe_native.so`) for Android ABIs using the installed NDK clang
 // linkers (API 29+) and copies outputs into `app/build/rustJniLibs/<abi>/`. Also builds the host
 // shared library (`safeframe_native.dll` / `.so` / `.dylib`) for JVM unit tests when `cargo` is present.
+//
+// 3.6.0: the Rust toolchain and the NDK are optional. Without them the build no longer fails: the
+// native library is left out, a warning is printed and the app runs its Kotlin reference paths
+// (SafeFrameNative.isAvailable == false). Pass `-PrequireRust=true` (CI, release builds) to turn a
+// missing toolchain into a hard error so an APK can never ship without the engine by accident.
 
 def isWin = System.getProperty('os.name').toLowerCase().contains('windows')
+def requireRust = (project.findProperty('requireRust') ?: 'false').toString().toBoolean()
 def cargoExe = new File(System.getProperty('user.home'), isWin ? '.cargo/bin/cargo.exe' : '.cargo/bin/cargo')
-def cargoBin = cargoExe.exists() ? cargoExe.absolutePath : (isWin ? 'cargo.exe' : 'cargo')
+def findCargoOnPath = {
+    def name = isWin ? 'cargo.exe' : 'cargo'
+    def path = System.getenv('PATH') ?: ''
+    for (String dir : path.split(File.pathSeparator)) {
+        if (dir.isEmpty()) continue
+        def f = new File(dir, name)
+        if (f.isFile()) return f
+    }
+    return null
+}
+def cargoFile = cargoExe.isFile() ? cargoExe : findCargoOnPath()
+def cargoBin = cargoFile != null ? cargoFile.absolutePath : (isWin ? 'cargo.exe' : 'cargo')
+def cargoDirPath = cargoFile != null ? cargoFile.parent : ''
+def rustMissing = { String what ->
+    if (requireRust) throw new GradleException("${what} (-PrequireRust=true)")
+    logger.warn("WARNING: ${what}; the native Rust engine is skipped and the Kotlin fallback is used.")
+}
 def rustDir = rootProject.file('rust-core')
 def jniOutDir = layout.buildDirectory.dir('rustJniLibs').get().asFile
 
@@ -42,9 +64,14 @@ tasks.register('buildRustAndroid') {
     outputs.dir(jniOutDir)
 
     doLast {
+        if (cargoFile == null) {
+            rustMissing('cargo not found (~/.cargo/bin or PATH)')
+            return
+        }
         def ndkBin = resolveNdkBin()
         if (ndkBin == null) {
-            throw new GradleException('Android NDK not found under ANDROID_NDK_HOME or sdk/ndk/')
+            rustMissing('Android NDK not found under ANDROID_NDK_HOME, ANDROID_NDK_ROOT or sdk/ndk/')
+            return
         }
         def ext = isWin ? '.cmd' : ''
         def arBin = new File(ndkBin, isWin ? 'llvm-ar.exe' : 'llvm-ar').absolutePath
@@ -52,12 +79,13 @@ tasks.register('buildRustAndroid') {
         androidTargets.each { t ->
             def linker = new File(ndkBin, "${t.clang}${ext}").absolutePath
             if (!new File(linker).exists()) {
-                throw new GradleException("Missing NDK clang linker: ${linker}")
+                rustMissing("Missing NDK clang linker: ${linker}")
+                return
             }
             logger.lifecycle("Building Rust native engine for ${t.abi} (${t.triple})...")
             exec {
                 workingDir rustDir
-                environment 'PATH', "${new File(cargoBin).parent}${File.pathSeparator}${ndkBin.absolutePath}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
+                environment 'PATH', "${cargoDirPath}${File.pathSeparator}${ndkBin.absolutePath}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
                 environment t.envKey, linker
                 environment "CC_${t.triple.replace('-', '_')}", linker
                 environment "AR_${t.triple.replace('-', '_')}", arBin
@@ -86,9 +114,13 @@ tasks.register('buildRustHost') {
     outputs.dir(new File(rustDir, 'target/release'))
 
     doLast {
+        if (cargoFile == null) {
+            rustMissing('cargo not found (~/.cargo/bin or PATH); host JNI tests run against the Kotlin paths only')
+            return
+        }
         exec {
             workingDir rustDir
-            environment 'PATH', "${new File(cargoBin).parent}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
+            environment 'PATH', "${cargoDirPath}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
             commandLine cargoBin, 'build', '--release', '--lib'
         }
     }
@@ -109,5 +141,8 @@ afterEvaluate {
     tasks.matching { it.name.startsWith('test') && it.name.endsWith('UnitTest') }.configureEach {
         dependsOn('buildRustHost')
         systemProperty 'java.library.path', new File(rustDir, 'target/release').absolutePath
+        systemProperty 'safeframe.requireNative', (project.findProperty('requireNative') ?: 'false').toString()
+        def benchOut = project.findProperty('benchOut')
+        if (benchOut != null) systemProperty 'safeframe.benchOut', benchOut.toString()
     }
 }

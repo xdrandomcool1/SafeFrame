@@ -1,5 +1,6 @@
 package com.childsafety.engine.capture
 
+import com.childsafety.engine.overlay.PlateSettle
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -684,7 +685,9 @@ class ScreenFrameProcessor(
             isFullScreenBlocked = policyDecision.isFullScreenBlocked,
             blockTitle = if (policyDecision.isFullScreenBlocked) blockTitle else null,
             blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle,
-            sceneCut = cascadeResult.sceneCut || cascadeResult.modeRefined
+            // 3.6.0: a mode refinement (scroll / local motion settled) is the same scene; passing
+            // it as a scene cut removed every plate missed on that one frame at once (flicker).
+            sceneCut = PlateSettle.overlaySceneCut(cascadeResult.sceneCut, cascadeResult.modeRefined)
         )
         // 3.4.0 (#2): policy + overlay update on the lane, for analysed frames only.
         if (!cascadeResult.frameSkippedDueToNoChange) {

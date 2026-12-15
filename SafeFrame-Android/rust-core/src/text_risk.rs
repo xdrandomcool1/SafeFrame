@@ -189,10 +189,10 @@ fn normalize_from_folded(folded: &str) -> String {
 
     for i in 0..chars.len() {
         let c = homoglyph(chars[i]);
-        let touches_letter = (i > 0 && ('a'..='z').contains(&chars[i - 1]))
-            || (i + 1 < chars.len() && ('a'..='z').contains(&chars[i + 1]));
+        let touches_letter = (i > 0 && chars[i - 1].is_ascii_lowercase())
+            || (i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase());
 
-        let mapped = if ('a'..='z').contains(&c) {
+        let mapped = if c.is_ascii_lowercase() {
             Some(c)
         } else if c == '\'' || c == '’' {
             None

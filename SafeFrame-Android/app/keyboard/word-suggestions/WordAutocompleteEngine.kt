@@ -165,12 +165,14 @@ class Suggester(
         val m = b.length
         if (n > 24 || m > 24) return Double.MAX_VALUE
         if (SafeFrameNative.enabled && isAscii(a) && isAscii(b)) {
-            return SafeFrameNative.nativeOsaDistance(
+            val native = SafeFrameNative.nativeOsaDistance(
                 a.toByteArray(Charsets.ISO_8859_1),
                 b.toByteArray(Charsets.ISO_8859_1),
                 proxMask,
                 limit
             )
+            // 3.6.0: NaN = the native call failed (JNI error or caught panic): use the Kotlin path.
+            if (!native.isNaN()) return native
         }
         val d = rows
         for (j in 0..m) d[0][j] = j.toDouble()

@@ -65,7 +65,8 @@ class GlideDecoder(private val keys: Map<Char, Pair<Float, Float>>, private val 
         if (m == 1) { px[1] = px[0]; py[1] = py[0]; m = 2 }
         if (SafeFrameNative.enabled) {
             val c = SafeFrameNative.nativeGlideWordCost(px, py, m, ux, uy, pathLen, keyWidth)
-            return if (c.isNaN()) null else c
+            // NaN = pruned (another word); 3.6.0: -inf = the native call failed, use the Kotlin path.
+            if (c != Double.NEGATIVE_INFINITY) return if (c.isNaN()) null else c
         }
         val idealLen = length(px, py, m)
         // A path far longer or shorter than the word's own is another word.
@@ -116,8 +117,9 @@ class GlideDecoder(private val keys: Map<Char, Pair<Float, Float>>, private val 
 
         /** Resamples a polyline of [n] points to [ox].size points evenly spaced by arc length. */
         fun resample(xs: FloatArray, ys: FloatArray, n: Int, ox: FloatArray, oy: FloatArray) {
-            if (SafeFrameNative.enabled && n > 0 && ox.isNotEmpty()) {
+            if (SafeFrameNative.enabled && n > 0 && ox.isNotEmpty() &&
                 SafeFrameNative.nativeGlideResample(xs, ys, n, ox, oy)
+            ) {
                 return
             }
             val out = ox.size
