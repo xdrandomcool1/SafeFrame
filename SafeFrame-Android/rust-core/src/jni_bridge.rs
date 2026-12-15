@@ -92,7 +92,7 @@ unsafe fn direct_f32_mut<'a>(env: &JNIEnv, buf: &JObject, min_len: usize) -> Opt
     let jbb = JByteBuffer::from_raw(buf.as_raw());
     let ptr = env.get_direct_buffer_address(&jbb).ok()?;
     let cap = env.get_direct_buffer_capacity(&jbb).ok()?;
-    if ptr.is_null() || cap < min_len || (ptr as usize) % std::mem::align_of::<f32>() != 0 {
+    if ptr.is_null() || cap < min_len || !(ptr as usize).is_multiple_of(std::mem::align_of::<f32>()) {
         return None;
     }
     Some(std::slice::from_raw_parts_mut(ptr as *mut f32, cap))
@@ -106,7 +106,7 @@ unsafe fn direct_f32_ref<'a>(env: &JNIEnv, buf: &JObject, min_len: usize) -> Opt
     let jbb = JByteBuffer::from_raw(buf.as_raw());
     let ptr = env.get_direct_buffer_address(&jbb).ok()?;
     let cap = env.get_direct_buffer_capacity(&jbb).ok()?;
-    if ptr.is_null() || cap < min_len || (ptr as usize) % std::mem::align_of::<f32>() != 0 {
+    if ptr.is_null() || cap < min_len || !(ptr as usize).is_multiple_of(std::mem::align_of::<f32>()) {
         return None;
     }
     Some(std::slice::from_raw_parts(ptr as *const f32, cap))
@@ -407,8 +407,8 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
         let cc = collected.cand_count;
         let fc = collected.face_count;
 
-        if cc > 0 {
-            if env.set_float_array_region(&out_score, 0, &collected.score[..cc]).is_err()
+        if cc > 0
+            && (env.set_float_array_region(&out_score, 0, &collected.score[..cc]).is_err()
                 || env.set_float_array_region(&out_l, 0, &collected.l[..cc]).is_err()
                 || env.set_float_array_region(&out_t, 0, &collected.t[..cc]).is_err()
                 || env.set_float_array_region(&out_r, 0, &collected.r[..cc]).is_err()
@@ -420,19 +420,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
                 || env.set_float_array_region(&out_halo_bottom, 0, &collected.halo_bottom[..cc]).is_err()
                 || env.set_float_array_region(&out_halo_side, 0, &collected.halo_side[..cc]).is_err()
                 || env.set_float_array_region(&out_spread, 0, &collected.spread[..cc]).is_err()
-                || env.set_float_array_region(&out_edge, 0, &collected.edge[..cc]).is_err()
-            {
-                return JNI_FALSE;
-            }
+                || env.set_float_array_region(&out_edge, 0, &collected.edge[..cc]).is_err())
+        {
+            return JNI_FALSE;
         }
-        if fc > 0 {
-            if env.set_float_array_region(&out_face_l, 0, &collected.face_l[..fc]).is_err()
+        if fc > 0
+            && (env.set_float_array_region(&out_face_l, 0, &collected.face_l[..fc]).is_err()
                 || env.set_float_array_region(&out_face_t, 0, &collected.face_t[..fc]).is_err()
                 || env.set_float_array_region(&out_face_r, 0, &collected.face_r[..fc]).is_err()
-                || env.set_float_array_region(&out_face_b, 0, &collected.face_b[..fc]).is_err()
-            {
-                return JNI_FALSE;
-            }
+                || env.set_float_array_region(&out_face_b, 0, &collected.face_b[..fc]).is_err())
+        {
+            return JNI_FALSE;
         }
         let counts = [cc as jint, fc as jint];
         if env.set_int_array_region(&out_counts, 0, &counts).is_err() {
@@ -1365,7 +1363,7 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     key_width: jfloat,
 ) -> jdouble {
     ffi_guard(env.get_raw(), f64::NEG_INFINITY, move || {
-        if m < 2 || m > 64 {
+        if !(2..=64).contains(&m) {
             return f64::NAN;
         }
         let mu = m as usize;
