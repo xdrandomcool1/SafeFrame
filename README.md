@@ -70,6 +70,30 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 - **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
 - **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.
 
+## Sebesség: Kotlin és natív Rust motor
+
+A képernyőelemzés, a titkosítás, a szövegosztályozó, a billentyűzet és a DNS-szűrő forró útvonalai a 3.5.9-es verzió óta natív Rust motoron futnak, JNI-n át hívva. Ha a natív könyvtár nem tölthető be, ugyanaz a Kotlin kód fut, mint korábban. A táblázat a két utat hasonlítja össze ugyanazon a bemeneten, a kimenetek egyezését a `RustParityAndSpeedBenchmarkTest` ellenőrzi, a titkosításét a `NativeCryptoDifferentialTest`.
+
+| Művelet | Előtte (Kotlin) | Utána (Rust) | Gyorsulás |
+|---|---|---|---|
+| Csempe csomagolása a modell bemenetére (320×320) | 224,4 µs | 26,3 µs | 8,5× |
+| YOLOv8 kimenet feldolgozása (2100×11, bőr- és élmérés) | 157,5 µs | 44,9 µs | 3,5× |
+| Képváltozás-érzékelő (képkockánként) | 13,1 µs | 6,6 µs | 2,0× |
+| Átfedő jelöltek szűrése (120 jelölt) | 16,1 µs | 5,4 µs | 3,0× |
+| Takarólapok összevonása (40 doboz) | 18,0 µs | 4,3 µs | 4,2× |
+| Szövegkockázat-osztályozó (4 üzenet) | 168,1 µs | 24,1 µs | 7,0× |
+| Billentyűzet: szótávolság | 4,9 µs | 0,89 µs | 5,5× |
+| Billentyűzet: húzásos gépelés mintavételezése | 4,1 µs | 0,94 µs | 4,4× |
+| Családi kulcsmentés (PBKDF2, 600 000 kör) | 410 ms | 54 ms | 7,5× |
+| ChaCha20-Poly1305 titkosítás | 10,3 µs | 3,0 µs | 3,4× |
+| X25519 közös titok | 133,8 µs | 83,2 µs | 1,6× |
+| Ed25519 aláírás | 45,2 µs | 32,0 µs | 1,4× |
+| DNS-csomag felépítése és értelmezése | 0,81 µs | 0,68 µs | 1,2× |
+
+A képernyőelemzés öt lépésének egy-egy hívása együtt (csempe, YOLOv8 kimenet, képváltozás, szűrés, összevonás) 429 µs Kotlinban és 88 µs Rustban, vagyis kb. 4,9× gyorsabb. Ez nem teljes képkocka-idő: egy képkockán több csempe fut.
+
+Így mértük: AMD Ryzen 5 5500, Windows 11, JDK 17, a Rust könyvtár a gépre fordítva, a JNI-hívás költségével együtt. Három külön futás mediánja. A kis műveleteknél a Kotlin-értékek futásonként akár a kétszeresére is ingadoztak (a képváltozás-érzékelő 5,7 és 13,9 µs, a jelölt-szűrés 9,6 és 18,5 µs között), ezért a 4× alatti sorokat nagyságrendnek tekintsd. A Rust-értékek többnyire stabilabbak voltak. Az Ed25519 ellenőrzés a 3.6.0 óta szándékosan a BouncyCastle-en fut (a két könyvtár szélsőséges kulcsoknál eltérhet), ezért nincs a táblázatban. A számok egy asztali x86_64 processzoron készültek, telefonon az arányok eltérhetnek. A telefonos mérés menete: [docs/PERFORMANCE_BENCHMARK_GUIDE.md](docs/PERFORMANCE_BENCHMARK_GUIDE.md).
+
 ## Technikai felépítés
 
 A kód funkciók szerint van csoportosítva: ami egy feladathoz tartozik (például a modell, a felismerő, a képernyőrögzítés és a fekete takarás), az egy mappában van, mély csomagútvonalak nélkül.
