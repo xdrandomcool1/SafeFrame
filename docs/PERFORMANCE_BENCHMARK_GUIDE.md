@@ -60,3 +60,29 @@ Reference phone(s): _to fill_ (owner's phone; a second, weaker phone if availabl
 | Still screen | | | | | | | | | | | |
 
 Gate for #6 (cheaper preprocessing): `(Másol + max(Pakol0, Pakol1)) / Latency` at p50 ≥ 15 %.
+
+## 3.6.0: native engine and anti-flicker on a phone
+
+3.6.0 was prepared without a phone (no adb device). What was measured, and where:
+
+- **Host, pure Rust kernels (no JNI):** `cargo run --release --example bench_kernels` in
+  `SafeFrame-Android/rust-core`; CI prints it for `panic=unwind` and `panic=abort` in the run summary.
+- **Host, Kotlin vs Rust through JNI:** `RustParityAndSpeedBenchmarkTest` (needs the host library:
+  `cargo build --release --lib`); CI writes the table into the run summary (`-PbenchOut=`).
+- **`.so` size per ABI** for `panic=unwind` (shipped) and `panic=abort` (3.5.9): CI run summary.
+
+Not measured, phone only: frame latency per stage, CPU, temperature, and the flicker itself.
+
+Phone procedure (same phone, same scenes, 3.5.9 first, then 3.6.0):
+
+1. `python SafeFrame-Android/tools/device_perf_capture.py --label 3.5.9` with 3.5.9 installed,
+   then the same with `--label 3.6.0`. The script runs the four scenes above, keeps the raw logs and
+   prints the median p50/p90 per stage. The engine path is the same in both builds (Rust since
+   3.5.9), so differences come from the 3.6.0 changes, not from Kotlin vs Rust.
+2. Flicker check: open a still photo that gets masked, then the same with a looping video next to
+   it. `adb shell screenrecord --bit-rate 8000000 --time-limit 30 /sdcard/flicker.mp4`, pull it and
+   step through it frame by frame: on 3.5.9 a plate disappears for one frame when a scroll settles
+   (about 320 ms after the last motion) or when a merged plate splits; on 3.6.0 no frame may show
+   the content. `adb shell dumpsys gfxinfo com.childsafety.engine` gives jank numbers for the same run.
+3. Write the numbers into the table above (one table per build).
+
