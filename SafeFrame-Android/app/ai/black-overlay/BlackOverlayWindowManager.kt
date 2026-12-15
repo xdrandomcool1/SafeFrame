@@ -44,6 +44,21 @@ class SafetyOverlayManager(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val debounceFilter = DebounceFilter(persistenceMs = 400L)
 
+    /**
+     * 3.6.0 (make-before-break, [PlateSettle]): lays the plates out again once the windows added in
+     * the last pass are on screen, so a plate held at its old extent may shrink to its target.
+     */
+    private val settleRelayout = Runnable {
+        try {
+            if (trackedPlates.isNotEmpty() && fullScreenBlockView == null) {
+                layoutPlates(System.currentTimeMillis(), screenWidth(), screenHeight())
+                syncOverlayStateFlags()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+    private val settleOut = IntArray(4)
+
     /** 3.5.7: guarantees unmatched plates expire on schedule even if VirtualDisplay stops emitting frames. */
     private val expiryCleanup = Runnable {
         try {
@@ -62,7 +77,9 @@ class SafetyOverlayManager(private val context: Context) {
         var stableX: Int,
         var stableY: Int,
         /** Set when the child let go of a dragged plate: the next frame puts it straight back. */
-        var snapNext: Boolean = false
+        var snapNext: Boolean = false,
+        /** 3.6.0: until then the plate may grow but not shrink (new plates are being added). */
+        var holdShrinkUntilMs: Long = 0L
     )
 
     private val trackedPlates = mutableListOf<TrackedPlate>()
@@ -228,7 +245,7 @@ class SafetyOverlayManager(private val context: Context) {
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
-                if (sceneCut || now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                if (PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
                     (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                     it.remove()
                 }
@@ -287,6 +304,16 @@ class SafetyOverlayManager(private val context: Context) {
             } else {
                 break
             }
+        }
+
+        // 3.6.0 make-before-break: when this pass adds windows, the plates already on screen must
+        // not uncover anything before the new windows are composed (a new window reaches the screen
+        // a frame later than a relayout). They keep at least their current extent for SETTLE_MS.
+        if (unmatchedIncoming.isNotEmpty()) {
+            val holdUntil = now + PlateSettle.SETTLE_MS
+            for (tp in matchedPlates) tp.holdShrinkUntilMs = holdUntil
+            mainHandler.removeCallbacks(settleRelayout)
+            mainHandler.postDelayed(settleRelayout, PlateSettle.SETTLE_MS + 16L)
         }
 
         // Add brand-new plates for new detections
@@ -350,7 +377,7 @@ class SafetyOverlayManager(private val context: Context) {
         while (it.hasNext()) {
             val tp = it.next()
             if (tp !in matchedPlates) {
-                if (sceneCut || now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+                if (PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
                     (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                     it.remove()
                 } else {
@@ -359,7 +386,28 @@ class SafetyOverlayManager(private val context: Context) {
             }
         }
 
-        // Update layout with Deadband & snappy EMA Smoothing (100% frozen on static screen, fast tracking on motion)
+        layoutPlates(now, screenW, screenH)
+
+        // Publish updated plateRegions BEFORE removeView so newly uncovered pixels are never exempt.
+        syncOverlayStateFlags()
+        removedViews?.let { views ->
+            for (v in views) {
+                try { windowManager.removeView(v) } catch (_: Exception) {}
+            }
+            onPlatesRemoved?.invoke()
+        }
+        if (hasUnmatchedRemaining) {
+            mainHandler.removeCallbacks(expiryCleanup)
+            mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
+        }
+    }
+
+    /**
+     * Lays every plate out at its target with the deadband and snappy EMA smoothing (100% frozen on
+     * a static screen, fast tracking on motion). 3.6.0: a plate inside its make-before-break hold
+     * ([TrackedPlate.holdShrinkUntilMs]) is laid out at the union of its current and target extent.
+     */
+    private fun layoutPlates(now: Long, screenW: Int, screenH: Int) {
         for (tp in trackedPlates) {
             // A plate the child is dragging follows the finger, not the content.
             if (tp.plate.isDragging) continue
@@ -405,10 +453,18 @@ class SafetyOverlayManager(private val context: Context) {
             // 2.8.0 (idea 78): the compositor gets whole 8 px steps. The size rounds up and the
             // position down, so a plate can only grow; the smoothed values stay unsnapped, so the
             // deadband/EMA above is unchanged and a static screen still issues no layout call.
-            val snappedW = snapSizeBounded(tp.stableWidth, screenW)
-            val snappedH = snapSizeBounded(tp.stableHeight, screenH)
-            val snappedX = snapPosition(tp.stableX.coerceIn(0, maxOf(0, screenW - snappedW)))
-            val snappedY = snapPosition(tp.stableY.coerceIn(0, maxOf(0, screenH - snappedH)))
+            var snappedW = snapSizeBounded(tp.stableWidth, screenW)
+            var snappedH = snapSizeBounded(tp.stableHeight, screenH)
+            var snappedX = snapPosition(tp.stableX.coerceIn(0, maxOf(0, screenW - snappedW)))
+            var snappedY = snapPosition(tp.stableY.coerceIn(0, maxOf(0, screenH - snappedH)))
+            if (now < tp.holdShrinkUntilMs) {
+                PlateSettle.settledBounds(
+                    tp.params.x, tp.params.y, tp.params.width, tp.params.height,
+                    snappedX, snappedY, snappedW, snappedH, holding = true, out = settleOut
+                )
+                snappedX = settleOut[0]; snappedY = settleOut[1]
+                snappedW = settleOut[2].coerceAtMost(screenW); snappedH = settleOut[3].coerceAtMost(screenH)
+            }
 
             if (tp.params.x != snappedX || tp.params.y != snappedY ||
                 tp.params.width != snappedW || tp.params.height != snappedH
@@ -419,19 +475,6 @@ class SafetyOverlayManager(private val context: Context) {
                 tp.params.height = snappedH
                 try { windowManager.updateViewLayout(tp.plate, tp.params) } catch (_: Exception) {}
             }
-        }
-
-        // Publish updated plateRegions BEFORE removeView so newly uncovered pixels are never exempt.
-        syncOverlayStateFlags()
-        removedViews?.let { views ->
-            for (v in views) {
-                try { windowManager.removeView(v) } catch (_: Exception) {}
-            }
-            onPlatesRemoved?.invoke()
-        }
-        if (hasUnmatchedRemaining) {
-            mainHandler.removeCallbacks(expiryCleanup)
-            mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
         }
     }
 
