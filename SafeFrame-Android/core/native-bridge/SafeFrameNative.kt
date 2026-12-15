@@ -331,6 +331,7 @@ object SafeFrameNative {
 
     // --- Keyboard Math ---
 
+    /** 3.6.0: false = nothing was written (bad sizes, JNI error); the caller resamples in Kotlin. */
     @JvmStatic
     external fun nativeGlideResample(
         xs: FloatArray,
@@ -338,7 +339,7 @@ object SafeFrameNative {
         n: Int,
         ox: FloatArray,
         oy: FloatArray
-    )
+    ): Boolean
 
     @JvmStatic
     external fun nativeGlideWordCost(

@@ -39,7 +39,9 @@ object EdgeDensity {
      */
     fun ratio(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
         if (SafeFrameNative.enabled) {
-            return SafeFrameNative.nativeEdgeDensity(pixels, stride, x0, y0, x1, y1)
+            // 3.6.0: NaN = the native call failed: Kotlin path.
+            val r = SafeFrameNative.nativeEdgeDensity(pixels, stride, x0, y0, x1, y1)
+            if (!r.isNaN()) return r
         }
         val w = x1 - x0
         val h = y1 - y0

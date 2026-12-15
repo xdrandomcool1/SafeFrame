@@ -602,7 +602,9 @@ object SkinTone {
     /** The skin share of [rule] ([RULE_STRICT], [RULE_FAIR] or [RULE_SKIN]); no allocation. */
     fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
         if (SafeFrameNative.enabled) {
-            return SafeFrameNative.nativeSkinRatioFor(rule, pixels, stride, x0, y0, x1, y1)
+            // 3.6.0: NaN = the native call failed (bad bounds, caught panic): Kotlin path.
+            val r = SafeFrameNative.nativeSkinRatioFor(rule, pixels, stride, x0, y0, x1, y1)
+            if (!r.isNaN()) return r
         }
         return when (rule) {
             RULE_STRICT -> ratio(pixels, stride, x0, y0, x1, y1)
@@ -664,7 +666,8 @@ object SkinTone {
      */
     fun spread(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
         if (SafeFrameNative.enabled) {
-            return SafeFrameNative.nativeSkinSpread(pixels, stride, x0, y0, x1, y1)
+            val r = SafeFrameNative.nativeSkinSpread(pixels, stride, x0, y0, x1, y1)
+            if (!r.isNaN()) return r
         }
         val w = x1 - x0
         val h = y1 - y0

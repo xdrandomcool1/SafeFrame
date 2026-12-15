@@ -1,6 +1,27 @@
 //! Zero-allocation JNI bridge for `com.childsafety.engine.nativebridge.SafeFrameNative`.
 //!
-//! All methods validate inputs defensively and never panic across the FFI boundary.
+//! All methods validate inputs defensively. 3.6.0: every export also runs inside [`ffi_guard`],
+//! so a panic or a pending Java exception turns into the export's fallback sentinel instead of
+//! aborting the process.
+//!
+//! # Safety of the `unsafe` blocks (3.6.0 review)
+//!
+//! They fall into four patterns; each relies on the stated invariant:
+//!
+//! 1. **Critical array access** (`get_array_elements_critical` + `slice::from_raw_parts`): the
+//!    `AutoElementsCritical` guard pins the Java array for its scope and is dropped (also on a
+//!    caught panic) before any other JNI call; `jint`/`jbyte` are reinterpreted as `u32`/`u8`,
+//!    which have the same size and alignment. No JNI call is made while a critical guard lives.
+//! 2. **Direct buffers** ([`direct_f32_mut`] / [`direct_f32_ref`]): address and capacity come from
+//!    the JVM; capacity is counted in `float` elements for a `FloatBuffer` view, null and
+//!    misaligned addresses are rejected, and the slice never outlives the native call (the Kotlin
+//!    caller keeps the buffer reachable for the call; the lanes own distinct buffers).
+//! 3. **Change-detector handle** (`Box::into_raw` / `from_raw`): created by `nativeChangeCreate`,
+//!    destroyed exactly once by `nativeChangeDestroy` (Kotlin `ChangeDetector.close()` zeroes the
+//!    handle); every use goes through `@Synchronized` Kotlin methods, so there is never more than
+//!    one `&mut` at a time.
+//! 4. **Android bitmaps** (`LockedBitmap`): `AndroidBitmap_lockPixels` / `unlockPixels` in a RAII
+//!    guard; format and size are checked before the pixels are touched.
 
 use crate::change_detector::{
     ChangeResult, NativeChangeDetector,
@@ -27,6 +48,36 @@ use jni::objects::{
 };
 use jni::sys::{jboolean, jbyteArray, jdouble, jfloat, jint, jintArray, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
+
+/// 3.6.0: every export runs its body through this guard.
+///
+/// * A Rust panic is caught here instead of unwinding into the JVM (undefined behaviour; with
+///   `panic = "abort"` it killed the whole app, capture service included). The export then
+///   answers its sentinel, which every Kotlin caller treats as "use the Kotlin path".
+/// * A Java exception left pending by a failed JNI call (e.g. an array region out of bounds) is
+///   cleared and the sentinel returned, so no further JNI call runs with an exception pending and
+///   the exception never surfaces in Kotlin from a call that has a fallback.
+#[inline]
+fn ffi_guard<R, F: FnOnce() -> R>(raw_env: *mut jni::sys::JNIEnv, sentinel: R, f: F) -> R {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    // SAFETY: `raw_env` is the JNIEnv pointer the JVM passed to this native call on this thread;
+    // it is valid for the whole call, and the closure that used it has returned.
+    let pending = match unsafe { JNIEnv::from_raw(raw_env) } {
+        Ok(env) => {
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+                true
+            } else {
+                false
+            }
+        }
+        Err(_) => false,
+    };
+    match result {
+        Ok(v) if !pending => v,
+        _ => sentinel,
+    }
+}
 
 #[inline]
 fn to_jbool(v: bool) -> jboolean {
@@ -84,45 +135,47 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     height: jint,
     dst_bitmap: JObject,
 ) -> jboolean {
-    #[cfg(target_os = "android")]
-    {
-        if src_plane.is_null() || dst_bitmap.is_null() || width <= 0 || height <= 0 || src_stride <= 0 || pixel_stride <= 0 {
-            return JNI_FALSE;
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        #[cfg(target_os = "android")]
+        {
+            if src_plane.is_null() || dst_bitmap.is_null() || width <= 0 || height <= 0 || src_stride <= 0 || pixel_stride <= 0 {
+                return JNI_FALSE;
+            }
+            let ptr = match env.get_direct_buffer_address(&src_plane) {
+                Ok(p) if !p.is_null() => p,
+                _ => return JNI_FALSE,
+            };
+            let cap = match env.get_direct_buffer_capacity(&src_plane) {
+                Ok(c) => c,
+                Err(_) => return JNI_FALSE,
+            };
+            let src = unsafe { std::slice::from_raw_parts(ptr, cap) };
+            let mut locked = match unsafe { LockedBitmap::lock(env.get_raw(), dst_bitmap.as_raw()) } {
+                Some(b) => b,
+                None => return JNI_FALSE,
+            };
+            if locked.info.width as i32 != width || locked.info.height as i32 != height {
+                return JNI_FALSE;
+            }
+            let dst_stride = locked.info.stride as usize;
+            let ok = tile_pack::unpack_rgba_strided(
+                src,
+                src_stride as usize,
+                pixel_stride as usize,
+                width as usize,
+                height as usize,
+                locked.as_mut_slice(),
+                dst_stride,
+            );
+            return to_jbool(ok);
         }
-        let ptr = match env.get_direct_buffer_address(&src_plane) {
-            Ok(p) if !p.is_null() => p,
-            _ => return JNI_FALSE,
-        };
-        let cap = match env.get_direct_buffer_capacity(&src_plane) {
-            Ok(c) => c,
-            Err(_) => return JNI_FALSE,
-        };
-        let src = unsafe { std::slice::from_raw_parts(ptr, cap) };
-        let mut locked = match unsafe { LockedBitmap::lock(env.get_raw(), dst_bitmap.as_raw()) } {
-            Some(b) => b,
-            None => return JNI_FALSE,
-        };
-        if locked.info.width as i32 != width || locked.info.height as i32 != height {
-            return JNI_FALSE;
-        }
-        let dst_stride = locked.info.stride as usize;
-        let ok = tile_pack::unpack_rgba_strided(
-            src,
-            src_stride as usize,
-            pixel_stride as usize,
-            width as usize,
-            height as usize,
-            locked.as_mut_slice(),
-            dst_stride,
-        );
-        return to_jbool(ok);
-    }
 
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (env, src_plane, src_stride, pixel_stride, width, height, dst_bitmap);
-        JNI_FALSE
-    }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (env, src_plane, src_stride, pixel_stride, width, height, dst_bitmap);
+            JNI_FALSE
+        }
+    })
 }
 
 #[no_mangle]
@@ -132,20 +185,22 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     input_float_buf: JObject,
     size: jint,
 ) -> jboolean {
-    if size <= 0 {
-        return JNI_FALSE;
-    }
-    let s = size as usize;
-    let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
-        Some(t) => t,
-        None => return JNI_FALSE,
-    };
-    let slice = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
-        Some(sl) => sl,
-        None => return JNI_FALSE,
-    };
-    tile_pack::fill_padding(slice, s);
-    JNI_TRUE
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if size <= 0 {
+            return JNI_FALSE;
+        }
+        let s = size as usize;
+        let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
+            Some(t) => t,
+            None => return JNI_FALSE,
+        };
+        let slice = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
+            Some(sl) => sl,
+            None => return JNI_FALSE,
+        };
+        tile_pack::fill_padding(slice, s);
+        JNI_TRUE
+    })
 }
 
 #[no_mangle]
@@ -160,35 +215,37 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     size: jint,
     input_float_buf: JObject,
 ) -> jboolean {
-    if dw <= 0 || dh <= 0 || pad_x < 0 || pad_y < 0 || size <= 0 || pixels.is_null() {
-        return JNI_FALSE;
-    }
-    let s = size as usize;
-    let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
-        Some(t) => t,
-        None => return JNI_FALSE,
-    };
-    let out = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
-        Some(sl) => sl,
-        None => return JNI_FALSE,
-    };
-    let ok = {
-        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return JNI_FALSE,
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if dw <= 0 || dh <= 0 || pad_x < 0 || pad_y < 0 || size <= 0 || pixels.is_null() {
+            return JNI_FALSE;
+        }
+        let s = size as usize;
+        let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
+            Some(t) => t,
+            None => return JNI_FALSE,
         };
-        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-        tile_pack::pack_argb_to_chw(
-            px_u32,
-            dw as usize,
-            dh as usize,
-            pad_x as usize,
-            pad_y as usize,
-            s,
-            out,
-        )
-    };
-    to_jbool(ok)
+        let out = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
+            Some(sl) => sl,
+            None => return JNI_FALSE,
+        };
+        let ok = {
+            let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+                Ok(e) => e,
+                Err(_) => return JNI_FALSE,
+            };
+            let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+            tile_pack::pack_argb_to_chw(
+                px_u32,
+                dw as usize,
+                dh as usize,
+                pad_x as usize,
+                pad_y as usize,
+                s,
+                out,
+            )
+        };
+        to_jbool(ok)
+    })
 }
 
 #[no_mangle]
@@ -209,61 +266,63 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     size: jint,
     input_float_buf: JObject,
 ) -> jboolean {
-    #[cfg(target_os = "android")]
-    {
-        if lane_index < 0 || rx0 < 0 || ry0 < 0 || rw <= 0 || rh <= 0 || dw <= 0 || dh <= 0 || pad_x < 0 || pad_y < 0 || size <= 0 {
-            return JNI_FALSE;
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        #[cfg(target_os = "android")]
+        {
+            if lane_index < 0 || rx0 < 0 || ry0 < 0 || rw <= 0 || rh <= 0 || dw <= 0 || dh <= 0 || pad_x < 0 || pad_y < 0 || size <= 0 {
+                return JNI_FALSE;
+            }
+            let s = size as usize;
+            let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
+                Some(t) => t,
+                None => return JNI_FALSE,
+            };
+            let out_chw = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
+                Some(sl) => sl,
+                None => return JNI_FALSE,
+            };
+            let locked = match unsafe { LockedBitmap::lock(env.get_raw(), src_bitmap.as_raw()) } {
+                Some(b) => b,
+                None => return JNI_FALSE,
+            };
+            let lane_mtx = match lane_pixels(lane_index as usize) {
+                Some(m) => m,
+                None => return JNI_FALSE,
+            };
+            // 3.6.0: a panic caught by ffi_guard while this lock was held poisons the mutex; the
+            // buffer is plain pixels that the next pack rewrites, so recover instead of falling
+            // back to Kotlin for this lane for the rest of the process.
+            let mut lane_buf = lane_mtx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let need_px = (dw as usize).saturating_mul(dh as usize);
+            if lane_buf.len() < need_px {
+                lane_buf.resize(need_px, 0);
+            }
+            let ok = tile_pack::pack_rgba_crop_to_chw(
+                locked.as_slice(),
+                locked.info.width as usize,
+                locked.info.height as usize,
+                locked.info.stride as usize,
+                rx0 as usize,
+                ry0 as usize,
+                rw as usize,
+                rh as usize,
+                dw as usize,
+                dh as usize,
+                pad_x as usize,
+                pad_y as usize,
+                s,
+                out_chw,
+                &mut lane_buf,
+            );
+            return to_jbool(ok);
         }
-        let s = size as usize;
-        let total = match s.checked_mul(s).and_then(|p| p.checked_mul(3)) {
-            Some(t) => t,
-            None => return JNI_FALSE,
-        };
-        let out_chw = match unsafe { direct_f32_mut(&env, &input_float_buf, total) } {
-            Some(sl) => sl,
-            None => return JNI_FALSE,
-        };
-        let locked = match unsafe { LockedBitmap::lock(env.get_raw(), src_bitmap.as_raw()) } {
-            Some(b) => b,
-            None => return JNI_FALSE,
-        };
-        let lane_mtx = match lane_pixels(lane_index as usize) {
-            Some(m) => m,
-            None => return JNI_FALSE,
-        };
-        let mut lane_buf = match lane_mtx.lock() {
-            Ok(g) => g,
-            Err(_) => return JNI_FALSE,
-        };
-        let need_px = (dw as usize).saturating_mul(dh as usize);
-        if lane_buf.len() < need_px {
-            lane_buf.resize(need_px, 0);
-        }
-        let ok = tile_pack::pack_rgba_crop_to_chw(
-            locked.as_slice(),
-            locked.info.width as usize,
-            locked.info.height as usize,
-            locked.info.stride as usize,
-            rx0 as usize,
-            ry0 as usize,
-            rw as usize,
-            rh as usize,
-            dw as usize,
-            dh as usize,
-            pad_x as usize,
-            pad_y as usize,
-            s,
-            out_chw,
-            &mut lane_buf,
-        );
-        return to_jbool(ok);
-    }
 
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (env, lane_index, src_bitmap, rx0, ry0, rw, rh, dw, dh, pad_x, pad_y, size, input_float_buf);
-        JNI_FALSE
-    }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (env, lane_index, src_bitmap, rx0, ry0, rw, rh, dw, dh, pad_x, pad_y, size, input_float_buf);
+            JNI_FALSE
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -309,79 +368,78 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     out_face_b: JFloatArray,
     out_counts: JIntArray,
 ) -> jboolean {
-    let out_tensor = match unsafe { direct_f32_ref(&env, &output_float_buf, NUM_CHANNELS * NUM_ANCHORS) } {
-        Some(sl) => sl,
-        None => return JNI_FALSE,
-    };
-
-    let mut collected = CollectedLane::new();
-    let ok = if !pixels_or_null.is_null() {
-        let elems = match unsafe { env.get_array_elements_critical(&pixels_or_null, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return JNI_FALSE,
-        };
-        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-        collect_lane(
-            out_tensor, px_u32, dw, dh, pad_x, pad_y, off_x, off_y, span_x, span_y,
-            region_w, region_h, admit_low != JNI_FALSE, skin_rule, &mut collected,
-        )
-    } else {
-        if lane_index < 0 {
-            return JNI_FALSE;
-        }
-        let lane_mtx = match lane_pixels(lane_index as usize) {
-            Some(m) => m,
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        let out_tensor = match unsafe { direct_f32_ref(&env, &output_float_buf, NUM_CHANNELS * NUM_ANCHORS) } {
+            Some(sl) => sl,
             None => return JNI_FALSE,
         };
-        let lane_buf = match lane_mtx.lock() {
-            Ok(g) => g,
-            Err(_) => return JNI_FALSE,
+
+        let mut collected = CollectedLane::new();
+        let ok = if !pixels_or_null.is_null() {
+            let elems = match unsafe { env.get_array_elements_critical(&pixels_or_null, ReleaseMode::NoCopyBack) } {
+                Ok(e) => e,
+                Err(_) => return JNI_FALSE,
+            };
+            let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+            collect_lane(
+                out_tensor, px_u32, dw, dh, pad_x, pad_y, off_x, off_y, span_x, span_y,
+                region_w, region_h, admit_low != JNI_FALSE, skin_rule, &mut collected,
+            )
+        } else {
+            if lane_index < 0 {
+                return JNI_FALSE;
+            }
+            let lane_mtx = match lane_pixels(lane_index as usize) {
+                Some(m) => m,
+                None => return JNI_FALSE,
+            };
+            let lane_buf = lane_mtx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            collect_lane(
+                out_tensor, &lane_buf, dw, dh, pad_x, pad_y, off_x, off_y, span_x, span_y,
+                region_w, region_h, admit_low != JNI_FALSE, skin_rule, &mut collected,
+            )
         };
-        collect_lane(
-            out_tensor, &lane_buf, dw, dh, pad_x, pad_y, off_x, off_y, span_x, span_y,
-            region_w, region_h, admit_low != JNI_FALSE, skin_rule, &mut collected,
-        )
-    };
 
-    if !ok {
-        return JNI_FALSE;
-    }
-
-    let cc = collected.cand_count;
-    let fc = collected.face_count;
-
-    if cc > 0 {
-        if env.set_float_array_region(&out_score, 0, &collected.score[..cc]).is_err()
-            || env.set_float_array_region(&out_l, 0, &collected.l[..cc]).is_err()
-            || env.set_float_array_region(&out_t, 0, &collected.t[..cc]).is_err()
-            || env.set_float_array_region(&out_r, 0, &collected.r[..cc]).is_err()
-            || env.set_float_array_region(&out_b, 0, &collected.b[..cc]).is_err()
-            || env.set_int_array_region(&out_cls, 0, &collected.cls[..cc]).is_err()
-            || env.set_int_array_region(&out_part, 0, &collected.part[..cc]).is_err()
-            || env.set_float_array_region(&out_skin, 0, &collected.skin[..cc]).is_err()
-            || env.set_float_array_region(&out_halo_top, 0, &collected.halo_top[..cc]).is_err()
-            || env.set_float_array_region(&out_halo_bottom, 0, &collected.halo_bottom[..cc]).is_err()
-            || env.set_float_array_region(&out_halo_side, 0, &collected.halo_side[..cc]).is_err()
-            || env.set_float_array_region(&out_spread, 0, &collected.spread[..cc]).is_err()
-            || env.set_float_array_region(&out_edge, 0, &collected.edge[..cc]).is_err()
-        {
+        if !ok {
             return JNI_FALSE;
         }
-    }
-    if fc > 0 {
-        if env.set_float_array_region(&out_face_l, 0, &collected.face_l[..fc]).is_err()
-            || env.set_float_array_region(&out_face_t, 0, &collected.face_t[..fc]).is_err()
-            || env.set_float_array_region(&out_face_r, 0, &collected.face_r[..fc]).is_err()
-            || env.set_float_array_region(&out_face_b, 0, &collected.face_b[..fc]).is_err()
-        {
+
+        let cc = collected.cand_count;
+        let fc = collected.face_count;
+
+        if cc > 0 {
+            if env.set_float_array_region(&out_score, 0, &collected.score[..cc]).is_err()
+                || env.set_float_array_region(&out_l, 0, &collected.l[..cc]).is_err()
+                || env.set_float_array_region(&out_t, 0, &collected.t[..cc]).is_err()
+                || env.set_float_array_region(&out_r, 0, &collected.r[..cc]).is_err()
+                || env.set_float_array_region(&out_b, 0, &collected.b[..cc]).is_err()
+                || env.set_int_array_region(&out_cls, 0, &collected.cls[..cc]).is_err()
+                || env.set_int_array_region(&out_part, 0, &collected.part[..cc]).is_err()
+                || env.set_float_array_region(&out_skin, 0, &collected.skin[..cc]).is_err()
+                || env.set_float_array_region(&out_halo_top, 0, &collected.halo_top[..cc]).is_err()
+                || env.set_float_array_region(&out_halo_bottom, 0, &collected.halo_bottom[..cc]).is_err()
+                || env.set_float_array_region(&out_halo_side, 0, &collected.halo_side[..cc]).is_err()
+                || env.set_float_array_region(&out_spread, 0, &collected.spread[..cc]).is_err()
+                || env.set_float_array_region(&out_edge, 0, &collected.edge[..cc]).is_err()
+            {
+                return JNI_FALSE;
+            }
+        }
+        if fc > 0 {
+            if env.set_float_array_region(&out_face_l, 0, &collected.face_l[..fc]).is_err()
+                || env.set_float_array_region(&out_face_t, 0, &collected.face_t[..fc]).is_err()
+                || env.set_float_array_region(&out_face_r, 0, &collected.face_r[..fc]).is_err()
+                || env.set_float_array_region(&out_face_b, 0, &collected.face_b[..fc]).is_err()
+            {
+                return JNI_FALSE;
+            }
+        }
+        let counts = [cc as jint, fc as jint];
+        if env.set_int_array_region(&out_counts, 0, &counts).is_err() {
             return JNI_FALSE;
         }
-    }
-    let counts = [cc as jint, fc as jint];
-    if env.set_int_array_region(&out_counts, 0, &counts).is_err() {
-        return JNI_FALSE;
-    }
-    JNI_TRUE
+        JNI_TRUE
+    })
 }
 
 #[no_mangle]
@@ -397,15 +455,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     x1: jint,
     y1: jint,
 ) -> jfloat {
-    if pixels.is_null() || stride <= 0 {
-        return -1.0;
-    }
-    let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-        Ok(e) => e,
-        Err(_) => return -1.0,
-    };
-    let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-    skin_edge::ratio_for(rule, px_u32, stride as usize, x0, y0, x1, y1)
+    ffi_guard(env.get_raw(), f32::NAN, move || {
+        if pixels.is_null() || stride <= 0 {
+            return -1.0;
+        }
+        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+            Ok(e) => e,
+            Err(_) => return f32::NAN,
+        };
+        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+        skin_edge::ratio_for(rule, px_u32, stride as usize, x0, y0, x1, y1)
+    })
 }
 
 #[no_mangle]
@@ -419,15 +479,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     x1: jint,
     y1: jint,
 ) -> jfloat {
-    if pixels.is_null() || stride <= 0 {
-        return -1.0;
-    }
-    let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-        Ok(e) => e,
-        Err(_) => return -1.0,
-    };
-    let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-    skin_edge::spread(px_u32, stride as usize, x0, y0, x1, y1)
+    ffi_guard(env.get_raw(), f32::NAN, move || {
+        if pixels.is_null() || stride <= 0 {
+            return -1.0;
+        }
+        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+            Ok(e) => e,
+            Err(_) => return f32::NAN,
+        };
+        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+        skin_edge::spread(px_u32, stride as usize, x0, y0, x1, y1)
+    })
 }
 
 #[no_mangle]
@@ -445,18 +507,20 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     y1: jint,
     out_halo: JFloatArray,
 ) -> jboolean {
-    if pixels.is_null() || out_halo.is_null() || img_w <= 0 || img_h <= 0 {
-        return JNI_FALSE;
-    }
-    let halo = {
-        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return JNI_FALSE,
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if pixels.is_null() || out_halo.is_null() || img_w <= 0 || img_h <= 0 {
+            return JNI_FALSE;
+        }
+        let halo = {
+            let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+                Ok(e) => e,
+                Err(_) => return JNI_FALSE,
+            };
+            let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+            skin_edge::halo_for(rule, px_u32, img_w, img_h, x0, y0, x1, y1)
         };
-        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-        skin_edge::halo_for(rule, px_u32, img_w, img_h, x0, y0, x1, y1)
-    };
-    to_jbool(env.set_float_array_region(&out_halo, 0, &halo).is_ok())
+        to_jbool(env.set_float_array_region(&out_halo, 0, &halo).is_ok())
+    })
 }
 
 #[no_mangle]
@@ -470,15 +534,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     x1: jint,
     y1: jint,
 ) -> jfloat {
-    if pixels.is_null() || stride <= 0 {
-        return -1.0;
-    }
-    let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-        Ok(e) => e,
-        Err(_) => return -1.0,
-    };
-    let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-    skin_edge::edge_density(px_u32, stride as usize, x0, y0, x1, y1)
+    ffi_guard(env.get_raw(), f32::NAN, move || {
+        if pixels.is_null() || stride <= 0 {
+            return -1.0;
+        }
+        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+            Ok(e) => e,
+            Err(_) => return f32::NAN,
+        };
+        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+        skin_edge::edge_density(px_u32, stride as usize, x0, y0, x1, y1)
+    })
 }
 
 #[no_mangle]
@@ -498,80 +564,82 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     max_keep: jint,
     group_or_null: JIntArray,
 ) -> jint {
-    if count <= 0 || max_keep <= 0 {
-        return 0;
-    }
-    let n = count as usize;
-    let mk = max_keep as usize;
-    if n <= 256 && mk <= 256 {
-        let mut s_v = [0.0f32; 256];
-        let mut l_v = [0.0f32; 256];
-        let mut t_v = [0.0f32; 256];
-        let mut r_v = [0.0f32; 256];
-        let mut b_v = [0.0f32; 256];
-        let mut g_v = [0i32; 256];
-        if env.get_float_array_region(&score, 0, &mut s_v[..n]).is_err()
-            || env.get_float_array_region(&l, 0, &mut l_v[..n]).is_err()
-            || env.get_float_array_region(&t, 0, &mut t_v[..n]).is_err()
-            || env.get_float_array_region(&r, 0, &mut r_v[..n]).is_err()
-            || env.get_float_array_region(&b, 0, &mut b_v[..n]).is_err()
+    ffi_guard(env.get_raw(), -1, move || {
+        if count <= 0 || max_keep <= 0 {
+            return 0;
+        }
+        let n = count as usize;
+        let mk = max_keep as usize;
+        if n <= 256 && mk <= 256 {
+            let mut s_v = [0.0f32; 256];
+            let mut l_v = [0.0f32; 256];
+            let mut t_v = [0.0f32; 256];
+            let mut r_v = [0.0f32; 256];
+            let mut b_v = [0.0f32; 256];
+            let mut g_v = [0i32; 256];
+            if env.get_float_array_region(&score, 0, &mut s_v[..n]).is_err()
+                || env.get_float_array_region(&l, 0, &mut l_v[..n]).is_err()
+                || env.get_float_array_region(&t, 0, &mut t_v[..n]).is_err()
+                || env.get_float_array_region(&r, 0, &mut r_v[..n]).is_err()
+                || env.get_float_array_region(&b, 0, &mut b_v[..n]).is_err()
+            {
+                return -1;
+            }
+            let grp_opt = if !group_or_null.is_null() {
+                if env.get_int_array_region(&group_or_null, 0, &mut g_v[..n]).is_err() {
+                    return -1;
+                }
+                Some(&g_v[..n])
+            } else {
+                None
+            };
+            let mut ord = [0i32; 256];
+            let mut keep = [0i32; 256];
+            let kept = greedy_nms(
+                &s_v[..n], &l_v[..n], &t_v[..n], &r_v[..n], &b_v[..n],
+                n, iou_threshold, &mut ord[..n], &mut keep[..mk], mk, grp_opt,
+            );
+            let _ = env.set_int_array_region(&order, 0, &ord[..n]);
+            if kept > 0 {
+                let _ = env.set_int_array_region(&keep_out, 0, &keep[..kept]);
+            }
+            return kept as jint;
+        }
+
+        let mut s_v = vec![0.0f32; n];
+        let mut l_v = vec![0.0f32; n];
+        let mut t_v = vec![0.0f32; n];
+        let mut r_v = vec![0.0f32; n];
+        let mut b_v = vec![0.0f32; n];
+        if env.get_float_array_region(&score, 0, &mut s_v).is_err()
+            || env.get_float_array_region(&l, 0, &mut l_v).is_err()
+            || env.get_float_array_region(&t, 0, &mut t_v).is_err()
+            || env.get_float_array_region(&r, 0, &mut r_v).is_err()
+            || env.get_float_array_region(&b, 0, &mut b_v).is_err()
         {
             return -1;
         }
-        let grp_opt = if !group_or_null.is_null() {
-            if env.get_int_array_region(&group_or_null, 0, &mut g_v[..n]).is_err() {
+        let grp_v = if !group_or_null.is_null() {
+            let mut g = vec![0i32; n];
+            if env.get_int_array_region(&group_or_null, 0, &mut g).is_err() {
                 return -1;
             }
-            Some(&g_v[..n])
+            Some(g)
         } else {
             None
         };
-        let mut ord = [0i32; 256];
-        let mut keep = [0i32; 256];
+
+        let mut ord = vec![0i32; n];
+        let mut keep = vec![0i32; mk];
         let kept = greedy_nms(
-            &s_v[..n], &l_v[..n], &t_v[..n], &r_v[..n], &b_v[..n],
-            n, iou_threshold, &mut ord[..n], &mut keep[..mk], mk, grp_opt,
+            &s_v, &l_v, &t_v, &r_v, &b_v, n, iou_threshold, &mut ord, &mut keep, mk, grp_v.as_deref(),
         );
-        let _ = env.set_int_array_region(&order, 0, &ord[..n]);
+        let _ = env.set_int_array_region(&order, 0, &ord);
         if kept > 0 {
             let _ = env.set_int_array_region(&keep_out, 0, &keep[..kept]);
         }
-        return kept as jint;
-    }
-
-    let mut s_v = vec![0.0f32; n];
-    let mut l_v = vec![0.0f32; n];
-    let mut t_v = vec![0.0f32; n];
-    let mut r_v = vec![0.0f32; n];
-    let mut b_v = vec![0.0f32; n];
-    if env.get_float_array_region(&score, 0, &mut s_v).is_err()
-        || env.get_float_array_region(&l, 0, &mut l_v).is_err()
-        || env.get_float_array_region(&t, 0, &mut t_v).is_err()
-        || env.get_float_array_region(&r, 0, &mut r_v).is_err()
-        || env.get_float_array_region(&b, 0, &mut b_v).is_err()
-    {
-        return -1;
-    }
-    let grp_v = if !group_or_null.is_null() {
-        let mut g = vec![0i32; n];
-        if env.get_int_array_region(&group_or_null, 0, &mut g).is_err() {
-            return -1;
-        }
-        Some(g)
-    } else {
-        None
-    };
-
-    let mut ord = vec![0i32; n];
-    let mut keep = vec![0i32; mk];
-    let kept = greedy_nms(
-        &s_v, &l_v, &t_v, &r_v, &b_v, n, iou_threshold, &mut ord, &mut keep, mk, grp_v.as_deref(),
-    );
-    let _ = env.set_int_array_region(&order, 0, &ord);
-    if kept > 0 {
-        let _ = env.set_int_array_region(&keep_out, 0, &keep[..kept]);
-    }
-    kept as jint
+        kept as jint
+    })
 }
 
 #[no_mangle]
@@ -584,34 +652,36 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     gap_px: jint,
     screen_area: jint,
 ) -> jintArray {
-    if count <= 0 || quads.is_null() {
-        return env
-            .new_int_array(0)
-            .map(|a| a.into_raw())
-            .unwrap_or(std::ptr::null_mut());
-    }
-    let n = count as usize;
-    let mut qv = vec![0.0f32; n * 4];
-    if env.get_float_array_region(&quads, 0, &mut qv).is_err() {
-        return std::ptr::null_mut();
-    }
-    let groups = mask_merge_group_indices(&qv, n, max_regions.max(0) as usize, gap_px, screen_area);
-    let mut flat = Vec::with_capacity(1 + groups.len() + n);
-    flat.push(groups.len() as i32);
-    for g in groups {
-        flat.push(g.len() as i32);
-        flat.extend(g);
-    }
-    match env.new_int_array(flat.len() as i32) {
-        Ok(arr) => {
-            if env.set_int_array_region(&arr, 0, &flat).is_ok() {
-                arr.into_raw()
-            } else {
-                std::ptr::null_mut()
-            }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        if count <= 0 || quads.is_null() {
+            return env
+                .new_int_array(0)
+                .map(|a| a.into_raw())
+                .unwrap_or(std::ptr::null_mut());
         }
-        Err(_) => std::ptr::null_mut(),
-    }
+        let n = count as usize;
+        let mut qv = vec![0.0f32; n * 4];
+        if env.get_float_array_region(&quads, 0, &mut qv).is_err() {
+            return std::ptr::null_mut();
+        }
+        let groups = mask_merge_group_indices(&qv, n, max_regions.max(0) as usize, gap_px, screen_area);
+        let mut flat = Vec::with_capacity(1 + groups.len() + n);
+        flat.push(groups.len() as i32);
+        for g in groups {
+            flat.push(g.len() as i32);
+            flat.extend(g);
+        }
+        match env.new_int_array(flat.len() as i32) {
+            Ok(arr) => {
+                if env.set_int_array_region(&arr, 0, &flat).is_ok() {
+                    arr.into_raw()
+                } else {
+                    std::ptr::null_mut()
+                }
+            }
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -623,15 +693,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     screen_w: jint,
     screen_h: jint,
 ) -> jfloat {
-    if count <= 0 || rects.is_null() {
-        return 0.0;
-    }
-    let n = count as usize;
-    let mut rv = vec![0i32; n * 4];
-    if env.get_int_array_region(&rects, 0, &mut rv).is_err() {
-        return -1.0;
-    }
-    union_coverage(&rv, n, screen_w, screen_h)
+    ffi_guard(env.get_raw(), -1.0, move || {
+        if count <= 0 || rects.is_null() {
+            return 0.0;
+        }
+        let n = count as usize;
+        let mut rv = vec![0i32; n * 4];
+        if env.get_int_array_region(&rects, 0, &mut rv).is_err() {
+            return -1.0;
+        }
+        union_coverage(&rv, n, screen_w, screen_h)
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -661,36 +733,40 @@ fn write_change_result(
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeCreate(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     low_res_w: jint,
     low_res_h: jint,
     change_threshold: jfloat,
     skip_threshold: jfloat,
 ) -> jlong {
-    if low_res_w <= 0 || low_res_h <= 0 {
-        return 0;
-    }
-    let det = Box::new(NativeChangeDetector::new(
-        low_res_w as usize,
-        low_res_h as usize,
-        change_threshold,
-        skip_threshold,
-    ));
-    Box::into_raw(det) as jlong
+    ffi_guard(env.get_raw(), 0, move || {
+        if low_res_w <= 0 || low_res_h <= 0 {
+            return 0;
+        }
+        let det = Box::new(NativeChangeDetector::new(
+            low_res_w as usize,
+            low_res_h as usize,
+            change_threshold,
+            skip_threshold,
+        ));
+        Box::into_raw(det) as jlong
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeDestroy(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     handle: jlong,
 ) {
-    if handle != 0 {
-        unsafe {
-            drop(Box::from_raw(handle as *mut NativeChangeDetector));
+    ffi_guard(env.get_raw(), (), move || {
+        if handle != 0 {
+            unsafe {
+                drop(Box::from_raw(handle as *mut NativeChangeDetector));
+            }
         }
-    }
+    })
 }
 
 #[no_mangle]
@@ -701,20 +777,22 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     regions_or_null: JFloatArray,
     now_ms: jlong,
 ) {
-    if handle == 0 {
-        return;
-    }
-    let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-    if regions_or_null.is_null() {
-        det.set_exempt_regions(None, now_ms);
-    } else if let Ok(len) = env.get_array_length(&regions_or_null) {
-        let mut regs = vec![0.0f32; len.max(0) as usize];
-        if !regs.is_empty() && env.get_float_array_region(&regions_or_null, 0, &mut regs).is_ok() {
-            det.set_exempt_regions(Some(&regs), now_ms);
-        } else {
-            det.set_exempt_regions(None, now_ms);
+    ffi_guard(env.get_raw(), (), move || {
+        if handle == 0 {
+            return;
         }
-    }
+        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+        if regions_or_null.is_null() {
+            det.set_exempt_regions(None, now_ms);
+        } else if let Ok(len) = env.get_array_length(&regions_or_null) {
+            let mut regs = vec![0.0f32; len.max(0) as usize];
+            if !regs.is_empty() && env.get_float_array_region(&regions_or_null, 0, &mut regs).is_ok() {
+                det.set_exempt_regions(Some(&regs), now_ms);
+            } else {
+                det.set_exempt_regions(None, now_ms);
+            }
+        }
+    })
 }
 
 #[no_mangle]
@@ -728,19 +806,21 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     out_ints: JIntArray,
     out_longs: JLongArray,
 ) -> jboolean {
-    if handle == 0 || pixels.is_null() {
-        return JNI_FALSE;
-    }
-    let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-    let res = {
-        let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return JNI_FALSE,
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if handle == 0 || pixels.is_null() {
+            return JNI_FALSE;
+        }
+        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+        let res = {
+            let elems = match unsafe { env.get_array_elements_critical(&pixels, ReleaseMode::NoCopyBack) } {
+                Ok(e) => e,
+                Err(_) => return JNI_FALSE,
+            };
+            let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
+            det.evaluate_argb_pixels(px_u32, now_ms)
         };
-        let px_u32 = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u32, elems.len()) };
-        det.evaluate_argb_pixels(px_u32, now_ms)
-    };
-    to_jbool(write_change_result(&env, res, &out_floats, &out_ints, &out_longs))
+        to_jbool(write_change_result(&env, res, &out_floats, &out_ints, &out_longs))
+    })
 }
 
 #[no_mangle]
@@ -754,61 +834,67 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     out_ints: JIntArray,
     out_longs: JLongArray,
 ) -> jboolean {
-    #[cfg(target_os = "android")]
-    {
-        if handle == 0 || bitmap.is_null() {
-            return JNI_FALSE;
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        #[cfg(target_os = "android")]
+        {
+            if handle == 0 || bitmap.is_null() {
+                return JNI_FALSE;
+            }
+            let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+            let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
+                Some(b) => b,
+                None => return JNI_FALSE,
+            };
+            let res = det.evaluate_rgba_bitmap(
+                locked.as_slice(),
+                locked.info.width as usize,
+                locked.info.height as usize,
+                locked.info.stride as usize,
+                now_ms,
+            );
+            return to_jbool(write_change_result(&env, res, &out_floats, &out_ints, &out_longs));
         }
-        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-        let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
-            Some(b) => b,
-            None => return JNI_FALSE,
-        };
-        let res = det.evaluate_rgba_bitmap(
-            locked.as_slice(),
-            locked.info.width as usize,
-            locked.info.height as usize,
-            locked.info.stride as usize,
-            now_ms,
-        );
-        return to_jbool(write_change_result(&env, res, &out_floats, &out_ints, &out_longs));
-    }
 
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (env, handle, bitmap, now_ms, out_floats, out_ints, out_longs);
-        JNI_FALSE
-    }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (env, handle, bitmap, now_ms, out_floats, out_ints, out_longs);
+            JNI_FALSE
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeMarkAnalysed(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     handle: jlong,
     lane: jint,
 ) {
-    if handle != 0 && lane >= 0 {
-        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-        det.mark_analysed(lane as usize);
-    }
+    ffi_guard(env.get_raw(), (), move || {
+        if handle != 0 && lane >= 0 {
+            let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+            det.mark_analysed(lane as usize);
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeInvalidateLanes(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     handle: jlong,
 ) {
-    if handle != 0 {
-        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-        det.invalidate_lanes();
-    }
+    ffi_guard(env.get_raw(), (), move || {
+        if handle != 0 {
+            let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+            det.invalidate_lanes();
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeChangedSince(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     handle: jlong,
     lane: jint,
@@ -817,23 +903,27 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     r: jfloat,
     b: jfloat,
 ) -> jboolean {
-    if handle == 0 || lane < 0 {
-        return JNI_TRUE;
-    }
-    let det = unsafe { &*(handle as *const NativeChangeDetector) };
-    to_jbool(det.changed_since(lane as usize, l, t, r, b))
+    ffi_guard(env.get_raw(), JNI_TRUE, move || {
+        if handle == 0 || lane < 0 {
+            return JNI_TRUE;
+        }
+        let det = unsafe { &*(handle as *const NativeChangeDetector) };
+        to_jbool(det.changed_since(lane as usize, l, t, r, b))
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_nativeChangeReset(
-    _env: JNIEnv,
+    env: JNIEnv,
     _cls: JClass,
     handle: jlong,
 ) {
-    if handle != 0 {
-        let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
-        det.reset();
-    }
+    ffi_guard(env.get_raw(), (), move || {
+        if handle != 0 {
+            let det = unsafe { &mut *(handle as *mut NativeChangeDetector) };
+            det.reset();
+        }
+    })
 }
 
 #[no_mangle]
@@ -846,28 +936,30 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     right: jfloat,
     bottom: jfloat,
 ) -> jfloat {
-    #[cfg(target_os = "android")]
-    {
-        let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
-            Some(b) => b,
-            None => return -1.0,
-        };
-        return black_share_rgba(
-            locked.as_slice(),
-            locked.info.width as i32,
-            locked.info.height as i32,
-            locked.info.stride as usize,
-            left,
-            top,
-            right,
-            bottom,
-        );
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (env, bitmap, left, top, right, bottom);
-        -1.0
-    }
+    ffi_guard(env.get_raw(), -1.0, move || {
+        #[cfg(target_os = "android")]
+        {
+            let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
+                Some(b) => b,
+                None => return -1.0,
+            };
+            return black_share_rgba(
+                locked.as_slice(),
+                locked.info.width as i32,
+                locked.info.height as i32,
+                locked.info.stride as usize,
+                left,
+                top,
+                right,
+                bottom,
+            );
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (env, bitmap, left, top, right, bottom);
+            -1.0
+        }
+    })
 }
 
 #[no_mangle]
@@ -883,53 +975,55 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     regions: JFloatArray,
     out_ring: JIntArray,
 ) -> jint {
-    #[cfg(target_os = "android")]
-    {
-        if bitmap.is_null() || regions.is_null() || out_ring.is_null() {
-            return -1;
+    ffi_guard(env.get_raw(), -1, move || {
+        #[cfg(target_os = "android")]
+        {
+            if bitmap.is_null() || regions.is_null() || out_ring.is_null() {
+                return -1;
+            }
+            let rlen = match env.get_array_length(&regions) {
+                Ok(l) if l > 0 => l as usize,
+                _ => return 0,
+            };
+            let olen = match env.get_array_length(&out_ring) {
+                Ok(l) if l > 0 => l as usize,
+                _ => return -1,
+            };
+            let mut regs = vec![0.0f32; rlen];
+            if env.get_float_array_region(&regions, 0, &mut regs).is_err() {
+                return -1;
+            }
+            let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
+                Some(b) => b,
+                None => return -1,
+            };
+            let mut ring = vec![-1i32; olen];
+            let matched = ring_signature_rgba(
+                locked.as_slice(),
+                locked.info.width as i32,
+                locked.info.height as i32,
+                locked.info.stride as usize,
+                left,
+                top,
+                right,
+                bottom,
+                &regs,
+                &mut ring,
+            );
+            if !matched {
+                return 0;
+            }
+            if env.set_int_array_region(&out_ring, 0, &ring).is_err() {
+                return -1;
+            }
+            return 1;
         }
-        let rlen = match env.get_array_length(&regions) {
-            Ok(l) if l > 0 => l as usize,
-            _ => return 0,
-        };
-        let olen = match env.get_array_length(&out_ring) {
-            Ok(l) if l > 0 => l as usize,
-            _ => return -1,
-        };
-        let mut regs = vec![0.0f32; rlen];
-        if env.get_float_array_region(&regions, 0, &mut regs).is_err() {
-            return -1;
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (env, bitmap, left, top, right, bottom, regions, out_ring);
+            -1
         }
-        let locked = match unsafe { LockedBitmap::lock(env.get_raw(), bitmap.as_raw()) } {
-            Some(b) => b,
-            None => return -1,
-        };
-        let mut ring = vec![-1i32; olen];
-        let matched = ring_signature_rgba(
-            locked.as_slice(),
-            locked.info.width as i32,
-            locked.info.height as i32,
-            locked.info.stride as usize,
-            left,
-            top,
-            right,
-            bottom,
-            &regs,
-            &mut ring,
-        );
-        if !matched {
-            return 0;
-        }
-        if env.set_int_array_region(&out_ring, 0, &ring).is_err() {
-            return -1;
-        }
-        return 1;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (env, bitmap, left, top, right, bottom, regions, out_ring);
-        -1
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -942,14 +1036,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     _cls: JClass,
     data: JByteArray,
 ) -> jbyteArray {
-    let bytes = match env.convert_byte_array(&data) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let digest = crypto::sha256(&bytes);
-    env.byte_array_from_slice(&digest)
-        .map(|a| a.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let bytes = match env.convert_byte_array(&data) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let digest = crypto::sha256(&bytes);
+        env.byte_array_from_slice(&digest)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    })
 }
 
 #[no_mangle]
@@ -958,14 +1054,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     _cls: JClass,
     seed: JByteArray,
 ) -> jbyteArray {
-    let s = match env.convert_byte_array(&seed) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    match crypto::ed25519_public_from_seed(&s) {
-        Some(pk) => env.byte_array_from_slice(&pk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let s = match env.convert_byte_array(&seed) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match crypto::ed25519_public_from_seed(&s) {
+            Some(pk) => env.byte_array_from_slice(&pk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -975,18 +1073,20 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     seed: JByteArray,
     message: JByteArray,
 ) -> jbyteArray {
-    let s = match env.convert_byte_array(&seed) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let m = match env.convert_byte_array(&message) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    match crypto::ed25519_sign(&s, &m) {
-        Some(sig) => env.byte_array_from_slice(&sig).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let s = match env.convert_byte_array(&seed) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let m = match env.convert_byte_array(&message) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match crypto::ed25519_sign(&s, &m) {
+            Some(sig) => env.byte_array_from_slice(&sig).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -997,19 +1097,21 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     message: JByteArray,
     signature: JByteArray,
 ) -> jboolean {
-    let pk = match env.convert_byte_array(&public_key) {
-        Ok(b) => b,
-        Err(_) => return JNI_FALSE,
-    };
-    let msg = match env.convert_byte_array(&message) {
-        Ok(b) => b,
-        Err(_) => return JNI_FALSE,
-    };
-    let sig = match env.convert_byte_array(&signature) {
-        Ok(b) => b,
-        Err(_) => return JNI_FALSE,
-    };
-    to_jbool(crypto::ed25519_verify(&pk, &msg, &sig))
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        let pk = match env.convert_byte_array(&public_key) {
+            Ok(b) => b,
+            Err(_) => return JNI_FALSE,
+        };
+        let msg = match env.convert_byte_array(&message) {
+            Ok(b) => b,
+            Err(_) => return JNI_FALSE,
+        };
+        let sig = match env.convert_byte_array(&signature) {
+            Ok(b) => b,
+            Err(_) => return JNI_FALSE,
+        };
+        to_jbool(crypto::ed25519_verify(&pk, &msg, &sig))
+    })
 }
 
 #[no_mangle]
@@ -1018,14 +1120,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     _cls: JClass,
     private_key: JByteArray,
 ) -> jbyteArray {
-    let k = match env.convert_byte_array(&private_key) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    match crypto::x25519_public_from_private(&k) {
-        Some(pk) => env.byte_array_from_slice(&pk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let k = match env.convert_byte_array(&private_key) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match crypto::x25519_public_from_private(&k) {
+            Some(pk) => env.byte_array_from_slice(&pk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1035,18 +1139,20 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     private_key: JByteArray,
     peer_public: JByteArray,
 ) -> jbyteArray {
-    let k = match env.convert_byte_array(&private_key) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let p = match env.convert_byte_array(&peer_public) {
-        Ok(b) => b,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    match crypto::x25519_shared_secret(&k, &p) {
-        Some(sh) => env.byte_array_from_slice(&sh).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let k = match env.convert_byte_array(&private_key) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let p = match env.convert_byte_array(&peer_public) {
+            Ok(b) => b,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match crypto::x25519_shared_secret(&k, &p) {
+            Some(sh) => env.byte_array_from_slice(&sh).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1058,14 +1164,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     aad: JByteArray,
     plaintext: JByteArray,
 ) -> jbyteArray {
-    let k = match env.convert_byte_array(&key) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let n = match env.convert_byte_array(&nonce) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let a = match env.convert_byte_array(&aad) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let p = match env.convert_byte_array(&plaintext) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    match crypto::chacha20_poly1305_encrypt(&k, &n, &a, &p) {
-        Some(ct) => env.byte_array_from_slice(&ct).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let k = match env.convert_byte_array(&key) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let n = match env.convert_byte_array(&nonce) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let a = match env.convert_byte_array(&aad) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let p = match env.convert_byte_array(&plaintext) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        match crypto::chacha20_poly1305_encrypt(&k, &n, &a, &p) {
+            Some(ct) => env.byte_array_from_slice(&ct).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1077,14 +1185,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     aad: JByteArray,
     ciphertext: JByteArray,
 ) -> jbyteArray {
-    let k = match env.convert_byte_array(&key) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let n = match env.convert_byte_array(&nonce) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let a = match env.convert_byte_array(&aad) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let c = match env.convert_byte_array(&ciphertext) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    match crypto::chacha20_poly1305_decrypt(&k, &n, &a, &c) {
-        Some(pt) => env.byte_array_from_slice(&pt).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let k = match env.convert_byte_array(&key) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let n = match env.convert_byte_array(&nonce) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let a = match env.convert_byte_array(&aad) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let c = match env.convert_byte_array(&ciphertext) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        match crypto::chacha20_poly1305_decrypt(&k, &n, &a, &c) {
+            Some(pt) => env.byte_array_from_slice(&pt).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1096,16 +1206,18 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     info: JByteArray,
     length: jint,
 ) -> jbyteArray {
-    if length <= 0 {
-        return std::ptr::null_mut();
-    }
-    let i = match env.convert_byte_array(&ikm) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let s = match env.convert_byte_array(&salt) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let inf = match env.convert_byte_array(&info) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    match crypto::hkdf_sha256(&i, &s, &inf, length as usize) {
-        Some(okm) => env.byte_array_from_slice(&okm).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        if length <= 0 {
+            return std::ptr::null_mut();
+        }
+        let i = match env.convert_byte_array(&ikm) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let s = match env.convert_byte_array(&salt) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let inf = match env.convert_byte_array(&info) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        match crypto::hkdf_sha256(&i, &s, &inf, length as usize) {
+            Some(okm) => env.byte_array_from_slice(&okm).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 #[no_mangle]
@@ -1117,15 +1229,17 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     iterations: jint,
     key_len: jint,
 ) -> jbyteArray {
-    if iterations <= 0 || key_len <= 0 {
-        return std::ptr::null_mut();
-    }
-    let p = match env.convert_byte_array(&password) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    let s = match env.convert_byte_array(&salt) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
-    match crypto::pbkdf2_hmac_sha256(&p, &s, iterations as u32, key_len as usize) {
-        Some(dk) => env.byte_array_from_slice(&dk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        if iterations <= 0 || key_len <= 0 {
+            return std::ptr::null_mut();
+        }
+        let p = match env.convert_byte_array(&password) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        let s = match env.convert_byte_array(&salt) { Ok(b) => b, Err(_) => return std::ptr::null_mut() };
+        match crypto::pbkdf2_hmac_sha256(&p, &s, iterations as u32, key_len as usize) {
+            Some(dk) => env.byte_array_from_slice(&dk).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+            None => std::ptr::null_mut(),
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,14 +1252,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     _cls: JClass,
     text: JString,
 ) -> jstring {
-    let s: String = match env.get_string(&text) {
-        Ok(js) => js.into(),
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let out = text_risk::fold_accents(&s);
-    env.new_string(out)
-        .map(|js| js.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let s: String = match env.get_string(&text) {
+            Ok(js) => js.into(),
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let out = text_risk::fold_accents(&s);
+        env.new_string(out)
+            .map(|js| js.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    })
 }
 
 #[no_mangle]
@@ -1154,14 +1270,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     _cls: JClass,
     text: JString,
 ) -> jstring {
-    let s: String = match env.get_string(&text) {
-        Ok(js) => js.into(),
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let out = text_risk::normalize(&s);
-    env.new_string(out)
-        .map(|js| js.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    ffi_guard(env.get_raw(), std::ptr::null_mut(), move || {
+        let s: String = match env.get_string(&text) {
+            Ok(js) => js.into(),
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let out = text_risk::normalize(&s);
+        env.new_string(out)
+            .map(|js| js.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    })
 }
 
 #[no_mangle]
@@ -1171,23 +1289,25 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     text: JString,
     out_ints: JIntArray,
 ) -> jboolean {
-    if text.is_null() || out_ints.is_null() {
-        return JNI_FALSE;
-    }
-    let s: String = match env.get_string(&text) {
-        Ok(js) => js.into(),
-        Err(_) => return JNI_FALSE,
-    };
-    let res = text_risk::classify_default(&s);
-    let packed = [
-        res.level,
-        res.category,
-        res.scores[0],
-        res.scores[1],
-        res.scores[2],
-        res.scores[3],
-    ];
-    to_jbool(env.set_int_array_region(&out_ints, 0, &packed).is_ok())
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if text.is_null() || out_ints.is_null() {
+            return JNI_FALSE;
+        }
+        let s: String = match env.get_string(&text) {
+            Ok(js) => js.into(),
+            Err(_) => return JNI_FALSE,
+        };
+        let res = text_risk::classify_default(&s);
+        let packed = [
+            res.level,
+            res.category,
+            res.scores[0],
+            res.scores[1],
+            res.scores[2],
+            res.scores[3],
+        ];
+        to_jbool(env.set_int_array_region(&out_ints, 0, &packed).is_ok())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1203,27 +1323,32 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     n: jint,
     ox: JFloatArray,
     oy: JFloatArray,
-) {
-    if n <= 0 {
-        return;
-    }
-    let nu = n as usize;
-    let out_len = env.get_array_length(&ox).unwrap_or(0).max(0) as usize;
-    if out_len == 0 {
-        return;
-    }
-    let mut xv = vec![0.0f32; nu];
-    let mut yv = vec![0.0f32; nu];
-    if env.get_float_array_region(&xs, 0, &mut xv).is_err()
-        || env.get_float_array_region(&ys, 0, &mut yv).is_err()
-    {
-        return;
-    }
-    let mut oxv = vec![0.0f32; out_len];
-    let mut oyv = vec![0.0f32; out_len];
-    keyboard_math::resample(&xv, &yv, nu, &mut oxv, &mut oyv);
-    let _ = env.set_float_array_region(&ox, 0, &oxv);
-    let _ = env.set_float_array_region(&oy, 0, &oyv);
+) -> jboolean {
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if n <= 0 {
+            return JNI_FALSE;
+        }
+        let nu = n as usize;
+        let out_len = env.get_array_length(&ox).unwrap_or(0).max(0) as usize;
+        if out_len == 0 {
+            return JNI_FALSE;
+        }
+        let mut xv = vec![0.0f32; nu];
+        let mut yv = vec![0.0f32; nu];
+        if env.get_float_array_region(&xs, 0, &mut xv).is_err()
+            || env.get_float_array_region(&ys, 0, &mut yv).is_err()
+        {
+            return JNI_FALSE;
+        }
+        let mut oxv = vec![0.0f32; out_len];
+        let mut oyv = vec![0.0f32; out_len];
+        keyboard_math::resample(&xv, &yv, nu, &mut oxv, &mut oyv);
+        // 3.6.0: a failed write (oy shorter than ox) used to be ignored with the exception left
+        // pending; now it reports false and the Kotlin resample runs instead.
+        to_jbool(
+            env.set_float_array_region(&ox, 0, &oxv).is_ok() && env.set_float_array_region(&oy, 0, &oyv).is_ok(),
+        )
+    })
 }
 
 #[no_mangle]
@@ -1239,22 +1364,25 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     path_len: jfloat,
     key_width: jfloat,
 ) -> jdouble {
-    if m < 2 || m > 64 {
-        return f64::NAN;
-    }
-    let mu = m as usize;
-    let mut pxv = [0.0f32; 64];
-    let mut pyv = [0.0f32; 64];
-    let mut uxv = [0.0f32; SAMPLES];
-    let mut uyv = [0.0f32; SAMPLES];
-    if env.get_float_array_region(&px, 0, &mut pxv[..mu]).is_err()
-        || env.get_float_array_region(&py, 0, &mut pyv[..mu]).is_err()
-        || env.get_float_array_region(&ux, 0, &mut uxv).is_err()
-        || env.get_float_array_region(&uy, 0, &mut uyv).is_err()
-    {
-        return f64::NAN;
-    }
-    keyboard_math::glide_word_cost(&pxv[..mu], &pyv[..mu], mu, &uxv, &uyv, path_len, key_width)
+    ffi_guard(env.get_raw(), f64::NEG_INFINITY, move || {
+        if m < 2 || m > 64 {
+            return f64::NAN;
+        }
+        let mu = m as usize;
+        let mut pxv = [0.0f32; 64];
+        let mut pyv = [0.0f32; 64];
+        let mut uxv = [0.0f32; SAMPLES];
+        let mut uyv = [0.0f32; SAMPLES];
+        if env.get_float_array_region(&px, 0, &mut pxv[..mu]).is_err()
+            || env.get_float_array_region(&py, 0, &mut pyv[..mu]).is_err()
+            || env.get_float_array_region(&ux, 0, &mut uxv).is_err()
+            || env.get_float_array_region(&uy, 0, &mut uyv).is_err()
+        {
+            // 3.6.0: a JNI failure is not "pruned" (NaN): -inf makes the caller use the Kotlin path.
+            return f64::NEG_INFINITY;
+        }
+        keyboard_math::glide_word_cost(&pxv[..mu], &pyv[..mu], mu, &uxv, &uyv, path_len, key_width)
+    })
 }
 
 #[no_mangle]
@@ -1266,26 +1394,28 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     prox_mask: JIntArray,
     limit: jdouble,
 ) -> jdouble {
-    let alen = match env.get_array_length(&a) { Ok(l) if (0..=24).contains(&l) => l as usize, _ => return f64::MAX };
-    let blen = match env.get_array_length(&b) { Ok(l) if (0..=24).contains(&l) => l as usize, _ => return f64::MAX };
-    let mut ai = [0i8; 24];
-    let mut bi = [0i8; 24];
-    if (alen > 0 && env.get_byte_array_region(&a, 0, &mut ai[..alen]).is_err())
-        || (blen > 0 && env.get_byte_array_region(&b, 0, &mut bi[..blen]).is_err())
-    {
-        return f64::MAX;
-    }
-    let mut pm_i32 = [0i32; 26];
-    if env.get_int_array_region(&prox_mask, 0, &mut pm_i32).is_err() {
-        return f64::MAX;
-    }
-    let mut pm = [0u32; 26];
-    for i in 0..26 {
-        pm[i] = pm_i32[i] as u32;
-    }
-    let av = unsafe { std::slice::from_raw_parts(ai.as_ptr() as *const u8, alen) };
-    let bv = unsafe { std::slice::from_raw_parts(bi.as_ptr() as *const u8, blen) };
-    keyboard_math::osa_distance(av, bv, &pm, limit)
+    ffi_guard(env.get_raw(), f64::NAN, move || {
+        let alen = match env.get_array_length(&a) { Ok(l) if (0..=24).contains(&l) => l as usize, _ => return f64::NAN };
+        let blen = match env.get_array_length(&b) { Ok(l) if (0..=24).contains(&l) => l as usize, _ => return f64::NAN };
+        let mut ai = [0i8; 24];
+        let mut bi = [0i8; 24];
+        if (alen > 0 && env.get_byte_array_region(&a, 0, &mut ai[..alen]).is_err())
+            || (blen > 0 && env.get_byte_array_region(&b, 0, &mut bi[..blen]).is_err())
+        {
+            return f64::NAN;
+        }
+        let mut pm_i32 = [0i32; 26];
+        if env.get_int_array_region(&prox_mask, 0, &mut pm_i32).is_err() {
+            return f64::NAN;
+        }
+        let mut pm = [0u32; 26];
+        for i in 0..26 {
+            pm[i] = pm_i32[i] as u32;
+        }
+        let av = unsafe { std::slice::from_raw_parts(ai.as_ptr() as *const u8, alen) };
+        let bv = unsafe { std::slice::from_raw_parts(bi.as_ptr() as *const u8, blen) };
+        keyboard_math::osa_distance(av, bv, &pm, limit)
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1300,15 +1430,22 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     off: jint,
     len: jint,
 ) -> jint {
-    if buf.is_null() || off < 0 || len < 0 {
-        return 0;
-    }
-    let elems = match unsafe { env.get_array_elements_critical(&buf, ReleaseMode::NoCopyBack) } {
-        Ok(e) => e,
-        Err(_) => return 0,
-    };
-    let slice = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u8, elems.len()) };
-    dns_packet::checksum(slice, off as usize, len as usize) as jint
+    ffi_guard(env.get_raw(), -1, move || {
+        if buf.is_null() || off < 0 || len < 0 {
+            return -1;
+        }
+        let elems = match unsafe { env.get_array_elements_critical(&buf, ReleaseMode::NoCopyBack) } {
+            Ok(e) => e,
+            Err(_) => return -1,
+        };
+        if (off as usize).saturating_add(len as usize) > elems.len() {
+            return -1;
+        }
+        // SAFETY: `elems` pins the Java byte[] for the rest of this scope (critical section, no JNI
+        // calls inside); i8 and u8 have the same size and alignment.
+        let slice = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u8, elems.len()) };
+        dns_packet::checksum(slice, off as usize, len as usize) as jint
+    })
 }
 
 #[no_mangle]
@@ -1319,31 +1456,33 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     length: jint,
     out_fields: JIntArray,
 ) -> jboolean {
-    if packet.is_null() || out_fields.is_null() || length < 28 {
-        return JNI_FALSE;
-    }
-    let parsed = {
-        let elems = match unsafe { env.get_array_elements_critical(&packet, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return JNI_FALSE,
-        };
-        let slice = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u8, elems.len()) };
-        dns_packet::parse_udp(slice, length as usize)
-    };
-    match parsed {
-        Some(u) => {
-            let fields = [
-                u.src_ip,
-                u.dst_ip,
-                u.src_port,
-                u.dst_port,
-                u.payload_offset,
-                u.payload_length,
-            ];
-            to_jbool(env.set_int_array_region(&out_fields, 0, &fields).is_ok())
+    ffi_guard(env.get_raw(), JNI_FALSE, move || {
+        if packet.is_null() || out_fields.is_null() || length < 28 {
+            return JNI_FALSE;
         }
-        None => JNI_FALSE,
-    }
+        let parsed = {
+            let elems = match unsafe { env.get_array_elements_critical(&packet, ReleaseMode::NoCopyBack) } {
+                Ok(e) => e,
+                Err(_) => return JNI_FALSE,
+            };
+            let slice = unsafe { std::slice::from_raw_parts(elems.as_ptr() as *const u8, elems.len()) };
+            dns_packet::parse_udp(slice, length as usize)
+        };
+        match parsed {
+            Some(u) => {
+                let fields = [
+                    u.src_ip,
+                    u.dst_ip,
+                    u.src_port,
+                    u.dst_port,
+                    u.payload_offset,
+                    u.payload_length,
+                ];
+                to_jbool(env.set_int_array_region(&out_fields, 0, &fields).is_ok())
+            }
+            None => JNI_FALSE,
+        }
+    })
 }
 
 #[no_mangle]
@@ -1360,13 +1499,34 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
     payload_len: jint,
     id: jint,
 ) -> jint {
-    if out.is_null() || payload.is_null() || payload_len < 0 {
-        return -1;
-    }
-    let plen = payload_len as usize;
-    let total = 28usize.saturating_add(plen);
-    if total <= 2048 {
-        let mut stack_buf = [0u8; 2048];
+    ffi_guard(env.get_raw(), -1, move || {
+        if out.is_null() || payload.is_null() || payload_len < 0 {
+            return -1;
+        }
+        let plen = payload_len as usize;
+        let total = 28usize.saturating_add(plen);
+        if total <= 2048 {
+            let mut stack_buf = [0u8; 2048];
+            let written = {
+                let p_elems = match unsafe { env.get_array_elements_critical(&payload, ReleaseMode::NoCopyBack) } {
+                    Ok(e) => e,
+                    Err(_) => return -1,
+                };
+                let p_slice = unsafe { std::slice::from_raw_parts(p_elems.as_ptr() as *const u8, p_elems.len()) };
+                match dns_packet::build_udp(
+                    &mut stack_buf[..total], src_ip, src_port, dst_ip, dst_port, p_slice, plen, id,
+                ) {
+                    Some(w) => w,
+                    None => return -1,
+                }
+            };
+            let tmp_i8 = unsafe { std::slice::from_raw_parts(stack_buf.as_ptr() as *const i8, written) };
+            if env.set_byte_array_region(&out, 0, tmp_i8).is_err() {
+                return -1;
+            }
+            return written as jint;
+        }
+        let mut tmp = vec![0u8; total];
         let written = {
             let p_elems = match unsafe { env.get_array_elements_critical(&payload, ReleaseMode::NoCopyBack) } {
                 Ok(e) => e,
@@ -1374,35 +1534,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
             };
             let p_slice = unsafe { std::slice::from_raw_parts(p_elems.as_ptr() as *const u8, p_elems.len()) };
             match dns_packet::build_udp(
-                &mut stack_buf[..total], src_ip, src_port, dst_ip, dst_port, p_slice, plen, id,
+                &mut tmp, src_ip, src_port, dst_ip, dst_port, p_slice, plen, id,
             ) {
                 Some(w) => w,
                 None => return -1,
             }
         };
-        let tmp_i8 = unsafe { std::slice::from_raw_parts(stack_buf.as_ptr() as *const i8, written) };
+        let tmp_i8 = unsafe { std::slice::from_raw_parts(tmp.as_ptr() as *const i8, written) };
         if env.set_byte_array_region(&out, 0, tmp_i8).is_err() {
             return -1;
         }
-        return written as jint;
-    }
-    let mut tmp = vec![0u8; total];
-    let written = {
-        let p_elems = match unsafe { env.get_array_elements_critical(&payload, ReleaseMode::NoCopyBack) } {
-            Ok(e) => e,
-            Err(_) => return -1,
-        };
-        let p_slice = unsafe { std::slice::from_raw_parts(p_elems.as_ptr() as *const u8, p_elems.len()) };
-        match dns_packet::build_udp(
-            &mut tmp, src_ip, src_port, dst_ip, dst_port, p_slice, plen, id,
-        ) {
-            Some(w) => w,
-            None => return -1,
-        }
-    };
-    let tmp_i8 = unsafe { std::slice::from_raw_parts(tmp.as_ptr() as *const i8, written) };
-    if env.set_byte_array_region(&out, 0, tmp_i8).is_err() {
-        return -1;
-    }
-    written as jint
+        written as jint
+    })
 }

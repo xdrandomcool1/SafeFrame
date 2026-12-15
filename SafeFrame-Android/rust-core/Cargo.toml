@@ -1,6 +1,6 @@
 [package]
 name = "safeframe-native"
-version = "3.5.9"
+version = "3.6.0"
 edition = "2021"
 description = "Ultra-fast Rust native vision, detection, crypto, text safety, keyboard, and DNS engine for SafeFrame Android"
 
@@ -41,5 +41,8 @@ codegen-units = 1
 
 [profile.android]
 inherits = "release"
-panic = "abort"
+# 3.6.0: unwind (was "abort"). Every JNI export catches panics (jni_bridge::ffi_guard) and answers
+# its fallback sentinel; with "abort" a panic killed the app before the guard could run. Size and
+# speed effect: see docs/changelogs/android/v3.6.0.md (measured in CI on the release .so files).
+panic = "unwind"
 strip = "symbols"

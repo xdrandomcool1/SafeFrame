@@ -91,7 +91,10 @@ object DnsPacket {
 
     fun checksum(b: ByteArray, off: Int, len: Int): Int {
         if (SafeFrameNative.enabled) {
-            return SafeFrameNative.nativeDnsChecksum(b, off, len)
+            // 3.6.0: -1 = out of range or a failed native call: the Kotlin path decides (and throws
+            // on a bad range exactly as before) instead of a silent zero checksum.
+            val c = SafeFrameNative.nativeDnsChecksum(b, off, len)
+            if (c >= 0) return c
         }
         var sum = 0L
         var i = off
