@@ -1,6 +1,7 @@
 package com.childsafety.engine.keyboard.suggest
 
 import com.childsafety.engine.keyboard.logic.TextRules
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import kotlin.math.ln
 import kotlin.math.min
 
@@ -163,6 +164,14 @@ class Suggester(
         val n = a.length
         val m = b.length
         if (n > 24 || m > 24) return Double.MAX_VALUE
+        if (SafeFrameNative.enabled && isAscii(a) && isAscii(b)) {
+            return SafeFrameNative.nativeOsaDistance(
+                a.toByteArray(Charsets.ISO_8859_1),
+                b.toByteArray(Charsets.ISO_8859_1),
+                proxMask,
+                limit
+            )
+        }
         val d = rows
         for (j in 0..m) d[0][j] = j.toDouble()
         for (i in 1..n) {
@@ -180,6 +189,21 @@ class Suggester(
             if (rowMin > limit) return Double.MAX_VALUE
         }
         return d[n][m]
+    }
+
+    private fun isAscii(s: String): Boolean {
+        for (i in s.indices) if (s[i].code > 127) return false
+        return true
+    }
+
+    // 26-entry proximity bitmask for O(1) native OSA lookup.
+    private val proxMask = IntArray(26) { i ->
+        val c = ('a'.code + i).toChar()
+        var mask = 0
+        for (nb in proximity.neighbours(c)) {
+            if (nb in 'a'..'z') mask = mask or (1 shl (nb - 'a'))
+        }
+        mask
     }
 
     // One buffer per Suggester (used from one worker thread).

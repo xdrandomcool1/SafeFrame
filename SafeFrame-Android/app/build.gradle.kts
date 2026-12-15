@@ -310,6 +310,7 @@ extra["rotatedUniversalApkName"] =
 // (CI, cloud agents). Off Windows the path is not absolute, so the Z: copy is simply skipped.
 extra["apkCopyDirs"] = listOfNotNull(rootDir.parentFile, File("Z:/APKs").takeIf { it.isAbsolute })
 apply(from = rootProject.file("gradle/rotate-signing.gradle"))
+apply(from = rootProject.file("gradle/rust-build.gradle"))
 
 // Self-update (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "App updates"): `gradlew publishUpdate [-PupdateNotes="..."]` builds
 // the signed release APK and writes it with latest.json to <repo>/dist/update/, ready to copy into

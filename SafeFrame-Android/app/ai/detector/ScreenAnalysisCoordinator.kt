@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.metrics.StageTimes
+import com.childsafety.engine.nativebridge.SafeFrameNative
 
 /**
  * Master AI Cascade Engine orchestrating Tier 0, Tier 1, and Tier 2 models.
@@ -111,6 +112,10 @@ class SafetyCascadeEngine(
 
         /** Share of near-black samples on a 6x6 grid inside the frame-normalized [box]. */
         fun blackShare(bmp: Bitmap, box: RectF): Float {
+            if (SafeFrameNative.enabled) {
+                val r = SafeFrameNative.nativeBlackShareBitmap(bmp, box.left, box.top, box.right, box.bottom)
+                if (r >= 0f) return r
+            }
             val w = bmp.width
             val h = bmp.height
             if (w <= 1 || h <= 1) return 0f
@@ -191,8 +196,15 @@ class SafetyCascadeEngine(
          * False when no plate holds the box.
          */
         fun ringSignature(bmp: Bitmap, box: RectF, regions: FloatArray?, out: IntArray): Boolean {
+            if (regions == null) return false
+            if (SafeFrameNative.enabled) {
+                val res = SafeFrameNative.nativeRingSignatureBitmap(
+                    bmp, box.left, box.top, box.right, box.bottom, regions, out
+                )
+                if (res >= 0) return res == 1
+            }
             val k = plateFor(regions, box)
-            if (k < 0 || regions == null) return false
+            if (k < 0) return false
             val l = regions[k] - RING_GAP
             val t = regions[k + 1] - RING_GAP
             val r = regions[k + 2] + RING_GAP
@@ -452,5 +464,6 @@ class SafetyCascadeEngine(
      */
     fun close() {
         spatialDetector.close()
+        changeDetector.close()
     }
 }

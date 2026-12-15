@@ -1,6 +1,8 @@
 # ONNX Runtime: JNI looks classes/fields up by name
 -keep class ai.onnxruntime.** { *; }
 -keep class com.microsoft.onnxruntime.** { *; }
+# Rust native engine JNI bridge
+-keep class com.childsafety.engine.nativebridge.SafeFrameNative { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 
 -keep class * extends androidx.lifecycle.ViewModel { *; }

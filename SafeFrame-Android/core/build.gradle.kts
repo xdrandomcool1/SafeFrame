@@ -18,6 +18,7 @@ kotlin {
                     "ai-grid",
                     "crypto-and-sync",
                     "family-rules",
+                    "native-bridge",
                     "text-safety",
                     "watch-contract"
                 )
@@ -26,6 +27,13 @@ kotlin {
         val test by getting {
             kotlin.setSrcDirs(listOf("tests"))
         }
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    val rustReleaseDir = rootProject.file("rust-core/target/release")
+    if (rustReleaseDir.isDirectory) {
+        systemProperty("java.library.path", rustReleaseDir.absolutePath)
     }
 }
 

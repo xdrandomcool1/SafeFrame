@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -169,6 +170,12 @@ object DetectionMath {
          */
         group: IntArray? = null
     ): Int {
+        if (count > 0 && SafeFrameNative.enabled) {
+            val k = SafeFrameNative.nativeGreedyNms(
+                score, l, t, r, b, count, iouThreshold, order, keepOut, maxKeep, group
+            )
+            if (k >= 0) return k
+        }
         // Insertion sort by score: candidate counts are small (typically < 50).
         for (i in 0 until count) {
             var j = i
@@ -593,10 +600,15 @@ object SkinTone {
     }
 
     /** The skin share of [rule] ([RULE_STRICT], [RULE_FAIR] or [RULE_SKIN]); no allocation. */
-    fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float = when (rule) {
-        RULE_STRICT -> ratio(pixels, stride, x0, y0, x1, y1)
-        RULE_FAIR -> ratioFair(pixels, stride, x0, y0, x1, y1)
-        else -> ratioSkin(pixels, stride, x0, y0, x1, y1)
+    fun ratioFor(rule: Int, pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        if (SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeSkinRatioFor(rule, pixels, stride, x0, y0, x1, y1)
+        }
+        return when (rule) {
+            RULE_STRICT -> ratio(pixels, stride, x0, y0, x1, y1)
+            RULE_FAIR -> ratioFair(pixels, stride, x0, y0, x1, y1)
+            else -> ratioSkin(pixels, stride, x0, y0, x1, y1)
+        }
     }
 
     /**
@@ -651,6 +663,9 @@ object SkinTone {
      * decision.
      */
     fun spread(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        if (SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeSkinSpread(pixels, stride, x0, y0, x1, y1)
+        }
         val w = x1 - x0
         val h = y1 - y0
         if (w <= 0 || h <= 0) return -1f
@@ -707,6 +722,11 @@ object SkinTone {
         rule: Int, pixels: IntArray, imgW: Int, imgH: Int,
         x0: Int, y0: Int, x1: Int, y1: Int, out: FloatArray
     ) {
+        if (SafeFrameNative.enabled &&
+            SafeFrameNative.nativeSkinHaloFor(rule, pixels, imgW, imgH, x0, y0, x1, y1, out)
+        ) {
+            return
+        }
         val bw = (x1 - x0).coerceAtLeast(1)
         val bh = (y1 - y0).coerceAtLeast(1)
         val gapY = max(2, (bh * 0.08f).toInt())

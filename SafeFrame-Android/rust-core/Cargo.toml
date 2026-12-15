@@ -1,0 +1,45 @@
+[package]
+name = "safeframe-native"
+version = "3.5.9"
+edition = "2021"
+description = "Ultra-fast Rust native vision, detection, crypto, text safety, keyboard, and DNS engine for SafeFrame Android"
+
+[lib]
+name = "safeframe_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+
+# Native E2E crypto (replaces pure-JVM BouncyCastle hot paths)
+ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+zeroize = "1"
+
+# Native compiled offline text safety classifier
+aho-corasick = "1"
+regex = "1"
+unicode-normalization = "0.1"
+
+# Enable ARMv8 Crypto Extensions (vsha256hq_u32) & x86_64 AVX2/SHA-NI asm on Android
+[target.'cfg(target_os = "android")'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+[profile.android]
+inherits = "release"
+panic = "abort"
+strip = "symbols"

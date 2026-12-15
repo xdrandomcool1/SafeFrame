@@ -1,6 +1,7 @@
 package com.childsafety.engine.keyboard.glide
 
 import com.childsafety.engine.keyboard.suggest.WordList
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import kotlin.math.hypot
 
 /**
@@ -62,6 +63,10 @@ class GlideDecoder(private val keys: Map<Char, Pair<Float, Float>>, private val 
             last = c
         }
         if (m == 1) { px[1] = px[0]; py[1] = py[0]; m = 2 }
+        if (SafeFrameNative.enabled) {
+            val c = SafeFrameNative.nativeGlideWordCost(px, py, m, ux, uy, pathLen, keyWidth)
+            return if (c.isNaN()) null else c
+        }
         val idealLen = length(px, py, m)
         // A path far longer or shorter than the word's own is another word.
         if (pathLen > 0f && (idealLen > pathLen * 2.2f + keyWidth || idealLen < pathLen * 0.35f - keyWidth)) return null
@@ -111,6 +116,10 @@ class GlideDecoder(private val keys: Map<Char, Pair<Float, Float>>, private val 
 
         /** Resamples a polyline of [n] points to [ox].size points evenly spaced by arc length. */
         fun resample(xs: FloatArray, ys: FloatArray, n: Int, ox: FloatArray, oy: FloatArray) {
+            if (SafeFrameNative.enabled && n > 0 && ox.isNotEmpty()) {
+                SafeFrameNative.nativeGlideResample(xs, ys, n, ox, oy)
+                return
+            }
             val out = ox.size
             val total = length(xs, ys, n)
             if (total <= 0f || n < 2) {

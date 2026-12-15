@@ -1,0 +1,113 @@
+// Builds `rust-core` (`libsafeframe_native.so`) for Android ABIs using the installed NDK clang
+// linkers (API 29+) and copies outputs into `app/build/rustJniLibs/<abi>/`. Also builds the host
+// shared library (`safeframe_native.dll` / `.so` / `.dylib`) for JVM unit tests when `cargo` is present.
+
+def isWin = System.getProperty('os.name').toLowerCase().contains('windows')
+def cargoExe = new File(System.getProperty('user.home'), isWin ? '.cargo/bin/cargo.exe' : '.cargo/bin/cargo')
+def cargoBin = cargoExe.exists() ? cargoExe.absolutePath : (isWin ? 'cargo.exe' : 'cargo')
+def rustDir = rootProject.file('rust-core')
+def jniOutDir = layout.buildDirectory.dir('rustJniLibs').get().asFile
+
+def resolveNdkBin = {
+    def ndkRoot = null
+    if (System.getenv('ANDROID_NDK_HOME')) {
+        ndkRoot = new File(System.getenv('ANDROID_NDK_HOME'))
+    } else if (System.getenv('ANDROID_NDK_ROOT')) {
+        ndkRoot = new File(System.getenv('ANDROID_NDK_ROOT'))
+    } else if (android.sdkDirectory != null) {
+        def ndkParent = new File(android.sdkDirectory, 'ndk')
+        if (ndkParent.isDirectory()) {
+            def versions = ndkParent.listFiles()?.findAll { it.isDirectory() }?.sort { it.name }
+            if (versions && !versions.isEmpty()) ndkRoot = versions.last()
+        }
+    }
+    if (ndkRoot == null || !ndkRoot.isDirectory()) return null
+    def hostTag = isWin ? 'windows-x86_64' : (System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64')
+    def bin = new File(ndkRoot, "toolchains/llvm/prebuilt/${hostTag}/bin")
+    return bin.isDirectory() ? bin : null
+}
+
+def androidTargets = [
+    [abi: 'arm64-v8a',   triple: 'aarch64-linux-android',    clang: 'aarch64-linux-android29-clang',   envKey: 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'],
+    [abi: 'armeabi-v7a', triple: 'armv7-linux-androideabi',  clang: 'armv7a-linux-androideabi29-clang', envKey: 'CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER'],
+    [abi: 'x86_64',      triple: 'x86_64-linux-android',     clang: 'x86_64-linux-android29-clang',    envKey: 'CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER']
+]
+
+tasks.register('buildRustAndroid') {
+    group = 'build'
+    description = 'Cross-compiles safeframe-native Rust library for arm64-v8a, armeabi-v7a, and x86_64'
+    inputs.files(fileTree(rustDir) {
+        include 'Cargo.toml', 'Cargo.lock', 'src/**'
+    })
+    outputs.dir(jniOutDir)
+
+    doLast {
+        def ndkBin = resolveNdkBin()
+        if (ndkBin == null) {
+            throw new GradleException('Android NDK not found under ANDROID_NDK_HOME or sdk/ndk/')
+        }
+        def ext = isWin ? '.cmd' : ''
+        def arBin = new File(ndkBin, isWin ? 'llvm-ar.exe' : 'llvm-ar').absolutePath
+
+        androidTargets.each { t ->
+            def linker = new File(ndkBin, "${t.clang}${ext}").absolutePath
+            if (!new File(linker).exists()) {
+                throw new GradleException("Missing NDK clang linker: ${linker}")
+            }
+            logger.lifecycle("Building Rust native engine for ${t.abi} (${t.triple})...")
+            exec {
+                workingDir rustDir
+                environment 'PATH', "${new File(cargoBin).parent}${File.pathSeparator}${ndkBin.absolutePath}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
+                environment t.envKey, linker
+                environment "CC_${t.triple.replace('-', '_')}", linker
+                environment "AR_${t.triple.replace('-', '_')}", arBin
+                // Enable NEON + crypto extensions where baseline supports them (arm64-v8a guarantees NEON).
+                commandLine cargoBin, 'build', '--profile', 'android', '--target', t.triple
+            }
+            def builtSo = new File(rustDir, "target/${t.triple}/android/libsafeframe_native.so")
+            if (!builtSo.isFile()) {
+                throw new GradleException("Expected Rust output missing: ${builtSo}")
+            }
+            def abiDir = new File(jniOutDir, t.abi)
+            abiDir.mkdirs()
+            builtSo.withInputStream { ins ->
+                new File(abiDir, 'libsafeframe_native.so').withOutputStream { outs -> outs << ins }
+            }
+        }
+    }
+}
+
+tasks.register('buildRustHost') {
+    group = 'build'
+    description = 'Builds host safeframe-native shared library for JVM unit tests'
+    inputs.files(fileTree(rustDir) {
+        include 'Cargo.toml', 'Cargo.lock', 'src/**'
+    })
+    outputs.dir(new File(rustDir, 'target/release'))
+
+    doLast {
+        exec {
+            workingDir rustDir
+            environment 'PATH', "${new File(cargoBin).parent}${File.pathSeparator}${System.getenv('PATH') ?: ''}"
+            commandLine cargoBin, 'build', '--release', '--lib'
+        }
+    }
+}
+
+android {
+    sourceSets {
+        main {
+            jniLibs.srcDirs += jniOutDir
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.matching { it.name in ['mergeDebugJniLibFolders', 'mergeReleaseJniLibFolders', 'mergeUniversalJniLibFolders'] }.configureEach {
+        dependsOn('buildRustAndroid')
+    }
+    tasks.matching { it.name.startsWith('test') && it.name.endsWith('UnitTest') }.configureEach {
+        dependsOn('buildRustHost')
+        systemProperty 'java.library.path', new File(rustDir, 'target/release').absolutePath
+    }
+}

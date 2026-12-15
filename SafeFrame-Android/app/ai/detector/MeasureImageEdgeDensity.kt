@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import kotlin.math.abs
 
 /**
@@ -37,6 +38,9 @@ object EdgeDensity {
      * [SkinTone.ratio].
      */
     fun ratio(pixels: IntArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        if (SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeEdgeDensity(pixels, stride, x0, y0, x1, y1)
+        }
         val w = x1 - x0
         val h = y1 - y0
         if (w <= 0 || h <= 0) return -1f

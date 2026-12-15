@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import com.childsafety.engine.BuildConfig
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -328,6 +329,7 @@ object ModelRuntime {
     /** Writes the letterbox gray into lane [index]'s whole input buffer. */
     fun resetPadding(index: Int) {
         val buf = lanes[index].inputBuffer
+        if (SafeFrameNative.enabled && SafeFrameNative.nativeFillPadding(buf, INPUT_SIZE)) return
         val n = 3 * PLANE
         for (i in 0 until n) buf.put(i, PAD_VALUE)
     }

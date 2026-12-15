@@ -1,6 +1,7 @@
 package com.childsafety.engine.policy
 
 import android.graphics.Rect
+import com.childsafety.engine.nativebridge.SafeFrameNative
 
 /**
  * 2.8.0 (idea 77): a frame can carry up to 60 detections and every plate is its own WindowManager
@@ -106,6 +107,24 @@ object MaskMerge {
         screenArea: Int
     ): List<IntArray> {
         if (count <= 0) return emptyList()
+        if (SafeFrameNative.enabled) {
+            val flat = SafeFrameNative.nativeMaskMergeGroups(quads, count, maxRegions, gapPx, screenArea)
+            if (flat != null && flat.isNotEmpty()) {
+                val numGroups = flat[0]
+                val out = ArrayList<IntArray>(numGroups)
+                var pos = 1
+                for (g in 0 until numGroups) {
+                    if (pos >= flat.size) break
+                    val len = flat[pos++]
+                    if (pos + len > flat.size) break
+                    val arr = IntArray(len)
+                    System.arraycopy(flat, pos, arr, 0, len)
+                    pos += len
+                    out.add(arr)
+                }
+                if (out.size == numGroups) return out
+            }
+        }
 
         val screen = if (screenArea > 0) screenArea.toFloat() else 0f
         val blockArea = if (screen > 0f) screen * BLOCK_SHARE else Float.MAX_VALUE

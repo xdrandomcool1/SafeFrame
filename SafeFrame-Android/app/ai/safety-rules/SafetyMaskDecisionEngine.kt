@@ -7,6 +7,7 @@ import com.childsafety.engine.ai.CascadeEvaluationResult
 import com.childsafety.engine.ai.ChangeDetector
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
+import com.childsafety.engine.nativebridge.SafeFrameNative
 
 /**
  * Resolved safety action ready to be applied on the screen display.
@@ -95,12 +96,33 @@ class PolicyEngine(
          * sampled on a 16x32 coarse grid (zero allocation). Stacked / overlapping plates never
          * double-count toward the full-screen dense cover threshold.
          */
+        private val unionRectScratch = ThreadLocal.withInitial { IntArray(MaskMerge.MAX_REGIONS * 8) }
+
         internal fun unionCoverage(
             regions: List<ResolvedMaskRegion>,
             screenWidth: Int,
             screenHeight: Int
         ): Float {
             if (regions.isEmpty() || screenWidth <= 0 || screenHeight <= 0) return 0f
+            if (SafeFrameNative.enabled) {
+                val n = regions.size
+                val need = n * 4
+                var scratch = unionRectScratch.get()!!
+                if (scratch.size < need) {
+                    scratch = IntArray(need)
+                    unionRectScratch.set(scratch)
+                }
+                for (i in 0 until n) {
+                    val b = regions[i].screenBounds
+                    val o = i * 4
+                    scratch[o] = b.left
+                    scratch[o + 1] = b.top
+                    scratch[o + 2] = b.right
+                    scratch[o + 3] = b.bottom
+                }
+                val res = SafeFrameNative.nativeUnionCoverage(scratch, n, screenWidth, screenHeight)
+                if (res >= 0f) return res
+            }
             val cols = 16
             val rows = 32
             var covered = 0

@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import com.childsafety.engine.policy.SafetyCategory
 import kotlin.math.max
 import kotlin.math.min
@@ -135,6 +136,10 @@ class PreciseSpatialDetector(
         val rowB = FloatArray(INPUT_SIZE)
         /** 3.5.5: pre-allocated `[top, bottom, side]` scratch for [SkinTone.haloFor]. */
         val haloScratch = FloatArray(3)
+        /** Scratch `[candCount, faceCount]` for `SafeFrameNative.nativeCollectLane`. */
+        val countsScratch = IntArray(2)
+        /** True when Rust packed this tile directly from Bitmap pixels into its native lane cache. */
+        var nativePixelsReady = false
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -939,8 +944,20 @@ class PreciseSpatialDetector(
     private fun packTile(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
         val dw = g.drawWidth
         val dh = g.drawHeight
-        val pixels = lane.contentPixels
         val r = lane.tileRect
+        if (SafeFrameNative.enabled &&
+            SafeFrameNative.nativePackBitmapTile(
+                lane.index, srcBitmap,
+                r.left, r.top, r.width(), r.height(),
+                dw, dh, g.padX, g.padY, INPUT_SIZE,
+                ModelRuntime.lanes[lane.index].inputBuffer
+            )
+        ) {
+            lane.nativePixelsReady = true
+            return
+        }
+        lane.nativePixelsReady = false
+        val pixels = lane.contentPixels
         if (r.width() == dw && r.height() == dh &&
             r.left >= 0 && r.top >= 0 && r.right <= srcBitmap.width && r.bottom <= srcBitmap.height
         ) {
@@ -974,6 +991,25 @@ class PreciseSpatialDetector(
     ) {
         val out = ModelRuntime.lanes[lane.index].outputBuffer
         val set = lane.set
+        if (SafeFrameNative.enabled &&
+            SafeFrameNative.nativeCollectLane(
+                lane.index,
+                out,
+                if (lane.nativePixelsReady) null else lane.contentPixels,
+                g.drawWidth, g.drawHeight, g.padX, g.padY,
+                offX, offY, spanX, spanY,
+                regionW, regionH,
+                admitLow, lane.skinRule,
+                set.score, set.l, set.t, set.r, set.b, set.cls, set.part,
+                set.skin, set.haloTop, set.haloBottom, set.haloSide, set.spread, set.edge,
+                set.faceL, set.faceT, set.faceR, set.faceB,
+                lane.countsScratch
+            )
+        ) {
+            set.candCount = lane.countsScratch[0]
+            set.faceCount = lane.countsScratch[1]
+            return
+        }
         val n = NUM_ANCHORS
 
         // Pass 1: faces (for portrait false-alarm suppression), into the lane's list. The overlap

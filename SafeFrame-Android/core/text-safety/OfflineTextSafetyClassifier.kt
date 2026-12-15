@@ -1,5 +1,7 @@
 package com.childsafety.engine.text
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
+
 /**
  * On-device text risk detection for the SafeFrame keyboard.
  *
@@ -33,8 +35,25 @@ class LexiconTextRiskClassifier(
     private val lexicon: RiskLexicon = RiskLexicon.DEFAULT
 ) : TextRiskClassifier {
 
+    private val nativeOut = ThreadLocal.withInitial { IntArray(6) }
+
     override fun classify(text: String): RiskAssessment {
         if (text.isBlank()) return RiskAssessment.NONE
+        if (lexicon === RiskLexicon.DEFAULT && SafeFrameNative.enabled) {
+            val out = nativeOut.get()!!
+            if (SafeFrameNative.nativeTextClassifyDefault(text, out)) {
+                val lvlIdx = out[0]
+                val catIdx = out[1]
+                if (lvlIdx <= 0 || catIdx < 0) return RiskAssessment.NONE
+                val scores = HashMap<RiskCategory, Int>(4)
+                val cats = RiskCategory.entries
+                for (i in 0 until 4) {
+                    val v = out[2 + i]
+                    if (v > 0) scores[cats[i]] = v
+                }
+                return RiskAssessment(RiskLevel.entries[lvlIdx], cats[catIdx], scores)
+            }
+        }
         // Only the tail matters while typing; also bounds the work per keystroke.
         val tail = if (text.length > MAX_CHARS) text.substring(text.length - MAX_CHARS) else text
         val normalized = TextNormalizer.normalize(tail)

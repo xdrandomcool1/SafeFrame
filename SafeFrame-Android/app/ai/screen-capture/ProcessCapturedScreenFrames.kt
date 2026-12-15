@@ -19,6 +19,7 @@ import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.metrics.StageTimes
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.PolicyEngine
 import kotlinx.coroutines.CoroutineScope
@@ -571,6 +572,12 @@ class ScreenFrameProcessor(
         if (rowPadding == 0) {
             buffer.rewind()
             bitmap.copyPixelsFromBuffer(buffer)
+        } else if (SafeFrameNative.enabled &&
+            SafeFrameNative.nativeUnpackRgbaToBitmap(
+                buffer, rowStride, pixelStride, image.width, image.height, bitmap
+            )
+        ) {
+            return true
         } else {
             val imgW = image.width
             val imgH = image.height

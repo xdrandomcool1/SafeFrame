@@ -1,6 +1,7 @@
 package com.childsafety.engine.ai
 
 import android.graphics.Bitmap
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import kotlin.math.abs
 
 /**
@@ -121,6 +122,46 @@ class ChangeDetector(
     private val laneKeyValid = BooleanArray(LANES)
     private val regionSums = LongArray(BLOCK_COLS * BLOCK_ROWS)
     private val regionCounts = IntArray(BLOCK_COLS * BLOCK_ROWS)
+
+    // Native Rust ChangeDetector handle + reusable primitive out buffers (zero per-frame alloc).
+    private var nativeHandle: Long =
+        if (SafeFrameNative.enabled) SafeFrameNative.nativeChangeCreate(lowResWidth, lowResHeight, changeThreshold, skipThreshold) else 0L
+    private val nativeFloats = FloatArray(3)
+    private val nativeInts = IntArray(5)
+    private val nativeLongs = LongArray(1)
+
+    private fun applyNativeResult(): Boolean {
+        lastScore = nativeFloats[0]
+        lastChangedShare = nativeFloats[1]
+        lastStrongChangedShare = nativeFloats[2]
+        val changed = nativeInts[0] != 0
+        lastFrameChangedStrongly = nativeInts[1] != 0
+        lastFrameBlank = nativeInts[2] != 0
+        lastStrongChangedRows = nativeInts[3]
+        consecutiveStaticFrames = nativeInts[4]
+        lastStrongBlockMask = nativeLongs[0]
+        return changed
+    }
+
+    private fun syncNativeExempt(nowMs: Long) {
+        val regions = exemptRegions
+        if (regions !== builtRegions) {
+            builtRegions = regions
+            SafeFrameNative.nativeChangeSetExempt(nativeHandle, regions, nowMs)
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        if (nativeHandle != 0L) {
+            SafeFrameNative.nativeChangeDestroy(nativeHandle)
+            nativeHandle = 0L
+        }
+    }
+
+    protected fun finalize() {
+        close()
+    }
 
     /**
      * 2.18.3: share of the blocks (not fully under a plate) that changed by at least
@@ -249,6 +290,16 @@ class ChangeDetector(
      */
     @Synchronized
     fun hasChanged(scaledBitmap: Bitmap): Boolean {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            val nowMs = System.nanoTime() / 1_000_000L
+            syncNativeExempt(nowMs)
+            if (SafeFrameNative.nativeChangeEvalBitmap(
+                    nativeHandle, scaledBitmap, nowMs, nativeFloats, nativeInts, nativeLongs
+                )
+            ) {
+                return applyNativeResult()
+            }
+        }
         if (scaledBitmap.width != lowResWidth || scaledBitmap.height != lowResHeight) {
             lowResCanvas.drawBitmap(scaledBitmap, null, dstRect, lowResPaint)
             lowResBitmap.getPixels(pixelIntBuffer, 0, lowResWidth, 0, 0, lowResWidth, lowResHeight)
@@ -263,6 +314,16 @@ class ChangeDetector(
      */
     @Synchronized
     internal fun evaluatePixels(pixels: IntArray): Boolean {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            val nowMs = System.nanoTime() / 1_000_000L
+            syncNativeExempt(nowMs)
+            if (SafeFrameNative.nativeChangeEvalPixels(
+                    nativeHandle, pixels, nowMs, nativeFloats, nativeInts, nativeLongs
+                )
+            ) {
+                return applyNativeResult()
+            }
+        }
         val prev = previousLumaBuffer
         val nowMs = System.nanoTime() / 1_000_000L
         val regions = exemptRegions
@@ -392,6 +453,10 @@ class ChangeDetector(
     /** The frame last scored by [hasChanged] becomes [lane]'s keyframe (the model just ran on it). */
     @Synchronized
     override fun markAnalysed(lane: Int) {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            SafeFrameNative.nativeChangeMarkAnalysed(nativeHandle, lane)
+            return
+        }
         val current = previousLumaBuffer ?: return
         if (lane !in 0 until LANES) return
         System.arraycopy(current, 0, laneKey[lane], 0, totalPixels)
@@ -401,6 +466,9 @@ class ChangeDetector(
     /** Forgets every lane's keyframe: the next [changedSince] answers true. */
     @Synchronized
     override fun invalidateLanes() {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            SafeFrameNative.nativeChangeInvalidateLanes(nativeHandle)
+        }
         java.util.Arrays.fill(laneKeyValid, false)
     }
 
@@ -413,6 +481,9 @@ class ChangeDetector(
      */
     @Synchronized
     override fun changedSince(lane: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeChangeChangedSince(nativeHandle, lane, l, t, r, b)
+        }
         val current = previousLumaBuffer ?: return true
         if (lane !in 0 until LANES || !laneKeyValid[lane]) return true
         val key = laneKey[lane]
@@ -446,7 +517,11 @@ class ChangeDetector(
         return !scored
     }
 
+    @Synchronized
     fun reset() {
+        if (nativeHandle != 0L && SafeFrameNative.enabled) {
+            SafeFrameNative.nativeChangeReset(nativeHandle)
+        }
         java.util.Arrays.fill(laneKeyValid, false)
         java.util.Arrays.fill(liftedFrames, 0)
         java.util.Arrays.fill(liftedUntilMs, 0L)

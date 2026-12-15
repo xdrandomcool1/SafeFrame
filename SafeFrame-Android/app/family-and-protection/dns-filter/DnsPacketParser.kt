@@ -1,5 +1,7 @@
 package com.childsafety.engine.dns
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
+
 /**
  * Family DNS providers (2.6.0). Each blocks adult sites at the resolver; CleanBrowsing and AdGuard
  * also force Google / Bing / YouTube into their safe modes. Which one (or none) is the parent's
@@ -27,9 +29,19 @@ object DnsPacket {
     /** A parsed IPv4/UDP datagram: addresses as ints, payload as an offset/length into the packet. */
     class Udp(val srcIp: Int, val dstIp: Int, val srcPort: Int, val dstPort: Int, val payloadOffset: Int, val payloadLength: Int)
 
+    private val parseScratch = ThreadLocal.withInitial { IntArray(6) }
+
     /** Null unless [packet] (first [length] bytes) is an unfragmented IPv4 UDP datagram. */
     fun parse(packet: ByteArray, length: Int): Udp? {
         if (length < 28) return null
+        if (SafeFrameNative.enabled) {
+            val fields = parseScratch.get()!!
+            return if (SafeFrameNative.nativeDnsParseUdp(packet, length, fields)) {
+                Udp(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5])
+            } else {
+                null
+            }
+        }
         val version = (packet[0].toInt() ushr 4) and 0xF
         if (version != 4) return null
         val ihl = (packet[0].toInt() and 0xF) * 4
@@ -56,6 +68,10 @@ object DnsPacket {
     fun build(out: ByteArray, srcIp: Int, srcPort: Int, dstIp: Int, dstPort: Int, payload: ByteArray, payloadLength: Int, id: Int = 0): Int {
         val total = 28 + payloadLength
         require(out.size >= total && total <= 0xFFFF) { "packet too large" }
+        if (SafeFrameNative.enabled) {
+            val w = SafeFrameNative.nativeDnsBuildUdp(out, srcIp, srcPort, dstIp, dstPort, payload, payloadLength, id)
+            if (w == total) return w
+        }
         out[0] = 0x45; out[1] = 0
         put16(out, 2, total)
         put16(out, 4, id and 0xFFFF)
@@ -74,6 +90,9 @@ object DnsPacket {
     }
 
     fun checksum(b: ByteArray, off: Int, len: Int): Int {
+        if (SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeDnsChecksum(b, off, len)
+        }
         var sum = 0L
         var i = off
         while (i + 1 < off + len) { sum += u16(b, i); i += 2 }

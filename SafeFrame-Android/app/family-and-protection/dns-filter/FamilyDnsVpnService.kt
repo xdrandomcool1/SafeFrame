@@ -36,6 +36,8 @@ class FamilyDnsService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var reader: Thread? = null
     private val workers = Executors.newFixedThreadPool(4) { r -> Thread(r, "SafeFrame-Dns").apply { isDaemon = true } }
+    private val rxScratch = ThreadLocal.withInitial { ByteArray(MAX_ANSWER) }
+    private val txScratch = ThreadLocal.withInitial { ByteArray(28 + MAX_ANSWER) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -111,10 +113,10 @@ class FamilyDnsService : VpnService() {
                     if (!protect(socket)) return@use
                     socket.soTimeout = TIMEOUT_MS
                     socket.send(DatagramPacket(query, query.size, server, DnsPacket.DNS_PORT))
-                    val response = ByteArray(MAX_ANSWER)
+                    val response = rxScratch.get()!!
                     val packet = DatagramPacket(response, response.size)
                     socket.receive(packet)
-                    val out = ByteArray(28 + packet.length)
+                    val out = txScratch.get()!!
                     val len = DnsPacket.build(out, from.dstIp, from.dstPort, from.srcIp, from.srcPort, response, packet.length)
                     synchronized(output) { output.write(out, 0, len) }
                 }

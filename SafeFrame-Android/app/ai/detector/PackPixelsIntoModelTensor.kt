@@ -1,5 +1,6 @@
 package com.childsafety.engine.ai
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import java.nio.FloatBuffer
 
 /**
@@ -28,6 +29,12 @@ internal object TilePack {
         pixels: IntArray, dw: Int, dh: Int, padX: Int, padY: Int, size: Int,
         buf: FloatBuffer, lut: FloatArray, r: FloatArray, g: FloatArray, b: FloatArray
     ) {
+        if (SafeFrameNative.enabled &&
+            SafeFrameNative.nativePackArgbToChw(pixels, dw, dh, padX, padY, size, buf)
+        ) {
+            buf.position(0)
+            return
+        }
         val plane = size * size
         var src = 0
         for (y in 0 until dh) {

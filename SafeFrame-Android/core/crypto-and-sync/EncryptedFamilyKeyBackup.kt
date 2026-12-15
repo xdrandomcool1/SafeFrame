@@ -1,6 +1,7 @@
 package com.childsafety.engine.core.crypto
 
 import com.childsafety.engine.core.sync.FamilySecrets
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
 import org.bouncycastle.crypto.params.KeyParameter
@@ -123,8 +124,12 @@ object FamilyBackup {
 
     internal fun derive(normalizedCode: String, salt: ByteArray, iterations: Int): ByteArray {
         require(iterations in 1000..5_000_000) { "bad iteration count" }
+        val pw = normalizedCode.toByteArray(Charsets.UTF_8)
+        if (SafeFrameNative.enabled) {
+            SafeFrameNative.nativePbkdf2HmacSha256(pw, salt, iterations, 32)?.let { return it }
+        }
         val gen = PKCS5S2ParametersGenerator(SHA256Digest())
-        gen.init(normalizedCode.toByteArray(Charsets.UTF_8), salt, iterations)
+        gen.init(pw, salt, iterations)
         return (gen.generateDerivedParameters(256) as KeyParameter).key
     }
 

@@ -1,5 +1,6 @@
 package com.childsafety.engine.core.crypto
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import org.bouncycastle.crypto.agreement.X25519Agreement
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
@@ -26,7 +27,12 @@ object WireCrypto {
 
     fun b64u(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     fun unb64u(text: String): ByteArray = Base64.getUrlDecoder().decode(text)
-    fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+    fun sha256(bytes: ByteArray): ByteArray {
+        if (SafeFrameNative.enabled) {
+            SafeFrameNative.nativeSha256(bytes)?.let { return it }
+        }
+        return MessageDigest.getInstance("SHA-256").digest(bytes)
+    }
     fun randomBytes(n: Int): ByteArray = ByteArray(n).also(random::nextBytes)
 
     /** First 22 chars of base64url(SHA-256(ed25519 public key)). */
@@ -35,13 +41,19 @@ object WireCrypto {
     // --- keys ---
 
     class SigningKey(val seed: ByteArray) {
-        private val private = Ed25519PrivateKeyParameters(seed, 0)
-        val publicKey: ByteArray = private.generatePublicKey().encoded
+        private val private: Ed25519PrivateKeyParameters by lazy { Ed25519PrivateKeyParameters(seed, 0) }
+        val publicKey: ByteArray = (if (SafeFrameNative.enabled) SafeFrameNative.nativeEd25519Public(seed) else null)
+            ?: private.generatePublicKey().encoded
 
-        fun sign(message: ByteArray): ByteArray = Ed25519Signer().run {
-            init(true, private)
-            update(message, 0, message.size)
-            generateSignature()
+        fun sign(message: ByteArray): ByteArray {
+            if (SafeFrameNative.enabled) {
+                SafeFrameNative.nativeEd25519Sign(seed, message)?.let { return it }
+            }
+            return Ed25519Signer().run {
+                init(true, private)
+                update(message, 0, message.size)
+                generateSignature()
+            }
         }
 
         companion object {
@@ -50,9 +62,13 @@ object WireCrypto {
     }
 
     class AgreementKey(val privateKey: ByteArray) {
-        val publicKey: ByteArray = X25519PrivateKeyParameters(privateKey, 0).generatePublicKey().encoded
+        val publicKey: ByteArray = (if (SafeFrameNative.enabled) SafeFrameNative.nativeX25519Public(privateKey) else null)
+            ?: X25519PrivateKeyParameters(privateKey, 0).generatePublicKey().encoded
 
         fun sharedSecret(peerPublic: ByteArray): ByteArray {
+            if (SafeFrameNative.enabled) {
+                SafeFrameNative.nativeX25519Shared(privateKey, peerPublic)?.let { return it }
+            }
             val agreement = X25519Agreement()
             agreement.init(X25519PrivateKeyParameters(privateKey, 0))
             return ByteArray(agreement.agreementSize).also {
@@ -65,13 +81,18 @@ object WireCrypto {
         }
     }
 
-    fun verify(ed25519Public: ByteArray, message: ByteArray, signature: ByteArray): Boolean = runCatching {
-        Ed25519Signer().run {
-            init(false, Ed25519PublicKeyParameters(ed25519Public, 0))
-            update(message, 0, message.size)
-            verifySignature(signature)
+    fun verify(ed25519Public: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
+        if (SafeFrameNative.enabled) {
+            return SafeFrameNative.nativeEd25519Verify(ed25519Public, message, signature)
         }
-    }.getOrDefault(false)
+        return runCatching {
+            Ed25519Signer().run {
+                init(false, Ed25519PublicKeyParameters(ed25519Public, 0))
+                update(message, 0, message.size)
+                verifySignature(signature)
+            }
+        }.getOrDefault(false)
+    }
 
     // --- signed requests ---
 
@@ -108,6 +129,14 @@ object WireCrypto {
 
     /** ChaCha20-Poly1305 (IETF); ciphertext with the 16-byte tag appended. Throws on a bad tag. */
     internal fun aead(encrypt: Boolean, key: ByteArray, nonce: ByteArray, aad: ByteArray, input: ByteArray): ByteArray {
+        if (SafeFrameNative.enabled) {
+            val res = if (encrypt) {
+                SafeFrameNative.nativeAeadSeal(key, nonce, aad, input)
+            } else {
+                SafeFrameNative.nativeAeadOpen(key, nonce, aad, input)
+            }
+            return res ?: throw IllegalArgumentException("AEAD authentication failed")
+        }
         val cipher = ChaCha20Poly1305()
         cipher.init(encrypt, AEADParameters(KeyParameter(key), 128, nonce, aad))
         val out = ByteArray(cipher.getOutputSize(input.size))
@@ -119,6 +148,9 @@ object WireCrypto {
     // --- pairing ---
 
     fun hkdf(ikm: ByteArray, salt: ByteArray, info: String, length: Int): ByteArray {
+        if (SafeFrameNative.enabled) {
+            SafeFrameNative.nativeHkdfSha256(ikm, salt, info.toByteArray(Charsets.UTF_8), length)?.let { return it }
+        }
         val gen = HKDFBytesGenerator(SHA256Digest())
         gen.init(HKDFParameters(ikm, salt, info.toByteArray(Charsets.UTF_8)))
         return ByteArray(length).also { gen.generateBytes(it, 0, length) }

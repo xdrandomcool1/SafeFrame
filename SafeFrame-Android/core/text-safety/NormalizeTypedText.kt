@@ -1,5 +1,6 @@
 package com.childsafety.engine.text
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import java.text.Normalizer
 
 /**
@@ -12,13 +13,20 @@ object TextNormalizer {
 
     private val combiningMarks = Regex("\\p{Mn}+")
 
-    fun foldAccents(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD).replace(combiningMarks, "")
+    fun foldAccents(text: String): String {
+        if (SafeFrameNative.enabled) {
+            SafeFrameNative.nativeTextFoldAccents(text)?.let { return it }
+        }
+        return Normalizer.normalize(text, Normalizer.Form.NFD).replace(combiningMarks, "")
+    }
 
     /** Lowercase + accent fold only; digits and punctuation kept for phone/address patterns. */
     fun foldForPatterns(text: String): String = foldAccents(text.lowercase())
 
     fun normalize(text: String): String {
+        if (SafeFrameNative.enabled) {
+            SafeFrameNative.nativeTextNormalize(text)?.let { return it }
+        }
         val folded = foldAccents(text.lowercase())
         val out = StringBuilder(folded.length + 2).append(' ')
         var i = 0

@@ -66,3 +66,6 @@ SafeFrame-Backend/web/static/film/*.mp4
 .agentsroom/fork-context-*.txt
 .agentsroom/transfer-context-*.txt
 .agentsroom/handoff-context-*.txt
+
+# Rust native build outputs
+SafeFrame-Android/rust-core/target/
