@@ -6,8 +6,9 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
+[![Natív motor](https://img.shields.io/badge/N%C3%A1t%C3%ADv%20motor-Rust-b7410e.svg?style=flat)](#natív-rust-motor)
 
-A SafeFrame családi biztonsági alkalmazás, amelynek középpontjában egy a telefonon futó mesterséges intelligencia áll. Valós időben felismeri a felnőtt tartalmat a gyerek képernyőjén, és bármelyik alkalmazás felett átlátszatlan fekete takarással fedi el, legyen szó böngészőről, közösségi oldalról vagy üzenetküldőről. Mellette időkeretet, időkéréseket, biztonsági jelzéseket, családi megállapodást és helymegosztást ad. Egyetlen Android alkalmazás fut a gyerek és a szülő telefonján is, két szereppel; a szülő iPhone-ról is használhatja, külön szülői alkalmazással, és az órán is elérhető a legfontosabb.
+A SafeFrame családi biztonsági alkalmazás, amelynek középpontjában egy a telefonon futó mesterséges intelligencia áll. Valós időben felismeri a felnőtt tartalmat a gyerek képernyőjén, és bármelyik alkalmazás felett átlátszatlan fekete takarással fedi el, legyen szó böngészőről, közösségi oldalról vagy üzenetküldőről. Mellette időkeretet, időkéréseket, biztonsági jelzéseket, családi megállapodást és helymegosztást ad. Egyetlen Android alkalmazás fut a gyerek és a szülő telefonján is, két szereppel; a szülő iPhone-ról is használhatja, külön szülői alkalmazással, és az órán is elérhető a legfontosabb. A sebességkritikus részek (a képernyőkép előkészítése, a felismerés utófeldolgozása, a titkosítás alapműveletei, a szövegosztályozó és a billentyűzet számításai) egy natív Rust motorban futnak, amely hiba esetén a korábbi Kotlin kódra tér vissza.
 
 > A képernyő tartalma, az üzenetek és a begépelt szöveg soha nem hagyják el a gyerek telefonját. A családi telefonok között csak végponttól végpontig titkosított kérések, beállítások és jelzések utaznak.
 
@@ -19,7 +20,7 @@ A SafeFrame harmadik utat választ: a döntés a gyerek telefonján, az adott pi
 
 ## AI képernyővédelem
 
-A felismerést a **SafeFrame Vision** modell végzi (a NudeNet 320n modellre épül), teljes egészében a telefonon, ONNX Runtime segítségével. A képkockák csak a memóriában léteznek, nem kerülnek mentésre és nem hagyják el a készüléket. A képernyő elemzését az Android rendszerengedélye teszi lehetővé, amelyet csak a gyerek telefonján lehet megadni, így a védelem működése mindig látható és átlátható.
+A felismerést a **SafeFrame Vision** modell végzi (a NudeNet 320n modellre épül), teljes egészében a telefonon, ONNX Runtime segítségével. A képkockák csak a memóriában léteznek, nem kerülnek mentésre és nem hagyják el a készüléket. A képernyő elemzését az Android rendszerengedélye teszi lehetővé, amelyet csak a gyerek telefonján lehet megadni, így a védelem működése mindig látható és átlátható. A modell futtatása az ONNX Runtime dolga, a körülötte lévő sebességkritikus munka (a képernyő csempékre bontása és a modell bemenetének csomagolása, a képváltozás-érzékelés, a bőrszín- és élmérés, a jelöltek szűrése és a takarólapok összevonása) a [natív Rust motorban](#natív-rust-motor) fut.
 
 A modell a képernyőt három nagy, egymást átfedő négyzetben és nyolc kisebb, nagy felbontású négyzetben vizsgálja, és ahol takarandót talált, oda gyakrabban tér vissza. Egy képernyőn akár 28 külön, pontosan illeszkedő takarás is lehet. Görgetés közben kevesebb, összevont és bővebb szélű takarás követi a tartalmat, megálláskor pedig a rendszer a másodperc töredéke alatt visszatér a pontos takarásokhoz. Alapesetben másodpercenként 10 képet elemez, mozgásnál 15-öt, álló képernyőnél 4-et; energiatakarékos módban és alacsony akkumulátornál nem gyorsít.
 
@@ -53,7 +54,7 @@ Egy szülő telefonján legfeljebb 8 gyerek kezelhető. Minden gyerek külön cs
 
 Az adatvédelem nem utólag került a rendszerbe, hanem az architektúra alapja.
 
-Minden eszköz első indításkor saját kulcspárt hoz létre (X25519 a kulcsegyeztetéshez, Ed25519 a kérések aláírásához). A családi telefonok között mozgó adatokat ChaCha20-Poly1305 titkosítja, olyan kulccsal, amely csak a párosított telefonokon van meg. A szerver, amelyet „vak relének” nevezünk, csak titkosított borítékokat továbbít, és törli őket, amint minden címzett letöltötte, legkésőbb 7 nap után. Felhasználói fiók nem kell, a kéréseket az eszköz aláírása hitelesíti.
+Minden eszköz első indításkor saját kulcspárt hoz létre (X25519 a kulcsegyeztetéshez, Ed25519 a kérések aláírásához). A családi telefonok között mozgó adatokat ChaCha20-Poly1305 titkosítja, olyan kulccsal, amely csak a párosított telefonokon van meg. A kriptográfiai alapműveletek natív Rust kódban futnak, és a korábbi BouncyCastle megvalósítással bájtra egyezően vannak ellenőrizve (RFC 8032 és RFC 7748 vektorok, véletlenszerű esetek, kis rendű és nem kanonikus bemenetek). A szerver, amelyet „vak relének” nevezünk, csak titkosított borítékokat továbbít, és törli őket, amint minden címzett letöltötte, legkésőbb 7 nap után. Felhasználói fiók nem kell, a kéréseket az eszköz aláírása hitelesíti.
 
 A párosítás három lépésben véd a megtévesztés ellen: a gyerek telefonja QR-kódot mutat, a szülő beírja a gyerek telefonján beállított családi PIN-kódot (a relé öt hibás próbálkozás után zárol, a PIN-t magát nem ismeri), végül mindkét telefonon ugyanaz a négy emoji jelenik meg, amelyet a szülő a gyerek telefonján hagy jóvá.
 
@@ -70,9 +71,22 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 - **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
 - **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.
 
-## Sebesség: Kotlin és natív Rust motor
+## Natív Rust motor
 
-A képernyőelemzés, a titkosítás, a szövegosztályozó, a billentyűzet és a DNS-szűrő forró útvonalai a 3.5.9-es verzió óta natív Rust motoron futnak, JNI-n át hívva. Ha a natív könyvtár nem tölthető be, ugyanaz a Kotlin kód fut, mint korábban. A táblázat a két utat hasonlítja össze ugyanazon a bemeneten, a kimenetek egyezését a `RustParityAndSpeedBenchmarkTest` ellenőrzi, a titkosításét a `NativeCryptoDifferentialTest`.
+A SafeFrame sebességkritikus részei a 3.5.9-es verzió óta egy natív Rust könyvtárban (`SafeFrame-Android/rust-core`, `libsafeframe_native.so`) futnak, JNI-n át hívva, arm64-v8a, armeabi-v7a és x86_64 célra fordítva. Rustban van:
+
+- a képernyőkép csempékre bontása és a modell bemenetének csomagolása,
+- a képváltozás-érzékelés és a bőrszín- és élmérés,
+- a modell kimenetének feldolgozása: az átfedő jelöltek szűrése és a takarólapok összevonása,
+- a titkosítás alapműveletei: X25519, Ed25519 aláírás, ChaCha20-Poly1305, HKDF és PBKDF2,
+- a billentyűzet szótávolság- és húzásos gépelés számítása és a szövegkockázat-osztályozó,
+- a DNS-csomagok értelmezése.
+
+A modell futtatása továbbra is az ONNX Runtime feladata. A natív motor mindenhol opcionális és biztonságos: ha a könyvtár nem tölthető be, vagy egy hívás hibát jelez, ugyanaz a Kotlin kód fut, mint korábban. A 3.6.0 óta minden JNI belépő `catch_unwind` alatt fut, így egy Rust-hiba nem viszi le az alkalmazást. A CI minden módosításnál lefuttatja a `cargo test`-et és a `clippy -D warnings`-ot, mindhárom Android célra lefordítja a könyvtárat, és a Kotlin és a Rust kimenetét paritástesztek vetik össze (`RustParityAndSpeedBenchmarkTest`), a kriptográfiát a BouncyCastle-lel bájtra egyezően (`NativeCryptoDifferentialTest`).
+
+### Sebesség: Kotlin és Rust
+
+A táblázat a két utat hasonlítja össze ugyanazon a bemeneten, a JNI-hívás költségével együtt.
 
 | Művelet | Előtte (Kotlin) | Utána (Rust) | Gyorsulás |
 |---|---|---|---|
@@ -109,6 +123,7 @@ SafeFrame/
 │   │   ├── android-resources/      AndroidManifest.xml, szövegek, ikonok, betűtípusok, licencek
 │   │   └── tests/            egységtesztek (unit/) és készüléken futó mérések (device-benchmarks/)
 │   ├── core/                 közös, tiszta Kotlin logika: rácsütemező, titkosítás és szinkron, családi szabályok, szövegbiztonság, óra-protokoll
+│   ├── rust-core/            natív Rust motor: képfeldolgozás, titkosítás, szövegkockázat, billentyűzet, DNS, JNI híd
 │   └── wear/                 Wear OS óra (code/, android-resources/)
 ├── SafeFrame-Backend/        vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
 │   ├── src/                  api/, database/, releases/, telemetry/, notifications/
@@ -126,6 +141,7 @@ A tesztek komponensenként futtathatók:
 
 ```text
 SafeFrame-Android/                      ./gradlew :core:test :app:testDebugUnitTest
+SafeFrame-Android/rust-core/            cargo test --release
 SafeFrame-Backend/                      npm ci && npm test
 SafeFrame-iOS-Parent/SafeFrameParentKit/  swift test
 ```
