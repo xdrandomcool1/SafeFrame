@@ -82,9 +82,15 @@ pub fn x25519_shared_secret(private_key: &[u8], peer_public: &[u8]) -> Option<[u
     pub_arr.copy_from_slice(peer_public);
     let secret = StaticSecret::from(priv_arr);
     let peer = X25519PublicKey::from(pub_arr);
-    let shared = secret.diffie_hellman(&peer).to_bytes();
+    let shared_secret = secret.diffie_hellman(&peer);
     priv_arr.zeroize();
-    Some(shared)
+    // 3.6.0: a small-order peer key yields the all-zero (non-contributory) secret. BouncyCastle's
+    // X25519Agreement rejects it with IllegalStateException; answer None so the Kotlin caller
+    // falls back to that reference behaviour instead of using a zero key.
+    if !shared_secret.was_contributory() {
+        return None;
+    }
+    Some(shared_secret.to_bytes())
 }
 
 /// IETF ChaCha20-Poly1305 AEAD encrypt: returns `ciphertext || 16-byte tag`.

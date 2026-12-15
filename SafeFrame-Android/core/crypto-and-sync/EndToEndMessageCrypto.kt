@@ -67,7 +67,10 @@ object WireCrypto {
 
         fun sharedSecret(peerPublic: ByteArray): ByteArray {
             if (SafeFrameNative.enabled) {
-                SafeFrameNative.nativeX25519Shared(privateKey, peerPublic)?.let { return it }
+                // 3.6.0: an all-zero result (small-order peer key) is never returned from the
+                // native path: BouncyCastle rejects it with IllegalStateException, so the native
+                // result is only used when it is contributory and the reference decides otherwise.
+                SafeFrameNative.nativeX25519Shared(privateKey, peerPublic)?.let { if (!it.isAllZero()) return it }
             }
             val agreement = X25519Agreement()
             agreement.init(X25519PrivateKeyParameters(privateKey, 0))
@@ -81,10 +84,14 @@ object WireCrypto {
         }
     }
 
+    /**
+     * 3.6.0: verification always runs on BouncyCastle. ed25519-dalek's `verify` and BouncyCastle
+     * differ on edge cases (small-order / non-canonical public keys and R points), and verify is
+     * not on a hot path, so the reference implementation that every existing signature was checked
+     * with stays the only judge. Signing and key derivation are deterministic (RFC 8032) and
+     * byte-identical on both paths, so they keep the native fast path.
+     */
     fun verify(ed25519Public: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
-        if (SafeFrameNative.enabled) {
-            return SafeFrameNative.nativeEd25519Verify(ed25519Public, message, signature)
-        }
         return runCatching {
             Ed25519Signer().run {
                 init(false, Ed25519PublicKeyParameters(ed25519Public, 0))
@@ -135,7 +142,10 @@ object WireCrypto {
             } else {
                 SafeFrameNative.nativeAeadOpen(key, nonce, aad, input)
             }
-            return res ?: throw IllegalArgumentException("AEAD authentication failed")
+            // 3.6.0: null (bad tag, bad lengths or an internal error) falls through to the
+            // BouncyCastle path, which throws exactly the exception it always threw
+            // (InvalidCipherTextException on a bad tag) or succeeds if the native side failed.
+            if (res != null) return res
         }
         val cipher = ChaCha20Poly1305()
         cipher.init(encrypt, AEADParameters(KeyParameter(key), 128, nonce, aad))
@@ -174,4 +184,10 @@ object WireCrypto {
     )
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun ByteArray.isAllZero(): Boolean {
+        var acc = 0
+        for (b in this) acc = acc or b.toInt()
+        return acc == 0
+    }
 }
