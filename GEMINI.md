@@ -791,7 +791,10 @@ no wire change. Relay 1.19.0 only adds the optional `motion` switch.
   stretched letters, spaced / dotted / split words, digits and symbols, `*`/`#` for letters, q/w
   spellings, compounds and inflections. Runs on the keyboard's classification thread only when
   no risk nudge is due; shows `nudge_profanity` with a single "OK" (closes it until the text is
-  clean again). No parent signal, no Enter gate, nothing stored. Insults, threats, grooming,
-  personal data and self-harm (Kék Vonal) are unchanged and take precedence.
+  clean again). No parent signal, no Enter gate, nothing stored. Owner's decision: the lexicon's
+  swear words (`RiskLexicon.swearWords`, mirrored in `text_risk.rs`) count only when aimed at
+  someone ("te geci"); alone they only warn, and a bare "baszd meg" is no longer a phrase. Other
+  insults, threats, grooming, personal data and self-harm (Kék Vonal) are unchanged and take
+  precedence.
 - Tests: app `ScrollAndVideoMotionTest` (units + a timeline simulation, numbers labelled
   simulated), core `HungarianProfanityTest`.
