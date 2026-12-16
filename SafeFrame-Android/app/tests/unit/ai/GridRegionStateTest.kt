@@ -201,6 +201,189 @@ class GridRegionStateTest {
         assertEquals(RegionTemporal.gapFor(4, 2_000L), RegionTemporal.gapFor(4, 4_000L))
     }
 
+    // --- 3.6.1: confirm-window floor (v3.5.0 "Known open": weak boxes when the rate drops) ---
+
+    /**
+     * Drives the real [GridScheduler] and [RegionTemporal] exactly in the order
+     * `PreciseSpatialDetector.commitGridLane` does (begin, mustWait, add, end, onResult, expect),
+     * with only [target] ever seeing a weak box (no cross-square help). [paces] are the slot
+     * intervals; from slot [growAt] on the squares in [laterHot] score hot. [pattern] is whether
+     * the target sees its weak box on each of its runs. Returns, per sighting, whether it
+     * confirmed (did not have to wait). [fixed] = the 3.6.1 window, else the 3.6.0 one.
+     */
+    private fun confirmations(
+        target: Int, paces: LongArray, growAt: Int, laterHot: Set<Int>,
+        pattern: BooleanArray, scanFloorMs: Long, fixed: Boolean
+    ): List<Boolean> {
+        var now = 1_000L
+        val scheduler = GridScheduler { now }
+        val rt = RegionTemporal()
+        val pair = IntArray(2)
+        val sightings = ArrayList<Boolean>()
+        var visits = 0
+        var last = -1L
+        var hot = emptySet<Int>()
+        for (i in paces.indices) {
+            if (i == growAt) hot = laterHot
+            now += paces[i]
+            val slotMs = if (last < 0L) 0L else now - last
+            last = now
+            scheduler.nextPair(GridRegions.ALL_MASK, pair)
+            for (r in pair) {
+                if (r < 0) continue
+                val history = rt.begin(r, now)
+                var score = if (r in hot) 0.9f else 0f
+                if (r == target) {
+                    if (visits >= pattern.size) return sightings
+                    val visible = pattern[visits++]
+                    if (visible) {
+                        sightings.add(!weakWaits(rt, r, now))
+                        history.add(3, 0.2f, 0.30f, 0.5f, 0.42f)
+                        score = 0.62f
+                    }
+                }
+                history.end()
+                scheduler.onResult(r, score)
+                if (fixed) {
+                    rt.expect(
+                        r, maxOf(scheduler.revisitSlots(r), GridScheduler.MAX_HOT_REVISIT_SLOTS),
+                        slotMs, RegionTemporal.slowSlotMs(scanFloorMs)
+                    )
+                } else {
+                    rt.expect(r, scheduler.revisitSlots(r), slotMs) // 3.6.0 call
+                }
+            }
+        }
+        return sightings
+    }
+
+    /** Second sightings that failed to confirm, over targets b2 / s5, hot-set growth and timing. */
+    private fun unconfirmedSecondSightings(pattern: BooleanArray, scanFloorMs: Long, fixed: Boolean): Int {
+        var failed = 0
+        for (target in intArrayOf(1, 7)) {                   // b2 (big) and s5 (small)
+            val others = (0 until GridRegions.COUNT).filter { it != target }
+            for (grow in 0..9) {                              // 0..9 other squares turn hot
+                for (lead in 0..11) {
+                    for (plateLift in listOf(false, true)) {   // one immediate 40 ms slot
+                        val slow = maxOf(250L, scanFloorMs)
+                        val paces = LongArray(lead + 300) { slow }
+                        if (plateLift) paces[lead] = 40L
+                        val s = confirmations(
+                            target, paces, lead + 1, others.take(grow).toSet(), pattern, scanFloorMs, fixed
+                        )
+                        if (s.size >= 2 && !s[1]) failed++
+                    }
+                }
+            }
+        }
+        return failed
+    }
+
+    private val seenTwice = booleanArrayOf(true, true)
+    private val twoOfThree = booleanArrayOf(true, false, true)
+
+    @Test
+    fun weakBoxConfirmedAtEveryScanFrequencyWhenTheHotSetGrows() {
+        for (floor in longArrayOf(500L, 1_000L, 2_000L)) {   // BALANCED, SAVER, LOW
+            for (pattern in listOf(seenTwice, twoOfThree)) {
+                assertEquals("floor $floor, 3.6.1", 0, unconfirmedSecondSightings(pattern, floor, fixed = true))
+            }
+        }
+        // The 3.6.0 window (current-mode revisit, last slot floored at 250 ms) failed here.
+        var before = 0
+        for (floor in longArrayOf(500L, 1_000L, 2_000L)) {
+            for (pattern in listOf(seenTwice, twoOfThree)) before += unconfirmedSecondSightings(pattern, floor, fixed = false)
+        }
+        assertTrue("3.6.0 left weak boxes unconfirmed ($before)", before > 0)
+    }
+
+    @Test
+    fun weakBoxConfirmedWhenScrollingStopsAndTheRateFalls15To10To4Fps() {
+        // The v3.5.0 scenario on today's rates: fast slots while scrolling, then still-screen slots.
+        for (target in intArrayOf(1, 7)) {
+            val others = (0 until GridRegions.COUNT).filter { it != target }
+            for (grow in 0..9) {
+                for (fast in 0..20) {
+                    val paces = LongArray(fast * 2 + 200) { i ->
+                        when {
+                            i < fast -> 67L          // 15 FPS boost
+                            i < fast * 2 -> 100L     // 10 FPS
+                            else -> 250L             // 4 FPS still
+                        }
+                    }
+                    for (pattern in listOf(seenTwice, twoOfThree)) {
+                        val s = confirmations(target, paces, fast, others.take(grow).toSet(), pattern, 0L, fixed = true)
+                        assertTrue("target $target grow $grow fast $fast", s.size >= 2 && s[1])
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun windowFloorKeepsRealtimeUnchangedAndCoversTwoSlowRevisits() {
+        // REALTIME: the 3.6.1 window is the same 4.5 s as before (no change in what confirms).
+        assertEquals(
+            TemporalConfirm.MAX_GAP_MS,
+            RegionTemporal.gapFor(GridScheduler.MAX_HOT_REVISIT_SLOTS, 67L, RegionTemporal.slowSlotMs(0L))
+        )
+        assertEquals(250L, RegionTemporal.slowSlotMs(0L))
+        assertEquals(2_000L, RegionTemporal.slowSlotMs(5_000L))
+        // A 40 ms slot measured at SAVER (1 s floor) still gets 12 slots of 1 s.
+        assertEquals(12_000L, RegionTemporal.gapFor(GridScheduler.MAX_HOT_REVISIT_SLOTS, 40L, RegionTemporal.slowSlotMs(1_000L)))
+        // "2 of the last 3" at LOW: hit, miss, hit with two full 11-slot revisits of 2 s each.
+        val rt = RegionTemporal()
+        rt.expect(0, GridScheduler.MAX_HOT_REVISIT_SLOTS, 2_000L, RegionTemporal.slowSlotMs(2_000L))
+        val h = rt.begin(0, 0L)
+        h.add(3, 0.1f, 0.1f, 0.3f, 0.2f)
+        h.end()
+        rt.begin(0, 22_000L).end()
+        rt.begin(0, 44_000L)
+        assertFalse(rt.mustWait(0, 3, 0.62f, 0.60f, 0.15f, 0.1f, 0.1f, 0.3f, 0.2f, window = 2, now = 44_000L))
+        rt.of(0).end()
+    }
+
+    @Test
+    fun strongBoxesNeverWaitWhateverTheWindow() {
+        val rt = RegionTemporal()
+        rt.begin(0, 0L)
+        // score >= threshold + margin: masked at once, no history needed.
+        assertFalse(rt.mustWait(0, 3, 0.76f, 0.60f, 0.15f, 0.1f, 0.1f, 0.3f, 0.2f, window = 2, now = 0L))
+        // bare genitalia >= 0.80: at once.
+        assertFalse(rt.mustWait(0, 4, 0.80f, 0.70f, 0.15f, 0.1f, 0.1f, 0.3f, 0.2f, window = 2, now = 0L))
+        rt.of(0).end()
+    }
+
+    @Test
+    fun aHotSquareRunsAgainWithinMaxHotRevisitSlots() {
+        val rnd = java.util.Random(3)
+        val pair = IntArray(2)
+        var worst = 0
+        repeat(2_000) {
+            var now = 0L
+            val s = GridScheduler { now }
+            val target = rnd.nextInt(GridRegions.COUNT)
+            val content = BooleanArray(GridRegions.COUNT) { rnd.nextFloat() < 0.3f }
+            content[target] = true
+            val p = floatArrayOf(0.002f, 0.01f, 0.05f, 0.2f, 0.5f)[rnd.nextInt(5)]
+            var last = -1
+            for (slot in 0 until 300) {
+                now = slot * 100L
+                for (r in 0 until GridRegions.COUNT) if (r != target && rnd.nextFloat() < p) content[r] = !content[r]
+                s.nextPair(GridRegions.ALL_MASK, pair)
+                for (r in pair) {
+                    if (r < 0) continue
+                    if (r == target) {
+                        if (last >= 0 && s.isHot(target)) worst = maxOf(worst, slot - last)
+                        last = slot
+                    }
+                    s.onResult(r, if (content[r]) 0.9f else 0f)
+                }
+            }
+        }
+        assertTrue("worst hot revisit $worst", worst <= GridScheduler.MAX_HOT_REVISIT_SLOTS)
+    }
+
     // --- GridSweep: 11-square coverage and dual-lane sweep time ---
 
     @Test

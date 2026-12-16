@@ -8,7 +8,8 @@ import java.nio.FloatBuffer
  * `safeframe_native.dll` / `.so` / `.dylib` on JVM tests).
  *
  * Every caller keeps a safe Kotlin fallback when [isAvailable] is false (or when
- * [bypassForBenchmark] is set by parity/speed benchmarks).
+ * [bypassForBenchmark] is set by parity/speed benchmarks, or 3.6.1 when the crash breaker
+ * switched the engine off, [disabledByCrashBreaker]).
  */
 object SafeFrameNative {
     @Volatile
@@ -19,8 +20,23 @@ object SafeFrameNative {
     @Volatile
     var bypassForBenchmark: Boolean = false
 
+    /**
+     * 3.6.1: set by the app's crash breaker ([NativeCrashBreaker]) after repeated native crashes;
+     * every caller then takes its Kotlin fallback for the rest of this process. Never set back to
+     * false at runtime (handle-based objects such as the change detector must not switch paths
+     * mid-life); the next process decides again.
+     */
+    @Volatile
+    var disabledByCrashBreaker: Boolean = false
+        private set
+
+    /** Switches the native engine off for this process (see [disabledByCrashBreaker]). */
+    fun disableByCrashBreaker() {
+        disabledByCrashBreaker = true
+    }
+
     val enabled: Boolean
-        get() = isAvailable && !bypassForBenchmark
+        get() = isAvailable && !bypassForBenchmark && !disabledByCrashBreaker
 
     init {
         isAvailable = try {

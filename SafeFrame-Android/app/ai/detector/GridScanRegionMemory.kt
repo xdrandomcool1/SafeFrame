@@ -242,11 +242,15 @@ class RegionTemporal(capacity: Int = 64) {
 
     /**
      * [region] has just run; the scheduler brings it back within [revisitSlots] slots of about
-     * [slotMs] each (one slot more is allowed for the jitter of the frame clock, floored at
-     * [MIN_SLOT_MS] so an FPS drop never invalidates a pending confirmation).
+     * [slotMs] each (one slot more is allowed for the jitter of the frame clock). The slot is
+     * floored at [MIN_SLOT_MS] and (3.6.1) at [slowSlotMs], the slowest pace the live path can
+     * fall to right now (still-screen rate or the parent's scan frequency, whichever is slower),
+     * so a measured fast slot never yields a window the slow revisit cannot meet.
+     * The live path passes [GridScheduler.MAX_HOT_REVISIT_SLOTS] (3.6.1), not the current mode's
+     * bound, because the hot set can grow before the next visit.
      */
-    fun expect(region: Int, revisitSlots: Int, slotMs: Long) {
-        maxGapMs[region] = gapFor(revisitSlots, slotMs)
+    fun expect(region: Int, revisitSlots: Int, slotMs: Long, slowSlotMs: Long = MIN_SLOT_MS) {
+        maxGapMs[region] = gapFor(revisitSlots, slotMs, slowSlotMs)
     }
 
     /** Forgets every square's history (app change, failed run, path switch). */
@@ -256,8 +260,8 @@ class RegionTemporal(capacity: Int = 64) {
     }
 
     companion object {
-        /** Floor on the slot interval (still-screen pace: 4 FPS = 250 ms) for FPS-drop safety. */
-        const val MIN_SLOT_MS = 250L
+        /** Floor on the slot interval: the still-screen pace (4 FPS = 250 ms) for FPS-drop safety. */
+        const val MIN_SLOT_MS = 1_000L / SafetyCascadeEngine.FPS_STILL
 
         /** Longest slot interval taken into account: ScanFrequency.LOW (2 s). */
         const val MAX_SLOT_MS = 2_000L
@@ -265,11 +269,22 @@ class RegionTemporal(capacity: Int = 64) {
         /** Window in which an overlapping neighbour square's last run confirms a weak box. */
         const val CROSS_REGION_GAP_MS = 1_500L
 
-        /** The confirm window for a revisit within [revisitSlots] slots of [slotMs]. Pure. */
-        fun gapFor(revisitSlots: Int, slotMs: Long): Long {
-            val slot = slotMs.coerceIn(MIN_SLOT_MS, MAX_SLOT_MS)
+        /**
+         * The confirm window for a revisit within [revisitSlots] slots of [slotMs], the slot
+         * floored at [MIN_SLOT_MS] and [slowSlotMs] and capped at [MAX_SLOT_MS], never under
+         * [TemporalConfirm.MAX_GAP_MS]. The frame before last ([TemporalConfirm.begin]'s
+         * `maxGap2Ms`) gets twice this: two revisits at the slow pace. Pure.
+         */
+        fun gapFor(revisitSlots: Int, slotMs: Long, slowSlotMs: Long = MIN_SLOT_MS): Long {
+            val slot = maxOf(slotMs, slowSlotMs, MIN_SLOT_MS).coerceAtMost(MAX_SLOT_MS)
             return ((revisitSlots.coerceAtLeast(0) + 1L) * slot).coerceAtLeast(TemporalConfirm.MAX_GAP_MS)
         }
+
+        /**
+         * 3.6.1: the slowest slot pace the live grid path can fall to while the parent's scan
+         * frequency floor is [scanFloorMs]: the still-screen rate, or the floor if it is slower.
+         */
+        fun slowSlotMs(scanFloorMs: Long): Long = maxOf(MIN_SLOT_MS, scanFloorMs).coerceAtMost(MAX_SLOT_MS)
     }
 }
 

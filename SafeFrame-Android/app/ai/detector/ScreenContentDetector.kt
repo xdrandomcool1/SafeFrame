@@ -40,6 +40,12 @@ class PreciseSpatialDetector(
         /** Package in front (set by the frame processor), for the per-app rules. */
         @Volatile
         var foregroundApp: String = ""
+        /**
+         * 3.6.1: the parent's scan-frequency floor, ms (`ScanFrequency.minIntervalMs`, set by the
+         * frame processor): the slowest slot pace the grid path's confirm window must cover.
+         */
+        @Volatile
+        var scanFloorMs: Long = 0L
 
         private const val IOU_THRESHOLD = 0.45f
         private const val FACE_THRESHOLD = 0.25f
@@ -802,7 +808,14 @@ class PreciseSpatialDetector(
             board.add(region, box.left, box.top, box.right, box.bottom, TemporalConfirm.part(d.classId), d)
         }
         scheduler.onResult(region, hotScore.best)
-        regionTemporal.expect(region, scheduler.revisitSlots(region), slotMs)
+        // 3.6.1: the worst-case hot revisit (the hot set can grow before the next visit) at the
+        // slowest pace the path can fall to, so a weak box can confirm at every frame rate.
+        regionTemporal.expect(
+            region,
+            maxOf(scheduler.revisitSlots(region), GridScheduler.MAX_HOT_REVISIT_SLOTS),
+            slotMs,
+            RegionTemporal.slowSlotMs(scanFloorMs)
+        )
         sweep.analysed(region, sweepNowMs)
         if (changes != null) {
             changes.markAnalysed(region)

@@ -473,6 +473,8 @@ class MediaProjectionService : Service() {
             frameProcessor?.release()
         } catch (e: Exception) {}
         frameProcessor = null
+        // 3.6.1: a stop through this path is clean for the native crash breaker (idempotent).
+        com.childsafety.engine.nativebridge.NativeCrashGuard.onCleanStop()
 
         try {
             overlayManager.detach()

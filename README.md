@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.0-blue.svg?style=flat)](docs/changelogs/android/v3.6.0.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.1-blue.svg?style=flat)](docs/changelogs/android/v3.6.1.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -66,7 +66,7 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.0` (`versionCode 88`) — villogásmentes takarólapok (a képernyőn lévő lap nem húzódik össze, amíg az új lap meg nem jelent, és a mód finomítása nem számít jelenetváltásnak), összeomlásbiztos natív Rust motor Kotlin tartalékkal, a natív kriptográfia BouncyCastle-lel bájtra egyezően ellenőrizve, Rust a CI-ban. Előző: 3.5.9 (háromnégyzetes ütemező, görgetési mód, akár 28 takarólap). Részletek: [docs/changelogs/android/v3.6.0.md](docs/changelogs/android/v3.6.0.md).
+- **Android alkalmazás:** `3.6.1` (`versionCode 89`) — natív összeomlás-kapcsoló (két egymás utáni natív összeomlás után az alkalmazás 24 órára a Kotlin tartalékra vált), a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú. Előző: 3.6.0 (`versionCode 88`) — villogásmentes takarólapok (a képernyőn lévő lap nem húzódik össze, amíg az új lap meg nem jelent, és a mód finomítása nem számít jelenetváltásnak), összeomlásbiztos natív Rust motor Kotlin tartalékkal, a natív kriptográfia BouncyCastle-lel bájtra egyezően ellenőrizve, Rust a CI-ban. Előző: 3.5.9 (háromnégyzetes ütemező, görgetési mód, akár 28 takarólap). Részletek: [docs/changelogs/android/v3.6.0.md](docs/changelogs/android/v3.6.0.md).
 - **Szülői iPhone alkalmazás (SafeFrame Szülő):** `1.7.0` — natív SwiftUI felület, több gyerek kezelése, napi összefoglaló és jelzés-útmutatók.
 - **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
 - **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.

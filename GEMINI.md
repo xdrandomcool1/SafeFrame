@@ -723,5 +723,39 @@ masked classes, model, 320 input, 2 threads, frame rates and the fail-closed cov
 - `[PerfMetrics]` ends with `Rács: keres|követ|nagy, forró N, kör Nms` (`Rács: ki` on tiles).
 - Simulated (Python port of the scheduler, no phone): worst unmasked window 2.2 s search, 5.6 s
   tracking, 6.4 s big-tile mode at 5 FPS (3.4.0: 0.2 s); model runs −50 % when scrolling.
-  Known open: the confirm window uses the last slot interval, so it is too short when the frame
-  rate drops (weak boxes only); fix before a wide rollout.
+  Known open (3.5.0): the confirm window uses the last slot interval, so it is too short when the
+  frame rate drops (weak boxes only). **Fixed** (3.5.4–3.5.9 slot floor + 3.6.1, below).
+- **Confirm-window floor (3.6.1, today's 11-square scheduler).** `RegionTemporal.expect` is called
+  with `max(revisitSlots, GridScheduler.MAX_HOT_REVISIT_SLOTS)` (= 11: a hot square that stays
+  eligible runs again within 11 slots whatever the other squares do; a square holding a weak box is
+  always hot) and the slot floored at `RegionTemporal.slowSlotMs(scanFloorMs)` = max(250 ms still
+  pace, the parent's `ScanFrequency.minIntervalMs`), capped at 2 s, never under 4.5 s. The run before
+  last keeps twice that window (two slow revisits). At REALTIME the window stays 4.5 s (no change);
+  at BALANCED/SAVER/LOW it grows to 6/12/24 s. Strong boxes and bare genitalia/anus >= 0.80 never
+  wait; no threshold changed; the `scheduler: 0` tile path is untouched. Tests:
+  `GridRegionStateTest` (3.6.1 block).
+
+## 34. Native crash breaker (v3.6.1 draft)
+
+Full list: docs/changelogs/android/v3.6.1.md. No wire, relay, threshold or model change.
+
+- **Why.** `catch_unwind` in `rust-core/src/jni_bridge.rs` catches panics, not a SIGSEGV or an
+  abort on an unsafe path; such a crash kills the process and the protection can restart into the
+  same crash.
+- **`NativeCrashBreaker`** (core `native-bridge/`, pure, injected clock + `NativeCrashStore`):
+  evaluated once per process in `ChildSafetyApplication.onCreate` before anything can call native
+  code (`NativeCrashGuard`, app `ai/performance/`; marker = one line in
+  `noBackupFilesDir/native_crash_marker.txt`). Unclean start rule: on Android 11+ the platform's
+  `ApplicationExitInfo` for the previous main process decides (only `REASON_CRASH_NATIVE` counts,
+  any other end resets the chain; a record older than the previous run is ignored); without a
+  record (Android 10) a run counts only if it was neither stopped cleanly nor alive 60 s.
+  2 in a row → `SafeFrameNative.disableByCrashBreaker()` (every caller takes its Kotlin path) for
+  24 h or until the versionCode changes; a clock set back ends the cool-down; nothing is counted
+  while off; a corrupt marker reads as none.
+- **Runs.** Process start opens a run; `ScreenFrameProcessor` construction reopens one (60 s
+  rule); `ScreenFrameProcessor.release` and `MediaProjectionService.stopCapture` close it cleanly.
+  A few small writes per run, none per frame; no in-progress flag on the hot path.
+- **Diagnostic.** One `[METRIC] [PerfMetrics] Natív motor: ki (...)` line per process while off
+  (numbers only). No heartbeat field fits, so nothing reaches the parent; no remote switch exists
+  for the native engine and none was added.
+- Tests: core `NativeCrashBreakerTest`.

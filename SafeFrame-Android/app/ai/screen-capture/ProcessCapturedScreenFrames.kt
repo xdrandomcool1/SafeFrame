@@ -52,6 +52,13 @@ class ScreenFrameProcessor(
     // wait for one in-flight inference and the ONNX session can never be closed mid-run
     // from a concurrent worker (native use-after-free crash on stop).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    init {
+        // 3.6.1: a new run for the native crash breaker, before the cascade builds its native
+        // objects (change detector handle) and the first frame reaches the Rust kernels.
+        com.childsafety.engine.nativebridge.NativeCrashGuard.onEngineStart()
+    }
+
     private val cascadeEngine = SafetyCascadeEngine(context)
 
     // 3.6.0: capture at exact 320 px short side (never less than 320 px) with the long side scaled
@@ -461,6 +468,9 @@ class ScreenFrameProcessor(
         )
         // Detection log (debug, off by default): which app the scores below belong to.
         com.childsafety.engine.ai.PreciseSpatialDetector.foregroundApp = foreground.orEmpty()
+        // 3.6.1: the slowest pace the grid path's weak-box confirm window must cover.
+        com.childsafety.engine.ai.PreciseSpatialDetector.scanFloorMs =
+            FamilyStore.state.value.protection.frequency.minIntervalMs
         com.childsafety.engine.telemetry.DetectionLog.currentApp =
             foreground ?: if (foregroundApps.hasAccess) "" else NO_USAGE_ACCESS
 
@@ -770,6 +780,8 @@ class ScreenFrameProcessor(
 
         scope.cancel()
         cascadeEngine.close()
+        // 3.6.1: the pipeline stopped cleanly (native crash breaker, idempotent).
+        com.childsafety.engine.nativebridge.NativeCrashGuard.onCleanStop()
 
         // 3.4.0 / 3.6.0: no wake after the stop; release any held image / follow-up bitmap on the
         // capture thread and clear the pool (fallback directly if the handler thread already quit).

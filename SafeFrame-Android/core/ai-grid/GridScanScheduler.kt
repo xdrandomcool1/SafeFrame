@@ -302,6 +302,18 @@ class GridScheduler(private val clock: Clock) {
         /** Without any result >= [HOT_SCORE] for this long, back to search mode at b1. */
         const val IDLE_TO_SEARCH_MS = 60_000L
 
+        /**
+         * 3.6.1: at most how many slots pass before a **hot** square that stays eligible runs
+         * again, whatever happens to the other squares' heat meanwhile. Every slot in tracking
+         * mode picks at least one hot square at the hot cursor and moves the cursor past it, so
+         * the cursor sweeps over every square index within [GridRegions.COUNT] picks. A square
+         * holding a weak box is always hot (a box the mask rules would mask scores at least
+         * `MaskRules.MIN_MASK_SCORE` = [HOT_SCORE]), so this bounds its confirm revisit; the
+         * current-mode bound ([revisitSlots]) can grow before the next visit (more squares turn
+         * hot), which left weak boxes unconfirmed at slow scan frequencies.
+         */
+        const val MAX_HOT_REVISIT_SLOTS = GridRegions.COUNT
+
         init {
             check(HOT_EVERY_SLOTS >= 2) { "HOT_EVERY_SLOTS must leave slots for the other squares" }
         }

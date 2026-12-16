@@ -52,6 +52,9 @@ class ChildSafetyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 3.6.1: the native crash breaker decides before anything in this process can call the
+        // Rust engine (crypto in sync, the DNS filter, the keyboard, the model preload).
+        com.childsafety.engine.nativebridge.NativeCrashGuard.onProcessStart(this)
         com.childsafety.engine.sync.FamilySync.init(this)
         com.childsafety.engine.sync.Push.init(this)
         com.childsafety.engine.sync.SyncNotifications.createChannels(this)
@@ -65,6 +68,7 @@ class ChildSafetyApplication : Application() {
         Thread({
             ensureChannel(this)
             com.childsafety.engine.logging.AppLogger.init(this)
+            com.childsafety.engine.nativebridge.NativeCrashGuard.logDecisionOnce()
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
             scheduleWatchdog()
             // 2.18.1: the self-update also checks in the background (update/UpdateWorker.kt).
