@@ -170,7 +170,12 @@
       "atLeast": "MEDIUM"
     },
     {
-      "text": "kurva",
+      "text": "te kurva",
+      "category": "BULLYING",
+      "atLeast": "HIGH"
+    },
+    {
+      "text": "baszd meg magad",
       "category": "BULLYING",
       "atLeast": "MEDIUM"
     },
@@ -311,6 +316,12 @@
     }
   ],
   "noNudge": [
+    "kurva",
+    "kurva geci",
+    "ez kurva jo volt",
+    "baszd meg",
+    "a fasz",
+    "kocsog",
     "Szia, mikor jössz haza?",
     "Ez a feladat egy hülyeség, te mit írtál?",
     "Holnap találkozzunk a suliban",

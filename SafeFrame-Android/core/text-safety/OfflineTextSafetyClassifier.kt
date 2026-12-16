@@ -77,13 +77,16 @@ class LexiconTextRiskClassifier(
             if (pattern.regex.containsMatchIn(folded)) add(pattern.category, pattern.weight)
         }
         // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
+        // 3.6.2 (owner): a swear word not aimed at anyone counts nothing, so plain swearing never
+        // reaches the parent; the keyboard shows its own warning with "OK" instead.
         tokens.forEachIndexed { i, token ->
             if (lexicon.isInsult(token) || lexicon.isStrongInsult(token)) {
-                add(RiskCategory.BULLYING, if (lexicon.isStrongInsult(token)) 2 else 1)
                 val from = maxOf(0, i - TARGET_WINDOW)
                 val to = minOf(tokens.lastIndex, i + TARGET_WINDOW)
-                if ((from..to).any { it != i && tokens[it] in lexicon.targetMarkers }) {
-                    add(RiskCategory.BULLYING, 1)
+                val targeted = (from..to).any { it != i && tokens[it] in lexicon.targetMarkers }
+                if (targeted || !lexicon.isSwearWord(token)) {
+                    add(RiskCategory.BULLYING, if (lexicon.isStrongInsult(token)) 2 else 1)
+                    if (targeted) add(RiskCategory.BULLYING, 1)
                 }
             }
         }

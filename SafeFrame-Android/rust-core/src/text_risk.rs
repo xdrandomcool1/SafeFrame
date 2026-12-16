@@ -261,6 +261,7 @@ struct CompiledLexicon {
     strong_insults: HashSet<String>,
     insult_prefixes: Vec<String>,
     target_markers: HashSet<String>,
+    swear_words: HashSet<String>,
 }
 
 static DEFAULT_LEXICON: OnceLock<CompiledLexicon> = OnceLock::new();
@@ -374,8 +375,8 @@ fn build_default_lexicon() -> CompiledLexicon {
         // 1.5 slang
         ("kurva anyád", CAT_BULLYING, 3, false, &[]),
         ("kurva anyádat", CAT_BULLYING, 3, false, &[]),
-        ("baszd meg", CAT_BULLYING, 2, false, &[]),
-        ("bazd meg", CAT_BULLYING, 2, false, &[]),
+        ("baszd meg magad", CAT_BULLYING, 2, false, &[]),
+        ("bazd meg magad", CAT_BULLYING, 2, false, &[]),
         ("fogd be", CAT_BULLYING, 2, false, &[]),
         ("pofa be", CAT_BULLYING, 2, false, &[]),
         ("kuss", CAT_BULLYING, 2, false, &[]),
@@ -533,6 +534,14 @@ fn build_default_lexicon() -> CompiledLexicon {
     .map(|s| tok(s))
     .collect();
 
+    // 3.6.2: plain swearing counts only when aimed at someone (as in Kotlin).
+    let swear_words: HashSet<String> = [
+        "kurva", "geci", "fasz", "faszfej", "balfasz", "seggfej", "köcsög", "pöcs",
+    ]
+    .iter()
+    .map(|s| tok(s))
+    .collect();
+
     CompiledLexicon {
         ac,
         phrases,
@@ -544,6 +553,7 @@ fn build_default_lexicon() -> CompiledLexicon {
         strong_insults,
         insult_prefixes,
         target_markers,
+        swear_words,
     }
 }
 
@@ -662,12 +672,14 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
             || lex.insults.contains(token)
             || lex.insult_prefixes.iter().any(|p| token.starts_with(p.as_str()));
         if is_insult {
-            scores[CAT_BULLYING] += if is_strong { 2 } else { 1 };
             let from = i.saturating_sub(TARGET_WINDOW);
             let to = (i + TARGET_WINDOW).min(tokens.len().saturating_sub(1));
             let targeted = (from..=to).any(|j| j != i && lex.target_markers.contains(tokens[j]));
-            if targeted {
-                scores[CAT_BULLYING] += 1;
+            if targeted || !lex.swear_words.contains(token) {
+                scores[CAT_BULLYING] += if is_strong { 2 } else { 1 };
+                if targeted {
+                    scores[CAT_BULLYING] += 1;
+                }
             }
         }
     }

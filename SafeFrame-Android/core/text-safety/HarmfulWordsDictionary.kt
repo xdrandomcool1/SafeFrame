@@ -13,7 +13,8 @@ class RiskLexicon(
     insults: List<String>,
     insultPrefixes: List<String>,
     strongInsults: List<String> = emptyList(),
-    targetMarkers: List<String>
+    targetMarkers: List<String>,
+    swearWords: List<String> = emptyList()
 ) {
     class Phrase(
         raw: String,
@@ -54,6 +55,11 @@ class RiskLexicon(
     val targetMarkers: Set<String> = targetMarkers.map(::token).toHashSet()
 
     private val strongSet = strongInsults.map(::token).toHashSet()
+
+    private val swearSet = swearWords.map(::token).toHashSet()
+
+    /** 3.6.2: plain swearing. Counts only when aimed at someone; alone the keyboard just warns. */
+    fun isSwearWord(token: String): Boolean = token in swearSet
 
     /** A slur that is a nudge on its own, not only when aimed at someone. */
     fun isStrongInsult(token: String): Boolean = token in strongSet
@@ -130,8 +136,9 @@ class RiskLexicon(
                 // 1.5: slang, swearing and more ways to say it (accents and case do not matter)
                 Phrase("kurva anyád", B, 3),
                 Phrase("kurva anyádat", B, 3),
-                Phrase("baszd meg", B, 2),
-                Phrase("bazd meg", B, 2),
+                // 3.6.2: a bare "baszd meg" is an exclamation (keyboard warning only); aimed it counts
+                Phrase("baszd meg magad", B, 2),
+                Phrase("bazd meg magad", B, 2),
                 Phrase("fogd be", B, 2),
                 Phrase("pofa be", B, 2),
                 Phrase("kuss", B, 2),
@@ -239,7 +246,8 @@ class RiskLexicon(
             insultPrefixes = listOf("dagadt", "idiótá", "nyomorult"),
             targetMarkers = listOf(
                 "te", "vagy", "vagytok", "téged", "rád", "titeket", "you", "you're", "youre", "ur", "u", "ure"
-            )
+            ),
+            swearWords = listOf("kurva", "geci", "fasz", "faszfej", "balfasz", "seggfej", "köcsög", "pöcs")
         )
     }
 }
