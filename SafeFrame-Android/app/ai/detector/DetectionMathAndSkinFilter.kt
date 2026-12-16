@@ -862,8 +862,19 @@ data class DetectionTuning(
      * (`"scheduler": 0` in config.json). Anything else takes the default. The Proof Room always
      * uses the whole-image tile path (a photo is analysed whole).
      */
-    val scheduler: Int = SCHEDULER_GRID
+    val scheduler: Int = SCHEDULER_GRID,
+    /**
+     * 3.6.2: motion-following plates while scrolling ([MOTION_ON], default). A frame whose content
+     * moved as one vertical scroll is not treated as a new scene: the boxes of the squares not
+     * analysed in it move with the content instead of being dropped, the plate memory moves too,
+     * plates are grown ahead in the scroll direction, and the square at the incoming edge is
+     * analysed in every slot. [MOTION_OFF] (`"motion": 0` in config.json) restores 3.6.1.
+     */
+    val motion: Int = MOTION_ON
 ) {
+    /** 3.6.2: whether the motion-following path is on. */
+    val motionOn: Boolean get() = motion == MOTION_ON
+
     /** Whether a frame takes the 3-square scheduler path: live frames with [scheduler] on, never a photo. */
     fun usesGrid(live: Boolean): Boolean = live && scheduler == SCHEDULER_GRID
 
@@ -890,7 +901,8 @@ data class DetectionTuning(
             ringTolerance = ringTolerance.coerceIn(MIN_RING_TOLERANCE, MAX_RING_TOLERANCE),
             skinRule = if (skinRule in SkinTone.RULE_STRICT..SkinTone.RULE_SKIN) skinRule else SkinTone.RULE_SKIN,
             confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW),
-            scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_GRID
+            scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_GRID,
+            motion = if (motion == MOTION_OFF || motion == MOTION_ON) motion else MOTION_ON
         )
     }
 
@@ -901,6 +913,11 @@ data class DetectionTuning(
         const val SCHEDULER_TILES = 0
         /** 3.6.0 default: 3 overlapping squares driven by [GridScheduler]. */
         const val SCHEDULER_GRID = 1
+
+        /** 3.6.2: `"motion": 0` remote kill switch: scrolling is handled as in 3.6.1. */
+        const val MOTION_OFF = 0
+        /** 3.6.2 default: plates follow a measured scroll. */
+        const val MOTION_ON = 1
 
         /** 3.2.0: 0.70, the built-in skin minimum; the relay may lower it, never raise it. */
         const val MAX_MIN_SKIN = 0.70f

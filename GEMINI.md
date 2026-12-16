@@ -759,3 +759,39 @@ Full list: docs/changelogs/android/v3.6.1.md. No wire, relay, threshold or model
   (numbers only). No heartbeat field fits, so nothing reaches the parent; no remote switch exists
   for the native engine and none was added.
 - Tests: core `NativeCrashBreakerTest`.
+
+## 35. Plates that follow scrolls and videos, swear-word warning (v3.6.2)
+
+Full list: docs/changelogs/android/v3.6.2.md. No threshold, mask rule, skin rule or model change;
+no wire change. Relay 1.19.0 only adds the optional `motion` switch.
+
+- **Scroll = translation, not a scene cut.** `ScrollMotion` (app `ai/detector/EstimateScrollMotion.kt`)
+  fills a 256-row luma profile from 16 columns of the capture (`Bitmap.getPixels`, one buffer that
+  grows once; black samples, e.g. our plates, left out) on changed frames and asks the existing
+  `ScrollEstimator` for a clear, unique shift (now refined to a fraction of a row). A measured
+  shift: `PreciseSpatialDetector.onTranslation` moves every kept board box (`RegionBoard.shift`;
+  a square not analysed for `PlateMemory.MOTION_HOLD_MS` 1.5 s loses its boxes, boxes off the
+  frame go) and makes every square due; `PlateMemory.shift` moves the held boxes (held at most
+  1.5 s after the model last saw them, still only while black). Anything else is handled as in 3.6.1.
+- **Incoming edge.** While a scroll is latched in portrait, the big square where new content comes
+  in (bottom when the content moves up) runs on lane 0 in every slot; the other two alternate on
+  lane 1 (each still at least every second slot, as with the scheduler's own pair cycle).
+- **Grow ahead.** `CascadeEvaluationResult.motionLeadY` = speed x (processing time + 150 ms), at
+  most 12 % of the frame; `PolicyEngine` adds it to every plate on the leading side only, after
+  the dense check (it never turns plates into a full-screen cover).
+- **Busy video.** On a scene cut without a scroll the board keeps its boxes until their square is
+  analysed again, at most `CUT_KEEP_MS` (250 ms) after their own analysis (`RegionBoard.dropStale`);
+  a cut within `CONTINUOUS_CUT_MS` (400 ms) of the previous one is continuous motion, and the plate
+  memory marks its boxes moved (`markMoved`, ≤ 1.5 s, only while black) instead of clearing them.
+  A first cut after calm (a page switch) still clears the memory. The policy and the overlay still
+  get `sceneCut`, so plates left behind go at once.
+- **Kill switch.** `DetectionTuning.motion` (`"motion": 0`) restores 3.6.1 everywhere above.
+- **Keyboard.** `HungarianProfanity` (core `text-safety/`): per-word stem + allowed-prefix +
+  allowed-ending rules over accent-folded text (accent kept where it decides: "szár", "Pócs"),
+  stretched letters, spaced / dotted / split words, digits and symbols, `*`/`#` for letters, q/w
+  spellings, compounds and inflections. Runs on the keyboard's classification thread only when
+  no risk nudge is due; shows `nudge_profanity` with a single "OK" (closes it until the text is
+  clean again). No parent signal, no Enter gate, nothing stored. Insults, threats, grooming,
+  personal data and self-harm (Kék Vonal) are unchanged and take precedence.
+- Tests: app `ScrollAndVideoMotionTest` (units + a timeline simulation, numbers labelled
+  simulated), core `HungarianProfanityTest`.

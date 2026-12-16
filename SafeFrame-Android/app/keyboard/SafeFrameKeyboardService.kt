@@ -54,6 +54,7 @@ import com.childsafety.engine.keyboard.ui.KeyboardTheme
 import com.childsafety.engine.keyboard.ui.KeyboardView
 import com.childsafety.engine.keyboard.ui.PopupLayer
 import com.childsafety.engine.keyboard.ui.SuggestionStrip
+import com.childsafety.engine.text.HungarianProfanity
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskAssessment
 import com.childsafety.engine.text.RiskCategory
@@ -88,6 +89,11 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private var classifyEnabled = true
     private var assessment: RiskAssessment = RiskAssessment.NONE
     private var acknowledgedText: Int = 0
+    /**
+     * 3.6.2: the plain swearing warning was closed with "OK"; it stays closed until the text is
+     * free of swearing again or another field starts. Nothing about the text is kept.
+     */
+    private var profanityDismissed = false
     private var generation = 0
     private val classifyRunnable = Runnable { classifyNow() }
 
@@ -97,6 +103,10 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private lateinit var nudgeText: TextView
     /** 3.0.0: "Kék Vonal: 116-111" under a self-harm nudge; dials, never calls by itself. */
     private lateinit var nudgeHelpline: TextView
+    /** 3.6.2: "Átírom" / "Mégis elküldöm" of the risk nudges; hidden under the swearing warning. */
+    private lateinit var nudgeActions: LinearLayout
+    /** 3.6.2: the single "OK" of the swearing warning. */
+    private lateinit var nudgeOk: TextView
     private lateinit var strip: SuggestionStrip
     private lateinit var body: FrameLayout
     private lateinit var keysRow: LinearLayout
@@ -298,6 +308,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         shift.reset()
         assessment = RiskAssessment.NONE
         acknowledgedText = 0
+        profanityDismissed = false
         rebuildSuggester()
         if (::root.isInitialized) {
             applyPrefs()
@@ -885,12 +896,15 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val gen = ++generation
         worker.execute {
             val result = classifier.classify(text)
+            // 3.6.2: plain swearing is only looked for when no risk nudge is due (the risk nudge,
+            // with the Kék Vonal under self-harm, always wins). Off the main thread like the rest.
+            val swearing = !result.shouldNudge && HungarianProfanity.contains(text)
             val hash = text.hashCode()
-            main.post { if (gen == generation) onAssessed(result, hash) }
+            main.post { if (gen == generation) onAssessed(result, hash, swearing) }
         }
     }
 
-    private fun onAssessed(result: RiskAssessment, textHash: Int) {
+    private fun onAssessed(result: RiskAssessment, textHash: Int, swearing: Boolean = false) {
         val previous = assessment
         assessment = result
         val category = result.category
@@ -905,8 +919,22 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             val show = FamilyStore.state.value.keyboardNudges && acknowledgedText != textHash
             nudgeText.text = getString(nudgeMessage(category))
             nudgeHelpline.visibility = if (category == RiskCategory.SELF_HARM) View.VISIBLE else View.GONE
+            nudgeActions.visibility = View.VISIBLE
+            nudgeOk.visibility = View.GONE
             showNudge(show)
+        } else if (swearing) {
+            // 3.6.2: plain swearing gets one plain warning with "OK". No parent signal, no Enter
+            // gate, nothing stored or sent.
+            if (!::nudgeText.isInitialized) return
+            val show = FamilyStore.state.value.keyboardNudges && !profanityDismissed
+            nudgeText.text = getString(R.string.nudge_profanity)
+            nudgeHelpline.visibility = View.GONE
+            nudgeActions.visibility = View.GONE
+            nudgeOk.visibility = View.VISIBLE
+            showNudge(show)
+            if (show) nudge.announceForAccessibility(nudgeText.text)
         } else {
+            profanityDismissed = false
             showNudge(false)
         }
     }
@@ -937,6 +965,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
+        nudgeActions = actions
         // 3.0.0 (research plan): two choices instead of one "OK". "Átírom" closes the nudge but
         // does not acknowledge the text, so Enter on the same text asks again. "Mégis elküldöm"
         // acknowledges it and, in a field the keyboard sends from, sends it; elsewhere the app's
@@ -952,9 +981,20 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             setPadding(0, 0, dp(14), 0)
             visibility = View.GONE
         }
+        // 3.6.2: the swearing warning's only button. It closes the warning until the text is
+        // clean again; it does not send and does not touch the Enter gate.
+        nudgeOk = textAction(getString(R.string.nudge_ok)) {
+            profanityDismissed = true
+            showNudge(false)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { gravity = Gravity.END }
+            visibility = View.GONE
+        }
         box.addView(nudgeText)
         box.addView(nudgeHelpline)
         box.addView(actions)
+        box.addView(nudgeOk)
         return box
     }
 

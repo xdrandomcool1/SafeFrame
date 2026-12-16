@@ -56,5 +56,11 @@ data class CascadeEvaluationResult(
     /** 3.5.8: 64-bit 8x8 block mask of locally moving zones when not broadly scrolling (0L = still). */
     val movingBlockMask: Long = 0L,
     /** 3.5.8: true on the frame transitioning from scroll/motion big shields back to precise small boxes. */
-    val modeRefined: Boolean = false
+    val modeRefined: Boolean = false,
+    /**
+     * 3.6.2: the content scrolled in this frame; the plates are grown by this much (frame-normalized,
+     * + = downward) in the scroll direction so they are still over the content when drawn and
+     * until the next update. 0 = no measured scroll (DetectionTuning.motion).
+     */
+    val motionLeadY: Float = 0f
 )

@@ -29,6 +29,13 @@ class PreciseSpatialDetector(
     val defaultConfidenceThreshold: Float = 0.35f
 ) {
     companion object {
+        /**
+         * 3.6.2: how long a square's boxes may outlive a scene cut without the square being
+         * analysed again: two slots at 10 FPS plus margin (scroll mode visits every big square at
+         * least every second slot).
+         */
+        const val CUT_KEEP_MS = 250L
+
         const val INPUT_SIZE = ModelRuntime.INPUT_SIZE
         private const val NUM_ANCHORS = ModelRuntime.NUM_ANCHORS
         private const val NUM_CLASSES = ModelRuntime.NUM_CLASSES
@@ -215,6 +222,23 @@ class PreciseSpatialDetector(
     // squares are reused via ChangeDetector so moving zones get up to 100 % of both lanes.
     private val scheduler = GridScheduler { System.nanoTime() / 1_000_000L }
     private val board = RegionBoard<DetectedObject>(32)
+    /** 3.6.2: wall time of each square's last analysis (RegionBoard.shift drops what is too old). */
+    private val regionAnalysedAt = LongArray(GridRegions.COUNT)
+    /** 3.6.2: moves a kept box with a scroll; allocates only for boxes that are kept. */
+    private val moveBox: (DetectedObject, Float) -> DetectedObject? = { d, dy ->
+        val b = d.boundingBox
+        d.copy(boundingBox = rect(b.left, b.top + dy, b.right, b.bottom + dy))
+    }
+
+    /**
+     * 3.6.2: the big square (0 = top, 2 = bottom) where new content enters during a measured
+     * scroll, or -1. While it is set (scroll mode only) that square runs on lane 0 in every slot
+     * and the other two big squares take turns on lane 1. Written by the cascade.
+     */
+    @Volatile var incomingEdge = -1
+    private var edgeTurn = false
+    /** 3.6.2: wall time of the last scene cut whose old boxes may still be kept (0 = none). */
+    private var lastCutAtMs = 0L
     private val regionTemporal = RegionTemporal()
     private val sweep = GridSweep()
     /** The square's best candidate that passes the mask rules: what the scheduler is told. */
@@ -696,6 +720,22 @@ class PreciseSpatialDetector(
             eligibleMask
         }
         scheduler.nextPair(effectiveEligible, pairBox)
+        // 3.6.2: the incoming edge of a scroll is analysed in every slot (new content is found one
+        // slot sooner); the other two big squares alternate, so none waits longer than before (2
+        // slots; the scheduler's own pair cycle also left each big square out up to 2 slots).
+        val edge = incomingEdge
+        if (scrollMode && edge in 0 until GridRegions.BIG_COUNT && (effectiveEligible and (1 shl edge)) != 0) {
+            val others = effectiveEligible and GridRegions.BIG_MASK and (1 shl edge).inv()
+            pairBox[0] = edge
+            pairBox[1] = when (Integer.bitCount(others)) {
+                0 -> -1
+                1 -> Integer.numberOfTrailingZeros(others)
+                else -> {
+                    edgeTurn = !edgeTurn
+                    if (edgeTurn) Integer.numberOfTrailingZeros(others) else 31 - Integer.numberOfLeadingZeros(others)
+                }
+            }
+        }
         val r0 = pairBox[0]
         val r1 = pairBox[1]
         val activeCount = if (r1 >= 0) 2 else 1
@@ -740,6 +780,13 @@ class PreciseSpatialDetector(
             pendingConfirmation = pendingRegions != 0
             sweepPending = sweep.pending
             bigSweepPending = sweep.bigPending
+            // 3.6.2: boxes that outlived a scene cut cover their square for at most CUT_KEEP_MS
+            // after its own last analysis; then they go unless the square was analysed again.
+            if (lastCutAtMs != 0L) {
+                val now = System.currentTimeMillis()
+                board.dropStale(regionAnalysedAt, lastCutAtMs, now, CUT_KEEP_MS)
+                if (now - lastCutAtMs > CUT_KEEP_MS) lastCutAtMs = 0L
+            }
             board.collect(r0, r1, detections)
 
             lastPostNanos = System.nanoTime() - postStart
@@ -803,6 +850,7 @@ class PreciseSpatialDetector(
             pendingRegions and (1 shl region).inv()
         }
         board.begin(region)
+        regionAnalysedAt[region] = System.currentTimeMillis()
         for (d in fresh) {
             val box = d.boundingBox
             board.add(region, box.left, box.top, box.right, box.bottom, TemporalConfirm.part(d.classId), d)
@@ -874,12 +922,36 @@ class PreciseSpatialDetector(
     }
 
     /**
+     * 3.6.2: the content scrolled by [dy] (share of the frame height, + = down) as one piece. Like
+     * [onSceneCut] every square is due again, but the boxes already found move with the content
+     * instead of being dropped: a square not analysed in the next slot keeps covering what it saw.
+     * A square not analysed for [PlateMemory.MOTION_HOLD_MS] loses its boxes.
+     */
+    @Synchronized
+    fun onTranslation(dy: Float, nowMs: Long) {
+        board.shift(dy, nowMs, regionAnalysedAt, PlateMemory.MOTION_HOLD_MS, moveBox)
+        regionCachedAt.fill(0L)
+        tileChanges?.invalidateLanes()
+        sweep.markChanged()
+        sweepPending = gridActive
+        bigSweepPending = gridActive
+    }
+
+    /**
      * 3.6.0: full scene cut (e.g. switched photo/page): drop previous scene's board boxes and
      * cached square keyframes immediately so all 3 squares sweep fresh with zero ghost plates.
      */
     @Synchronized
     fun onSceneCut() {
-        board.clear()
+        // 3.6.2: a busy video counts as a scene cut on nearly every frame, and clearing then left
+        // every square not analysed in this slot without its plate (flicker). With motion on, the
+        // old boxes stay until their square is analysed again, at most CUT_KEEP_MS after their
+        // own analysis; plates over content that is gone are then dropped by that analysis.
+        if (DetectionTuning.current.motionOn) {
+            lastCutAtMs = System.currentTimeMillis()
+        } else {
+            board.clear()
+        }
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()
         sweep.markChanged()

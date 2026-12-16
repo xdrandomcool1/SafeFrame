@@ -306,6 +306,7 @@
     <string name="nudge_personal">Only share this with people you know in real life</string>
     <string name="nudge_self_harm">You\'re not alone. If things are hard right now, talk to someone you trust.</string>
     <string name="nudge_ok">OK</string>
+    <string name="nudge_profanity">That\'s a swear word. Sure you want to write it like that?</string>
     <string name="kb_space">space</string>
     <string name="kb_shift">Shift</string>
     <string name="kb_delete">Delete</string>

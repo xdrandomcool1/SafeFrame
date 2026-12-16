@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "safeframe-native"
-version = "3.6.1"
+version = "3.6.2"
 dependencies = [
  "aho-corasick",
  "base64",

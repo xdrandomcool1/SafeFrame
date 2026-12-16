@@ -52,6 +52,11 @@ export const remoteConfigSchema = z
      */
     scheduler: z.union([z.literal(0), z.literal(1)]).optional(),
     /**
+     * Relay 1.19.0, app 3.6.2+: plates that follow a measured scroll. 1 (the app's default) = on;
+     * 0 = scrolling handled as in app 3.6.1 (kill switch). Older apps ignore the field.
+     */
+    motion: z.union([z.literal(0), z.literal(1)]).optional(),
+    /**
      * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
      * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
      */

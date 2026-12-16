@@ -108,6 +108,7 @@ object RemoteConfig {
             skinRule = if (json.has("skinRule")) json.optInt("skinRule", d.skinRule) else d.skinRule,
             confirmWindow = if (json.has("confirmWindow")) json.optInt("confirmWindow", d.confirmWindow) else d.confirmWindow,
             scheduler = if (json.has("scheduler")) json.optInt("scheduler", d.scheduler) else d.scheduler,
+            motion = if (json.has("motion")) json.optInt("motion", d.motion) else d.motion,
             appBoost = parseApps(json.optJSONObject("apps"))
         ).clamped()
     }

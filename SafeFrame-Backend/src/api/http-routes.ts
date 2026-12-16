@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-s
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
 import type { DeviceRow, Role, Store } from '../database/store-interface.js';
 
-export const VERSION = '1.18.0';
+export const VERSION = '1.19.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,

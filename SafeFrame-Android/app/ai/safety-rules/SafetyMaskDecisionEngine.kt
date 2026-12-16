@@ -161,6 +161,28 @@ class PolicyEngine(
          * 3.5.8: generous motion/scroll padding (wider vertically along scroll travel so fast-moving
          * explicit content cannot slip out from under a plate between frames).
          */
+        /**
+         * 3.6.2: [leadY] (frame-normalized, + = down) in display pixels, through [mapping] when
+         * the screen is a band of the frame. Pure.
+         */
+        fun leadPixels(leadY: Float, screenHeight: Int, mapping: CaptureMapping?): Int {
+            if (leadY == 0f || leadY.isNaN()) return 0
+            val display = if (mapping == null) leadY else leadY * mapping.frameHeight / mapping.contentHeight.coerceAtLeast(1)
+            return (display * screenHeight).toInt()
+        }
+
+        /** 3.6.2: [region] grown by [leadPx] (+ = downward) on one side, inside the screen. Pure. */
+        fun growAhead(region: ResolvedMaskRegion, leadPx: Int, screenHeight: Int): ResolvedMaskRegion {
+            val b = region.screenBounds
+            val grown = Rect().apply {
+                left = b.left
+                right = b.right
+                top = if (leadPx < 0) (b.top + leadPx).coerceAtLeast(0) else b.top
+                bottom = if (leadPx > 0) (b.bottom + leadPx).coerceAtMost(screenHeight) else b.bottom
+            }
+            return region.copy(screenBounds = grown)
+        }
+
         fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.24f).coerceIn(0.032f, 0.095f)
         fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.34f).coerceIn(0.042f, 0.135f)
 
@@ -458,9 +480,16 @@ class PolicyEngine(
                 return fullDecision
             }
 
+            // 3.6.2: during a measured scroll every plate is also grown ahead in the scroll direction
+            // (the content keeps moving while the frame is processed, drawn and until the next
+            // update). Only added area: the plate still covers everything it covered before. Done
+            // after the dense check, so growing ahead never turns plates into a full-screen cover.
+            val leadPx = leadPixels(evaluation.motionLeadY, screenHeight, mapping)
+            val shownRegions = if (leadPx == 0) finalRegions else finalRegions.map { growAhead(it, leadPx, screenHeight) }
+
             val decision = PolicyDecision(
                 isFullScreenBlocked = false,
-                regionsToMask = finalRegions,
+                regionsToMask = shownRegions,
                 triggerCategory = triggerCategory,
                 highestConfidence = maxConfidence
             )

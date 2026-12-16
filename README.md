@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.1-blue.svg?style=flat)](docs/changelogs/android/v3.6.1.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.2-blue.svg?style=flat)](docs/changelogs/android/v3.6.2.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -68,7 +68,8 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.1` (`versionCode 89`). Részletek: [docs/changelogs/android/v3.6.1.md](docs/changelogs/android/v3.6.1.md).
+- **Android alkalmazás:** `3.6.2` (`versionCode 90`). Részletek: [docs/changelogs/android/v3.6.2.md](docs/changelogs/android/v3.6.2.md).
+  - 3.6.2: görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
   - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
   - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.
   - [3.5.9](docs/changelogs/android/v3.5.9.md): háromnégyzetes ütemező, görgetési mód, akár 28 takarólap.

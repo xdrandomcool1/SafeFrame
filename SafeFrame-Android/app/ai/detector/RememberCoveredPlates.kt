@@ -37,6 +37,12 @@ class PlateMemory {
         const val MAX_ENTRIES = 48
         /** Share of change-detector blocks that changed, without a scroll, that counts as a new scene. */
         const val SCENE_CUT_SHARE = 0.60f
+
+        /**
+         * 3.6.2: a box moved with a measured scroll ([shift]) is held under its plate for at most
+         * this long after the model last saw it, however the ring reads (the scroll changes it).
+         */
+        const val MOTION_HOLD_MS = 1_500L
         const val CONFIRM_MARGIN = 0.25f
         const val PENDING_MAX_MS = 1_500L
         /** Luma samples in a ring signature (see [RingSampler]). */
@@ -82,6 +88,8 @@ class PlateMemory {
         val ring = IntArray(RING_SAMPLES)
         /** The ring signature was taken (the first analysis that held the box under its plate). */
         var ringValid = false
+        /** 3.6.2: moved with a scroll since the model last saw it ([MOTION_HOLD_MS] applies). */
+        var shifted = false
     }
 
     private val entries = ArrayList<Entry>(MAX_ENTRIES)
@@ -98,10 +106,22 @@ class PlateMemory {
         pending.clear()
     }
 
+    /**
+     * 3.6.2: the content under the plates changed as part of continuous motion (a busy video: a
+     * scene cut on frame after frame). Instead of being forgotten, every box is held like a
+     * scrolled one: while its plate is black over it, at most [MOTION_HOLD_MS] after the model
+     * last saw it (the ring cannot prove anything while everything moves).
+     */
+    @Synchronized
+    fun markMoved() {
+        for (e in entries) { e.shifted = true; e.ringValid = false }
+        for (e in pending) { e.shifted = true; e.ringValid = false }
+    }
+
     /** The content moved by [dy] (share of the frame height, positive = down). */
     @Synchronized
     fun shift(dy: Float) {
-        if (dy == 0f) return
+        if (dy == 0f || (entries.isEmpty() && pending.isEmpty())) return
         for (list in arrayOf(entries, pending)) {
             val it = list.iterator()
             while (it.hasNext()) {
@@ -111,6 +131,7 @@ class PlateMemory {
                 if (moved.bottom <= 0f || moved.top >= 1f) { it.remove(); continue }
                 e.obj = e.obj.copy(boundingBox = moved)
                 e.ringValid = false
+                e.shifted = true
             }
         }
     }
@@ -151,6 +172,7 @@ class PlateMemory {
                 // Seen by the model, so not (yet) under a plate: the ring is taken again on the
                 // first analysis that has to hold it.
                 entries[i].ringValid = false
+                entries[i].shifted = false
                 out.add(d)
                 continue
             }
@@ -182,7 +204,9 @@ class PlateMemory {
         var k = entries.size - 1
         while (k >= 0) {
             val e = entries[k]
-            if (!matched[k]) {
+            if (!matched[k] && e.shifted && now - e.confirmedAt >= MOTION_HOLD_MS) {
+                entries.removeAt(k)
+            } else if (!matched[k]) {
                 val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
                 val ringState = if (blackOk) checkRing(e, ring, ringTolerance) else RING_CHANGED
                 if (blackOk && ringState == RING_VERIFIED_STILL) {
@@ -280,6 +304,13 @@ class ScrollEstimator(val rows: Int, val maxShift: Int = rows / 4) {
     /** Row profile of the frame being estimated; fill it, then call [estimate]. */
     val profile: IntArray get() = cur
 
+    /**
+     * 3.6.2: the last [estimate] result refined to a fraction of a row (parabola through the cost
+     * around the best shift); 0 when [estimate] returned 0.
+     */
+    var lastFine: Float = 0f
+        private set
+
     fun reset() { hasPrev = false }
 
     /**
@@ -287,7 +318,9 @@ class ScrollEstimator(val rows: Int, val maxShift: Int = rows / 4) {
      * content moved up, i.e. scrolled down) or 0 when there is no reliable shift.
      */
     fun estimate(): Int {
+        lastFine = 0f
         val result = if (hasPrev) bestShift() else 0
+        if (result != 0) lastFine = refine(result)
         val t = prev; prev = cur; cur = t
         hasPrev = true
         return result
@@ -313,6 +346,19 @@ class ScrollEstimator(val rows: Int, val maxShift: Int = rows / 4) {
         }
         if (second <= UNIQUE_RATIO * bestC) return 0
         return bestS
+    }
+
+    /** Sub-row position of the cost minimum at [best] (still inside best +- 0.5). */
+    private fun refine(best: Int): Float {
+        val i = best + maxShift
+        if (i <= 0 || i >= cost.size - 1) return best.toFloat()
+        val a = cost[i - 1]
+        val b = cost[i]
+        val c = cost[i + 1]
+        if (a == Float.MAX_VALUE || c == Float.MAX_VALUE) return best.toFloat()
+        val den = a - 2f * b + c
+        if (den <= 1e-6f) return best.toFloat()
+        return best + (0.5f * (a - c) / den).coerceIn(-0.5f, 0.5f)
     }
 
     /** Mean |cur[y] - prev[y + s]| over rows where both are present; MAX when too few overlap. */

@@ -79,6 +79,54 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
         clearRegion(region)
     }
 
+    /**
+     * 3.6.2: the content scrolled by [dy] (share of the frame height, + = down). Every kept box
+     * moves with it; a box pushed fully off the frame is dropped, and so is every box of a region
+     * the model has not looked at for [maxAgeMs] ([analysedAt] is that region's last [begin]).
+     * [move] makes the moved payload (null drops the box). No allocation besides [move]'s.
+     */
+    fun shift(dy: Float, nowMs: Long, analysedAt: LongArray, maxAgeMs: Long, move: (T, Float) -> T?) {
+        if (dy == 0f) return
+        for (region in 0 until GridRegions.COUNT) {
+            val n = count[region]
+            if (n == 0) continue
+            if (nowMs - analysedAt[region] > maxAgeMs) {
+                clearRegion(region)
+                continue
+            }
+            val base = region * perRegion
+            var w = 0
+            for (i in 0 until n) {
+                val k = base + i
+                val nt = t[k] + dy
+                val nb = b[k] + dy
+                @Suppress("UNCHECKED_CAST")
+                val moved = if (nb <= 0f || nt >= 1f) null else move(payload[k] as T, dy)
+                if (moved == null) continue
+                val d = base + w
+                l[d] = l[k]; r[d] = r[k]
+                t[d] = nt; b[d] = nb
+                part[d] = part[k]
+                payload[d] = moved
+                w++
+            }
+            for (i in w until n) payload[base + i] = null
+            count[region] = w
+        }
+    }
+
+    /**
+     * 3.6.2: drops the boxes of every region last analysed before [cutAtMs] (a scene cut) and more
+     * than [maxAgeMs] before [nowMs]. Regions analysed after the cut keep theirs.
+     */
+    fun dropStale(analysedAt: LongArray, cutAtMs: Long, nowMs: Long, maxAgeMs: Long) {
+        for (region in 0 until GridRegions.COUNT) {
+            if (count[region] == 0) continue
+            val at = analysedAt[region]
+            if (at < cutAtMs && nowMs - at > maxAgeMs) clearRegion(region)
+        }
+    }
+
     /** Adds one of [region]'s fresh boxes; false when the region is full (the box is not kept). */
     fun add(region: Int, bl: Float, bt: Float, br: Float, bb: Float, bodyPart: Int, item: T): Boolean {
         val n = count[region]

@@ -36,6 +36,14 @@ class SafetyCascadeEngine(
     @Volatile private var activeMovingBlockMask = 0L
     private var lastLocalMotionAtMs = 0L
 
+    /** 3.6.2: vertical scroll measurement (DetectionTuning.motion). Inference lane only. */
+    private val scrollMotion = ScrollMotion()
+    /** 3.6.2: when the last measured scroll happened and which way (for the incoming edge). */
+    private var lastTranslationAtMs = 0L
+    private var lastTranslationDy = 0f
+    /** 3.6.2: the last analysed frame that was a scene cut without a measured scroll. */
+    private var lastHardCutAtMs = 0L
+
     /**
      * 2.18.3: masked boxes kept while our own plate hides them from the capture (GEMINI.md §27).
      * Touched only on the single inference lane.
@@ -106,6 +114,38 @@ class SafetyCascadeEngine(
          * frame before seamlessly refining down into precise small stacked boxes.
          */
         const val SCROLL_HOLD_MS = 320L
+
+        /**
+         * 3.6.2: how far ahead in time a plate is grown in the scroll direction, on top of the
+         * frame's own processing time: one frame interval at 10 FPS plus the overlay's draw.
+         */
+        const val LEAD_AHEAD_MS = 150L
+
+        /** 3.6.2: the lead never grows a plate by more than this share of the frame height. */
+        const val MAX_LEAD = 0.12f
+
+        /** 3.6.2: two scene cuts this close together are one continuous motion (a video). */
+        const val CONTINUOUS_CUT_MS = 400L
+
+        /**
+         * 3.6.2: the plate grown ahead for a scroll of [velocityPerMs] (frame heights per ms, + =
+         * down) seen [elapsedMs] after the frame was taken. 0 without a speed. Pure.
+         */
+        fun motionLead(velocityPerMs: Float, elapsedMs: Long): Float {
+            if (velocityPerMs == 0f || velocityPerMs.isNaN()) return 0f
+            return (velocityPerMs * (elapsedMs.coerceAtLeast(0L) + LEAD_AHEAD_MS)).coerceIn(-MAX_LEAD, MAX_LEAD)
+        }
+
+        /**
+         * 3.6.2: the big square where new content comes in during a scroll of [dy] (+ = content
+         * moving down, new content at the top): 0 (top) or 2 (bottom); -1 for no scroll or a
+         * landscape frame (its big squares are side by side).
+         */
+        fun incomingEdge(dy: Float, portrait: Boolean): Int = when {
+            !portrait || dy == 0f -> -1
+            dy < 0f -> 2
+            else -> 0
+        }
 
         private fun luma(px: Int): Int =
             (77 * ((px shr 16) and 0xFF) + 150 * ((px shr 8) and 0xFF) + 29 * (px and 0xFF)) shr 8
@@ -247,6 +287,11 @@ class SafetyCascadeEngine(
         lastBroadScrollAtMs = 0L
         activeMovingBlockMask = 0L
         lastLocalMotionAtMs = 0L
+        scrollMotion.reset()
+        lastTranslationAtMs = 0L
+        lastTranslationDy = 0f
+        lastHardCutAtMs = 0L
+        spatialDetector.incomingEdge = -1
     }
 
     /**
@@ -286,6 +331,22 @@ class SafetyCascadeEngine(
         // 3.5.0: on the grid path a strong change makes every part of the screen due again.
         if (changeDetector.lastFrameChangedStrongly) spatialDetector.markScreenChanged()
 
+        // 3.6.2: did the content move as one vertical scroll since the last measured frame? Only
+        // changed frames are measured (an unchanged frame has the same profile as the last one).
+        val motionOn = DetectionTuning.current.motionOn
+        var translationDy = 0f
+        var velocityPerMs = 0f
+        if (!motionOn) {
+            scrollMotion.reset()
+        } else if (changeDetector.lastFrameBlank) {
+            scrollMotion.reset()
+        } else if (changeDetector.lastChangedShare > 0f && scrollMotion.measure(frameBitmap, nowMs)) {
+            translationDy = scrollMotion.lastDy
+            velocityPerMs = scrollMotion.velocityPerMs
+            lastTranslationAtMs = nowMs
+            lastTranslationDy = translationDy
+        }
+
         // 3.5.8: adaptive scroll vs still / localized-motion state machine.
         // Broad page scroll -> fast 3-big-square scanning + fewer, larger merged shields.
         // Still or localized motion -> motionless regions immediately use precise small stacked boxes,
@@ -318,13 +379,21 @@ class SafetyCascadeEngine(
             }
         }
 
+        // 3.6.2: while a scroll is latched, the big square at the incoming edge runs in every slot.
+        spatialDetector.incomingEdge = if (motionOn && scrollModeActive && nowMs - lastTranslationAtMs < SCROLL_HOLD_MS) {
+            incomingEdge(lastTranslationDy, frameBitmap.height >= frameBitmap.width)
+        } else {
+            -1
+        }
+
         val activeSweepPending = if (scrollModeActive) spatialDetector.bigSweepPending else spatialDetector.sweepPending
 
         // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
         // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
         // 3.5.0: likewise while the grid has not yet looked at every part of a changed screen.
+        // 3.6.2: a measured scroll is always analysed (the kept boxes must move with it).
         if (!modeRefined && !changeDetector.lastFrameChangedStrongly && !spatialDetector.pendingConfirmation &&
-            !activeSweepPending
+            !activeSweepPending && translationDy == 0f
         ) {
             if (nowMs - lastRealScanTimestampMs < FORCED_RESCAN_INTERVAL_MS) {
                 // Short-circuit: The screen hasn't changed, return cached results instantly
@@ -362,7 +431,24 @@ class SafetyCascadeEngine(
         // TIER 2: Fast On-Device AI Spatial Detection (NudeNet YOLOv8, ~25ms latency)
         val sceneCut = changeDetector.lastChangedShare >= PlateMemory.SCENE_CUT_SHARE ||
             changeDetector.lastStrongChangedShare >= SCENE_CUT_STRONG_SHARE
-        if (sceneCut) spatialDetector.onSceneCut()
+        // 3.6.2: a measured scroll is not a new scene for the grid and the plate memory: the boxes
+        // they keep move with the content instead of being dropped (the squares not analysed in
+        // this slot keep covering what they saw). The policy and the overlay still get sceneCut,
+        // so plates left behind by the scroll go at once instead of lingering.
+        val translated = translationDy != 0f
+        val hardCut = sceneCut && !translated
+        if (translated) {
+            spatialDetector.onTranslation(translationDy, nowMs)
+            memory.shift(translationDy)
+        } else if (sceneCut) {
+            spatialDetector.onSceneCut()
+        }
+        // 3.6.2: a cut right after another one is continuous motion (a busy video), not a new
+        // page: the plate memory holds its boxes (bounded) instead of forgetting them, so a plate
+        // that hides its own target from the model is not dropped on the next frame.
+        val continuousCut = hardCut && motionOn && lastHardCutAtMs != 0L && nowMs - lastHardCutAtMs <= CONTINUOUS_CUT_MS
+        if (hardCut) lastHardCutAtMs = nowMs
+        if (continuousCut) memory.markMoved()
         val spatialResult = spatialDetector.detect(frameBitmap, mapping, scrollMode = scrollModeActive)
         // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
         // plate is on them, the content around it is unchanged and the hold time has not passed
@@ -379,7 +465,7 @@ class SafetyCascadeEngine(
                 sampleFrame = frameBitmap
                 try {
                     memory.merge(
-                        spatialResult.detections, System.currentTimeMillis(), sceneCut,
+                        spatialResult.detections, System.currentTimeMillis(), hardCut && !continuousCut,
                         holdMaxMs = tuning.holdMaxMs, ringTolerance = tuning.ringTolerance,
                         ring = ringSampler, blackShare = blackSampler
                     )
@@ -428,7 +514,8 @@ class SafetyCascadeEngine(
             sceneCut = sceneCut,
             scrollMode = scrollModeActive,
             movingBlockMask = if (scrollModeActive) -1L else activeMovingBlockMask,
-            modeRefined = modeRefined
+            modeRefined = modeRefined,
+            motionLeadY = if (translated) motionLead(velocityPerMs, totalLatency) else 0f
         )
     }
 
