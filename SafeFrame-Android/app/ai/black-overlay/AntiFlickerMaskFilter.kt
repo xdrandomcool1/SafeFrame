@@ -91,11 +91,11 @@ class DebounceFilter(
 
             // Deadband + EMA Smoothing:
             // - Micro-drift (< 6px): completely freeze old bounds to eliminate all vibrating / shiver
-            // - Fast movement (> 40px) or scroll (> half box height): snap immediately
-            // - Continuous motion (6..40px): interpolate smoothly (EMA 0.4 old / 0.6 new)
+            // - Fast movement (> 24px) or scroll (> half box height): snap immediately
+            // - Continuous motion (6..24px): interpolate smoothly (EMA 0.4 old / 0.6 new)
             val stableBounds = when {
                 dx < 6 && dy < 6 && dw < 6 && dh < 6 -> oldB
-                dx > 40 || dy > 40 || dw > 40 || dh > 40 -> newB
+                dx > 24 || dy > 24 || dw > 24 || dh > 24 -> newB
                 oldH > 0 && dy > oldH / 2 -> newB
                 else -> Rect().apply {
                     left = (oldB.left * 0.40f + newB.left * 0.60f).toInt()

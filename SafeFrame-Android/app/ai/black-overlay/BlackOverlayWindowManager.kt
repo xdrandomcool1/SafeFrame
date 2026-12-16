@@ -335,12 +335,15 @@ class SafetyOverlayManager(private val context: Context) {
                         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.OPAQUE
             ).apply {
-                // After 3.2.0: (x, y) are absolute display coordinates. Without these the window
-                // manager fits an overlay into the system bars (WindowLayout.computeFrames), so
-                // y = 0 was the status bar's bottom edge while the capture starts at the top.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                gravity = Gravity.TOP or Gravity.START
+                // After 3.2.0 / 3.6.3: (x, y) are absolute physical display coordinates from the
+                // top-left corner, including across display cutouts and system bars on API 30+.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setFitInsetsTypes(0)
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                gravity = Gravity.TOP or Gravity.LEFT
                 x = initialX
                 y = initialY
                 alpha = 1.0f

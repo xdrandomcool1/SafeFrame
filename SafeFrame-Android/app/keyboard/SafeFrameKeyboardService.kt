@@ -18,6 +18,9 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.content.res.Configuration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
@@ -103,9 +106,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private lateinit var nudgeText: TextView
     /** 3.0.0: "Kék Vonal: 116-111" under a self-harm nudge; dials, never calls by itself. */
     private lateinit var nudgeHelpline: TextView
-    /** 3.6.2: "Átírom" / "Mégis elküldöm" of the risk nudges; hidden under the swearing warning. */
-    private lateinit var nudgeActions: LinearLayout
-    /** 3.6.2: the single "OK" of the swearing warning. */
+    /** 3.6.3: true while the visible nudge is a risk nudge (vs plain swearing warning). */
+    private var nudgeIsRisk = false
+    /** 3.6.3: single right-aligned "OK" button shared by risk nudges and swearing warnings. */
     private lateinit var nudgeOk: TextView
     private lateinit var strip: SuggestionStrip
     private lateinit var body: FrameLayout
@@ -211,6 +214,14 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     override fun onCreateInputView(): View {
         theme = KeyboardTheme.resolve(this, prefs)
         root = FrameLayout(this)
+        // 3.6.3: match the IME input area and system navigation bar to theme.background as soon as
+        // the view attaches so no white bottom strip appears below the keyboard.
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                applyWindowChrome()
+            }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nudge = buildNudge()
         column.addView(nudge)
@@ -267,6 +278,60 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         emojiPanel?.applyTheme(theme, getString(R.string.kb_emoji_empty))
         clipPanel?.applyTheme(theme)
         oneHandedPanel?.let { p -> for (i in 0 until p.childCount) (p.getChildAt(i) as? GlyphButton)?.color = theme.label }
+        applyWindowChrome()
+    }
+
+    /**
+     * 3.6.3: matches the IME window's navigation bar, divider and input-area container to
+     * [theme.background] and disables Android's navigation-bar contrast scrim so there is never a
+     * white bottom padding/bar below the keyboard. Never touches `decorView` background so the app
+     * above the keyboard stays visible.
+     */
+    private fun applyWindowChrome() {
+        if (::root.isInitialized) {
+            (root.parent as? View)?.setBackgroundColor(theme.background)
+        }
+        val win = window?.window ?: return
+        runCatching {
+            @Suppress("DEPRECATION")
+            win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+            win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            @Suppress("DEPRECATION")
+            win.navigationBarColor = theme.background
+            if (Build.VERSION.SDK_INT >= 28) {
+                win.navigationBarDividerColor = theme.background
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                win.isNavigationBarContrastEnforced = false
+            }
+            win.decorView.findViewById<View>(android.R.id.navigationBarBackground)?.setBackgroundColor(theme.background)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val appearance = if (theme.dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                win.insetsController?.setSystemBarsAppearance(
+                    appearance,
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val flags = win.decorView.systemUiVisibility
+                @Suppress("DEPRECATION")
+                win.decorView.systemUiVisibility = if (theme.dark) {
+                    flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                } else {
+                    flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                }
+            }
+        }
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        applyWindowChrome()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::root.isInitialized) applyTheme()
     }
 
     // ================= editor lifecycle =================
@@ -917,20 +982,18 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             // touching nudgeText here used to crash the whole keyboard process.)
             if (!::nudgeText.isInitialized) return
             val show = FamilyStore.state.value.keyboardNudges && acknowledgedText != textHash
+            nudgeIsRisk = true
             nudgeText.text = getString(nudgeMessage(category))
             nudgeHelpline.visibility = if (category == RiskCategory.SELF_HARM) View.VISIBLE else View.GONE
-            nudgeActions.visibility = View.VISIBLE
-            nudgeOk.visibility = View.GONE
             showNudge(show)
         } else if (swearing) {
             // 3.6.2: plain swearing gets one plain warning with "OK". No parent signal, no Enter
             // gate, nothing stored or sent.
             if (!::nudgeText.isInitialized) return
             val show = FamilyStore.state.value.keyboardNudges && !profanityDismissed
+            nudgeIsRisk = false
             nudgeText.text = getString(R.string.nudge_profanity)
             nudgeHelpline.visibility = View.GONE
-            nudgeActions.visibility = View.GONE
-            nudgeOk.visibility = View.VISIBLE
             showNudge(show)
             if (show) nudge.announceForAccessibility(nudgeText.text)
         } else {
@@ -961,48 +1024,25 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setLineSpacing(0f, 1.15f)
         }
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-        }
-        nudgeActions = actions
-        // 3.0.0 (research plan): two choices instead of one "OK". "Átírom" closes the nudge but
-        // does not acknowledge the text, so Enter on the same text asks again. "Mégis elküldöm"
-        // acknowledges it and, in a field the keyboard sends from, sends it; elsewhere the app's
-        // own send button works as before. The child can still send; the gate just asks once.
-        actions.addView(textAction(getString(R.string.nudge_rewrite)) { showNudge(false) })
-        actions.addView(textAction(getString(R.string.nudge_send_anyway)) {
-            showNudge(false)
-            acknowledgeCurrent()
-            if (fieldSends()) sendOrNewline(force = true)
-        })
         nudgeHelpline = textAction(getString(R.string.nudge_helpline)) { dialHelpline() }.apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setPadding(0, 0, dp(14), 0)
             visibility = View.GONE
         }
-        // 3.6.2: the swearing warning's only button. It closes the warning until the text is
-        // clean again; it does not send and does not touch the Enter gate.
+        // 3.6.3: one right-aligned "OK" button for every nudge (no left "Átírom" button). On a risk
+        // nudge it closes the banner and acknowledges this text so the child can rewrite or press
+        // Enter to send; on plain swearing it closes the warning until the text is clean again.
         nudgeOk = textAction(getString(R.string.nudge_ok)) {
-            profanityDismissed = true
+            if (nudgeIsRisk) acknowledgeCurrent() else profanityDismissed = true
             showNudge(false)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { gravity = Gravity.END }
-            visibility = View.GONE
         }
         box.addView(nudgeText)
         box.addView(nudgeHelpline)
-        box.addView(actions)
         box.addView(nudgeOk)
         return box
-    }
-
-    /** True when Enter in this field is the app's "send" (the only case "Mégis elküldöm" sends). */
-    private fun fieldSends(): Boolean {
-        val info = currentInputEditorInfo ?: return false
-        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return false
-        return info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND
     }
 
     /** Opens the dialer with the Kék Vonal number filled in; the child presses call. */
@@ -1051,11 +1091,12 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             ic.commitText("\n", 1)
             return
         }
-        // 3.0.0: the gate follows the acknowledgement, not the nudge's visibility: after "Átírom"
-        // the nudge is closed, and Enter on the unchanged text shows it again instead of sending.
+        // The gate follows the acknowledgement, not the nudge's visibility: Enter on an
+        // unacknowledged risky message shows the nudge instead of sending; after "OK" the next Enter sends.
         if (!force && action == EditorInfo.IME_ACTION_SEND && assessment.shouldNudge &&
             FamilyStore.state.value.keyboardNudges && ::nudge.isInitialized && !isAcknowledged()
         ) {
+            nudgeIsRisk = true
             showNudge(true)
             nudge.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             nudge.announceForAccessibility(nudgeText.text)

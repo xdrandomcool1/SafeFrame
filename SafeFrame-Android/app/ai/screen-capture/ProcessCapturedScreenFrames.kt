@@ -6,7 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
+import android.view.WindowManager
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -81,6 +83,11 @@ class ScreenFrameProcessor(
     // DISPLAY_POLL_MS into a reused Point; a new mapping is built only when it changed (rotation).
     private val defaultDisplay: Display? = try {
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+    } catch (_: Exception) {
+        null
+    }
+    private val windowManager: WindowManager? = try {
+        context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     } catch (_: Exception) {
         null
     }
@@ -504,7 +511,7 @@ class ScreenFrameProcessor(
                             maxOf(1000L / fps, protection.frequency.minIntervalMs)
                         }
                     } else if (needScrollRefine) {
-                        SCROLL_SETTLE_WAKE_MS
+                        cascadeEngine.refineDelayMs()
                     } else {
                         GRACE_DRAIN_WAKE_MS
                     }
@@ -624,16 +631,32 @@ class ScreenFrameProcessor(
         val current = mapping
         if (current != null && now - displayPolledAt < DISPLAY_POLL_MS) return current
         displayPolledAt = now
-        val display = defaultDisplay ?: return current
-        try {
-            @Suppress("DEPRECATION")
-            display.getRealSize(realSize)
-        } catch (_: Exception) {
-            return current
+        var w = 0
+        var h = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val bounds = windowManager?.maximumWindowMetrics?.bounds
+                if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                    w = bounds.width()
+                    h = bounds.height()
+                }
+            } catch (_: Exception) {
+            }
         }
-        if (realSize.x <= 0 || realSize.y <= 0) return current
-        if (current != null && current.matches(captureWidth, captureHeight, realSize.x, realSize.y)) return current
-        val fresh = CaptureMapping(captureWidth, captureHeight, realSize.x, realSize.y)
+        if (w <= 0 || h <= 0) {
+            val display = defaultDisplay ?: return current
+            try {
+                @Suppress("DEPRECATION")
+                display.getRealSize(realSize)
+                w = realSize.x
+                h = realSize.y
+            } catch (_: Exception) {
+                return current
+            }
+        }
+        if (w <= 0 || h <= 0) return current
+        if (current != null && current.matches(captureWidth, captureHeight, w, h)) return current
+        val fresh = CaptureMapping(captureWidth, captureHeight, w, h)
         // The screen turned: the previous layout's boxes, history and held plates no longer fit
         // the frame. Start from a clean slate on the lane, exactly as for a new app in front.
         if (current != null) appChanged = true
@@ -810,15 +833,13 @@ class ScreenFrameProcessor(
         private const val MAX_LONG_SIDE_PX = 2048
         /** Both sides are aligned to this (multiple of 8: keeps the ImageReader row stride aligned). */
         private const val SIZE_ALIGNMENT = 8
-        /** Cap on consecutive static-screen follow-ups per captured frame (scroll settle + 8 small squares + confirms). */
-        private const val MAX_FOLLOW_UPS = 10
+        /** Cap on consecutive static-screen follow-ups per captured frame (2.5 s settle + 8 small squares + confirms). */
+        private const val MAX_FOLLOW_UPS = 12
         private const val PROCESS_NONE = 0
         private const val PROCESS_ANALYSED = 1
         private const val PROCESS_DRAIN_GRACE = 2
         /** Follow-up delay to drain PolicyEngine's MASK_GRACE_MS (450 ms) on a still screen. */
         private const val GRACE_DRAIN_WAKE_MS = 480L
-        /** 3.5.8: follow-up delay to seamlessly refine scroll big shields into crisp small stacked boxes. */
-        private const val SCROLL_SETTLE_WAKE_MS = 340L
 
         // A full cascade inference is ~160ms even on mid-range hardware; 2s is a generous
         // ceiling that still keeps the service's stop path well under ANR thresholds.

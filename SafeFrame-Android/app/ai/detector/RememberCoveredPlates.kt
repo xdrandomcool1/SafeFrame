@@ -43,6 +43,18 @@ class PlateMemory {
          * this long after the model last saw it, however the ring reads (the scroll changes it).
          */
         const val MOTION_HOLD_MS = 1_500L
+        /**
+         * 3.6.3: brief grace before a brand-new, unmoved plate has been seen black in VirtualDisplay
+         * (WindowManager.addView + SurfaceFlinger take 1–3 vsyncs). Prevents evicting a newly placed
+         * small plate before it renders, which otherwise caused a one-time flash when grace drained.
+         */
+        const val APPEAR_GRACE_MS = 220L
+        /**
+         * 3.6.3: normalized edge movement above which the plate holding a box counts as resized or
+         * settled (big shield -> small plate, PlateSettle shrink, EMA step), so its ring baseline is
+         * re-anchored instead of comparing two different screen edges and flashing the plate off.
+         */
+        const val RING_PLATE_EPS = 0.006f
         const val CONFIRM_MARGIN = 0.25f
         const val PENDING_MAX_MS = 1_500L
         /** Luma samples in a ring signature (see [RingSampler]). */
@@ -84,10 +96,27 @@ class PlateMemory {
         fun sample(box: RectF, out: IntArray): Boolean
     }
 
+    /**
+     * 3.6.3: writes the frame-normalized `[l, t, r, b]` of the plate currently covering [box] into
+     * [out] (at least 4 floats), or returns false when none covers it. Lets [PlateMemory] tell
+     * apart our own plate shrinking/settling from the underlying content changing.
+     */
+    fun interface PlateLookup {
+        fun rectOf(box: RectF, out: FloatArray): Boolean
+    }
+
     private class Entry(var obj: DetectedObject, var confirmedAt: Long) {
         val ring = IntArray(RING_SAMPLES)
         /** The ring signature was taken (the first analysis that held the box under its plate). */
         var ringValid = false
+        /** 3.6.3: the overlay plate's normalized bounds when [ring] was captured. */
+        var hasRingPlate = false
+        var ringPlateL = 0f
+        var ringPlateT = 0f
+        var ringPlateR = 0f
+        var ringPlateB = 0f
+        /** 3.6.3: true once our black plate was actually observed over this box in capture. */
+        var seenBlack = false
         /** 3.6.2: moved with a scroll since the model last saw it ([MOTION_HOLD_MS] applies). */
         var shifted = false
     }
@@ -96,6 +125,7 @@ class PlateMemory {
     private val pending = ArrayList<Entry>(MAX_ENTRIES)
     private val matched = BooleanArray(MAX_ENTRIES)
     private val ringNow = IntArray(RING_SAMPLES)
+    private val curPlate = FloatArray(4)
     private val probe = RectF()
 
     val size: Int get() = entries.size
@@ -107,6 +137,19 @@ class PlateMemory {
     }
 
     /**
+     * 3.6.3: drops stored ring baselines without changing [Entry.confirmedAt]. Called when an
+     * expired/superseded plate lifts off the screen so surviving small plates cleanly re-anchor
+     * their rings instead of mistaking the lifted neighbor plate for changed content.
+     */
+    @Synchronized
+    fun invalidateRings() {
+        for (e in entries) {
+            e.ringValid = false
+            e.hasRingPlate = false
+        }
+    }
+
+    /**
      * 3.6.2: the content under the plates changed as part of continuous motion (a busy video: a
      * scene cut on frame after frame). Instead of being forgotten, every box is held like a
      * scrolled one: while its plate is black over it, at most [MOTION_HOLD_MS] after the model
@@ -114,8 +157,8 @@ class PlateMemory {
      */
     @Synchronized
     fun markMoved() {
-        for (e in entries) { e.shifted = true; e.ringValid = false }
-        for (e in pending) { e.shifted = true; e.ringValid = false }
+        for (e in entries) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
+        for (e in pending) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
     }
 
     /** The content moved by [dy] (share of the frame height, positive = down). */
@@ -131,6 +174,7 @@ class PlateMemory {
                 if (moved.bottom <= 0f || moved.top >= 1f) { it.remove(); continue }
                 e.obj = e.obj.copy(boundingBox = moved)
                 e.ringValid = false
+                e.hasRingPlate = false
                 e.shifted = true
             }
         }
@@ -151,6 +195,7 @@ class PlateMemory {
         holdMaxMs: Long = HOLD_MAX_MS,
         ringTolerance: Int = RING_TOLERANCE,
         ring: RingSampler? = null,
+        plateLookup: PlateLookup? = null,
         blackShare: (RectF) -> Float
     ): List<DetectedObject> {
         if (sceneCut) {
@@ -172,6 +217,8 @@ class PlateMemory {
                 // Seen by the model, so not (yet) under a plate: the ring is taken again on the
                 // first analysis that has to hold it.
                 entries[i].ringValid = false
+                entries[i].hasRingPlate = false
+                entries[i].seenBlack = false
                 entries[i].shifted = false
                 out.add(d)
                 continue
@@ -204,18 +251,35 @@ class PlateMemory {
         var k = entries.size - 1
         while (k >= 0) {
             val e = entries[k]
-            if (!matched[k] && e.shifted && now - e.confirmedAt >= MOTION_HOLD_MS) {
-                entries.removeAt(k)
-            } else if (!matched[k]) {
-                val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
-                val ringState = if (blackOk) checkRing(e, ring, ringTolerance) else RING_CHANGED
-                if (blackOk && ringState == RING_VERIFIED_STILL) {
-                    e.confirmedAt = now
-                    out.add(e.obj)
-                } else if (blackOk && ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
-                    out.add(e.obj)
+            if (!matched[k]) {
+                if (e.shifted) {
+                    // 3.6.2 / 3.6.3: moved boxes (scroll or continuous video motion) ignore the
+                    // changing ring around the plate, never extend confirmedAt, and hold only while
+                    // covered by our black plate up to MOTION_HOLD_MS.
+                    if (now - e.confirmedAt < MOTION_HOLD_MS && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK) {
+                        e.seenBlack = true
+                        out.add(e.obj)
+                    } else {
+                        entries.removeAt(k)
+                    }
                 } else {
-                    entries.removeAt(k)
+                    val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
+                    if (blackOk) {
+                        e.seenBlack = true
+                        val ringState = checkRing(e, ring, plateLookup, ringTolerance)
+                        if (ringState == RING_VERIFIED_STILL) {
+                            e.confirmedAt = now
+                            out.add(e.obj)
+                        } else if (ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
+                            out.add(e.obj)
+                        } else {
+                            entries.removeAt(k)
+                        }
+                    } else if (!e.seenBlack && now - e.confirmedAt in 1 until APPEAR_GRACE_MS) {
+                        out.add(e.obj)
+                    } else {
+                        entries.removeAt(k)
+                    }
                 }
             }
             k--
@@ -227,14 +291,28 @@ class PlateMemory {
      * Checks the ring around [e]'s plate:
      * - [RING_VERIFIED_STILL]: the ring was sampled and matches the stored signature within [tolerance]
      *   (direct proof the surrounding content has not moved).
-     * - [RING_INCONCLUSIVE]: no ring sampler, first capture, no plate, or too few readable samples
-     *   (fall back to the black check bounded by `holdMaxMs`).
+     * - [RING_INCONCLUSIVE]: no ring sampler, first capture, plate resized/settled, no plate, or too
+     *   few readable samples (fall back to the black check bounded by `holdMaxMs`).
      * - [RING_CHANGED]: surrounding content changed -> release the plate at once.
      */
-    private fun checkRing(e: Entry, ring: RingSampler?, tolerance: Int): Int {
+    private fun checkRing(e: Entry, ring: RingSampler?, plateLookup: PlateLookup?, tolerance: Int): Int {
         if (ring == null) return RING_INCONCLUSIVE
+        val hasCurPlate = plateLookup != null && plateLookup.rectOf(e.obj.boundingBox, curPlate)
         if (!e.ringValid) {
             e.ringValid = ring.sample(e.obj.boundingBox, e.ring)
+            if (e.ringValid && hasCurPlate) {
+                saveRingPlate(e, curPlate)
+            } else {
+                e.hasRingPlate = false
+            }
+            return RING_INCONCLUSIVE
+        }
+        if (hasCurPlate && e.hasRingPlate && plateResizedOrMoved(e, curPlate)) {
+            // Our own overlay plate resized or settled (e.g. big shield -> small plate, PlateSettle,
+            // or EMA step): re-anchor the ring baseline to the new plate border instead of comparing
+            // two different screen edges and flashing the plate off.
+            e.ringValid = ring.sample(e.obj.boundingBox, e.ring)
+            if (e.ringValid) saveRingPlate(e, curPlate) else e.hasRingPlate = false
             return RING_INCONCLUSIVE
         }
         if (!ring.sample(e.obj.boundingBox, ringNow)) return RING_INCONCLUSIVE
@@ -245,6 +323,20 @@ class PlateMemory {
             else -> RING_CHANGED
         }
     }
+
+    private fun saveRingPlate(e: Entry, rect: FloatArray) {
+        e.hasRingPlate = true
+        e.ringPlateL = rect[0]
+        e.ringPlateT = rect[1]
+        e.ringPlateR = rect[2]
+        e.ringPlateB = rect[3]
+    }
+
+    private fun plateResizedOrMoved(e: Entry, rect: FloatArray): Boolean =
+        abs(rect[0] - e.ringPlateL) > RING_PLATE_EPS ||
+            abs(rect[1] - e.ringPlateT) > RING_PLATE_EPS ||
+            abs(rect[2] - e.ringPlateR) > RING_PLATE_EPS ||
+            abs(rect[3] - e.ringPlateB) > RING_PLATE_EPS
 
     private fun needsConfirmation(d: DetectedObject): Boolean {
         if (!confirmable(d.classId)) return false

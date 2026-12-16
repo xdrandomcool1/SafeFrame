@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 3.0.0: English for strings_v300.xml. Same keys, same calm tone. -->
 <resources>
-    <string name="nudge_rewrite">I\'ll rewrite it</string>
-    <string name="nudge_send_anyway">Send anyway</string>
     <string name="nudge_helpline">Call Kék Vonal: 116-111</string>
 
     <string name="overlay_plate_close">Close</string>

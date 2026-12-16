@@ -1,6 +1,6 @@
 [package]
 name = "safeframe-native"
-version = "3.6.2"
+version = "3.6.3"
 edition = "2021"
 description = "Ultra-fast Rust native vision, detection, crypto, text safety, keyboard, and DNS engine for SafeFrame Android"
 

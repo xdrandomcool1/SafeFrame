@@ -5,8 +5,6 @@
      picture ever reaches the parent, so no sentence here may pretend to know it. -->
 <resources>
     <!-- Keyboard nudge -->
-    <string name="nudge_rewrite">Átírom</string>
-    <string name="nudge_send_anyway">Mégis elküldöm</string>
     <string name="nudge_helpline">Kék Vonal hívása: 116-111</string>
 
     <!-- Cover bubble (long press on a plate) and the full-screen cover -->

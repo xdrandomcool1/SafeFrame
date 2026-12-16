@@ -116,6 +116,66 @@ class StillScreenHoldTest {
     }
 
     @Test
+    fun brandNewUnrenderedPlateSurvivesAppearGraceThenDropsOnceSeenBlackAndRemoved() {
+        val m = PlateMemory()
+        val b = det(0.2f, 0.2f, 0.4f, 0.4f)
+        assertEquals(1, m.merge(listOf(b), 0, false, blackShare = { 0f }).size)
+        // Next slot before WindowManager.addView composites into VirtualDisplay: held during appear grace.
+        assertEquals(1, m.merge(emptyList(), 80, false, blackShare = { 0f }).size)
+        // Past APPEAR_GRACE_MS without ever turning black: released so no ghost lingers.
+        assertEquals(0, m.merge(emptyList(), PlateMemory.APPEAR_GRACE_MS, false, blackShare = { 0f }).size)
+
+        // Once observed black, disappearing drops immediately (no appear-grace hold).
+        assertEquals(1, m.merge(listOf(b), 1_000, false, blackShare = black).size)
+        assertEquals(1, m.merge(emptyList(), 1_050, false, blackShare = black).size)
+        assertEquals(0, m.merge(emptyList(), 1_080, false, blackShare = { 0f }).size)
+    }
+
+    @Test
+    fun resizingOrSettlingPlateReanchorsRingInsteadOfFlashingOff() {
+        val m = PlateMemory()
+        val ring = FakeRing(120)
+        var plateRect = floatArrayOf(0.10f, 0.10f, 0.60f, 0.60f)
+        val lookup = PlateMemory.PlateLookup { _, out ->
+            plateRect.copyInto(out, 0, 0, 4)
+            true
+        }
+        val b = det(0.24f, 0.24f, 0.46f, 0.46f)
+        assertEquals(1, m.merge(listOf(b), 0, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+        // Big shield baseline captured and verified still.
+        assertEquals(1, m.merge(emptyList(), 200, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+        assertEquals(1, m.merge(emptyList(), 400, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+
+        // Big shield refines down to crisp small plate: ring samples a new screen edge (luma 40 vs 120).
+        // Must re-anchor cleanly instead of declaring RING_CHANGED and flashing the small plate off!
+        plateRect = floatArrayOf(0.22f, 0.22f, 0.48f, 0.48f)
+        ring.value = 40
+        assertEquals(1, m.merge(emptyList(), 2_600, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+        // Subsequent still frames verify still around the small plate.
+        assertEquals(1, m.merge(emptyList(), 2_800, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+        // Genuine content change while the small plate did NOT move still releases at once.
+        ring.value = 190
+        assertEquals(0, m.merge(emptyList(), 3_000, false, ring = ring, plateLookup = lookup, blackShare = black).size)
+    }
+
+    @Test
+    fun invalidateRingsPreventsFalseDropWhenNeighborPlateLifts() {
+        val m = PlateMemory()
+        val ring = FakeRing(120)
+        val b = det(0.2f, 0.2f, 0.4f, 0.4f)
+        m.merge(listOf(b), 0, false, ring = ring, blackShare = black)
+        assertEquals(1, m.merge(emptyList(), 200, false, ring = ring, blackShare = black).size)
+        // A neighbor/superseded plate lifts: invalidateRings lets surviving plates re-anchor cleanly.
+        m.invalidateRings()
+        ring.value = 55
+        assertEquals(1, m.merge(emptyList(), 400, false, ring = ring, blackShare = black).size)
+        assertEquals(1, m.merge(emptyList(), 600, false, ring = ring, blackShare = black).size)
+        // Genuine content change afterwards still drops at once.
+        ring.value = 200
+        assertEquals(0, m.merge(emptyList(), 800, false, ring = ring, blackShare = black).size)
+    }
+
+    @Test
     fun ringDistanceUsesOnlySamplesBothHave() {
         val a = IntArray(PlateMemory.RING_SAMPLES) { 100 }
         val b = IntArray(PlateMemory.RING_SAMPLES) { 110 }

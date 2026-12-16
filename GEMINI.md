@@ -622,9 +622,10 @@ Full list: docs/changelogs/android/v3.0.0.md. No wire, relay or detection change
   -> one SCREEN_PROTECTION_OFF (MEDIUM) per episode, unless `MediaProjectionService` already
   recorded one for the same stop. This is the answer to Android 15 QPR1+ stopping the capture on
   lock; do not "fix" it by restarting the projection (impossible without consent).
-- **Keyboard.** "Átírom" (close, not acknowledged) / "Mégis elküldöm" (acknowledge, send only in an
-  IME SEND field); the Enter gate checks `isAcknowledged()`, not the nudge's visibility. Self-harm
-  adds ACTION_DIAL to 116111.
+- **Keyboard.** 3.0.0 added "Átírom" / "Mégis elküldöm"; in 3.6.3 (§36) this was simplified at the
+  owner's request to a single right-aligned "OK" button (`R.string.nudge_ok`: closes and acknowledges
+  risk nudges without auto-sending, closes swearing warnings). The Enter gate still checks
+  `isAcknowledged()`, not the nudge's visibility, and self-harm still adds ACTION_DIAL to 116111.
 - **Covers.** `MaskPlateView` second row "Bezárom" / "Szólok valakinek" only where it fits;
   `FullScreenBlockView` second button and the Kék Vonal line.
 - **Signal guide.** Android `app/screens/parent/ParentSignalAdviceGuide.kt` + `strings_signal_guide.xml`; iOS
@@ -798,3 +799,51 @@ no wire change. Relay 1.19.0 only adds the optional `motion` switch.
   precedence.
 - Tests: app `ScrollAndVideoMotionTest` (units + a timeline simulation, numbers labelled
   simulated), core `HungarianProfanityTest`.
+
+## 36. Fast video big shields with 2.5 s settle, anti-flicker & placement accuracy, keyboard polish (v3.6.3)
+
+Full list: docs/changelogs/android/v3.6.3.md. `versionCode 91` (Wear `1091`). No threshold, mask
+rule, skin rule, model or wire change.
+
+- **Keyboard single "OK" & seamless green bottom** (`app/keyboard/SafeFrameKeyboardService.kt`):
+  - Removed left `"Átírom"` (`nudge_rewrite`) and `"Mégis elküldöm"` (`nudge_send_anyway`); both risk
+    nudges and swearing warnings share one right-aligned `"OK"` (`R.string.nudge_ok`). Risk nudges
+    acknowledge and close without auto-sending; Kék Vonal (`116-111`) on self-harm and Enter gate
+    remain intact.
+  - `applyWindowChrome()` matches `(root.parent as? View)` (`inputArea`), `navigationBarColor`,
+    `navigationBarDividerColor` (API 28+), and `android.R.id.navigationBarBackground` to
+    `theme.background`, clears `FLAG_TRANSLUCENT_NAVIGATION`, adds `FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`,
+    sets `isNavigationBarContrastEnforced = false` (API 29+), and sets nav-bar icon appearance
+    (without touching `decorView` background so the app above stays visible).
+- **Fast video / small-motion big shields & 2.5 s settle** (`ScreenAnalysisCoordinator.kt`,
+  `ScreenContentDetector.kt`, `GridScanRegionMemory.kt`, `SafetyMaskDecisionEngine.kt`,
+  `ProcessCapturedScreenFrames.kt`):
+  - `SafetyCascadeEngine.hasMotionForBigShield`: broad scroll, localized strong motion, OR small
+    video movement (`changedShare >= 0.03f && score >= 1.4f`, rejecting +1 jitter and lifted plates
+    where `changedShare == 0f`) immediately activates 3-big-square (`b1..b3`) big-shield mode
+    (`markBigSquaresDirty`).
+  - `SCROLL_HOLD_MS = 2_500L` (was 320 ms) with dynamic `refineDelayMs()` (`MAX_FOLLOW_UPS = 12`).
+    After 2.5 s of complete stillness, mode refines cleanly and sweeps all 8 small high-res squares
+    (`s1..s8`, keeping up to 28 precise stacked plates).
+  - Slightly wider big-shield motion padding (`scrollPadX` 32% / 4.5–12%, `scrollPadY` 38% / 5.5–15%,
+    `SCROLL_MERGE_GAP_SHARE = 0.085f`, `SCROLL_EXTRA_PADDING_PX = 24`) and snappier `DebounceFilter`
+    snap threshold (24 px, keeping `< 6 px` still deadband).
+  - Continuous video motion (back-to-back cuts or non-cut consecutive moving frames within
+    `CONTINUOUS_CUT_MS`) marks `PlateMemory` entries moved so moving video backgrounds don't break
+    the ring and flash big shields; shifted entries ignore the ring and expire strictly at
+    `MOTION_HOLD_MS`.
+- **Still-screen anti-flicker & accurate placement** (`RememberCoveredPlates.kt`,
+  `ScreenContentDetector.kt`, `EstimateScrollMotion.kt`, `ProcessCapturedScreenFrames.kt`,
+  `ScreenCaptureService.kt`, `BlackOverlayWindowManager.kt`):
+  - `PlateMemory.APPEAR_GRACE_MS` (220 ms, `now - confirmedAt in 1 until APPEAR_GRACE_MS`) holds
+    brand-new unrendered plates before `seenBlack` becomes true; `PlateLookup` + `RING_PLATE_EPS`
+    re-anchors ring signatures when a plate resizes/settles; `onPlateRemoved()` calls
+    `memory.invalidateRings()`.
+  - First hard scene cuts clear `RegionBoard` immediately (`onSceneCut(keepBriefly = continuousCut)`);
+    `scrollMode` clears changed/stale `s1..s8` entries in `RegionBoard`; `ScrollMotion.measure`
+    skips `plateRegions` (+ 0.008 slack) and `luma <= PLATE_LUMA` and only translates boxes on
+    `lastFrameBroadScroll`.
+  - Physical display bounds use `WindowManager.maximumWindowMetrics.bounds` (API 30+, fallback
+    `Display.getRealSize`), and overlay plates use `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` (API 30+)
+    and `Gravity.TOP or Gravity.LEFT`.
+- Tests: `ScrollAndVideoMotionTest`, `StillScreenHoldTest` (+6 new unit tests).

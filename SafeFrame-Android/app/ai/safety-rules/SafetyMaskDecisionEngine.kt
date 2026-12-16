@@ -150,10 +150,10 @@ class PolicyEngine(
 
         /** 3.5.8: scroll/motion mode caps plates to fewer, larger merged shields for rapid coverage. */
         const val SCROLL_MAX_REGIONS = 6
-        /** 3.5.8: generous merge gap (~70 px on 1080p) to fuse adjacent boxes while scrolling. */
-        const val SCROLL_MERGE_GAP_SHARE = 0.065f
-        /** 3.5.8: minimum extra pixel edge cushion added to moving/scrolling shields. */
-        const val SCROLL_EXTRA_PADDING_PX = 16
+        /** 3.6.3: generous merge gap (~92 px on 1080p) to fuse adjacent boxes while scrolling or watching video. */
+        const val SCROLL_MERGE_GAP_SHARE = 0.085f
+        /** 3.6.3: minimum extra pixel edge cushion added to moving/video shields. */
+        const val SCROLL_EXTRA_PADDING_PX = 24
         /** 3.5.8: slightly higher union cap while scrolling so big shields don't trigger full-screen cover needlessly. */
         const val SCROLL_DENSE_COVERAGE = 0.72f
 
@@ -183,8 +183,8 @@ class PolicyEngine(
             return region.copy(screenBounds = grown)
         }
 
-        fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.24f).coerceIn(0.032f, 0.095f)
-        fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.34f).coerceIn(0.042f, 0.135f)
+        fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.32f).coerceIn(0.045f, 0.12f)
+        fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.38f).coerceIn(0.055f, 0.15f)
 
         /**
          * 3.5.5: tight proportional margin around a detected box (share of its side, min, max).

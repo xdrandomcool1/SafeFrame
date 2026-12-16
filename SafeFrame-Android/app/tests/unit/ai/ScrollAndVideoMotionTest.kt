@@ -5,6 +5,7 @@ import android.graphics.RectF
 import com.childsafety.engine.ai.DetectedObject
 import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.GridRegions
+import com.childsafety.engine.ai.GridSweep
 import com.childsafety.engine.ai.PlateMemory
 import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.ai.rect
@@ -141,6 +142,60 @@ class ScrollAndVideoMotionTest {
         assertTrue(DetectionTuning.DEFAULT.motionOn)
         assertTrue(!DetectionTuning(motion = DetectionTuning.MOTION_OFF).clamped().motionOn)
         assertTrue(DetectionTuning(motion = 7).clamped().motionOn)
+    }
+
+    @Test
+    fun smallVideoMotionTriggersBigShieldWhileJitterAndLiftedPlateDoNot() {
+        assertEquals(2_500L, SafetyCascadeEngine.SCROLL_HOLD_MS)
+        // Broad scroll triggers big shields.
+        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(true, 0L, 0.40f, 8f))
+        // Localized strong video movement (single block) triggers big shields.
+        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 1L, 0.02f, 4f))
+        // Small video movement below skipThreshold (2.5) triggers big shields.
+        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0.05f, 1.6f))
+        // +1 luma compression jitter across the screen must NOT trigger big shields.
+        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 1.0f, 1.0f))
+        // Shrinking/lifted plate rim (high lastScore, zero open motion changedShare) must NOT trigger.
+        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 120f))
+        // Completely still screen must NOT trigger.
+        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 0f))
+    }
+
+    @Test
+    fun regionBoardClearRegionDropsOnlyStaleSmallSquareAndGridSweepMarksBigDirty() {
+        val board = RegionBoard<String>(8)
+        board.add(0, 0.1f, 0.1f, 0.3f, 0.3f, 1, "big")
+        board.add(3, 0.1f, 0.1f, 0.2f, 0.2f, 1, "small")
+        board.clearRegion(3)
+        assertEquals(1, board.count(0))
+        assertEquals(0, board.count(3))
+
+        val sweep = GridSweep()
+        sweep.clearDirty()
+        assertTrue(!sweep.bigPending && !sweep.pending)
+        sweep.markBigDirty()
+        assertTrue(sweep.bigPending)
+        for (r in 0 until GridRegions.BIG_COUNT) assertTrue(sweep.isDirty(r))
+        for (r in GridRegions.BIG_COUNT until GridRegions.COUNT) assertTrue(!sweep.isDirty(r))
+    }
+
+    @Test
+    fun shiftedVideoBoxIgnoresMovingRingAndAlwaysExpiresAtMotionHoldMs() {
+        val m = PlateMemory()
+        var ringLuma = 120
+        val movingRing = PlateMemory.RingSampler { _, out -> out.fill(ringLuma); true }
+        val black = { _: RectF -> 1f }
+
+        m.merge(listOf(det(0.3f, 0.5f)), 0, sceneCut = false, ring = movingRing, blackShare = black)
+        m.markMoved()
+        // Moving video background around the big shield changes ring drastically: must stay up.
+        ringLuma = 20
+        assertEquals(1, m.merge(emptyList(), 200, sceneCut = false, ring = movingRing, blackShare = black).size)
+        ringLuma = 220
+        assertEquals(1, m.merge(emptyList(), 800, sceneCut = false, ring = movingRing, blackShare = black).size)
+        // Even if the ring becomes steady, a shifted box must NEVER extend past MOTION_HOLD_MS.
+        assertEquals(1, m.merge(emptyList(), 1_400, sceneCut = false, ring = movingRing, blackShare = black).size)
+        assertEquals(0, m.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, ring = movingRing, blackShare = black).size)
     }
 
     // ---------------------------------------------------------------- timeline simulation

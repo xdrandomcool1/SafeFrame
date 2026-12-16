@@ -208,7 +208,9 @@ class RegionBoard<T : Any>(private val perRegion: Int = 60) {
         return false
     }
 
-    private fun clearRegion(region: Int) {
+    /** Drops every kept box belonging to [region] without touching the other squares. */
+    fun clearRegion(region: Int) {
+        if (region !in 0 until GridRegions.COUNT) return
         val base = region * perRegion
         for (i in 0 until count[region]) payload[base + i] = null
         count[region] = 0
@@ -389,6 +391,11 @@ class GridSweep {
 
     fun markChanged() {
         dirtyRegions = GridRegions.ALL_MASK
+    }
+
+    /** 3.6.3: marks the 3 big squares (`b1..b3`) dirty for immediate big-shield video coverage. */
+    fun markBigDirty() {
+        dirtyRegions = dirtyRegions or GridRegions.BIG_MASK
     }
 
     /** 3.5.8: marks the 8 small high-res squares (`s1..s8`) dirty for post-scroll precision refinement. */

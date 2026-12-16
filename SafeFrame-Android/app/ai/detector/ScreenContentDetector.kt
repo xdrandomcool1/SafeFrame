@@ -787,6 +787,18 @@ class PreciseSpatialDetector(
                 board.dropStale(regionAnalysedAt, lastCutAtMs, now, CUT_KEEP_MS)
                 if (now - lastCutAtMs > CUT_KEEP_MS) lastCutAtMs = 0L
             }
+            // 3.6.3: while motion/video big-shield mode is active only b1..b3 run, never s1..s8.
+            // Drop any small square whose pixels changed or aged past CUT_KEEP_MS so stale small
+            // boxes cannot linger at wrong positions while big shields track the moving video.
+            if (scrollMode) {
+                for (r in GridRegions.BIG_COUNT until GridRegions.COUNT) {
+                    if (board.count(r) > 0 &&
+                        ((eligibleMask and (1 shl r)) != 0 || slotAtMs - regionAnalysedAt[r] > CUT_KEEP_MS)
+                    ) {
+                        board.clearRegion(r)
+                    }
+                }
+            }
             board.collect(r0, r1, detections)
 
             lastPostNanos = System.nanoTime() - postStart
@@ -908,6 +920,20 @@ class PreciseSpatialDetector(
     }
 
     /**
+     * 3.6.3: small video motion arrived below ChangeDetector.skipThreshold — mark the 3 big squares
+     * (`b1..b3`) dirty and invalidate their caches so fast big shields cover the video immediately.
+     */
+    @Synchronized
+    fun markBigSquaresDirty() {
+        sweep.markBigDirty()
+        for (r in 0 until GridRegions.BIG_COUNT) {
+            regionCachedAt[r] = 0L
+        }
+        sweepPending = gridActive && sweep.pending
+        bigSweepPending = gridActive && sweep.bigPending
+    }
+
+    /**
      * 3.5.8: scroll just settled into still/precision mode — mark all 8 small high-res squares
      * (`s1..s8`) dirty and invalidate their caches so the precise small-box pass always runs.
      */
@@ -938,18 +964,17 @@ class PreciseSpatialDetector(
     }
 
     /**
-     * 3.6.0: full scene cut (e.g. switched photo/page): drop previous scene's board boxes and
-     * cached square keyframes immediately so all 3 squares sweep fresh with zero ghost plates.
+     * 3.6.0 / 3.6.3: full scene cut. On a first hard cut (new photo/page, [keepBriefly] = false),
+     * drop previous scene's board boxes immediately so stale boxes are never re-inserted into
+     * PlateMemory at the wrong place. On continuous back-to-back video cuts ([keepBriefly] = true),
+     * keep existing boxes for at most [CUT_KEEP_MS] until their square is analysed again.
      */
     @Synchronized
-    fun onSceneCut() {
-        // 3.6.2: a busy video counts as a scene cut on nearly every frame, and clearing then left
-        // every square not analysed in this slot without its plate (flicker). With motion on, the
-        // old boxes stay until their square is analysed again, at most CUT_KEEP_MS after their
-        // own analysis; plates over content that is gone are then dropped by that analysis.
-        if (DetectionTuning.current.motionOn) {
+    fun onSceneCut(keepBriefly: Boolean = false) {
+        if (keepBriefly && DetectionTuning.current.motionOn) {
             lastCutAtMs = System.currentTimeMillis()
         } else {
+            lastCutAtMs = 0L
             board.clear()
         }
         regionCachedAt.fill(0L)

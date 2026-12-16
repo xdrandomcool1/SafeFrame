@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.2-blue.svg?style=flat)](docs/changelogs/android/v3.6.2.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.3-blue.svg?style=flat)](docs/changelogs/android/v3.6.3.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -22,7 +22,7 @@ A SafeFrame harmadik utat választ: a döntés a gyerek telefonján, az adott pi
 
 A felismerést a **SafeFrame Vision** modell végzi (a NudeNet 320n modellre épül), teljes egészében a telefonon, ONNX Runtime segítségével. A képkockák csak a memóriában léteznek, nem kerülnek mentésre és nem hagyják el a készüléket. A képernyő elemzését az Android rendszerengedélye teszi lehetővé, amelyet csak a gyerek telefonján lehet megadni, így a védelem működése mindig látható és átlátható. A modell futtatása az ONNX Runtime dolga, a körülötte lévő sebességkritikus munka (a képernyő csempékre bontása és a modell bemenetének csomagolása, a képváltozás-érzékelés, a bőrszín- és élmérés, a jelöltek szűrése és a takarólapok összevonása) a [natív Rust motorban](#natív-rust-motor) fut.
 
-A modell a képernyőt három nagy, egymást átfedő négyzetben és nyolc kisebb, nagy felbontású négyzetben vizsgálja, és ahol takarandót talált, oda gyakrabban tér vissza. Egy képernyőn akár 28 külön, pontosan illeszkedő takarás is lehet. Görgetés közben kevesebb, összevont és bővebb szélű takarás követi a tartalmat, megálláskor pedig a rendszer a másodperc töredéke alatt visszatér a pontos takarásokhoz. Alapesetben másodpercenként 10 képet elemez, mozgásnál 15-öt, álló képernyőnél 4-et; energiatakarékos módban és alacsony akkumulátornál nem gyorsít.
+A modell a képernyőt három nagy, egymást átfedő négyzetben és nyolc kisebb, nagy felbontású négyzetben vizsgálja, és ahol takarandót talált, oda gyakrabban tér vissza. Egy képernyőn akár 28 külön, pontosan illeszkedő takarás is lehet. Videónézés, görgetés vagy akár kisebb elmozdulások közben a rendszer azonnal nagyobb, összevont fekete takarásokkal fedi a tartalmat a minél gyorsabb védelemért, majd 2,5 másodperc teljes mozdulatlanság után finomít vissza villogásmentesen a nyolc kis négyzet pontos, illeszkedő takarásaira. Alapesetben másodpercenként 10 képet elemez, mozgásnál 15-öt, álló képernyőnél 4-et; energiatakarékos módban és alacsony akkumulátornál nem gyorsít.
 
 A téves takarás ugyanolyan fontos kérdés, mint a kihagyott tartalom, mert egy folyton villogó fekete négyzet használhatatlanná teszi a telefont. Ezért a takarás előtt több ellenőrzés is lefut. Fedetlen testrésznél a dobozt csak akkor takarja el, ha több mint 70%-a bőrszínű, és ezt a sötéttől a világos bőrtónusig egyformán méltányosan méri (fekete-fehér képnél, ahol a szín nem dönt, a takarás megmarad, az egyértelmű meztelenséget pedig magas pontszámnál mindig takarja). A felöltözött testet (póló, nadrág, ruha) úgy szűri ki, hogy a fedett testrészeket csak akkor takarja, ha a doboz körül csupasz bőr látszik, ahogy a kétrészes fürdőruhánál vagy a fehérneműnél. A gyenge találatnak az előző két elemzett képkocka valamelyikén is meg kell jelennie, az erős találatot azonnal takarja. A nagyon kicsi dobozokhoz (szöveg, ikon, bélyegkép) magasabb pontszám kell, a hosszú, vékony dobozok (szövegsor, reklámcsík) pedig nem takarnak.
 
@@ -36,7 +36,7 @@ A szülő napi képernyőidő-keretet, külön hétvégi keretet, alvásidőt é
 
 ## Jelzések, amelyek nem árulják el a tartalmat
 
-A SafeFrame saját billentyűzete a telefonon ismeri fel a zaklatást, a gyanús közeledést (amikor valaki titkolózást vagy képet kér), a személyes adatok kiadását és az önbántás jeleit. Küldés előtt szelíd figyelmeztetést mutat a gyereknek, aki eldöntheti, hogy átírja-e az üzenetet; önbántás esetén a Kék Vonal hívását is felajánlja. Jelszómezőben semmit nem figyel, a gépelés tanulása alapból ki van kapcsolva.
+A SafeFrame saját billentyűzete a telefonon ismeri fel a zaklatást, a gyanús közeledést (amikor valaki titkolózást vagy képet kér), a személyes adatok kiadását és az önbántás jeleit, valamint a sima káromkodást is. Küldés előtt szelíd, egyetlen „OK” gombbal zárható figyelmeztetést mutat a gyereknek, aki ezután eldöntheti, hogy átírja-e vagy elküldi az üzenetet; önbántás esetén a Kék Vonal hívását is felajánlja. A billentyűzet alulról felfelé egységes zöld hátterű, fehér alsó sáv nélkül; jelszómezőben semmit nem figyel, a gépelés tanulása alapból ki van kapcsolva.
 
 A szülő csak a jelzés témáját, időpontját és súlyosságát látja, például „Zaklatás · 21:40 · magas”, a beszélgetés tartalmát soha. Minden jelzéshez útmutató tartozik: mit jelenthet, mit lehet tenni, és hogyan lehet elkezdeni a beszélgetést a gyerekkel. A gyerek vészhelyzetben SOS jelzést is küldhet a szülőnek, a pillanatnyi helyzetével együtt.
 
@@ -68,8 +68,9 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.2` (`versionCode 90`). Részletek: [docs/changelogs/android/v3.6.2.md](docs/changelogs/android/v3.6.2.md).
-  - 3.6.2: görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
+- **Android alkalmazás:** `3.6.3` (`versionCode 91`). Részletek: [docs/changelogs/android/v3.6.3.md](docs/changelogs/android/v3.6.3.md).
+  - 3.6.3: videónézésnél és kisebb elmozdulásoknál is azonnal nagyobb fekete takarások védenek, majd 2,5 másodperc mozdulatlanság után finomít a rendszer a nyolc kis négyzet pontos takarásaira; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
+  - [3.6.2](docs/changelogs/android/v3.6.2.md): görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
   - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
   - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.
   - [3.5.9](docs/changelogs/android/v3.5.9.md): háromnégyzetes ütemező, görgetési mód, akár 28 takarólap.

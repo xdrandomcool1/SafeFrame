@@ -328,19 +328,35 @@ class MediaProjectionService : Service() {
         projectionCallback = callback
         projection.registerCallback(callback, handler)
 
-        // 3.6.0: size the capture surface from the real display dimensions (including system bars)
-        // so the mirrored display fills the full 320 px width with zero horizontal pillarbox bars.
+        // 3.6.0 / 3.6.3: size the capture surface from the real physical display dimensions
+        // (WindowManager.maximumWindowMetrics on API 30+, Display.getRealSize fallback on API 29)
+        // so the mirrored display fills the full capture width and plates align pixel-accurately.
         val displayMetrics = resources.displayMetrics
-        val realSize = android.graphics.Point(displayMetrics.widthPixels, displayMetrics.heightPixels)
-        try {
-            @Suppress("DEPRECATION")
-            (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
-                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                ?.getRealSize(realSize)
-        } catch (_: Exception) {
+        var width = 0
+        var height = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val bounds = (getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)
+                    ?.maximumWindowMetrics?.bounds
+                if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                    width = bounds.width()
+                    height = bounds.height()
+                }
+            } catch (_: Exception) {
+            }
         }
-        val width = if (realSize.x > 0) realSize.x else displayMetrics.widthPixels
-        val height = if (realSize.y > 0) realSize.y else displayMetrics.heightPixels
+        if (width <= 0 || height <= 0) {
+            val realSize = android.graphics.Point(displayMetrics.widthPixels, displayMetrics.heightPixels)
+            try {
+                @Suppress("DEPRECATION")
+                (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                    ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    ?.getRealSize(realSize)
+            } catch (_: Exception) {
+            }
+            width = if (realSize.x > 0) realSize.x else displayMetrics.widthPixels
+            height = if (realSize.y > 0) realSize.y else displayMetrics.heightPixels
+        }
         val density = displayMetrics.densityDpi
 
         // Attach overlay window
