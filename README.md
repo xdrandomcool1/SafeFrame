@@ -24,7 +24,7 @@ A felismerést a **SafeFrame Vision** modell végzi (a NudeNet 320n modellre ép
 
 A modell a képernyőt három nagy, egymást átfedő négyzetben és nyolc kisebb, nagy felbontású négyzetben vizsgálja, és ahol takarandót talált, oda gyakrabban tér vissza. Egy képernyőn akár 28 külön, pontosan illeszkedő takarás is lehet. Görgetés közben kevesebb, összevont és bővebb szélű takarás követi a tartalmat, megálláskor pedig a rendszer a másodperc töredéke alatt visszatér a pontos takarásokhoz. Alapesetben másodpercenként 10 képet elemez, mozgásnál 15-öt, álló képernyőnél 4-et; energiatakarékos módban és alacsony akkumulátornál nem gyorsít.
 
-A téves takarás ugyanolyan fontos kérdés, mint a kihagyott tartalom, mert egy folyton villogó fekete négyzet használhatatlanná teszi a telefont. Ezért a takarás előtt több ellenőrzés is lefut. A dobozt csak akkor takarja el, ha több mint 70%-a bőrszínű, és ezt a sötéttől a világos bőrtónusig egyformán méltányosan méri. A ruhával, fehérneművel vagy fürdőruhával fedett testrészeket nem takarja. A gyenge találatnak az előző két elemzett képkocka valamelyikén is meg kell jelennie, az erős találatot azonnal takarja. A nagyon kicsi dobozokhoz (szöveg, ikon, bélyegkép) magasabb pontszám kell, a hosszú, vékony dobozok (szövegsor, reklámcsík) pedig nem takarnak.
+A téves takarás ugyanolyan fontos kérdés, mint a kihagyott tartalom, mert egy folyton villogó fekete négyzet használhatatlanná teszi a telefont. Ezért a takarás előtt több ellenőrzés is lefut. Fedetlen testrésznél a dobozt csak akkor takarja el, ha több mint 70%-a bőrszínű, és ezt a sötéttől a világos bőrtónusig egyformán méltányosan méri (fekete-fehér képnél, ahol a szín nem dönt, a takarás megmarad, az egyértelmű meztelenséget pedig magas pontszámnál mindig takarja). A felöltözött testet (póló, nadrág, ruha) úgy szűri ki, hogy a fedett testrészeket csak akkor takarja, ha a doboz körül csupasz bőr látszik, ahogy a kétrészes fürdőruhánál vagy a fehérneműnél. A gyenge találatnak az előző két elemzett képkocka valamelyikén is meg kell jelennie, az erős találatot azonnal takarja. A nagyon kicsi dobozokhoz (szöveg, ikon, bélyegkép) magasabb pontszám kell, a hosszú, vékony dobozok (szövegsor, reklámcsík) pedig nem takarnak.
 
 A védelem biztonságos irányba hibázik. Ha az elemzés 8 másodpercig bármilyen okból nem fut le, az egész képernyő takarást kap. Ha a védelem használat közben leáll, vagy a telefont feloldás után védelem nélkül használják, a szülő jelzést kap, a gyerek telefonja pedig azonnal kéri az újraindítást.
 
@@ -58,7 +58,9 @@ Minden eszköz első indításkor saját kulcspárt hoz létre (X25519 a kulcseg
 
 A párosítás három lépésben véd a megtévesztés ellen: a gyerek telefonja QR-kódot mutat, a szülő beírja a gyerek telefonján beállított családi PIN-kódot (a relé öt hibás próbálkozás után zárol, a PIN-t magát nem ismeri), végül mindkét telefonon ugyanaz a négy emoji jelenik meg, amelyet a szülő a gyerek telefonján hagy jóvá.
 
-Az alkalmazásban nincs analitika, reklám vagy követő kód. A „Minden adat törlése” a telefonon és a relén is töröl mindent. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
+Egy kivétel van, és alapból ki van kapcsolva: a felismerés küszöbeinek hangolásához a szülő a gyerek telefonján, PIN-kód mögött bekapcsolhatja az észlelési naplót. Ilyenkor a telefon számokat küld a saját relénknek (időpont, kategória, pontszám, dobozméret és bőrarány, az előtérben lévő alkalmazás, telefontípus, elemzési idő, akkumulátor-hőmérséklet); ezeket a relé üzemeltetője olvasni tudja, képet, szöveget vagy begépelt adatot viszont soha nem küld. A gyerek a „Mit lát?” oldalon látja, hogy be van-e kapcsolva.
+
+Az alkalmazásban nincs reklám, követő kód vagy külső analitikai szolgáltatás. A „Minden adat törlése” a telefonon és a relén is töröl mindent. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
 
 ## Dizájn és akadálymentesség
 
@@ -66,7 +68,10 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.1` (`versionCode 89`) — natív összeomlás-kapcsoló (két egymás utáni natív összeomlás után az alkalmazás 24 órára a Kotlin tartalékra vált), a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú. Előző: 3.6.0 (`versionCode 88`) — villogásmentes takarólapok (a képernyőn lévő lap nem húzódik össze, amíg az új lap meg nem jelent, és a mód finomítása nem számít jelenetváltásnak), összeomlásbiztos natív Rust motor Kotlin tartalékkal, a natív kriptográfia BouncyCastle-lel bájtra egyezően ellenőrizve, Rust a CI-ban. Előző: 3.5.9 (háromnégyzetes ütemező, görgetési mód, akár 28 takarólap). Részletek: [docs/changelogs/android/v3.6.0.md](docs/changelogs/android/v3.6.0.md).
+- **Android alkalmazás:** `3.6.1` (`versionCode 89`). Részletek: [docs/changelogs/android/v3.6.1.md](docs/changelogs/android/v3.6.1.md).
+  - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
+  - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.
+  - [3.5.9](docs/changelogs/android/v3.5.9.md): háromnégyzetes ütemező, görgetési mód, akár 28 takarólap.
 - **Szülői iPhone alkalmazás (SafeFrame Szülő):** `1.7.0` — natív SwiftUI felület, több gyerek kezelése, napi összefoglaló és jelzés-útmutatók.
 - **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
 - **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.
@@ -82,7 +87,7 @@ A SafeFrame sebességkritikus részei a 3.5.9-es verzió óta egy natív Rust k�
 - a billentyűzet szótávolság- és húzásos gépelés számítása és a szövegkockázat-osztályozó,
 - a DNS-csomagok értelmezése.
 
-A modell futtatása továbbra is az ONNX Runtime feladata. A natív motor mindenhol opcionális és biztonságos: ha a könyvtár nem tölthető be, vagy egy hívás hibát jelez, ugyanaz a Kotlin kód fut, mint korábban. A 3.6.0 óta minden JNI belépő `catch_unwind` alatt fut, így egy Rust-hiba nem viszi le az alkalmazást. A CI minden módosításnál lefuttatja a `cargo test`-et és a `clippy -D warnings`-ot, mindhárom Android célra lefordítja a könyvtárat, és a Kotlin és a Rust kimenetét paritástesztek vetik össze (`RustParityAndSpeedBenchmarkTest`), a kriptográfiát a BouncyCastle-lel bájtra egyezően (`NativeCryptoDifferentialTest`).
+A modell futtatása továbbra is az ONNX Runtime feladata. A natív motor mindenhol opcionális és biztonságos: ha a könyvtár nem tölthető be, vagy egy hívás hibát jelez, ugyanaz a Kotlin kód fut, mint korábban. A 3.6.0 óta minden JNI belépő `catch_unwind` alatt fut, így egy Rust-hiba nem viszi le az alkalmazást. A 3.6.1 azt az esetet is kezeli, amikor mégis natív összeomlás történik: két egymás utáni ilyen összeomlás után az alkalmazás 24 órára (vagy a következő frissítésig) a natív motor nélkül, Kotlinban fut tovább. A CI minden módosításnál lefuttatja a `cargo test`-et és a `clippy -D warnings`-ot, mindhárom Android célra lefordítja a könyvtárat, és a Kotlin és a Rust kimenetét paritástesztek vetik össze (`RustParityAndSpeedBenchmarkTest`), a kriptográfiát a BouncyCastle-lel bájtra egyezően (`NativeCryptoDifferentialTest`).
 
 ### Sebesség: Kotlin és Rust
 
@@ -147,6 +152,22 @@ SafeFrame-iOS-Parent/SafeFrameParentKit/  swift test
 ```
 
 Részletes leírás: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), üzemeltetés és kiadás: [docs/OPERATIONS_AND_DEPLOY_GUIDE.md](docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
+
+## Fordítás forrásból
+
+Az Android alkalmazáshoz JDK 17, Android SDK (platform 34, build-tools 34.0.0), NDK 26.3.11579264 és stabil Rust kell a három Android célplatformmal:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+```
+
+A `SafeFrame-Android/local.properties` fájlban add meg az SDK helyét (`sdk.dir`), és ha saját relét használsz, annak címét (`SAFEFRAME_API_BASE_URL`). A `gradle.properties` a JDK-t a `C:/Program Files/Java/jdk-17` útvonalon keresi; ha nálad máshol van, add át a `-Dorg.gradle.java.home=...` kapcsolót. A hibakereső (debug) változat:
+
+```bash
+./gradlew :app:assembleDebug -PrequireRust=true
+```
+
+A `-PrequireRust=true` nélkül, hiányzó Rust-eszközök esetén az alkalmazás a natív motor nélkül, a Kotlin tartalékkal épül meg. Aláírt kiadáshoz saját aláírókulcsok kellenek, lásd az [üzemeltetési útmutató](docs/OPERATIONS_AND_DEPLOY_GUIDE.md) „Signing keys” részét.
 
 ## Kipróbálás
 
