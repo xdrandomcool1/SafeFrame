@@ -6,6 +6,7 @@ import com.childsafety.engine.ai.DetectedObject
 import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.GridRegions
 import com.childsafety.engine.ai.GridSweep
+import com.childsafety.engine.ai.MotionModeLatch
 import com.childsafety.engine.ai.PlateMemory
 import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.ai.rect
@@ -144,21 +145,98 @@ class ScrollAndVideoMotionTest {
         assertTrue(DetectionTuning(motion = 7).clamped().motionOn)
     }
 
+    // ------------------------------------------- 3.6.3 fix: motion state (MotionModeLatch)
+
+    /** A realistic clock: 0 is the latch's "never" marker, as in the live code. */
+    private val T = 10_000L
+
     @Test
-    fun smallVideoMotionTriggersBigShieldWhileJitterAndLiftedPlateDoNot() {
+    fun localizedMotionNeverSwitchesTheWholeScreenToBigSquares() {
+        val latch = MotionModeLatch()
+        val videoBlock = 1L shl (6 * 8 + 6)
+        assertTrue(!latch.update(T + 0, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400))
+        // The small squares keep running; only the video's own block gets the moving padding.
+        assertTrue(!latch.scrollMode)
+        assertTrue(!latch.shieldHold)
+        assertEquals(videoBlock, latch.movingBlockMask)
+        assertEquals(0L, latch.continuousLocalMask)
+        // The next frame continues the same local motion: only that block counts as moved.
+        latch.update(T + 100, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400)
+        assertEquals(videoBlock, latch.continuousLocalMask)
+        assertTrue(!latch.continuousBroad)
+        assertTrue(!latch.scrollMode)
+        // 2.5 s after the animation stops the padding ends and the small squares are swept again.
+        assertTrue(!latch.update(T + 2_000, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertEquals(videoBlock, latch.movingBlockMask)
+        assertTrue(latch.update(T + 100 + MotionModeLatch.HOLD_MS, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertEquals(0L, latch.movingBlockMask)
+        assertTrue(latch.smallSquaresDue)
+        assertTrue(!latch.refinePending)
+    }
+
+    @Test
+    fun broadScrollBringsTheSmallSquaresBackAfter320msAndKeepsThePaddingFor2500ms() {
+        assertEquals(320L, SafetyCascadeEngine.SCROLL_REFINE_MS)
         assertEquals(2_500L, SafetyCascadeEngine.SCROLL_HOLD_MS)
-        // Broad scroll triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(true, 0L, 0.40f, 8f))
-        // Localized strong video movement (single block) triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 1L, 0.02f, 4f))
-        // Small video movement below skipThreshold (2.5) triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0.05f, 1.6f))
-        // +1 luma compression jitter across the screen must NOT trigger big shields.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 1.0f, 1.0f))
-        // Shrinking/lifted plate rim (high lastScore, zero open motion changedShare) must NOT trigger.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 120f))
-        // Completely still screen must NOT trigger.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 0f))
+        val latch = MotionModeLatch()
+        latch.update(T + 0, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(latch.scrollMode && latch.shieldHold)
+        assertEquals(-1L, latch.movingBlockMask)
+        // Still within the refine time: big squares only; the follow-up wakes at 320 ms.
+        assertTrue(!latch.update(T + 200, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(latch.scrollMode)
+        assertEquals(140L, latch.refineDelayMs(T + 200))
+        // 320 ms of stillness: the small squares run again (precise pass), the padding stays large.
+        assertTrue(latch.update(T + 320, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(!latch.scrollMode)
+        assertTrue(latch.smallSquaresDue)
+        assertTrue(latch.shieldHold)
+        assertEquals(-1L, latch.movingBlockMask)
+        assertEquals(MotionModeLatch.HOLD_MS - 320 + 20, latch.refineDelayMs(T + 320))
+        // 2.5 s: the plates may shrink to the precise boxes.
+        assertTrue(latch.update(T + MotionModeLatch.HOLD_MS, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(!latch.shieldHold)
+        assertEquals(0L, latch.movingBlockMask)
+        assertTrue(!latch.refinePending)
+        assertEquals(0L, latch.refineDelayMs(T + MotionModeLatch.HOLD_MS))
+    }
+
+    @Test
+    fun continuousBroadMotionAndBlankFrames() {
+        val latch = MotionModeLatch()
+        latch.update(T + 0, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(!latch.continuousBroad)
+        latch.update(T + 300, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(latch.continuousBroad)
+        latch.update(T + 800, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(!latch.continuousBroad)
+        // Motion off (window 0): never continuous.
+        latch.update(T + 900, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 0)
+        assertTrue(!latch.continuousBroad)
+        // A blank frame ends every mode.
+        latch.update(T + 1_000, blank = true, broad = false, strongMask = 0L, continuousWindowMs = 400)
+        assertTrue(!latch.scrollMode && !latch.shieldHold)
+        assertEquals(0L, latch.movingBlockMask)
+    }
+
+    @Test
+    fun localizedMotionMarksOnlyThePlatesNextToIt() {
+        val m = PlateMemory()
+        val steadyRing = PlateMemory.RingSampler { _, out -> out.fill(100); true }
+        val black = { _: RectF -> 1f }
+        val far = DetectedObject(SafetyCategory.NUDITY, 0.8f, rect(0.05f, 0.05f, 0.15f, 0.15f), 3)
+        val near = DetectedObject(SafetyCategory.NUDITY, 0.8f, rect(0.70f, 0.70f, 0.80f, 0.80f), 3)
+        m.merge(listOf(far, near), 0, sceneCut = false, ring = steadyRing, blackShare = black)
+        m.markMovedIn(1L shl (6 * 8 + 6)) // a video in block (row 6, col 6) next to `near`
+        val held = m.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, ring = steadyRing, blackShare = black)
+        // The still plate far from the video keeps its ring-verified hold; the one beside it is capped.
+        assertEquals(1, held.size)
+        assertEquals(0.05f, held[0].boundingBox.left, 1e-6f)
+        // An all-moving mask is the old markMoved(): both capped.
+        val m2 = PlateMemory()
+        m2.merge(listOf(far, near), 0, sceneCut = false, ring = steadyRing, blackShare = black)
+        m2.markMovedIn(-1L)
+        assertEquals(0, m2.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, ring = steadyRing, blackShare = black).size)
     }
 
     @Test

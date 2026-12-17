@@ -44,6 +44,11 @@ class PlateMemory {
          */
         const val MOTION_HOLD_MS = 1_500L
         /**
+         * 3.6.3 fix: how far around a box (share of the frame, one 8x8 change block) localized
+         * motion counts as touching its ring ([markMovedIn]).
+         */
+        const val MOVED_RING_MARGIN = 0.125f
+        /**
          * 3.6.3: brief grace before a brand-new, unmoved plate has been seen black in VirtualDisplay
          * (WindowManager.addView + SurfaceFlinger take 1–3 vsyncs). Prevents evicting a newly placed
          * small plate before it renders, which otherwise caused a one-time flash when grace drained.
@@ -159,6 +164,30 @@ class PlateMemory {
     fun markMoved() {
         for (e in entries) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
         for (e in pending) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
+    }
+
+    /**
+     * 3.6.3 fix: [markMoved] for localized motion: only the boxes whose ring (the box widened by
+     * [MOVED_RING_MARGIN] on every side) touches a moving 8x8 block of [blockMask]. A still plate
+     * far from the animation keeps its normal ring-verified hold instead of the 1.5 s motion cap.
+     */
+    @Synchronized
+    fun markMovedIn(blockMask: Long) {
+        if (blockMask == 0L) return
+        if (blockMask == -1L) { markMoved(); return }
+        for (e in entries) if (ringTouches(e, blockMask)) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
+        for (e in pending) if (ringTouches(e, blockMask)) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
+    }
+
+    private fun ringTouches(e: Entry, blockMask: Long): Boolean {
+        val b = e.obj.boundingBox
+        return ChangeDetector.isRegionMoving(
+            blockMask,
+            (b.left - MOVED_RING_MARGIN).coerceAtLeast(0f),
+            (b.top - MOVED_RING_MARGIN).coerceAtLeast(0f),
+            (b.right + MOVED_RING_MARGIN).coerceAtMost(1f),
+            (b.bottom + MOVED_RING_MARGIN).coerceAtMost(1f)
+        )
     }
 
     /** The content moved by [dy] (share of the frame height, positive = down). */

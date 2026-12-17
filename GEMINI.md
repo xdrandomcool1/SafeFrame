@@ -818,20 +818,24 @@ rule, skin rule, model or wire change.
 - **Fast video / small-motion big shields & 2.5 s settle** (`ScreenAnalysisCoordinator.kt`,
   `ScreenContentDetector.kt`, `GridScanRegionMemory.kt`, `SafetyMaskDecisionEngine.kt`,
   `ProcessCapturedScreenFrames.kt`):
-  - `SafetyCascadeEngine.hasMotionForBigShield`: broad scroll, localized strong motion, OR small
-    video movement (`changedShare >= 0.03f && score >= 1.4f`, rejecting +1 jitter and lifted plates
-    where `changedShare == 0f`) immediately activates 3-big-square (`b1..b3`) big-shield mode
-    (`markBigSquaresDirty`).
-  - `SCROLL_HOLD_MS = 2_500L` (was 320 ms) with dynamic `refineDelayMs()` (`MAX_FOLLOW_UPS = 12`).
-    After 2.5 s of complete stillness, mode refines cleanly and sweeps all 8 small high-res squares
-    (`s1..s8`, keeping up to 28 precise stacked plates).
+  - Motion state in `MotionModeLatch` (pure, unit-tested; fixed before release, see the changelog's
+    "Fixed before release"): only a **broad** scroll / page cut (`lastFrameBroadScroll`) switches
+    the grid to the 3 big squares (`b1..b3`), and only until `SCROLL_REFINE_MS` (320 ms) of
+    stillness; then the 8 small squares (`s1..s8`) are swept again. The plates keep the large
+    moving padding for `SCROLL_HOLD_MS = 2_500L` (`movingBlockMask = -1`), so they shrink to the
+    precise boxes after 2.5 s. `refineDelayMs()` wakes at the next milestone (`MAX_FOLLOW_UPS = 12`).
+  - Localized strong motion (a video, GIF or ad in one area) never switches the whole screen: only
+    its own 8x8 blocks get the moving padding for 2.5 s; the small squares keep running. Small
+    video movement (`changedShare >= 0.03f && score >= 1.4f`) only gets the big squares analysed at
+    once (`markBigSquaresDirty`).
   - Slightly wider big-shield motion padding (`scrollPadX` 32% / 4.5–12%, `scrollPadY` 38% / 5.5–15%,
     `SCROLL_MERGE_GAP_SHARE = 0.085f`, `SCROLL_EXTRA_PADDING_PX = 24`) and snappier `DebounceFilter`
     snap threshold (24 px, keeping `< 6 px` still deadband).
-  - Continuous video motion (back-to-back cuts or non-cut consecutive moving frames within
-    `CONTINUOUS_CUT_MS`) marks `PlateMemory` entries moved so moving video backgrounds don't break
-    the ring and flash big shields; shifted entries ignore the ring and expire strictly at
-    `MOTION_HOLD_MS`.
+  - Continuous video motion within `CONTINUOUS_CUT_MS` marks `PlateMemory` entries moved so moving
+    video backgrounds don't break the ring and flash big shields: back-to-back cuts and continuous
+    broad motion mark every entry (`markMoved`), continuous localized motion only the entries whose
+    ring touches the moving blocks (`markMovedIn`, `MOVED_RING_MARGIN` one block). Shifted entries
+    ignore the ring and expire strictly at `MOTION_HOLD_MS`.
 - **Still-screen anti-flicker & accurate placement** (`RememberCoveredPlates.kt`,
   `ScreenContentDetector.kt`, `EstimateScrollMotion.kt`, `ProcessCapturedScreenFrames.kt`,
   `ScreenCaptureService.kt`, `BlackOverlayWindowManager.kt`):

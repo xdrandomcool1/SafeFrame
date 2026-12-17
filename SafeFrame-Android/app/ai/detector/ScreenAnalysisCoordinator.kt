@@ -30,11 +30,11 @@ class SafetyCascadeEngine(
     )
     private var lastRealScanTimestampMs = 0L
 
-    // 3.5.8 / 3.6.3: adaptive motion/video big-shield mode -> 2.5 s stillness -> precise small boxes.
-    @Volatile private var scrollModeActive = false
-    @Volatile private var lastMotionAtMs = 0L
-    private var lastBroadScrollAtMs = 0L
-    @Volatile private var activeMovingBlockMask = 0L
+    // 3.5.8 / 3.6.3: broad motion -> big squares, back to the small squares after 0.32 s of
+    // stillness, large moving padding for 2.5 s; localized motion pads only its own blocks
+    // ([MotionModeLatch]). Written on the inference lane; read by the follow-up scheduling.
+    private val motionLatch = MotionModeLatch()
+    private val scrollModeActive: Boolean get() = motionLatch.scrollMode
 
     /** 3.6.2: vertical scroll measurement (DetectionTuning.motion). Inference lane only. */
     private val scrollMotion = ScrollMotion()
@@ -123,10 +123,17 @@ class SafetyCascadeEngine(
         const val SCENE_CUT_STRONG_SHARE = 0.35f
 
         /**
-         * 3.6.3: how long fast big-shield mode stays latched after the last moving frame (video,
-         * scroll, or small movement) before refining down into the crisp small stacked boxes.
+         * 3.6.3: how long the plates keep the large moving padding after the last moving frame
+         * (the 2.5 s settle before they shrink to the precise small boxes). Since the 3.6.3 fix it
+         * no longer delays the small squares' analysis: that restarts after [SCROLL_REFINE_MS].
          */
-        const val SCROLL_HOLD_MS = 2_500L
+        const val SCROLL_HOLD_MS = MotionModeLatch.HOLD_MS
+
+        /**
+         * 3.6.3 fix: stillness after a broad scroll / cut before the grid leaves big-square mode and
+         * sweeps the 8 small high-resolution squares again (the 3.5.8–3.6.2 value).
+         */
+        const val SCROLL_REFINE_MS = MotionModeLatch.REFINE_MS
 
         /**
          * 3.6.3: how long the incoming-edge scroll lane priority stays active after a measured
@@ -136,25 +143,12 @@ class SafetyCascadeEngine(
 
         /**
          * 3.6.3: small video movements (even below ChangeDetector.skipThreshold) that cover at
-         * least this share of open blocks with score >= [SMALL_MOTION_MIN_SCORE] immediately engage
-         * fast big-shield coverage without firing on +1 luma jitter or lifted-plate rims.
+         * least this share of open blocks with score >= [SMALL_MOTION_MIN_SCORE] get the 3 big
+         * squares analysed at once. Since the 3.6.3 fix they no longer switch the whole screen into
+         * big-square mode (that dropped the small squares' boxes next to any animation).
          */
         const val SMALL_MOTION_SHARE = 0.03f
         const val SMALL_MOTION_MIN_SCORE = 1.4f
-
-        /**
-         * 3.6.3: whether a non-blank frame has enough real content motion (broad scroll, localized
-         * strong movement, or small video movement) to use fast big black shields instead of
-         * waiting to place small precise boxes. Pure.
-         */
-        fun hasMotionForBigShield(
-            broadScroll: Boolean,
-            strongBlockMask: Long,
-            changedShare: Float,
-            score: Float
-        ): Boolean = broadScroll ||
-            strongBlockMask != 0L ||
-            (changedShare >= SMALL_MOTION_SHARE && score >= SMALL_MOTION_MIN_SCORE)
 
         /**
          * 3.6.2: how far ahead in time a plate is grown in the scroll direction, on top of the
@@ -324,10 +318,7 @@ class SafetyCascadeEngine(
         spatialDetector.resetTemporal()
         memory.clear()
         lastRealScanTimestampMs = 0L
-        scrollModeActive = false
-        lastMotionAtMs = 0L
-        lastBroadScrollAtMs = 0L
-        activeMovingBlockMask = 0L
+        motionLatch.reset()
         scrollMotion.reset()
         lastTranslationAtMs = 0L
         lastTranslationDy = 0f
@@ -392,45 +383,31 @@ class SafetyCascadeEngine(
             }
         }
 
-        // 3.6.3: fast video & small-movement big-shield mode -> 2.5 s stillness -> precise small boxes.
-        // Any real motion (broad scroll, localized video, or even small subtle video movement)
-        // immediately engages fast 3-big-square big shields; once completely motionless for
-        // SCROLL_HOLD_MS (2.5 s), mode refines cleanly and sweeps all 8 small high-res squares.
+        // 3.6.3 (fixed): only a broad scroll / page cut switches the grid to the 3 big squares, and
+        // only until SCROLL_REFINE_MS of stillness; the plates keep the large moving padding for
+        // SCROLL_HOLD_MS (2.5 s). Localized motion (a video, GIF or ad in one area) pads only its
+        // own blocks and never stops the small squares: switching the whole screen dropped every
+        // small-square box next to any animation (less covering than 3.6.2).
+        // Small video movement below the strong threshold gets the big squares analysed at once.
         val smallMotion = !changeDetector.lastFrameBlank &&
             changeDetector.lastChangedShare >= SMALL_MOTION_SHARE &&
             changeScore >= SMALL_MOTION_MIN_SCORE
-        val anyMotion = !changeDetector.lastFrameBlank && hasMotionForBigShield(
-            broadScroll = changeDetector.lastFrameBroadScroll,
-            strongBlockMask = changeDetector.lastStrongBlockMask,
-            changedShare = changeDetector.lastChangedShare,
-            score = changeScore
-        )
-        val prevMotionAtMs = lastMotionAtMs
-        val continuousMotion = anyMotion && motionOn && prevMotionAtMs != 0L && nowMs - prevMotionAtMs <= CONTINUOUS_CUT_MS
         if (smallMotion && !changeDetector.lastFrameChangedStrongly) {
             spatialDetector.markBigSquaresDirty()
         }
-
-        var modeRefined = false
-        if (changeDetector.lastFrameBlank) {
-            scrollModeActive = false
-            activeMovingBlockMask = 0L
-        } else if (anyMotion) {
-            scrollModeActive = true
-            lastMotionAtMs = nowMs
-            if (changeDetector.lastFrameBroadScroll) lastBroadScrollAtMs = nowMs
-            activeMovingBlockMask = -1L
-        } else if (scrollModeActive && nowMs - lastMotionAtMs >= SCROLL_HOLD_MS) {
-            scrollModeActive = false
-            activeMovingBlockMask = 0L
-            modeRefined = true
-            spatialDetector.markSmallSquaresDirty()
-        }
+        val modeRefined = motionLatch.update(
+            nowMs = nowMs,
+            blank = changeDetector.lastFrameBlank,
+            broad = changeDetector.lastFrameBroadScroll,
+            strongMask = changeDetector.lastStrongBlockMask,
+            continuousWindowMs = if (motionOn) CONTINUOUS_CUT_MS else 0L
+        )
+        if (motionLatch.smallSquaresDue) spatialDetector.markSmallSquaresDirty()
 
         // 3.6.2 / 3.6.3: only prioritise the incoming scroll edge during an active broad scroll.
         spatialDetector.incomingEdge = if (motionOn && scrollModeActive &&
             nowMs - lastTranslationAtMs < INCOMING_EDGE_HOLD_MS &&
-            nowMs - lastBroadScrollAtMs < INCOMING_EDGE_HOLD_MS
+            nowMs - motionLatch.lastBroadAtMs < INCOMING_EDGE_HOLD_MS
         ) {
             incomingEdge(lastTranslationDy, frameBitmap.height >= frameBitmap.width)
         } else {
@@ -455,7 +432,7 @@ class SafetyCascadeEngine(
                     detections = lastDetections,
                     totalLatencyMs = 0,
                     scrollMode = scrollModeActive,
-                    movingBlockMask = if (scrollModeActive) -1L else activeMovingBlockMask
+                    movingBlockMask = motionLatch.movingBlockMask
                 )
             }
             // Static for too long: fall through to a forced full scan below
@@ -499,11 +476,15 @@ class SafetyCascadeEngine(
         } else if (sceneCut) {
             spatialDetector.onSceneCut(keepBriefly = continuousCut)
         }
-        // Continuous video motion (cut-after-cut OR frame-after-frame localized/small video motion)
-        // holds active plates under black up to MOTION_HOLD_MS instead of letting the moving video
-        // background break the ring and flicker the shield.
-        if (continuousCut || (continuousMotion && !hardCut && !translated)) {
+        // Continuous video motion holds active plates under black up to MOTION_HOLD_MS instead of
+        // letting the moving background break the ring and flicker the shield. A cut after a cut
+        // or continuous broad motion moves the whole screen: every box. Continuous localized
+        // motion: only the boxes whose ring touches the moving blocks (3.6.3 fix; marking every
+        // box capped still plates far from the animation at 1.5 s).
+        if (continuousCut || (motionLatch.continuousBroad && !hardCut && !translated)) {
             memory.markMoved()
+        } else if (motionOn && motionLatch.continuousLocalMask != 0L && !hardCut && !translated) {
+            memory.markMovedIn(motionLatch.continuousLocalMask)
         }
         val spatialResult = spatialDetector.detect(frameBitmap, mapping, scrollMode = scrollModeActive)
         // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
@@ -569,7 +550,7 @@ class SafetyCascadeEngine(
             inferenceFailed = spatialResult.inferenceFailed,
             sceneCut = sceneCut,
             scrollMode = scrollModeActive,
-            movingBlockMask = if (scrollModeActive) -1L else activeMovingBlockMask,
+            movingBlockMask = motionLatch.movingBlockMask,
             modeRefined = modeRefined,
             motionLeadY = if (translated) motionLead(velocityPerMs, totalLatency) else 0f
         )
@@ -584,17 +565,13 @@ class SafetyCascadeEngine(
 
     /** 3.5.8: scroll or video motion is latched and must run a settle refinement into small boxes. */
     val scrollRefinePending: Boolean
-        get() = scrollModeActive || activeMovingBlockMask != 0L
+        get() = motionLatch.refinePending
 
     /**
-     * 3.6.3: milliseconds remaining until the 2.5 s stillness hold ([SCROLL_HOLD_MS]) elapses and
-     * big shields refine down into crisp small stacked boxes.
+     * 3.6.3: milliseconds until the next motion milestone: the small squares' return
+     * ([SCROLL_REFINE_MS]) or the end of the large padding ([SCROLL_HOLD_MS]).
      */
-    fun refineDelayMs(nowMs: Long = System.currentTimeMillis()): Long {
-        if (!scrollRefinePending) return 0L
-        val remaining = SCROLL_HOLD_MS - (nowMs - lastMotionAtMs)
-        return (remaining + 20L).coerceIn(20L, SCROLL_HOLD_MS + 20L)
-    }
+    fun refineDelayMs(nowMs: Long = System.currentTimeMillis()): Long = motionLatch.refineDelayMs(nowMs)
 
     /** 3.6.0: either unscanned squares remain or a weak box is waiting for its second look. */
     val needsFollowUp: Boolean get() = sweepPending || spatialDetector.pendingConfirmation

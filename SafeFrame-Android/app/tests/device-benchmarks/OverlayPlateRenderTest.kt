@@ -47,9 +47,30 @@ class OverlayPlateRenderTest {
         val h = dm.heightPixels
         val box = Rect(w / 4, h / 3, w * 3 / 4, h * 2 / 3)
 
+        // A white backdrop first, so a dark launcher or wallpaper can never pass for the plate.
+        val wm = context.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+        var backdrop: android.view.View? = null
+        instrumentation.runOnMainSync {
+            backdrop = android.view.View(context).apply { setBackgroundColor(Color.WHITE) }
+            wm.addView(
+                backdrop,
+                android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    android.graphics.PixelFormat.OPAQUE
+                )
+            )
+        }
+        SystemClock.sleep(800)
+
         val manager = SafetyOverlayManager(context)
         manager.attach()
         val before = instrumentation.uiAutomation.takeScreenshot()
+        val darkBefore = before?.let { darkShare(it, box) } ?: -1f
+        assertTrue("backdrop not shown: the box is already ${(darkBefore * 100).toInt()} % dark", darkBefore in 0f..0.1f)
         val startMs = SystemClock.elapsedRealtime()
         // Keep feeding the mask like the frame loop does, so the plate never expires mid-check.
         var darkShare = 0f
@@ -67,9 +88,10 @@ class OverlayPlateRenderTest {
                 break
             }
         }
-        Log.i(tag, "screen ${w}x$h box $box darkBefore=${before?.let { darkShare(it, box) }} darkAfter=$darkShare shownAfterMs=$shownAfterMs")
+        Log.i(tag, "screen ${w}x$h box $box darkBefore=$darkBefore darkAfter=$darkShare shownAfterMs=$shownAfterMs")
         manager.dismissAllOverlays()
         manager.detach()
+        instrumentation.runOnMainSync { backdrop?.let { runCatching { wm.removeView(it) } } }
         assertTrue("plate not visible: only ${(darkShare * 100).toInt()} % of the box is dark", darkShare >= 0.7f)
     }
 
