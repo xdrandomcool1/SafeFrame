@@ -1,0 +1,90 @@
+# SafeFrame Android on a real Android emulator (x86_64, KVM on the GitHub runner): installs the
+# debug APK, checks a cold start, and runs the device tests in app/tests/device-benchmarks
+# (OverlayPlateRenderTest: a mask must become a black plate on screen; OrtEpBenchTest: ONNX
+# Runtime timings). No signing, no secrets, no relay (local.properties does not exist here).
+name: Android emulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "SafeFrame-Android/**"
+      - ".github/workflows/android-emulator.yml"
+      - ".github/scripts/emulator-smoke.sh"
+
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    defaults:
+      run:
+        working-directory: SafeFrame-Android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Rust toolchain and Android targets
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - name: Host JNI library
+        working-directory: SafeFrame-Android/rust-core
+        run: cargo build --release --lib
+
+      - name: Build debug APK and device-test APK
+        run: |
+          chmod +x gradlew
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PrequireRust=true \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          OUT: ${{ runner.temp }}/emulator-out-${{ matrix.api }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: SafeFrame-Android
+          script: bash ../.github/scripts/emulator-smoke.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-api${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/emulator-out-${{ matrix.api }}
+            SafeFrame-Android/app/build/reports/androidTests
+            SafeFrame-Android/app/build/outputs/androidTest-results
+          if-no-files-found: warn
