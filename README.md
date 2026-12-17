@@ -68,9 +68,9 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.4` (`versionCode 92`). Részletek: [docs/changelogs/android/v3.6.4.md](docs/changelogs/android/v3.6.4.md).
+- **Android alkalmazás:** `3.6.4` (`versionCode 92`). Részletek: [docs/changelogs/android/v3.6.4.md](docs/changelogs/android/v3.6.4.md), letöltés: [GitHub release v3.6.4](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.6.4).
   - 3.6.4: ha a takarás körül videó megy, a fekete takarás nem villog, hanem legfeljebb 6 másodpercig a helyén marad; görgetésnél, lapozásnál vagy egész képernyős váltásnál nem tart tovább, ott a takarás a korábbiak szerint azonnal követi vagy elengedi a tartalmat.
-  - [3.6.3](docs/changelogs/android/v3.6.3.md): görgetésnél és lapozásnál azonnal nagyobb fekete takarások védenek, egy videó vagy animáció pedig csak a saját környékét takarja nagyobb margóval, a kép többi részén a pontos kis takarások maradnak; mozgás után 0,3 másodperccel újra a nyolc kis négyzet keres, a takarások 2,5 másodperc mozdulatlanság után szűkülnek a pontos méretre; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
+  - [3.6.3](docs/changelogs/android/v3.6.3.md) (külön kiadás nélkül, a 3.6.4 tartalmazza): görgetésnél és lapozásnál azonnal nagyobb fekete takarások védenek, egy videó vagy animáció pedig csak a saját környékét takarja nagyobb margóval, a kép többi részén a pontos kis takarások maradnak; mozgás után 0,3 másodperccel újra a nyolc kis négyzet keres, a takarások 2,5 másodperc mozdulatlanság után szűkülnek a pontos méretre; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
   - [3.6.2](docs/changelogs/android/v3.6.2.md): görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
   - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
   - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.
@@ -174,7 +174,7 @@ A `-PrequireRust=true` nélkül, hiányzó Rust-eszközök esetén az alkalmazá
 
 ## Kipróbálás
 
-A [safeframe.csg.technology](https://safeframe.csg.technology) oldalon letölthető a legfrissebb Android alkalmazás, a [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo) oldalon pedig a gyerek és a szülő telefonja böngészőben, telepítés nélkül kipróbálható. A demó szimuláció: nem fut benne modell, és nem küld hálózati kérést.
+A [safeframe.csg.technology](https://safeframe.csg.technology) oldalon letölthető a relén mindenkinek kiadott Android alkalmazás, a legújabb verzió APK-i (a még ki nem adottak is) a [GitHub Releases](https://github.com/xdrandomcool1/SafeFrame/releases) oldalon vannak, a [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo) oldalon pedig a gyerek és a szülő telefonja böngészőben, telepítés nélkül kipróbálható. A demó szimuláció: nem fut benne modell, és nem küld hálózati kérést.
 
 ## Rendszerkövetelmények
 
