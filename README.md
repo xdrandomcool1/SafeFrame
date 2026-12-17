@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.3-blue.svg?style=flat)](docs/changelogs/android/v3.6.3.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.6.4-blue.svg?style=flat)](docs/changelogs/android/v3.6.4.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -68,8 +68,9 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.6.3` (`versionCode 91`). Részletek: [docs/changelogs/android/v3.6.3.md](docs/changelogs/android/v3.6.3.md).
-  - 3.6.3: görgetésnél és lapozásnál azonnal nagyobb fekete takarások védenek, egy videó vagy animáció pedig csak a saját környékét takarja nagyobb margóval, a kép többi részén a pontos kis takarások maradnak; mozgás után 0,3 másodperccel újra a nyolc kis négyzet keres, a takarások 2,5 másodperc mozdulatlanság után szűkülnek a pontos méretre; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
+- **Android alkalmazás:** `3.6.4` (`versionCode 92`). Részletek: [docs/changelogs/android/v3.6.4.md](docs/changelogs/android/v3.6.4.md).
+  - 3.6.4: ha a takarás körül videó megy, a fekete takarás nem villog, hanem legfeljebb 6 másodpercig a helyén marad; görgetésnél, lapozásnál vagy egész képernyős váltásnál nem tart tovább, ott a takarás a korábbiak szerint azonnal követi vagy elengedi a tartalmat.
+  - [3.6.3](docs/changelogs/android/v3.6.3.md): görgetésnél és lapozásnál azonnal nagyobb fekete takarások védenek, egy videó vagy animáció pedig csak a saját környékét takarja nagyobb margóval, a kép többi részén a pontos kis takarások maradnak; mozgás után 0,3 másodperccel újra a nyolc kis négyzet keres, a takarások 2,5 másodperc mozdulatlanság után szűkülnek a pontos méretre; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
   - [3.6.2](docs/changelogs/android/v3.6.2.md): görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
   - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
   - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.

@@ -45,10 +45,6 @@ class MotionModeLatch {
     var continuousBroad = false
         private set
 
-    /** Set by [update]: this frame's localized blocks when they continue earlier local motion, else 0. */
-    var continuousLocalMask = 0L
-        private set
-
     /** Set by [update]: the 8 small squares must be swept again now. */
     var smallSquaresDue = false
         private set
@@ -65,7 +61,6 @@ class MotionModeLatch {
      */
     fun update(nowMs: Long, blank: Boolean, broad: Boolean, strongMask: Long, continuousWindowMs: Long): Boolean {
         continuousBroad = false
-        continuousLocalMask = 0L
         smallSquaresDue = false
         if (blank) {
             scrollMode = false
@@ -91,9 +86,6 @@ class MotionModeLatch {
             }
         }
         if (!broad && strongMask != 0L) {
-            if (continuousWindowMs > 0L && lastLocalAtMs != 0L && nowMs - lastLocalAtMs <= continuousWindowMs) {
-                continuousLocalMask = strongMask
-            }
             localMask = localMask or strongMask
             lastLocalAtMs = nowMs
         } else if (localMask != 0L && nowMs - lastLocalAtMs >= HOLD_MS) {
@@ -121,7 +113,6 @@ class MotionModeLatch {
         lastBroadAtMs = 0L
         lastLocalAtMs = 0L
         continuousBroad = false
-        continuousLocalMask = 0L
         smallSquaresDue = false
     }
 }

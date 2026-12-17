@@ -159,10 +159,9 @@ class ScrollAndVideoMotionTest {
         assertTrue(!latch.scrollMode)
         assertTrue(!latch.shieldHold)
         assertEquals(videoBlock, latch.movingBlockMask)
-        assertEquals(0L, latch.continuousLocalMask)
-        // The next frame continues the same local motion: only that block counts as moved.
+        // The next frame continues the same local motion: still only that block, never broad.
         latch.update(T + 100, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400)
-        assertEquals(videoBlock, latch.continuousLocalMask)
+        assertEquals(videoBlock, latch.movingBlockMask)
         assertTrue(!latch.continuousBroad)
         assertTrue(!latch.scrollMode)
         // 2.5 s after the animation stops the padding ends and the small squares are swept again.
@@ -219,24 +218,72 @@ class ScrollAndVideoMotionTest {
         assertEquals(0L, latch.movingBlockMask)
     }
 
+    // ------------------------------------------- 3.6.4: video hold (ring moving in place)
+
+    /** A ring whose luma the test sets per analysis. */
+    private class TestRing(var luma: Int = 100) : PlateMemory.RingSampler {
+        override fun sample(box: RectF, out: IntArray): Boolean { out.fill(luma); return true }
+    }
+
+    private val black = { _: RectF -> 1f }
+
     @Test
-    fun localizedMotionMarksOnlyThePlatesNextToIt() {
+    fun aVideoPlayingAroundThePlateHoldsItUpToVideoHoldMs() {
         val m = PlateMemory()
-        val steadyRing = PlateMemory.RingSampler { _, out -> out.fill(100); true }
-        val black = { _: RectF -> 1f }
-        val far = DetectedObject(SafetyCategory.NUDITY, 0.8f, rect(0.05f, 0.05f, 0.15f, 0.15f), 3)
-        val near = DetectedObject(SafetyCategory.NUDITY, 0.8f, rect(0.70f, 0.70f, 0.80f, 0.80f), 3)
-        m.merge(listOf(far, near), 0, sceneCut = false, ring = steadyRing, blackShare = black)
-        m.markMovedIn(1L shl (6 * 8 + 6)) // a video in block (row 6, col 6) next to `near`
-        val held = m.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, ring = steadyRing, blackShare = black)
-        // The still plate far from the video keeps its ring-verified hold; the one beside it is capped.
-        assertEquals(1, held.size)
-        assertEquals(0.05f, held[0].boundingBox.left, 1e-6f)
-        // An all-moving mask is the old markMoved(): both capped.
-        val m2 = PlateMemory()
-        m2.merge(listOf(far, near), 0, sceneCut = false, ring = steadyRing, blackShare = black)
-        m2.markMovedIn(-1L)
-        assertEquals(0, m2.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, ring = steadyRing, blackShare = black).size)
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        // First held analysis: the ring baseline is taken.
+        assertEquals(1, m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // The video keeps changing the ring on every analysis: the plate stays (the old rule
+        // released it at the first change).
+        var t = T + 400
+        while (t < T + PlateMemory.VIDEO_HOLD_MS) {
+            ring.luma += 30
+            assertEquals("held at +${t - T} ms", 1, m.merge(emptyList(), t, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+            t += 200
+        }
+        // VIDEO_HOLD_MS after the model last saw it the plate comes down, so the model looks again.
+        ring.luma += 30
+        assertEquals(0, m.merge(emptyList(), T + PlateMemory.VIDEO_HOLD_MS, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+    }
+
+    @Test
+    fun aScrollOrScreenWideChangeNeverGetsTheVideoHold() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = false, blackShare = black)
+        assertEquals(1, m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = false, blackShare = black).size)
+        // Not a video frame (scroll measured, broad change or scene cut): a changed ring releases at once.
+        ring.luma = 160
+        assertEquals(0, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = false, blackShare = black).size)
+    }
+
+    @Test
+    fun contentThatChangedOnceAndStoppedIsReleasedOneLookLater() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        // A carousel swap: the ring changes once ...
+        ring.luma = 180
+        assertEquals(1, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // ... and then stays: it was replaced, not playing. The plate comes down.
+        assertEquals(0, m.merge(emptyList(), T + 600, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+    }
+
+    @Test
+    fun aVideoThatPausesKeepsTheOrdinaryStillHold() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        ring.luma = 140
+        assertEquals(1, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // Paused back on a frame like the one the hold began with: the ring matches its baseline,
+        // so the ordinary still hold applies again (refreshed, far past VIDEO_HOLD_MS).
+        ring.luma = 100
+        assertEquals(1, m.merge(emptyList(), T + 600, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        assertEquals(1, m.merge(emptyList(), T + 20_000, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
     }
 
     @Test

@@ -476,16 +476,16 @@ class SafetyCascadeEngine(
         } else if (sceneCut) {
             spatialDetector.onSceneCut(keepBriefly = continuousCut)
         }
-        // Continuous video motion holds active plates under black up to MOTION_HOLD_MS instead of
-        // letting the moving background break the ring and flicker the shield. A cut after a cut
-        // or continuous broad motion moves the whole screen: every box. Continuous localized
-        // motion: only the boxes whose ring touches the moving blocks (3.6.3 fix; marking every
-        // box capped still plates far from the animation at 1.5 s).
+        // Continuous screen-wide motion (a cut after a cut, continuous broad motion) holds every
+        // box under black up to MOTION_HOLD_MS: it may be a scroll the row profile could not
+        // measure, so nothing is held longer. Localized motion is left to each plate's own ring
+        // (3.6.4, owner's request): a ring that keeps moving in place while nothing scrolls is a
+        // video playing around the covered spot and holds its plate up to VIDEO_HOLD_MS.
         if (continuousCut || (motionLatch.continuousBroad && !hardCut && !translated)) {
             memory.markMoved()
-        } else if (motionOn && motionLatch.continuousLocalMask != 0L && !hardCut && !translated) {
-            memory.markMovedIn(motionLatch.continuousLocalMask)
         }
+        val videoOk = motionOn && !translated && !sceneCut &&
+            !changeDetector.lastFrameBroadScroll && !motionLatch.continuousBroad
         val spatialResult = spatialDetector.detect(frameBitmap, mapping, scrollMode = scrollModeActive)
         // 2.18.3: boxes the model cannot see because our plate covers them stay masked while the
         // plate is on them, the content around it is unchanged and the hold time has not passed
@@ -504,7 +504,8 @@ class SafetyCascadeEngine(
                     memory.merge(
                         spatialResult.detections, System.currentTimeMillis(), hardCut && !continuousCut,
                         holdMaxMs = tuning.holdMaxMs, ringTolerance = tuning.ringTolerance,
-                        ring = ringSampler, plateLookup = plateLookup, blackShare = blackSampler
+                        ring = ringSampler, plateLookup = plateLookup, videoOk = videoOk,
+                        blackShare = blackSampler
                     )
                 } finally {
                     sampleFrame = null

@@ -833,9 +833,9 @@ rule, skin rule, model or wire change.
     snap threshold (24 px, keeping `< 6 px` still deadband).
   - Continuous video motion within `CONTINUOUS_CUT_MS` marks `PlateMemory` entries moved so moving
     video backgrounds don't break the ring and flash big shields: back-to-back cuts and continuous
-    broad motion mark every entry (`markMoved`), continuous localized motion only the entries whose
-    ring touches the moving blocks (`markMovedIn`, `MOVED_RING_MARGIN` one block). Shifted entries
-    ignore the ring and expire strictly at `MOTION_HOLD_MS`.
+    broad motion mark every entry (`markMoved`). Shifted entries ignore the ring and expire strictly
+    at `MOTION_HOLD_MS`. (3.6.3 also had a block-based `markMovedIn` for localized motion; 3.6.4
+    replaced it with the per-plate video hold, §37.)
 - **Still-screen anti-flicker & accurate placement** (`RememberCoveredPlates.kt`,
   `ScreenContentDetector.kt`, `EstimateScrollMotion.kt`, `ProcessCapturedScreenFrames.kt`,
   `ScreenCaptureService.kt`, `BlackOverlayWindowManager.kt`):
@@ -851,3 +851,28 @@ rule, skin rule, model or wire change.
     `Display.getRealSize`), and overlay plates use `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` (API 30+)
     and `Gravity.TOP or Gravity.LEFT`.
 - Tests: `ScrollAndVideoMotionTest`, `StillScreenHoldTest` (+6 new unit tests).
+
+## 37. Video hold around a covered spot (v3.6.4)
+
+Owner's request (2026-12-17): when a video plays around a covered spot, the plate must not flicker;
+it should stay longer, but only when it is surely the same video playing and not a scroll.
+Full list: docs/changelogs/android/v3.6.4.md. `versionCode 92` (Wear `1092`). No threshold, mask
+rule, model, frame-rate or wire change.
+
+- `PlateMemory` (`RememberCoveredPlates.kt`) keeps, per held box, the previous ring reading
+  (`prevRing`, the 24 luma samples just outside the plate at `RING_GAP` = 1.2 % of the frame) besides
+  the baseline. `checkRing` returns `RING_MOVING` when the ring differs from the baseline **and**
+  from the previous reading (or the previous one is older than `VIDEO_GAP_MS`, 1 s): the plate is
+  held up to `VIDEO_HOLD_MS` (6 s, capped by `holdMaxMs`) after the model last saw the box, never
+  extending `confirmedAt`. Changed against the baseline but not against the previous reading = the
+  content was replaced and stopped (carousel swap, page change) -> `RING_CHANGED`, released, one
+  analysis later than before. Back at the baseline -> the ordinary still hold.
+- Only on frames where `videoOk` (`ScreenAnalysisCoordinator`): motion rules on, no measured scroll
+  (`translationDy == 0`), no scene cut, not `lastFrameBroadScroll`, not `motionLatch.continuousBroad`.
+  Otherwise a changed ring releases the plate as before, and screen-wide continuous motion still
+  marks every box moved (1.5 s), because it may be a scroll the row profile could not measure.
+  A measured scroll moves the boxes (`shift`) and resets their motion state.
+- Replaces 3.6.3's `markMovedIn` (8x8 block mask, one block of margin, 1.5 s cap) and
+  `MotionModeLatch.continuousLocalMask`.
+- Tests: `ScrollAndVideoMotionTest` (video held to 6 s, scroll never held, change-then-stop released
+  one look later, paused video keeps the still hold).
