@@ -44,6 +44,15 @@ class PlateMemory {
          */
         const val MOTION_HOLD_MS = 1_500L
         /**
+         * 3.6.4 (owner's request 2026-12-17): video hold. When the ring just outside a held plate
+         * keeps moving from one analysis to the next while nothing scrolls (a video playing
+         * around the covered spot), the plate stays this long after the model last saw the box,
+         * instead of coming down at the first ring change and flashing the video through.
+         */
+        const val VIDEO_HOLD_MS = 6_000L
+        /** Two ring readings further apart than this are not one continuous motion. */
+        const val VIDEO_GAP_MS = 1_000L
+        /**
          * 3.6.3: brief grace before a brand-new, unmoved plate has been seen black in VirtualDisplay
          * (WindowManager.addView + SurfaceFlinger take 1–3 vsyncs). Prevents evicting a newly placed
          * small plate before it renders, which otherwise caused a one-time flash when grace drained.
@@ -67,6 +76,8 @@ class PlateMemory {
         private const val RING_VERIFIED_STILL = 0
         private const val RING_INCONCLUSIVE = 1
         private const val RING_CHANGED = 2
+        /** 3.6.4: changed against the baseline and still moving frame to frame (a playing video). */
+        private const val RING_MOVING = 3
 
         /** Classes whose new boxes may wait for a second look (covered parts, male chest, belly). */
         fun confirmable(cls: Int): Boolean = cls == 0 || cls == 15 || cls == 16 || cls == 17 || cls == 5 || cls == 13
@@ -119,6 +130,14 @@ class PlateMemory {
         var seenBlack = false
         /** 3.6.2: moved with a scroll since the model last saw it ([MOTION_HOLD_MS] applies). */
         var shifted = false
+        /** 3.6.4: the previous ring reading (frame-to-frame motion, see [VIDEO_HOLD_MS]). */
+        val prevRing = IntArray(RING_SAMPLES)
+        var prevRingValid = false
+        var prevRingAt = 0L
+
+        fun resetMotion() {
+            prevRingValid = false
+        }
     }
 
     private val entries = ArrayList<Entry>(MAX_ENTRIES)
@@ -146,6 +165,7 @@ class PlateMemory {
         for (e in entries) {
             e.ringValid = false
             e.hasRingPlate = false
+            e.resetMotion()
         }
     }
 
@@ -157,8 +177,8 @@ class PlateMemory {
      */
     @Synchronized
     fun markMoved() {
-        for (e in entries) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
-        for (e in pending) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false }
+        for (e in entries) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false; e.resetMotion() }
+        for (e in pending) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false; e.resetMotion() }
     }
 
     /** The content moved by [dy] (share of the frame height, positive = down). */
@@ -176,6 +196,7 @@ class PlateMemory {
                 e.ringValid = false
                 e.hasRingPlate = false
                 e.shifted = true
+                e.resetMotion()
             }
         }
     }
@@ -184,7 +205,10 @@ class PlateMemory {
      * After one analysis: [detected] is what the model masked on this frame. Returns what to mask:
      * the confirmed new detections plus the remembered boxes that still qualify (see class doc).
      * [blackShare] answers the share of black samples inside a frame-normalized box; [ring] (null
-     * = no ring rule, as in 2.6.0) samples the content around the box's plate.
+     * = no ring rule, as in 2.6.0) samples the content around the box's plate. [videoOk] (3.6.4)
+     * says this frame can be a video playing in place: no scroll was measured, the change is not
+     * screen-wide and no scene cut happened. Only then may a ring that keeps moving hold its
+     * plate for [VIDEO_HOLD_MS]; on any other frame a changed ring releases it as before.
      */
     @Synchronized
     fun merge(
@@ -196,6 +220,7 @@ class PlateMemory {
         ringTolerance: Int = RING_TOLERANCE,
         ring: RingSampler? = null,
         plateLookup: PlateLookup? = null,
+        videoOk: Boolean = false,
         blackShare: (RectF) -> Float
     ): List<DetectedObject> {
         if (sceneCut) {
@@ -220,6 +245,7 @@ class PlateMemory {
                 entries[i].hasRingPlate = false
                 entries[i].seenBlack = false
                 entries[i].shifted = false
+                entries[i].resetMotion()
                 out.add(d)
                 continue
             }
@@ -266,11 +292,15 @@ class PlateMemory {
                     val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
                     if (blackOk) {
                         e.seenBlack = true
-                        val ringState = checkRing(e, ring, plateLookup, ringTolerance)
+                        val ringState = checkRing(e, ring, plateLookup, ringTolerance, now, videoOk)
                         if (ringState == RING_VERIFIED_STILL) {
                             e.confirmedAt = now
                             out.add(e.obj)
                         } else if (ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
+                            out.add(e.obj)
+                        } else if (ringState == RING_MOVING && now - e.confirmedAt < minOf(VIDEO_HOLD_MS, holdMaxMs)) {
+                            // 3.6.4: the content around the plate keeps moving in place (a video):
+                            // hold instead of flashing it through; never extends confirmedAt.
                             out.add(e.obj)
                         } else {
                             entries.removeAt(k)
@@ -293,9 +323,20 @@ class PlateMemory {
      *   (direct proof the surrounding content has not moved).
      * - [RING_INCONCLUSIVE]: no ring sampler, first capture, plate resized/settled, no plate, or too
      *   few readable samples (fall back to the black check bounded by `holdMaxMs`).
+     * - [RING_MOVING] (3.6.4, only when [videoOk]): changed against the baseline, but also against
+     *   the previous reading, so it is still moving (or this is the first reading after a long gap):
+     *   a video playing in place -> hold up to [VIDEO_HOLD_MS]. A ring that changed and then stopped
+     *   in a new state (carousel swap, page change) is [RING_CHANGED] one analysis later.
      * - [RING_CHANGED]: surrounding content changed -> release the plate at once.
      */
-    private fun checkRing(e: Entry, ring: RingSampler?, plateLookup: PlateLookup?, tolerance: Int): Int {
+    private fun checkRing(
+        e: Entry,
+        ring: RingSampler?,
+        plateLookup: PlateLookup?,
+        tolerance: Int,
+        now: Long,
+        videoOk: Boolean
+    ): Int {
         if (ring == null) return RING_INCONCLUSIVE
         val hasCurPlate = plateLookup != null && plateLookup.rectOf(e.obj.boundingBox, curPlate)
         if (!e.ringValid) {
@@ -305,6 +346,7 @@ class PlateMemory {
             } else {
                 e.hasRingPlate = false
             }
+            rememberReading(e, e.ring, now, e.ringValid)
             return RING_INCONCLUSIVE
         }
         if (hasCurPlate && e.hasRingPlate && plateResizedOrMoved(e, curPlate)) {
@@ -313,15 +355,31 @@ class PlateMemory {
             // two different screen edges and flashing the plate off.
             e.ringValid = ring.sample(e.obj.boundingBox, e.ring)
             if (e.ringValid) saveRingPlate(e, curPlate) else e.hasRingPlate = false
+            rememberReading(e, e.ring, now, e.ringValid)
             return RING_INCONCLUSIVE
         }
         if (!ring.sample(e.obj.boundingBox, ringNow)) return RING_INCONCLUSIVE
         val d = ringDistance(e.ring, ringNow)
-        return when {
+        // 3.6.4: frame-to-frame motion of the ring (against the previous reading, not the baseline).
+        val step = if (e.prevRingValid && now - e.prevRingAt <= VIDEO_GAP_MS) ringDistance(e.prevRing, ringNow) else -1f
+        val state = when {
             d < 0f -> RING_INCONCLUSIVE
             d <= tolerance -> RING_VERIFIED_STILL
+            !videoOk -> RING_CHANGED
+            // Still moving, or the first reading after a gap: one more look decides.
+            step > tolerance || step < 0f -> RING_MOVING
+            // Changed and then stopped in a new state: the content was replaced, not playing.
             else -> RING_CHANGED
         }
+        rememberReading(e, ringNow, now, true)
+        return state
+    }
+
+    private fun rememberReading(e: Entry, reading: IntArray, now: Long, valid: Boolean) {
+        if (!valid) { e.prevRingValid = false; return }
+        System.arraycopy(reading, 0, e.prevRing, 0, RING_SAMPLES)
+        e.prevRingValid = true
+        e.prevRingAt = now
     }
 
     private fun saveRingPlate(e: Entry, rect: FloatArray) {

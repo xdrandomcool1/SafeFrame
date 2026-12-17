@@ -6,6 +6,7 @@ import com.childsafety.engine.ai.DetectedObject
 import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.ai.GridRegions
 import com.childsafety.engine.ai.GridSweep
+import com.childsafety.engine.ai.MotionModeLatch
 import com.childsafety.engine.ai.PlateMemory
 import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.ai.rect
@@ -144,21 +145,145 @@ class ScrollAndVideoMotionTest {
         assertTrue(DetectionTuning(motion = 7).clamped().motionOn)
     }
 
+    // ------------------------------------------- 3.6.3 fix: motion state (MotionModeLatch)
+
+    /** A realistic clock: 0 is the latch's "never" marker, as in the live code. */
+    private val T = 10_000L
+
     @Test
-    fun smallVideoMotionTriggersBigShieldWhileJitterAndLiftedPlateDoNot() {
+    fun localizedMotionNeverSwitchesTheWholeScreenToBigSquares() {
+        val latch = MotionModeLatch()
+        val videoBlock = 1L shl (6 * 8 + 6)
+        assertTrue(!latch.update(T + 0, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400))
+        // The small squares keep running; only the video's own block gets the moving padding.
+        assertTrue(!latch.scrollMode)
+        assertTrue(!latch.shieldHold)
+        assertEquals(videoBlock, latch.movingBlockMask)
+        // The next frame continues the same local motion: still only that block, never broad.
+        latch.update(T + 100, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400)
+        assertEquals(videoBlock, latch.movingBlockMask)
+        assertTrue(!latch.continuousBroad)
+        assertTrue(!latch.scrollMode)
+        // 2.5 s after the animation stops the padding ends and the small squares are swept again.
+        assertTrue(!latch.update(T + 2_000, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertEquals(videoBlock, latch.movingBlockMask)
+        assertTrue(latch.update(T + 100 + MotionModeLatch.HOLD_MS, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertEquals(0L, latch.movingBlockMask)
+        assertTrue(latch.smallSquaresDue)
+        assertTrue(!latch.refinePending)
+    }
+
+    @Test
+    fun broadScrollBringsTheSmallSquaresBackAfter320msAndKeepsThePaddingFor2500ms() {
+        assertEquals(320L, SafetyCascadeEngine.SCROLL_REFINE_MS)
         assertEquals(2_500L, SafetyCascadeEngine.SCROLL_HOLD_MS)
-        // Broad scroll triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(true, 0L, 0.40f, 8f))
-        // Localized strong video movement (single block) triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 1L, 0.02f, 4f))
-        // Small video movement below skipThreshold (2.5) triggers big shields.
-        assertTrue(SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0.05f, 1.6f))
-        // +1 luma compression jitter across the screen must NOT trigger big shields.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 1.0f, 1.0f))
-        // Shrinking/lifted plate rim (high lastScore, zero open motion changedShare) must NOT trigger.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 120f))
-        // Completely still screen must NOT trigger.
-        assertTrue(!SafetyCascadeEngine.hasMotionForBigShield(false, 0L, 0f, 0f))
+        val latch = MotionModeLatch()
+        latch.update(T + 0, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(latch.scrollMode && latch.shieldHold)
+        assertEquals(-1L, latch.movingBlockMask)
+        // Still within the refine time: big squares only; the follow-up wakes at 320 ms.
+        assertTrue(!latch.update(T + 200, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(latch.scrollMode)
+        assertEquals(140L, latch.refineDelayMs(T + 200))
+        // 320 ms of stillness: the small squares run again (precise pass), the padding stays large.
+        assertTrue(latch.update(T + 320, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(!latch.scrollMode)
+        assertTrue(latch.smallSquaresDue)
+        assertTrue(latch.shieldHold)
+        assertEquals(-1L, latch.movingBlockMask)
+        assertEquals(MotionModeLatch.HOLD_MS - 320 + 20, latch.refineDelayMs(T + 320))
+        // 2.5 s: the plates may shrink to the precise boxes.
+        assertTrue(latch.update(T + MotionModeLatch.HOLD_MS, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
+        assertTrue(!latch.shieldHold)
+        assertEquals(0L, latch.movingBlockMask)
+        assertTrue(!latch.refinePending)
+        assertEquals(0L, latch.refineDelayMs(T + MotionModeLatch.HOLD_MS))
+    }
+
+    @Test
+    fun continuousBroadMotionAndBlankFrames() {
+        val latch = MotionModeLatch()
+        latch.update(T + 0, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(!latch.continuousBroad)
+        latch.update(T + 300, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(latch.continuousBroad)
+        latch.update(T + 800, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
+        assertTrue(!latch.continuousBroad)
+        // Motion off (window 0): never continuous.
+        latch.update(T + 900, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 0)
+        assertTrue(!latch.continuousBroad)
+        // A blank frame ends every mode.
+        latch.update(T + 1_000, blank = true, broad = false, strongMask = 0L, continuousWindowMs = 400)
+        assertTrue(!latch.scrollMode && !latch.shieldHold)
+        assertEquals(0L, latch.movingBlockMask)
+    }
+
+    // ------------------------------------------- 3.6.4: video hold (ring moving in place)
+
+    /** A ring whose luma the test sets per analysis. */
+    private class TestRing(var luma: Int = 100) : PlateMemory.RingSampler {
+        override fun sample(box: RectF, out: IntArray): Boolean { out.fill(luma); return true }
+    }
+
+    private val black = { _: RectF -> 1f }
+
+    @Test
+    fun aVideoPlayingAroundThePlateHoldsItUpToVideoHoldMs() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        // First held analysis: the ring baseline is taken.
+        assertEquals(1, m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // The video keeps changing the ring on every analysis: the plate stays (the old rule
+        // released it at the first change).
+        var t = T + 400
+        while (t < T + PlateMemory.VIDEO_HOLD_MS) {
+            ring.luma += 30
+            assertEquals("held at +${t - T} ms", 1, m.merge(emptyList(), t, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+            t += 200
+        }
+        // VIDEO_HOLD_MS after the model last saw it the plate comes down, so the model looks again.
+        ring.luma += 30
+        assertEquals(0, m.merge(emptyList(), T + PlateMemory.VIDEO_HOLD_MS, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+    }
+
+    @Test
+    fun aScrollOrScreenWideChangeNeverGetsTheVideoHold() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = false, blackShare = black)
+        assertEquals(1, m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = false, blackShare = black).size)
+        // Not a video frame (scroll measured, broad change or scene cut): a changed ring releases at once.
+        ring.luma = 160
+        assertEquals(0, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = false, blackShare = black).size)
+    }
+
+    @Test
+    fun contentThatChangedOnceAndStoppedIsReleasedOneLookLater() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        // A carousel swap: the ring changes once ...
+        ring.luma = 180
+        assertEquals(1, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // ... and then stays: it was replaced, not playing. The plate comes down.
+        assertEquals(0, m.merge(emptyList(), T + 600, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+    }
+
+    @Test
+    fun aVideoThatPausesKeepsTheOrdinaryStillHold() {
+        val m = PlateMemory()
+        val ring = TestRing(100)
+        m.merge(listOf(det(0.3f, 0.5f)), T, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        m.merge(emptyList(), T + 200, sceneCut = false, ring = ring, videoOk = true, blackShare = black)
+        ring.luma = 140
+        assertEquals(1, m.merge(emptyList(), T + 400, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        // Paused back on a frame like the one the hold began with: the ring matches its baseline,
+        // so the ordinary still hold applies again (refreshed, far past VIDEO_HOLD_MS).
+        ring.luma = 100
+        assertEquals(1, m.merge(emptyList(), T + 600, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
+        assertEquals(1, m.merge(emptyList(), T + 20_000, sceneCut = false, ring = ring, videoOk = true, blackShare = black).size)
     }
 
     @Test
