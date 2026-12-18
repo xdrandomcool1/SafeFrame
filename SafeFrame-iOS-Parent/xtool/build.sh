@@ -10,7 +10,7 @@
 # folder, and runs `xtool dev build --ipa`. The IPA is UNSIGNED: this script never signs, never
 # logs in to Apple and never installs. Sideloadly / AltStore / SideStore sign it later.
 #
-# Environment: SAFEFRAME_API_BASE_URL (the relay; empty = the app asks on the welcome screen),
+# Environment: SAFEFRAME_API_BASE_URL (the relay; default: the built-in https://safeframe-api.csg.technology),
 # GOOGLE_IOS_CLIENT_ID (1.5.0, the iOS OAuth client for "Belépés Google-lel"; empty = no button),
 # SF_BUILD_NUMBER (CFBundleVersion, default CURRENT_PROJECT_VERSION from project.yml), SF_BUILD_DIR, SF_IPA_OUT (copy the IPA there).
 set -euo pipefail
@@ -22,7 +22,7 @@ CONFIG="${1:-release}"
 VERSION="$(sed -n 's/^ *MARKETING_VERSION: *"\([^"]*\)".*/\1/p' "$SRC/project.yml" | head -1)"
 DEFAULT_BUILD="$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"\([^"]*\)".*/\1/p' "$SRC/project.yml" | head -1)"
 BUILD="${SF_BUILD_NUMBER:-${DEFAULT_BUILD:-1}}"
-API="${SAFEFRAME_API_BASE_URL:-}"
+API="${SAFEFRAME_API_BASE_URL:-https://safeframe-api.csg.technology}"
 GOOGLE="${GOOGLE_IOS_CLIENT_ID:-}"
 [ -n "$VERSION" ] || { echo "MARKETING_VERSION not found in project.yml" >&2; exit 1; }
 

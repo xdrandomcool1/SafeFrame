@@ -128,8 +128,10 @@ struct PrimaryButton: View {
         .disabled(!enabled)
         if surface == .bar {
             button.buttonStyle(.glassProminent)
+                .shadow(color: enabled ? tint.opacity(0.40) : .clear, radius: 16, y: 6)
         } else {
             button.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .shadow(color: enabled ? tint.opacity(0.35) : .clear, radius: 12, y: 5)
         }
     }
 }
@@ -217,7 +219,10 @@ struct TimeRing<Content: View>: View {
     var body: some View {
         let target = min(max(progress, 0), 1)
         let arc: Color = progress >= 1 ? ink.serious : target >= 0.9 ? ink.attention : SfPalette.terra
-        let line = size * 0.07
+        // 2.0: the arc deepens from a warm sand tail to its colour at the head, and the lamp glows.
+        let tail: Color = progress >= 1 ? arc.opacity(0.55) : SfPalette.sandLight
+        let line = size * 0.075
+        let radius = size / 2 - size * 0.08
         ZStack {
             ForEach(0..<12, id: \.self) { i in
                 Capsule().fill(ink.primary.opacity(i % 3 == 0 ? 0.30 : 0.14)).frame(width: 1.5, height: size * 0.035)
@@ -225,12 +230,17 @@ struct TimeRing<Content: View>: View {
             }
             Circle().stroke(ink.track, lineWidth: line).padding(size * 0.08)
             Circle().trim(from: 0, to: shown)
-                .stroke(arc, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .stroke(AngularGradient(gradient: Gradient(colors: [tail, arc]), center: .center,
+                                        startAngle: .degrees(0), endAngle: .degrees(max(360 * shown, 1))),
+                        style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(size * 0.08)
+                .shadow(color: arc.opacity(ink.isPaper ? 0.30 : 0.45), radius: line * 0.8)
             if shown > 0.02 {
-                Circle().fill(SfPalette.sandLight).frame(width: line * 0.55, height: line * 0.55)
-                    .offset(y: -(size / 2 - size * 0.08))
+                Circle().fill(Color.white).frame(width: line * 0.5, height: line * 0.5)
+                    .shadow(color: SfPalette.sandLight, radius: line * 0.5)
+                    .shadow(color: arc.opacity(0.8), radius: line)
+                    .offset(y: -radius)
                     .rotationEffect(.degrees(360 * shown))
             }
             content
@@ -272,7 +282,9 @@ struct WeekChart: View {
         let still = reduce || MotionPolicy.shared.lowPower
         Chart(days) { d in
             BarMark(x: .value("Nap", d.label), y: .value("Perc", still || grown ? d.minutes : 0), width: .ratio(0.5))
-                .foregroundStyle(color(d, last: d.id == days.count - 1))
+                .foregroundStyle(LinearGradient(colors: [color(d, last: d.id == days.count - 1),
+                                                         color(d, last: d.id == days.count - 1).opacity(0.45)],
+                                                startPoint: .top, endPoint: .bottom))
                 .clipShape(Capsule())
             if d.limit > 0 {
                 PointMark(x: .value("Nap", d.label), y: .value("Keret", d.limit))
@@ -365,13 +377,20 @@ struct SfTile<Label: View>: View {
     @Environment(\.dynamicTypeSize) private var dts
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         label
             .foregroundStyle(active ? SfPalette.onTerra : SfPalette.ink)
-            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 72)
+            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 84)
             .padding(.horizontal, 8)
-            .background(active ? AnyShapeStyle(SfPalette.terraButton) : AnyShapeStyle(SfPalette.row), in: shape)
-            .overlay { shape.strokeBorder(SfPalette.hairline, lineWidth: 1) }
+            .background {
+                if active {
+                    shape.fill(LinearGradient(colors: [SfPalette.terra, SfPalette.terraButton], startPoint: .top, endPoint: .bottom))
+                        .overlay { shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 1) }
+                        .shadow(color: SfPalette.terra.opacity(0.45), radius: 14, y: 6)
+                } else {
+                    SfCardFill(shape: shape)
+                }
+            }
             .contentShape(shape)
     }
 }
@@ -380,9 +399,9 @@ struct SfTile<Label: View>: View {
 struct SfPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(SfEase.spring, value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.955 : 1)
+            .brightness(configuration.isPressed ? -0.04 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 

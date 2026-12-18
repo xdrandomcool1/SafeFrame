@@ -99,7 +99,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         val ringA11y = status ?: stringResource(R.string.child_ring_a11y, minutesPlural(left ?: 0))
         // 2.16: the day is the site's light moment: a sand card, the ring sweeping in, the minutes
         // counting up in the heavy condensed numerals.
-        SurfaceCard(padding = PaddingValues(24.dp), paper = true) {
+        SurfaceCard(padding = PaddingValues(24.dp), paper = true, sheen = true) {
             TimeRing(
                 progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
                 size = 236.dp,

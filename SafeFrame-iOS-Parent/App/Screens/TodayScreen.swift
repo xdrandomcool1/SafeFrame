@@ -8,6 +8,7 @@ struct TodayScreen: View {
     @State private var answering: TimeRequest?
     @State private var seenBefore: Int64 = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sfZoomNamespace) private var zoom
 
     var body: some View {
         let s = model.state
@@ -22,7 +23,6 @@ struct TodayScreen: View {
         let change: Animation = still ? .easeInOut(duration: 0.15) : SfEase.arrive
         ScrollView {
             VStack(spacing: Sf.gap) {
-                if model.isDemo { DemoBanner().sfReveal(0) }
                 if model.offline && !model.isDemo {
                     OfflineNotice(lastSyncAt: s.lastSyncAt, now: now)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -38,11 +38,14 @@ struct TodayScreen: View {
                 }
                 ProtectionAlert(state: s, still: still)
                 if s.familyChildren >= 2 { SharedFamilyCard(children: s.familyChildren) }
-                DayCard(state: s, name: name, now: now).sfReveal(1)
-                QuickActions(state: s, now: now).sfReveal(2)
+                DayCard(state: s, name: name, now: now).sfReveal(0)
+                QuickActions(state: s, now: now).sfReveal(1)
+                if model.isDemo { DemoBanner().sfReveal(2) }
                 DaySummaryCard(state: s, now: now).sfReveal(3)
+                    .sfZoomSource(.daySummary, zoom)
                 ChildPhoneAlerts(state: s, name: name, now: now)
                 SignalsCard(state: s, seenBefore: seenBefore).sfReveal(4).sfScrollSettle()
+                    .sfZoomSource(.signals, zoom)
                 if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(5).sfScrollSettle() }
             }
             .padding(.horizontal, Sf.gutter)
@@ -122,30 +125,34 @@ private struct ChildMenu: View {
     }
 }
 
-/// Demo mode, said once at the top, with the two things a presenter needs as labelled buttons.
+/// Demo mode, said once, compact: a label and the two things a presenter needs as small buttons.
 private struct DemoBanner: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "theatermasks").foregroundStyle(SfPalette.sand)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                    Text("\(DemoChild.childName) telefonját az app szimulálja.").font(.footnote).foregroundStyle(SfPalette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { buttons }
-                VStack(alignment: .leading, spacing: 8) { buttons }
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { label; Spacer(minLength: 4); buttons }
+            VStack(alignment: .leading, spacing: 10) { label; HStack(spacing: 8) { buttons } }
         }
-        .sfCard(padding: 16)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SfPalette.sand.opacity(0.06))
+                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SfPalette.sand.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+        }
+    }
+
+    private var label: some View {
+        Label {
+            Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+        } icon: {
+            Image(systemName: "theatermasks.fill").foregroundStyle(SfPalette.sand)
+        }
+        .accessibilityHint("\(DemoChild.childName) telefonját az app szimulálja.")
     }
 
     @ViewBuilder private var buttons: some View {
@@ -414,10 +421,10 @@ private struct DayCard: View {
         let waiting = state.child.lastSeenAt == 0
         VStack(alignment: .leading, spacing: 16) {
             AdaptiveStack(spacing: 18) {
-                TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 128) {
+                TimeRing(progress: limit > 0 ? Double(used) / Double(limit) : 0, size: 138) {
                     VStack(spacing: 0) {
                         CountUpText(value: used, format: { String(format: "%d:%02d", $0 / 60, $0 % 60) })
-                            .sfNumeral(30, relativeTo: .title1)
+                            .sfNumeral(33, relativeTo: .title1)
                             .foregroundStyle(SfPalette.paperInk)
                         Text("ma").font(.caption.weight(.medium)).foregroundStyle(SfPalette.paperMuted)
                     }
@@ -447,7 +454,8 @@ private struct DayCard: View {
             .font(.footnote)
             .foregroundStyle(SfPalette.paperSec)
         }
-        .sfPaper()
+        .sfPaper(padding: 20)
+        .sfSheenOnce(delay: 1.2, strength: 0.45)
     }
 
     @ViewBuilder private var facts: some View {
@@ -490,6 +498,7 @@ private struct QuickActions: View {
     @Environment(\.dynamicTypeSize) private var dts
     let state: ParentState
     let now: Int64
+    @State private var taps: [String: Int] = [:]
 
     var body: some View {
         let paused = state.pauseUntil > now
@@ -497,28 +506,30 @@ private struct QuickActions: View {
         AdaptiveStack(spacing: 10) {
             Button {
                 Haptics.notify()
+                taps["plus", default: 0] += 1
                 model.quick(.plus15)
-            } label: { tile("plus", "+15 perc", active: false) }
+            } label: { tile("plus", "+15 perc", active: false, key: "plus") }
 
             if paused {
                 Button {
                     Haptics.notify()
                     model.quick(.pauseEnd)
-                } label: { tile("play.fill", "Szünet vége", active: true) }
+                } label: { tile("play.fill", "Szünet vége", active: true, key: "pause") }
             } else {
                 Menu {
                     ForEach(pauseOptions, id: \.0) { option in
-                        Button(option.0) { Haptics.notify(); model.quick(.pauseNow, minutes: option.1) }
+                        Button(option.0) { Haptics.notify(); taps["pause", default: 0] += 1; model.quick(.pauseNow, minutes: option.1) }
                     }
-                } label: { tile("pause.fill", "Szünet", active: false) }
+                } label: { tile("pause.fill", "Szünet", active: false, key: "pause") }
                     .menuStyle(.button)
                     .accessibilityHint("Meddig tartson")
             }
 
             Button {
                 Haptics.notify()
+                taps["bed", default: 0] += 1
                 model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
-            } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime) }
+            } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime, key: "bed") }
         }
         .buttonStyle(SfPressStyle())
     }
@@ -531,11 +542,15 @@ private struct QuickActions: View {
         return [("30 percig", 30), ("1 óráig", 60), ("2 óráig", 120), ("Reggel \(Fmt.clock(morning))-ig", untilMorning), ("Amíg ki nem kapcsolom", nil)]
     }
 
-    private func tile(_ symbol: String, _ label: String, active: Bool) -> some View {
+    private func tile(_ symbol: String, _ label: String, active: Bool, key: String) -> some View {
         SfTile(active: active) {
-            let icon = Image(systemName: symbol).font(.title3.weight(.medium))
+            let icon = Image(systemName: symbol).font(.title3.weight(.semibold))
+                .foregroundStyle(active ? SfPalette.onTerra : SfPalette.terra)
                 .symbolEffect(.bounce, options: .nonRepeating, value: active)
+                .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: taps[key, default: 0])
                 .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(active ? Color.white.opacity(0.18) : SfPalette.terra.opacity(0.14)))
             if dts.isAccessibilitySize {
                 HStack(spacing: 12) {
                     icon

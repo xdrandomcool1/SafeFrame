@@ -68,29 +68,102 @@ extension View {
             .listRowSeparatorTint(SfPalette.hairline)
     }
 
-    /// A free-standing forest card (same fill and corner as the list sections around it).
+    /// A free-standing forest card (2.0 premium): a top-lit fill, a rim that catches the light along
+    /// its upper edge and fades down the sides, and a soft drop shadow, so it floats over the forest.
     func sfCard(padding: CGFloat = 18) -> some View {
         let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
         return self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SfPalette.row, in: shape)
+            .background { SfCardFill(shape: shape) }
             .environment(\.sfInk, .forest)
     }
 
-    /// Sand paper (site `.paper`): the light moment, with a warm shadow.
+    /// Sand paper (site `.paper`): the light moment, with a warm shadow and a bright upper rim.
     func sfPaper(padding: CGFloat = 18) -> some View {
         let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
         return self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom],
-                                       startPoint: .top, endPoint: .bottom), in: shape)
-            .shadow(color: Color(hex: 0x1A1208).opacity(0.35), radius: 18, y: 10)
+            .background {
+                shape.fill(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom],
+                                          startPoint: .top, endPoint: .bottom))
+                    .overlay {
+                        // Warm light pooled in the upper right corner, as on the site's paper.
+                        shape.fill(RadialGradient(colors: [Color.white.opacity(0.55), .clear],
+                                                  center: UnitPoint(x: 0.92, y: 0.0), startRadius: 0, endRadius: 260))
+                    }
+                    .overlay {
+                        shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.0)],
+                                                          startPoint: .top, endPoint: .center), lineWidth: 1)
+                    }
+                    .shadow(color: Color(hex: 0x1A1208).opacity(0.38), radius: 22, y: 12)
+                    .shadow(color: SfPalette.sandLight.opacity(0.10), radius: 30)
+            }
             .environment(\.sfInk, .paper)
             .environment(\.colorScheme, .light)
     }
+
+    /// A single band of light that glides across the view once, [delay] seconds after it first
+    /// appears (a premium "sheen" on the hero card and the wordmark). Never repeats; off with Reduce
+    /// Motion and in Low Power Mode.
+    func sfSheenOnce(delay: Double = 0.9, tint: Color = .white, strength: Double = 0.35) -> some View {
+        modifier(SheenOnce(delay: delay, tint: tint, strength: strength))
+    }
 }
+
+/// The forest card surface (see `sfCard`). Static: drawn once, nothing animates in it.
+struct SfCardFill<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        shape
+            .fill(LinearGradient(colors: [SfPalette.cardRaisedTop, SfPalette.cardRaisedBottom], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                shape.fill(RadialGradient(colors: [SfPalette.sage.opacity(0.10), .clear],
+                                          center: UnitPoint(x: 0.0, y: 0.0), startRadius: 0, endRadius: 280))
+            }
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [SfPalette.ink.opacity(0.17), SfPalette.ink.opacity(0.05), SfPalette.ink.opacity(0.02)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
+            .shadow(color: Color.black.opacity(0.32), radius: 18, y: 10)
+    }
+}
+
+private struct SheenOnce: ViewModifier {
+    let delay: Double
+    let tint: Color
+    let strength: Double
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var x: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        let still = reduce || MotionPolicy.shared.lowPower
+        content
+            .overlay {
+                if !still {
+                    GeometryReader { g in
+                        let w = g.size.width
+                        LinearGradient(colors: [.clear, tint.opacity(strength), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: max(w * 0.35, 60))
+                            .rotationEffect(.degrees(18))
+                            .offset(x: x * (w * 1.4))
+                            .frame(width: w, height: g.size.height, alignment: .center)
+                    }
+                    .mask(content)
+                    .blendMode(.plusLighter)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .onAppear {
+                guard !still, x < 0 else { return }
+                withAnimation(.easeInOut(duration: 1.1).delay(delay)) { x = 1 }
+            }
+    }
+}
+
 
 /// Simulator screenshots only (`-sfScrollBottom YES`): scrolls every visible vertical scroll view to
 /// its end, Lists included (`defaultScrollAnchor` moved only plain ScrollViews: in the first

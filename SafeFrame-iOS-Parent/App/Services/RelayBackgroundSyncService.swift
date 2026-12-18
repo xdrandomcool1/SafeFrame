@@ -23,13 +23,17 @@ final class RelayService: @unchecked Sendable {
 
     // MARK: Relay address
 
-    /// From the build (Info.plist `SFApiBaseURL`, set from SAFEFRAME_API_BASE_URL in Codemagic),
-    /// or typed in on the welcome screen when the build has none.
+    /// The SafeFrame relay, built into the app (the same address the Android app uses), so a build
+    /// never asks for it, even when CI leaves SAFEFRAME_API_BASE_URL empty.
+    static let builtInURL = URL(string: "https://safeframe-api.csg.technology")!
+
+    /// From the build (Info.plist `SFApiBaseURL`, from SAFEFRAME_API_BASE_URL), else the built-in one.
     static var buildURL: URL? {
         (Bundle.main.object(forInfoDictionaryKey: "SFApiBaseURL") as? String)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .flatMap(URL.init(string:))
             .flatMap { $0.host != nil ? $0 : nil }
+            ?? builtInURL
     }
 
     static var customURL: URL? {

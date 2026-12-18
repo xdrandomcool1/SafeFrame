@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.3-blue.svg?style=flat)](docs/changelogs/android/v3.7.3.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.4-blue.svg?style=flat)](docs/changelogs/android/v3.7.4.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -68,7 +68,8 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.7.3` (`versionCode 96`). Részletek: [docs/changelogs/android/v3.7.3.md](docs/changelogs/android/v3.7.3.md).
+- **Android alkalmazás:** `3.7.4` (`versionCode 97`). Részletek: [docs/changelogs/android/v3.7.4.md](docs/changelogs/android/v3.7.4.md).
+  - [3.7.4](docs/changelogs/android/v3.7.4.md): prémium felület a működés változása nélkül: felülről megvilágított, lebegő kártyák fénylő peremmel és árnyékkal, homokszínből terrakottába váltó időgyűrű, korongos és koppintásra ugró gyorsgombok, nagyobbodó belépés és egyszeri fénycsík a napi kártyán. Semmi nem ismétlődik; „Animációk eltávolítása” mellett a végállapot látszik.
   - [3.7.3](docs/changelogs/android/v3.7.3.md): a `SafeFrame Szülő – Riasztások` widget alapból tiltott (`android:enabled="false"`), így a gyerek telefonján nem jelenik meg a widgetválasztóban (kizárólag beállított szülői telefonon kapcsol be); azonnali widget-frissítés válaszoknál és percváltásnál (`updateAllNow`, nyitott kérésnél 4 mp-es szinkron a gyerek telefonján); az SOS widget küldés után 3 mp-cel megbízhatóan visszaáll normál állapotba (`goAsync()` + `AlarmManager` tartalék).
   - [3.7.2](docs/changelogs/android/v3.7.2.md): az SOS értesítés kapott egy azonnali **„Leállítás”** gombot (nem kell megvárni az 5 másodperc végét), valamint kinyitható, élő OpenStreetMap térképes előnézetet (**„Térkép”** és **„Útvonal”** gombokkal); három új kezdőképernyős widget került be (`SafeFrame – SOS` és `SafeFrame – Időkérés` a gyerek telefonjára, valamint interaktív `SafeFrame Szülő – Riasztások` widget a szülőére riasztások megnyitásával, kérések jóváhagyásával és `+15 p` / `+30 p` időadással).
   - [3.7.1](docs/changelogs/android/v3.7.1.md): kijavítva az SOS néma lejátszásának oka (`MODE_STATIC` `AudioTrack` állapot-ellenőrzés); beépített, extrém hangos 44,1 kHz-es egyedi SOS vészjelző hang (`sf_sos_alert.wav`), 3 párhuzamos `MediaPlayer` (`Alarm` + `Media` + `Notification`) automatikus `MODE_STREAM` `AudioTrack` és rendszer-ébresztő tartalékkal, `sos_v3` csatornával és folyamatos 5 mp-es rezgéssel.
@@ -79,7 +80,7 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
   - 3.6.1: natív összeomlás-kapcsoló; a rács-ütemező megerősítési ablaka lassabb szkennelési gyakoriságnál is elég hosszú.
   - [3.6.0](docs/changelogs/android/v3.6.0.md): villogásmentes takarólapok, összeomlásbiztos natív Rust motor Kotlin tartalékkal, BouncyCastle-lel bájtra egyezően ellenőrzött natív kriptográfia, Rust a CI-ban.
   - [3.5.9](docs/changelogs/android/v3.5.9.md): háromnégyzetes ütemező, görgetési mód, akár 28 takarólap.
-- **Szülői iPhone alkalmazás (SafeFrame Szülő):** `1.7.0` — natív SwiftUI felület, több gyerek kezelése, napi összefoglaló és jelzés-útmutatók.
+- **Szülői iPhone alkalmazás (SafeFrame Szülő):** `1.7.1` — natív SwiftUI felület, több gyerek kezelése, napi összefoglaló és jelzés-útmutatók; 1.7.1: prémium kártyák és animációk, zoom-átmenet az aloldalakra, beépített relécím ([changelog](docs/changelogs/ios-parent/v1.7.1.md)).
 - **Vak relé szerver:** `1.18.0` — végponttól végpontig titkosított borítéktovábbítás, önfrissítési kiadások és távoli konfiguráció.
 - **Wear OS kísérő alkalmazás:** Wear OS 3+, órás időkeret-követés, időkérés és szülői jóváhagyás.
 

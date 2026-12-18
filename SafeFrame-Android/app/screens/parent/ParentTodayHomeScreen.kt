@@ -516,7 +516,7 @@ private fun HeroCard(
     val used = formatMinutes(usedMinutes)
     val limitText = if (limitMinutes > 0) formatMinutes(limitMinutes) else stringResource(R.string.limits_none)
     val a11y = stringResource(R.string.ring_a11y, used, limitText)
-    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp), sheen = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeRing(
                 progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,

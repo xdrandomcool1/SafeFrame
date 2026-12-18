@@ -91,7 +91,16 @@ private struct DayFigure: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SfPalette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            shape.fill(LinearGradient(colors: [SfPalette.ink.opacity(0.09), SfPalette.ink.opacity(0.035)], startPoint: .top, endPoint: .bottom))
+                .overlay { shape.strokeBorder(LinearGradient(colors: [SfPalette.ink.opacity(0.14), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+                .overlay(alignment: .topTrailing) {
+                    // The figure's accent glows faintly in its corner when it carries one.
+                    if let accent { Circle().fill(accent.opacity(0.22)).frame(width: 60).blur(radius: 22).offset(x: 14, y: -14) }
+                }
+                .clipShape(shape)
+        }
     }
 }
 

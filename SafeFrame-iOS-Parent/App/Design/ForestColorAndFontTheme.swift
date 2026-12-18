@@ -33,6 +33,9 @@ enum SfPalette {
     /// List rows and cards on the forest: opaque enough to read, a hint of the page through it.
     static let row = Color(hex: 0x1A231D, alpha: 0.92)
     static let raised = Color(hex: 0xF1EDE3, alpha: 0.08)
+    /// 2.0 premium cards: lit from above, darker at the foot.
+    static let cardRaisedTop = Color(hex: 0x223027, alpha: 0.96)
+    static let cardRaisedBottom = Color(hex: 0x161E19, alpha: 0.96)
 
     static let ink = Color(hex: 0xF1EDE3)
     static let ink2 = Color(hex: 0xBDBAB0)

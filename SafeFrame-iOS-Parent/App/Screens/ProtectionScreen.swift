@@ -158,6 +158,7 @@ private struct ProtectionHero: View {
             Spacer(minLength: 0)
         }
         .sfPaper(padding: 16)
+        .sfSheenOnce(delay: 1.4, strength: 0.4)
         .accessibilityElement(children: .combine)
     }
 }

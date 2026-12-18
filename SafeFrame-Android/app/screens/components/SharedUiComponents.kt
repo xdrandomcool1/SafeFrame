@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
@@ -368,6 +369,8 @@ fun SurfaceCard(
     raised: Boolean = false,
     paper: Boolean = false,
     padding: PaddingValues = PaddingValues(22.dp),
+    /** 3.7.4: one band of light glides across the card once it has settled (the hero day card). */
+    sheen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     CompositionLocalProvider(LocalSf provides if (paper) PaperColors else NightColors) {
@@ -376,6 +379,7 @@ fun SurfaceCard(
                 .fillMaxWidth()
                 .entrance()
                 .then(if (paper) Modifier.paper(shape) else Modifier.surface(shape, raised))
+                .then(if (sheen) Modifier.sheenOnce(delayMs = 1300, strength = if (paper) 0.5f else 0.12f) else Modifier)
                 .padding(padding),
             content = content
         )
@@ -833,6 +837,13 @@ fun TimeRing(
     val onPaper = !Sf.colors.isDark
     val track = if (onPaper) Color(0xFFE7DDCB) else Color.White.copy(alpha = 0.09f)
     val tick = if (onPaper) Color(0x552E3A2F) else Color.White.copy(alpha = 0.22f)
+    // 3.7.4: sand at the tail, the arc's colour at the head (where the sweep ends). Built once per
+    // target: the sweep gradient centres itself, so no brush is made per frame.
+    val tail = if (over) arcColor.copy(alpha = 0.55f) else SfPalette.SandLight
+    val arcBrush = remember(target, arcColor, tail) {
+        val end = target.coerceAtLeast(0.01f)
+        Brush.sweepGradient(0f to tail, end to arcColor, 1f to arcColor)
+    }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val d = this.size.minDimension
@@ -858,7 +869,12 @@ fun TimeRing(
             drawArc(track, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
             val p = sweep.value
             if (p > 0.001f) {
-                drawArc(arcColor, -90f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                // A soft glow under the arc, then the arc itself, both turned so 0° is at the top.
+                rotate(-90f, pivot = c) {
+                    drawArc(arcColor.copy(alpha = if (onPaper) 0.10f else 0.16f), 0f, 360f * p, false, topLeft, arcSize,
+                        style = Stroke(stroke * 2.1f, cap = StrokeCap.Round))
+                    drawArc(arcBrush, 0f, 360f * p, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                }
                 // The lamp at the arc's head.
                 val a = Math.toRadians(360.0 * p - 90.0)
                 val head = Offset(c.x + kotlin.math.cos(a).toFloat() * ringRadius, c.y + kotlin.math.sin(a).toFloat() * ringRadius)
@@ -881,13 +897,21 @@ fun QuickTile(
 ) {
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
-    val disc by animateColorAsState(if (active) SfPalette.Primary else SfPalette.Raised, tween(260), label = "tileDisc")
+    val disc by animateColorAsState(if (active) SfPalette.Primary else SfPalette.Terra.copy(alpha = 0.16f), tween(260), label = "tileDisc")
+    val reduceHop = rememberReduceMotion()
+    val hop = remember { Animatable(0f) }
+    var taps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(taps) {
+        if (taps == 0 || reduceHop) return@LaunchedEffect
+        hop.snapTo(0f)
+        hop.animateTo(1f, tween(520, easing = LinearEasing))
+    }
     Column(
         modifier
             .entrance()
             .pressScale(interaction, 0.94f)
             .surface(Sf.tileShape)
-            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.confirm(); onClick() }
+            .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.confirm(); taps++; onClick() }
             .semantics { if (active) stateDescription = "●" }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -895,7 +919,20 @@ fun QuickTile(
     ) {
         val reduceMotion = rememberReduceMotion()
         Box(
-            Modifier.size(46.dp).clip(CircleShape).background(disc).border(1.dp, if (active) Color.Transparent else SfPalette.Hairline, CircleShape),
+            Modifier
+                .size(48.dp)
+                .graphicsLayer {
+                    // One hop: up 6 dp and back with a small squash on landing; still at rest.
+                    val t = hop.value
+                    val up = if (t < 0.45f) EaseOutExpo.transform(t / 0.45f) else 1f - EaseSoft.transform((t - 0.45f) / 0.55f)
+                    translationY = if (t in 0.001f..0.999f) -6.dp.toPx() * up else 0f
+                    val squash = if (t > 0.8f && t < 1f) 1f + 0.06f * kotlin.math.sin((t - 0.8f) / 0.2f * Math.PI).toFloat() else 1f
+                    scaleX = squash
+                    scaleY = 2f - squash
+                }
+                .clip(CircleShape)
+                .background(disc)
+                .border(1.dp, if (active) Color.White.copy(alpha = 0.25f) else SfPalette.Terra.copy(alpha = 0.22f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             // Pause ↔ play, moon ↔ sun: the glyph morphs once when it changes, never on first show.
@@ -905,7 +942,7 @@ fun QuickTile(
                 contentAlignment = Alignment.Center,
                 label = "quickTileIcon"
             ) { glyph ->
-                Icon(glyph, contentDescription = null, tint = if (active) SfPalette.OnPrimary else SfPalette.Ink, modifier = Modifier.size(20.dp))
+                Icon(glyph, contentDescription = null, tint = if (active) SfPalette.OnPrimary else SfPalette.Terra, modifier = Modifier.size(21.dp))
             }
         }
         Text(
@@ -922,10 +959,12 @@ fun QuickTile(
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     val onPaper = !Sf.colors.isDark
+    val wellShape = RoundedCornerShape(18.dp)
     Column(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (onPaper) Color(0xFFEFE8DA) else SfPalette.Raised)
+            .clip(wellShape)
+            .background(if (onPaper) PaperWell else NightWell)
+            .border(1.dp, if (onPaper) PaperWellRim else NightWellRim, wellShape)
             .padding(horizontal = 16.dp, vertical = 13.dp)
             .semantics(mergeDescendants = true) {}
     ) {
@@ -934,6 +973,11 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
     }
 }
+
+private val NightWell = Brush.verticalGradient(listOf(Color(0x17F1EDE3), Color(0x09F1EDE3)))
+private val NightWellRim = Brush.verticalGradient(listOf(Color(0x24F1EDE3), Color.Transparent))
+private val PaperWell = Brush.verticalGradient(listOf(Color(0xFFF3EDE1), Color(0xFFEBE3D3)))
+private val PaperWellRim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color.Transparent))
 
 /** The child's initial on a sand disc (44 dp). */
 @Composable

@@ -17,11 +17,11 @@ struct WelcomeScreen: View {
             VStack(spacing: 0) {
                 WelcomeHero()
                 VStack(alignment: .leading, spacing: 18) {
-                    feature("clock.badge.checkmark", "Időkérések egy koppintással", "Mehet, +15 perc vagy Most nem, akár az értesítésből.")
-                    feature("checkmark.shield", "AI képernyővédelem", "Mely appokat nézze és milyen gyakran. Kép nem hagyja el a gyerek telefonját.")
-                    feature("location", "Hol van?", "Az utolsó helye, és szólunk, ha megérkezik vagy elindul.")
-                    feature("iphone.gen3", "A gyerek telefonja innen", "Korlátok, billentyűzet, engedélyek állapota.")
-                    feature("lock", "Végponttól végpontig titkosítva", "A szerver csak titkosított csomagokat lát.")
+                    feature(0, "clock.badge.checkmark", "Időkérések egy koppintással", "Mehet, +15 perc vagy Most nem, akár az értesítésből.")
+                    feature(1, "checkmark.shield", "AI képernyővédelem", "Mely appokat nézze és milyen gyakran. Kép nem hagyja el a gyerek telefonját.")
+                    feature(2, "location", "Hol van?", "Az utolsó helye, és szólunk, ha megérkezik vagy elindul.")
+                    feature(3, "iphone.gen3", "A gyerek telefonja innen", "Korlátok, billentyűzet, engedélyek állapota.")
+                    feature(4, "lock", "Végponttól végpontig titkosítva", "A szerver csak titkosított csomagokat lát.")
                 }
                 .sfCard(padding: 20)
                 .sfReveal(4)
@@ -106,15 +106,16 @@ struct WelcomeScreen: View {
         .onAppear { if UserDefaults.standard.string(forKey: "sfPage") == "pairing" { pairing = true } } // screenshots
     }
 
-    private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
+    private func feature(_ index: Int, _ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            RowIcon(symbol: symbol)
+            RowIcon(symbol: symbol, tint: SfPalette.terra, fill: SfPalette.terra.opacity(0.14))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(SfPalette.ink)
                 Text(text).font(.subheadline).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
+        .sfReveal(5 + index)
     }
 }
 
@@ -136,6 +137,7 @@ private struct WelcomeHero: View {
                 .padding(.top, 26)
                 .accessibilityLabel("SafeFrame Szülő")
                 .accessibilityAddTraits(.isHeader)
+                .sfSheenOnce(delay: 1.6, tint: SfPalette.sandLight, strength: 0.9)
                 .sfReveal(1)
             HStack(spacing: 8) {
                 Capsule().fill(SfPalette.terra).frame(width: 18, height: 2)

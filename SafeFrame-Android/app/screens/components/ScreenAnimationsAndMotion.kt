@@ -42,6 +42,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -208,6 +216,43 @@ fun Modifier.entrance(extraDelayMs: Float = 0f, distance: Float = 22f): Modifier
         val e = EaseOutExpo.transform(p)
         alpha = EaseSoft.transform(p)
         translationY = (1f - e) * distance.dp.toPx()
+        // 3.7.4: the block also grows the last 2.5 % into place from its top edge, so the page
+        // assembles itself instead of merely fading in (the iOS parent app's reveal).
+        val sc = 0.975f + 0.025f * e
+        scaleX = sc
+        scaleY = sc
+        transformOrigin = TransformOrigin(0.5f, 0f)
+    }
+}
+
+/**
+ * 3.7.4: a single band of light that glides across the element once, [delayMs] after it first
+ * appears (the hero day card). Never repeats; nothing under reduced motion. Draw-phase only: the
+ * band brush is built once per size, each frame only translates it.
+ */
+@Composable
+fun Modifier.sheenOnce(delayMs: Int = 1200, strength: Float = 0.35f, tint: Color = Color.White): Modifier {
+    val reduce = rememberReduceMotion()
+    if (reduce) return this
+    val x = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { x.animateTo(1f, tween(1100, delayMillis = delayMs, easing = EaseInOut)) }
+    return this.drawWithCache {
+        val band = kotlin.math.max(size.width * 0.35f, 60.dp.toPx())
+        val brush = Brush.horizontalGradient(
+            listOf(Color.Transparent, tint.copy(alpha = strength), Color.Transparent),
+            startX = 0f, endX = band
+        )
+        val travel = size.width + band * 2
+        onDrawWithContent {
+            drawContent()
+            val v = x.value
+            if (v <= 0f || v >= 1f) return@onDrawWithContent
+            translate(left = -band + travel * v - band * 0.5f) {
+                rotate(18f, pivot = Offset(band / 2, size.height / 2)) {
+                    drawRect(brush, topLeft = Offset(0f, -size.height * 0.5f), size = Size(band, size.height * 2f))
+                }
+            }
+        }
     }
 }
 

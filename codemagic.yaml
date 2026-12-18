@@ -101,7 +101,7 @@ workflows:
         script: |
           cd SafeFrame-iOS-Parent
           if [ -z "$SAFEFRAME_API_BASE_URL" ]; then
-            echo "WARNING: SAFEFRAME_API_BASE_URL is empty – the app asks for the relay address on first start."
+            echo "SAFEFRAME_API_BASE_URL is empty – the app uses its built-in relay (https://safeframe-api.csg.technology)."
           fi
           set -o pipefail
           xcodebuild archive \

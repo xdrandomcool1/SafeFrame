@@ -80,6 +80,7 @@ enum Route: String, Hashable {
 /// while scrolling down and comes back on the way up.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var zoom
 
     var body: some View {
         @Bindable var model = model
@@ -89,7 +90,10 @@ struct MainTabs: View {
         TabView(selection: $model.tab) {
             Tab("Ma", systemImage: "sun.max", value: AppTab.today) {
                 NavigationStack(path: $model.todayPath) {
-                    TodayScreen().navigationDestination(for: Route.self) { $0.destination }
+                    // 2.0: the day summary and the signals open by zooming out of their cards.
+                    TodayScreen().navigationDestination(for: Route.self) { route in
+                        route.destination.sfZoomDestination(route, [.daySummary, .signals].contains(route) ? zoom : nil)
+                    }
                 }
             }
             .badge(model.tab == .today ? 0 : unread)
@@ -120,6 +124,7 @@ struct MainTabs: View {
             .badge(attention)
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .environment(\.sfZoomNamespace, zoom)
         // 1.5.0: another child, from Settings or a pairing link opened from the camera app.
         .fullScreenCover(isPresented: $model.addingChild) { PairingView() }
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil, model.canAddChild { model.addingChild = true } }
@@ -156,5 +161,27 @@ struct Toast: View {
             }
         }
         .animation(reduce ? .easeOut(duration: 0.15) : SfEase.arrive, value: text)
+    }
+}
+
+/// 2.0: the namespace for zoom transitions from a card on a tab's root page to the page it opens.
+private struct SfZoomNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+
+extension EnvironmentValues {
+    var sfZoomNamespace: Namespace.ID? {
+        get { self[SfZoomNamespaceKey.self] }
+        set { self[SfZoomNamespaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// The card a page zooms out of (no-op without a namespace).
+    @ViewBuilder func sfZoomSource(_ route: Route, _ ns: Namespace.ID?) -> some View {
+        if let ns { matchedTransitionSource(id: route, in: ns) { $0.clipShape(RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)) } } else { self }
+    }
+
+    /// The page that zooms out of its card (the system's zoom; it respects Reduce Motion itself).
+    @ViewBuilder func sfZoomDestination(_ route: Route, _ ns: Namespace.ID?) -> some View {
+        if let ns { navigationTransition(.zoom(sourceID: route, in: ns)) } else { self }
     }
 }
