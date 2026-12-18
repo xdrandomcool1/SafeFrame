@@ -29,22 +29,34 @@ object SyncNotifications {
     const val CHANNEL_REQUESTS = "requests"
     const val CHANNEL_SIGNALS = "signals"
     const val CHANNEL_SYSTEM = "system"
-    /** 2.10.1: the child's SOS has a channel of its own, so "Jelzések" can be quiet without it. */
-    const val CHANNEL_SOS = "sos"
+    /**
+     * 2.10.1 / 3.7.0: the child's SOS has a channel of its own (`sos_v2`), at IMPORTANCE_HIGH with
+     * DND bypass and lockscreen visibility. Sound is silent on the channel itself so the system
+     * chime never collides with [SosAlertPlayer]'s 5-second multi-stream vibration buzz.
+     */
+    const val CHANNEL_SOS = "sos_v2"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        val sosChannel = NotificationChannel(
+            CHANNEL_SOS,
+            context.getString(R.string.sos101_channel),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setSound(null, null)
+            enableVibration(true)
+            setBypassDnd(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         nm.createNotificationChannels(listOf(
             NotificationChannel(CHANNEL_REQUESTS, context.getString(R.string.channel_requests), NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CHANNEL_SIGNALS, context.getString(R.string.channel_signals), NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CHANNEL_SYSTEM, context.getString(R.string.channel_system), NotificationManager.IMPORTANCE_LOW),
-            NotificationChannel(CHANNEL_SOS, context.getString(R.string.sos101_channel), NotificationManager.IMPORTANCE_HIGH)
+            sosChannel
         ))
     }
 
     fun show(context: Context, effect: FamilyActions.Effect) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-            android.os.Build.VERSION.SDK_INT >= 33) return
         val name = FamilyStore.state.value.childName.ifBlank { context.getString(R.string.child_default_name) }
         // 2.18.0, several children: the notification says whose it is, opens that child and its
         // actions answer in that child's family (show() runs inside the sync round's scope).
@@ -52,6 +64,18 @@ object SyncNotifications {
         val familyId = com.childsafety.engine.family.HouseholdScope.get()?.familyId ?: household.active
         val many = household.familyIds.size > 1
         val idBase = if (many) household.familyIds.indexOf(familyId).coerceAtLeast(0) * 10_000 else 0
+
+        // 3.7.0: SOS always triggers the 5-second multi-stream loud buzz + continuous vibration
+        // (notification + media + alarm streams) whether the app is open or closed, and even if
+        // POST_NOTIFICATIONS was denied on Android 13+.
+        if (effect is FamilyActions.Effect.NewSignal && effect.signal.category == SignalCategory.SOS) {
+            val location = FamilyStore.state.value.location
+            val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
+            SosAlertController.trigger(context, name, hasLocation, if (many) familyId else null)
+        }
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33) return
         val open = PendingIntent.getActivity(
             context, familyId?.hashCode() ?: 0,
             Intent(context, MainActivity::class.java).apply { if (many && familyId != null) putExtra(EXTRA_FAMILY, familyId) },
@@ -61,21 +85,38 @@ object SyncNotifications {
         when (effect) {
             is FamilyActions.Effect.NewRequest -> {
                 val r = effect.request
-                val reason = r.reason?.let { context.getString(reasonRes(it)) }
-                val text = context.getString(R.string.notif_request_body, r.minutes) + (reason?.let { " · „$it”" } ?: "")
-                val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
-                    .setSmallIcon(R.drawable.sf_ic_clock)
-                    .setContentTitle(context.getString(R.string.notif_request_title, name))
-                    .setContentText(text)
-                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setContentIntent(open)
-                    .setAutoCancel(true)
-                    .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes, familyId))
-                    .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15, familyId))
-                    .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
-                    .extend(NotificationCompat.WearableExtender()) // the actions show on the watch too
-                    .build()
+                val n = if (r.isProtectionPause) {
+                    val body = context.getString(R.string.notif_pause_request_body)
+                    NotificationCompat.Builder(context, CHANNEL_REQUESTS)
+                        .setSmallIcon(R.drawable.sf_ic_pause)
+                        .setContentTitle(context.getString(R.string.notif_pause_request_title, name))
+                        .setContentText(body)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setContentIntent(open)
+                        .setAutoCancel(true)
+                        .addAction(0, context.getString(R.string.pause_request_approve_short), action(context, r.id, ACTION_APPROVE, 0, familyId))
+                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
+                        .extend(NotificationCompat.WearableExtender())
+                        .build()
+                } else {
+                    val reason = r.reason?.let { context.getString(reasonRes(it)) }
+                    val text = context.getString(R.string.notif_request_body, r.minutes) + (reason?.let { " · „$it”" } ?: "")
+                    NotificationCompat.Builder(context, CHANNEL_REQUESTS)
+                        .setSmallIcon(R.drawable.sf_ic_clock)
+                        .setContentTitle(context.getString(R.string.notif_request_title, name))
+                        .setContentText(text)
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setContentIntent(open)
+                        .setAutoCancel(true)
+                        .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes, familyId))
+                        .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15, familyId))
+                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
+                        .extend(NotificationCompat.WearableExtender()) // the actions show on the watch too
+                        .build()
+                }
                 nm.notify(r.id.toInt(), n)
             }
             is FamilyActions.Effect.NewSignal -> {
@@ -131,13 +172,18 @@ object SyncNotifications {
                 nm.notify(7103 + idBase, n)
             }
             is FamilyActions.Effect.Answered -> {
+                val body = when {
+                    effect.kind == com.childsafety.engine.family.RequestKind.PROTECTION_PAUSE && effect.approved ->
+                        context.getString(R.string.notif_pause_answer_yes)
+                    effect.kind == com.childsafety.engine.family.RequestKind.PROTECTION_PAUSE ->
+                        context.getString(R.string.child_pause_request_denied)
+                    effect.approved -> context.getString(R.string.notif_answer_yes, effect.minutes)
+                    else -> context.getString(R.string.child_request_denied)
+                }
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
                     .setSmallIcon(R.drawable.sf_ic_check)
                     .setContentTitle("SafeFrame")
-                    .setContentText(
-                        if (effect.approved) context.getString(R.string.notif_answer_yes, effect.minutes)
-                        else context.getString(R.string.child_request_denied)
-                    )
+                    .setContentText(body)
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
@@ -163,6 +209,7 @@ object SyncNotifications {
             .setContentText(context.getString(if (hasLocation) R.string.sos101_notif_body_location else R.string.sos101_notif_body))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSilent(false)
             .setContentIntent(open)
             .setAutoCancel(true)

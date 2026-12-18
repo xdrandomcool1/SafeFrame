@@ -19,6 +19,9 @@ object SosSender {
         val app = context.applicationContext
         FamilySync.init(app)
         FamilyActions.sos(lastKnown(app))
+        // 3.7.0: push immediately on this background thread instead of waiting for WorkManager
+        // scheduling latency, then enqueue syncNow() as the offline/retry fallback.
+        runCatching { FamilySync.flushOnly() }
         FamilySync.syncNow()
     }
 

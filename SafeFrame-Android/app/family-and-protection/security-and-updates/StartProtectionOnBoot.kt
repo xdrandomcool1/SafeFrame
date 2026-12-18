@@ -18,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
             FamilyStore.init(context)
             UsageGuardService.startIfNeeded(context)
             com.childsafety.engine.sync.FamilySync.init(context)
+            com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
             com.childsafety.engine.location.LocationReporter.start(context) // updates end on reboot
             // Screen capture needs the child's phone to allow it again after every restart.
             com.childsafety.engine.capture.ProtectionController.remindIfNeeded(context)

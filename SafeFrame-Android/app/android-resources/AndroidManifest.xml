@@ -5,6 +5,7 @@
     <!-- Foreground Service permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Screen overlay mask permission -->
@@ -249,6 +250,22 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Enforces screen-time limits a parent set on this device" />
         </service>
+
+        <!-- 3.7.0, parent phone: background listener so SOS alerts and requests arrive even when the app is closed -->
+        <service
+            android:name=".sync.ParentSyncService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Listens for urgent child SOS alerts and family requests while the parent app is closed" />
+        </service>
+
+        <!-- 3.7.0, parent phone: 5-second multi-stream loud SOS buzz + continuous vibration -->
+        <service
+            android:name=".sync.SosAlertService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name=".limits.BlockActivity"

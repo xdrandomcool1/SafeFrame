@@ -16,6 +16,7 @@ class WatchdogWorker(private val context: Context, params: WorkerParameters) : C
     override suspend fun doWork(): Result {
         FamilyStore.init(context)
         UsageGuardService.startIfNeeded(context)
+        com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
         ProtectionController.remindIfNeeded(context)
         return Result.success()
     }

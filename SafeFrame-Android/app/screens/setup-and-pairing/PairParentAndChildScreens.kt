@@ -399,6 +399,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             step = ParentStep.DONE
             // 2.18.0: the first child exactly as before; another one gets its own slot and is selected.
             com.childsafety.engine.sync.ParentHousehold.addChild(context, secrets)
+            com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
             // The child's name goes across; the PIN record keeps both phones in step later.
             withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
             com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)

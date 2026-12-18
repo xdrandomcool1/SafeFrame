@@ -199,6 +199,7 @@ object FamilySync {
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
         SyncRunner.resetHello(app) // 2.17.0: a parent tells the (new) family what it manages
+        ParentSyncService.startIfNeeded(app)
         syncNow()
     }
 
@@ -247,6 +248,7 @@ object FamilySync {
                 familyLoaded = true
                 _familyIds.value = emptyList()
                 _paired.value = false
+                ParentSyncService.stop(app)
                 FamilyStore.createSlot(Household.PRIMARY_SLOT, FamilyStore.stateOf(Household.PRIMARY_SLOT), replace = true)
             }
         } else {
@@ -328,6 +330,7 @@ object FamilySync {
         _familyIds.value = emptyList()
         app.noBackupFilesDir.listFiles()?.filter { it.name == "sync" || it.name.startsWith("sync@") }?.forEach { it.deleteRecursively() }
         _paired.value = false
+        ParentSyncService.stop(app)
         connect()
         ready = true // a fresh identity for a new start; the old one no longer exists on the relay
     }
