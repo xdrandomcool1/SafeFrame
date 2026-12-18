@@ -204,18 +204,32 @@ private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var pending: Job? = null
 
-        /** Coalesces bursts (a sync applying several messages) into one redraw of all widgets and the watch. */
+        /**
+         * 3.7.3: Redraws every active widget immediately (no 800 ms debounce) and pushes to the
+         * watch. Called after sync rounds that changed state and after interactive widget actions
+         * so approved time requests, bonus minutes, and alerts show up without lag.
+         */
+        suspend fun updateAllNow(context: Context) {
+            val app = context.applicationContext
+            pending?.cancel()
+            FamilyStore.init(app)
+            val s = FamilyStore.state.value
+            val isParent = s.onboarded && s.role == DeviceRole.PARENT
+            com.childsafety.engine.ui.LauncherIcon.syncWidgets(app, isParent)
+            runCatching { SafeFrameWidget().updateAll(app) }
+            runCatching { ChildSosWidget().updateAll(app) }
+            runCatching { ChildTimeRequestWidget().updateAll(app) }
+            if (isParent) runCatching { ParentAlertsWidget().updateAll(app) }
+            com.childsafety.engine.wear.WatchBridge.push(app)
+        }
+
+        /** Coalesces bursts (e.g. rapid UI pauses) into one redraw of all widgets and the watch. */
         fun requestUpdate(context: Context) {
             val app = context.applicationContext
             pending?.cancel()
             pending = scope.launch {
-                delay(800)
-                runCatching { SafeFrameWidget().updateAll(app) }
-                runCatching { ChildSosWidget().updateAll(app) }
-                runCatching { ChildTimeRequestWidget().updateAll(app) }
-                runCatching { ParentAlertsWidget().updateAll(app) }
-                // The watch shows the same numbers; one debounce covers both.
-                com.childsafety.engine.wear.WatchBridge.push(app)
+                delay(400)
+                updateAllNow(app)
             }
         }
     }
@@ -230,7 +244,7 @@ class QuickActionCallback : ActionCallback {
         if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
         val action = FamilyActions.Quick.entries.firstOrNull { it.name == parameters[KEY] } ?: return
         FamilyActions.quick(action)
-        SafeFrameWidget().updateAll(app)
+        SafeFrameWidget.updateAllNow(app)
     }
 
     companion object {

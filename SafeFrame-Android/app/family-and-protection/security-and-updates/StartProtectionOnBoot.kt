@@ -16,6 +16,8 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             FamilyStore.init(context)
+            val s = FamilyStore.state.value
+            com.childsafety.engine.ui.LauncherIcon.syncWidgets(context, s.onboarded && s.role == com.childsafety.engine.family.DeviceRole.PARENT)
             UsageGuardService.startIfNeeded(context)
             com.childsafety.engine.sync.FamilySync.init(context)
             com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)

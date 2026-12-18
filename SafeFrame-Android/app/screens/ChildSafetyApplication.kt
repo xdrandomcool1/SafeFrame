@@ -67,6 +67,8 @@ class ChildSafetyApplication : Application() {
         // off the main thread so it does not delay the first frame.
         com.childsafety.engine.family.FamilyStore.init(this)
         Thread({
+            val s = com.childsafety.engine.family.FamilyStore.state.value
+            com.childsafety.engine.ui.LauncherIcon.syncWidgets(this, s.onboarded && s.role == com.childsafety.engine.family.DeviceRole.PARENT)
             ensureChannel(this)
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.nativebridge.NativeCrashGuard.logDecisionOnce()

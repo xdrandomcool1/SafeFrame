@@ -1,6 +1,11 @@
 package com.childsafety.engine.widget
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
@@ -86,7 +91,12 @@ class ChildSosWidget : GlanceAppWidget() {
         val phase = when {
             now < sentUntil -> Phase.SENT
             now < armedUntil -> Phase.ARMED
-            else -> Phase.IDLE
+            else -> {
+                if (armedUntil != 0L || sentUntil != 0L) {
+                    prefs.edit().putLong(KEY_ARMED_UNTIL, 0L).putLong(KEY_SENT_UNTIL, 0L).apply()
+                }
+                Phase.IDLE
+            }
         }
         return Data(s.onboarded, s.role == DeviceRole.CHILD, FamilySync.isPaired, phase)
     }
@@ -233,7 +243,8 @@ class ChildSosWidget : GlanceAppWidget() {
         internal const val KEY_ARMED_UNTIL = "armed_until"
         internal const val KEY_SENT_UNTIL = "sent_until"
         internal const val ARM_WINDOW_MS = 6_000L
-        internal const val SENT_WINDOW_MS = 8_000L
+        internal const val SENT_WINDOW_MS = 3_000L
+        internal const val ACTION_RESET = "com.childsafety.engine.SOS_WIDGET_RESET"
 
         private fun c(day: Long, night: Long) = ColorProvider(Color(day), Color(night))
         private val Surface = c(0xFFF8F6EE, 0xFF0E1310)
@@ -252,8 +263,19 @@ class ChildSosWidget : GlanceAppWidget() {
         internal fun scheduleReset(app: Context, delayMs: Long) {
             resetJob?.cancel()
             resetJob = scope.launch {
-                delay(delayMs + 150L)
+                delay(delayMs + 100L)
                 runCatching { ChildSosWidget().updateAll(app) }
+            }
+            // Backup alarm so OEM process freezing cannot leave the widget stuck in armed/sent.
+            runCatching {
+                val am = app.getSystemService(AlarmManager::class.java) ?: return
+                val pi = PendingIntent.getBroadcast(
+                    app,
+                    0x5059,
+                    Intent(app, ChildSosResetReceiver::class.java).setAction(ACTION_RESET),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delayMs + 250L, pi)
             }
         }
     }
@@ -273,15 +295,22 @@ class ChildSosTapCallback : ActionCallback {
         val now = System.currentTimeMillis()
         val armedUntil = prefs.getLong(ChildSosWidget.KEY_ARMED_UNTIL, 0L)
         if (now < armedUntil) {
+            val sentUntil = now + ChildSosWidget.SENT_WINDOW_MS
             prefs.edit()
                 .putLong(ChildSosWidget.KEY_ARMED_UNTIL, 0L)
-                .putLong(ChildSosWidget.KEY_SENT_UNTIL, now + ChildSosWidget.SENT_WINDOW_MS)
+                .putLong(ChildSosWidget.KEY_SENT_UNTIL, sentUntil)
                 .apply()
             ChildSosWidget().updateAll(app)
+            ChildSosWidget.scheduleReset(app, ChildSosWidget.SENT_WINDOW_MS)
             withContext(Dispatchers.IO) {
                 runCatching { SosSender.send(app) }
             }
-            ChildSosWidget.scheduleReset(app, ChildSosWidget.SENT_WINDOW_MS)
+            // Stay inside Glance's goAsync window for the remaining 3 s so the widget reliably
+            // returns to the normal SOS button right away even if the launcher sleeps afterwards.
+            val remaining = sentUntil - System.currentTimeMillis()
+            if (remaining > 0L) delay(remaining)
+            prefs.edit().putLong(ChildSosWidget.KEY_SENT_UNTIL, 0L).apply()
+            ChildSosWidget().updateAll(app)
         } else {
             prefs.edit()
                 .putLong(ChildSosWidget.KEY_ARMED_UNTIL, now + ChildSosWidget.ARM_WINDOW_MS)
@@ -290,6 +319,22 @@ class ChildSosTapCallback : ActionCallback {
             ChildSosWidget().updateAll(app)
             ChildSosWidget.scheduleReset(app, ChildSosWidget.ARM_WINDOW_MS)
         }
+    }
+}
+
+/** Backup receiver that resets an expired armed/sent SOS widget back to idle. */
+class ChildSosResetReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ChildSosWidget.ACTION_RESET) return
+        val app = context.applicationContext
+        val pendingResult = goAsync()
+        Thread({
+            try {
+                kotlinx.coroutines.runBlocking { ChildSosWidget().updateAll(app) }
+            } finally {
+                runCatching { pendingResult.finish() }
+            }
+        }, "SafeFrame-SosWidgetReset").start()
     }
 }
 

@@ -430,8 +430,7 @@ class ParentAnswerRequestCallback : ActionCallback {
             FamilyActions.answer(id, approve, minutes)
             runCatching { FamilySync.flushOnly() }
         }
-        ParentAlertsWidget().updateAll(app)
-        SafeFrameWidget.requestUpdate(app)
+        SafeFrameWidget.updateAllNow(app)
     }
 
     companion object {
@@ -456,8 +455,7 @@ class ParentGrantTimeCallback : ActionCallback {
             }
             runCatching { FamilySync.flushOnly() }
         }
-        ParentAlertsWidget().updateAll(app)
-        SafeFrameWidget.requestUpdate(app)
+        SafeFrameWidget.updateAllNow(app)
     }
 
     companion object {

@@ -116,6 +116,11 @@
             android:name=".sync.SosStopReceiver"
             android:exported="false" />
 
+        <!-- 3.7.3: Backup alarm receiver to reset an expired armed/sent child SOS widget -->
+        <receiver
+            android:name=".widget.ChildSosResetReceiver"
+            android:exported="false" />
+
         <!-- Child phone: uninstall protection (device admin with no policies; security/UninstallProtection.kt) -->
         <receiver
             android:name=".security.AdminReceiver"
@@ -257,9 +262,12 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/safeframe_time_request_widget_info" />
         </receiver>
-        <!-- 3.7.2: Parent phone interactive Alerts & Requests home-screen widget -->
+        <!-- 3.7.2 / 3.7.3: Parent phone interactive Alerts & Requests home-screen widget.
+             Disabled by default so it never appears in a child phone's widget picker; enabled by
+             LauncherIcon.syncWidgets strictly on onboarded parent phones. -->
         <receiver
             android:name=".widget.ParentAlertsWidgetReceiver"
+            android:enabled="false"
             android:exported="true"
             android:label="@string/widget_parent_control_label">
             <intent-filter>

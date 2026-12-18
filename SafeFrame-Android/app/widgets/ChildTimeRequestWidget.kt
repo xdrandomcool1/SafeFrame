@@ -242,9 +242,9 @@ class ChildRequestTimeCallback : ActionCallback {
         withContext(Dispatchers.IO) {
             FamilyActions.requestMoreTime(minutes, null)
             runCatching { FamilySync.flushOnly() }
+            com.childsafety.engine.limits.UsageGuardService.startIfNeeded(app)
         }
-        ChildTimeRequestWidget().updateAll(app)
-        SafeFrameWidget.requestUpdate(app)
+        SafeFrameWidget.updateAllNow(app)
     }
 
     companion object {

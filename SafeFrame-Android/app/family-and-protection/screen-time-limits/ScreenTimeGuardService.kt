@@ -139,13 +139,21 @@ class UsageGuardService : Service() {
             usedMinutes = repo.today(now).totalMinutes
             usageCheckedAt = now
             val left = LimitPolicy.minutesLeft(state, usedMinutes, now)
+            val prevLeft = shownLeft
             showTimeLeft(left, LimitPolicy.limitToday(state, now))
+            if (left != prevLeft) {
+                scope.launch { com.childsafety.engine.widget.SafeFrameWidget.updateAllNow(this@UsageGuardService) }
+            }
             // 2.10.1: the limit thresholds are decided first, so the 2.7.0 five-minute notice below
             // never repeats what LimitWarnings.due already said.
             warnLimitThresholds(left, now)
             warnAhead(state, left, now)
         }
-        if (now - syncedAt > SYNC_MS && FamilySync.isPaired) {
+        // 3.7.3: poll every 4 s while waiting on an open time/pause request answer (15 s otherwise)
+        // so approved extra minutes update the child's widgets and limits within seconds without FCM.
+        val hasOpenRequest = state.requests.any { it.isOpen(now) }
+        val syncInterval = if (hasOpenRequest) SYNC_PENDING_MS else SYNC_MS
+        if (now - syncedAt > syncInterval && FamilySync.isPaired) {
             syncedAt = now
             scope.launch { SyncRunner.run(this@UsageGuardService) }
         }
@@ -361,7 +369,8 @@ class UsageGuardService : Service() {
         private const val POLL_MS = 4_000L
         private const val IDLE_MS = 15_000L
         private const val USAGE_REFRESH_MS = 60_000L
-        private const val SYNC_MS = 60_000L
+        private const val SYNC_MS = 15_000L
+        private const val SYNC_PENDING_MS = 4_000L
 
         /** 2.10.1: today's coverage, written here and read by the parent view and the heartbeat. */
         private const val COVERAGE_PREFS = "safeframe_coverage"

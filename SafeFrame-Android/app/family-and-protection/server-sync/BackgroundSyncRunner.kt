@@ -91,7 +91,11 @@ object SyncRunner {
             heartbeat(app, prefs)
             FamilySync.flushOnly()
         }
-        if (changed) com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app)
+        if (changed) {
+            kotlinx.coroutines.runBlocking {
+                com.childsafety.engine.widget.SafeFrameWidget.updateAllNow(app)
+            }
+        }
         if (ok && FamilySync.isPaired) prefs.edit().putLong("last_sync_ok", System.currentTimeMillis()).apply()
         return ok
     }

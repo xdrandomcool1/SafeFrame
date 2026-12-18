@@ -441,7 +441,9 @@ class AnswerWorker(context: Context, params: androidx.work.WorkerParameters) : a
         } else {
             answer()
         }
-        com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(applicationContext)
+        kotlinx.coroutines.runBlocking {
+            com.childsafety.engine.widget.SafeFrameWidget.updateAllNow(applicationContext)
+        }
         return Result.success()
     }
 }
