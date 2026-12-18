@@ -876,3 +876,38 @@ rule, model, frame-rate or wire change.
   `MotionModeLatch.continuousLocalMask`.
 - Tests: `ScrollAndVideoMotionTest` (video held to 6 s, scroll never held, change-then-stop released
   one look later, paused video keeps the still hold).
+
+## 38. Protection pause request ("Szünet") and 5-second multi-stream SOS alert (v3.7.0)
+
+Owner's request (2026-12-18). `versionCode 93` (Wear `1093`). Full list:
+docs/changelogs/android/v3.7.0.md.
+
+- **Protection pause request (`RequestKind.PROTECTION_PAUSE`, `pause_request` / `pause_answer`):**
+  - "Szünetet kérek" on the child's "Ma" screen calls `FamilyActions.requestProtectionPause()`,
+    sending `WireMessage.PAUSE_REQUEST` (`{"id", "requestedAt"}`) instead of a 5-minute time
+    request. `TimeRequest.kind` (`MORE_TIME` vs `PROTECTION_PAUSE`) keeps extra screen-time
+    requests and protection-pause requests independent on both child and parent phones.
+  - Parent cards, approval sheets, notifications, widget, Wear OS, and iOS Parent (`TodayScreen`,
+    `LocalNotificationsHelper`, `ParentReducer.answerAll`) explicitly warn
+    `"A szünetnél kikapcsolódik a védelem."` with no minute stepper or `+15` action.
+  - Approving sends `WireMessage.PAUSE_ANSWER` (`{"requestId", "approved": true}`) and
+    `WireMessage.PROTECTION_UPDATE` (`enabled = false`), updates `sent.protection`, never grants
+    bonus minutes, and immediately stops capture via `ProtectionController.onParentChanged`.
+- **Unmistakable 5-second SOS alert & background parent listener:**
+  - `SosBuzzSynth` (`ParentSosAlertPlayer.kt`) generates a seamlessly loopable 16-bit PCM raw
+    vibration buzz (160 Hz fundamental + speaker-band harmonics + 20 Hz rattle, peak-normalized).
+  - `SosAlertPlayer` holds a short `PARTIAL_WAKE_LOCK`, requests transient alarm audio focus,
+    temporarily raises `STREAM_ALARM`, `STREAM_MUSIC`, and `STREAM_NOTIFICATION` to max volume
+    (restoring them in `finally`), plays the buzz simultaneously on all three `AudioTrack` usages
+    (`USAGE_ALARM`, `USAGE_MEDIA`, `USAGE_NOTIFICATION`), and vibrates continuously at max
+    amplitude (`USAGE_ALARM`) for 5 seconds.
+  - `SosAlertService` (`mediaPlayback` FGS) runs `SosAlertPlayer` in the foreground whether the
+    parent app is open or closed (falling back to direct playback on the calling thread if FGS
+    start is refused), and is triggered in `SyncNotifications.show` before the
+    `POST_NOTIFICATIONS` check.
+  - `ParentSyncService` (`specialUse` FGS, silent `IMPORTANCE_MIN` notification, `START_STICKY`)
+    runs on paired parent phones and polls via `SyncRunner.runIfDue` every `max(5 s, families * 3 s)`
+    so SOS alerts sound within seconds even when the app is closed and FCM is not configured.
+    `SosSender.send` flushes the outbox immediately (`FamilySync.flushOnly()`) before `syncNow()`.
+- Tests: `TimeRequestTest`, `FamilyActionsMessagesTest`, `SosAlertTest`, `WatchContractTest`,
+  `DaySummaryTest`, and iOS `ParentReducerTests.swift`.
