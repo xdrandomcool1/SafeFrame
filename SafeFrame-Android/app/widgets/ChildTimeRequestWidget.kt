@@ -2,6 +2,9 @@ package com.childsafety.engine.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -47,24 +50,36 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.TimeRequest
-import com.childsafety.engine.family.UsageRepository
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 3.7.2: Dedicated home-screen Time Request widget for the child's phone.
+ * 3.7.2 / 3.7.5: Dedicated home-screen Time Request widget for the child's phone.
  * Shows remaining screen time today and lets the child send an extra-time request (+15 / +30 /
- * +60 min) in one tap directly from the home screen, or see the status of an open request.
+ * +60 min) in one tap. Once sent, stays in the waiting state ("Várakozás a szülő válaszára")
+ * until the parent actually approves or declines it — reactively driven by [FamilyStore.revision]
+ * and [WidgetRefreshBus.tick] so an active Glance session never reverts to a stale snapshot.
  */
 class ChildTimeRequestWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(COMPACT, MEDIUM))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = withContext(Dispatchers.IO) { load(context.applicationContext) }
-        provideContent { GlanceTheme { Content(context, data) } }
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            FamilyStore.init(app)
+            FamilySync.init(app)
+            WidgetRefreshBus.refreshUsage(app)
+        }
+        provideContent {
+            val storeRev by FamilyStore.revision.collectAsState()
+            val paired by FamilySync.paired.collectAsState()
+            val tick by WidgetRefreshBus.tick.collectAsState()
+            val data = remember(storeRev, paired, tick) { loadFromMemory() }
+            GlanceTheme { Content(context, data) }
+        }
     }
 
     private data class Data(
@@ -76,12 +91,10 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
         val now: Long
     )
 
-    private fun load(app: Context): Data {
-        FamilyStore.init(app)
-        FamilySync.init(app)
+    private fun loadFromMemory(): Data {
         val s = FamilyStore.state.value
         val now = System.currentTimeMillis()
-        val used = UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else 0 }
+        val used = WidgetRefreshBus.childUsedMinutes
         return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, now)
     }
 
@@ -139,6 +152,7 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(10.dp))
 
             val openTimeReq = d.state.requests.firstOrNull { !it.isProtectionPause && it.isOpen(d.now) }
+            val openPauseReq = d.state.requests.firstOrNull { it.isProtectionPause && it.isOpen(d.now) }
             if (openTimeReq != null) {
                 Box(
                     GlanceModifier.fillMaxWidth().background(PendingBg).cornerRadius(14.dp)
@@ -147,12 +161,19 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                     Column {
                         Text(
                             context.getString(R.string.widget_request_pending, openTimeReq.minutes),
-                            style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         )
                         Text(
                             context.getString(R.string.widget_time_request_waiting),
                             style = TextStyle(color = Muted, fontSize = 11.sp)
                         )
+                        if (openPauseReq != null) {
+                            Spacer(GlanceModifier.height(2.dp))
+                            Text(
+                                context.getString(R.string.widget_pause_request_also_waiting),
+                                style = TextStyle(color = Sunset, fontSize = 11.sp)
+                            )
+                        }
                     }
                 }
             } else {
@@ -167,10 +188,17 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                 }
                 val recent = d.state.requests.firstOrNull {
                     !it.isProtectionPause &&
-                        it.status != RequestStatus.PENDING &&
+                        (it.status == RequestStatus.APPROVED || it.status == RequestStatus.DENIED) &&
                         d.now - it.requestedAt in 0..RECENT_ANSWER_MS
                 }
-                if (recent != null) {
+                if (openPauseReq != null) {
+                    Spacer(GlanceModifier.height(6.dp))
+                    Text(
+                        context.getString(R.string.widget_pause_request_pending) + " · " + context.getString(R.string.widget_time_request_waiting),
+                        style = TextStyle(color = Sunset, fontSize = 11.sp),
+                        maxLines = 1
+                    )
+                } else if (recent != null) {
                     Spacer(GlanceModifier.height(6.dp))
                     val note = if (recent.status == RequestStatus.APPROVED) {
                         context.getString(R.string.notif_answer_yes, recent.grantedMinutes ?: recent.minutes)
@@ -179,7 +207,8 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                     }
                     Text(
                         note,
-                        style = TextStyle(color = if (recent.status == RequestStatus.APPROVED) Mint else Muted, fontSize = 11.sp)
+                        style = TextStyle(color = if (recent.status == RequestStatus.APPROVED) Mint else Muted, fontSize = 11.sp),
+                        maxLines = 1
                     )
                 }
             }
@@ -235,16 +264,28 @@ class ChildRequestTimeCallback : ActionCallback {
         FamilyStore.init(app)
         FamilySync.init(app)
         if (FamilyStore.state.value.role != DeviceRole.CHILD || !FamilySync.isPaired) {
-            ChildTimeRequestWidget().updateAll(app)
+            WidgetRefreshBus.bump()
+            runCatching { ChildTimeRequestWidget().updateAll(app) }
+            return
+        }
+        val now = System.currentTimeMillis()
+        // Never allow duplicate open time requests while already waiting for parent interaction.
+        if (FamilyStore.state.value.requests.any { !it.isProtectionPause && it.isOpen(now) }) {
+            SafeFrameWidget.updateAllNow(app)
             return
         }
         val minutes = (parameters[MINUTES] ?: 15).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
+        // Persist locally first and flip the widget to waiting immediately before network I/O.
         withContext(Dispatchers.IO) {
-            FamilyActions.requestMoreTime(minutes, null)
-            runCatching { FamilySync.flushOnly() }
-            com.childsafety.engine.limits.UsageGuardService.startIfNeeded(app)
+            FamilyActions.requestMoreTime(minutes, null, now)
+            FamilyStore.commitNow()
         }
         SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
+            runCatching { FamilySync.flushOnly() }
+            FamilySync.syncNow()
+            com.childsafety.engine.limits.UsageGuardService.startIfNeeded(app)
+        }
     }
 
     companion object {

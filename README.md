@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.4-blue.svg?style=flat)](docs/changelogs/android/v3.7.4.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.5-blue.svg?style=flat)](docs/changelogs/android/v3.7.5.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)
@@ -68,8 +68,9 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.7.4` (`versionCode 97`). Részletek: [docs/changelogs/android/v3.7.4.md](docs/changelogs/android/v3.7.4.md). Letöltés: [GitHub release v3.7.4](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.7.4) (APK-k és az iPhone IPA).
-  - **Új aláíró kulcs a 3.7.4-től:** a korábbi SafeFrame-et (3.7.3 és régebbi) a 3.7.4 nem tudja frissíteni. A régi alkalmazást törölni kell, utána telepíthető a 3.7.4, és a telefonokat újra kell párosítani. A későbbi verziók már ugyanezzel a kulccsal frissülnek.
+- **Android alkalmazás:** `3.7.5` (`versionCode 98`). Részletek: [docs/changelogs/android/v3.7.5.md](docs/changelogs/android/v3.7.5.md). Letöltés: [GitHub release v3.7.4](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.7.4) (APK-k és az iPhone IPA).
+  - **Új aláíró kulcs a 3.7.4-től:** a korábbi SafeFrame-et (3.7.3 és régebbi) a 3.7.4+ nem tudja frissíteni. A régi alkalmazást törölni kell, utána telepíthető a 3.7.4+, és a telefonokat újra kell párosítani. A későbbi verziók már ugyanezzel a kulccsal frissülnek.
+  - [3.7.5](docs/changelogs/android/v3.7.5.md): reaktív Glance 1.1.0 widget-frissítés minden widgeten (nem ugrik vissza régi állapotra aktív munkamenet közben); a gyerek SOS widget 1. koppintásra láthatóan nem csinál semmit, 2. koppintásra pirosan rákérdez („Biztos?”), megerősítés után elküldi és 60 mp cooldownra áll; a gyerek időkérés widget a szülő válaszáig várakozásban marad; a szülői „Kérések és riasztások” widget görgethető listában mutatja minden gyerek összes nyitott idő- és szünetkérését, védelmi állapotát és riasztását, és mindet kezeli az alkalmazás megnyitása nélkül.
   - [3.7.4](docs/changelogs/android/v3.7.4.md): prémium felület a működés változása nélkül: felülről megvilágított, lebegő kártyák fénylő peremmel és árnyékkal, homokszínből terrakottába váltó időgyűrű, korongos és koppintásra ugró gyorsgombok, nagyobbodó belépés és egyszeri fénycsík a napi kártyán. Semmi nem ismétlődik; „Animációk eltávolítása” mellett a végállapot látszik.
   - [3.7.3](docs/changelogs/android/v3.7.3.md): a `SafeFrame Szülő – Riasztások` widget alapból tiltott (`android:enabled="false"`), így a gyerek telefonján nem jelenik meg a widgetválasztóban (kizárólag beállított szülői telefonon kapcsol be); azonnali widget-frissítés válaszoknál és percváltásnál (`updateAllNow`, nyitott kérésnél 4 mp-es szinkron a gyerek telefonján); az SOS widget küldés után 3 mp-cel megbízhatóan visszaáll normál állapotba (`goAsync()` + `AlarmManager` tartalék).
   - [3.7.2](docs/changelogs/android/v3.7.2.md): az SOS értesítés kapott egy azonnali **„Leállítás”** gombot (nem kell megvárni az 5 másodperc végét), valamint kinyitható, élő OpenStreetMap térképes előnézetet (**„Térkép”** és **„Útvonal”** gombokkal); három új kezdőképernyős widget került be (`SafeFrame – SOS` és `SafeFrame – Időkérés` a gyerek telefonjára, valamint interaktív `SafeFrame Szülő – Riasztások` widget a szülőére riasztások megnyitásával, kérések jóváhagyásával és `+15 p` / `+30 p` időadással).

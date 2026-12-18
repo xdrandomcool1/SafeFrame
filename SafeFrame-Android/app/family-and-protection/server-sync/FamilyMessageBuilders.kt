@@ -58,15 +58,16 @@ object FamilyActions {
     // --- child ---
 
     fun requestMoreTime(minutes: Int, reason: RequestReason?, now: Long = System.currentTimeMillis()) {
-        val before = FamilyStore.state.value.requests.size
+        val beforeId = FamilyStore.state.value.requests.firstOrNull { !it.isProtectionPause }?.id
         FamilyStore.requestMoreTime(minutes, reason, now)
         val created = FamilyStore.state.value.requests.firstOrNull { !it.isProtectionPause }
-            ?.takeIf { FamilyStore.state.value.requests.size > before } ?: return
+            ?.takeIf { it.id != beforeId && it.status == RequestStatus.PENDING } ?: return
         FamilySync.send(
             WireMessage.TIME_REQUEST,
             JSONObject().put("id", created.id).put("minutes", created.minutes).put("requestedAt", created.requestedAt)
                 .apply { created.reason?.let { put("reason", it.name) } }
         )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
     }
 
     /**
@@ -74,14 +75,15 @@ object FamilyActions {
      * Distinct from [requestMoreTime] (uses its own `pause_request` wire message, zero minutes).
      */
     fun requestProtectionPause(now: Long = System.currentTimeMillis()) {
-        val before = FamilyStore.state.value.requests.size
+        val beforeId = FamilyStore.state.value.requests.firstOrNull { it.isProtectionPause }?.id
         FamilyStore.requestProtectionPause(now)
         val created = FamilyStore.state.value.requests.firstOrNull { it.isProtectionPause }
-            ?.takeIf { FamilyStore.state.value.requests.size > before } ?: return
+            ?.takeIf { it.id != beforeId && it.status == RequestStatus.PENDING } ?: return
         FamilySync.send(
             WireMessage.PAUSE_REQUEST,
             JSONObject().put("id", created.id).put("requestedAt", created.requestedAt)
         )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
     }
 
     /** Signals recorded by the keyboard / guard since the last sync: category, severity, time. */
@@ -324,6 +326,7 @@ object FamilyActions {
                     updateProtection(FamilyStore.state.value.protection.copy(enabled = false), now)
                 }
             }
+            appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
             return
         }
         val minutes = (granted ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
@@ -339,6 +342,7 @@ object FamilyActions {
             }
         }
         FamilySync.send(WireMessage.TIME_ANSWER, JSONObject().put("requestId", requestId).put("approved", approve).put("grantedMinutes", minutes))
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
     }
 
     /**

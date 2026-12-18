@@ -759,29 +759,43 @@
     <string name="parent_sync_title">SafeFrame Parent</string>
     <string name="parent_sync_text">Listening for SOS alerts and requests in the background</string>
 
-    <!-- 3.7.2: dedicated child SOS, child time-request, and parent interactive alerts/requests widgets -->
+    <!-- 3.7.2 / 3.7.5: dedicated child SOS, child time-request, and parent interactive requests/alerts widgets -->
     <string name="widget_child_only">Child\'s phone only</string>
     <string name="widget_parent_only">Parent\'s phone only</string>
     <string name="widget_sos_label">SafeFrame – SOS</string>
     <string name="widget_sos_description">Send a quick SOS alert to your parent</string>
-    <string name="widget_sos_idle_sub">Tap to send</string>
-    <string name="widget_sos_confirm_tap">SOS – Tap again</string>
-    <string name="widget_sos_confirm_sub">Sends your location to your parent</string>
+    <string name="widget_sos_idle_sub">Tap 2× for SOS</string>
+    <string name="widget_sos_confirm_tap">Are you sure?</string>
+    <string name="widget_sos_confirm_sub">Send SOS to your parent</string>
+    <string name="widget_sos_confirm_yes">Yes, SOS</string>
     <string name="widget_sos_sent_title">SOS sent</string>
+    <string name="widget_sos_cooldown_sub">Available again in %1$d s</string>
     <string name="widget_time_request_label">SafeFrame – Time request</string>
     <string name="widget_time_request_description">Request extra screen time in one tap</string>
     <string name="widget_time_request_title">More time</string>
     <string name="widget_time_request_waiting">Waiting for parent\'s answer</string>
+    <string name="widget_pause_request_also_waiting">Break request also pending</string>
     <string name="widget_req_plus15">+15 m</string>
     <string name="widget_req_plus30">+30 m</string>
     <string name="widget_req_plus60">+60 m</string>
-    <string name="widget_parent_control_label">SafeFrame Parent – Alerts</string>
-    <string name="widget_parent_control_description">Open alerts, answer requests, and grant extra time</string>
-    <string name="widget_parent_control_title">Alerts &amp; requests</string>
+    <string name="widget_parent_control_label">SafeFrame Parent – Requests &amp; alerts</string>
+    <string name="widget_parent_control_description">Handle time, break requests, and alerts without opening the app</string>
+    <string name="widget_parent_control_title">Requests &amp; alerts</string>
     <string name="widget_parent_unread_badge">%1$d new</string>
+    <string name="widget_parent_mark_all_read">%1$d new ✓</string>
+    <string name="widget_parent_requests_badge">%1$d req</string>
     <string name="widget_parent_no_alerts">No new alerts</string>
+    <string name="widget_parent_all_clear">All clear – no requests or alerts</string>
     <string name="widget_parent_alerts_btn">Alerts</string>
     <string name="widget_parent_time_req_title">Asks for +%1$d min</string>
     <string name="widget_parent_pause_req_title">Asks for a break</string>
     <string name="widget_parent_deny_short">No</string>
+    <string name="widget_parent_sos_ringing">SOS alarm ringing!</string>
+    <string name="widget_parent_protection_off">Screen protection is off</string>
+    <string name="widget_parent_protection_stopped">Screen protection stopped</string>
+    <string name="widget_parent_protection_enable">Turn on</string>
+    <string name="widget_parent_protection_resend">Resend</string>
+    <string name="widget_parent_bedtime_short">Bedtime</string>
+    <string name="widget_parent_bedtime_end">Wake</string>
+    <string name="widget_parent_more_requests">+%1$d more requests</string>
 </resources>

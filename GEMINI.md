@@ -1041,3 +1041,31 @@ threshold, mask rule, wire body, relay, string or navigation change.
   Not checked: the Android parent "Ma" and child home on a real paired phone, Reduce Motion and the
   accessibility text sizes on iOS.
 
+## 41. Reactive Glance widgets, 2-tap + cooldown child SOS, persistent waiting & inline parent hub (v3.7.5)
+
+Owner's requests (2026-12-18). `versionCode 98` (Wear `1098`). Full list:
+docs/changelogs/android/v3.7.5.md. No AI model, threshold, mask rule, or wire-protocol change.
+
+- **Glance 1.1.0 reactive rendering (`WidgetStateAndFeed.kt`):** in Glance 1.1.0, `updateAll()`
+  reuses an active `AppWidgetSession` (~45 s lifetime) without re-running `provideGlance()`. All
+  four widgets now collect `FamilyStore.revision`, `FamilySync.paired`, and `WidgetRefreshBus.tick`
+  inside `provideContent` and serialize redraws via `SafeFrameWidget`'s `Mutex`, eliminating stale
+  session reverts. `FamilyStore.commitNow()` persists background widget actions synchronously, and
+  `FamilyActions.requestMoreTime`/`requestProtectionPause` detect new requests by id (not list size).
+- **Child SOS widget (`ChildSosWidget.kt`, `SosWidgetStateMachine`):**
+  - Tap 1 (`IDLE` → `PRE_ARMED`, 5 s): visually identical to `IDLE` (`shouldRedraw = false`).
+  - Tap 2 (`PRE_ARMED` → `CONFIRMING`, 8 s): turns red asking `"Biztos?"` with `"Igen, SOS"` /
+    `"Küldés"` and `"Mégse"`.
+  - Tap 3 (confirm): sends SOS once and enters a 60 s `COOLDOWN` (`"SOS elküldve"`, `"Újra küldhető:
+    X mp"`), ignoring all taps until expiry (backed by periodic ticks + `AlarmManager` /
+    `ChildSosResetReceiver`).
+- **Child time-request widget (`ChildTimeRequestWidget.kt`):** commits & redraws immediately before
+  flushing and stays in `"Kérés elküldve · Várakozás a szülő válaszára"` until the parent answers.
+- **Parent hub widget (`ParentAlertsWidget.kt`, `SafeFrameWidget.kt`, `ParentWidgetFeedBuilder`):**
+  scrollable `LazyColumn` showing ALL open time & pause requests, protection off/stopped notices,
+  active SOS alarm stop banner (`SosAlertPlayer.isPlaying`), and recent alerts across ALL children,
+  with every action handled inline without launching `MainActivity` (`ParentAnswerRequestCallback`,
+  `ParentGrantTimeCallback`, `ParentQuickActionCallback`, `ParentEnableProtectionCallback`,
+  `ParentAckSignalCallback`, `ParentAckAllSignalsCallback`, `ParentStopSosCallback`).
+
+

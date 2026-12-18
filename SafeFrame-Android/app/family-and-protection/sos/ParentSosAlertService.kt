@@ -33,6 +33,7 @@ object SosAlertController {
             .putExtra(EXTRA_HAS_LOCATION, hasLocation)
             .apply { if (familyId != null) putExtra(EXTRA_FAMILY_ID, familyId) }
         runCatching { ContextCompat.startForegroundService(app, intent) }
+        runCatching { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app) }
     }
 
     /** Stops the 5-second SOS sound and vibration immediately and dismisses the FGS banner. */
@@ -40,6 +41,7 @@ object SosAlertController {
         val app = context.applicationContext
         SosAlertPlayer.stopNow(app)
         runCatching { app.stopService(Intent(app, SosAlertService::class.java)) }
+        runCatching { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app) }
     }
 }
 

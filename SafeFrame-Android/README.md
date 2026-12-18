@@ -29,10 +29,11 @@ SafeFrame-Android/
 │   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, time ring, quick tiles, animations (entrance, sheenOnce)
 │   │   └── theme/                  <-- Forest colors, fonts, icons, background images, lit card surfaces (surface / paper)
 │   ├── widgets/                    <-- ALL HOME-SCREEN GLANCE WIDGETS TOGETHER
-│   │   ├── SafeFrameWidget.kt      <-- Main 2×2 / 4×1 / 4×2 overview widget & coalesced updater
-│   │   ├── ChildSosWidget.kt       <-- Child: two-tap SOS widget
-│   │   ├── ChildTimeRequestWidget.kt <-- Child: +15 / +30 / +60 min time-request widget
-│   │   └── ParentAlertsWidget.kt   <-- Parent: interactive alerts, requests & +15/+30 min widget
+│   │   ├── WidgetStateAndFeed.kt   <-- Reactive refresh bus, SOS state machine & parent multi-child feed builder
+│   │   ├── SafeFrameWidget.kt      <-- Main 2×2 / 4×1 / 4×2 overview widget (inline parent request actions) & updater
+│   │   ├── ChildSosWidget.kt       <-- Child: 2-tap silent→red "Biztos?" confirm & 60 s cooldown SOS widget
+│   │   ├── ChildTimeRequestWidget.kt <-- Child: +15 / +30 / +60 min time-request widget (waits until parent answers)
+│   │   └── ParentAlertsWidget.kt   <-- Parent: scrollable all-requests, protection & alerts hub (handled inline)
 │   ├── family-and-protection/      <-- ALL SOS, NOTIFICATIONS, SYNC, LIMITS, DNS, LOCATION & SECURITY
 │   │   ├── sos/                    <-- SOS sender, 5 s multi-stream alert player, FGS, OSM map snapshot renderer
 │   │   ├── notifications/          <-- Interactive notifications (sos_v3, requests, signals) & FCM push handler

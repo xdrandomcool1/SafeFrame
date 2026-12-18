@@ -162,6 +162,10 @@ object SosAlertPlayer {
     private var activeUntilElapsedMs = 0L
     private var activeThread: Thread? = null
 
+    /** True while the 5-second SOS alarm is actively sounding/vibrating (read by parent widget). */
+    val isPlaying: Boolean
+        get() = synchronized(sessionLock) { playing && !stopRequested }
+
     private data class SavedStream(val volume: Int, val wasMuted: Boolean)
 
     private class StreamingTrackHandle(
@@ -355,6 +359,7 @@ object SosAlertPlayer {
                 activeThread = null
                 sessionLock.notifyAll()
             }
+            runCatching { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(app) }
         }
     }
 

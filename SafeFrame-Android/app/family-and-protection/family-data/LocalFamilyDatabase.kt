@@ -129,6 +129,14 @@ object FamilyStore {
         prefs?.edit()?.putString(keyOf(slot), encode(s).toString())?.apply()
     }
 
+    /** Synchronously commits the current slot to disk (used by background widget callbacks). */
+    @Synchronized
+    fun commitNow() {
+        val slot = HouseholdScope.get()?.slot ?: activeSlot
+        val s = slotFlow(slot).value
+        prefs?.edit()?.putString(keyOf(slot), encode(s).toString())?.commit()
+    }
+
     /**
      * Drops signals and finished requests older than [RETENTION_MS] and marks requests nobody
      * answered within [TimeRequest.EXPIRY_MS] as expired. Pure; applied on load and on new requests.

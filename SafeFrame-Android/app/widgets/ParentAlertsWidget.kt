@@ -3,10 +3,14 @@ package com.childsafety.engine.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -21,8 +25,9 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
@@ -44,14 +49,14 @@ import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.HouseholdScope
 import com.childsafety.engine.family.LimitPolicy
-import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
-import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
-import com.childsafety.engine.sync.ParentUsage
+import com.childsafety.engine.sync.SosAlertController
+import com.childsafety.engine.sync.SosAlertPlayer
 import com.childsafety.engine.sync.SyncNotifications
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,40 +65,82 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 3.7.2: Interactive home-screen widget for the parent's Android phone.
- * - Lists open time requests and protection-pause ("Szünet") requests with inline approve / +15 /
- *   deny buttons.
- * - Lists recent safety alerts (SOS, bullying, grooming, explicit image, etc.); tapping any alert
- *   opens the Alerts screen directly to that alert's detail guide.
- * - Offers one-tap extra time grants (+15 min / +30 min) and quick jump to the live Map / Alerts.
+ * 3.7.2 / 3.7.5: Interactive home-screen hub widget for the parent's Android phone.
+ * - Scrollable [LazyColumn] showing ALL open child requests (extra screen time AND protection
+ *   pause/"Szünet" requests across every child in the household), screen-protection off/stopped
+ *   notices, active SOS alarm stop banner, and ALL recent safety alerts.
+ * - Every item can be handled directly from the home screen WITHOUT opening the app:
+ *   approve / +15 / deny time requests, approve (turn off protection) / deny break requests,
+ *   turn screen protection back on, silence an active SOS alarm, mark individual or all alerts
+ *   read, and trigger +15 / +30 / Pause / Bedtime quick controls.
  */
 class ParentAlertsWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(COMPACT, TALL))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = withContext(Dispatchers.IO) { load(context.applicationContext) }
-        provideContent { GlanceTheme { Content(context, data) } }
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            FamilyStore.init(app)
+            FamilySync.init(app)
+            WidgetRefreshBus.refreshUsage(app)
+        }
+        provideContent {
+            val storeRev by FamilyStore.revision.collectAsState()
+            val paired by FamilySync.paired.collectAsState()
+            val familyIds by FamilySync.familyIds.collectAsState()
+            val tick by WidgetRefreshBus.tick.collectAsState()
+            val data = remember(storeRev, paired, familyIds, tick) { loadFromMemory(app) }
+            GlanceTheme { Content(context, data) }
+        }
     }
 
     private data class Data(
-        val state: FamilyState,
-        val used: Int,
-        val left: Int?,
+        val activeState: FamilyState,
+        val activeUsed: Int,
+        val activeLeft: Int?,
         val paired: Boolean,
-        val familyId: String?,
+        val activeFamilyId: String?,
+        val feed: ParentWidgetFeed,
         val now: Long
     )
 
-    private fun load(app: Context): Data {
-        FamilyStore.init(app)
-        FamilySync.init(app)
-        val s = FamilyStore.state.value
+    private fun loadFromMemory(app: Context): Data {
         val now = System.currentTimeMillis()
-        val used = ParentUsage.load(app)
+        val activeState = FamilyStore.state.value
         val household = FamilySync.household()
-        val fid = if (household.familyIds.size > 1) household.active else null
-        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), FamilySync.isPaired, fid, now)
+        val defaultName = app.getString(R.string.child_default_name)
+
+        val children = if (household.familyIds.isEmpty()) {
+            val slot = FamilyStore.selectedSlot
+            val used = WidgetRefreshBus.usedForParentSlot(slot)
+            listOf(ParentWidgetChildSnapshot(null, slot, activeState.childName, activeState, used))
+        } else {
+            household.familyIds.map { fid ->
+                val slot = household.slotOf(fid)
+                val st = FamilyStore.stateOf(slot)
+                ParentWidgetChildSnapshot(fid, slot, st.childName, st, WidgetRefreshBus.usedForParentSlot(slot))
+            }
+        }
+
+        val activeSlot = FamilyStore.selectedSlot
+        val activeUsed = WidgetRefreshBus.usedForParentSlot(activeSlot)
+        val activeFamilyId = if (household.familyIds.size > 1) household.active else household.familyIds.firstOrNull()
+        val feed = ParentWidgetFeedBuilder.build(
+            children = children,
+            now = now,
+            sosAlarmPlaying = SosAlertPlayer.isPlaying,
+            defaultChildName = defaultName
+        )
+        return Data(
+            activeState = activeState,
+            activeUsed = activeUsed,
+            activeLeft = LimitPolicy.minutesLeft(activeState, activeUsed, now),
+            paired = FamilySync.isPaired,
+            activeFamilyId = activeFamilyId,
+            feed = feed,
+            now = now
+        )
     }
 
     private fun navIntent(context: Context, destination: String, familyId: String?, signalAt: Long? = null): Intent =
@@ -108,14 +155,13 @@ class ParentAlertsWidget : GlanceAppWidget() {
     @Composable
     private fun Content(context: Context, d: Data) {
         val size = LocalSize.current
-        val tall = size.height >= TALL.height
         val wide = size.width >= 260.dp
-        val name = d.state.childName.ifBlank { context.getString(R.string.child_default_name) }
+        val name = d.activeState.childName.ifBlank { context.getString(R.string.child_default_name) }
 
-        if (!d.state.onboarded || !d.paired) {
+        if (!d.activeState.onboarded || !d.paired) {
             Column(
                 GlanceModifier.fillMaxSize().background(Surface).cornerRadius(22.dp).padding(16.dp)
-                    .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.familyId))),
+                    .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.activeFamilyId))),
                 verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
                 Text(context.getString(R.string.widget_parent_control_title), style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold))
@@ -125,10 +171,10 @@ class ParentAlertsWidget : GlanceAppWidget() {
             return
         }
 
-        if (d.state.role != DeviceRole.PARENT) {
+        if (d.activeState.role != DeviceRole.PARENT) {
             Column(
                 GlanceModifier.fillMaxSize().background(Surface).cornerRadius(22.dp).padding(16.dp)
-                    .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.familyId))),
+                    .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.activeFamilyId))),
                 verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
                 Text(context.getString(R.string.widget_parent_control_title), style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold))
@@ -138,47 +184,58 @@ class ParentAlertsWidget : GlanceAppWidget() {
             return
         }
 
-        val openRequests = d.state.requests.filter { it.isOpen(d.now) }
-        val unreadCount = d.state.signals.count { it.atMillis > d.state.signalsSeenAt }
-        val maxSignals = when {
-            tall && openRequests.isEmpty() -> 3
-            tall -> 2
-            openRequests.isEmpty() -> 2
-            else -> 1
-        }
-        val recentSignals = d.state.signals.take(maxSignals)
+        val feed = d.feed
+        val paused = d.activeState.pauseUntil > d.now
+        val bedtime = d.activeState.bedtimeFrom > 0 && LimitPolicy.isDowntime(d.activeState, d.now)
 
         Column(
-            GlanceModifier.fillMaxSize().background(Surface).cornerRadius(22.dp).padding(14.dp)
+            GlanceModifier.fillMaxSize().background(Surface).cornerRadius(22.dp).padding(12.dp)
         ) {
-            // 1. Header: child name + remaining time + unread signals pill
+            // 1. Header: child name + remaining time + request/unread pills (mark-all-read inline!)
             Row(
-                GlanceModifier.fillMaxWidth()
-                    .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.familyId))),
+                GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
-                Column(GlanceModifier.defaultWeight()) {
-                    Text(name, style = TextStyle(color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                Column(
+                    GlanceModifier.defaultWeight()
+                        .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_TODAY, d.activeFamilyId)))
+                ) {
+                    Text(name, style = TextStyle(color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     val timeStatus = when {
-                        d.state.pauseUntil > d.now -> context.getString(R.string.tile_pause)
-                        d.left == null -> "${fmt(context, d.used)} · ${context.getString(R.string.widget_used_today)}"
-                        d.left == 0 -> context.getString(R.string.guard_time_up)
-                        else -> "${fmt(context, d.left)} · ${context.getString(R.string.widget_left_today)}"
+                        paused -> context.getString(R.string.tile_pause)
+                        d.activeLeft == null -> "${fmt(context, d.activeUsed)} · ${context.getString(R.string.widget_used_today)}"
+                        d.activeLeft == 0 -> context.getString(R.string.guard_time_up)
+                        else -> "${fmt(context, d.activeLeft)} · ${context.getString(R.string.widget_left_today)}"
                     }
                     Text(
                         timeStatus,
-                        style = TextStyle(color = if (d.left == 0) Sunset else Mint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        style = TextStyle(color = if (d.activeLeft == 0 || paused) Sunset else Mint, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        maxLines = 1
                     )
                 }
-                if (unreadCount > 0) {
+                if (feed.totalOpenRequests > 0) {
+                    Box(
+                        GlanceModifier.background(RequestBadge).cornerRadius(12.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            context.getString(R.string.widget_parent_requests_badge, feed.totalOpenRequests),
+                            style = TextStyle(color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (feed.totalUnreadAlerts > 0) {
+                    if (feed.totalOpenRequests > 0) Spacer(GlanceModifier.width(4.dp))
                     Box(
                         GlanceModifier.background(UrgentBadge).cornerRadius(12.dp)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_SIGNALS, d.familyId)))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .clickable(actionRunCallback<ParentAckAllSignalsCallback>())
                     ) {
                         Text(
-                            context.getString(R.string.widget_parent_unread_badge, unreadCount),
-                            style = TextStyle(color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            context.getString(R.string.widget_parent_mark_all_read, feed.totalUnreadAlerts),
+                            style = TextStyle(color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                            maxLines = 1
                         )
                     }
                 }
@@ -186,86 +243,103 @@ class ParentAlertsWidget : GlanceAppWidget() {
 
             Spacer(GlanceModifier.height(8.dp))
 
-            // 2. Open requests (interactive inline approve / deny)
-            if (openRequests.isNotEmpty()) {
-                openRequests.take(if (tall) 2 else 1).forEachIndexed { idx, req ->
-                    if (idx > 0) Spacer(GlanceModifier.height(6.dp))
-                    RequestBlock(context, req)
+            // 2. Scrollable unified feed: SOS stop banner + ALL open requests + protection status + ALL alerts
+            LazyColumn(
+                modifier = GlanceModifier.fillMaxWidth().defaultWeight()
+            ) {
+                if (feed.sosAlarmPlaying) {
+                    item(itemId = 1L) {
+                        Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            SosActiveBanner(context)
+                        }
+                    }
                 }
-                Spacer(GlanceModifier.height(8.dp))
-            }
 
-            // 3. Recent alerts (clickable — opens Alerts screen directly to the alert's guide)
-            Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                if (recentSignals.isEmpty()) {
-                    Row(
-                        GlanceModifier.fillMaxWidth().background(CardBg).cornerRadius(14.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_SIGNALS, d.familyId))),
-                        verticalAlignment = Alignment.Vertical.CenterVertically
-                    ) {
-                        Text(
-                            context.getString(R.string.widget_parent_no_alerts),
-                            style = TextStyle(color = Muted, fontSize = 12.sp),
-                            modifier = GlanceModifier.defaultWeight()
-                        )
-                        Text("›", style = TextStyle(color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                items(
+                    feed.openRequests,
+                    itemId = { (1L shl 56) or ((it.request.id xor ((it.familyId?.hashCode()?.toLong() ?: 0L) shl 20)) and 0x00FF_FFFF_FFFF_FFFFL) }
+                ) { item ->
+                    Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        RequestBlock(context, item, showChild = feed.multiChild)
+                    }
+                }
+
+                items(
+                    feed.protectionIssues,
+                    itemId = { (2L shl 56) or ((((it.familyId?.hashCode()?.toLong() ?: 0L) shl 2) or (if (it.isOff) 1L else 2L)) and 0x00FF_FFFF_FFFF_FFFFL) }
+                ) { issue ->
+                    Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        ProtectionIssueRow(context, issue, showChild = feed.multiChild)
+                    }
+                }
+
+                if (feed.isEmpty) {
+                    item(itemId = 2L) {
+                        Box(
+                            GlanceModifier.fillMaxWidth().background(CardBg).cornerRadius(14.dp)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                context.getString(R.string.widget_parent_all_clear),
+                                style = TextStyle(color = Muted, fontSize = 12.sp)
+                            )
+                        }
                     }
                 } else {
-                    recentSignals.forEachIndexed { idx, signal ->
-                        if (idx > 0) Spacer(GlanceModifier.height(6.dp))
-                        AlertRow(context, signal, d.familyId, isNew = signal.atMillis > d.state.signalsSeenAt)
+                    items(
+                        feed.alerts,
+                        itemId = { (3L shl 56) or (((it.signal.atMillis shl 4) xor it.signal.category.ordinal.toLong() xor ((it.familyId?.hashCode()?.toLong() ?: 0L) shl 24)) and 0x00FF_FFFF_FFFF_FFFFL) }
+                    ) { alert ->
+                        Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            AlertRow(context, alert, showChild = feed.multiChild)
+                        }
                     }
                 }
             }
 
-            Spacer(GlanceModifier.height(8.dp))
+            Spacer(GlanceModifier.height(6.dp))
 
-            // 4. Quick actions bar: grant extra time (+15 / +30) + open Map / Alerts
+            // 3. Quick-control bar: 100% inline actions without opening the app (+15 / +30 / Pause / Bedtime)
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
-                Box(
-                    GlanceModifier.defaultWeight().background(PrimaryAction).cornerRadius(12.dp).padding(vertical = 8.dp)
-                        .clickable(actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 1))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        context.getString(R.string.widget_req_plus15),
-                        style = TextStyle(color = BtnInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    )
-                }
-                Spacer(GlanceModifier.width(6.dp))
-                Box(
-                    GlanceModifier.defaultWeight().background(PrimaryAction).cornerRadius(12.dp).padding(vertical = 8.dp)
-                        .clickable(actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 2))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        context.getString(R.string.widget_req_plus30),
-                        style = TextStyle(color = BtnInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    )
-                }
-                Spacer(GlanceModifier.width(6.dp))
-                if (wide) {
-                    Box(
-                        GlanceModifier.defaultWeight().background(CardBg).cornerRadius(12.dp).padding(vertical = 8.dp)
-                            .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_LOCATION, d.familyId))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            context.getString(R.string.sos101_action_map),
-                            style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                QuickControlButton(
+                    label = context.getString(R.string.widget_req_plus15),
+                    bg = PrimaryAction,
+                    fg = BtnInk,
+                    modifier = GlanceModifier.defaultWeight(),
+                    action = actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 1))
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                QuickControlButton(
+                    label = context.getString(R.string.widget_req_plus30),
+                    bg = PrimaryAction,
+                    fg = BtnInk,
+                    modifier = GlanceModifier.defaultWeight(),
+                    action = actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 2))
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                QuickControlButton(
+                    label = context.getString(if (paused) R.string.widget_pause_end else R.string.tile_pause),
+                    bg = if (paused) ActiveAction else CardBg,
+                    fg = if (paused) PureWhite else Ink,
+                    modifier = GlanceModifier.defaultWeight(),
+                    action = actionRunCallback<ParentQuickActionCallback>(
+                        actionParametersOf(
+                            ParentQuickActionCallback.ACTION to if (paused) FamilyActions.Quick.PAUSE_END.name else FamilyActions.Quick.PAUSE_NOW.name
                         )
-                    }
-                    Spacer(GlanceModifier.width(6.dp))
-                }
-                Box(
-                    GlanceModifier.defaultWeight().background(CardBg).cornerRadius(12.dp).padding(vertical = 8.dp)
-                        .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_SIGNALS, d.familyId))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        context.getString(R.string.widget_parent_alerts_btn),
-                        style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                    )
+                )
+                if (wide) {
+                    Spacer(GlanceModifier.width(5.dp))
+                    QuickControlButton(
+                        label = context.getString(if (bedtime) R.string.widget_parent_bedtime_end else R.string.widget_parent_bedtime_short),
+                        bg = if (bedtime) ActiveAction else CardBg,
+                        fg = if (bedtime) PureWhite else Ink,
+                        modifier = GlanceModifier.defaultWeight(),
+                        action = actionRunCallback<ParentQuickActionCallback>(
+                            actionParametersOf(
+                                ParentQuickActionCallback.ACTION to if (bedtime) FamilyActions.Quick.BEDTIME_END.name else FamilyActions.Quick.BEDTIME_NOW.name
+                            )
+                        )
                     )
                 }
             }
@@ -273,21 +347,67 @@ class ParentAlertsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun RequestBlock(context: Context, req: TimeRequest) {
+    private fun SosActiveBanner(context: Context) {
+        Row(
+            GlanceModifier.fillMaxWidth().background(UrgentBadge).cornerRadius(14.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Text(
+                context.getString(R.string.widget_parent_sos_ringing),
+                style = TextStyle(color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                modifier = GlanceModifier.defaultWeight(),
+                maxLines = 1
+            )
+            Spacer(GlanceModifier.width(6.dp))
+            Box(
+                GlanceModifier.background(PureWhite).cornerRadius(10.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .clickable(actionRunCallback<ParentStopSosCallback>()),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    context.getString(R.string.sos101_action_stop),
+                    style = TextStyle(color = UrgentBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun RequestBlock(context: Context, item: ParentWidgetRequestItem, showChild: Boolean) {
+        val req = item.request
+        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(req.requestedAt))
+        val prefix = if (showChild) "${item.childName} · " else ""
+        val title = if (req.isProtectionPause) {
+            prefix + context.getString(R.string.widget_parent_pause_req_title)
+        } else {
+            prefix + context.getString(R.string.widget_parent_time_req_title, req.minutes)
+        }
+        val reasonText = req.reason?.let { context.getString(SyncNotifications.reasonRes(it)) }
+
         Column(
             GlanceModifier.fillMaxWidth().background(RequestBg).cornerRadius(14.dp).padding(10.dp)
         ) {
-            val title = if (req.isProtectionPause) {
-                context.getString(R.string.widget_parent_pause_req_title)
-            } else {
-                context.getString(R.string.widget_parent_time_req_title, req.minutes)
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                Text(
+                    title,
+                    style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight(),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(timeText, style = TextStyle(color = Muted, fontSize = 11.sp))
             }
-            Text(title, style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold))
             if (req.isProtectionPause) {
+                Spacer(GlanceModifier.height(2.dp))
                 Text(
                     context.getString(R.string.pause_request_turns_off_protection),
-                    style = TextStyle(color = Sunset, fontSize = 11.sp)
+                    style = TextStyle(color = Sunset, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 )
+            } else if (reasonText != null) {
+                Spacer(GlanceModifier.height(2.dp))
+                Text(reasonText, style = TextStyle(color = Muted, fontSize = 11.sp), maxLines = 1)
             }
             Spacer(GlanceModifier.height(6.dp))
             Row(GlanceModifier.fillMaxWidth()) {
@@ -300,16 +420,12 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     GlanceModifier.defaultWeight().background(ApproveBtn).cornerRadius(10.dp).padding(vertical = 7.dp)
                         .clickable(
                             actionRunCallback<ParentAnswerRequestCallback>(
-                                actionParametersOf(
-                                    ParentAnswerRequestCallback.REQUEST_ID to req.id,
-                                    ParentAnswerRequestCallback.APPROVE to true,
-                                    ParentAnswerRequestCallback.MINUTES to if (req.isProtectionPause) 0 else req.minutes
-                                )
+                                answerParams(item.familyId, req.id, approve = true, minutes = if (req.isProtectionPause) 0 else req.minutes)
                             )
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(approveLabel, style = TextStyle(color = BtnInk, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                    Text(approveLabel, style = TextStyle(color = BtnInk, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
                 if (!req.isProtectionPause && req.minutes != 15) {
                     Spacer(GlanceModifier.width(6.dp))
@@ -317,11 +433,7 @@ class ParentAlertsWidget : GlanceAppWidget() {
                         GlanceModifier.background(CardBg).cornerRadius(10.dp).padding(horizontal = 10.dp, vertical = 7.dp)
                             .clickable(
                                 actionRunCallback<ParentAnswerRequestCallback>(
-                                    actionParametersOf(
-                                        ParentAnswerRequestCallback.REQUEST_ID to req.id,
-                                        ParentAnswerRequestCallback.APPROVE to true,
-                                        ParentAnswerRequestCallback.MINUTES to 15
-                                    )
+                                    answerParams(item.familyId, req.id, approve = true, minutes = 15)
                                 )
                             ),
                         contentAlignment = Alignment.Center
@@ -334,11 +446,7 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     GlanceModifier.background(CardBg).cornerRadius(10.dp).padding(horizontal = 12.dp, vertical = 7.dp)
                         .clickable(
                             actionRunCallback<ParentAnswerRequestCallback>(
-                                actionParametersOf(
-                                    ParentAnswerRequestCallback.REQUEST_ID to req.id,
-                                    ParentAnswerRequestCallback.APPROVE to false,
-                                    ParentAnswerRequestCallback.MINUTES to 0
-                                )
+                                answerParams(item.familyId, req.id, approve = false, minutes = 0)
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -350,8 +458,48 @@ class ParentAlertsWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun AlertRow(context: Context, signal: SafetySignal, familyId: String?, isNew: Boolean) {
-        val label = context.getString(SyncNotifications.signalRes(signal.category))
+    private fun ProtectionIssueRow(context: Context, issue: ParentWidgetProtectionIssue, showChild: Boolean) {
+        val prefix = if (showChild) "${issue.childName} · " else ""
+        val label = prefix + context.getString(
+            if (issue.isOff) R.string.widget_parent_protection_off else R.string.widget_parent_protection_stopped
+        )
+        val btnLabel = context.getString(
+            if (issue.isOff) R.string.widget_parent_protection_enable else R.string.widget_parent_protection_resend
+        )
+        Row(
+            GlanceModifier.fillMaxWidth().background(RequestBg).cornerRadius(12.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Text("●", style = TextStyle(color = Sunset, fontSize = 10.sp))
+            Spacer(GlanceModifier.width(6.dp))
+            Text(
+                label,
+                style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                modifier = GlanceModifier.defaultWeight(),
+                maxLines = 1
+            )
+            Spacer(GlanceModifier.width(6.dp))
+            Box(
+                GlanceModifier.background(ApproveBtn).cornerRadius(9.dp)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .clickable(
+                        actionRunCallback<ParentEnableProtectionCallback>(
+                            actionParametersOf(ParentEnableProtectionCallback.FAMILY_ID to (issue.familyId ?: ""))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(btnLabel, style = TextStyle(color = BtnInk, fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            }
+        }
+    }
+
+    @Composable
+    private fun AlertRow(context: Context, item: ParentWidgetAlertItem, showChild: Boolean) {
+        val signal = item.signal
+        val prefix = if (showChild) "${item.childName} · " else ""
+        val label = prefix + context.getString(SyncNotifications.signalRes(signal.category))
         val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(signal.atMillis))
         val dotColor = when {
             signal.category == SignalCategory.SOS || signal.severity == Severity.HIGH -> UrgentBadge
@@ -359,30 +507,70 @@ class ParentAlertsWidget : GlanceAppWidget() {
             else -> Mint
         }
         val openAction = actionStartActivity(
-            navIntent(context, SyncNotifications.DEST_SIGNALS, familyId, signalAt = signal.atMillis)
+            navIntent(context, SyncNotifications.DEST_SIGNALS, item.familyId, signalAt = signal.atMillis)
         )
         Row(
             GlanceModifier.fillMaxWidth().background(CardBg).cornerRadius(12.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .clickable(openAction),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
-            Text("●", style = TextStyle(color = dotColor, fontSize = 10.sp))
-            Spacer(GlanceModifier.width(8.dp))
+            Row(
+                GlanceModifier.defaultWeight().clickable(openAction),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Text("●", style = TextStyle(color = dotColor, fontSize = 10.sp))
+                Spacer(GlanceModifier.width(7.dp))
+                Text(
+                    label,
+                    style = TextStyle(
+                        color = Ink,
+                        fontSize = 12.sp,
+                        fontWeight = if (item.isUnread || signal.category == SignalCategory.SOS) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    modifier = GlanceModifier.defaultWeight(),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(timeText, style = TextStyle(color = Muted, fontSize = 11.sp))
+            }
+            if (item.isUnread) {
+                Spacer(GlanceModifier.width(6.dp))
+                Box(
+                    GlanceModifier.background(AckBtn).cornerRadius(8.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clickable(
+                            actionRunCallback<ParentAckSignalCallback>(
+                                actionParametersOf(
+                                    ParentAckSignalCallback.FAMILY_ID to (item.familyId ?: ""),
+                                    ParentAckSignalCallback.AT_MILLIS to signal.atMillis
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✓", style = TextStyle(color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun QuickControlButton(
+        label: String,
+        bg: androidx.glance.unit.ColorProvider,
+        fg: androidx.glance.unit.ColorProvider,
+        modifier: GlanceModifier,
+        action: androidx.glance.action.Action
+    ) {
+        Box(
+            modifier.background(bg).cornerRadius(12.dp).padding(vertical = 8.dp).clickable(action),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 label,
-                style = TextStyle(
-                    color = Ink,
-                    fontSize = 12.sp,
-                    fontWeight = if (isNew || signal.category == SignalCategory.SOS) FontWeight.Bold else FontWeight.Medium
-                ),
-                modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                 maxLines = 1
             )
-            Spacer(GlanceModifier.width(6.dp))
-            Text(timeText, style = TextStyle(color = Muted, fontSize = 11.sp))
-            Spacer(GlanceModifier.width(4.dp))
-            Text("›", style = TextStyle(color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold))
         }
     }
 
@@ -404,8 +592,11 @@ class ParentAlertsWidget : GlanceAppWidget() {
         private val Surface = c(0xFFF8F6EE, 0xFF0E1310)
         private val CardBg = c(0xFFEFE8DA, 0xFF1B241E)
         private val RequestBg = c(0xFFE9DFCD, 0xFF232F27)
+        private val AckBtn = c(0xFFDED3BE, 0xFF2E3D33)
         private val PrimaryAction = c(0xFF3F5034, 0xFF2B3E2F)
         private val ApproveBtn = c(0xFF3F5034, 0xFF3A5A40)
+        private val ActiveAction = c(0xFFC96F4F, 0xFFA8543A)
+        private val RequestBadge = c(0xFF3F5034, 0xFF3A5A40)
         private val UrgentBadge = c(0xFFC94A35, 0xFFC94A35)
         private val Ink = c(0xFF2E3A2F, 0xFFF1EDE3)
         private val BtnInk = c(0xFFF8F6EE, 0xFFF1EDE3)
@@ -413,6 +604,24 @@ class ParentAlertsWidget : GlanceAppWidget() {
         private val Muted = c(0xFF4A574A, 0xFFBDBAB0)
         private val Mint = c(0xFF3F5034, 0xFFA3B58F)
         private val Sunset = c(0xFF8A5A12, 0xFFE2B56A)
+
+        internal fun answerParams(familyId: String?, requestId: Long, approve: Boolean, minutes: Int): ActionParameters =
+            actionParametersOf(
+                ParentAnswerRequestCallback.FAMILY_ID to (familyId ?: ""),
+                ParentAnswerRequestCallback.REQUEST_ID to requestId,
+                ParentAnswerRequestCallback.APPROVE to approve,
+                ParentAnswerRequestCallback.MINUTES to minutes
+            )
+
+        internal fun runInChildScope(familyId: String?, block: () -> Unit) {
+            val fid = familyId?.takeIf { it.isNotBlank() }
+            val household = FamilySync.household()
+            if (fid != null && fid in household.familyIds) {
+                HouseholdScope.run(HouseholdScope.Scope(fid, household.slotOf(fid))) { block() }
+            } else {
+                block()
+            }
+        }
     }
 }
 
@@ -426,14 +635,22 @@ class ParentAnswerRequestCallback : ActionCallback {
         val id = parameters[REQUEST_ID] ?: return
         val approve = parameters[APPROVE] ?: return
         val minutes = parameters[MINUTES]?.takeIf { it > 0 }
+        val familyId = parameters[FAMILY_ID]
         withContext(Dispatchers.IO) {
-            FamilyActions.answer(id, approve, minutes)
-            runCatching { FamilySync.flushOnly() }
+            ParentAlertsWidget.runInChildScope(familyId) {
+                FamilyActions.answer(id, approve, minutes)
+                FamilyStore.commitNow()
+            }
+            runCatching { NotificationManagerCompat.from(app).cancel(id.toInt()) }
         }
         SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
+            runCatching { FamilySync.flushOnly() }
+        }
     }
 
     companion object {
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
         val REQUEST_ID = ActionParameters.Key<Long>("request_id")
         val APPROVE = ActionParameters.Key<Boolean>("approve")
         val MINUTES = ActionParameters.Key<Int>("minutes")
@@ -453,13 +670,130 @@ class ParentGrantTimeCallback : ActionCallback {
             repeat(steps) { idx ->
                 FamilyActions.quick(FamilyActions.Quick.PLUS_15, now = baseNow + idx)
             }
+            FamilyStore.commitNow()
+        }
+        SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
             runCatching { FamilySync.flushOnly() }
+        }
+    }
+
+    companion object {
+        val STEPS = ActionParameters.Key<Int>("steps")
+    }
+}
+
+/** Toggles Pause / Bedtime directly from the parent widget without opening the app. */
+class ParentQuickActionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext
+        FamilyStore.init(app)
+        FamilySync.init(app)
+        if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
+        val action = FamilyActions.Quick.entries.firstOrNull { it.name == parameters[ACTION] } ?: return
+        withContext(Dispatchers.IO) {
+            FamilyActions.quick(action)
+            FamilyStore.commitNow()
+        }
+        SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
+            runCatching { FamilySync.flushOnly() }
+        }
+    }
+
+    companion object {
+        val ACTION = ActionParameters.Key<String>("action")
+    }
+}
+
+/** Re-enables or resends AI screen protection directly from the parent widget. */
+class ParentEnableProtectionCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext
+        FamilyStore.init(app)
+        FamilySync.init(app)
+        if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
+        val familyId = parameters[FAMILY_ID]
+        withContext(Dispatchers.IO) {
+            ParentAlertsWidget.runInChildScope(familyId) {
+                val p = FamilyStore.state.value.protection
+                FamilyActions.updateProtection(p.copy(enabled = true))
+                FamilyStore.commitNow()
+            }
+        }
+        SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
+            runCatching { FamilySync.flushOnly() }
+        }
+    }
+
+    companion object {
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
+    }
+}
+
+/** Marks an alert (and older alerts for that child) as read directly in the parent widget. */
+class ParentAckSignalCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext
+        FamilyStore.init(app)
+        FamilySync.init(app)
+        if (FamilyStore.state.value.role != DeviceRole.PARENT) return
+        val atMillis = parameters[AT_MILLIS] ?: return
+        val familyId = parameters[FAMILY_ID]
+        withContext(Dispatchers.IO) {
+            ParentAlertsWidget.runInChildScope(familyId) {
+                FamilyStore.update { s ->
+                    if (atMillis > s.signalsSeenAt) s.copy(signalsSeenAt = atMillis) else s
+                }
+                FamilyStore.commitNow()
+            }
+            runCatching { NotificationManagerCompat.from(app).cancel((atMillis % Int.MAX_VALUE).toInt()) }
         }
         SafeFrameWidget.updateAllNow(app)
     }
 
     companion object {
-        val STEPS = ActionParameters.Key<Int>("steps")
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
+        val AT_MILLIS = ActionParameters.Key<Long>("at_millis")
+    }
+}
+
+/** Marks all unread alerts read across every child in the household without opening the app. */
+class ParentAckAllSignalsCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext
+        FamilyStore.init(app)
+        FamilySync.init(app)
+        if (FamilyStore.state.value.role != DeviceRole.PARENT) return
+        withContext(Dispatchers.IO) {
+            val h = FamilySync.household()
+            if (h.familyIds.isEmpty()) {
+                FamilyStore.update { s ->
+                    val newest = s.signals.maxOfOrNull { it.atMillis } ?: s.signalsSeenAt
+                    if (newest > s.signalsSeenAt) s.copy(signalsSeenAt = newest) else s
+                }
+                FamilyStore.commitNow()
+            } else {
+                FamilySync.forEachFamily {
+                    FamilyStore.update { s ->
+                        val newest = s.signals.maxOfOrNull { it.atMillis } ?: s.signalsSeenAt
+                        if (newest > s.signalsSeenAt) s.copy(signalsSeenAt = newest) else s
+                    }
+                    FamilyStore.commitNow()
+                }
+            }
+        }
+        SafeFrameWidget.updateAllNow(app)
+    }
+}
+
+/** Immediately silences an active 5-second SOS alarm right from the parent widget. */
+class ParentStopSosCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.applicationContext
+        SosAlertController.stop(app)
+        SafeFrameWidget.updateAllNow(app)
     }
 }
 

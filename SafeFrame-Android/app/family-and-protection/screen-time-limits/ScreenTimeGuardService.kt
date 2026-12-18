@@ -308,7 +308,8 @@ class UsageGuardService : Service() {
     private fun showTimeLeft(left: Int?, limit: Int) {
         if (left == shownLeft) return
         shownLeft = left
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(left, limit))
+        val notif = buildNotification(left, limit).also { lastNotification = it }
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notif)
         com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(this)
     }
 
@@ -335,6 +336,9 @@ class UsageGuardService : Service() {
             .build()
     }
 
+    private var foregroundStarted = false
+    private var lastNotification: Notification? = null
+
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -342,9 +346,14 @@ class UsageGuardService : Service() {
                 setShowBadge(false)
             }
         )
-        shownLeft = -1
-        usageCheckedAt = 0L
-        val notification = buildNotification(null, 0)
+        val notification = if (!foregroundStarted) {
+            foregroundStarted = true
+            shownLeft = -1
+            usageCheckedAt = 0L
+            buildNotification(null, 0).also { lastNotification = it }
+        } else {
+            lastNotification ?: buildNotification(null, 0).also { lastNotification = it }
+        }
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {

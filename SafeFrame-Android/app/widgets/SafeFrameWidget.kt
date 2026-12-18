@@ -2,6 +2,9 @@ package com.childsafety.engine.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -12,6 +15,7 @@ import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -19,7 +23,6 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -44,31 +47,42 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
-import com.childsafety.engine.family.RequestStatus
-import com.childsafety.engine.family.UsageRepository
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
-import com.childsafety.engine.sync.ParentUsage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Home-screen widget (Figma Android 13:3): 2×2 time left, 4×1 strip, 4×2 with the pending
- * request and the parent's quick actions. Updated locally after each sync and each minute of
- * use; nothing is fetched for it.
+ * Home-screen widget (Figma Android 13:3): 2×2 time left, 4×1 strip, 4×2 with pending requests
+ * (interactive inline approve/deny on parent phones without opening the app) and quick actions.
+ * Reactively observes [FamilyStore.revision] and [WidgetRefreshBus.tick] inside `provideContent`
+ * so active Glance sessions never display stale snapshots.
  */
 class SafeFrameWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, STRIP, MEDIUM))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = withContext(Dispatchers.IO) { load(context.applicationContext) }
-        provideContent { GlanceTheme { Content(context, data) } }
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            FamilyStore.init(app)
+            FamilySync.init(app)
+            WidgetRefreshBus.refreshUsage(app)
+        }
+        provideContent {
+            val storeRev by FamilyStore.revision.collectAsState()
+            val paired by FamilySync.paired.collectAsState()
+            val tick by WidgetRefreshBus.tick.collectAsState()
+            val data = remember(storeRev, paired, tick) { loadFromMemory(app) }
+            GlanceTheme { Content(context, data) }
+        }
     }
 
     private data class Data(
@@ -77,17 +91,33 @@ class SafeFrameWidget : GlanceAppWidget() {
         val left: Int?,
         val limit: Int,
         val paired: Boolean,
+        val parentRequests: List<ParentWidgetRequestItem>,
         val now: Long
     )
 
-    private fun load(app: Context): Data {
-        FamilyStore.init(app)
-        FamilySync.init(app)
+    private fun loadFromMemory(app: Context): Data {
         val s = FamilyStore.state.value
         val now = System.currentTimeMillis()
-        val used = if (s.role == DeviceRole.PARENT) ParentUsage.load(app)
-        else UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else 0 }
-        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, now)
+        val isParent = s.role == DeviceRole.PARENT
+        val used = if (isParent) WidgetRefreshBus.usedForParentSlot(FamilyStore.selectedSlot)
+        else WidgetRefreshBus.childUsedMinutes
+        val parentRequests = if (isParent) {
+            val h = FamilySync.household()
+            val defaultName = app.getString(R.string.child_default_name)
+            val children = if (h.familyIds.isEmpty()) {
+                listOf(ParentWidgetChildSnapshot(null, FamilyStore.selectedSlot, s.childName, s, used))
+            } else {
+                h.familyIds.map { fid ->
+                    val slot = h.slotOf(fid)
+                    val st = FamilyStore.stateOf(slot)
+                    ParentWidgetChildSnapshot(fid, slot, st.childName, st, WidgetRefreshBus.usedForParentSlot(slot))
+                }
+            }
+            ParentWidgetFeedBuilder.build(children, now, sosAlarmPlaying = false, defaultChildName = defaultName).openRequests
+        } else {
+            emptyList()
+        }
+        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, parentRequests, now)
     }
 
     @Composable
@@ -130,25 +160,81 @@ class SafeFrameWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.height(8.dp))
             Bar(d)
             if (size.width >= MEDIUM.width && size.height >= MEDIUM.height) {
-                val pending = d.state.requests.firstOrNull { it.isOpen(d.now) }
                 Spacer(GlanceModifier.height(10.dp))
                 if (isParent) {
-                    pending?.let {
-                        val line = if (it.isProtectionPause) context.getString(R.string.widget_pause_request_parent, name)
-                        else context.getString(R.string.notif_request_title, name) + " · +" + it.minutes
-                        Text(line, style = TextStyle(color = White, fontSize = 13.sp))
+                    val topReq = d.parentRequests.firstOrNull()
+                    if (topReq != null) {
+                        val req = topReq.request
+                        val line = if (req.isProtectionPause) {
+                            context.getString(R.string.widget_pause_request_parent, topReq.childName)
+                        } else {
+                            context.getString(R.string.notif_request_title, topReq.childName) + " · +" + req.minutes
+                        }
+                        Text(line, style = TextStyle(color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                        if (req.isProtectionPause) {
+                            Text(
+                                context.getString(R.string.pause_request_turns_off_protection),
+                                style = TextStyle(color = Sunset, fontSize = 11.sp),
+                                maxLines = 1
+                            )
+                        } else if (d.parentRequests.size > 1) {
+                            Text(
+                                context.getString(R.string.widget_parent_more_requests, d.parentRequests.size - 1),
+                                style = TextStyle(color = Sunset, fontSize = 11.sp),
+                                maxLines = 1
+                            )
+                        }
                         Spacer(GlanceModifier.height(6.dp))
+                        Row(GlanceModifier.fillMaxWidth()) {
+                            val approveLabel = if (req.isProtectionPause) {
+                                context.getString(R.string.pause_request_approve_short)
+                            } else {
+                                context.getString(R.string.request_approve)
+                            }
+                            Box(
+                                GlanceModifier.defaultWeight().background(ApproveBg).cornerRadius(12.dp).padding(vertical = 8.dp)
+                                    .clickable(
+                                        actionRunCallback<ParentAnswerRequestCallback>(
+                                            ParentAlertsWidget.answerParams(
+                                                topReq.familyId,
+                                                req.id,
+                                                approve = true,
+                                                minutes = if (req.isProtectionPause) 0 else req.minutes
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(approveLabel, style = TextStyle(color = BtnInk, fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                            }
+                            Spacer(GlanceModifier.width(8.dp))
+                            Box(
+                                GlanceModifier.background(Glass).cornerRadius(12.dp).padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .clickable(
+                                        actionRunCallback<ParentAnswerRequestCallback>(
+                                            ParentAlertsWidget.answerParams(topReq.familyId, req.id, approve = false, minutes = 0)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(context.getString(R.string.widget_parent_deny_short), style = TextStyle(color = Secondary, fontSize = 13.sp, fontWeight = FontWeight.Medium))
+                            }
+                        }
+                    } else {
+                        Row {
+                            QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
+                            Spacer(GlanceModifier.width(8.dp))
+                            if (d.state.pauseUntil > d.now) QuickButton(context.getString(R.string.widget_pause_end), FamilyActions.Quick.PAUSE_END)
+                            else QuickButton(context.getString(R.string.tile_pause), FamilyActions.Quick.PAUSE_NOW)
+                        }
                     }
-                    Row {
-                        QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
-                        Spacer(GlanceModifier.width(8.dp))
-                        if (d.state.pauseUntil > d.now) QuickButton(context.getString(R.string.widget_pause_end), FamilyActions.Quick.PAUSE_END)
-                        else QuickButton(context.getString(R.string.tile_pause), FamilyActions.Quick.PAUSE_NOW)
+                } else {
+                    val pending = d.state.requests.firstOrNull { it.isOpen(d.now) }
+                    if (pending != null) {
+                        val line = if (pending.isProtectionPause) context.getString(R.string.widget_pause_request_pending)
+                        else context.getString(R.string.widget_request_pending, pending.minutes)
+                        Text(line, style = TextStyle(color = White, fontSize = 13.sp))
                     }
-                } else if (pending != null) {
-                    val line = if (pending.isProtectionPause) context.getString(R.string.widget_pause_request_pending)
-                    else context.getString(R.string.widget_request_pending, pending.minutes)
-                    Text(line, style = TextStyle(color = White, fontSize = 13.sp))
                 }
             }
         }
@@ -193,8 +279,10 @@ class SafeFrameWidget : GlanceAppWidget() {
         private fun c(day: Long, night: Long) = ColorProvider(Color(day), Color(night))
         // Same tokens as app/screens/theme/ForestColorAndFontTheme.kt, light by day and dark by night.
         // 2.16: the site's palette (paper by day, forest by night); the names are kept for the callers.
-private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
+        private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
         private val Glass = c(0xFFEFE8DA, 0xFF222C25)
+        private val ApproveBg = c(0xFF3F5034, 0xFF3A5A40)
+        private val BtnInk = c(0xFFF8F6EE, 0xFFF1EDE3)
         private val Track = c(0xFFE3DACA, 0xFF2B372F)
         private val White = c(0xFF2E3A2F, 0xFFF1EDE3)
         private val Secondary = c(0xFF4A574A, 0xFFBDBAB0)
@@ -202,28 +290,36 @@ private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
         private val Sunset = c(0xFF8A5A12, 0xFFE2B56A)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val updateLock = Mutex()
         private var pending: Job? = null
 
         /**
-         * 3.7.3: Redraws every active widget immediately (no 800 ms debounce) and pushes to the
-         * watch. Called after sync rounds that changed state and after interactive widget actions
-         * so approved time requests, bonus minutes, and alerts show up without lag.
+         * 3.7.3 / 3.7.5: Refreshes usage cache, bumps [WidgetRefreshBus] so any active Glance
+         * session recomposes immediately with fresh state, redraws closed sessions via `updateAll`,
+         * and pushes to Wear OS. Serialized by [updateLock] to prevent concurrent redraw races.
          */
         suspend fun updateAllNow(context: Context) {
             val app = context.applicationContext
             pending?.cancel()
-            FamilyStore.init(app)
-            val s = FamilyStore.state.value
-            val isParent = s.onboarded && s.role == DeviceRole.PARENT
-            com.childsafety.engine.ui.LauncherIcon.syncWidgets(app, isParent)
-            runCatching { SafeFrameWidget().updateAll(app) }
-            if (isParent) {
-                runCatching { ParentAlertsWidget().updateAll(app) }
-            } else {
-                runCatching { ChildSosWidget().updateAll(app) }
-                runCatching { ChildTimeRequestWidget().updateAll(app) }
+            updateLock.withLock {
+                withContext(Dispatchers.IO) {
+                    FamilyStore.init(app)
+                    FamilySync.init(app)
+                    WidgetRefreshBus.refreshUsage(app)
+                }
+                WidgetRefreshBus.bump()
+                val s = FamilyStore.state.value
+                val isParent = s.onboarded && s.role == DeviceRole.PARENT
+                com.childsafety.engine.ui.LauncherIcon.syncWidgets(app, isParent)
+                runCatching { SafeFrameWidget().updateAll(app) }
+                if (isParent) {
+                    runCatching { ParentAlertsWidget().updateAll(app) }
+                } else {
+                    runCatching { ChildSosWidget().updateAll(app) }
+                    runCatching { ChildTimeRequestWidget().updateAll(app) }
+                }
+                com.childsafety.engine.wear.WatchBridge.push(app)
             }
-            com.childsafety.engine.wear.WatchBridge.push(app)
         }
 
         /** Coalesces bursts (e.g. rapid UI pauses) into one redraw of all widgets and the watch. */
@@ -231,7 +327,7 @@ private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
             val app = context.applicationContext
             pending?.cancel()
             pending = scope.launch {
-                delay(400)
+                delay(350)
                 updateAllNow(app)
             }
         }
@@ -246,8 +342,14 @@ class QuickActionCallback : ActionCallback {
         FamilySync.init(app)
         if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
         val action = FamilyActions.Quick.entries.firstOrNull { it.name == parameters[KEY] } ?: return
-        FamilyActions.quick(action)
+        withContext(Dispatchers.IO) {
+            FamilyActions.quick(action)
+            FamilyStore.commitNow()
+        }
         SafeFrameWidget.updateAllNow(app)
+        withContext(Dispatchers.IO) {
+            runCatching { FamilySync.flushOnly() }
+        }
     }
 
     companion object {
