@@ -17,6 +17,7 @@ import com.childsafety.engine.family.Geofence
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Limits
 import com.childsafety.engine.family.Place
+import com.childsafety.engine.family.RequestKind
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.ScanFrequency
@@ -59,11 +60,27 @@ object FamilyActions {
     fun requestMoreTime(minutes: Int, reason: RequestReason?, now: Long = System.currentTimeMillis()) {
         val before = FamilyStore.state.value.requests.size
         FamilyStore.requestMoreTime(minutes, reason, now)
-        val created = FamilyStore.state.value.requests.firstOrNull()?.takeIf { FamilyStore.state.value.requests.size > before } ?: return
+        val created = FamilyStore.state.value.requests.firstOrNull { !it.isProtectionPause }
+            ?.takeIf { FamilyStore.state.value.requests.size > before } ?: return
         FamilySync.send(
             WireMessage.TIME_REQUEST,
             JSONObject().put("id", created.id).put("minutes", created.minutes).put("requestedAt", created.requestedAt)
                 .apply { created.reason?.let { put("reason", it.name) } }
+        )
+    }
+
+    /**
+     * 3.7.0, child phone: "Szünetet kérek" — asks the parent to turn AI screen protection off.
+     * Distinct from [requestMoreTime] (uses its own `pause_request` wire message, zero minutes).
+     */
+    fun requestProtectionPause(now: Long = System.currentTimeMillis()) {
+        val before = FamilyStore.state.value.requests.size
+        FamilyStore.requestProtectionPause(now)
+        val created = FamilyStore.state.value.requests.firstOrNull { it.isProtectionPause }
+            ?.takeIf { FamilyStore.state.value.requests.size > before } ?: return
+        FamilySync.send(
+            WireMessage.PAUSE_REQUEST,
+            JSONObject().put("id", created.id).put("requestedAt", created.requestedAt)
         )
     }
 
@@ -284,11 +301,34 @@ object FamilyActions {
         FamilySync.send(WireMessage.APP_LIST_REQUEST, JSONObject().put("at", System.currentTimeMillis()))
     }
 
-    fun answer(requestId: Long, approve: Boolean, granted: Int? = null) {
+    fun answer(requestId: Long, approve: Boolean, granted: Int? = null, now: Long = System.currentTimeMillis()) {
         val request = FamilyStore.state.value.requests.firstOrNull { it.id == requestId } ?: return
+        if (request.isProtectionPause) {
+            if (FamilyStore.state.value.role == DeviceRole.CHILD) {
+                FamilyStore.answerRequest(requestId, approve, null, now)
+                if (approve) {
+                    appContext?.let { com.childsafety.engine.capture.ProtectionController.onParentChanged(it) }
+                }
+            } else {
+                FamilyStore.update { s ->
+                    s.copy(requests = s.requests.map {
+                        if (it.id != requestId) it
+                        else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null)
+                    })
+                }
+                FamilySync.send(
+                    WireMessage.PAUSE_ANSWER,
+                    JSONObject().put("requestId", requestId).put("approved", approve)
+                )
+                if (approve) {
+                    updateProtection(FamilyStore.state.value.protection.copy(enabled = false), now)
+                }
+            }
+            return
+        }
         val minutes = (granted ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         if (FamilyStore.state.value.role == DeviceRole.CHILD) {
-            FamilyStore.answerRequest(requestId, approve, minutes)
+            FamilyStore.answerRequest(requestId, approve, minutes, now)
         } else {
             FamilyStore.update { s ->
                 s.copy(requests = s.requests.map {
@@ -437,7 +477,7 @@ object FamilyActions {
     sealed interface Effect {
         data class NewRequest(val request: TimeRequest) : Effect
         data class NewSignal(val signal: SafetySignal) : Effect
-        data class Answered(val approved: Boolean, val minutes: Int) : Effect
+        data class Answered(val approved: Boolean, val minutes: Int, val kind: RequestKind = RequestKind.MORE_TIME) : Effect
         data object LimitsChanged : Effect
         data object LocationUpdated : Effect
         /** Child phone: the parent changed the AI screen protection. */
@@ -467,11 +507,14 @@ object FamilyActions {
                     val r = TimeRequest(
                         id, b.optInt("minutes", 15).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES),
                         b.optLong("requestedAt", now),
-                        reason = RequestReason.entries.firstOrNull { it.name == b.optString("reason") }
+                        reason = RequestReason.entries.firstOrNull { it.name == b.optString("reason") },
+                        kind = RequestKind.MORE_TIME
                     )
-                    // The child's phone allows one open request: a new one replaces any older one still waiting here.
+                    // The child's phone allows one open time request: a new one replaces any older open time request.
                     FamilyStore.update { s ->
-                        val older = s.requests.map { if (it.status == RequestStatus.PENDING) it.copy(status = RequestStatus.EXPIRED) else it }
+                        val older = s.requests.map {
+                            if (!it.isProtectionPause && it.status == RequestStatus.PENDING) it.copy(status = RequestStatus.EXPIRED) else it
+                        }
                         s.copy(requests = (listOf(r) + older).take(50))
                     }
                     effect = Effect.NewRequest(r)
@@ -481,13 +524,42 @@ object FamilyActions {
                 val id = b.optLong("requestId")
                 // An answer to a request that expired meanwhile still counts (2.7.0), but only once.
                 val pending = FamilyStore.state.value.requests.firstOrNull {
-                    it.id == id && (it.status == RequestStatus.PENDING || it.status == RequestStatus.EXPIRED)
+                    it.id == id && !it.isProtectionPause && (it.status == RequestStatus.PENDING || it.status == RequestStatus.EXPIRED)
                 }
                 if (pending != null) { // a retried answer never grants twice
                     val approved = b.optBoolean("approved")
                     val minutes = b.optInt("grantedMinutes", pending.minutes)
                     FamilyStore.answerRequest(id, approved, minutes, now)
-                    effect = Effect.Answered(approved, minutes)
+                    effect = Effect.Answered(approved, minutes, RequestKind.MORE_TIME)
+                }
+            }
+            WireMessage.PAUSE_REQUEST -> if (role == DeviceRole.PARENT) {
+                val id = b.optLong("id")
+                if (id != 0L && FamilyStore.state.value.requests.none { it.id == id }) {
+                    val r = TimeRequest(
+                        id = id,
+                        minutes = 0,
+                        requestedAt = b.optLong("requestedAt", now),
+                        kind = RequestKind.PROTECTION_PAUSE
+                    )
+                    FamilyStore.update { s ->
+                        val older = s.requests.map {
+                            if (it.isProtectionPause && it.status == RequestStatus.PENDING) it.copy(status = RequestStatus.EXPIRED) else it
+                        }
+                        s.copy(requests = (listOf(r) + older).take(50))
+                    }
+                    effect = Effect.NewRequest(r)
+                }
+            }
+            WireMessage.PAUSE_ANSWER -> if (role == DeviceRole.CHILD) {
+                val id = b.optLong("requestId")
+                val pending = FamilyStore.state.value.requests.firstOrNull {
+                    it.id == id && it.isProtectionPause && (it.status == RequestStatus.PENDING || it.status == RequestStatus.EXPIRED)
+                }
+                if (pending != null) {
+                    val approved = b.optBoolean("approved")
+                    FamilyStore.answerRequest(id, approved, null, now)
+                    effect = Effect.Answered(approved, minutes = 0, kind = RequestKind.PROTECTION_PAUSE)
                 }
             }
             WireMessage.SIGNAL -> if (role == DeviceRole.PARENT) {
@@ -644,7 +716,7 @@ object FamilyActions {
     }
 
     private val FROM_PARENT = setOf(
-        WireMessage.TIME_ANSWER, WireMessage.LIMITS_UPDATE, WireMessage.AGREEMENT_UPDATE, WireMessage.QUICK_ACTION,
+        WireMessage.TIME_ANSWER, WireMessage.PAUSE_ANSWER, WireMessage.LIMITS_UPDATE, WireMessage.AGREEMENT_UPDATE, WireMessage.QUICK_ACTION,
         WireMessage.PIN_UPDATE, WireMessage.PROTECTION_UPDATE, WireMessage.APP_LIST_REQUEST, WireMessage.CHILD_SETTINGS,
         WireMessage.PARENT_HELLO
     )

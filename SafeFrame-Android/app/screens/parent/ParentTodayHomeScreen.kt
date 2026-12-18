@@ -237,18 +237,21 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
         )
         Spacer(Modifier.height(CardGap))
 
-        // A waiting request is time-sensitive, so it stays above the digest. 2.19.0: it fades in when
-        // it arrives and the space closes once answered (cross-fade under reduced motion).
+        // Waiting requests are time-sensitive, so they stay above the digest. 3.7.0: a time request
+        // and a protection-pause ("Szünet") request are distinct and can both be open at once.
+        val openRequests = state.requests.filter { it.isOpen(now) }
         androidx.compose.animation.AnimatedContent(
-            targetState = state.requests.firstOrNull { it.isOpen(now) },
-            contentKey = { it?.id },
+            targetState = openRequests,
+            contentKey = { list -> list.map { it.id } },
             transitionSpec = { statusSwapTransform(reduce) },
             label = "time-request"
-        ) { request ->
-            if (request != null) {
+        ) { requests ->
+            if (requests.isNotEmpty()) {
                 Column {
-                    RequestCard(request, name, onOpen = { answering = request })
-                    Spacer(Modifier.height(CardGap))
+                    requests.forEach { request ->
+                        RequestCard(request, name, onOpen = { answering = request })
+                        Spacer(Modifier.height(CardGap))
+                    }
                 }
             }
         }
@@ -546,23 +549,37 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
         paper = true,
         padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
+        val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
+        else formatSignalTime(request.requestedAt)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(SfIcons.Clock, tint = Sf.colors.accent)
+            IconTile(
+                if (request.isProtectionPause) SfIcons.Pause else SfIcons.Clock,
+                tint = if (request.isProtectionPause) Sf.colors.serious else Sf.colors.accent
+            )
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    stringResource(R.string.request_card_title, name, request.minutes),
+                    if (request.isProtectionPause) stringResource(R.string.pause_request_card_title, name)
+                    else stringResource(R.string.request_card_title, name, request.minutes),
                     style = MaterialTheme.typography.titleMedium,
                     color = Sf.colors.ink
                 )
-                val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
-                else formatSignalTime(request.requestedAt)
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    listOfNotNull(request.reason?.let { reasonLabel(it) }, time).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Sf.colors.secondary
-                )
+                if (request.isProtectionPause) {
+                    Text(
+                        stringResource(R.string.pause_request_turns_off_protection),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Sf.colors.serious
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(time, style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
+                } else {
+                    Text(
+                        listOfNotNull(request.reason?.let { reasonLabel(it) }, time).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Sf.colors.secondary
+                    )
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -573,7 +590,7 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
                 modifier = Modifier.weight(1f)
             )
             CapsuleButton(
-                stringResource(R.string.request_approve),
+                stringResource(if (request.isProtectionPause) R.string.pause_request_approve_short else R.string.request_approve),
                 onClick = { FamilyActions.answer(request.id, approve = true) },
                 modifier = Modifier.weight(1f),
                 filled = true,

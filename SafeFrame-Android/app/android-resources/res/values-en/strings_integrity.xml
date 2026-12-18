@@ -64,6 +64,10 @@
     <string name="integrity10_type_time_request_body">A request id, how many minutes, a reason from a fixed list, and the time.</string>
     <string name="integrity10_type_time_answer">Answer to a request</string>
     <string name="integrity10_type_time_answer_body">The request id, whether you approved it, and how many minutes you granted.</string>
+    <string name="integrity10_type_pause_request">Break request</string>
+    <string name="integrity10_type_pause_request_body">A request id and the time: the child asks to turn protection off.</string>
+    <string name="integrity10_type_pause_answer">Answer to a break request</string>
+    <string name="integrity10_type_pause_answer_body">The request id and whether you approved turning protection off.</string>
     <string name="integrity10_type_signal">Signal</string>
     <string name="integrity10_type_signal_body">One category, one severity and the time. Without text.</string>
     <string name="integrity10_type_limits_update">Limit change</string>

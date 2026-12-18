@@ -73,7 +73,7 @@ class BlockActivity : ComponentActivity() {
         setContent {
             SafeFrameTheme {
                 val state by FamilyStore.state.collectAsStateWithLifecycle()
-                val pending = state.requests.any { it.isOpen(System.currentTimeMillis()) }
+                val pending = state.requests.any { !it.isProtectionPause && it.isOpen(System.currentTimeMillis()) }
                 var asking by remember { mutableStateOf(false) }
                 if (asking) RequestTimeSheet(onDismiss = { asking = false })
                 Column(Modifier.fillMaxSize().screenBackground()) {

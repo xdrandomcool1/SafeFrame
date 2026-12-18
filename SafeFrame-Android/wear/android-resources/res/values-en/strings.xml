@@ -11,7 +11,10 @@
     <string name="send">Send</string>
     <string name="sent">Sent</string>
     <string name="request_pending">Request sent: +%1$d min</string>
+    <string name="pause_pending">Break request sent</string>
     <string name="asks">%1$s asks for +%2$d min</string>
+    <string name="asks_pause">%1$s asks for a break</string>
+    <string name="asks_pause_sub">Approving turns protection off.</string>
     <string name="approve">OK</string>
     <string name="plus15">+15 min</string>
     <string name="deny">Not now</string>

@@ -178,19 +178,61 @@ object FamilyStore {
         s.copy(bonusMinutes = current + minutes, bonusDay = today)
     }
 
-    /** The child asks for any number of minutes (clamped to 5–120); one pending request at a time. */
+    /** The child asks for any number of minutes (clamped to 5–120); one pending time request at a time. */
     fun requestMoreTime(minutes: Int, reason: RequestReason? = null, now: Long = System.currentTimeMillis()) = update { raw ->
         val s = prune(raw, now) // a request nobody answered for 2 hours no longer blocks a new one
         val m = minutes.coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
-        if (s.requests.any { it.status == RequestStatus.PENDING }) s
-        else s.copy(requests = (listOf(TimeRequest(now, m, now, reason = reason)) + s.requests).take(50))
+        if (s.requests.any { !it.isProtectionPause && it.status == RequestStatus.PENDING }) s
+        else {
+            val id = uniqueRequestId(s.requests, now)
+            s.copy(requests = (listOf(TimeRequest(id, m, now, reason = reason, kind = RequestKind.MORE_TIME)) + s.requests).take(50))
+        }
     }
 
-    /** The parent approves (optionally with a different amount) or declines. */
+    /**
+     * 3.7.0: the child asks for "Szünet" — turning AI screen protection off. Separate from extra
+     * time requests: one pending pause request at a time, zero minutes, never adds bonus time.
+     */
+    fun requestProtectionPause(now: Long = System.currentTimeMillis()) = update { raw ->
+        val s = prune(raw, now)
+        if (s.requests.any { it.isProtectionPause && it.status == RequestStatus.PENDING }) s
+        else {
+            val id = uniqueRequestId(s.requests, now)
+            s.copy(requests = (listOf(TimeRequest(id, 0, now, kind = RequestKind.PROTECTION_PAUSE)) + s.requests).take(50))
+        }
+    }
+
+    private fun uniqueRequestId(existing: List<TimeRequest>, now: Long): Long {
+        var id = now.coerceAtLeast(1L)
+        val taken = existing.mapTo(HashSet(existing.size)) { it.id }
+        while (id in taken) id++
+        return id
+    }
+
+    /** The parent approves (optionally with a different amount for time requests) or declines. */
     fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis()) {
         val request = state.value.requests.firstOrNull { it.id == id } ?: return
         // Answered once: a late retry never grants twice (an expired request may still be answered).
         if (request.status != RequestStatus.PENDING && request.status != RequestStatus.EXPIRED) return
+        if (request.isProtectionPause) {
+            update { s ->
+                val updated = s.requests.map {
+                    if (it.id != id) it
+                    else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null)
+                }
+                if (approve) {
+                    val rev = maxOf(s.protection.revision, now)
+                    s.copy(
+                        requests = updated,
+                        protection = s.protection.copy(enabled = false, revision = rev),
+                        screenProtectionEnabled = false
+                    )
+                } else {
+                    s.copy(requests = updated)
+                }
+            }
+            return
+        }
         val granted = (grantedMinutes ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         update { s ->
             s.copy(requests = s.requests.map {
@@ -246,6 +288,7 @@ object FamilyStore {
                 put(
                     JSONObject().put("id", it.id).put("m", it.minutes).put("t", it.requestedAt).put("st", it.status.name)
                         .put("r", it.reason?.name ?: "").put("g", it.grantedMinutes ?: 0)
+                        .put("k", it.kind.name)
                 )
             }
         })
@@ -342,7 +385,8 @@ object FamilyStore {
                 TimeRequest(
                     it.optLong("id"), it.optInt("m"), it.optLong("t"), enumOr(it.optString("st"), RequestStatus.PENDING),
                     reason = RequestReason.entries.firstOrNull { r -> r.name == it.optString("r") },
-                    grantedMinutes = it.optInt("g").takeIf { g -> g > 0 }
+                    grantedMinutes = it.optInt("g").takeIf { g -> g > 0 },
+                    kind = RequestKind.entries.firstOrNull { k -> k.name == it.optString("k") } ?: RequestKind.MORE_TIME
                 )
             },
             bonusMinutes = o.optInt("bonus"),

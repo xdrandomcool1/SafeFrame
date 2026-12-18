@@ -137,12 +137,17 @@ private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) 
         ScalingLazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
             val pendingId = s.pendingId
             val pendingMinutes = s.pendingMinutes
-            if (pendingId != null && pendingMinutes != null) {
+            if (pendingId != null && (pendingMinutes != null || s.pendingProtectionPause)) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         Text("SAFEFRAME", color = Secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.asks, s.childName, pendingMinutes), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        s.pendingReason?.let { Text("„$it”", color = Secondary, fontSize = 14.sp) }
+                        if (s.pendingProtectionPause) {
+                            Text(stringResource(R.string.asks_pause, s.childName), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.asks_pause_sub), color = Secondary, fontSize = 13.sp)
+                        } else {
+                            Text(stringResource(R.string.asks, s.childName, pendingMinutes ?: 0), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            s.pendingReason?.let { Text("„$it”", color = Secondary, fontSize = 14.sp) }
+                        }
                     }
                 }
                 item {
@@ -154,9 +159,11 @@ private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) 
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                item {
-                    Chip(label = { Text(stringResource(R.string.plus15)) }, onClick = { send(WatchAction.Answer(pendingId, approve = true, minutes = 15)) },
-                        colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth())
+                if (!s.pendingProtectionPause) {
+                    item {
+                        Chip(label = { Text(stringResource(R.string.plus15)) }, onClick = { send(WatchAction.Answer(pendingId, approve = true, minutes = 15)) },
+                            colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 item {
                     Chip(label = { Text(stringResource(R.string.deny)) }, onClick = { send(WatchAction.Answer(pendingId, approve = false, minutes = null)) },
@@ -231,8 +238,12 @@ private fun ChildScreen(s: WatchSnapshot, notice: String?, onAsk: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             val pending = s.pendingMinutes
-            if (pending != null) {
-                Text(stringResource(R.string.request_pending, pending), color = Secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+            if (pending != null || s.pendingProtectionPause) {
+                Text(
+                    if (s.pendingProtectionPause) stringResource(R.string.pause_pending)
+                    else stringResource(R.string.request_pending, pending ?: 0),
+                    color = Secondary, fontSize = 13.sp, textAlign = TextAlign.Center
+                )
             } else {
                 Box(
                     Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(PrimaryBrush),

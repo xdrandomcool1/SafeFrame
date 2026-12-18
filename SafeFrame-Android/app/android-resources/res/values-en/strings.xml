@@ -736,4 +736,26 @@
     <string name="rc17_admin_fallback_footer">The parent\'s phone runs an app older than 2.17, so these can still be set here. After its update they move to the parent\'s phone.</string>
     <string name="rc17_admin_device_header">This phone</string>
     <string name="rc17_admin_device_footer">Pairing, PIN and wiping stay here: they work even if the parent\'s phone is lost.</string>
+
+    <!-- 3.7.0: protection pause request ("I would like a break" — turns off AI screen protection) -->
+    <string name="child_pause_request_pending">Break request sent</string>
+    <string name="child_pause_request_pending_paired">Your parents were notified. If approved, protection will turn off.</string>
+    <string name="child_pause_request_pending_sub">Your parent can turn protection off in Parent mode.</string>
+    <string name="child_pause_request_approved">Break approved – protection is off</string>
+    <string name="child_pause_request_denied">Your parent kept protection on</string>
+    <string name="child_pause_request_expired">Nobody answered your break request</string>
+    <string name="pause_request_card_title">%1$s asks for a break</string>
+    <string name="pause_request_turns_off_protection">Approving the break turns protection off.</string>
+    <string name="pause_request_sheet_body">Approving this break turns protection off. Screen protection stays off on the child\'s phone until you turn it back on.</string>
+    <string name="pause_request_approve_short">Turn off</string>
+    <string name="pause_request_approve_cta">Turn protection off</string>
+    <string name="pause_request_approved_mark">Protection off</string>
+    <string name="notif_pause_request_title">%1$s asks for a break</string>
+    <string name="notif_pause_request_body">Approving the break turns protection off.</string>
+    <string name="notif_pause_answer_yes">Break approved – protection is off</string>
+    <string name="widget_pause_request_parent">%1$s asks for a break · protection off</string>
+    <string name="widget_pause_request_pending">Break request sent</string>
+    <string name="parent_sync_channel">Parent background alerts</string>
+    <string name="parent_sync_title">SafeFrame Parent</string>
+    <string name="parent_sync_text">Listening for SOS alerts and requests in the background</string>
 </resources>

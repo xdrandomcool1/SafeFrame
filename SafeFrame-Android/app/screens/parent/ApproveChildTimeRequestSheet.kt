@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,8 +69,65 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
         if (approved) {
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 com.childsafety.engine.ui.components.SuccessMark(120.dp)
-                Text("+$granted", style = Sf.numeral.copy(fontSize = 44.sp, lineHeight = 48.sp), color = Sf.colors.ink)
+                if (request.isProtectionPause) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.pause_request_approved_mark),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Sf.colors.ink
+                    )
+                } else {
+                    Text("+$granted", style = Sf.numeral.copy(fontSize = 44.sp, lineHeight = 48.sp), color = Sf.colors.ink)
+                }
             }
+            return@GlassSheet
+        }
+        if (request.isProtectionPause) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(childName.take(1).uppercase())
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(
+                        stringResource(R.string.pause_request_card_title, childName),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+                        color = Sf.colors.ink
+                    )
+                    Text(
+                        formatSignalTime(request.requestedAt),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                        color = Sf.colors.secondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .border(1.dp, Sf.colors.attention.copy(alpha = 0.55f), Sf.buttonShape)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = Sf.colors.attention, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    stringResource(R.string.pause_request_sheet_body),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                    color = Sf.colors.ink
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton(stringResource(R.string.pause_request_approve_cta), icon = Icons.Outlined.Check, onClick = {
+                FamilyActions.answer(request.id, approve = true)
+                haptics.success()
+                approved = true
+            })
+            Spacer(Modifier.height(12.dp))
+            CapsuleButton(stringResource(R.string.request_deny), onClick = {
+                FamilyActions.answer(request.id, approve = false)
+                haptics.reject()
+                onDismiss()
+            }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
             return@GlassSheet
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

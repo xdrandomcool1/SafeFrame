@@ -65,6 +65,10 @@
     <string name="integrity10_type_time_request_body">Kérés azonosítója, hány percet kér, egy ok a fix listáról, és az idő.</string>
     <string name="integrity10_type_time_answer">Válasz az időkérésre</string>
     <string name="integrity10_type_time_answer_body">Kérés azonosítója, hogy elfogadtad-e, és hány percet adtál.</string>
+    <string name="integrity10_type_pause_request">Szünetkérés</string>
+    <string name="integrity10_type_pause_request_body">Kérés azonosítója és az idő: a gyerek a védelem kikapcsolását kéri.</string>
+    <string name="integrity10_type_pause_answer">Válasz a szünetkérésre</string>
+    <string name="integrity10_type_pause_answer_body">Kérés azonosítója és hogy jóváhagytad-e a védelem kikapcsolását.</string>
     <string name="integrity10_type_signal">Jelzés</string>
     <string name="integrity10_type_signal_body">Egy kategória, egy súlyosság és az idő. Szöveg nélkül.</string>
     <string name="integrity10_type_limits_update">Korlát módosítása</string>

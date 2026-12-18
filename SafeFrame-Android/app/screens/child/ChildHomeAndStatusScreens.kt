@@ -163,72 +163,125 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         }
         Spacer(Modifier.height(18.dp))
 
-        val latest = state.requests.firstOrNull()
-        // A request nobody answered for 2 hours is shown as expired, and the child may ask again.
-        val expired = latest != null && (latest.status == RequestStatus.EXPIRED || latest.isStale(now))
-        val pending = latest != null && latest.isOpen(now)
+        val latestTime = state.requests.firstOrNull { !it.isProtectionPause }
+        val latestPause = state.requests.firstOrNull { it.isProtectionPause }
+        val pendingTime = latestTime != null && latestTime.isOpen(now)
+        val pendingPause = latestPause != null && latestPause.isOpen(now)
         // The answer arriving while the child watches: a success buzz for "yes", a soft one for "no".
         val haptics = com.childsafety.engine.ui.rememberHaptics()
-        var seen by remember { mutableStateOf(latest?.id to latest?.status) }
-        LaunchedEffect(latest?.id, latest?.status) {
-            val (id, status) = seen
-            if (latest != null && id == latest.id && status == RequestStatus.PENDING) {
-                if (latest.status == RequestStatus.APPROVED) haptics.success()
-                if (latest.status == RequestStatus.DENIED) haptics.reject()
+        var seenTime by remember { mutableStateOf(latestTime?.id to latestTime?.status) }
+        LaunchedEffect(latestTime?.id, latestTime?.status) {
+            val (id, prevStatus) = seenTime
+            if (latestTime != null && id == latestTime.id && prevStatus == RequestStatus.PENDING) {
+                if (latestTime.status == RequestStatus.APPROVED) haptics.success()
+                if (latestTime.status == RequestStatus.DENIED) haptics.reject()
             }
-            seen = latest?.id to latest?.status
+            seenTime = latestTime?.id to latestTime?.status
         }
-        if (latest != null && now - latest.requestedAt < 24 * 3_600_000L) {
+        var seenPause by remember { mutableStateOf(latestPause?.id to latestPause?.status) }
+        LaunchedEffect(latestPause?.id, latestPause?.status) {
+            val (id, prevStatus) = seenPause
+            if (latestPause != null && id == latestPause.id && prevStatus == RequestStatus.PENDING) {
+                if (latestPause.status == RequestStatus.APPROVED) haptics.success()
+                if (latestPause.status == RequestStatus.DENIED) haptics.reject()
+            }
+            seenPause = latestPause?.id to latestPause?.status
+        }
+        // Show any open request (time and/or protection pause), or the newest finished one from the last 24 hours.
+        val showPauseStatus = latestPause != null && (
+            pendingPause || (now - latestPause.requestedAt < 24 * 3_600_000L &&
+                (latestTime == null || latestPause.requestedAt >= latestTime.requestedAt))
+            )
+        val showTimeStatus = latestTime != null && (
+            pendingTime || (now - latestTime.requestedAt < 24 * 3_600_000L &&
+                (latestPause == null || latestTime.requestedAt > latestPause.requestedAt))
+            )
+        if (showPauseStatus && latestPause != null) {
+            val expiredPause = latestPause.status == RequestStatus.EXPIRED || latestPause.isStale(now)
             InsetGroup {
                 GroupRow(
                     title = when {
-                        expired -> stringResource(R.string.child_request_expired)
-                        latest.status == RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latest.grantedMinutes ?: latest.minutes))
-                        latest.status == RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
-                        else -> stringResource(R.string.child_request_pending, minutesPlural(latest.minutes))
+                        expiredPause -> stringResource(R.string.child_pause_request_expired)
+                        latestPause.status == RequestStatus.APPROVED -> stringResource(R.string.child_pause_request_approved)
+                        latestPause.status == RequestStatus.DENIED -> stringResource(R.string.child_pause_request_denied)
+                        else -> stringResource(R.string.child_pause_request_pending)
                     },
                     subtitle = when {
-                        expired -> stringResource(R.string.child_request_expired_sub)
-                        pending -> stringResource(
+                        expiredPause -> stringResource(R.string.child_request_expired_sub)
+                        pendingPause -> stringResource(
+                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_pause_request_pending_paired
+                            else R.string.child_pause_request_pending_sub
+                        )
+                        else -> null
+                    },
+                    icon = when {
+                        expiredPause -> Icons.Outlined.Schedule
+                        latestPause.status == RequestStatus.APPROVED -> Icons.Outlined.CheckCircle
+                        latestPause.status == RequestStatus.DENIED -> Icons.Outlined.Close
+                        else -> SfIcons.Pause
+                    },
+                    iconTint = if (latestPause.status == RequestStatus.APPROVED) Sf.colors.ok else Sf.colors.secondary,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+                )
+            }
+        }
+        if (showTimeStatus && latestTime != null) {
+            // A request nobody answered for 2 hours is shown as expired, and the child may ask again.
+            val expiredTime = latestTime.status == RequestStatus.EXPIRED || latestTime.isStale(now)
+            InsetGroup {
+                GroupRow(
+                    title = when {
+                        expiredTime -> stringResource(R.string.child_request_expired)
+                        latestTime.status == RequestStatus.APPROVED -> stringResource(R.string.child_request_approved, minutesPlural(latestTime.grantedMinutes ?: latestTime.minutes))
+                        latestTime.status == RequestStatus.DENIED -> stringResource(R.string.child_request_denied)
+                        else -> stringResource(R.string.child_request_pending, minutesPlural(latestTime.minutes))
+                    },
+                    subtitle = when {
+                        expiredTime -> stringResource(R.string.child_request_expired_sub)
+                        pendingTime -> stringResource(
                             if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
                             else R.string.child_request_pending_sub
                         )
                         else -> null
                     },
                     icon = when {
-                        expired -> Icons.Outlined.Schedule
-                        latest.status == RequestStatus.APPROVED -> Icons.Outlined.CheckCircle
-                        latest.status == RequestStatus.DENIED -> Icons.Outlined.Close
+                        expiredTime -> Icons.Outlined.Schedule
+                        latestTime.status == RequestStatus.APPROVED -> Icons.Outlined.CheckCircle
+                        latestTime.status == RequestStatus.DENIED -> Icons.Outlined.Close
                         else -> Icons.Outlined.Schedule
                     },
-                    iconTint = if (latest.status == RequestStatus.APPROVED) Sf.colors.ok else Sf.colors.secondary,
+                    iconTint = if (latestTime.status == RequestStatus.APPROVED) Sf.colors.ok else Sf.colors.secondary,
                     modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
                 )
             }
         }
-        if (!pending) {
+        if (!pendingTime || !pendingPause) {
             // 2.8.0 (idea 104): the pills say what they do, also to TalkBack. The description is
             // merged onto the button's own (clickable) node, so it is one stop, not two.
             val askMoreA11y = stringResource(R.string.child28_ask_more_a11y)
             val pauseA11y = stringResource(R.string.child28_pause_a11y)
-            PrimaryButton(
-                stringResource(R.string.child_ask_more),
-                { asking = true },
-                icon = SfIcons.Clock,
-                height = 64.dp,
-                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = askMoreA11y }
-            )
-            // 2.8.0 (idea 109): a break is the same request with five minutes, one tap, no reason.
-            Spacer(Modifier.height(8.dp))
-            CapsuleButton(
-                text = stringResource(R.string.child28_pause_ask),
-                onClick = { FamilyActions.requestMoreTime(PAUSE_MINUTES, null) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) { contentDescription = pauseA11y },
-                icon = SfIcons.Pause,
-                height = 48.dp
-            )
+            if (!pendingTime) {
+                PrimaryButton(
+                    stringResource(R.string.child_ask_more),
+                    { asking = true },
+                    icon = SfIcons.Clock,
+                    height = 64.dp,
+                    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = askMoreA11y }
+                )
+            }
+            // 3.7.0: "Szünetet kérek" asks the parent to turn AI screen protection off (distinct from extra time).
+            if (!pendingPause) {
+                if (!pendingTime) Spacer(Modifier.height(8.dp))
+                CapsuleButton(
+                    text = stringResource(R.string.child28_pause_ask),
+                    onClick = { FamilyActions.requestProtectionPause() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) { contentDescription = pauseA11y },
+                    icon = SfIcons.Pause,
+                    height = 48.dp
+                )
+            }
             Spacer(Modifier.height(18.dp))
         }
 
@@ -306,9 +359,6 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         )
     }
 }
-
-/** 2.8.0 (idea 109): a break is a plain five-minute request. */
-private const val PAUSE_MINUTES = 5
 
 /** 2.7.0: "Jó reggelt, Bence" by the time of day; the name alone when it is not set. */
 @Composable

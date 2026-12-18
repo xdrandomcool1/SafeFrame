@@ -56,6 +56,7 @@ class ChildSafetyApplication : Application() {
         // Rust engine (crypto in sync, the DNS filter, the keyboard, the model preload).
         com.childsafety.engine.nativebridge.NativeCrashGuard.onProcessStart(this)
         com.childsafety.engine.sync.FamilySync.init(this)
+        com.childsafety.engine.sync.FamilyActions.init(this)
         com.childsafety.engine.sync.Push.init(this)
         com.childsafety.engine.sync.SyncNotifications.createChannels(this)
         // Crash handler first and synchronously: it must cover everything that follows.

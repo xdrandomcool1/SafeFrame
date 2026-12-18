@@ -12,7 +12,10 @@
     <string name="send">Küldés</string>
     <string name="sent">Elküldve</string>
     <string name="request_pending">Kérés elküldve: +%1$d perc</string>
+    <string name="pause_pending">Szünetkérés elküldve</string>
     <string name="asks">%1$s +%2$d percet kér</string>
+    <string name="asks_pause">%1$s szünetet kér</string>
+    <string name="asks_pause_sub">A szünetnél kikapcsolódik a védelem.</string>
     <string name="approve">Mehet</string>
     <string name="plus15">+15 perc</string>
     <string name="deny">Most nem</string>

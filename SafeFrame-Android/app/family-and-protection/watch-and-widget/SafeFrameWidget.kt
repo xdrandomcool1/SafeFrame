@@ -134,7 +134,9 @@ class SafeFrameWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.height(10.dp))
                 if (isParent) {
                     pending?.let {
-                        Text(context.getString(R.string.notif_request_title, name) + " · +" + it.minutes, style = TextStyle(color = White, fontSize = 13.sp))
+                        val line = if (it.isProtectionPause) context.getString(R.string.widget_pause_request_parent, name)
+                        else context.getString(R.string.notif_request_title, name) + " · +" + it.minutes
+                        Text(line, style = TextStyle(color = White, fontSize = 13.sp))
                         Spacer(GlanceModifier.height(6.dp))
                     }
                     Row {
@@ -144,7 +146,9 @@ class SafeFrameWidget : GlanceAppWidget() {
                         else QuickButton(context.getString(R.string.tile_pause), FamilyActions.Quick.PAUSE_NOW)
                     }
                 } else if (pending != null) {
-                    Text(context.getString(R.string.widget_request_pending, pending.minutes), style = TextStyle(color = White, fontSize = 13.sp))
+                    val line = if (pending.isProtectionPause) context.getString(R.string.widget_pause_request_pending)
+                    else context.getString(R.string.widget_request_pending, pending.minutes)
+                    Text(line, style = TextStyle(color = White, fontSize = 13.sp))
                 }
             }
         }

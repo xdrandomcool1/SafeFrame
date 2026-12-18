@@ -6,14 +6,19 @@ import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Limits
+import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Place
+import com.childsafety.engine.family.RequestKind
+import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.Schedule
+import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.sync.FamilyActions
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -121,5 +126,65 @@ class FamilyActionsMessagesTest {
         val old = FamilyActions.parseLimits(JSONObject().put("dailyLimitMinutes", 60))
         assertEquals(false, old.school.enabled)
         assertEquals(Limits.DEFAULT_SCHOOL_BLOCKED, old.schoolBlocked)
+    }
+
+    @Test fun pauseRequestReachesParentDistinctFromTimeRequest() {
+        parent()
+        val timeEff = FamilyActions.handle(
+            msg(WireMessage.TIME_REQUEST, JSONObject().put("id", 100L).put("minutes", 15).put("requestedAt", T0 - 500)),
+            now = T0
+        )
+        val pauseEff = FamilyActions.handle(
+            msg(WireMessage.PAUSE_REQUEST, JSONObject().put("id", 200L).put("requestedAt", T0)),
+            now = T0
+        )
+        assertTrue(timeEff is FamilyActions.Effect.NewRequest)
+        assertTrue(pauseEff is FamilyActions.Effect.NewRequest)
+        val open = FamilyStore.state.value.requests.filter { it.isOpen(T0) }
+        assertEquals(2, open.size)
+        val pause = open.first { it.id == 200L }
+        assertEquals(RequestKind.PROTECTION_PAUSE, pause.kind)
+        assertEquals(0, pause.minutes)
+        // A newer pause request expires only the older pause request, never the time request.
+        FamilyActions.handle(msg(WireMessage.PAUSE_REQUEST, JSONObject().put("id", 300L).put("requestedAt", T0 + 100)), now = T0 + 100)
+        assertEquals(RequestStatus.PENDING, FamilyStore.state.value.requests.first { it.id == 100L }.status)
+        assertEquals(RequestStatus.EXPIRED, FamilyStore.state.value.requests.first { it.id == 200L }.status)
+        assertEquals(RequestStatus.PENDING, FamilyStore.state.value.requests.first { it.id == 300L }.status)
+    }
+
+    @Test fun pauseAnswerApprovedTurnsProtectionOffOnChildWithoutBonusMinutes() {
+        child()
+        FamilyStore.update {
+            it.copy(protection = ScreenProtection(enabled = true, revision = 10L), screenProtectionEnabled = true)
+        }
+        FamilyStore.requestProtectionPause(now = T0)
+        val id = FamilyStore.state.value.requests.single().id
+        val eff = FamilyActions.handle(
+            msg(WireMessage.PAUSE_ANSWER, JSONObject().put("requestId", id).put("approved", true)),
+            now = T0 + 5_000L
+        )
+        assertEquals(FamilyActions.Effect.Answered(approved = true, minutes = 0, kind = RequestKind.PROTECTION_PAUSE), eff)
+        val s = FamilyStore.state.value
+        assertEquals(RequestStatus.APPROVED, s.requests.single().status)
+        assertFalse(s.protection.enabled)
+        assertFalse(s.screenProtectionEnabled)
+        assertEquals(0, LimitPolicy.bonusToday(s, T0 + 5_000L))
+    }
+
+    @Test fun pauseAnswerDeniedKeepsProtectionOnChild() {
+        child()
+        FamilyStore.update {
+            it.copy(protection = ScreenProtection(enabled = true, revision = 10L), screenProtectionEnabled = true)
+        }
+        FamilyStore.requestProtectionPause(now = T0)
+        val id = FamilyStore.state.value.requests.single().id
+        val eff = FamilyActions.handle(
+            msg(WireMessage.PAUSE_ANSWER, JSONObject().put("requestId", id).put("approved", false)),
+            now = T0 + 5_000L
+        )
+        assertEquals(FamilyActions.Effect.Answered(approved = false, minutes = 0, kind = RequestKind.PROTECTION_PAUSE), eff)
+        assertTrue(FamilyStore.state.value.protection.enabled)
+        assertTrue(FamilyStore.state.value.screenProtectionEnabled)
+        assertEquals(RequestStatus.DENIED, FamilyStore.state.value.requests.single().status)
     }
 }

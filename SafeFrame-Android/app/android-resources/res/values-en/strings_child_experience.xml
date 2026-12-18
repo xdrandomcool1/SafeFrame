@@ -42,9 +42,9 @@
     <string name="child28_covered_zero">Nothing covered yet today</string>
     <string name="child28_covered_sub">Just the number. Nobody sees what was under the cover.</string>
 
-    <!-- 109 -->
+    <!-- 109 (updated 3.7.0) -->
     <string name="child28_pause_ask">I would like a break</string>
-    <string name="child28_pause_a11y">I would like a break: a five-minute request to my parent</string>
+    <string name="child28_pause_a11y">I would like a break: ask my parent to turn protection off</string>
     <string name="child28_ask_more_a11y">Ask for more time: how much and why</string>
 
     <!-- 106 -->

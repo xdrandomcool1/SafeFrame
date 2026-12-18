@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
  */
 object SyncRunner {
     private val lock = Mutex()
+    @Volatile private var lastCompletedElapsedMs = 0L
 
     /** Returns false when the relay could not be reached (the worker then retries). */
     suspend fun run(context: Context): Boolean {
@@ -24,8 +25,19 @@ object SyncRunner {
         try {
             return withContext(Dispatchers.IO) { round(context.applicationContext) }
         } finally {
+            lastCompletedElapsedMs = android.os.SystemClock.elapsedRealtime()
             lock.unlock()
         }
+    }
+
+    /**
+     * 3.7.0: runs a sync round only if at least [minIntervalMs] passed since the previous round
+     * completed. Keeps [ParentSyncService] from duplicating polls while [MainActivity] is open.
+     */
+    suspend fun runIfDue(context: Context, minIntervalMs: Long): Boolean {
+        val elapsed = android.os.SystemClock.elapsedRealtime() - lastCompletedElapsedMs
+        if (lastCompletedElapsedMs > 0L && elapsed in 0 until minIntervalMs) return true
+        return run(context)
     }
 
     private fun round(app: Context): Boolean {
@@ -53,6 +65,13 @@ object SyncRunner {
             val effect = FamilyActions.handle(incoming, usage = { used, _ -> ParentUsage.save(app, used) })
             if (effect is FamilyActions.Effect.PinUpdate) PinSync.receive(app, effect)
             if (effect is FamilyActions.Effect.ProtectionChanged) protectionChanged = true
+            if (effect is FamilyActions.Effect.Answered &&
+                effect.kind == com.childsafety.engine.family.RequestKind.PROTECTION_PAUSE &&
+                effect.approved
+            ) {
+                protectionChanged = true
+                applied = true
+            }
             if (effect is FamilyActions.Effect.AppListRequested) appListRequested = true
             if (effect is FamilyActions.Effect.ChildSettingsChanged) ChildDeviceProbe.applySettings(app, effect.settings)
             if (effect is FamilyActions.Effect.ProtectionChanged || effect is FamilyActions.Effect.ChildSettingsChanged ||

@@ -44,9 +44,9 @@
     <string name="child28_covered_zero">Ma még nem takart semmit</string>
     <string name="child28_covered_sub">Csak a szám. Azt nem látja senki, mi volt a takarás alatt.</string>
 
-    <!-- 109: the pause request (a normal 5-minute time request). -->
+    <!-- 109 (updated 3.7.0): the pause request asks the parent to turn AI screen protection off. -->
     <string name="child28_pause_ask">Szünetet kérek</string>
-    <string name="child28_pause_a11y">Szünetet kérek: öt percre szóló kérés a szülőmnek</string>
+    <string name="child28_pause_a11y">Szünetet kérek: a védelem kikapcsolásának kérése a szülőmtől</string>
     <string name="child28_ask_more_a11y">Több időt kérek: mennyit és miért</string>
 
     <!-- 106: one-tap "+15 perc" at the top of the request sheet. -->

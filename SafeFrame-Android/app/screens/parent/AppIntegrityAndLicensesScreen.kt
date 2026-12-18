@@ -653,6 +653,16 @@ private val MESSAGE_TYPES = listOf(
         fromChild = false, fromParent = true
     ),
     MessageType(
+        R.string.integrity10_type_pause_request,
+        R.string.integrity10_type_pause_request_body,
+        fromChild = true, fromParent = false
+    ),
+    MessageType(
+        R.string.integrity10_type_pause_answer,
+        R.string.integrity10_type_pause_answer_body,
+        fromChild = false, fromParent = true
+    ),
+    MessageType(
         R.string.integrity10_type_signal,
         R.string.integrity10_type_signal_body,
         fromChild = true, fromParent = false

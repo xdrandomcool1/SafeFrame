@@ -57,8 +57,9 @@ object WatchBridge {
             limitMinutes = LimitPolicy.limitToday(s, now),
             leftMinutes = LimitPolicy.minutesLeft(s, used, now),
             pendingId = pending?.id,
-            pendingMinutes = pending?.minutes,
+            pendingMinutes = pending?.takeIf { !it.isProtectionPause }?.minutes,
             pendingReason = pending?.reason?.let { app.getString(SyncNotifications.reasonRes(it)) },
+            pendingProtectionPause = pending?.isProtectionPause == true,
             paused = s.pauseUntil > now,
             // Same 16-hour bound as LimitPolicy.isDowntime: a pressed-early bedtime does not
             // stay "active" on the watch forever after the phone has dropped it.
