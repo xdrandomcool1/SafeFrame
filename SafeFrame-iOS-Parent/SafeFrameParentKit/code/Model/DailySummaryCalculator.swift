@@ -56,7 +56,7 @@ public struct DaySummary: Hashable, Sendable {
             requests += 1
             if r.status == .approved {
                 approved += 1
-                granted += max(r.grantedMinutes ?? r.minutes, 0)
+                if !r.isProtectionPause { granted += max(r.grantedMinutes ?? r.minutes, 0) }
             } else if r.status == .denied {
                 denied += 1
             } else if r.isOpen(now: now) {

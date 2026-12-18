@@ -7,6 +7,7 @@ import UserNotifications
 /// Time requests carry "Mehet / +15 perc / Most nem" buttons that answer without opening the app.
 enum Notifier {
     static let requestCategory = "SF_TIME_REQUEST"
+    static let pauseRequestCategory = "SF_PAUSE_REQUEST"
     static let approveAction = "SF_APPROVE"
     static let approve15Action = "SF_APPROVE_15"
     static let denyAction = "SF_DENY"
@@ -19,10 +20,13 @@ enum Notifier {
                                            icon: UNNotificationActionIcon(systemImageName: "checkmark"))
         let approve15 = UNNotificationAction(identifier: approve15Action, title: "+15 perc", options: [.authenticationRequired],
                                              icon: UNNotificationActionIcon(systemImageName: "plus"))
+        let approvePause = UNNotificationAction(identifier: approveAction, title: "Kikapcsolom", options: [.authenticationRequired],
+                                                icon: UNNotificationActionIcon(systemImageName: "checkmark"))
         let deny = UNNotificationAction(identifier: denyAction, title: "Most nem", options: [.authenticationRequired, .destructive],
                                         icon: UNNotificationActionIcon(systemImageName: "xmark"))
-        let category = UNNotificationCategory(identifier: requestCategory, actions: [approve, approve15, deny], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let timeCategory = UNNotificationCategory(identifier: requestCategory, actions: [approve, approve15, deny], intentIdentifiers: [])
+        let pauseCategory = UNNotificationCategory(identifier: pauseRequestCategory, actions: [approvePause, deny], intentIdentifiers: [])
+        UNUserNotificationCenter.current().setNotificationCategories([timeCategory, pauseCategory])
     }
 
     static func requestPermission() async {
@@ -41,10 +45,17 @@ enum Notifier {
         for e in effects {
             switch e {
             case .newRequest(let r):
-                var body = "\(r.minutes) percet kér"
-                if let reason = r.reason { body += " · \(Labels.reason(reason))" }
-                post(id: "request-\(r.id)", title: "\(name) több időt kér", body: body, category: requestCategory,
-                     info: [requestIdKey: NSNumber(value: r.id)], level: .timeSensitive)
+                if r.isProtectionPause {
+                    post(id: "request-\(r.id)", title: "\(name) szünetet kér",
+                         body: "Ha jóváhagyod a szünetet, kikapcsolódik a védelem.",
+                         category: pauseRequestCategory,
+                         info: [requestIdKey: NSNumber(value: r.id)], level: .timeSensitive)
+                } else {
+                    var body = "\(r.minutes) percet kér"
+                    if let reason = r.reason { body += " · \(Labels.reason(reason))" }
+                    post(id: "request-\(r.id)", title: "\(name) több időt kér", body: body, category: requestCategory,
+                         info: [requestIdKey: NSNumber(value: r.id)], level: .timeSensitive)
+                }
             case .newSignal(let s):
                 guard state.notify.rings(s.severity, minuteOfDay: LimitPolicy.minuteOfDay(now)) else { continue }
                 let title = s.category == .sos ? "SOS – \(name) segítséget kér" : Labels.signal(s.category)

@@ -177,6 +177,10 @@ public enum WireCodec {
         ["requestId": requestId, "approved": approved, "grantedMinutes": granted]
     }
 
+    public static func pauseAnswer(requestId: Int64, approved: Bool) -> [String: Any] {
+        ["requestId": requestId, "approved": approved]
+    }
+
     public static func quick(_ a: QuickAction, at: Int64, minutes: Int?) -> [String: Any] {
         var o: [String: Any] = ["action": a.rawValue, "at": at]
         if let minutes { o["minutes"] = minutes }

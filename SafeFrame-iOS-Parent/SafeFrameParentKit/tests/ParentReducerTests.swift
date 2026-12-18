@@ -41,6 +41,43 @@ final class ParentReducerTests: XCTestCase {
         XCTAssertNil(ParentReducer.answer(requestId: 42, approve: true, granted: nil, state: &s))
     }
 
+    func testProtectionPauseRequestIsDistinctAndTurnsProtectionOffWhenApproved() throws {
+        var s = ParentState()
+        s.protection.enabled = true
+        let eTime = ParentReducer.handle(incoming(WireMessage.timeRequest, ["id": now - 500, "minutes": 20, "requestedAt": now - 500]), state: &s, now: now)
+        let ePause = ParentReducer.handle(incoming(WireMessage.pauseRequest, ["id": now, "requestedAt": now]), state: &s, now: now)
+        XCTAssertEqual(eTime.count, 1)
+        XCTAssertEqual(ePause.count, 1)
+        XCTAssertEqual(s.openRequests(now: now).count, 2, "time request and protection pause stay distinct")
+        let pauseReq = try XCTUnwrap(s.requests.first { $0.id == now })
+        XCTAssertTrue(pauseReq.isProtectionPause)
+        XCTAssertEqual(pauseReq.minutes, 0)
+
+        let out = ParentReducer.answerAll(requestId: now, approve: true, granted: nil, state: &s, now: now + 10)
+        XCTAssertEqual(out.count, 2, "pause_answer + protection_update")
+        XCTAssertEqual(out[0].type, WireMessage.pauseAnswer)
+        let ans = roundTrip(out[0].body)
+        XCTAssertEqual(ans.int64("requestId"), now)
+        XCTAssertEqual(ans.bool("approved"), true)
+        XCTAssertEqual(out[1].type, WireMessage.protectionUpdate)
+        XCTAssertEqual(roundTrip(out[1].body).object("protection")?.bool("enabled"), false)
+        XCTAssertFalse(s.protection.enabled)
+        XCTAssertEqual(s.sent.protection, now + 10)
+        XCTAssertEqual(s.bonusMinutes, 0)
+    }
+
+    func testDeniedProtectionPauseKeepsProtectionOn() {
+        var s = ParentState()
+        s.protection.enabled = true
+        _ = ParentReducer.handle(incoming(WireMessage.pauseRequest, ["id": now, "requestedAt": now]), state: &s, now: now)
+        let out = ParentReducer.answerAll(requestId: now, approve: false, granted: nil, state: &s, now: now + 10)
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out[0].type, WireMessage.pauseAnswer)
+        XCTAssertEqual(roundTrip(out[0].body).bool("approved"), false)
+        XCTAssertTrue(s.protection.enabled)
+        XCTAssertEqual(s.requests.first?.status, .denied)
+    }
+
     func testSignalsDedupAndSosCarriesLocation() {
         var s = ParentState()
         let body: [String: Any] = ["category": "SOS", "severity": "HIGH", "atMillis": now, "lat": 47.5, "lon": 19.05, "accuracy": 10.0, "speed": -1.0, "locAt": now]
@@ -175,7 +212,7 @@ final class ParentReducerTests: XCTestCase {
     func testChildOnlyTypesAreIgnored() {
         var s = ParentState()
         let before = s
-        for t in [WireMessage.timeAnswer, WireMessage.limitsUpdate, WireMessage.quickAction, WireMessage.protectionUpdate, WireMessage.appListRequest] {
+        for t in [WireMessage.timeAnswer, WireMessage.pauseAnswer, WireMessage.limitsUpdate, WireMessage.quickAction, WireMessage.protectionUpdate, WireMessage.appListRequest] {
             XCTAssertTrue(ParentReducer.handle(incoming(t, ["limits": ["dailyLimitMinutes": 5], "action": "PLUS_15"]), state: &s, now: now).isEmpty)
         }
         XCTAssertEqual(s, before)

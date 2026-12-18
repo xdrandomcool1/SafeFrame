@@ -3,6 +3,8 @@ import Foundation
 /// Plaintext inside an envelope: `{"type":…,"body":…,"sentAt":…}` (docs/ARCHITECTURE.md).
 public struct WireMessage: Sendable {
     public static let timeRequest = "time_request", timeAnswer = "time_answer", signal = "signal"
+    /// Protection pause request ("Szünetet kérek" — turns AI screen protection off, distinct from time requests).
+    public static let pauseRequest = "pause_request", pauseAnswer = "pause_answer"
     public static let limitsUpdate = "limits_update", agreementUpdate = "agreement_update"
     public static let quickAction = "quick_action", heartbeat = "heartbeat", location = "location"
     public static let pinUpdate = "pin_update", protectionUpdate = "protection_update"

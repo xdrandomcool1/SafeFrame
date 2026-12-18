@@ -40,9 +40,17 @@ public enum ParentReducer {
             guard let id = b.int64("id"), id != 0, !s.requests.contains(where: { $0.id == id }) else { return [] }
             let r = TimeRequest(id: id, minutes: min(max(b.int("minutes") ?? 15, TimeRequest.minMinutes), TimeRequest.maxMinutes),
                                 requestedAt: b.int64("requestedAt") ?? now,
-                                reason: b.string("reason").flatMap(RequestReason.init(rawValue:)))
-            // The child's phone allows one open request: a new one replaces any older one still waiting.
-            let older = s.requests.map { r -> TimeRequest in var r = r; if r.status == .pending { r.status = .expired }; return r }
+                                reason: b.string("reason").flatMap(RequestReason.init(rawValue:)),
+                                kind: .moreTime)
+            // The child's phone allows one open time request: a new one replaces any older open time request.
+            let older = s.requests.map { r -> TimeRequest in var r = r; if !r.isProtectionPause && r.status == .pending { r.status = .expired }; return r }
+            s.requests = Array(([r] + older).prefix(50))
+            return [.newRequest(r)]
+
+        case WireMessage.pauseRequest:
+            guard let id = b.int64("id"), id != 0, !s.requests.contains(where: { $0.id == id }) else { return [] }
+            let r = TimeRequest(id: id, minutes: 0, requestedAt: b.int64("requestedAt") ?? now, kind: .protectionPause)
+            let older = s.requests.map { r -> TimeRequest in var r = r; if r.isProtectionPause && r.status == .pending { r.status = .expired }; return r }
             s.requests = Array(([r] + older).prefix(50))
             return [.newRequest(r)]
 
@@ -168,7 +176,24 @@ public enum ParentReducer {
     // MARK: Outgoing (local state first, then the message)
 
     public static func answer(requestId: Int64, approve: Bool, granted: Int?, state s: inout ParentState) -> Outgoing? {
-        guard let i = s.requests.firstIndex(where: { $0.id == requestId }) else { return nil }
+        answerAll(requestId: requestId, approve: approve, granted: granted, state: &s, now: Date().millis).first
+    }
+
+    /// Answers a time request or a protection-pause request. Approving a protection pause also
+    /// turns AI screen protection off and emits `protection_update` so the child stops immediately.
+    public static func answerAll(requestId: Int64, approve: Bool, granted: Int?, state s: inout ParentState, now: Int64) -> [Outgoing] {
+        guard let i = s.requests.firstIndex(where: { $0.id == requestId }) else { return [] }
+        if s.requests[i].isProtectionPause {
+            s.requests[i].status = approve ? .approved : .denied
+            s.requests[i].grantedMinutes = nil
+            var out = [Outgoing(WireMessage.pauseAnswer, WireCodec.pauseAnswer(requestId: requestId, approved: approve))]
+            if approve {
+                var p = s.protection
+                p.enabled = false
+                out.append(updateProtection(p, state: &s, now: now))
+            }
+            return out
+        }
         let minutes = min(max(granted ?? s.requests[i].minutes, TimeRequest.minMinutes), TimeRequest.maxMinutes)
         if approve {
             s.requests[i].status = .approved
@@ -176,7 +201,7 @@ public enum ParentReducer {
         } else {
             s.requests[i].status = .denied
         }
-        return Outgoing(WireMessage.timeAnswer, WireCodec.timeAnswer(requestId: requestId, approved: approve, granted: minutes))
+        return [Outgoing(WireMessage.timeAnswer, WireCodec.timeAnswer(requestId: requestId, approved: approve, granted: minutes))]
     }
 
     /// `minutes`: how long "Szünet" lasts; nil = until switched off (the child's phone caps it at 12 h).

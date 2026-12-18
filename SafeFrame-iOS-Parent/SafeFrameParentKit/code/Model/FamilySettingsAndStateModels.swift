@@ -144,6 +144,11 @@ public func cleanChildName(_ raw: String) -> String {
 
 public enum RequestStatus: String, Codable, Sendable { case pending = "PENDING", approved = "APPROVED", denied = "DENIED", expired = "EXPIRED" }
 
+/// Distinguishes an extra screen-time request ("Több időt kérek") from a protection break request ("Szünetet kérek").
+public enum RequestKind: String, Codable, Hashable, Sendable {
+    case moreTime = "MORE_TIME", protectionPause = "PROTECTION_PAUSE"
+}
+
 /// Child-chosen reason from a fixed list, never free text.
 public enum RequestReason: String, Codable, CaseIterable, Sendable {
     case homework = "HOMEWORK", finishGame = "FINISH_GAME", talking = "TALKING", musicSport = "MUSIC_SPORT"
@@ -160,10 +165,28 @@ public struct TimeRequest: Codable, Hashable, Sendable, Identifiable {
     public var status: RequestStatus = .pending
     public var reason: RequestReason?
     public var grantedMinutes: Int?
+    public var kind: RequestKind = .moreTime
 
-    public init(id: Int64, minutes: Int, requestedAt: Int64, status: RequestStatus = .pending, reason: RequestReason? = nil, grantedMinutes: Int? = nil) {
+    public var isProtectionPause: Bool { kind == .protectionPause }
+
+    public init(id: Int64, minutes: Int, requestedAt: Int64, status: RequestStatus = .pending, reason: RequestReason? = nil, grantedMinutes: Int? = nil, kind: RequestKind = .moreTime) {
         self.id = id; self.minutes = minutes; self.requestedAt = requestedAt; self.status = status
-        self.reason = reason; self.grantedMinutes = grantedMinutes
+        self.reason = reason; self.grantedMinutes = grantedMinutes; self.kind = kind
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, minutes, requestedAt, status, reason, grantedMinutes, kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        minutes = try c.decode(Int.self, forKey: .minutes)
+        requestedAt = try c.decode(Int64.self, forKey: .requestedAt)
+        status = ((try? c.decodeIfPresent(RequestStatus.self, forKey: .status)) ?? nil) ?? .pending
+        reason = (try? c.decodeIfPresent(RequestReason.self, forKey: .reason)) ?? nil
+        grantedMinutes = (try? c.decodeIfPresent(Int.self, forKey: .grantedMinutes)) ?? nil
+        kind = ((try? c.decodeIfPresent(RequestKind.self, forKey: .kind)) ?? nil) ?? .moreTime
     }
 
     public func isStale(now: Int64) -> Bool { status == .pending && now - requestedAt > TimeRequest.expiryMs }
@@ -353,6 +376,7 @@ public struct ParentState: Codable, Hashable, Sendable {
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }
     public func openRequest(now: Int64) -> TimeRequest? { requests.first { $0.isOpen(now: now) } }
+    public func openRequests(now: Int64) -> [TimeRequest] { requests.filter { $0.isOpen(now: now) } }
     public func unreadSignals() -> Int { signals.filter { $0.atMillis > signalsSeenAt }.count }
 
     /// Today's minutes, 0 once the day the heartbeat belonged to is over.

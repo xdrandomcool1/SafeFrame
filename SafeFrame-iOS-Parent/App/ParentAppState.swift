@@ -317,16 +317,21 @@ final class AppModel {
 
     private func send(_ out: Outgoing?) {
         guard let out else { return }
+        sendAll([out])
+    }
+
+    private func sendAll(_ messages: [Outgoing]) {
+        guard !messages.isEmpty else { return }
         save()
         Haptics.tap()
         if isDemo {
-            demo?.receive(out, now: now)
+            for out in messages { demo?.receive(out, now: now) }
             Task { await syncOnce() }
             return
         }
         guard let id = selectedFamilyId else { return }
         Task {
-            await relay.send(out, to: id)
+            for out in messages { await relay.send(out, to: id) }
             queued = await relay.queued
         }
     }
@@ -338,15 +343,22 @@ final class AppModel {
         send(out)
     }
 
+    private func mutateAll(_ f: (inout ParentState) -> [Outgoing]) {
+        var s = state
+        let out = f(&s)
+        state = s
+        sendAll(out)
+    }
+
     /// The same for a child that is not on screen (an answer from a notification).
-    private func mutate(in familyId: String, _ f: (inout ParentState) -> Outgoing?) {
-        guard familyId != selectedFamilyId, !isDemo, RelayService.secrets(for: familyId) != nil else { mutate(f); return }
-        var out: Outgoing?
+    private func mutateAll(in familyId: String, _ f: (inout ParentState) -> [Outgoing]) {
+        guard familyId != selectedFamilyId, !isDemo, RelayService.secrets(for: familyId) != nil else { mutateAll(f); return }
+        var out: [Outgoing] = []
         update(familyId) { out = f(&$0) }
-        guard let out else { return }
+        guard !out.isEmpty else { return }
         Haptics.tap()
         Task {
-            await relay.send(out, to: familyId)
+            for m in out { await relay.send(m, to: familyId) }
             queued = await relay.queued
         }
     }
@@ -355,15 +367,23 @@ final class AppModel {
 
     /// `familyId`: the child the request came from (a notification); nil = the one on screen.
     func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil, familyId: String? = nil) {
+        let t = now
         let elsewhere = familyId.flatMap { $0 != selectedFamilyId && !isDemo ? $0 : nil }
         if let elsewhere {
-            mutate(in: elsewhere) { ParentReducer.answer(requestId: requestId, approve: approve, granted: minutes, state: &$0) }
+            mutateAll(in: elsewhere) { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, state: &$0, now: t) }
         } else {
-            mutate { ParentReducer.answer(requestId: requestId, approve: approve, granted: minutes, state: &$0) }
+            mutateAll { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, state: &$0, now: t) }
         }
         Notifier.clearRequest(requestId)
         let requests = elsewhere.map { stateOf($0).requests } ?? state.requests
-        if approve { toast = "Elküldve: +\(requests.first { $0.id == requestId }?.grantedMinutes ?? minutes ?? 0) perc" }
+        let req = requests.first { $0.id == requestId }
+        if approve {
+            if req?.isProtectionPause == true {
+                toast = "Szünet jóváhagyva – a védelem kikapcsol"
+            } else {
+                toast = "Elküldve: +\(req?.grantedMinutes ?? minutes ?? 0) perc"
+            }
+        }
     }
 
     /// A notification was tapped: show that child, then the request.

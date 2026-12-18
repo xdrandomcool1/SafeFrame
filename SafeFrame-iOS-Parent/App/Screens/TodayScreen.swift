@@ -13,7 +13,8 @@ struct TodayScreen: View {
         let s = model.state
         let now = model.now
         let name = model.childName
-        let request = s.openRequest(now: now)
+        let openRequests = s.openRequests(now: now)
+        let request = openRequests.first
         let sos = s.signals.first { $0.category == .sos && now - $0.atMillis < 3_600_000 }
         // 1.6.0: cards that come and go (SOS, a request, the protection alert, offline) move only
         // when motion is allowed; with Reduce Motion or Low Power Mode they cross-fade.
@@ -30,8 +31,8 @@ struct TodayScreen: View {
                     SosCard(signal: sos, name: name)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
-                if let request {
-                    RequestCard(request: request, name: name) { answering = request }
+                ForEach(openRequests) { req in
+                    RequestCard(request: req, name: name) { answering = req }
                         .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                                    removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
@@ -47,7 +48,7 @@ struct TodayScreen: View {
             .padding(.horizontal, Sf.gutter)
             .padding(.top, 4)
             .padding(.bottom, 24)
-            .animation(change, value: request?.id)
+            .animation(change, value: openRequests.map(\.id))
             .animation(change, value: sos?.id)
             .animation(change, value: model.offline)
             .animation(change, value: protectionStatus(s))
@@ -194,7 +195,8 @@ func mapsURL(_ l: ChildLocation, _ name: String) -> URL? {
     URL(string: "https://maps.apple.com/?ll=\(l.latitude),\(l.longitude)&q=\(name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")
 }
 
-/// A waiting request on sand: "Bence 25 percet kér", Most nem / Mehet, the card opens the details.
+/// A waiting request on sand: either extra time ("Bence több időt kér") or a protection break
+/// ("Bence szünetet kér · A szünetnél kikapcsolódik a védelem.").
 private struct RequestCard: View {
     @Environment(AppModel.self) private var model
     let request: TimeRequest
@@ -205,14 +207,29 @@ private struct RequestCard: View {
         VStack(alignment: .leading, spacing: 14) {
             Button(action: onOpen) {
                 AdaptiveStack(spacing: 14) {
-                    VStack(spacing: -2) {
-                        Text("+\(request.minutes)").sfNumeral(34, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
-                        Text("perc").font(.caption.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
-                    }
-                    .frame(minWidth: 56)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(name) több időt kér").font(.headline).foregroundStyle(SfPalette.paperInk)
-                        Text(meta).font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                    if request.isProtectionPause {
+                        Image(systemName: "pause.circle.fill")
+                            .font(.title)
+                            .foregroundStyle(SfPalette.paperSerious)
+                            .frame(minWidth: 44)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(name) szünetet kér").font(.headline).foregroundStyle(SfPalette.paperInk)
+                            Text("A szünetnél kikapcsolódik a védelem.")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(SfPalette.paperSerious)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(timeText).font(.footnote).foregroundStyle(SfPalette.paperSec)
+                        }
+                    } else {
+                        VStack(spacing: -2) {
+                            Text("+\(request.minutes)").sfNumeral(34, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
+                            Text("perc").font(.caption.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
+                        }
+                        .frame(minWidth: 56)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(name) több időt kér").font(.headline).foregroundStyle(SfPalette.paperInk)
+                            Text(meta).font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
@@ -220,7 +237,7 @@ private struct RequestCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Részletek és más időtartam")
+            .accessibilityHint(request.isProtectionPause ? "Részletek: a védelem kikapcsolása" : "Részletek és más időtartam")
             AdaptiveStack(spacing: 10) {
                 Button {
                     Haptics.tap()
@@ -231,9 +248,12 @@ private struct RequestCard: View {
                 Button {
                     Haptics.notify()
                     model.answer(request.id, approve: true)
-                } label: { Label("Mehet", systemImage: "checkmark").fontWeight(.semibold).frame(maxWidth: .infinity) }
+                } label: {
+                    Label(request.isProtectionPause ? "Kikapcsolom" : "Mehet", systemImage: "checkmark")
+                        .fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
                     .buttonStyle(.borderedProminent)
-                    .tint(SfPalette.terraButton)
+                    .tint(request.isProtectionPause ? SfPalette.paperSerious : SfPalette.terraButton)
             }
             .buttonBorderShape(.capsule)
             .controlSize(.large)
@@ -241,9 +261,12 @@ private struct RequestCard: View {
         .sfPaper()
     }
 
+    private var timeText: String {
+        model.now - request.requestedAt < 2 * 60_000 ? "épp most" : Fmt.signalTime(request.requestedAt)
+    }
+
     private var meta: String {
-        let t = model.now - request.requestedAt < 2 * 60_000 ? "épp most" : Fmt.signalTime(request.requestedAt)
-        return [request.reason.map(Labels.reason), t].compactMap { $0 }.joined(separator: " · ")
+        [request.reason.map(Labels.reason), timeText].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -782,49 +805,74 @@ struct ApproveRequestSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 22) {
-                    VStack(spacing: 4) {
-                        Text([Fmt.signalTime(request.requestedAt), request.reason.map(Labels.reason)].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(SfPalette.ink2)
-                        Text("Ma eddig \(used) · keret \(limitText)").font(.footnote).foregroundStyle(SfPalette.muted)
-                    }
-                    HStack(spacing: 18) {
-                        stepButton("minus", "Kevesebb", enabled: granted > TimeRequest.minMinutes) {
-                            granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
+                    if request.isProtectionPause {
+                        VStack(spacing: 6) {
+                            Text(Fmt.signalTime(request.requestedAt))
+                                .font(.subheadline).foregroundStyle(SfPalette.ink2)
                         }
-                        VStack(spacing: 0) {
-                            Text("+\(granted)").sfNumeral(72, relativeTo: .largeTitle).foregroundStyle(SfPalette.ink)
-                                .contentTransition(.numericText(value: Double(granted)))
-                                .monospacedDigit()
-                            Text("perc ma").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: "shield.slash.fill").font(.title3).foregroundStyle(SfPalette.attention)
+                            Text("A szünetnél kikapcsolódik a védelem. A gyerek telefonján nem fut a képernyővédelem, amíg újra be nem kapcsolod.")
+                                .font(.subheadline)
+                                .foregroundStyle(SfPalette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(minWidth: 130)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(granted) perc")
-                        .accessibilityAdjustableAction { dir in
-                            switch dir {
-                            case .increment: granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
-                            case .decrement: granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
-                            @unknown default: break
+                        .sfCard()
+                        VStack(spacing: 10) {
+                            PrimaryButton(title: "Védelem kikapcsolása", symbol: "checkmark") {
+                                model.answer(request.id, approve: true)
+                                dismiss()
+                            }
+                            SecondaryButton(title: "Most nem") {
+                                model.answer(request.id, approve: false)
+                                dismiss()
                             }
                         }
-                        stepButton("plus", "Több", enabled: granted < TimeRequest.maxMinutes) {
-                            granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
+                    } else {
+                        VStack(spacing: 4) {
+                            Text([Fmt.signalTime(request.requestedAt), request.reason.map(Labels.reason)].compactMap { $0 }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(SfPalette.ink2)
+                            Text("Ma eddig \(used) · keret \(limitText)").font(.footnote).foregroundStyle(SfPalette.muted)
                         }
-                    }
-                    .animation(SfEase.spring, value: granted)
-                    Picker("Gyors választás", selection: $granted) {
-                        ForEach(presets, id: \.self) { m in Text(m == request.minutes ? "\(m) (kért)" : "\(m)").tag(m) }
-                        if !presets.contains(granted) { Text("\(granted)").tag(granted) }
-                    }
-                    .pickerStyle(.segmented)
-                    VStack(spacing: 10) {
-                        PrimaryButton(title: "Jóváhagyom · +\(granted) perc", symbol: "checkmark") {
-                            model.answer(request.id, approve: true, minutes: granted)
-                            dismiss()
+                        HStack(spacing: 18) {
+                            stepButton("minus", "Kevesebb", enabled: granted > TimeRequest.minMinutes) {
+                                granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
+                            }
+                            VStack(spacing: 0) {
+                                Text("+\(granted)").sfNumeral(72, relativeTo: .largeTitle).foregroundStyle(SfPalette.ink)
+                                    .contentTransition(.numericText(value: Double(granted)))
+                                    .monospacedDigit()
+                                Text("perc ma").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
+                            }
+                            .frame(minWidth: 130)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(granted) perc")
+                            .accessibilityAdjustableAction { dir in
+                                switch dir {
+                                case .increment: granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
+                                case .decrement: granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
+                                @unknown default: break
+                                }
+                            }
+                            stepButton("plus", "Több", enabled: granted < TimeRequest.maxMinutes) {
+                                granted = min(granted + TimeRequest.stepMinutes, TimeRequest.maxMinutes)
+                            }
                         }
-                        SecondaryButton(title: "Most nem") {
-                            model.answer(request.id, approve: false)
-                            dismiss()
+                        .animation(SfEase.spring, value: granted)
+                        Picker("Gyors választás", selection: $granted) {
+                            ForEach(presets, id: \.self) { m in Text(m == request.minutes ? "\(m) (kért)" : "\(m)").tag(m) }
+                            if !presets.contains(granted) { Text("\(granted)").tag(granted) }
+                        }
+                        .pickerStyle(.segmented)
+                        VStack(spacing: 10) {
+                            PrimaryButton(title: "Jóváhagyom · +\(granted) perc", symbol: "checkmark") {
+                                model.answer(request.id, approve: true, minutes: granted)
+                                dismiss()
+                            }
+                            SecondaryButton(title: "Most nem") {
+                                model.answer(request.id, approve: false)
+                                dismiss()
+                            }
                         }
                     }
                 }
@@ -833,7 +881,7 @@ struct ApproveRequestSheet: View {
                 .padding(.bottom, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle("\(model.childName) kérése")
+            .navigationTitle(request.isProtectionPause ? "\(model.childName) szünetet kér" : "\(model.childName) kérése")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
