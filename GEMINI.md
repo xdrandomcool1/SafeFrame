@@ -909,5 +909,26 @@ docs/changelogs/android/v3.7.0.md.
     runs on paired parent phones and polls via `SyncRunner.runIfDue` every `max(5 s, families * 3 s)`
     so SOS alerts sound within seconds even when the app is closed and FCM is not configured.
     `SosSender.send` flushes the outbox immediately (`FamilySync.flushOnly()`) before `syncNow()`.
-- Tests: `TimeRequestTest`, `FamilyActionsMessagesTest`, `SosAlertTest`, `WatchContractTest`,
-  `DaySummaryTest`, and iOS `ParentReducerTests.swift`.
+- **3.7.1 (`versionCode 94`, Wear `1094`, docs/changelogs/android/v3.7.1.md) — SOS audio fix:**
+  - Fixed the `MODE_STATIC` `AudioTrack` bug where checking `track.state != STATE_INITIALIZED`
+    before `write()` (`STATE_NO_STATIC_DATA` on static tracks) rejected all 3 audio tracks on real
+    Android hardware so SOS only vibrated with no sound.
+  - Bundled an uncompressed 44.1 kHz high-SPL custom emergency alarm WAV (`res/raw/sf_sos_alert.wav`,
+    `noCompress += "wav"`, alternating 852–3,160 Hz peak speaker-band chords + 28 Hz tremor,
+    RMS > 22,000, click-free 1 s loop).
+  - `SosAlertPlayer` plays `R.raw.sf_sos_alert` simultaneously across 3 looping `MediaPlayer`
+    instances (`USAGE_ALARM`, `USAGE_MEDIA`, `USAGE_NOTIFICATION`, staggered offsets so streams
+    reinforce), with automatic per-stream `MODE_STREAM` `AudioTrack` fallback and last-resort
+    system alarm `Ringtone` fallback; unmutes and maximizes each stream independently (so DND
+    `SecurityException` on `STREAM_NOTIFICATION` never blocks `STREAM_ALARM` or `STREAM_MUSIC`) and
+    restores them on completion; drives continuous 5 s max-amplitude vibration with a looping
+    `VibrationEffect.createWaveform` (`USAGE_ALARM`).
+  - `SosAlertController.trigger` calls `SosAlertPlayer.startAsync` immediately (with WakeLock)
+    and best-effort starts `SosAlertService` (`specialUse` FGS, guarded `startForeground`) to hold
+    foreground priority until `ensurePlayingAndAwait` completes.
+  - Upgraded `CHANNEL_SOS` to `sos_v3` (deleting legacy `sos`/`sos_v2`) with `R.raw.sf_sos_alert`
+    on `USAGE_ALARM`, `setBypassDnd(true)`, and 5 s vibration pattern; `SyncNotifications.show`
+    posts `notifySos` first and triggers `SosAlertController` unconditionally afterwards so the
+    notification cannot preempt the 5 s vibration.
+- Tests: `TimeRequestTest`, `FamilyActionsMessagesTest`, `SosAlertTest` (including byte-verified
+  `sf_sos_alert.wav`), `WatchContractTest`, `DaySummaryTest`, and iOS `ParentReducerTests.swift`.
