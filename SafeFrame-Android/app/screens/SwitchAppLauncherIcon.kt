@@ -16,8 +16,11 @@ object LauncherIcon {
     }
 
     /**
-     * 3.7.3: ParentAlertsWidget is disabled in the manifest by default and enabled strictly on
-     * onboarded parent phones so it never appears in a child phone's widget picker.
+     * 3.7.3: Role-exclusive home-screen widgets:
+     * - ParentAlertsWidget is disabled in the manifest by default and enabled strictly on
+     *   onboarded parent phones so it never appears in a child phone's widget picker.
+     * - ChildSosWidget and ChildTimeRequestWidget are enabled by default and disabled on
+     *   onboarded parent phones so they never appear in a parent phone's widget picker.
      */
     fun syncWidgets(context: Context, isParent: Boolean) {
         val pm = context.packageManager
@@ -26,6 +29,18 @@ object LauncherIcon {
             ComponentName(context, "com.childsafety.engine.widget.ParentAlertsWidgetReceiver"),
             isParent,
             defaultOn = false
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildSosWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildTimeRequestWidgetReceiver"),
+            !isParent,
+            defaultOn = true
         )
     }
 

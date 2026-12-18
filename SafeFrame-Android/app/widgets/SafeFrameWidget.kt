@@ -217,9 +217,12 @@ private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
             val isParent = s.onboarded && s.role == DeviceRole.PARENT
             com.childsafety.engine.ui.LauncherIcon.syncWidgets(app, isParent)
             runCatching { SafeFrameWidget().updateAll(app) }
-            runCatching { ChildSosWidget().updateAll(app) }
-            runCatching { ChildTimeRequestWidget().updateAll(app) }
-            if (isParent) runCatching { ParentAlertsWidget().updateAll(app) }
+            if (isParent) {
+                runCatching { ParentAlertsWidget().updateAll(app) }
+            } else {
+                runCatching { ChildSosWidget().updateAll(app) }
+                runCatching { ChildTimeRequestWidget().updateAll(app) }
+            }
             com.childsafety.engine.wear.WatchBridge.push(app)
         }
 
