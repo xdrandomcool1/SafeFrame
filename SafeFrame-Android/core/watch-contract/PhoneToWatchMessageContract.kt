@@ -23,6 +23,8 @@ data class WatchSnapshot(
     val pendingId: Long? = null,
     val pendingMinutes: Int? = null,
     val pendingReason: String? = null,
+    /** 3.7.0: true when the pending request asks to turn protection off ("Szünet"), not extra minutes. */
+    val pendingProtectionPause: Boolean = false,
     val paused: Boolean = false,
     val bedtime: Boolean = false,
     /** Latest signal, already localised: "Zaklatás · magas". */
@@ -37,6 +39,7 @@ data class WatchSnapshot(
         .put("isParent", isParent).put("paired", paired).put("childName", childName)
         .put("used", usedMinutes).put("limit", limitMinutes).put("left", leftMinutes ?: -1)
         .put("pendingId", pendingId ?: 0L).put("pendingMinutes", pendingMinutes ?: 0).put("pendingReason", pendingReason ?: "")
+        .put("pendingProtectionPause", pendingProtectionPause)
         .put("paused", paused).put("bedtime", bedtime)
         .put("signalTitle", signalTitle ?: "").put("signalTime", signalTime ?: "").put("signalHigh", signalHigh)
         .put("updatedAt", updatedAt)
@@ -57,6 +60,7 @@ data class WatchSnapshot(
                 pendingId = o.optLong("pendingId").takeIf { it != 0L },
                 pendingMinutes = o.optInt("pendingMinutes").takeIf { it > 0 },
                 pendingReason = o.optString("pendingReason").ifBlank { null },
+                pendingProtectionPause = o.optBoolean("pendingProtectionPause"),
                 paused = o.optBoolean("paused"),
                 bedtime = o.optBoolean("bedtime"),
                 signalTitle = o.optString("signalTitle").ifBlank { null },

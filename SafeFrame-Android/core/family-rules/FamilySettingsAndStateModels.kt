@@ -162,6 +162,12 @@ fun cleanChildName(raw: String): String =
 enum class RequestStatus { PENDING, APPROVED, DENIED, EXPIRED }
 
 /**
+ * 3.7.0: distinguishes an extra screen-time request ("Több időt kérek") from a protection break
+ * request ("Szünetet kérek", which asks the parent to turn AI screen protection off).
+ */
+enum class RequestKind { MORE_TIME, PROTECTION_PAUSE }
+
+/**
  * Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored.
  * READING and FAMILY are 2.7.0; an older app shows the request without a reason.
  */
@@ -169,14 +175,18 @@ enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT, READING,
 
 data class TimeRequest(
     val id: Long,
-    /** What the child asked for (5–120). */
+    /** What the child asked for (5–120 for [RequestKind.MORE_TIME]; 0 for [RequestKind.PROTECTION_PAUSE]). */
     val minutes: Int,
     val requestedAt: Long,
     val status: RequestStatus = RequestStatus.PENDING,
     val reason: RequestReason? = null,
-    /** What the parent actually granted; may differ from [minutes]. */
-    val grantedMinutes: Int? = null
+    /** What the parent actually granted; may differ from [minutes]. Null for [RequestKind.PROTECTION_PAUSE]. */
+    val grantedMinutes: Int? = null,
+    val kind: RequestKind = RequestKind.MORE_TIME
 ) {
+    /** True when the child asked for "Szünet" (turn screen protection off), not extra minutes. */
+    val isProtectionPause: Boolean get() = kind == RequestKind.PROTECTION_PAUSE
+
     /** Still waiting, but older than [EXPIRY_MS]: shown as expired, a new request is allowed. */
     fun isStale(now: Long): Boolean = status == RequestStatus.PENDING && now - requestedAt > EXPIRY_MS
 

@@ -17,6 +17,10 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
     companion object {
         const val TIME_REQUEST = "time_request"
         const val TIME_ANSWER = "time_answer"
+        /** 3.7.0, child to parent: "Szünetet kérek" — request to turn screen protection off. */
+        const val PAUSE_REQUEST = "pause_request"
+        /** 3.7.0, parent to child: approval or denial of a protection pause request. */
+        const val PAUSE_ANSWER = "pause_answer"
         const val SIGNAL = "signal"
         const val LIMITS_UPDATE = "limits_update"
         const val AGREEMENT_UPDATE = "agreement_update"

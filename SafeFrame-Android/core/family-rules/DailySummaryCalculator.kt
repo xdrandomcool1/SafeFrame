@@ -79,7 +79,7 @@ data class DaySummary(
                 when {
                     r.status == RequestStatus.APPROVED -> {
                         approved++
-                        granted += (r.grantedMinutes ?: r.minutes).coerceAtLeast(0)
+                        if (!r.isProtectionPause) granted += (r.grantedMinutes ?: r.minutes).coerceAtLeast(0)
                     }
                     r.status == RequestStatus.DENIED -> denied++
                     r.isOpen(now) -> waiting++

@@ -4,6 +4,7 @@ import com.childsafety.engine.family.DaySummary
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Limits
+import com.childsafety.engine.family.RequestKind
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.Severity
@@ -94,5 +95,19 @@ class DaySummaryTest {
         assertTrue("zero covers and nothing else is still a quiet day", s.quiet)
         val over = DaySummary.of(state, usedMinutes = 90, covered = null, now = now)
         assertEquals(0, over.minutesLeft)
+    }
+
+    @Test
+    fun approvedProtectionPauseNeverAddsGrantedMinutes() {
+        val state = FamilyState(
+            requests = listOf(
+                TimeRequest(1, 0, at(4, 15), RequestStatus.APPROVED, kind = RequestKind.PROTECTION_PAUSE),
+                TimeRequest(2, 15, at(4, 16), RequestStatus.APPROVED, grantedMinutes = 15, kind = RequestKind.MORE_TIME)
+            )
+        )
+        val s = DaySummary.of(state, usedMinutes = 10, covered = 0, now = now)
+        assertEquals(2, s.requests)
+        assertEquals(2, s.approved)
+        assertEquals(15, s.grantedMinutes)
     }
 }

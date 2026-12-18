@@ -26,6 +26,14 @@ class WatchContractTest {
         assertEquals(0f, back.progress, 0f)
     }
 
+    @Test fun protectionPauseSnapshotRoundTrip() {
+        val s = WatchSnapshot(
+            isParent = true, paired = true, childName = "Bence", usedMinutes = 20, limitMinutes = 120, leftMinutes = 100,
+            pendingId = 99, pendingMinutes = null, pendingReason = null, pendingProtectionPause = true, updatedAt = 9
+        )
+        assertEquals(s, WatchSnapshot.parse(s.toJson()))
+    }
+
     @Test fun actionsRoundTrip() {
         listOf(
             WatchAction.Answer(42, approve = true, minutes = 15),
