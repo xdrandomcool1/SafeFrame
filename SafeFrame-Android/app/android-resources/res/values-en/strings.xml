@@ -758,4 +758,30 @@
     <string name="parent_sync_channel">Parent background alerts</string>
     <string name="parent_sync_title">SafeFrame Parent</string>
     <string name="parent_sync_text">Listening for SOS alerts and requests in the background</string>
+
+    <!-- 3.7.2: dedicated child SOS, child time-request, and parent interactive alerts/requests widgets -->
+    <string name="widget_child_only">Child\'s phone only</string>
+    <string name="widget_parent_only">Parent\'s phone only</string>
+    <string name="widget_sos_label">SafeFrame – SOS</string>
+    <string name="widget_sos_description">Send a quick SOS alert to your parent</string>
+    <string name="widget_sos_idle_sub">Tap to send</string>
+    <string name="widget_sos_confirm_tap">SOS – Tap again</string>
+    <string name="widget_sos_confirm_sub">Sends your location to your parent</string>
+    <string name="widget_sos_sent_title">SOS sent</string>
+    <string name="widget_time_request_label">SafeFrame – Time request</string>
+    <string name="widget_time_request_description">Request extra screen time in one tap</string>
+    <string name="widget_time_request_title">More time</string>
+    <string name="widget_time_request_waiting">Waiting for parent\'s answer</string>
+    <string name="widget_req_plus15">+15 m</string>
+    <string name="widget_req_plus30">+30 m</string>
+    <string name="widget_req_plus60">+60 m</string>
+    <string name="widget_parent_control_label">SafeFrame Parent – Alerts</string>
+    <string name="widget_parent_control_description">Open alerts, answer requests, and grant extra time</string>
+    <string name="widget_parent_control_title">Alerts &amp; requests</string>
+    <string name="widget_parent_unread_badge">%1$d new</string>
+    <string name="widget_parent_no_alerts">No new alerts</string>
+    <string name="widget_parent_alerts_btn">Alerts</string>
+    <string name="widget_parent_time_req_title">Asks for +%1$d min</string>
+    <string name="widget_parent_pause_req_title">Asks for a break</string>
+    <string name="widget_parent_deny_short">No</string>
 </resources>

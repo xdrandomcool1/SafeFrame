@@ -204,13 +204,16 @@ private val Midnight = c(0xFFF8F6EE, 0xFF0E1310)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var pending: Job? = null
 
-        /** Coalesces bursts (a sync applying several messages) into one redraw of the widget and the watch. */
+        /** Coalesces bursts (a sync applying several messages) into one redraw of all widgets and the watch. */
         fun requestUpdate(context: Context) {
             val app = context.applicationContext
             pending?.cancel()
             pending = scope.launch {
                 delay(800)
                 runCatching { SafeFrameWidget().updateAll(app) }
+                runCatching { ChildSosWidget().updateAll(app) }
+                runCatching { ChildTimeRequestWidget().updateAll(app) }
+                runCatching { ParentAlertsWidget().updateAll(app) }
                 // The watch shows the same numbers; one debounce covers both.
                 com.childsafety.engine.wear.WatchBridge.push(app)
             }

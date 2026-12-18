@@ -111,6 +111,11 @@
             android:name=".sync.RequestActionReceiver"
             android:exported="false" />
 
+        <!-- 3.7.2: "Leállítás" on the SOS notification immediately silences the 5-second alarm -->
+        <receiver
+            android:name=".sync.SosStopReceiver"
+            android:exported="false" />
+
         <!-- Child phone: uninstall protection (device admin with no policies; security/UninstallProtection.kt) -->
         <receiver
             android:name=".security.AdminReceiver"
@@ -216,7 +221,7 @@
             </intent-filter>
         </service>
 
-        <!-- Home-screen widget (Glance) -->
+        <!-- Home-screen widgets (Glance) -->
         <receiver
             android:name=".widget.SafeFrameWidgetReceiver"
             android:exported="true"
@@ -227,6 +232,42 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/safeframe_widget_info" />
+        </receiver>
+        <!-- 3.7.2: Child phone dedicated SOS home-screen widget -->
+        <receiver
+            android:name=".widget.ChildSosWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_sos_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_sos_widget_info" />
+        </receiver>
+        <!-- 3.7.2: Child phone dedicated Time Request home-screen widget -->
+        <receiver
+            android:name=".widget.ChildTimeRequestWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_time_request_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_time_request_widget_info" />
+        </receiver>
+        <!-- 3.7.2: Parent phone interactive Alerts & Requests home-screen widget -->
+        <receiver
+            android:name=".widget.ParentAlertsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_parent_control_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_parent_widget_info" />
         </receiver>
 
         <!-- Child phone: location updates (PendingIntent) for the parent's "Hol van?" -->

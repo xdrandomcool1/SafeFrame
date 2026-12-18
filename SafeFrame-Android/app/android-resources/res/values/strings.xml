@@ -774,4 +774,30 @@
     <string name="parent_sync_channel">Szülői háttérfigyelés</string>
     <string name="parent_sync_title">SafeFrame Szülő</string>
     <string name="parent_sync_text">SOS és kérések figyelése a háttérben</string>
+
+    <!-- 3.7.2: dedicated child SOS, child time-request, and parent interactive alerts/requests widgets -->
+    <string name="widget_child_only">Csak a gyerek telefonján</string>
+    <string name="widget_parent_only">Csak a szülő telefonján</string>
+    <string name="widget_sos_label">SafeFrame – SOS</string>
+    <string name="widget_sos_description">Gyors SOS vészjelzés küldése a szülőnek</string>
+    <string name="widget_sos_idle_sub">Koppints a küldéshez</string>
+    <string name="widget_sos_confirm_tap">SOS – Koppints újra</string>
+    <string name="widget_sos_confirm_sub">Elküldi a helyzeted a szülőnek</string>
+    <string name="widget_sos_sent_title">SOS elküldve</string>
+    <string name="widget_time_request_label">SafeFrame – Időkérés</string>
+    <string name="widget_time_request_description">Több képernyőidő kérése egy érintéssel</string>
+    <string name="widget_time_request_title">Időkérés</string>
+    <string name="widget_time_request_waiting">Várakozás a szülő válaszára</string>
+    <string name="widget_req_plus15">+15 p</string>
+    <string name="widget_req_plus30">+30 p</string>
+    <string name="widget_req_plus60">+60 p</string>
+    <string name="widget_parent_control_label">SafeFrame Szülő – Riasztások</string>
+    <string name="widget_parent_control_description">Riasztások megnyitása, kérések jóváhagyása és plusz idő adása</string>
+    <string name="widget_parent_control_title">Riasztások és kérések</string>
+    <string name="widget_parent_unread_badge">%1$d új</string>
+    <string name="widget_parent_no_alerts">Nincs új riasztás</string>
+    <string name="widget_parent_alerts_btn">Jelzések</string>
+    <string name="widget_parent_time_req_title">Több időt kér · +%1$d perc</string>
+    <string name="widget_parent_pause_req_title">Szünetet kér</string>
+    <string name="widget_parent_deny_short">Nem</string>
 </resources>
