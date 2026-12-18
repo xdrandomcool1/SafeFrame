@@ -8,15 +8,17 @@ Every related piece of code, model, and resource now lives together in ONE obvio
 SafeFrame/
 ├── SafeFrame-Android/
 │   ├── app/
-│   │   ├── ai/                     <-- ALL AI & SCREEN MASKING IN ONE PLACE (model + detector + capture + black overlay + rules + logs)
-│   │   ├── keyboard/               <-- ALL SAFEFRAME KEYBOARD CODE & DICTIONARIES IN ONE PLACE
+│   │   ├── ai/                     <-- ALL AI & SCREEN MASKING (model, detector, screen-capture, black-overlay, safety-rules, performance)
+│   │   ├── keyboard/               <-- ALL SAFEFRAME KEYBOARD CODE & DICTIONARIES
 │   │   ├── screens/                <-- ALL ANDROID UI SCREENS (child, parent, setup-and-pairing, components, theme)
-│   │   ├── family-and-protection/  <-- ALL SYNC, SCREEN-TIME LIMITS, DNS FILTER, LOCATION, SECURITY, UPDATES, WATCH & WIDGET
-│   │   ├── android-resources/      <-- AndroidManifest.xml, strings, icons, fonts, licenses
+│   │   ├── widgets/                <-- DEDICATED GLANCE HOME-SCREEN WIDGETS (overview, child SOS, child time request, parent alerts)
+│   │   ├── family-and-protection/  <-- sos/, notifications/, server-sync/, family-data/, screen-time-limits/, dns-filter/, location/, security-and-updates/, quick-tiles/, watch/
+│   │   ├── android-resources/      <-- AndroidManifest.xml, assets/, baseline-profile/, debug-res/, res/ (incl. raw/sf_sos_alert.wav & xml/ widget providers)
 │   │   └── tests/                  <-- unit/ (ai, family-and-sync, keyboard, ui) + device-benchmarks/
-│   ├── core/                       <-- Shared pure-Kotlin brain (ai-grid/, crypto-and-sync/, family-rules/, text-safety/, watch-contract/, tests/)
+│   ├── core/                       <-- Shared pure-Kotlin brain (ai-grid/, crypto-and-sync/, family-rules/, native-bridge/, text-safety/, watch-contract/, tests/)
+│   ├── rust-core/                  <-- Native Rust engine (src/, tests/, examples/) for vision, crypto, text risk, keyboard, DNS & JNI
 │   ├── wear/                       <-- Wear OS watch app (code/, android-resources/)
-│   ├── gradle/                     <-- Gradle wrapper & APK key-rotation signing script
+│   ├── gradle/                     <-- Gradle wrapper, APK key-rotation signing & Rust build scripts
 │   └── tools/                      <-- fake_tiktok_scroll_test.html, convert_svg_to_android_vector.py
 │
 ├── SafeFrame-Backend/
@@ -40,5 +42,6 @@ SafeFrame/
 │   └── xtool/                      <-- Linux/WSL build wrapper
 │
 ├── docs/                           <-- Guides, changelogs/ (android, backend, ios-parent), design/, screenshots/, test-vectors/, archive/
-└── tools/                          <-- Offline AI eval scripts (eval/) & UI screenshot scripts (screens/)
+├── tools/                          <-- Offline AI eval scripts (eval/) & UI screenshot scripts (screens/)
+└── .github/                        <-- CI workflows (workflows/) & emulator smoke script (scripts/)
 ```

@@ -32,13 +32,13 @@ A gyereket a rendszer nem bünteti, hanem kíséri. Egy takarásra hosszan nyomv
 
 ## Időkeret és időkérések
 
-A szülő napi képernyőidő-keretet, külön hétvégi keretet, alvásidőt és tiltott alkalmazáskategóriákat állíthat be, a gyerek telefonja pedig ezeket be is tartatja; a keret végén a „Mára ennyi volt” képernyő jelenik meg, előtte figyelmeztetés érkezik. Ha a gyereknek több időre van szüksége, a „Több időt kérek” gombbal 5 és 120 perc között kérhet, akár indoklással. A szülő értesítést kap, és a „Mehet”, „+15” vagy „Most nem” gombbal egy érintéssel válaszol, közvetlenül az értesítésből. A „Szünet most”, az „Alvásidő” és a „+15 perc” az alkalmazásból, a gyorsbeállítások csempéjéből és a kezdőképernyő widgetjéből is elérhető.
+A szülő napi képernyőidő-keretet, külön hétvégi keretet, alvásidőt és tiltott alkalmazáskategóriákat állíthat be, a gyerek telefonja pedig ezeket be is tartatja; a keret végén a „Mára ennyi volt” képernyő jelenik meg, előtte figyelmeztetés érkezik. Ha a gyereknek több időre van szüksége, a „Több időt kérek” gombbal (vagy közvetlenül a kezdőképernyős **SafeFrame – Időkérés** widgettel: `+15 p`, `+30 p`, `+60 p`) kérhet, akár indoklással. A **„Szünetet kérek”** ettől külön működik: a képernyővédelem kikapcsolását kéri, és a szülőnél mindenhol egyértelműen jelzi, hogy a szünetnél kikapcsolódik a védelem. A szülő értesítést kap, és a „Mehet”, „+15” vagy „Most nem” gombbal egy érintéssel válaszol az értesítésből vagy a szülői kezdőképernyős widgetből. A „Szünet most”, az „Alvásidő” és a „+15 perc” az alkalmazásból, a gyorsbeállítások csempéjéből és a kezdőképernyő widgetjeiből is elérhető.
 
 ## Jelzések, amelyek nem árulják el a tartalmat
 
 A SafeFrame saját billentyűzete a telefonon ismeri fel a zaklatást, a gyanús közeledést (amikor valaki titkolózást vagy képet kér), a személyes adatok kiadását és az önbántás jeleit, valamint a sima káromkodást is. Küldés előtt szelíd, egyetlen „OK” gombbal zárható figyelmeztetést mutat a gyereknek, aki ezután eldöntheti, hogy átírja-e vagy elküldi az üzenetet; önbántás esetén a Kék Vonal hívását is felajánlja. A billentyűzet alulról felfelé egységes zöld hátterű, fehér alsó sáv nélkül; jelszómezőben semmit nem figyel, a gépelés tanulása alapból ki van kapcsolva.
 
-A szülő csak a jelzés témáját, időpontját és súlyosságát látja, például „Zaklatás · 21:40 · magas”, a beszélgetés tartalmát soha. Minden jelzéshez útmutató tartozik: mit jelenthet, mit lehet tenni, és hogyan lehet elkezdeni a beszélgetést a gyerekkel. A gyerek vészhelyzetben SOS jelzést is küldhet a szülőnek, a pillanatnyi helyzetével együtt.
+A szülő csak a jelzés témáját, időpontját és súlyosságát látja, például „Zaklatás · 21:40 · magas”, a beszélgetés tartalmát soha. Minden jelzéshez útmutató tartozik: mit jelenthet, mit lehet tenni, és hogyan lehet elkezdeni a beszélgetést a gyerekkel. A gyerek vészhelyzetben SOS jelzést küldhet az alkalmazásból, a gyorsbeállításokból vagy a **SafeFrame – SOS** kezdőképernyős widgetről (kétérintéses védelemmel a véletlen nyomás ellen), a pillanatnyi helyzetével együtt. A szülő telefonján az SOS — nyitott és zárt alkalmazás mellett, „Ne zavarjanak” módban is — 5 másodpercig maximális hangerővel, egyedi vészjelző hanggal szól az ébresztő, a média és az értesítés sávon egyszerre, folyamatos rezgéssel. Az SOS értesítés kinyitható OpenStreetMap térképes előnézetet mutat a gyerek helyzetéről, és tartalmaz egy azonnali **„Leállítás”** gombot, valamint **„Térkép”** és **„Útvonal”** gombokat.
 
 ## Átláthatóság és közös szabályok
 
@@ -68,8 +68,10 @@ A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban,
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.7.0` (`versionCode 93`). Részletek: [docs/changelogs/android/v3.7.0.md](docs/changelogs/android/v3.7.0.md).
-  - 3.7.0: a „Szünetet kérek” gomb külön szünetkérést küld a képernyővédelem kikapcsolására (nem 5 perces időkérést), a szülőnél pedig egyértelműen jelzi, hogy a szünetnél kikapcsolódik a védelem; az SOS jelzés a szülő telefonján 5 másodpercig maximális hangerővel, folyamatos rezgéshanggal szól az értesítés, a média és az ébresztő hangcsatornán egyszerre + folyamatos rezgéssel, akár nyitva van az alkalmazás, akár nincs.
+- **Android alkalmazás:** `3.7.2` (`versionCode 95`). Részletek: [docs/changelogs/android/v3.7.2.md](docs/changelogs/android/v3.7.2.md).
+  - [3.7.2](docs/changelogs/android/v3.7.2.md): az SOS értesítés kapott egy azonnali **„Leállítás”** gombot (nem kell megvárni az 5 másodperc végét), valamint kinyitható, élő OpenStreetMap térképes előnézetet (**„Térkép”** és **„Útvonal”** gombokkal); három új kezdőképernyős widget került be (`SafeFrame – SOS` és `SafeFrame – Időkérés` a gyerek telefonjára, valamint interaktív `SafeFrame Szülő – Riasztások` widget a szülőére riasztások megnyitásával, kérések jóváhagyásával és `+15 p` / `+30 p` időadással).
+  - [3.7.1](docs/changelogs/android/v3.7.1.md): kijavítva az SOS néma lejátszásának oka (`MODE_STATIC` `AudioTrack` állapot-ellenőrzés); beépített, extrém hangos 44,1 kHz-es egyedi SOS vészjelző hang (`sf_sos_alert.wav`), 3 párhuzamos `MediaPlayer` (`Alarm` + `Media` + `Notification`) automatikus `MODE_STREAM` `AudioTrack` és rendszer-ébresztő tartalékkal, `sos_v3` csatornával és folyamatos 5 mp-es rezgéssel.
+  - [3.7.0](docs/changelogs/android/v3.7.0.md): a „Szünetet kérek” gomb külön szünetkérést küld a képernyővédelem kikapcsolására (nem 5 perces időkérést), a szülőnél pedig egyértelműen jelzi, hogy a szünetnél kikapcsolódik a védelem; 5 másodperces többcsatornás SOS riasztás és szülői háttérfigyelő szolgáltatás (`ParentSyncService`).
   - [3.6.4](docs/changelogs/android/v3.6.4.md) ([GitHub release v3.6.4](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.6.4)): ha a takarás körül videó megy, a fekete takarás nem villog, hanem legfeljebb 6 másodpercig a helyén marad; görgetésnél, lapozásnál vagy egész képernyős váltásnál nem tart tovább, ott a takarás a korábbiak szerint azonnal követi vagy elengedi a tartalmat.
   - [3.6.3](docs/changelogs/android/v3.6.3.md) (külön kiadás nélkül, a 3.6.4 tartalmazza): görgetésnél és lapozásnál azonnal nagyobb fekete takarások védenek, egy videó vagy animáció pedig csak a saját környékét takarja nagyobb margóval, a kép többi részén a pontos kis takarások maradnak; mozgás után 0,3 másodperccel újra a nyolc kis négyzet keres, a takarások 2,5 másodperc mozdulatlanság után szűkülnek a pontos méretre; megszűnt az álló képen a kis takarások elhelyezése utáni egyszeri villanás és a téves helyen maradó fekete kockák oka; a billentyűzet minden figyelmeztetése egyetlen jobb oldali „OK” gombot kapott (az „Átírom” bal gomb kikerült), alul pedig eltűnt a fehér sáv, minden egységes zöld lett.
   - [3.6.2](docs/changelogs/android/v3.6.2.md): görgetésnél a takarás együtt mozog a tartalommal és előre nő a görgetés irányába; pörgős videónál a takarás nem villog ki képkockánként; a billentyűzet ékezet nélkül, elválasztva vagy számokkal írt csúnya szavakat is felismer, és egyetlen „OK” gombos figyelmeztetést mutat (nem megy szülői jelzés).
@@ -123,23 +125,75 @@ A kód funkciók szerint van csoportosítva: ami egy feladathoz tartozik (péld�
 
 ```text
 SafeFrame/
-├── SafeFrame-Android/        Kotlin + Jetpack Compose
+├── SafeFrame-Android/                  Kotlin + Jetpack Compose + Glance + Rust JNI
 │   ├── app/
-│   │   ├── ai/               SafeFrame Vision modell (model/), felismerő, képernyőrögzítés, fekete takarás, szabályok, mérések
-│   │   ├── keyboard/         SafeFrame billentyűzet és szótárak
-│   │   ├── screens/          gyerek, szülő, beállítás és párosítás képernyői, közös elemek, téma
-│   │   ├── family-and-protection/  szinkron, időkeret, DNS-szűrő, helyzet, védelem és frissítés, óra és widget
-│   │   ├── android-resources/      AndroidManifest.xml, szövegek, ikonok, betűtípusok, licencek
-│   │   └── tests/            egységtesztek (unit/) és készüléken futó mérések (device-benchmarks/)
-│   ├── core/                 közös, tiszta Kotlin logika: rácsütemező, titkosítás és szinkron, családi szabályok, szövegbiztonság, óra-protokoll
-│   ├── rust-core/            natív Rust motor: képfeldolgozás, titkosítás, szövegkockázat, billentyűzet, DNS, JNI híd
-│   └── wear/                 Wear OS óra (code/, android-resources/)
-├── SafeFrame-Backend/        vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
-│   ├── src/                  api/, database/, releases/, telemetry/, notifications/
-│   └── web/                  weboldal, demó, kiadásfeltöltő és telemetria oldal
-├── SafeFrame-iOS-Parent/     szülői iPhone app: SwiftUI (App/), protokoll-könyvtár (SafeFrameParentKit/code, tests)
-├── tools/                    a felismerés mérése (eval/) és képernyőkép-eszközök (screens/)
-└── docs/                     architektúra, adatvédelem, párosítási protokoll, üzemeltetés, dizájnrendszer, változásnaplók
+│   │   ├── ai/                         AI képernyővédelem egy helyen
+│   │   │   ├── model/                  safeframe_vision_320.onnx (SafeFrame Vision ONNX modell)
+│   │   │   ├── detector/               ONNX futtatókörnyezet, felismerő, csempézés, bőrszín-szűrő, takarás-memória
+│   │   │   ├── screen-capture/         MediaProjection rögzítés, képkocka-puffer és ütemezés
+│   │   │   ├── black-overlay/          fekete takarólapok, teljes képernyős fedés, villogásgátló
+│   │   │   ├── safety-rules/           takarási döntési motor, kategóriák, távoli konfiguráció
+│   │   │   └── performance/            FPS/akku mérés, szakaszidők, metrika naplózó, észlelési napló
+│   │   ├── keyboard/                   SafeFrame billentyűzet és offline szótárak
+│   │   │   ├── dictionaries/           hu.txt, en.txt
+│   │   │   ├── emoji/                  emoji lista
+│   │   │   ├── keys-and-layouts/       billentyűmodellek, találati mezők, HU/EN kiosztás
+│   │   │   ├── swipe-typing/           húzásos gépelés dekóder
+│   │   │   ├── typing-rules/           nagybetű, vágólap-előzmény, automatikus szóköz
+│   │   │   ├── word-suggestions/       offline szóajánló és szótár-értelmező
+│   │   │   └── ui/                     billentyűzet rajzolás, színek, ikonok, felugrók
+│   │   ├── screens/                    Android alkalmazás képernyői és mélylink-navigáció
+│   │   │   ├── child/                  gyerek „Ma” képernyő, állapotsáv, időkérés ablakok
+│   │   │   ├── parent/                 szülő „Ma”, időkeretek, térkép, jelzések, bizonyító szoba, beállítások
+│   │   │   ├── setup-and-pairing/      első indítás és QR/PIN párosítás
+│   │   │   ├── components/             közös UI gombok, PIN-billentyűzet, animációk
+│   │   │   └── theme/                  erdős színpaletta, betűtípusok, ikonok, háttérképek
+│   │   ├── widgets/                    kezdőképernyős Glance widgetek (saját mappa)
+│   │   │   ├── SafeFrameWidget.kt      fő 2×2 / 4×1 / 4×2 áttekintő widget és közös frissítő
+│   │   │   ├── ChildSosWidget.kt       gyerek: SafeFrame – SOS (kétérintéses gyors vészjelzés)
+│   │   │   ├── ChildTimeRequestWidget.kt  gyerek: SafeFrame – Időkérés (+15 / +30 / +60 p)
+│   │   │   └── ParentAlertsWidget.kt   szülő: SafeFrame Szülő – Riasztások (megnyitás, jóváhagyás, +15/+30 p)
+│   │   ├── family-and-protection/      családi logika, védelem, szinkron, SOS és értesítések
+│   │   │   ├── sos/                    SOS küldő, 5 mp többcsatornás lejátszó, FGS, OSM térkép-előnézet rajzoló
+│   │   │   ├── notifications/          interaktív értesítések (sos_v3, kérések, jelzések), FCM push fogadó
+│   │   │   ├── server-sync/            titkosított szinkron, Keystore tároló, Google mentés, szülői háttérfigyelő
+│   │   │   ├── family-data/            helyi családi adatbázis, aktív gyerek választó, alkalmazáshasználat
+│   │   │   ├── screen-time-limits/     időkeret-őr szolgáltatás és „Mára ennyi volt” képernyő
+│   │   │   ├── dns-filter/             helyi DNS-alapú családi VPN szűrő
+│   │   │   ├── location/               opcionális gyerek helyzetjelentő
+│   │   │   ├── security-and-updates/   szülői PIN, eltávolításvédelem, boot/watchdog, önfrissítő
+│   │   │   ├── quick-tiles/            Android gyorsbeállítási csempék (Szünet, Alvásidő, +15, SOS)
+│   │   │   └── watch/                  Wear OS telefon–óra adatkapcsolati híd
+│   │   ├── android-resources/          erőforrások és manifest
+│   │   │   ├── AndroidManifest.xml     engedélyek, szolgáltatások, widget- és broadcast-fogadók
+│   │   │   ├── assets/                 licencek (MODEL-NOTICE.txt, AGPL-3.0.txt)
+│   │   │   ├── baseline-profile/       gyorsabb hidegindítási profil
+│   │   │   ├── debug-res/              fejlesztői erőforrások
+│   │   │   └── res/                    drawable/, drawable-nodpi/, font/, mipmap-anydpi-v26/,
+│   │   │                               raw/ (sf_sos_alert.wav), values/, values-en/, xml/ (widget definíciók)
+│   │   └── tests/                      egységtesztek (unit/: ai, family-and-sync, keyboard, ui) és device-benchmarks/
+│   ├── core/                           közös, tiszta Kotlin modul: ai-grid/, crypto-and-sync/, family-rules/,
+│   │                                   native-bridge/, text-safety/, watch-contract/, tests/
+│   ├── rust-core/                      natív Rust motor (src/, tests/, examples/): képfeldolgozás, kripto,
+│   │                                   szövegkockázat, billentyűzet, DNS, JNI híd
+│   ├── wear/                           Wear OS kísérő alkalmazás (code/, android-resources/)
+│   ├── gradle/                         Gradle wrapper, kulcsforgatásos aláírás (rotate-signing.gradle) és Rust build
+│   └── tools/                          helyi fejlesztői eszközök (scroll teszt, SVG→Vector konvertáló)
+├── SafeFrame-Backend/                  vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
+│   ├── src/                            api/, database/, releases/, telemetry/, notifications/
+│   ├── web/                            weboldal, interaktív demó, admin kiadásfeltöltő és telemetria oldal
+│   ├── drizzle/                        SQL adatbázis-migrációk
+│   ├── scripts/                        szerver telepítő, deploy és tesztvektor szkriptek
+│   └── test/                           backend Vitest tesztek
+├── SafeFrame-iOS-Parent/               szülői iPhone alkalmazás (SwiftUI)
+│   ├── App/                            Design/, Screens/, Services/
+│   ├── Resources/                      betűtípusok, képek, alkalmazásikon
+│   ├── SafeFrameParentKit/             közös Swift protokoll-könyvtár (code/, tests/)
+│   └── xtool/                          Linux/WSL build wrapper
+├── tools/                              offline AI értékelő szkriptek (eval/) és képernyőkép-eszközök (screens/)
+├── docs/                               útmutatók, changelogs/ (android, backend, ios-parent), design/,
+│                                       screenshots/, test-vectors/, archive/
+└── .github/                            CI munkafolyamatok (workflows/) és emulátor füstteszt (scripts/)
 ```
 
 Minden mappáról bővebben: [PROJECT_MAP.md](PROJECT_MAP.md), [SafeFrame-Android/README.md](SafeFrame-Android/README.md), [SafeFrame-Backend/README.md](SafeFrame-Backend/README.md), [SafeFrame-iOS-Parent/README.md](SafeFrame-iOS-Parent/README.md), [tools/README.md](tools/README.md) és [docs/README.md](docs/README.md).

@@ -28,19 +28,29 @@ SafeFrame-Android/
 │   │   ├── setup-and-pairing/      <-- First-time onboarding & QR/PIN pairing
 │   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, animations
 │   │   └── theme/                  <-- Forest colors, fonts, icons, background images
-│   ├── family-and-protection/      <-- ALL SYNC, LIMITS, DNS, LOCATION, SECURITY & UPDATES
+│   ├── widgets/                    <-- ALL HOME-SCREEN GLANCE WIDGETS TOGETHER
+│   │   ├── SafeFrameWidget.kt      <-- Main 2×2 / 4×1 / 4×2 overview widget & coalesced updater
+│   │   ├── ChildSosWidget.kt       <-- Child: two-tap SOS widget
+│   │   ├── ChildTimeRequestWidget.kt <-- Child: +15 / +30 / +60 min time-request widget
+│   │   └── ParentAlertsWidget.kt   <-- Parent: interactive alerts, requests & +15/+30 min widget
+│   ├── family-and-protection/      <-- ALL SOS, NOTIFICATIONS, SYNC, LIMITS, DNS, LOCATION & SECURITY
+│   │   ├── sos/                    <-- SOS sender, 5 s multi-stream alert player, FGS, OSM map snapshot renderer
+│   │   ├── notifications/          <-- Interactive notifications (sos_v3, requests, signals) & FCM push handler
+│   │   ├── server-sync/            <-- Encrypted sync, keystore vault, Google backup, parent background listener
 │   │   ├── family-data/            <-- Local family database, active child selector, app usage reader
-│   │   ├── server-sync/            <-- Encrypted sync, keystore vault, push, SOS, Google backup
 │   │   ├── screen-time-limits/     <-- Screen-time guard service & limit-reached screen
 │   │   ├── dns-filter/             <-- Local family DNS VPN filter
 │   │   ├── location/               <-- Optional child location reporter
 │   │   ├── security-and-updates/   <-- Parent PIN, uninstall block, boot/watchdog, self-updater
-│   │   └── watch-and-widget/       <-- Wear OS bridge, Quick Settings tile, home widget
-│   ├── android-resources/          <-- AndroidManifest.xml, baseline-profile/, assets/licenses/, res/, debug-res/
+│   │   ├── quick-tiles/            <-- Quick Settings tiles (Pause, Bedtime, +15, SOS)
+│   │   └── watch/                  <-- Wear OS Data Layer bridge
+│   ├── android-resources/          <-- AndroidManifest.xml, baseline-profile/, assets/licenses/, debug-res/,
+│   │                                   res/ (incl. raw/sf_sos_alert.wav & xml/ widget provider descriptors)
 │   └── tests/                      <-- unit/ (ai/, family-and-sync/, keyboard/, ui/) + device-benchmarks/
 │
-├── core/                           <-- Shared pure-Kotlin logic (ai-grid/, crypto-and-sync/, family-rules/, text-safety/, watch-contract/, tests/)
+├── core/                           <-- Shared pure-Kotlin logic (ai-grid/, crypto-and-sync/, family-rules/, native-bridge/, text-safety/, watch-contract/, tests/)
+├── rust-core/                      <-- Native Rust engine (src/, tests/, examples/)
 ├── wear/                           <-- Wear OS watch app (code/, android-resources/)
-├── gradle/                         <-- Gradle wrapper & APK key-rotation signing script
+├── gradle/                         <-- Gradle wrapper, APK key-rotation signing & Rust build scripts
 └── tools/                          <-- fake_tiktok_scroll_test.html, convert_svg_to_android_vector.py
 ```
