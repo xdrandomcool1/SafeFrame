@@ -14,10 +14,9 @@ import com.childsafety.engine.R
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 3.7.1: Immediately starts the 5-second multi-stream SOS alert ([SosAlertPlayer.startAsync]) and
- * best-effort launches [SosAlertService] to hold Foreground Service priority for the duration.
- * Starting playback directly guarantees audio + vibration never get silently dropped even if an
- * OEM ROM or Android 14–16 delays or rejects a secondary background foreground-service start.
+ * 3.7.1 / 3.7.2: Immediately starts the 5-second multi-stream SOS alert ([SosAlertPlayer.startAsync])
+ * and best-effort launches [SosAlertService] to hold Foreground Service priority for the duration.
+ * [stop] silences the alert immediately when the parent taps "Leállítás" on the SOS notification.
  */
 object SosAlertController {
     const val EXTRA_CHILD_NAME = "sf_sos_child_name"
@@ -35,12 +34,19 @@ object SosAlertController {
             .apply { if (familyId != null) putExtra(EXTRA_FAMILY_ID, familyId) }
         runCatching { ContextCompat.startForegroundService(app, intent) }
     }
+
+    /** Stops the 5-second SOS sound and vibration immediately and dismisses the FGS banner. */
+    fun stop(context: Context) {
+        val app = context.applicationContext
+        SosAlertPlayer.stopNow(app)
+        runCatching { app.stopService(Intent(app, SosAlertService::class.java)) }
+    }
 }
 
 /**
- * 3.7.1: Short-lived `specialUse` foreground service that keeps process priority elevated while
- * [SosAlertPlayer] runs the 5-second multi-stream SOS alert (alarm + media + notification +
- * continuous max vibration) and stops itself cleanly afterwards.
+ * 3.7.1 / 3.7.2: Short-lived `specialUse` foreground service that keeps process priority elevated
+ * while [SosAlertPlayer] runs the 5-second multi-stream SOS alert (alarm + media + notification +
+ * continuous max vibration) and stops itself cleanly afterwards (or immediately on user stop).
  */
 class SosAlertService : Service() {
 
@@ -60,6 +66,10 @@ class SosAlertService : Service() {
             (familyId?.hashCode() ?: 0) xor 0x505,
             Intent(this, MainActivity::class.java).apply {
                 if (familyId != null) putExtra(SyncNotifications.EXTRA_FAMILY, familyId)
+                putExtra(
+                    SyncNotifications.EXTRA_DESTINATION,
+                    if (hasLocation) SyncNotifications.DEST_LOCATION else SyncNotifications.DEST_SIGNALS
+                )
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -73,6 +83,7 @@ class SosAlertService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSilent(true) // Audio + vibration are driven directly by SosAlertPlayer on all 3 streams.
             .setContentIntent(open)
+            .addAction(0, getString(R.string.sos101_action_stop), SyncNotifications.stopSosIntent(this))
             .setOngoing(true)
             .build()
 
@@ -97,6 +108,11 @@ class SosAlertService : Service() {
         }, "SafeFrame-SosAlertService").start()
 
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        SosAlertPlayer.stopNow(applicationContext)
+        super.onDestroy()
     }
 
     companion object {

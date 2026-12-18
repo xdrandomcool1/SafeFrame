@@ -24,6 +24,11 @@
     <string name="sos101_notif_title">%1$s sent an SOS</string>
     <string name="sos101_notif_body">Call them now. Their position could not be sent.</string>
     <string name="sos101_notif_body_location">Call them now. Their position is on the Where? tab.</string>
+    <string name="sos101_notif_body_map">Location: %1$s · Expand for the map.</string>
+    <string name="sos101_action_stop">Stop</string>
+    <string name="sos101_action_map">Map</string>
+    <string name="sos101_action_directions">Directions</string>
+    <string name="sos101_action_open">Open</string>
 
     <!-- The label in the parent's signal list -->
     <string name="sos101_signal">SOS</string>

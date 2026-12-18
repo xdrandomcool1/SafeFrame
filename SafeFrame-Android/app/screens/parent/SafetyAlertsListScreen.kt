@@ -12,8 +12,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.ui.components.EmptyState
 import com.childsafety.engine.ui.components.GlassChip
@@ -40,9 +43,25 @@ import com.childsafety.engine.ui.theme.SfPalette
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SignalsScreen(state: FamilyState, seenBefore: Long, onBack: () -> Unit) {
+fun SignalsScreen(
+    state: FamilyState,
+    seenBefore: Long,
+    onBack: () -> Unit,
+    openSignalAt: Long? = null,
+    onConsumedOpenSignal: () -> Unit = {}
+) {
     var filter by rememberSaveable { mutableStateOf<SignalCategory?>(null) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var deepLinkedSignal by remember { mutableStateOf<SafetySignal?>(null) }
+    LaunchedEffect(openSignalAt, state.signals) {
+        if (openSignalAt != null) {
+            deepLinkedSignal = state.signals.firstOrNull { it.atMillis == openSignalAt }
+            onConsumedOpenSignal()
+        }
+    }
+    deepLinkedSignal?.let { signal ->
+        SignalGuideDialog(signal) { deepLinkedSignal = null }
+    }
     val present = SignalCategory.entries.filter { c -> state.signals.any { it.category == c } }
 
     Page(

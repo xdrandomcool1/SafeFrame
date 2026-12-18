@@ -100,6 +100,16 @@ enum class TodaySub { NONE, PAIRING, SIGNALS, DAY }
 @Composable
 fun TodayScreen(state: FamilyState, actions: AppActions) {
     var sub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TodaySub.NONE) }
+    var openSignalAt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(navTarget) {
+        val target = navTarget ?: return@LaunchedEffect
+        if (target.destination == com.childsafety.engine.ui.AppDestination.SIGNALS) {
+            openSignalAt = target.signalAtMillis
+            sub = TodaySub.SIGNALS
+            com.childsafety.engine.ui.PendingNavigation.clear()
+        }
+    }
     val usage by actions.usage.collectAsStateWithLifecycle()
     // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.
     val seenBefore = remember { state.signalsSeenAt }
@@ -122,7 +132,13 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
                 }
                 TodaySub.SIGNALS -> {
                     androidx.activity.compose.BackHandler { close() }
-                    SignalsScreen(state, seenBefore, onBack = close)
+                    SignalsScreen(
+                        state = state,
+                        seenBefore = seenBefore,
+                        onBack = close,
+                        openSignalAt = openSignalAt,
+                        onConsumedOpenSignal = { openSignalAt = null }
+                    )
                 }
                 TodaySub.DAY -> {
                     androidx.activity.compose.BackHandler { close() }

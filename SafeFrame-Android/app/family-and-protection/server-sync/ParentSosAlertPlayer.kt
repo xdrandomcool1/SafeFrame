@@ -158,7 +158,9 @@ object SosAlertPlayer {
 
     private val sessionLock = Object()
     private var playing = false
+    private var stopRequested = false
     private var activeUntilElapsedMs = 0L
+    private var activeThread: Thread? = null
 
     private data class SavedStream(val volume: Int, val wasMuted: Boolean)
 
@@ -195,6 +197,22 @@ object SosAlertPlayer {
     }
 
     /**
+     * Immediately silences an active SOS alert (sound on all 3 streams + vibration) before the
+     * 5-second window finishes, restoring saved stream volumes right away.
+     */
+    fun stopNow(context: Context) {
+        val threadToWake: Thread?
+        synchronized(sessionLock) {
+            stopRequested = true
+            activeUntilElapsedMs = 0L
+            threadToWake = activeThread
+            sessionLock.notifyAll()
+        }
+        threadToWake?.interrupt()
+        stopVibration(context.applicationContext)
+    }
+
+    /**
      * Runs the 5-second alert synchronously until completion, or—if an alert is already playing—
      * waits until the active session (including any extension) finishes. Used by [SosAlertService]
      * so its foreground lifetime matches the exact alert duration without double-playing.
@@ -208,6 +226,7 @@ object SosAlertPlayer {
             } else {
                 val deadline = SystemClock.elapsedRealtime() + ms
                 if (deadline > activeUntilElapsedMs) activeUntilElapsedMs = deadline
+                stopRequested = false
                 playing = true
                 true
             }
@@ -236,6 +255,7 @@ object SosAlertPlayer {
         val now = SystemClock.elapsedRealtime()
         val deadline = now + durationMs
         synchronized(sessionLock) {
+            stopRequested = false
             if (deadline > activeUntilElapsedMs) activeUntilElapsedMs = deadline
             if (playing) {
                 startContinuousVibration(app)
@@ -269,6 +289,7 @@ object SosAlertPlayer {
         var fallbackRingtone: Ringtone? = null
         var focusRequest: AudioFocusRequest? = null
 
+        synchronized(sessionLock) { activeThread = Thread.currentThread() }
         try {
             if (audioManager != null) {
                 focusRequest = requestAlarmFocus(audioManager)
@@ -283,6 +304,7 @@ object SosAlertPlayer {
                 Triple(AudioAttributes.USAGE_NOTIFICATION, AudioAttributes.CONTENT_TYPE_SONIFICATION, 41)
             )
             for ((usage, contentType, offsetMs) in streamSpecs) {
+                if (synchronized(sessionLock) { stopRequested }) break
                 val mp = startLoopingMediaPlayer(app, usage, contentType, offsetMs)
                 if (mp != null) {
                     mediaPlayers += mp
@@ -294,19 +316,23 @@ object SosAlertPlayer {
 
             // Last-resort safety net: if both MediaPlayer and AudioTrack failed on every stream,
             // play the device's default alarm tone on USAGE_ALARM so the parent still hears sound.
-            if (mediaPlayers.isEmpty() && fallbackTracks.isEmpty()) {
+            if (!synchronized(sessionLock) { stopRequested } && mediaPlayers.isEmpty() && fallbackTracks.isEmpty()) {
                 fallbackRingtone = startFallbackRingtone(app)
             }
 
-            startContinuousVibration(app)
+            if (!synchronized(sessionLock) { stopRequested }) {
+                startContinuousVibration(app)
+            }
 
-            while (true) {
-                val remaining = synchronized(sessionLock) { activeUntilElapsedMs - SystemClock.elapsedRealtime() }
-                if (remaining <= 0L) break
-                try {
-                    Thread.sleep(remaining.coerceAtMost(250L))
-                } catch (_: InterruptedException) {
-                    break
+            synchronized(sessionLock) {
+                while (!stopRequested) {
+                    val remaining = activeUntilElapsedMs - SystemClock.elapsedRealtime()
+                    if (remaining <= 0L) break
+                    try {
+                        sessionLock.wait(remaining.coerceAtMost(250L))
+                    } catch (_: InterruptedException) {
+                        break
+                    }
                 }
             }
         } finally {
@@ -324,7 +350,9 @@ object SosAlertPlayer {
             releaseWakeLock(wakeLock)
             synchronized(sessionLock) {
                 playing = false
+                stopRequested = false
                 activeUntilElapsedMs = 0L
+                activeThread = null
                 sessionLock.notifyAll()
             }
         }

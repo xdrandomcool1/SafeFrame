@@ -75,23 +75,21 @@ object SyncNotifications {
         val many = household.familyIds.size > 1
         val idBase = if (many) household.familyIds.indexOf(familyId).coerceAtLeast(0) * 10_000 else 0
 
-        // 3.7.1: SOS posts the notification first (when allowed) and ALWAYS triggers the 5-second
-        // multi-stream alarm (Alarm + Media + Notification + continuous vibration) afterwards so
-        // the notification can never preempt the 5-second vibration or audio focus, and the alert
-        // still sounds even when POST_NOTIFICATIONS was denied on Android 13+.
+        // 3.7.1 / 3.7.2: SOS posts the interactive map/location notification first (when allowed)
+        // and ALWAYS triggers the 5-second multi-stream alarm (Alarm + Media + Notification +
+        // continuous vibration) afterwards so the notification can never preempt the 5-second
+        // vibration or audio focus, and the alert still sounds even if POST_NOTIFICATIONS was denied.
         if (effect is FamilyActions.Effect.NewSignal && effect.signal.category == SignalCategory.SOS) {
             createChannels(context)
-            val location = FamilyStore.state.value.location
-            val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
+            val state = FamilyStore.state.value
+            val location = state.location
+            val freshLoc = location?.takeIf { System.currentTimeMillis() - it.atMillis < SOS_LOCATION_MAX_AGE_MS }
+            val hasLocation = freshLoc != null
             val canNotify = android.os.Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (canNotify) {
-                val open = PendingIntent.getActivity(
-                    context, familyId?.hashCode() ?: 0,
-                    Intent(context, MainActivity::class.java).apply { if (many && familyId != null) putExtra(EXTRA_FAMILY, familyId) },
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-                notifySos(context, NotificationManagerCompat.from(context), open, name, idBase)
+                val placeName = state.places.firstOrNull { it.id in state.insidePlaces }?.name
+                notifySos(context, NotificationManagerCompat.from(context), name, idBase, if (many) familyId else null, freshLoc, placeName)
             }
             SosAlertController.trigger(context, name, hasLocation, if (many) familyId else null)
             return
@@ -210,27 +208,139 @@ object SyncNotifications {
     }
 
     /**
-     * 2.10.1: the child pressed SOS. Its own channel at IMPORTANCE_HIGH, the loudest priority and
-     * [NotificationCompat.CATEGORY_ALARM], so it comes through even when "Jelzések" is set to
-     * silent or the phone is in a quiet period. The text stays calm; whether a fresh position is
-     * already on this phone decides which of the two lines it says, so it never promises a map
-     * that has nothing on it.
+     * 2.10.1 / 3.7.2: the child pressed SOS. Posts an interactive rich notification on `sos_v3`
+     * with:
+     * - An immediate "Leállítás" button ([ACTION_STOP_SOS]) to silence the 5-second loud alarm and
+     *   vibration at once without waiting for the 5 seconds to finish.
+     * - When a fresh position is available: an expandable live map snapshot ([BigPictureStyle],
+     *   initially instant offline preview, then updated silently in-place with OpenStreetMap tiles),
+     *   a "Térkép" button opening the in-app live map, and an "Útvonal" button for external maps.
      */
-    private fun notifySos(context: Context, nm: NotificationManagerCompat, open: PendingIntent, name: String, idBase: Int) {
-        val location = FamilyStore.state.value.location
-        val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
-        val n = NotificationCompat.Builder(context, CHANNEL_SOS)
-            .setSmallIcon(R.drawable.sf_ic_phone)
-            .setContentTitle(context.getString(R.string.sos101_notif_title, name))
-            .setContentText(context.getString(if (hasLocation) R.string.sos101_notif_body_location else R.string.sos101_notif_body))
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(false)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(SOS_NOTIFICATION_ID + idBase, n)
+    private fun notifySos(
+        context: Context,
+        nm: NotificationManagerCompat,
+        name: String,
+        idBase: Int,
+        familyId: String?,
+        freshLoc: com.childsafety.engine.family.ChildLocation?,
+        placeName: String?
+    ) {
+        val notifId = SOS_NOTIFICATION_ID + idBase
+        val hasLocation = freshLoc != null
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.childsafety.engine.OPEN_SOS_${familyId ?: "primary"}"
+            if (familyId != null) putExtra(EXTRA_FAMILY, familyId)
+            putExtra(EXTRA_DESTINATION, if (hasLocation) DEST_LOCATION else DEST_SIGNALS)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val openPending = PendingIntent.getActivity(
+            context, (familyId?.hashCode() ?: 0) xor 0x5051,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopPending = stopSosIntent(context)
+        val directionsPending = freshLoc?.let { loc ->
+            val geo = Uri.parse(
+                String.format(
+                    java.util.Locale.US,
+                    "geo:%.6f,%.6f?q=%.6f,%.6f(%s)",
+                    loc.latitude, loc.longitude, loc.latitude, loc.longitude, Uri.encode(name)
+                )
+            )
+            PendingIntent.getActivity(
+                context, (familyId?.hashCode() ?: 0) xor 0x5052,
+                Intent(Intent.ACTION_VIEW, geo).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
+
+        val motionSummary = freshLoc?.let { loc ->
+            val motionText = when (loc.motion) {
+                com.childsafety.engine.family.ChildLocation.Motion.STILL -> context.getString(R.string.location_motion_still)
+                com.childsafety.engine.family.ChildLocation.Motion.WALKING -> context.getString(R.string.location_motion_walking)
+                com.childsafety.engine.family.ChildLocation.Motion.CYCLING -> context.getString(R.string.location_motion_cycling)
+                com.childsafety.engine.family.ChildLocation.Motion.VEHICLE -> context.getString(R.string.location_motion_vehicle)
+                com.childsafety.engine.family.ChildLocation.Motion.UNKNOWN -> null
+            }
+            val kmh = loc.kmh
+            when {
+                kmh != null && kmh > 0 && motionText != null -> "$kmh km/h · $motionText"
+                motionText != null -> motionText
+                else -> null
+            }
+        }
+
+        fun buildNotification(mapBitmap: android.graphics.Bitmap?, silentUpdate: Boolean): android.app.Notification {
+            val body = if (hasLocation) {
+                val loc = freshLoc!!
+                val where = placeName ?: String.format(java.util.Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)
+                context.getString(R.string.sos101_notif_body_map, where)
+            } else {
+                context.getString(R.string.sos101_notif_body)
+            }
+            return NotificationCompat.Builder(context, CHANNEL_SOS)
+                .setSmallIcon(R.drawable.sf_ic_phone)
+                .setContentTitle(context.getString(R.string.sos101_notif_title, name))
+                .setContentText(body)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(silentUpdate)
+                .setOnlyAlertOnce(silentUpdate)
+                .setContentIntent(openPending)
+                .setAutoCancel(true)
+                .addAction(0, context.getString(R.string.sos101_action_stop), stopPending)
+                .apply {
+                    if (hasLocation) {
+                        addAction(0, context.getString(R.string.sos101_action_map), openPending)
+                        if (directionsPending != null) {
+                            addAction(0, context.getString(R.string.sos101_action_directions), directionsPending)
+                        }
+                    } else {
+                        addAction(0, context.getString(R.string.sos101_action_open), openPending)
+                    }
+                    if (mapBitmap != null) {
+                        val style = NotificationCompat.BigPictureStyle()
+                            .bigPicture(mapBitmap)
+                            .setBigContentTitle(context.getString(R.string.sos101_notif_title, name))
+                            .setSummaryText(body)
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            style.showBigPictureWhenCollapsed(true)
+                        }
+                        setStyle(style)
+                        setLargeIcon(mapBitmap)
+                    }
+                }
+                .build()
+        }
+
+        val instantMap = freshLoc?.let { loc ->
+            runCatching { SosMapSnapshotRenderer.renderInstant(loc, name, placeName, motionSummary) }.getOrNull()
+        }
+        nm.notify(notifId, buildNotification(instantMap, silentUpdate = false))
+
+        // Fetch real OpenStreetMap tiles in the background and silently upgrade the map card.
+        if (freshLoc != null) {
+            val app = context.applicationContext
+            Thread({
+                val osmMap = runCatching {
+                    SosMapSnapshotRenderer.renderWithOsmTiles(app, freshLoc, name, placeName, motionSummary)
+                }.getOrNull() ?: return@Thread
+                runCatching {
+                    NotificationManagerCompat.from(app).notify(notifId, buildNotification(osmMap, silentUpdate = true))
+                }
+            }, "SafeFrame-SosMapNotif").start()
+        }
+    }
+
+    fun stopSosIntent(context: Context): PendingIntent {
+        val intent = Intent(context, SosStopReceiver::class.java).setAction(ACTION_STOP_SOS)
+        return PendingIntent.getBroadcast(
+            context,
+            0x5050,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private const val SOS_NOTIFICATION_ID = 7101
@@ -276,10 +386,27 @@ object SyncNotifications {
 
     const val ACTION_APPROVE = "com.childsafety.engine.APPROVE"
     const val ACTION_DENY = "com.childsafety.engine.DENY"
+    /** 3.7.2: immediately silences the 5-second SOS alarm sound + vibration from the notification. */
+    const val ACTION_STOP_SOS = "com.childsafety.engine.STOP_SOS"
     const val EXTRA_ID = "id"
     const val EXTRA_MINUTES = "minutes"
     /** 2.18.0: whose family a notification belongs to (several children). */
     const val EXTRA_FAMILY = "sf_family"
+    /** 3.7.2: deep-link tab / sub-page when opening MainActivity from notifications or widgets. */
+    const val EXTRA_DESTINATION = "sf_dest"
+    const val EXTRA_SIGNAL_AT = "sf_signal_at"
+    const val DEST_TODAY = "today"
+    const val DEST_LOCATION = "location"
+    const val DEST_SIGNALS = "signals"
+}
+
+/** 3.7.2: Stops the 5-second SOS alarm sound + vibration immediately when the parent taps "Leállítás". */
+class SosStopReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == SyncNotifications.ACTION_STOP_SOS) {
+            SosAlertController.stop(context)
+        }
+    }
 }
 
 /** Lock-screen / watch actions → WorkManager (survives the receiver's short lifetime). */
@@ -314,6 +441,7 @@ class AnswerWorker(context: Context, params: androidx.work.WorkerParameters) : a
         } else {
             answer()
         }
+        com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(applicationContext)
         return Result.success()
     }
 }

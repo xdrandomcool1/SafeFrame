@@ -32,10 +32,15 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -79,6 +84,25 @@ private enum class Tab(val label: Int) {
 
 private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)
 private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
+
+/** 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests). */
+enum class AppDestination { TODAY, LOCATION, SIGNALS }
+
+object PendingNavigation {
+    data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long)
+
+    private val seqGen = AtomicLong(0L)
+    private val _pending = MutableStateFlow<Target?>(null)
+    val pending: StateFlow<Target?> = _pending.asStateFlow()
+
+    fun open(destination: AppDestination, signalAtMillis: Long? = null) {
+        _pending.value = Target(destination, signalAtMillis, seqGen.incrementAndGet())
+    }
+
+    fun clear() {
+        _pending.value = null
+    }
+}
 
 @Composable
 fun AppRoot(actions: AppActions) {
@@ -151,6 +175,28 @@ private fun TabbedApp(
     var selected by rememberSaveable(tabs) { mutableStateOf(tabs.first()) }
     if (selected !in tabs) selected = tabs.first()
     val isParent = tabs === ParentTabs
+
+    val navTarget by PendingNavigation.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(navTarget, isParent) {
+        val target = navTarget ?: return@LaunchedEffect
+        when (target.destination) {
+            AppDestination.LOCATION -> {
+                if (Tab.LOCATION in tabs) selected = Tab.LOCATION
+                PendingNavigation.clear()
+            }
+            AppDestination.TODAY -> {
+                selected = Tab.TODAY
+                PendingNavigation.clear()
+            }
+            AppDestination.SIGNALS -> {
+                if (isParent) {
+                    selected = Tab.TODAY // TodayScreen consumes SIGNALS and opens SignalsScreen
+                } else {
+                    PendingNavigation.clear()
+                }
+            }
+        }
+    }
 
     ScreenBackground(fadeTop = false) {
         Column(Modifier.fillMaxSize()) {

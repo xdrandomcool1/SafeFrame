@@ -2,6 +2,7 @@ package com.childsafety.engine
 
 import com.childsafety.engine.sync.ParentSyncService
 import com.childsafety.engine.sync.SosBuzzSynth
+import com.childsafety.engine.sync.SosMapTiles
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,5 +78,23 @@ class SosAlertTest {
             val reqsPerMin = families * 2.0 * (60_000.0 / interval)
             assertTrue("families=$families interval=$interval -> $reqsPerMin req/min", reqsPerMin <= 60.0)
         }
+    }
+
+    @Test
+    fun sosMapTileMathComputesValidOpenStreetMapSlippyTiles() {
+        // Equator / prime meridian sits at the exact center of the tile grid at any zoom.
+        val origin = SosMapTiles.latLonToTile(0.0, 0.0, zoom = 16)
+        assertEquals(32_768.0, origin.x, 1e-6)
+        assertEquals(32_768.0, origin.y, 1e-6)
+
+        // Budapest (47.4979 N, 19.0402 E) at zoom 16 -> expected tile (36234, 22917).
+        val bp = SosMapTiles.latLonToTile(47.4979, 19.0402, zoom = 16)
+        assertEquals(36_234, bp.x.toInt())
+        assertEquals(22_917, bp.y.toInt())
+        assertEquals("https://tile.openstreetmap.org/16/36234/22917.png", SosMapTiles.tileUrl(16, 36_234, 22_917))
+
+        // Wrap-around across the antimeridian stays in [0, 2^zoom).
+        assertEquals(65_535, SosMapTiles.wrapTileX(-1, 16))
+        assertEquals(0, SosMapTiles.wrapTileX(65_536, 16))
     }
 }

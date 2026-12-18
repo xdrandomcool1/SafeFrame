@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity(), AppActions {
         // A pairing link tapped in a message ("Link küldése" on the child's phone) opens pairing.
         takeInvite(intent)
         takeProtectionStart(intent)
+        takeDestination(intent)
         // While the app is open, sync every few seconds so requests and answers arrive at once
         // (the background WorkManager round runs at most every 15 minutes).
         lifecycleScope.launch {
@@ -171,6 +172,22 @@ class MainActivity : ComponentActivity(), AppActions {
         takeChild(intent)
         takeInvite(intent)
         takeProtectionStart(intent)
+        takeDestination(intent)
+    }
+
+    /** 3.7.2: notifications (SOS map) and home-screen widgets open the right tab/sub-page directly. */
+    private fun takeDestination(intent: Intent?) {
+        val dest = intent?.getStringExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_DESTINATION) ?: return
+        val signalAt = intent.getLongExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SIGNAL_AT, 0L).takeIf { it > 0L }
+        intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_DESTINATION)
+        intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SIGNAL_AT)
+        val parsed = when (dest) {
+            com.childsafety.engine.sync.SyncNotifications.DEST_LOCATION -> com.childsafety.engine.ui.AppDestination.LOCATION
+            com.childsafety.engine.sync.SyncNotifications.DEST_SIGNALS -> com.childsafety.engine.ui.AppDestination.SIGNALS
+            com.childsafety.engine.sync.SyncNotifications.DEST_TODAY -> com.childsafety.engine.ui.AppDestination.TODAY
+            else -> null
+        }
+        if (parsed != null) com.childsafety.engine.ui.PendingNavigation.open(parsed, signalAt)
     }
 
     private fun takeProtectionStart(intent: Intent?) {
