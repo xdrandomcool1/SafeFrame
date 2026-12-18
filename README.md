@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.1-blue.svg?style=flat)](docs/changelogs/android/v3.7.1.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.2-blue.svg?style=flat)](docs/changelogs/android/v3.7.2.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#ai-képernyővédelem)

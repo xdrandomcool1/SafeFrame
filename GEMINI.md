@@ -930,5 +930,27 @@ docs/changelogs/android/v3.7.0.md.
     on `USAGE_ALARM`, `setBypassDnd(true)`, and 5 s vibration pattern; `SyncNotifications.show`
     posts `notifySos` first and triggers `SosAlertController` unconditionally afterwards so the
     notification cannot preempt the 5 s vibration.
+- **3.7.2 (`versionCode 95`, Wear `1095`, docs/changelogs/android/v3.7.2.md) — SOS stop button, interactive map notification & dedicated child/parent widgets:**
+  - **Instant SOS stop:** `SosAlertPlayer.stopNow` wakes `sessionLock.notifyAll()` and interrupts
+    the active playback thread immediately; `SosStopReceiver` (`ACTION_STOP_SOS`) behind the
+    **"Leállítás"** action button on both the SOS notification and the short-lived `SosAlertService`
+    banner stops all 3 audio streams + vibration immediately before the 5 s window completes.
+  - **Interactive map/location SOS notification (`SosMapSnapshotRenderer.kt`):** `notifySos` uses
+    `BigPictureStyle` (`showBigPictureWhenCollapsed(true)` on API 31+) with an instant stylized map
+    preview (0 ms wait) silently upgraded in-place via OpenStreetMap tiles (reusing osmdroid's cache
+    first, zero API key) showing the child's pin, accuracy circle, place/motion and coordinates,
+    plus **"Leállítás"**, **"Térkép"** (deep-links to `Tab.LOCATION`) and **"Útvonal"** (`geo:` URI).
+  - **Dedicated home-screen widgets:**
+    - `ChildSosWidget` (`SafeFrame – SOS`): two-tap safety flow (arm 6 s → confirm send via
+      `SosSender.send`), child-only.
+    - `ChildTimeRequestWidget` (`SafeFrame – Időkérés`): shows time left today, open request status,
+      and one-tap `+15 p` / `+30 p` / `+60 p` request buttons, child-only.
+    - `ParentAlertsWidget` (`SafeFrame Szülő – Riasztások`): shows open time/pause requests with
+      inline `Mehet` / `+15` / `Kikapcsolom` / `Nem` buttons, recent alerts (each row deep-links to
+      `SignalsScreen` with that alert's `SignalGuideDialog` open), and one-tap `+15 p` / `+30 p` /
+      `Térkép` / `Jelzések` actions, parent-only.
+    - `SafeFrameWidget.requestUpdate` refreshes all 4 widgets together; `PendingNavigation` handles
+      notification & widget deep-links (`LOCATION`, `SIGNALS` + `openSignalAt`, `TODAY`).
 - Tests: `TimeRequestTest`, `FamilyActionsMessagesTest`, `SosAlertTest` (including byte-verified
-  `sf_sos_alert.wav`), `WatchContractTest`, `DaySummaryTest`, and iOS `ParentReducerTests.swift`.
+  `sf_sos_alert.wav` and `SosMapTiles` Web Mercator math), `WatchContractTest`, `DaySummaryTest`,
+  and iOS `ParentReducerTests.swift`.
