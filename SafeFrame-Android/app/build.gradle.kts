@@ -179,6 +179,7 @@ android {
                     "ai/performance",
                     "keyboard",
                     "screens",
+                    "widgets",
                     "family-and-protection"
                 )
             )
