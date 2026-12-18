@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.childsafety.engine.MainActivity
@@ -15,9 +14,10 @@ import com.childsafety.engine.R
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 3.7.0: Launches [SosAlertService] so the 5-second multi-stream SOS buzz + vibration plays with
- * Foreground Service priority whether the parent app is open, backgrounded, or closed. Falls back
- * to direct playback with a WakeLock if Android refuses a foreground-service start in an edge case.
+ * 3.7.1: Immediately starts the 5-second multi-stream SOS alert ([SosAlertPlayer.startAsync]) and
+ * best-effort launches [SosAlertService] to hold Foreground Service priority for the duration.
+ * Starting playback directly guarantees audio + vibration never get silently dropped even if an
+ * OEM ROM or Android 14–16 delays or rejects a secondary background foreground-service start.
  */
 object SosAlertController {
     const val EXTRA_CHILD_NAME = "sf_sos_child_name"
@@ -26,28 +26,21 @@ object SosAlertController {
 
     fun trigger(context: Context, childName: String, hasLocation: Boolean, familyId: String?) {
         val app = context.applicationContext
+        // Start audio on all 3 streams + continuous vibration immediately (with WakeLock).
+        SosAlertPlayer.startAsync(app)
+        // Best-effort foreground service keeps the process elevated until the 5-second alert ends.
         val intent = Intent(app, SosAlertService::class.java)
             .putExtra(EXTRA_CHILD_NAME, childName)
             .putExtra(EXTRA_HAS_LOCATION, hasLocation)
             .apply { if (familyId != null) putExtra(EXTRA_FAMILY_ID, familyId) }
-        val started = runCatching {
-            ContextCompat.startForegroundService(app, intent)
-            true
-        }.getOrDefault(false)
-        if (!started) {
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                Thread({ SosAlertPlayer.playBlocking(app) }, "SafeFrame-SosAlertFallback").start()
-            } else {
-                // Keep the calling worker / FCM thread alive for the full 5 seconds.
-                SosAlertPlayer.playBlocking(app)
-            }
-        }
+        runCatching { ContextCompat.startForegroundService(app, intent) }
     }
 }
 
 /**
- * 3.7.0: Short-lived foreground service that runs the 5-second SOS alert (alarm + media +
- * notification streams + continuous max vibration) and stops itself cleanly afterwards.
+ * 3.7.1: Short-lived `specialUse` foreground service that keeps process priority elevated while
+ * [SosAlertPlayer] runs the 5-second multi-stream SOS alert (alarm + media + notification +
+ * continuous max vibration) and stops itself cleanly afterwards.
  */
 class SosAlertService : Service() {
 
@@ -83,23 +76,25 @@ class SosAlertService : Service() {
             .setOngoing(true)
             .build()
 
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(FGS_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(FGS_NOTIFICATION_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(FGS_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(FGS_NOTIFICATION_ID, notification)
+            }
         }
 
         activeRuns.incrementAndGet()
         Thread({
             try {
-                SosAlertPlayer.playBlocking(applicationContext)
+                SosAlertPlayer.ensurePlayingAndAwait(applicationContext)
             } finally {
                 if (activeRuns.decrementAndGet() <= 0) {
                     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                     stopSelf()
                 }
             }
-        }, "SafeFrame-SosAlert").start()
+        }, "SafeFrame-SosAlertService").start()
 
         return START_NOT_STICKY
     }

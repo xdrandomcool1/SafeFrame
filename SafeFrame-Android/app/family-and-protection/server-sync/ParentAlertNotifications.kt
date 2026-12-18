@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -30,21 +32,29 @@ object SyncNotifications {
     const val CHANNEL_SIGNALS = "signals"
     const val CHANNEL_SYSTEM = "system"
     /**
-     * 2.10.1 / 3.7.0: the child's SOS has a channel of its own (`sos_v2`), at IMPORTANCE_HIGH with
-     * DND bypass and lockscreen visibility. Sound is silent on the channel itself so the system
-     * chime never collides with [SosAlertPlayer]'s 5-second multi-stream vibration buzz.
+     * 2.10.1 / 3.7.1: the child's SOS has a channel of its own (`sos_v3`), at IMPORTANCE_HIGH with
+     * our custom high-loudness alarm WAV on `USAGE_ALARM`, DND bypass, continuous vibration pattern
+     * and lockscreen visibility — backing up [SosAlertPlayer]'s 5-second multi-stream alert.
      */
-    const val CHANNEL_SOS = "sos_v2"
+    const val CHANNEL_SOS = "sos_v3"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        runCatching { nm.deleteNotificationChannel("sos") }
+        runCatching { nm.deleteNotificationChannel("sos_v2") }
+        val sosSoundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.sf_sos_alert}")
+        val sosAudioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         val sosChannel = NotificationChannel(
             CHANNEL_SOS,
             context.getString(R.string.sos101_channel),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            setSound(null, null)
+            setSound(sosSoundUri, sosAudioAttrs)
             enableVibration(true)
+            vibrationPattern = longArrayOf(0L, 5_000L)
             setBypassDnd(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
@@ -65,13 +75,26 @@ object SyncNotifications {
         val many = household.familyIds.size > 1
         val idBase = if (many) household.familyIds.indexOf(familyId).coerceAtLeast(0) * 10_000 else 0
 
-        // 3.7.0: SOS always triggers the 5-second multi-stream loud buzz + continuous vibration
-        // (notification + media + alarm streams) whether the app is open or closed, and even if
-        // POST_NOTIFICATIONS was denied on Android 13+.
+        // 3.7.1: SOS posts the notification first (when allowed) and ALWAYS triggers the 5-second
+        // multi-stream alarm (Alarm + Media + Notification + continuous vibration) afterwards so
+        // the notification can never preempt the 5-second vibration or audio focus, and the alert
+        // still sounds even when POST_NOTIFICATIONS was denied on Android 13+.
         if (effect is FamilyActions.Effect.NewSignal && effect.signal.category == SignalCategory.SOS) {
+            createChannels(context)
             val location = FamilyStore.state.value.location
             val hasLocation = location != null && System.currentTimeMillis() - location.atMillis < SOS_LOCATION_MAX_AGE_MS
+            val canNotify = android.os.Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (canNotify) {
+                val open = PendingIntent.getActivity(
+                    context, familyId?.hashCode() ?: 0,
+                    Intent(context, MainActivity::class.java).apply { if (many && familyId != null) putExtra(EXTRA_FAMILY, familyId) },
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                notifySos(context, NotificationManagerCompat.from(context), open, name, idBase)
+            }
             SosAlertController.trigger(context, name, hasLocation, if (many) familyId else null)
+            return
         }
 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
@@ -121,13 +144,6 @@ object SyncNotifications {
             }
             is FamilyActions.Effect.NewSignal -> {
                 val s = effect.signal
-                // 2.10.1: an SOS is never muted. It leaves through its own channel at the loudest
-                // priority and never reaches the quiet-hours / "csak magas" check below: a child
-                // asking for help is the one thing that always rings, also at 2 in the morning.
-                if (s.category == SignalCategory.SOS) {
-                    notifySos(context, nm, open, name, idBase)
-                    return
-                }
                 // 2.7.0: quiet hours / only high. A muted signal still lands in the list, it just does not ring.
                 val prefs = FamilyStore.state.value.notify
                 val rings = prefs.rings(s.severity, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))

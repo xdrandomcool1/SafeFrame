@@ -5,7 +5,6 @@
     <!-- Foreground Service permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Screen overlay mask permission -->
@@ -261,11 +260,15 @@
                 android:value="Listens for urgent child SOS alerts and family requests while the parent app is closed" />
         </service>
 
-        <!-- 3.7.0, parent phone: 5-second multi-stream loud SOS buzz + continuous vibration -->
+        <!-- 3.7.1, parent phone: 5-second multi-stream loud SOS alarm + continuous vibration -->
         <service
             android:name=".sync.SosAlertService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Plays an urgent 5-second emergency SOS alarm when a child asks for help" />
+        </service>
 
         <activity
             android:name=".limits.BlockActivity"
