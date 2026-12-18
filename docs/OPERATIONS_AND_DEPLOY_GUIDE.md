@@ -169,6 +169,18 @@ The release keys never live in the repo. On the build PC they are in
 `SAFEFRAME_NEXT_KEYSTORE_PATH`, `SAFEFRAME_NEXT_KEYSTORE_PASSWORD`, `SAFEFRAME_NEXT_KEY_ALIAS` and
 `SAFEFRAME_LINEAGE_PATH`. CI takes the same names from its environment group.
 
+**New key set from 3.7.4 (2026-12-18, owner's decision).** The earlier key set was not available on
+the build Mac, so the owner had a new pair generated; 3.7.4 and later cannot update phones that
+installed an earlier SafeFrame (uninstall, install, pair again). The new set lives in
+`~/.safeframe/keys/` on the build Mac. Certificate SHA-256: first key `safeframe`
+`5E:3C:71:D2:E2:E9:37:E2:F2:AF:CB:C5:61:C1:E4:E2:C1:00:A5:6F:ED:14:55:C9:97:7B:83:D9:B3:C4:C6:95`,
+signing key `safeframe2`
+`2B:B0:94:58:71:94:0A:C2:6F:FA:1C:3F:EF:F9:1E:5F:F6:4C:49:88:E3:43:4B:29:A4:5A:50:B6:1E:82:92:A4`.
+The GitHub repository secrets hold the same set: `SAFEFRAME_KEYSTORE_BASE64`,
+`SAFEFRAME_NEXT_KEYSTORE_BASE64`, `SAFEFRAME_LINEAGE_BASE64` (decode to files and pass their paths)
+plus the password and alias secrets under the names above. Secrets cannot be read back, so they are
+not a backup.
+
 **Back up all three files and both passwords** (password manager plus an offline copy). Without the
 new key no update can ever reach phones that installed 2.6.0 or later.
 
