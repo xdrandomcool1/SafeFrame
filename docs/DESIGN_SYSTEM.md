@@ -90,6 +90,26 @@ Rules for new motion:
 - Use the site's easings: `EaseOutExpo` (0.16, 1, 0.3, 1), `EaseSoft` (0.2, 0.7, 0.2, 1),
   `EaseInOut` (0.65, 0, 0.35, 1).
 
+## Premium surfaces (Android 3.7.4, iOS parent 1.7.1)
+
+Same forest, more depth; appearance only. Everything sits in the shared layer, so no screen
+needed its own change.
+
+| Piece | Android | iOS |
+| --- | --- | --- |
+| Forest card | `Modifier.surface`: 10 dp shadow, `#223027` → card-bottom gradient, sage glow from the top left, gradient rim (bright on top, fading down) | `sfCard` / `SfCardFill`: the same, plus `SfTile` |
+| Sand card | `Modifier.paper`: warm 14 dp shadow, white light at the top right, white → clear rim | `sfPaper`: the same, two shadows |
+| Day ring | `TimeRing`: sweep gradient sand → arc colour (remembered per target), faint wide glow arc | `TimeRing`: `AngularGradient`, arc shadow, white lamp, 138 pt |
+| Quick tiles | terracotta glyph on a 16 % terracotta disc, one hop per tap | terracotta disc, `symbolEffect(.bounce)` per tap; active = terracotta gradient with glow |
+| Stat wells | gradient well with a top rim | `DayFigure`: gradient, rim, accent glow |
+| Entrance | `entrance()` also scales 0.975 → 1 from the top edge | `sfReveal`: rise 22 pt, 0.975 → 1, blur 6 → 0, 75 ms stagger |
+| Sheen | `Modifier.sheenOnce` via `SurfaceCard(sheen = true)`: parent "Ma" hero, child day card | `sfSheenOnce`: day card, protection card, wordmark |
+| Navigation | unchanged | "Mai összefoglaló" and "Jelzések" zoom out of their cards (`navigationTransition(.zoom)`) |
+
+The motion rule holds: the hop is ~0.5 s, the sheen ~1.1 s once, brushes are cached, animated values
+are read in `graphicsLayer` / draw lambdas, and reduced motion / battery saver / Low Power Mode
+skip hop, sheen and entrance.
+
 ## Performance and the screen protection
 
 The protection never analyses the app's own screens when usage access is granted
@@ -102,7 +122,7 @@ its still rate. See GEMINI.md §23.
 Images (`SfImages`) are decoded once at half resolution off the main thread and held as soft
 references (≈ 3.2 MB in all).
 
-## iOS parent app (SafeFrame Szülő 1.4.0)
+## iOS parent app (SafeFrame Szülő 1.4.0; premium surfaces 1.7.1, see above)
 
 Code: `SafeFrame-iOS-Parent/App/Design/` (`ForestColorAndFontTheme.swift`, `CardAndPageSurfaces.swift`,
 `SharedUiComponents.swift`, `AnimationsAndMotion.swift`). The same palette and textures as above, on native iOS structure: the identity is

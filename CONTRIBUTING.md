@@ -4,8 +4,8 @@
 
 - **`develop`** — target branch for all new feature work and experiments. Open feature PRs
   against `develop`.
-- **`main`** — receives **only owner-approved releases** (currently `3.6.0`, versionCode 88,
-  relay `1.18.0`). Do not push directly to `main`; open a PR for owner review.
+- **`main`** — receives **only owner-approved releases** (currently Android `3.7.4`, versionCode 97,
+  iOS parent `1.7.1` build 16, relay `1.18.0`). Do not push directly to `main`; open a PR for owner review.
 
 ## Architecture & rules
 
@@ -15,13 +15,17 @@ Read [AGENTS.md](AGENTS.md) and [GEMINI.md](GEMINI.md) before changing code. Key
 - Single ONNX model (`safeframe_vision_320.onnx`, FP32, SHA-256 pinned, AGPL-3.0 notices intact).
 - Do not change detection thresholds or masking rules without owner approval and synthetic
   evaluation (`tools/eval/` — colour swatches and harmless screens only, never explicit images).
-- Never commit secrets, keystores, or local scratch/APK files.
+- Never commit secrets, keystores, or local scratch/APK files. Release signing uses the key set
+  introduced in 3.7.4 (AGENTS.md rule 7, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys").
+- UI changes go through the shared design layer (`app/screens/theme`, `app/screens/components`,
+  `SafeFrame-iOS-Parent/App/Design`) and keep the motion rule: nothing loops (docs/DESIGN_SYSTEM.md).
 
 ## Running tests
 
 ```bash
 # Android (:core and :app unit tests)
 cd SafeFrame-Android && ./gradlew testDebugUnitTest :core:test
+# on the Mac: sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" testDebugUnitTest :core:test
 
 # Relay (TypeScript / Fastify)
 cd SafeFrame-Backend && npm test

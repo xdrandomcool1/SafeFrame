@@ -36,10 +36,11 @@ SafeFrame/
 │   └── test/                       <-- Backend Vitest tests
 │
 ├── SafeFrame-iOS-Parent/
-│   ├── App/                        <-- iPhone parent app UI (Design/, Screens/, Services/)
+│   ├── App/                        <-- iPhone parent app UI (Design/ = forest surfaces & motion, Screens/, Services/ = relay, built-in address)
 │   ├── Resources/                  <-- Fonts, Images, App Icon
 │   ├── SafeFrameParentKit/         <-- Shared Swift protocol kit (code/, tests/, Package.swift)
-│   └── xtool/                      <-- Linux/WSL build wrapper
+│   ├── project.yml                 <-- XcodeGen project (version, build number, relay address)
+│   └── xtool/                      <-- Linux/WSL build wrapper (the Mac builds with Xcode)
 │
 ├── docs/                           <-- Guides, changelogs/ (android, backend, ios-parent), design/, screenshots/, test-vectors/, archive/
 ├── tools/                          <-- Offline AI eval scripts (eval/) & UI screenshot scripts (screens/)

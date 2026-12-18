@@ -155,8 +155,8 @@ plain and gzipped files. Watch the disk with `/health/deep` (it reports the free
 
 ## Signing keys (app 2.6.0+)
 
-The release keys never live in the repo. On the build PC they are in
-`%USERPROFILE%\.safeframe\keys\`:
+The release keys never live in the repo. On the build Mac they are in `~/.safeframe/keys/`
+(on a Windows build PC: `%USERPROFILE%\.safeframe\keys\`):
 
 | File | What |
 | --- | --- |

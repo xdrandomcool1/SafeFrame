@@ -8,8 +8,9 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.5.0, build 5 (own line; independent of the Android 2.x versions) |
+| Version | 1.7.1, build 16 (own line; independent of the Android versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
+| Relay address | built in: `https://safeframe-api.csg.technology` (1.7.1; `project.yml`, `RelayService.builtInURL`) |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |
 
 ## What it does
@@ -58,7 +59,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   (time request after 20 s, a bullying signal after 50 s, a walk from school to home on the map),
   and has buttons for "Időkérés" and "SOS". No network or second phone needed.
 
-## Design (1.4.0)
+## Design (1.4.0, premium surfaces 1.7.1)
 
 Native iOS structure in the forest style of the website and the Android 2.16+ app
 (docs/DESIGN_SYSTEM.md "iOS parent app", docs/changelogs/ios-parent/v1.4.0.md): the system tab bar,
@@ -71,7 +72,11 @@ JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF 
 
 Motion is one-shot only (`App/Design/AnimationsAndMotion.swift`): staggered reveals, the ring sweep, minute
 count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
-shake on a wrong PIN, a success mark after pairing. Nothing loops. Reduce Motion or Low Power Mode
+shake on a wrong PIN, a success mark after pairing. Since 1.7.1 (docs/changelogs/ios-parent/v1.7.1.md)
+cards are lit from above with a light-catching rim and a soft shadow (`SfCardFill`), reveals also
+come into focus, one band of light crosses the day card, the protection card and the wordmark once
+(`sfSheenOnce`), quick-action glyphs bounce on tap, and "Mai összefoglaló" / "Jelzések" open with the
+system zoom transition from their cards. Nothing loops. Reduce Motion or Low Power Mode
 show final states. Glass buttons sit only in bars that float over the content (the welcome
 actions, the agreement bar) and on the lock keypad; in the content, on sheets and on sand cards the
 same buttons are bordered (`sfButtonSurface`). At the accessibility text sizes side-by-side layouts
@@ -107,6 +112,26 @@ IPA (it never signs or logs in to Apple); `SF_IPA_OUT=<dir>` copies it there as
 `SafeFrame-Parent-iOS-v<version>.ipa`. `CFBundleVersion` comes from `CURRENT_PROJECT_VERSION` in
 `project.yml` (override with `SF_BUILD_NUMBER`).
 
+On the Mac (Xcode 26+, XcodeGen in `~/.local/xcodegen/bin`):
+
+```sh
+cd SafeFrame-iOS-Parent && xcodegen generate
+# your own iPhone (free Apple ID team, Wi-Fi or USB; max 3 apps, signature valid 7 days)
+xcodebuild -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
+  -destination 'id=<iPhone UDID>' -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM=FSWN7FX62N CODE_SIGN_STYLE=Automatic build
+xcrun devicectl device install app --device <iPhone UDID> <DerivedData>/Build/Products/Release-iphoneos/SafeFrameParent.app
+# unsigned release IPA
+xcodebuild archive -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/SafeFrameParent.xcarchive \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+mkdir -p Payload && cp -R build/SafeFrameParent.xcarchive/Products/Applications/SafeFrameParent.app Payload/
+codesign -f -s - Payload/SafeFrameParent.app && zip -qry SafeFrame-Szulo-v<version>.ipa Payload
+```
+
+`xcrun devicectl list devices` shows the UDID. In the simulator, `-sfDemo YES -sfTab today` opens
+demo mode straight away.
+
 Screenshots without a Mac: `.github/workflows/ios-parent-screens.yml` builds for the simulator on a
 GitHub macOS runner (no signing) and runs `tools/screens/capture_ios_screenshots.py`, which opens every screen
 in demo mode through launch arguments (`-sfDemo`, `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`,
@@ -114,12 +139,14 @@ in demo mode through launch arguments (`-sfDemo`, `-sfTab`, `-sfPage`, `-sfSheet
 
 Codemagic workflow `ios-parent` runs the package tests, generates the project, archives unsigned
 and uploads `SafeFrame-Szulo-v<version>.ipa`. It reads `SAFEFRAME_API_BASE_URL` from the
-`safeframe_ios` group, the same value the Android build uses. A build without it asks for the
-relay address on the welcome screen.
+`safeframe_ios` group, the same value the Android build uses. A build without it uses the built-in
+relay (1.7.1+); it no longer asks for an address.
 
 ## Telepítés ingyenes Apple ID-vel
 
-1. Codemagic → `ios-parent` build → töltsd le a `SafeFrame-Szulo-v1.5.0.ipa` fájlt.
+1. Töltsd le a legfrissebb `SafeFrame-Szulo-v<verzió>.ipa` fájlt a
+   [GitHub Releases](https://github.com/xdrandomcool1/SafeFrame/releases) oldalról (vagy Codemagic →
+   `ios-parent` build). Macen Xcode-dal közvetlenül is telepíthető, lásd fent a „Build” részt.
 2. Windows/Mac gépen [Sideloadly](https://sideloadly.io) (vagy AltStore): iPhone USB-n, az IPA
    behúzása, Apple ID megadása, Start.
 3. iPhone: Beállítások → Általános → VPN és eszközkezelés → a saját Apple ID-d → Megbízom.

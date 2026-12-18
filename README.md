@@ -64,11 +64,12 @@ Az alkalmazásban nincs reklám, követő kód vagy külső analitikai szolgált
 
 ## Dizájn és akadálymentesség
 
-A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban, az iPhone alkalmazásban és a weboldalon. Az animációk soha nem ismétlődnek: minden mozgás néhány másodpercen belül megáll, vagy csak az ujjat és a görgetést követi. Az „Animációk eltávolítása” beállítás és az energiatakarékos mód mellett csak a végállapot látszik. Ennek technikai oka is van: a folyamatos mozgás feleslegesen terhelné a képernyőt elemző modellt és az akkumulátort. A billentyűzet TalkBackkel is használható. Részletek: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+A felület egységes, erdős vizuális nyelvet követ az Android alkalmazásban, az iPhone alkalmazásban és a weboldalon. Az animációk soha nem ismétlődnek: minden mozgás néhány másodpercen belül megáll, vagy csak az ujjat és a görgetést követi. Az „Animációk eltávolítása” beállítás és az energiatakarékos mód mellett csak a végállapot látszik. Ennek technikai oka is van: a folyamatos mozgás feleslegesen terhelné a képernyőt elemző modellt és az akkumulátort. A 3.7.4-es (Android) és az 1.7.1-es (iPhone) verzió óta a kártyák felülről megvilágítottak, fénylő peremük és lágy árnyékuk van, az időgyűrű homokszínből terrakottába vált, a gyorsgombok koppintásra egyet ugranak, a napi kártyán pedig egyszer végigsuhan egy fénycsík. A billentyűzet TalkBackkel is használható. Részletek: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
 
 ## Aktuális verzió
 
-- **Android alkalmazás:** `3.7.4` (`versionCode 97`). Részletek: [docs/changelogs/android/v3.7.4.md](docs/changelogs/android/v3.7.4.md).
+- **Android alkalmazás:** `3.7.4` (`versionCode 97`). Részletek: [docs/changelogs/android/v3.7.4.md](docs/changelogs/android/v3.7.4.md). Letöltés: [GitHub release v3.7.4](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v3.7.4) (APK-k és az iPhone IPA).
+  - **Új aláíró kulcs a 3.7.4-től:** a korábbi SafeFrame-et (3.7.3 és régebbi) a 3.7.4 nem tudja frissíteni. A régi alkalmazást törölni kell, utána telepíthető a 3.7.4, és a telefonokat újra kell párosítani. A későbbi verziók már ugyanezzel a kulccsal frissülnek.
   - [3.7.4](docs/changelogs/android/v3.7.4.md): prémium felület a működés változása nélkül: felülről megvilágított, lebegő kártyák fénylő peremmel és árnyékkal, homokszínből terrakottába váltó időgyűrű, korongos és koppintásra ugró gyorsgombok, nagyobbodó belépés és egyszeri fénycsík a napi kártyán. Semmi nem ismétlődik; „Animációk eltávolítása” mellett a végállapot látszik.
   - [3.7.3](docs/changelogs/android/v3.7.3.md): a `SafeFrame Szülő – Riasztások` widget alapból tiltott (`android:enabled="false"`), így a gyerek telefonján nem jelenik meg a widgetválasztóban (kizárólag beállított szülői telefonon kapcsol be); azonnali widget-frissítés válaszoknál és percváltásnál (`updateAllNow`, nyitott kérésnél 4 mp-es szinkron a gyerek telefonján); az SOS widget küldés után 3 mp-cel megbízhatóan visszaáll normál állapotba (`goAsync()` + `AlarmManager` tartalék).
   - [3.7.2](docs/changelogs/android/v3.7.2.md): az SOS értesítés kapott egy azonnali **„Leállítás”** gombot (nem kell megvárni az 5 másodperc végét), valamint kinyitható, élő OpenStreetMap térképes előnézetet (**„Térkép”** és **„Útvonal”** gombokkal); három új kezdőképernyős widget került be (`SafeFrame – SOS` és `SafeFrame – Időkérés` a gyerek telefonjára, valamint interaktív `SafeFrame Szülő – Riasztások` widget a szülőére riasztások megnyitásával, kérések jóváhagyásával és `+15 p` / `+30 p` időadással).
@@ -227,11 +228,15 @@ A `SafeFrame-Android/local.properties` fájlban add meg az SDK helyét (`sdk.dir
 ./gradlew :app:assembleDebug -PrequireRust=true
 ```
 
+Macen a `gradlew` futtatási jog nélkül van a repóban, ezért így indítsd: `sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" …`. A `Z:\APKs` másolás Macen kimarad, az APK-k a repó gyökerében maradnak. A pontos parancsok a [GEMINI.md](GEMINI.md) 2. fejezetében („Building on the Mac”) vannak.
+
+A szülői iPhone alkalmazás Macen, Xcode-dal fordul: `SafeFrame-iOS-Parent/` alatt `xcodegen generate`, majd az Xcode-ban megnyitható a `SafeFrameParent.xcodeproj`. A relé címe be van építve. Részletek: [SafeFrame-iOS-Parent/README.md](SafeFrame-iOS-Parent/README.md).
+
 A `-PrequireRust=true` nélkül, hiányzó Rust-eszközök esetén az alkalmazás a natív motor nélkül, a Kotlin tartalékkal épül meg. Aláírt kiadáshoz saját aláírókulcsok kellenek, lásd az [üzemeltetési útmutató](docs/OPERATIONS_AND_DEPLOY_GUIDE.md) „Signing keys” részét.
 
 ## Kipróbálás
 
-A [safeframe.csg.technology](https://safeframe.csg.technology) oldalon letölthető a relén mindenkinek kiadott Android alkalmazás, a legújabb verzió APK-i (a még ki nem adottak is) a [GitHub Releases](https://github.com/xdrandomcool1/SafeFrame/releases) oldalon vannak, a [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo) oldalon pedig a gyerek és a szülő telefonja böngészőben, telepítés nélkül kipróbálható. A demó szimuláció: nem fut benne modell, és nem küld hálózati kérést.
+A [safeframe.csg.technology](https://safeframe.csg.technology) oldalon letölthető a relén mindenkinek kiadott Android alkalmazás, a legújabb verzió APK-i (a még ki nem adottak is) és a szülői iPhone alkalmazás aláíratlan IPA-fájlja a [GitHub Releases](https://github.com/xdrandomcool1/SafeFrame/releases) oldalon vannak, a [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo) oldalon pedig a gyerek és a szülő telefonja böngészőben, telepítés nélkül kipróbálható. A demó szimuláció: nem fut benne modell, és nem küld hálózati kérést.
 
 ## Rendszerkövetelmények
 

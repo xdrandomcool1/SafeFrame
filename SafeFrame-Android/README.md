@@ -26,8 +26,8 @@ SafeFrame-Android/
 │   │   ├── child/                  <-- Child home, status banner, extra-time request sheets
 │   │   ├── parent/                 <-- Parent home, limits, location, proof room, alerts, settings
 │   │   ├── setup-and-pairing/      <-- First-time onboarding & QR/PIN pairing
-│   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, animations
-│   │   └── theme/                  <-- Forest colors, fonts, icons, background images
+│   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, time ring, quick tiles, animations (entrance, sheenOnce)
+│   │   └── theme/                  <-- Forest colors, fonts, icons, background images, lit card surfaces (surface / paper)
 │   ├── widgets/                    <-- ALL HOME-SCREEN GLANCE WIDGETS TOGETHER
 │   │   ├── SafeFrameWidget.kt      <-- Main 2×2 / 4×1 / 4×2 overview widget & coalesced updater
 │   │   ├── ChildSosWidget.kt       <-- Child: two-tap SOS widget
@@ -54,3 +54,18 @@ SafeFrame-Android/
 ├── gradle/                         <-- Gradle wrapper, APK key-rotation signing & Rust build scripts
 └── tools/                          <-- fake_tiktok_scroll_test.html, convert_svg_to_android_vector.py
 ```
+
+## Build (macOS, since 3.7.4)
+
+```sh
+cd SafeFrame-Android
+export JAVA_HOME=$(ls -d ~/Library/Java/JavaVirtualMachines/jdk-17*/Contents/Home | head -1)
+export ANDROID_HOME=$HOME/Library/Android/sdk SAFEFRAME_API_BASE_URL=https://safeframe-api.csg.technology
+sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :app:testDebugUnitTest
+sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :app:assembleRelease :app:assembleUniversal -PrequireRust=true
+```
+
+`SafeFrame-v<v>.apk` and `SafeFrame-v<v>-universal.apk` land in the repository root, signed with the
+key set from `~/.safeframe/keys/` (paths and passwords in the gitignored `local.properties`; the
+set changed in 3.7.4, see AGENTS.md rule 7). Details: GEMINI.md §2 "Building on the Mac".
+

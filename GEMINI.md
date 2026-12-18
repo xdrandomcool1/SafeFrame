@@ -23,6 +23,21 @@ This document is the authoritative project context and guidelines for AI coding 
      - Every build copies the APK to `Z:\APKs\SafeFrame-v<version>.apk` if `Z:` exists.
      - The copy is done by `gradle/rotate-signing.gradle` after signing, so it never carries the
        old-key-only APK (AGENTS.md 2). The build does not fail when `Z:` is missing.
+- **Building on the Mac (the build machine since 3.7.4):** toolchain in the home folder: JDK 17
+  (`~/Library/Java/JavaVirtualMachines/jdk-17*/Contents/Home`), Android SDK `~/Library/Android/sdk`
+  (platform 34, build-tools 34.0.0, NDK 26.3.11579264), Rust in `~/.cargo/bin` with the three
+  Android targets, XcodeGen in `~/.local/xcodegen/bin`, `gh` in `~/.local/bin`.
+  `gradlew` has no exec bit and `gradle.properties` names a Windows JDK, so:
+  ```sh
+  cd SafeFrame-Android
+  export JAVA_HOME=$(ls -d ~/Library/Java/JavaVirtualMachines/jdk-17*/Contents/Home | head -1)
+  export ANDROID_HOME=$HOME/Library/Android/sdk SAFEFRAME_API_BASE_URL=https://safeframe-api.csg.technology
+  sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :app:testDebugUnitTest
+  sh ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" :app:assembleRelease :app:assembleUniversal -PrequireRust=true
+  ```
+  Signing reads `local.properties` (gitignored, keys in `~/.safeframe/keys/`). `Z:` is missing on
+  the Mac: the copy is skipped with a warning. An API 34 arm64 emulator (`sf34`) exists for smoke
+  checks (`~/Library/Android/sdk/emulator/emulator -avd sf34`).
 - **Versioning Authority & Strategy (AI Decides Versioning):**
   - **The AI assistant is fully responsible for determining and advancing the version numbers** based on the scope of changes:
   - **PATCH** (`x.y.z+1`): Bugfixes, minor threshold tweaks, logging adjustments.
@@ -38,6 +53,7 @@ This document is the authoritative project context and guidelines for AI coding 
     - `README.md` (badges, release notes) and `docs/changelogs/android/v<version>.md`
     - (The old `ui/MainScreen.kt` header badge no longer exists; the version is shown on the Settings screen from `BuildConfig`.)
 - **Cryptographic Release Signing (Keystore):**
+  - 3.7.4: **new key set** (owner's decision 2026-12-18, the earlier keys were unavailable), same file names and aliases, both RSA 4096, in `~/.safeframe/keys/` on the build Mac and mirrored in GitHub secrets (§40). It cannot update installs signed with the earlier set.
   - 2.6.0: keys outside the repo in `%USERPROFILE%\.safeframe\keys\` (old: `safeframe-release.jks`, alias `safeframe`, RSA 2048; new: `safeframe-release-2.jks`, alias `safeframe2`, RSA 4096; `safeframe-lineage.bin`). Paths and passwords only in the gitignored `local.properties` (or CI environment). The old key and its password were in git history up to 2.5.0, so it was rotated.
   - AGP signs with the old key (`signingConfigs.create("release")`); `gradle/rotate-signing.gradle` (`rotateReleaseSigning`, after `assembleRelease`, in :app and :wear) re-signs with apksigner: v1/v2 old key, v3/v4 new key + lineage (rollback off: once updated, a phone refuses APKs signed only with the old key).
   - Both debug and release builds are signed with this key to eliminate Play Protect / Xiaomi security warnings and guarantee update compatibility across all builds.
@@ -137,6 +153,9 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - The page background is drawn once per size (`drawWithCache`); nothing in it moves. The protection plate stays black (signature).
 - Scrolled content fades out under the status bar and above the tab bar / bottom button (`Modifier.edgeFade`, one offscreen layer) instead of a hard cut.
 - Motion: see §23. Nothing loops; every animation settles or follows a finger / the scroll.
+- Premium surfaces (3.7.4 / iOS 1.7.1, §40): cards are lit from above with a light-catching rim and
+  a soft shadow, the ring runs sand → terracotta, quick tiles hop once on tap, one sheen crosses the
+  hero card. All of it lives in the shared modifiers and components, so screens need no change.
 ## 8. Startup & sync performance (v2.1.0)
 - `Application.onCreate` must stay cheap. `FamilySync.init` only reads whether a family is stored (`SecureVault.contains`, no Keystore); the identity, relay client, engine and WorkManager schedule are built on the `SafeFrame-SyncInit` thread (`ensureReady()`, also called lazily by `api`, `identity`, `send`, `runSync`). Measured on the emulator: main-thread init 350-590 ms → 2 ms.
 - `FamilySync.family` and `isPaired` are in-memory (the secrets are decrypted once and cached; `SecureVault` keeps its Keystore key handle). They are safe to read from composition and per-minute loops.
@@ -954,3 +973,71 @@ docs/changelogs/android/v3.7.0.md.
 - Tests: `TimeRequestTest`, `FamilyActionsMessagesTest`, `SosAlertTest` (including byte-verified
   `sf_sos_alert.wav` and `SosMapTiles` Web Mercator math), `WatchContractTest`, `DaySummaryTest`,
   and iOS `ParentReducerTests.swift`.
+
+## 39. Widgets only where they belong, instant widget updates (v3.7.3)
+
+Owner's requests (2026-12-18). `versionCode 96` (Wear `1096`). Full list:
+docs/changelogs/android/v3.7.3.md.
+
+- `ParentAlertsWidgetReceiver` is `android:enabled="false"` in the manifest; `LauncherIcon.syncWidgets`
+  (from `LauncherIcon.apply`, `ChildSafetyApplication.onCreate`, `BootReceiver`,
+  `SafeFrameWidget.updateAllNow`) enables it only when `onboarded && role == PARENT`, and disables
+  `ChildSosWidget` / `ChildTimeRequestWidget` on a parent phone. A widget picker never offers the
+  other role's widgets.
+- `SafeFrameWidget.updateAllNow` (no debounce) runs after every sync round that changed state,
+  every remaining-minute change in `UsageGuardService` and every widget action. The child syncs
+  every 15 s with the screen on, 4 s while a time / pause request is open.
+- The SOS widget shows "SOS elküldve" for 3 s, then resets (`goAsync()` + `AlarmManager` /
+  `ChildSosResetReceiver` backup for the 3 s sent and 6 s armed windows).
+
+## 40. Premium look, built-in relay, new signing keys (v3.7.4, iOS parent 1.7.1)
+
+Owner's requests (2026-12-18): "keep the forest style, make it premium, with good animations", the
+same on Android, **appearance only**; bake the relay address into the iPhone app; generate new
+signing keys and use them from now on. `versionCode 97` (Wear `1097`), iOS 1.7.1 build 16. Full
+lists: docs/changelogs/android/v3.7.4.md, docs/changelogs/ios-parent/v1.7.1.md. No model,
+threshold, mask rule, wire body, relay, string or navigation change.
+
+- **Android surfaces** (`app/screens/theme/CardAndPageSurfaces.kt`): `Modifier.surface` = 10 dp
+  black shadow, vertical gradient fill (`#223027` → card bottom), a sage radial glow from the top
+  left (`drawWithCache`), a gradient rim (bright on top, fading down). `Modifier.paper` = warm
+  14 dp shadow, white radial light at the top right, white → clear rim.
+- **Android components** (`app/screens/components/`): `TimeRing` arc is a `Brush.sweepGradient`
+  sand → arc colour, remembered per target (no brush per frame), over a wider faint glow arc, drawn
+  inside `rotate(-90f)`. `QuickTile` glyph is terracotta on a 16 % terracotta disc and hops once
+  per tap (an `Animatable` read in `graphicsLayer`, skipped under reduced motion). `StatTile` is a
+  gradient well with a rim. `entrance()` also scales 0.975 → 1 from the top edge.
+  `Modifier.sheenOnce(delayMs, strength, tint)` draws one band of light across a card once;
+  `SurfaceCard(sheen = true)` uses it on the parent "Ma" hero card and the child's sand day card.
+- **iOS** (`SafeFrame-iOS-Parent/App/Design/`): `SfCardFill` (gradient, sage glow, rim, shadow)
+  behind `sfCard` and `SfTile`; brighter `sfPaper`; `sfSheenOnce` (day card, protection card,
+  wordmark); `sfReveal` adds rise 22 pt, 0.975 scale and a 6 pt blur → sharp, staggered 75 ms;
+  `TimeRing` 138 pt with an `AngularGradient` arc and a lamp; quick-action glyphs bounce
+  (`symbolEffect(.bounce)`); "Mai összefoglaló" and "Jelzések" open with
+  `navigationTransition(.zoom)` from their cards (`sfZoomSource` / `sfZoomDestination`,
+  `MainTabNavigationScreen.swift`). The day card is first on Ma; the demo banner is a compact
+  dashed strip.
+- **Built-in relay (iOS):** `https://safeframe-api.csg.technology` in `project.yml`
+  (`SAFEFRAME_API_BASE_URL`, CI may override), the `xtool/build.sh` default and
+  `RelayService.builtInURL` (used when the Info.plist value is empty). The welcome screen no longer
+  asks for an address; a `relay_url` typed in earlier still wins.
+- **New signing keys:** `~/.safeframe/keys/` on the build Mac (`safeframe-release.jks` alias
+  `safeframe`, `safeframe-release-2.jks` alias `safeframe2`, `safeframe-lineage.bin`), passwords in
+  `SafeFrame-Android/local.properties`. Certificate SHA-256 of the signing key `safeframe2`:
+  `2B:B0:94:58:71:94:0A:C2:6F:FA:1C:3F:EF:F9:1E:5F:F6:4C:49:88:E3:43:4B:29:A4:5A:50:B6:1E:82:92:A4`.
+  `SelfUpdateDownloader.signedLikeMe` compares the update with the installed app's key, so phones
+  with an earlier SafeFrame never take 3.7.4 as an update: they uninstall, install and pair again.
+  Never publish an APK signed with the earlier set again. GitHub repository secrets mirror the set
+  (`SAFEFRAME_KEYSTORE_BASE64`, `SAFEFRAME_NEXT_KEYSTORE_BASE64`, `SAFEFRAME_LINEAGE_BASE64` +
+  passwords and aliases under the `local.properties` names); no workflow uses them yet, and they
+  cannot be read back, so they are not a backup (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys").
+- **iPhone builds on the Mac:** `xcodegen generate`, then `xcodebuild … -destination
+  'id=<UDID>' -allowProvisioningUpdates DEVELOPMENT_TEAM=FSWN7FX62N CODE_SIGN_STYLE=Automatic` and
+  `xcrun devicectl device install app --device <UDID> <app>` (free team: 3 apps, 7 days). The
+  release IPA is archived unsigned (`CODE_SIGNING_ALLOWED=NO`), ad-hoc `codesign -s -`, zipped as
+  `SafeFrame-Szulo-v<version>.ipa`; Sideloadly / AltStore sign it on install.
+- Verified: `:app:testDebugUnitTest` 370 / 0, `swift test` 77 / 0, iPhone 18 Pro simulator (demo,
+  approve a time request, zoom into the summary), API 34 emulator (welcome and role screens).
+  Not checked: the Android parent "Ma" and child home on a real paired phone, Reduce Motion and the
+  accessibility text sizes on iOS.
+
