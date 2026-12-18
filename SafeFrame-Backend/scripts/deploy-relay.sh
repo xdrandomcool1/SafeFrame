@@ -2,11 +2,12 @@
 # Deploys this checkout's relay code to the server (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Deploy script").
 # Run on the build PC (Git Bash / Linux / macOS) from anywhere:
 #
-#   SafeFrame-Backend/scripts/deploy-relay.sh            # host prxmox, container 133
+#   SafeFrame-Backend/scripts/deploy-relay.sh            # host pve, container 133
 #   SafeFrame-Backend/scripts/deploy-relay.sh --dry-run  # only shows what it would do
 #
 # Options / environment:
-#   --host H     SSH host of the Proxmox node (env DEPLOY_HOST, default prxmox)
+#   --host H     SSH host of the Proxmox node that runs the container (env DEPLOY_HOST, default pve;
+#                CT 133 moved from prxmox to pve, checked 2026-12-18)
 #   --ct N       LXC container id running Docker (env DEPLOY_CT, default 133)
 #   --dir D      relay directory inside the container (env DEPLOY_DIR; default: found from the
 #                running api container's compose working directory)
@@ -23,7 +24,7 @@
 #      from the backup and starts the previous image again.
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-prxmox}"
+HOST="${DEPLOY_HOST:-pve}"
 CT="${DEPLOY_CT:-133}"
 DIR="${DEPLOY_DIR:-}"
 DRY=0
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
     --ct) CT="$2"; shift 2 ;;
     --dir) DIR="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set /{/^#/p;}' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -128,6 +129,14 @@ if [ "$DRY" = 1 ]; then
   echo "(dry run) would copy $TARBALL ($(wc -c < "$WORK/$TARBALL") bytes) and run the remote steps:"
   sed -n '/^# 1\./,$p' "$WORK/sf-relay-remote.sh" | grep '^# [0-9]' || true
   exit 0
+fi
+
+# The container must live on this node (pct only sees local guests); name the right one if not.
+# shellcheck disable=SC2029
+if ! ssh "$HOST" "test -f /etc/pve/lxc/$CT.conf"; then
+  WHERE="$(ssh "$HOST" "ls /etc/pve/nodes/*/lxc/$CT.conf 2>/dev/null" | sed -n 's#^/etc/pve/nodes/\([^/]*\)/lxc/.*#\1#p' | head -1)"
+  echo "container $CT is not on $HOST${WHERE:+; it runs on node $WHERE (use --host $WHERE or DEPLOY_HOST=$WHERE)}" >&2
+  exit 1
 fi
 
 scp -q "$WORK/$TARBALL" "$WORK/sf-relay-remote.sh" "$HOST:/tmp/"

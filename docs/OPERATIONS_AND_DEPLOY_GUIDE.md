@@ -105,12 +105,14 @@ Or, from the build PC, with backup and automatic rollback: see "Deploy script" b
 ## Deploy script (relay 1.5.0+)
 
 `SafeFrame-Backend/scripts/deploy-relay.sh` runs on the build PC (Git Bash on Windows, Linux or
-macOS) and needs `ssh prxmox` to work. It deploys the code of the current checkout:
+macOS) and needs `ssh pve` to work (the Proxmox node that runs CT 133; it was `prxmox` until the CT
+moved, checked 2026-12-18). If the container is not on the given node, the script stops before copying
+anything and names the node it runs on. It deploys the code of the current checkout:
 
 ```bash
 SafeFrame-Backend/scripts/deploy-relay.sh --dry-run   # what it would ship and do
-SafeFrame-Backend/scripts/deploy-relay.sh             # host prxmox, container 133
-SafeFrame-Backend/scripts/deploy-relay.sh --host prxmox --ct 133 --dir /path/to/SafeFrame-Backend
+SafeFrame-Backend/scripts/deploy-relay.sh             # host pve, container 133
+SafeFrame-Backend/scripts/deploy-relay.sh --host pve --ct 133 --dir /path/to/SafeFrame-Backend
 ```
 
 1. Tars only what the image needs: `src web drizzle package.json package-lock.json tsconfig*.json
@@ -281,7 +283,7 @@ final `http_status:404` catch-all must stay last.
 | Zone `csg.technology` | `8862257d3d3b485a6660e88a5c714d93` |
 | Tunnel `safeframe` | `d2d7f436-2754-470b-b1d1-d252775d873c` |
 | Hosts on it | `safeframe-api.csg.technology`, `safeframe.csg.technology` → `http://api:8080` |
-| Relay | Proxmox `prxmox`, CT 133, `/opt/safeframe/SafeFrame-Backend` |
+| Relay | Proxmox node `pve` (`192.168.1.32`; was `prxmox`), CT 133, `/opt/safeframe/SafeFrame-Backend` |
 
 ### Website film (relay 1.17.1+, 1080p since 1.17.2)
 
