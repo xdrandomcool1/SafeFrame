@@ -105,7 +105,12 @@ enum Labels {
         case .musicSport: "Zene / edzés"
         case .reading: "Olvasok"
         case .family: "Családi program"
+        case .movie: "Filmet nézek"
         }
+    }
+
+    static func checkIn(_ k: CheckInKind) -> String {
+        switch k { case .arrived: "Megérkeztem"; case .departed: "Elindultam" }
     }
 
     static func category(_ c: AppCategory) -> String {

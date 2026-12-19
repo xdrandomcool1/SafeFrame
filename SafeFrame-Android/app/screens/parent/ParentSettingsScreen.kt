@@ -151,12 +151,12 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     FamilyStore.update { it.copy(notify = it.notify.copy(quietHours = stored)) }
                 }
             }
-            InsetGroup(header = stringResource(R.string.settings_notify_header), footer = stringResource(R.string.parent28_notify_footer)) {
+            InsetGroup(header = stringResource(R.string.settings_notify_header), footer = stringResource(R.string.sd_notify_footer)) {
                 // 2.8.0 (idea 117): 22:00–07:00, stored on this phone ("sf_quiet_hours") and
                 // mirrored into the notification preference so the existing delivery honours it.
                 ToggleRow(
                     title = stringResource(R.string.parent28_quiet_hours),
-                    subtitle = stringResource(R.string.parent28_quiet_hours_sub),
+                    subtitle = stringResource(R.string.sd_quiet_hours_sub),
                     icon = Icons.Outlined.DoNotDisturbOn,
                     checked = state.notify.quietHours,
                     onCheckedChange = { v ->
@@ -173,16 +173,17 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
                     onCheckedChange = { v -> FamilyStore.update { it.copy(notify = it.notify.copy(onlyHigh = v)) } }
                 )
                 RowDivider()
-                // 2.8.0 (idea 116): the daily digest. Stored on this phone; delivery is the
-                // notification code's job, so the toggle only records the choice today.
+                // 2.8.0 (idea 116): the daily digest. Stored on this phone; 3.7.6: ParentDigests
+                // posts it at 20:00 while it is on.
                 ToggleRow(
                     title = stringResource(R.string.parent28_digest),
-                    subtitle = stringResource(R.string.parent28_digest_sub),
+                    subtitle = stringResource(R.string.sd_digest_sub),
                     icon = Icons.Outlined.Today,
                     checked = digest,
                     onCheckedChange = { v ->
                         digest = v
                         DigestStore.setEnabled(digestContext, v)
+                        com.childsafety.engine.sync.ParentDigests.onDigestToggled(digestContext, v)
                     }
                 )
             }
@@ -446,8 +447,7 @@ object QuietHoursStore {
 
 /**
  * 2.8.0 (idea 116): "Napi összefoglaló" (daily digest), stored on the parent phone in
- * SharedPreferences "sf_daily_digest". The notification code that would send it is not ours, so the
- * toggle records the parent's choice and nothing else happens yet.
+ * SharedPreferences "sf_daily_digest". 3.7.6: ParentDigests posts it at 20:00 when it is on.
  */
 object DigestStore {
     const val PREFS = "sf_daily_digest"

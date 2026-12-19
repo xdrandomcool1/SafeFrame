@@ -92,6 +92,7 @@ public struct DemoChild: Sendable {
         s.places = [Place(id: "demo-home", name: "Otthon", latitude: route.last!.0, longitude: route.last!.1),
                     Place(id: "demo-school", name: "Iskola", latitude: route.first!.0, longitude: route.first!.1)]
         s.insidePlaces = ["demo-school"]
+        s.checkIns = [CheckIn(id: now - 50 * 60_000, kind: .arrived, atMillis: now - 50 * 60_000, place: "Iskola")]
         s.lastSyncAt = now
         return s
     }

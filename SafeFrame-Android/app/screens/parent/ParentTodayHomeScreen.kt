@@ -109,6 +109,11 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             sub = TodaySub.SIGNALS
             com.childsafety.engine.ui.PendingNavigation.clear()
         }
+        // 3.7.6: the evening digest and the week widget open the day summary.
+        if (target.destination == com.childsafety.engine.ui.AppDestination.DAY_SUMMARY) {
+            sub = TodaySub.DAY
+            com.childsafety.engine.ui.PendingNavigation.clear()
+        }
     }
     val usage by actions.usage.collectAsStateWithLifecycle()
     // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.
@@ -277,6 +282,8 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
 
         QuickActions(state, now, onPause = { choosingPause = true })
         Spacer(Modifier.height(CardGap))
+
+        if (state.role == DeviceRole.PARENT) RecentCheckIns(state, now)
 
         if (state.role == DeviceRole.PARENT && child.week.isNotEmpty()) {
             // 2.8.0 (idea 118): the last 7 days from the heartbeat; hidden when there is no week.
@@ -472,6 +479,25 @@ private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, action
  * 2.10.0: on the child's own phone (the parent view there) the protection runs, so the top row
  * says so with the same shape as the parent phone's health row: status word, nothing invented.
  */
+/** 3.7.6: "Megérkeztem" / "Elindultam" of the last 12 hours, at most three. Nothing without one. */
+@Composable
+private fun RecentCheckIns(state: FamilyState, now: Long) {
+    val recent = com.childsafety.engine.family.CheckIns
+        .recent(state.checkIns, now, com.childsafety.engine.widget.ParentWidgetFeedBuilder.CHECKIN_WINDOW_MS)
+        .take(com.childsafety.engine.widget.ParentWidgetFeedBuilder.MAX_CHECKINS)
+    if (recent.isEmpty()) return
+    InsetGroup(header = stringResource(R.string.widget_parent_checkins)) {
+        recent.forEachIndexed { i, c ->
+            if (i > 0) RowDivider(inset = false)
+            GroupRow(
+                title = listOfNotNull(stringResource(com.childsafety.engine.sync.SyncNotifications.checkInRes(c.kind)), c.place).joinToString(" · "),
+                value = formatSignalTime(c.atMillis)
+            )
+        }
+    }
+    Spacer(Modifier.height(CardGap))
+}
+
 @Composable
 private fun ProtectionRunningRow() {
     val title = stringResource(R.string.parent28_health_row_title)

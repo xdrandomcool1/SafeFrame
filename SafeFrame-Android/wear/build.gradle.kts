@@ -17,8 +17,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 98
-        versionName = "3.7.5"
+        versionCode = 1000 + 99
+        versionName = "3.7.6"
         resourceConfigurations += listOf("hu", "en")
     }
 
@@ -102,24 +102,23 @@ dependencies {
     implementation("com.google.guava:guava:33.0.0-android") // ListenableFuture for the tile service
 }
 
-// Debug and release APKs also go to the repository root and Z:\APKs, like the phone app.
+// The debug APK also goes to the repository root and Z:\APKs, like the phone app. The release APK is
+// copied by gradle/rotate-signing.gradle after signing: a copy in assembleRelease's doLast (until
+// 3.7.5) ran before the rotation, so it carried the old key only and could not talk to the phone app.
+val apkCopyTargets = listOfNotNull(
+    rootDir.parentFile,
+    File("Z:/APKs").takeIf { it.isDirectory } // not file(): "Z:" is a URL scheme off Windows
+)
+extra["apkCopyDirs"] = apkCopyTargets
+
 afterEvaluate {
-    listOf("debug", "release").forEach { variant ->
-        tasks.named("assemble${variant.replaceFirstChar { it.uppercase() }}") {
-            doLast {
-                val outputs = layout.buildDirectory.dir("outputs/apk/$variant")
+    tasks.named("assembleDebug") {
+        doLast {
+            apkCopyTargets.forEach { dir ->
                 copy {
-                    from(outputs)
+                    from(layout.buildDirectory.dir("outputs/apk/debug"))
                     include("SafeFrame-Wear-*.apk")
-                    into(rootDir.parentFile)
-                }
-                val zApksDir = File("Z:/APKs") // not file(): "Z:" is a URL scheme off Windows
-                if (zApksDir.exists() && zApksDir.isDirectory) {
-                    copy {
-                        from(outputs)
-                        include("SafeFrame-Wear-*.apk")
-                        into(zApksDir)
-                    }
+                    into(dir)
                 }
             }
         }

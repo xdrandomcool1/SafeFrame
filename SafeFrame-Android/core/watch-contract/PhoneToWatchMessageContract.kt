@@ -12,6 +12,9 @@ object WatchPaths {
     const val ACTION = "/safeframe/action"
 }
 
+/** 3.7.6: the AI screen protection as the phone knows it. */
+enum class WatchProtection { RUNNING, STOPPED, OFF }
+
 data class WatchSnapshot(
     val isParent: Boolean,
     val paired: Boolean,
@@ -31,8 +34,21 @@ data class WatchSnapshot(
     val signalTitle: String? = null,
     val signalTime: String? = null,
     val signalHigh: Boolean = false,
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    // 3.7.6, all optional: an older phone sends none of them and the watch shows what it did before.
+    /** False: [usedMinutes] and [leftMinutes] are placeholders (no usage access, no report today). */
+    val usedKnown: Boolean = true,
+    /** Null = not reported. */
+    val protection: WatchProtection? = null,
+    /** Minute of day the next rest time starts today, or ends when [resting]; null = none. */
+    val restMinute: Int? = null,
+    val resting: Boolean = false,
+    /** Parent: how many requests are open, the pending one included. */
+    val openRequests: Int? = null
 ) {
+    val openCount: Int get() = openRequests ?: if (pendingId != null) 1 else 0
+
+
     val progress: Float get() = if (limitMinutes <= 0) 0f else (usedMinutes.toFloat() / limitMinutes).coerceIn(0f, 1f)
 
     fun toJson(): String = JSONObject()
@@ -43,6 +59,9 @@ data class WatchSnapshot(
         .put("paused", paused).put("bedtime", bedtime)
         .put("signalTitle", signalTitle ?: "").put("signalTime", signalTime ?: "").put("signalHigh", signalHigh)
         .put("updatedAt", updatedAt)
+        .put("usedKnown", usedKnown).put("protection", protection?.name ?: "")
+        .put("restMinute", restMinute ?: -1).put("resting", resting)
+        .put("openRequests", openRequests ?: -1)
         .toString()
 
     companion object {
@@ -66,7 +85,12 @@ data class WatchSnapshot(
                 signalTitle = o.optString("signalTitle").ifBlank { null },
                 signalTime = o.optString("signalTime").ifBlank { null },
                 signalHigh = o.optBoolean("signalHigh"),
-                updatedAt = o.optLong("updatedAt")
+                updatedAt = o.optLong("updatedAt"),
+                usedKnown = o.optBoolean("usedKnown", true),
+                protection = WatchProtection.entries.firstOrNull { it.name == o.optString("protection") },
+                restMinute = o.optInt("restMinute", -1).takeIf { it in 0 until 24 * 60 },
+                resting = o.optBoolean("resting"),
+                openRequests = o.optInt("openRequests", -1).takeIf { it >= 0 }
             )
         }.getOrNull()
     }

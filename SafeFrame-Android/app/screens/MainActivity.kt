@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity(), AppActions {
             com.childsafety.engine.sync.SyncNotifications.DEST_LOCATION -> com.childsafety.engine.ui.AppDestination.LOCATION
             com.childsafety.engine.sync.SyncNotifications.DEST_SIGNALS -> com.childsafety.engine.ui.AppDestination.SIGNALS
             com.childsafety.engine.sync.SyncNotifications.DEST_TODAY -> com.childsafety.engine.ui.AppDestination.TODAY
-            else -> null
+            else -> com.childsafety.engine.ui.AppShortcutPlan.destinationFor(dest) // 3.7.6: shortcuts, digest
         }
         if (parsed != null) com.childsafety.engine.ui.PendingNavigation.open(parsed, signalAt)
     }

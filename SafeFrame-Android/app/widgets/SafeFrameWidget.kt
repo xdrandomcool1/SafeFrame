@@ -18,6 +18,7 @@ import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
@@ -47,6 +48,7 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.TimeLeftTone
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +73,8 @@ class SafeFrameWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext
+        // 3.7.6: the parent mode may show the child chosen for this widget (ParentWidgetConfigActivity).
+        val appWidgetId = runCatching { GlanceAppWidgetManager(app).getAppWidgetId(id) }.getOrDefault(WidgetChildChoiceStore.INVALID_ID)
         withContext(Dispatchers.IO) {
             FamilyStore.init(app)
             FamilySync.init(app)
@@ -80,7 +84,7 @@ class SafeFrameWidget : GlanceAppWidget() {
             val storeRev by FamilyStore.revision.collectAsState()
             val paired by FamilySync.paired.collectAsState()
             val tick by WidgetRefreshBus.tick.collectAsState()
-            val data = remember(storeRev, paired, tick) { loadFromMemory(app) }
+            val data = remember(storeRev, paired, tick) { loadFromMemory(app, appWidgetId) }
             GlanceTheme { Content(context, data) }
         }
     }
@@ -92,14 +96,22 @@ class SafeFrameWidget : GlanceAppWidget() {
         val limit: Int,
         val paired: Boolean,
         val parentRequests: List<ParentWidgetRequestItem>,
-        val now: Long
+        val now: Long,
+        /** 3.7.6, parent mode: the child chosen for this widget; null = the selected child. */
+        val familyId: String? = null
     )
 
-    private fun loadFromMemory(app: Context): Data {
-        val s = FamilyStore.state.value
+    private fun loadFromMemory(app: Context, appWidgetId: Int): Data {
+        val selected = FamilyStore.state.value
         val now = System.currentTimeMillis()
-        val isParent = s.role == DeviceRole.PARENT
-        val used = if (isParent) WidgetRefreshBus.usedForParentSlot(FamilyStore.selectedSlot)
+        val isParent = selected.role == DeviceRole.PARENT
+        // 3.7.6: a widget set to one child shows that child; without a choice, the selected one.
+        val chosen = if (isParent) {
+            (ParentWidgetChildren.target(app, appWidgetId, allowAll = false, default = WidgetChildDefault.SELECTED) as? WidgetChildTarget.Child)
+                ?.let { t -> ParentWidgetChildren.all().firstOrNull { it.familyId != null && it.familyId == t.familyId } }
+        } else null
+        val s = chosen?.state ?: selected
+        val used = if (isParent) WidgetRefreshBus.usedForParentSlot(chosen?.slot ?: FamilyStore.selectedSlot)
         else WidgetRefreshBus.childUsedMinutes
         val parentRequests = if (isParent) {
             val h = FamilySync.household()
@@ -113,11 +125,12 @@ class SafeFrameWidget : GlanceAppWidget() {
                     ParentWidgetChildSnapshot(fid, slot, st.childName, st, WidgetRefreshBus.usedForParentSlot(slot))
                 }
             }
-            ParentWidgetFeedBuilder.build(children, now, sosAlarmPlaying = false, defaultChildName = defaultName).openRequests
+            val all = ParentWidgetFeedBuilder.build(children, now, sosAlarmPlaying = false, defaultChildName = defaultName).openRequests
+            if (chosen != null) all.filter { it.familyId == chosen.familyId } else all
         } else {
             emptyList()
         }
-        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, parentRequests, now)
+        return Data(s, used, LimitPolicy.minutesLeft(s, used, now), LimitPolicy.limitToday(s, now), FamilySync.isPaired, parentRequests, now, chosen?.familyId)
     }
 
     @Composable
@@ -142,21 +155,23 @@ class SafeFrameWidget : GlanceAppWidget() {
                 d.left == 0 -> context.getString(R.string.guard_time_up)
                 else -> context.getString(R.string.widget_left_today)
             }
+            // 3.7.6: the child's time left turns sand under 15 minutes and terracotta under 5.
+            val childTone = if (isParent) null else childToneColor(TimeLeftTone.of(d.left))
             if (size.height < MEDIUM.height && size.width >= STRIP.width) {
                 // 4×1 strip: name · time left · bar
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(if (isParent) name else caption, style = TextStyle(color = Secondary, fontSize = 13.sp))
-                        Text(big, style = TextStyle(color = White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
+                        Text(big, style = TextStyle(color = childTone?.text ?: White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
                     }
-                    if (isParent) QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
+                    if (isParent) QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15, d.familyId)
                 }
                 Bar(d)
                 return@Column
             }
             Text(if (isParent) name else context.getString(R.string.app_name), style = TextStyle(color = Secondary, fontSize = 13.sp))
-            Text(big, style = TextStyle(color = White, fontSize = 30.sp, fontWeight = FontWeight.Medium))
-            Text(caption, style = TextStyle(color = Mint, fontSize = 13.sp))
+            Text(big, style = TextStyle(color = childTone?.text ?: White, fontSize = 30.sp, fontWeight = FontWeight.Medium))
+            Text(caption, style = TextStyle(color = childTone?.accent ?: Mint, fontSize = 13.sp))
             Spacer(GlanceModifier.height(8.dp))
             Bar(d)
             if (size.width >= MEDIUM.width && size.height >= MEDIUM.height) {
@@ -222,10 +237,10 @@ class SafeFrameWidget : GlanceAppWidget() {
                         }
                     } else {
                         Row {
-                            QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
+                            QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15, d.familyId)
                             Spacer(GlanceModifier.width(8.dp))
-                            if (d.state.pauseUntil > d.now) QuickButton(context.getString(R.string.widget_pause_end), FamilyActions.Quick.PAUSE_END)
-                            else QuickButton(context.getString(R.string.tile_pause), FamilyActions.Quick.PAUSE_NOW)
+                            if (d.state.pauseUntil > d.now) QuickButton(context.getString(R.string.widget_pause_end), FamilyActions.Quick.PAUSE_END, d.familyId)
+                            else QuickButton(context.getString(R.string.tile_pause), FamilyActions.Quick.PAUSE_NOW, d.familyId)
                         }
                     }
                 } else {
@@ -243,19 +258,37 @@ class SafeFrameWidget : GlanceAppWidget() {
     @Composable
     private fun Bar(d: Data) {
         if (d.left == null || d.limit <= 0) return
+        val color = if (d.state.role == DeviceRole.PARENT) {
+            if (d.left == 0) Sunset else Mint
+        } else {
+            childToneColor(TimeLeftTone.of(d.left)).accent
+        }
         LinearProgressIndicator(
             progress = (d.used.toFloat() / d.limit).coerceIn(0f, 1f),
             modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-            color = if (d.left == 0) Sunset else Mint,
+            color = color,
             backgroundColor = Track
         )
     }
 
+    /** 3.7.6: child mode only. [text] for the big number, [accent] for the caption and the bar. */
+    private class ToneColors(val text: androidx.glance.unit.ColorProvider, val accent: androidx.glance.unit.ColorProvider)
+
+    private fun childToneColor(tone: TimeLeftTone): ToneColors = when (tone) {
+        TimeLeftTone.NORMAL -> ToneColors(White, Mint)
+        TimeLeftTone.LOW -> ToneColors(Sunset, Sunset)
+        TimeLeftTone.CRITICAL -> ToneColors(Terra, Terra)
+    }
+
     @Composable
-    private fun QuickButton(text: String, action: FamilyActions.Quick) {
+    private fun QuickButton(text: String, action: FamilyActions.Quick, familyId: String? = null) {
         Box(
             GlanceModifier.background(Glass).cornerRadius(12.dp).padding(horizontal = 12.dp, vertical = 8.dp)
-                .clickable(actionRunCallback<QuickActionCallback>(actionParametersOf(QuickActionCallback.KEY to action.name)))
+                .clickable(
+                    actionRunCallback<QuickActionCallback>(
+                        actionParametersOf(QuickActionCallback.KEY to action.name, QuickActionCallback.FAMILY_ID to (familyId ?: ""))
+                    )
+                )
         ) {
             Text(text, style = TextStyle(color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium))
         }
@@ -288,6 +321,8 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val Secondary = c(0xFF4A574A, 0xFFBDBAB0)
         private val Mint = c(0xFF3F5034, 0xFFA3B58F)
         private val Sunset = c(0xFF8A5A12, 0xFFE2B56A)
+        /** 3.7.6: terracotta for the child's last 5 minutes (SfPalette.TerraButton by day, Terra by night). */
+        private val Terra = c(0xFFA8543A, 0xFFC96F4F)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val updateLock = Mutex()
@@ -314,9 +349,16 @@ class SafeFrameWidget : GlanceAppWidget() {
                 runCatching { SafeFrameWidget().updateAll(app) }
                 if (isParent) {
                     runCatching { ParentAlertsWidget().updateAll(app) }
+                    // 3.7.6: location + week widgets (place stays, map) refresh with the others.
+                    withContext(Dispatchers.IO) { ParentWidgetRefresh.beforeRedraw(app) }
+                    runCatching { ParentLocationWidget().updateAll(app) }
+                    runCatching { ParentWeekWidget().updateAll(app) }
                 } else {
                     runCatching { ChildSosWidget().updateAll(app) }
                     runCatching { ChildTimeRequestWidget().updateAll(app) }
+                    runCatching { ChildStreakWidget().updateAll(app) }
+                    runCatching { ChildBedtimeWidget().updateAll(app) }
+                    runCatching { ChildCheckInWidget().updateAll(app) }
                 }
                 com.childsafety.engine.wear.WatchBridge.push(app)
             }
@@ -343,8 +385,11 @@ class QuickActionCallback : ActionCallback {
         if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
         val action = FamilyActions.Quick.entries.firstOrNull { it.name == parameters[KEY] } ?: return
         withContext(Dispatchers.IO) {
-            FamilyActions.quick(action)
-            FamilyStore.commitNow()
+            // 3.7.6: a widget set to one child acts on that child (empty / absent = the selected one).
+            ParentAlertsWidget.runInChildScope(parameters[FAMILY_ID]) {
+                FamilyActions.quick(action)
+                FamilyStore.commitNow()
+            }
         }
         SafeFrameWidget.updateAllNow(app)
         withContext(Dispatchers.IO) {
@@ -354,9 +399,15 @@ class QuickActionCallback : ActionCallback {
 
     companion object {
         val KEY = ActionParameters.Key<String>("action")
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
     }
 }
 
 class SafeFrameWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SafeFrameWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        ParentWidgetPrefs.choices(context).remove(appWidgetIds)
+    }
 }

@@ -22,7 +22,7 @@ SafeFrame/
 | Child app | child phone | yes (own data only) | Enforces limits locally, runs the keyboard classifier and the AI screen protection (NudeNet on-device, black plates over other apps), emits `signal`, `time_request`, `heartbeat` and `app_list` envelopes, applies `limits_update` / `time_answer` / `quick_action` / `protection_update`. |
 | Parent app | parent phone (Android parent role, or the iPhone app SafeFrame-iOS-Parent) | yes (family data) | Shows Ma / Hol van? / Korlátok / Megállapodás, answers requests, edits limits, chooses which of the child's apps the AI screen protection watches and how often, sends quick actions. |
 | Watch app | watch | yes, via phone | Mirror of the paired phone over the Wear Data Layer. Never talks to the backend. |
-| Widgets, tiles | phone | yes (local) | Read the local family state written by the app. |
+| Widgets, tiles | phone | yes (local) | Read the local family state written by the app. The parent's 4×2 location widget also loads OpenStreetMap tiles. |
 | Sync rounds | phone | yes | Without push: every 5 s (parent) / 10 s (child) while the app is open, once a minute on the child's Android phone while the screen is on (limit guard), and a background round (WorkManager 15 min). Android adds FCM wake-ups when the build has a Firebase project (app/family-and-protection/server-sync/PushNotificationHandler.kt). |
 | Relay backend | server | **no** | Device registry, pairing sessions, encrypted mailbox (7-day TTL), push trigger. |
 
@@ -74,7 +74,7 @@ other direction and are **enforced on the child's phone** by `UsageGuardService`
 
 Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_update`,
 `quick_action` (`PLUS_15`, `PAUSE_NOW`, `BEDTIME_NOW`), `heartbeat`, `location`, `pin_update`,
-`protection_update`, `app_list`, `app_list_request`.
+`protection_update`, `app_list`, `app_list_request`, `checkin` (3.7.6).
 
 ### Delivery rules
 
@@ -91,7 +91,8 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | Type | Body (JSON) |
 | --- | --- |
 | `time_request` | `{"id": ms, "minutes": 5–120, "reason"?: "HOMEWORK", "requestedAt": ms}` |
-| `time_answer` | `{"requestId": ms, "approved": bool, "grantedMinutes": int}` |
+| `time_answer` | `{"requestId": ms, "approved": bool, "grantedMinutes": int, "note"?: string}` (`note` from 3.7.6, at most 80 characters, also in `pause_answer`) |
+| `checkin` | `{"id": ms, "kind": "ARRIVED" \| "DEPARTED", "atMillis": ms, "place"?: string}` – child → parent, at most one per minute (PAIRING_PROTOCOL.md §9) |
 | `signal` | `{"category": "BULLYING", "severity": "HIGH", "atMillis": ms}` |
 | `limits_update` | `{"limits": Limits, "revision": ms}` |
 | `agreement_update` | `{"agreement": Agreement, "revision": ms}` |

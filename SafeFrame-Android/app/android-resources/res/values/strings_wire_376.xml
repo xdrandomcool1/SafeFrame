@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: answer notes, check-ins, request templates (wire area). Hungarian is the primary language. -->
+<resources>
+    <!-- Answer note (time_answer / pause_answer "note") -->
+    <string name="answer_note_prefix">Szülő: %1$s</string>
+    <string name="answer_note_title">Üzensz mellé valamit? (nem kötelező)</string>
+    <string name="answer_note_placeholder">Saját üzenet</string>
+    <string name="answer_note_send">Most nem – elküldöm</string>
+    <string name="answer_note_send_with">Elküldöm az üzenettel</string>
+    <string name="answer_note_without">Üzenet nélkül</string>
+    <string name="answer_note_back">Vissza</string>
+    <string name="answer_note_counter">%1$d / %2$d</string>
+    <string-array name="answer_note_quick">
+        <item>Most nem, vacsora van</item>
+        <item>Holnap több lesz</item>
+        <item>Előbb a házi</item>
+        <item>Beszéljük meg</item>
+    </string-array>
+
+    <!-- New request reason -->
+    <string name="reason_movie">Filmet nézek</string>
+
+    <!-- Check-in -->
+    <string name="checkin_arrived">Megérkeztem</string>
+    <string name="checkin_departed">Elindultam</string>
+    <string name="checkin_channel">Jelentkezések</string>
+    <string name="checkin_notif_title">%1$s: %2$s</string>
+    <string name="checkin_notif_title_place">%1$s: %2$s · %3$s</string>
+    <string name="checkin_notif_body">%1$s-kor jelentkezett</string>
+
+    <!-- Child check-in widget -->
+    <string name="widget_checkin_label">SafeFrame – Jelentkezés</string>
+    <string name="widget_checkin_description">Egy koppintással szólhatsz a szülődnek, hogy megérkeztél vagy elindultál</string>
+    <string name="widget_checkin_title">Jelentkezés</string>
+    <string name="widget_checkin_sent">Elküldve · %1$s</string>
+    <string name="widget_checkin_sent_sub">A szülőd megkapja, amint netet ér a telefon.</string>
+    <string name="widget_checkin_parent_outdated">A szülő appja frissítést igényel</string>
+
+    <!-- Time-request widget templates -->
+    <string name="widget_req_homework">Házi +20</string>
+    <string name="widget_req_movie">Film +45</string>
+
+    <!-- Parent widget feed -->
+    <string name="widget_parent_checkins">Jelentkezések</string>
+
+    <!-- Quiet hours morning summary -->
+    <plurals name="checkin_night">
+        <item quantity="one">%d jelentkezés</item>
+        <item quantity="other">%d jelentkezés</item>
+    </plurals>
+    <string name="checkin_night_body">A csendes órákban érkeztek.</string>
+
+    <!-- Integrity screen: what travels -->
+    <string name="integrity_type_checkin">Jelentkezés</string>
+    <string name="integrity_type_checkin_body">Amikor a gyerek a widgeten megnyomja: Megérkeztem vagy Elindultam. Csak a fajta és az időpont megy át, hely nélkül.</string>
+    <string name="integrity_type_answer_note">Üzenet a válasz mellett</string>
+    <string name="integrity_type_answer_note_body">A válasz melletti rövid üzenet (legfeljebb 80 karakter), ha a szülő ír ilyet. A többi mező változatlan.</string>
+</resources>

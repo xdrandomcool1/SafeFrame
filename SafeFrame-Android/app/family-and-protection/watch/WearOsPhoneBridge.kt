@@ -3,10 +3,15 @@ package com.childsafety.engine.wear
 import android.content.Context
 import android.text.format.DateFormat
 import com.childsafety.engine.R
+import com.childsafety.engine.capture.MediaProjectionService
 import com.childsafety.engine.core.watch.WatchAction
 import com.childsafety.engine.core.watch.WatchPaths
+import com.childsafety.engine.core.watch.WatchProtection
 import com.childsafety.engine.core.watch.WatchSnapshot
+import com.childsafety.engine.family.BedtimeCountdown
+import com.childsafety.engine.family.BedtimeView
 import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.family.EveningDigest
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.RequestStatus
@@ -45,9 +50,16 @@ object WatchBridge {
         val s = FamilyStore.state.value
         val now = System.currentTimeMillis()
         val isParent = s.role == DeviceRole.PARENT
-        val used = if (isParent) ParentUsage.load(app)
-        else UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else 0 }
-        val pending = s.requests.firstOrNull { it.isOpen(now) }
+        val measured: Int? = if (isParent) {
+            EveningDigest.usedIfFresh(ParentUsage.load(app), ParentUsage.savedAt(app), now)
+        } else {
+            UsageRepository(app).let { if (it.hasAccess()) it.today(now).totalMinutes else null }
+        }
+        val used = measured ?: 0
+        val open = s.requests.filter { it.isOpen(now) }
+        val pending = open.firstOrNull()
+        val rest = BedtimeCountdown.of(s, now)
+        val running = if (isParent) s.childProtectionRunning else MediaProjectionService.isRunningFlow.value
         val signal = s.signals.firstOrNull()?.takeIf { isParent && now - it.atMillis < 24 * 3_600_000L }
         return WatchSnapshot(
             isParent = isParent,
@@ -67,7 +79,17 @@ object WatchBridge {
             signalTitle = signal?.let { app.getString(SyncNotifications.signalRes(it.category)) + " · " + app.getString(SyncNotifications.severityRes(it.severity)) },
             signalTime = signal?.let { DateFormat.getTimeFormat(app).format(Date(it.atMillis)) },
             signalHigh = signal?.severity == Severity.HIGH,
-            updatedAt = now
+            updatedAt = now,
+            usedKnown = measured != null,
+            protection = when {
+                !s.protection.enabled -> WatchProtection.OFF
+                running == null -> null
+                running -> WatchProtection.RUNNING
+                else -> WatchProtection.STOPPED
+            },
+            restMinute = rest.clockMinute,
+            resting = rest.kind == BedtimeView.Kind.ACTIVE,
+            openRequests = open.size
         )
     }
 

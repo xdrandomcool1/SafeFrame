@@ -46,6 +46,7 @@ struct TodayScreen: View {
                 ChildPhoneAlerts(state: s, name: name, now: now)
                 SignalsCard(state: s, seenBefore: seenBefore).sfReveal(4).sfScrollSettle()
                     .sfZoomSource(.signals, zoom)
+                CheckInsCard(checkIns: CheckIns.recent(s.checkIns, now: now, windowMs: CheckInsCard.windowMs)).sfReveal(4).sfScrollSettle()
                 if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(5).sfScrollSettle() }
             }
             .padding(.horizontal, Sf.gutter)
@@ -798,12 +799,84 @@ struct SignalsScreen: View {
     }
 }
 
+/// 1.7.2: "Megérkeztem" / "Elindultam" of the last 12 hours, at most three. Nothing without one.
+private struct CheckInsCard: View {
+    static let windowMs: Int64 = 12 * 3_600_000
+    let checkIns: [CheckIn]
+
+    var body: some View {
+        if !checkIns.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Jelentkezések").font(.headline).foregroundStyle(SfPalette.ink)
+                ForEach(checkIns.prefix(3)) { c in
+                    HStack(spacing: 10) {
+                        Image(systemName: c.kind == .arrived ? "checkmark.circle.fill" : "figure.walk")
+                            .foregroundStyle(SfPalette.sand).frame(width: 24)
+                        Text([Labels.checkIn(c.kind), c.place].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(SfPalette.ink)
+                        Spacer(minLength: 4)
+                        Text(Fmt.signalTime(c.atMillis)).font(.footnote).foregroundStyle(SfPalette.ink2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sfCard()
+        }
+    }
+}
+
+/// 1.7.2: the optional note with a "no": four quick texts or an own one, at most `AnswerNote.maxChars`.
+private struct DeclineWithNote: View {
+    let onBack: () -> Void
+    let onSend: (String?) -> Void
+    @State private var note = ""
+    private static let quick = ["Most nem, vacsora van", "Holnap több lesz", "Előbb a házi", "Beszéljük meg"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Üzensz mellé valamit? (nem kötelező)").font(.headline).foregroundStyle(SfPalette.ink)
+            VStack(spacing: 8) {
+                ForEach(Self.quick, id: \.self) { text in
+                    Button { note = note == text ? "" : text } label: {
+                        HStack {
+                            Text(text).font(.subheadline.weight(.medium))
+                            Spacer(minLength: 4)
+                            if note == text { Image(systemName: "checkmark") }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(note == text ? SfPalette.sand : SfPalette.ink2)
+                    .accessibilityAddTraits(note == text ? .isSelected : [])
+                }
+            }
+            VStack(alignment: .trailing, spacing: 4) {
+                TextField("Saját üzenet", text: $note)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.done)
+                    .onChange(of: note) { _, v in if v.count > AnswerNote.maxChars { note = String(v.prefix(AnswerNote.maxChars)) } }
+                Text("\(note.count) / \(AnswerNote.maxChars)").font(.caption).monospacedDigit().foregroundStyle(SfPalette.muted)
+            }
+            VStack(spacing: 10) {
+                PrimaryButton(title: AnswerNote.clean(note) == nil ? "Most nem – elküldöm" : "Elküldöm az üzenettel", symbol: "paperplane.fill") {
+                    onSend(AnswerNote.clean(note))
+                }
+                SecondaryButton(title: "Vissza", action: onBack)
+            }
+        }
+    }
+}
+
 /// A time request in detail: grant what was asked or another amount, or say not now.
 struct ApproveRequestSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let request: TimeRequest
     @State private var granted: Int
+    /// 1.7.2: "Most nem" first offers a short note for the child.
+    @State private var declining = false
 
     init(request: TimeRequest) {
         self.request = request
@@ -820,7 +893,12 @@ struct ApproveRequestSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 22) {
-                    if request.isProtectionPause {
+                    if declining {
+                        DeclineWithNote(onBack: { declining = false }) { note in
+                            model.answer(request.id, approve: false, note: note)
+                            dismiss()
+                        }
+                    } else if request.isProtectionPause {
                         VStack(spacing: 6) {
                             Text(Fmt.signalTime(request.requestedAt))
                                 .font(.subheadline).foregroundStyle(SfPalette.ink2)
@@ -838,10 +916,7 @@ struct ApproveRequestSheet: View {
                                 model.answer(request.id, approve: true)
                                 dismiss()
                             }
-                            SecondaryButton(title: "Most nem") {
-                                model.answer(request.id, approve: false)
-                                dismiss()
-                            }
+                            SecondaryButton(title: "Most nem") { declining = true }
                         }
                     } else {
                         VStack(spacing: 4) {
@@ -884,10 +959,7 @@ struct ApproveRequestSheet: View {
                                 model.answer(request.id, approve: true, minutes: granted)
                                 dismiss()
                             }
-                            SecondaryButton(title: "Most nem") {
-                                model.answer(request.id, approve: false)
-                                dismiss()
-                            }
+                            SecondaryButton(title: "Most nem") { declining = true }
                         }
                     }
                 }

@@ -29,4 +29,15 @@
     <string name="complication_label">SafeFrame: time left</string>
     <string name="decrease">Less</string>
     <string name="increase">More</string>
+    <!-- 3.7.6: tile and complication -->
+    <string name="no_data">No data today</string>
+    <string name="open_requests">%1$d open requests</string>
+    <string name="protection_stopped">Protection stopped</string>
+    <string name="protection_off">Protection is off</string>
+    <string name="protection_running">Protection is running</string>
+    <string name="rest_from">Rest time from %1$s</string>
+    <string name="rest_until">Rest time until %1$s</string>
+    <string name="answer">Answer</string>
+    <string name="request_short">Ask for time</string>
+    <string name="asks_short">asks</string>
 </resources>

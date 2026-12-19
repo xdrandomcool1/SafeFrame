@@ -28,7 +28,8 @@
 | Message | Fields |
 | --- | --- |
 | `time_request` | request id, minutes, optional reason from a fixed list, time |
-| `time_answer` | request id, approved, granted minutes |
+| `time_answer`, `pause_answer` | request id, approved, granted minutes (`time_answer` only); from 3.7.6 an optional note the parent writes or picks (at most 80 characters) |
+| `checkin` (3.7.6) | child to parent, only when the child taps "Megérkeztem" or "Elindultam" on the widget: id, which of the two, time. No position; the parent's phone adds the name of its own saved place |
 | `signal` | category (bullying, grooming, personal data, self-harm, explicit image covered, limit reached, uninstall protection off, screen protection stopped), severity, time |
 | `limits_update` | daily limit, downtime window, category blocks, always-allowed package names (from 2.17.0 picked on the parent's phone from the child's app list) |
 | `agreement_update` | the agreement rules and confirmation times |
@@ -115,6 +116,10 @@ itself. Switching it off stops sending and drops what was not sent yet.
 "Hol van?" on Android shows an OpenStreetMap map inside the app. To draw it, the parent's phone
 downloads map tiles from tile.openstreetmap.org for the area around the child's position (that
 server sees which area is viewed, not who or why). The child's phone never loads map tiles.
+
+From 3.7.6 the parent's "Hol van?" home-screen widget does the same in its wide (4×2) size, also while
+the app is closed: at most once per 10 minutes per child and only after a move of at least 80 m. The
+small (2×2) size loads no map.
 
 ## Optional parent account (Google sign-in)
 

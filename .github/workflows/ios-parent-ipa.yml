@@ -63,6 +63,8 @@ jobs:
         run: |
           mkdir -p build/ipa && rm -rf build/Payload && mkdir -p build/Payload
           cp -R build/SafeFrameParent.xcarchive/Products/Applications/SafeFrameParent.app build/Payload/
+          # The widget extension first: codesign refuses an app whose embedded .appex is unsigned.
+          for x in build/Payload/SafeFrameParent.app/PlugIns/*.appex; do if [ -d "$x" ]; then codesign -f -s - "$x"; fi; done
           codesign -f -s - build/Payload/SafeFrameParent.app
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Payload/SafeFrameParent.app/Info.plist)
           (cd build && zip -qry "ipa/SafeFrame-Szulo-v$VERSION.ipa" Payload)

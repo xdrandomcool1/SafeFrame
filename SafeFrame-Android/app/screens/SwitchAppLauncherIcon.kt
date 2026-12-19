@@ -30,6 +30,19 @@ object LauncherIcon {
             isParent,
             defaultOn = false
         )
+        // 3.7.6: the location and week widgets are parent-only too.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ParentLocationWidgetReceiver"),
+            isParent,
+            defaultOn = false
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ParentWeekWidgetReceiver"),
+            isParent,
+            defaultOn = false
+        )
         set(
             pm,
             ComponentName(context, "com.childsafety.engine.widget.ChildSosWidgetReceiver"),
@@ -42,6 +55,30 @@ object LauncherIcon {
             !isParent,
             defaultOn = true
         )
+        // 3.7.6: the child's "Jó napok" streak and rest-time countdown widgets, child phones only.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildStreakWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildBedtimeWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
+        // 3.7.6: "Megérkeztem" / "Elindultam", child phones only.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildCheckInWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
+        // 3.7.6: launcher shortcuts follow the role (and the enabled icon alias); the parent's
+        // quiet-hours morning summary and evening digest are (re-)armed once per process.
+        com.childsafety.engine.ui.AppShortcuts.sync(context, isParent)
+        if (isParent) com.childsafety.engine.sync.ParentDigests.ensureScheduled(context)
     }
 
     private fun set(pm: PackageManager, component: ComponentName, enabled: Boolean, defaultOn: Boolean) {

@@ -75,6 +75,22 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     val usage by actions.usage.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { actions.refresh() }
     var asking by rememberSaveable { mutableStateOf(false) }
+    // 3.7.6: the launcher shortcuts "Időt kérek" / "SOS" open the sheet / the SOS confirmation here.
+    var sosConfirmRequested by rememberSaveable { mutableStateOf(false) }
+    val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(navTarget) {
+        when (navTarget?.destination) {
+            com.childsafety.engine.ui.AppDestination.CHILD_TIME_REQUEST -> {
+                if (com.childsafety.engine.ui.AppShortcutPlan.opensTimeSheet(state, System.currentTimeMillis())) asking = true
+                com.childsafety.engine.ui.PendingNavigation.clear()
+            }
+            com.childsafety.engine.ui.AppDestination.CHILD_SOS -> {
+                sosConfirmRequested = true
+                com.childsafety.engine.ui.PendingNavigation.clear()
+            }
+            else -> Unit
+        }
+    }
     // 2.8.0 (idea 96): the "why we ask" sheet before Android's own capture dialog.
     var guiding by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -212,7 +228,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                             if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_pause_request_pending_paired
                             else R.string.child_pause_request_pending_sub
                         )
-                        else -> null
+                        // 3.7.6: the parent's short note with the answer.
+                        else -> latestPause.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
                     icon = when {
                         expiredPause -> Icons.Outlined.Schedule
@@ -242,7 +259,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                             if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
                             else R.string.child_request_pending_sub
                         )
-                        else -> null
+                        else -> latestTime.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
                     icon = when {
                         expiredTime -> Icons.Outlined.Schedule
@@ -327,7 +344,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         // 2.10.1: SOS. Above the help line and below the day's cards: findable without shouting,
         // the same frame and row as everything else, one calm sentence under the title.
         if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
-            SosBlock()
+            SosBlock(openConfirm = sosConfirmRequested, onOpenConsumed = { sosConfirmRequested = false })
             Spacer(Modifier.height(10.dp))
         }
 
@@ -388,10 +405,17 @@ fun greeting(name: String, now: Long): String? {
  * and is a normal row again, so a second SOS is still one tap.
  */
 @Composable
-private fun SosBlock() {
+private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf(false) }
     var sent by rememberSaveable { mutableStateOf(false) }
+    // 3.7.6: the "SOS" launcher shortcut lands here and only opens the same confirmation.
+    LaunchedEffect(openConfirm) {
+        if (openConfirm) {
+            confirming = true
+            onOpenConsumed()
+        }
+    }
     // "Elküldve" is a moment, not a state: it clears itself instead of staying on the screen.
     LaunchedEffect(sent) {
         if (sent) {

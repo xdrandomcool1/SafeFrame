@@ -153,6 +153,8 @@ public enum RequestKind: String, Codable, Hashable, Sendable {
 public enum RequestReason: String, Codable, CaseIterable, Sendable {
     case homework = "HOMEWORK", finishGame = "FINISH_GAME", talking = "TALKING", musicSport = "MUSIC_SPORT"
     case reading = "READING", family = "FAMILY"
+    /// Android 3.7.6: the "Film +45" template of the child's widget.
+    case movie = "MOVIE"
 }
 
 public struct TimeRequest: Codable, Hashable, Sendable, Identifiable {
@@ -166,16 +168,18 @@ public struct TimeRequest: Codable, Hashable, Sendable, Identifiable {
     public var reason: RequestReason?
     public var grantedMinutes: Int?
     public var kind: RequestKind = .moreTime
+    /// 1.7.2: this parent's note with the answer (`AnswerNote`).
+    public var parentNote: String?
 
     public var isProtectionPause: Bool { kind == .protectionPause }
 
-    public init(id: Int64, minutes: Int, requestedAt: Int64, status: RequestStatus = .pending, reason: RequestReason? = nil, grantedMinutes: Int? = nil, kind: RequestKind = .moreTime) {
+    public init(id: Int64, minutes: Int, requestedAt: Int64, status: RequestStatus = .pending, reason: RequestReason? = nil, grantedMinutes: Int? = nil, kind: RequestKind = .moreTime, parentNote: String? = nil) {
         self.id = id; self.minutes = minutes; self.requestedAt = requestedAt; self.status = status
-        self.reason = reason; self.grantedMinutes = grantedMinutes; self.kind = kind
+        self.reason = reason; self.grantedMinutes = grantedMinutes; self.kind = kind; self.parentNote = parentNote
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, minutes, requestedAt, status, reason, grantedMinutes, kind
+        case id, minutes, requestedAt, status, reason, grantedMinutes, kind, parentNote
     }
 
     public init(from decoder: Decoder) throws {
@@ -187,6 +191,7 @@ public struct TimeRequest: Codable, Hashable, Sendable, Identifiable {
         reason = (try? c.decodeIfPresent(RequestReason.self, forKey: .reason)) ?? nil
         grantedMinutes = (try? c.decodeIfPresent(Int.self, forKey: .grantedMinutes)) ?? nil
         kind = ((try? c.decodeIfPresent(RequestKind.self, forKey: .kind)) ?? nil) ?? .moreTime
+        parentNote = (try? c.decodeIfPresent(String.self, forKey: .parentNote)) ?? nil
     }
 
     public func isStale(now: Int64) -> Bool { status == .pending && now - requestedAt > TimeRequest.expiryMs }
@@ -319,6 +324,8 @@ public struct ParentState: Codable, Hashable, Sendable {
     /// iOS parent 1.5.0: children in this family at the last sync (-1 = not known yet). Two or more
     /// means a family paired before 1.5.0 that shares limits and the key between siblings.
     public var familyChildren = -1
+    /// 1.7.2 (Android 3.7.6): the child's last check-ins, newest first (`CheckIns.maxKept`).
+    public var checkIns: [CheckIn] = []
 
     public init() {}
 
@@ -335,7 +342,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         case childName, limits, agreement, signals, requests, bonusMinutes, bonusDay, pauseUntil, bedtimeFrom
         case protection, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
-        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren
+        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren, checkIns
     }
 
     /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
@@ -372,6 +379,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         childDevice = v(.childDevice, ChildDeviceStatus())
         helloSentAt = v(.helloSentAt, 0)
         familyChildren = v(.familyChildren, -1)
+        checkIns = v(.checkIns, [])
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

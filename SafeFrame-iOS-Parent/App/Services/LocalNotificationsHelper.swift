@@ -36,11 +36,12 @@ enum Notifier {
     /// `name`: the child's name as the app shows it. `familyId`: set when this iPhone has several
     /// children, so a tap opens that child and the answer buttons answer in that child's family.
     static func post(for effects: [ParentEffect], state: ParentState, name: String, familyId: String?, now: Int64) {
-        func post(id: String, title: String, body: String, category: String?, info: [String: Any], level: UNNotificationInterruptionLevel) {
+        func post(id: String, title: String, body: String, category: String?, info: [String: Any], level: UNNotificationInterruptionLevel, at: Int64? = nil) {
             var info = info
             if let familyId { info[familyKey] = familyId }
             Notifier.post(id: familyId.map { "\($0)-\(id)" } ?? id, title: title, body: body, category: category, info: info,
-                          level: level, thread: familyId.map { "safeframe-\($0)" } ?? "safeframe")
+                          level: level, thread: familyId.map { "safeframe-\($0)" } ?? "safeframe",
+                          after: at.map { max(0, Double($0 - now) / 1000) } ?? 0)
         }
         for e in effects {
             switch e {
@@ -62,6 +63,11 @@ enum Notifier {
                 let body = s.category == .sos ? "Nyisd meg a SafeFrame-et a helyzetért." : "\(name) telefonján · \(Labels.severity(s.severity))"
                 post(id: "signal-\(s.id)", title: title, body: body, category: nil, info: [:],
                      level: s.severity == .high ? .timeSensitive : .active)
+            case .newCheckIn(let c):
+                // Quiet hours: iOS itself holds the notification until they end (07:00), no wake-up needed.
+                guard let at = state.notify.checkInNotifyAt(now: now) else { continue }
+                post(id: "checkin-\(c.id)", title: "\(name): " + [Labels.checkIn(c.kind), c.place].compactMap { $0 }.joined(separator: " · "),
+                     body: "\(Fmt.signalTime(c.atMillis)) · jelentkezés", category: nil, info: [:], level: .active, at: at)
             case .placesChanged(let entered, let left):
                 for p in entered { post(id: "place-in-\(p.id)-\(now)", title: "\(name) megérkezett", body: p.name, category: nil, info: [:], level: .active) }
                 for p in left { post(id: "place-out-\(p.id)-\(now)", title: "\(name) elindult", body: "Elhagyta: \(p.name)", category: nil, info: [:], level: .active) }
@@ -74,7 +80,7 @@ enum Notifier {
     }
 
     private static func post(id: String, title: String, body: String, category: String?, info: [String: Any],
-                             level: UNNotificationInterruptionLevel, thread: String) {
+                             level: UNNotificationInterruptionLevel, thread: String, after: TimeInterval = 0) {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
@@ -83,7 +89,8 @@ enum Notifier {
         c.threadIdentifier = thread
         if let category { c.categoryIdentifier = category }
         c.userInfo = info
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c,
+                                                                     trigger: after > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false) : nil))
     }
 
     static func clearRequest(_ id: Int64) {

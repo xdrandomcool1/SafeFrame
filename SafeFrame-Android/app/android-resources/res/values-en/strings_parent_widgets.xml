@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: the parent phone's location and week widgets, and the per-widget child choice.
+     English. Keys prefixed pwidget_. -->
+<resources>
+    <!-- Widget picker -->
+    <string name="pwidget_location_label">SafeFrame Parent – Location</string>
+    <string name="pwidget_location_description">Where your child is, since when, and the battery level</string>
+    <string name="pwidget_week_label">SafeFrame Parent – Weekly screen time</string>
+    <string name="pwidget_week_description">Screen time of the last seven days and today at a glance</string>
+
+    <!-- Location widget -->
+    <string name="pwidget_on_the_way">On the way</string>
+    <string name="pwidget_elsewhere">Elsewhere</string>
+    <string name="pwidget_no_location">No location yet</string>
+    <string name="pwidget_no_location_sub">Shows up once your child\'s phone shares it</string>
+    <string name="pwidget_since_today">since %1$s</string>
+    <string name="pwidget_since_yesterday">since yesterday %1$s</string>
+    <string name="pwidget_since_earlier">since %1$s</string>
+    <string name="pwidget_age_now">just now</string>
+    <string name="pwidget_age_min">%1$d min ago</string>
+    <string name="pwidget_age_hour">%1$d h ago</string>
+    <string name="pwidget_age_day">%1$d d ago</string>
+    <string name="pwidget_updated">updated %1$s</string>
+    <string name="pwidget_updated_now">Updated just now</string>
+    <string name="pwidget_stale">Old data · %1$s</string>
+    <string name="pwidget_battery">%1$d%%</string>
+    <string name="pwidget_battery_charging">⚡ %1$d%%</string>
+
+    <!-- Week widget -->
+    <string name="pwidget_week_title">Weekly screen time</string>
+    <string name="pwidget_today">today</string>
+    <string name="pwidget_today_unknown">Today: no data</string>
+    <string name="pwidget_week_no_data">No weekly data yet</string>
+    <string name="pwidget_limit_legend">limit: %1$s</string>
+
+    <!-- Per-widget child choice -->
+    <string name="pwidget_config_title">Which child?</string>
+    <string name="pwidget_config_subtitle">The widget shows this child. Change it any time: touch and hold the widget.</string>
+    <string name="pwidget_config_all">All children</string>
+    <string name="pwidget_config_all_sub">Every request and alert in one place</string>
+    <string name="pwidget_config_selected">The child you look at in the app</string>
+    <string name="pwidget_config_selected_sub">Follows the selected child</string>
+    <string name="pwidget_config_parent_only">You can set this on the parent\'s phone.</string>
+    <string name="pwidget_config_none">No child paired yet.</string>
+    <string name="pwidget_config_done">Done</string>
+
+    <!-- Static previews in the widget picker (example data, nobody real) -->
+    <string name="pwidget_preview_name">Anna</string>
+    <string name="pwidget_preview_place">School</string>
+    <string name="pwidget_preview_since">since 8:05 · updated 3 min ago</string>
+    <string name="pwidget_preview_battery">78%</string>
+    <string name="pwidget_preview_week_today">1 h 25 min · today</string>
+    <string name="pwidget_preview_week_line">A calm day</string>
+</resources>

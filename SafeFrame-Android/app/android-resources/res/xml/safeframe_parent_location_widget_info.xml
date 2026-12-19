@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6, parent phone: "Hol van?" 2×2 (place, since when, battery, freshness) and 4×2 (the same
+     over a small OpenStreetMap snapshot). Redrawn by SafeFrameWidget.updateAllNow after every sync
+     change; the periodic update is only a 30-minute safety net for the "x perce" age. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/pwidget_location_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/parent_location_widget_preview"
+    android:configure="com.childsafety.engine.widget.ParentWidgetConfigActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="100dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:maxResizeWidth="530dp"
+    android:maxResizeHeight="300dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />
