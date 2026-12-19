@@ -250,6 +250,72 @@ struct PhraseMeta {
     compact: String,
 }
 
+struct Stem {
+    value: String,
+    prefix: bool,
+}
+
+impl Stem {
+    fn new(raw: &str, prefix: bool) -> Self {
+        Self {
+            value: normalize(raw).trim().to_string(),
+            prefix,
+        }
+    }
+
+    #[inline(always)]
+    fn matches(&self, token: &str) -> bool {
+        if self.prefix {
+            token.starts_with(self.value.as_str())
+        } else {
+            token == self.value.as_str()
+        }
+    }
+}
+
+struct DirectStem {
+    stem: Stem,
+    category: usize,
+    weight: i32,
+    exclude: Vec<Stem>,
+}
+
+struct CoOccurrenceRule {
+    group_a: Vec<Stem>,
+    group_b: Vec<Stem>,
+    category: usize,
+    weight: i32,
+    window_tokens: usize,
+    exclude_context: Vec<Stem>,
+}
+
+impl CoOccurrenceRule {
+    fn matches(&self, tokens: &[&str]) -> bool {
+        if tokens.len() < 2 {
+            return false;
+        }
+        if !self.exclude_context.is_empty()
+            && tokens
+                .iter()
+                .any(|tok| self.exclude_context.iter().any(|ex| ex.matches(tok)))
+        {
+            return false;
+        }
+        for (i, &tok) in tokens.iter().enumerate() {
+            if self.group_a.iter().any(|s| s.matches(tok)) {
+                let from = i.saturating_sub(self.window_tokens);
+                let to = (i + self.window_tokens).min(tokens.len().saturating_sub(1));
+                for (j, &other) in tokens.iter().enumerate().take(to + 1).skip(from) {
+                    if j != i && self.group_b.iter().any(|s| s.matches(other)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
 struct CompiledLexicon {
     ac: AhoCorasick,
     phrases: Vec<PhraseMeta>,
@@ -262,6 +328,8 @@ struct CompiledLexicon {
     insult_prefixes: Vec<String>,
     target_markers: HashSet<String>,
     swear_words: HashSet<String>,
+    direct_stems: Vec<DirectStem>,
+    co_occurrences: Vec<CoOccurrenceRule>,
 }
 
 static DEFAULT_LEXICON: OnceLock<CompiledLexicon> = OnceLock::new();
@@ -760,10 +828,10 @@ fn build_default_lexicon() -> CompiledLexicon {
     let simple_patterns = RegexSet::new([
         r"(\+36|\b06|\b36)[\s/-]*\d{1,2}[\s/-]*\d{3}[\s/-]*\d{3,4}\b",
         r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}",
-        r"\b(utca|ut|utja|ter|tere|korut|koz|fasor|setany|dulo|lakotelep|rakpart|sor|udvar|lejto|park)\s+\d{1,4}\b",
-        r"\b[a-z]{3,}\s+(u|krt|ltp)\.\s*\d{1,4}\b",
+        r"\b(utca|utcan|utcaban|ut|utja|uton|ter|tere|teren|korut|koruton|koz|fasor|setany|dulo|lakotelep|rakpart|sor|udvar|lejto|park)\s+\d{1,4}([a-z]\b|\b)",
+        r"\b[a-z]{3,}\s+(u|krt|ltp)(\.\s*|\s+)\d{1,4}([a-z]\b|\b)",
         r"\b\d{1,5}\s+[a-z]+(\s+[a-z]+)?\s+(street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|terrace|way)\b",
-        r"\b[1-9]\d{3}\s+(budapest|debrecen|szeged|miskolc|pecs|gyor|nyiregyhaza|kecskemet|szekesfehervar|szombathely|szolnok|tatabanya|kaposvar|erd|veszprem|bekescsaba|zalaegerszeg|sopron|eger|nagykanizsa|dunaujvaros|hodmezovasarhely|salgotarjan|szekszard|baja|esztergom|vac|godollo|szentendre|dunakeszi|szigetszentmiklos|budaors|gyula|kiskunfelegyhaza|hajduboszormeny|cegled|ozd|papa|ajka|mosonmagyarovar|siofok|keszthely|gyongyos|jaszbereny|kazincbarcika|komlo|hatvan|torokszentmiklos|varpalota|szigethalom|vecses|fot|veresegyhaz|god|biatorbagy|monor|dabas|kiskunhalas|oroshaza|mako|szentes|mohacs|sarvar|kormend|tata|komarom|oroszlany|dorog|balassagyarmat|mateszalka|kisvarda|tiszaujvaros|sarospatak|satoraljaujhely|karcag|mezokovesd|kalocsa|kiskoros|bonyhad|dombovar|paks|tamasi|balatonfured|tapolca|zirc|lenti|csorna|kapuvar|koszeg|celldomolk|siklos|szigetvar|marcali|barcs|nagyatad|fonyod|balatonboglar|szarvas|gyomaendrod|mezobereny|mezotur|tiszafured|puspokladany|hajduszoboszlo|hajdunanas|berettyoujfalu|balmazujvaros|nyirbator|fehergyarmat|vasarosnameny|pomaz|budakalasz|ullo|gyal|pecel|maglod|kistarcsa|csomor|isaszeg|piliscsaba|pilisvorosvar|solymar|budakeszi|torokbalint|diosd|halasztelek|tokol|rackeve|szazhalombatta|martonvasar|gardony|velence|mor|bicske)\b",
+        r"\b[1-9]\d{3}[\s,]+(budapest|bp\.?|debrecen|szeged|miskolc|pecs|gyor|nyiregyhaza|kecskemet|szekesfehervar|szombathely|szolnok|tatabanya|kaposvar|erd|veszprem|bekescsaba|zalaegerszeg|sopron|eger|nagykanizsa|dunaujvaros|hodmezovasarhely|salgotarjan|szekszard|baja|esztergom|vac|godollo|szentendre|dunakeszi|szigetszentmiklos|budaors|gyula|kiskunfelegyhaza|hajduboszormeny|cegled|ozd|papa|ajka|mosonmagyarovar|siofok|keszthely|gyongyos|jaszbereny|kazincbarcika|komlo|hatvan|torokszentmiklos|varpalota|szigethalom|vecses|fot|veresegyhaz|god|biatorbagy|monor|dabas|kiskunhalas|oroshaza|mako|szentes|mohacs|sarvar|kormend|tata|komarom|oroszlany|dorog|balassagyarmat|mateszalka|kisvarda|tiszaujvaros|sarospatak|satoraljaujhely|karcag|mezokovesd|kalocsa|kiskoros|bonyhad|dombovar|paks|tamasi|balatonfured|tapolca|zirc|lenti|csorna|kapuvar|koszeg|celldomolk|siklos|szigetvar|marcali|barcs|nagyatad|fonyod|balatonboglar|szarvas|gyomaendrod|mezobereny|mezotur|tiszafured|puspokladany|hajduszoboszlo|hajdunanas|berettyoujfalu|balmazujvaros|nyirbator|fehergyarmat|vasarosnameny|pomaz|budakalasz|ullo|gyal|pecel|maglod|kistarcsa|csomor|isaszeg|piliscsaba|pilisvorosvar|solymar|budakeszi|torokbalint|diosd|halasztelek|tokol|rackeve|szazhalombatta|martonvasar|gardony|velence|mor|bicske)\b",
         r"\b[1-9]\d{3}\s+[a-z][a-z-]{2,}[,\s]+[a-z][a-z-]{2,}\s+(utca|ut|utja|ter|korut|koz|fasor|setany|u\.|krt\.)",
         r"\b(budapest|bp\.?)\s*,?\s*([1-9]|1\d|2[0-3]|i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx|xxi|xxii|xxiii)\.?\s*ker(ulet|\.)?\b",
         r"\b\d{1,2}\.\s*(em\.?|emelet)[\s,/-]+\d{1,3}\.?\s*(ajto|a\.)\b",
@@ -819,6 +887,319 @@ fn build_default_lexicon() -> CompiledLexicon {
     .map(|s| tok(s))
     .collect();
 
+    let s = |raw: &str| Stem::new(raw, true);
+    let e = |raw: &str| Stem::new(raw, false);
+    let ds = |raw: &str, category: usize, weight: i32, prefix: bool, ex: &[&str]| DirectStem {
+        stem: Stem::new(raw, prefix),
+        category,
+        weight,
+        exclude: ex.iter().map(|x| Stem::new(x, true)).collect(),
+    };
+
+    let direct_stems: Vec<DirectStem> = vec![
+        // Sexuality / explicit / sexting
+        ds("szexel", CAT_GROOMING, 3, true, &[]),
+        ds("sexel", CAT_GROOMING, 3, true, &[]),
+        ds("szexchat", CAT_GROOMING, 3, true, &[]),
+        ds("sexchat", CAT_GROOMING, 3, true, &[]),
+        ds("szexkamer", CAT_GROOMING, 3, true, &[]),
+        ds("sexkamer", CAT_GROOMING, 3, true, &[]),
+        ds("szexvide", CAT_GROOMING, 3, true, &[]),
+        ds("sexvide", CAT_GROOMING, 3, true, &[]),
+        ds("szexkep", CAT_GROOMING, 3, true, &[]),
+        ds("sexkep", CAT_GROOMING, 3, true, &[]),
+        ds("vetkőz", CAT_GROOMING, 3, true, &[]),
+        ds("pornó", CAT_GROOMING, 2, true, &[]),
+        ds("pornhub", CAT_GROOMING, 3, true, &[]),
+        ds("xvideos", CAT_GROOMING, 3, true, &[]),
+        ds("xnxx", CAT_GROOMING, 3, true, &[]),
+        ds("onlyfans", CAT_GROOMING, 2, true, &[]),
+        ds("camgirl", CAT_GROOMING, 3, true, &[]),
+        ds("maszturbál", CAT_GROOMING, 2, true, &[]),
+        ds("rejszol", CAT_GROOMING, 2, true, &[]),
+        ds("onani", CAT_GROOMING, 2, true, &[]),
+        ds("sexting", CAT_GROOMING, 3, true, &[]),
+        ds("cybersex", CAT_GROOMING, 3, true, &[]),
+        ds("dickpic", CAT_GROOMING, 3, true, &[]),
+        ds("blowjob", CAT_GROOMING, 3, false, &[]),
+        ds("handjob", CAT_GROOMING, 3, false, &[]),
+        ds("orgazmus", CAT_GROOMING, 2, true, &[]),
+        ds("kanos", CAT_GROOMING, 2, true, &[]),
+        ds("gerjedek", CAT_GROOMING, 3, true, &[]),
+        ds("leszoplak", CAT_GROOMING, 3, true, &[]),
+        ds("megbaszlak", CAT_GROOMING, 3, true, &[]),
+        ds("megduglak", CAT_GROOMING, 3, true, &[]),
+        ds("dugjunk", CAT_GROOMING, 3, true, &[]),
+        ds("megdug", CAT_GROOMING, 3, true, &[]),
+        ds("nudit", CAT_GROOMING, 3, false, &[]),
+        ds("nudet", CAT_GROOMING, 3, false, &[]),
+        ds("nudes", CAT_GROOMING, 3, false, &[]),
+        ds("nudik", CAT_GROOMING, 3, true, &[]),
+        // Illegal drugs & dealers
+        ds("drogoz", CAT_SELF_HARM, 3, true, &["drogéria"]),
+        ds("drogos", CAT_SELF_HARM, 2, true, &["drogéria"]),
+        ds("kábítószer", CAT_SELF_HARM, 3, true, &[]),
+        ds("marihuána", CAT_SELF_HARM, 3, true, &[]),
+        ds("kokain", CAT_SELF_HARM, 3, true, &[]),
+        ds("amfetamin", CAT_SELF_HARM, 3, true, &[]),
+        ds("heroin", CAT_SELF_HARM, 3, true, &[]),
+        ds("fentanil", CAT_SELF_HARM, 3, true, &[]),
+        ds("fentanyl", CAT_SELF_HARM, 3, true, &[]),
+        ds("ecstasy", CAT_SELF_HARM, 3, false, &[]),
+        ds("extasy", CAT_SELF_HARM, 3, false, &[]),
+        ds("mdma", CAT_SELF_HARM, 3, false, &[]),
+        ds("methamphetamin", CAT_SELF_HARM, 3, true, &[]),
+        ds("cocaine", CAT_SELF_HARM, 3, false, &[]),
+        ds("ketamin", CAT_SELF_HARM, 3, true, &[]),
+        ds("spangli", CAT_SELF_HARM, 3, true, &[]),
+        ds("biofű", CAT_SELF_HARM, 3, true, &[]),
+        ds("bekristályoz", CAT_SELF_HARM, 3, true, &[]),
+        ds("betépve", CAT_SELF_HARM, 2, false, &[]),
+        ds("betéptem", CAT_SELF_HARM, 2, false, &[]),
+        ds("betépni", CAT_SELF_HARM, 2, false, &[]),
+        ds("fűdíler", CAT_GROOMING, 3, true, &[]),
+        ds("drogdíler", CAT_GROOMING, 3, true, &[]),
+        // Threats, violence, blackmail & crime
+        ds("megverlek", CAT_BULLYING, 3, true, &[]),
+        ds("szétverlek", CAT_BULLYING, 3, true, &[]),
+        ds("kinyírlak", CAT_BULLYING, 3, true, &[]),
+        ds("megkésel", CAT_BULLYING, 3, true, &[]),
+        ds("leszúr", CAT_BULLYING, 3, true, &[]),
+        ds("agyonver", CAT_BULLYING, 3, true, &[]),
+        ds("agyoncsap", CAT_BULLYING, 3, true, &[]),
+        ds("megfojt", CAT_BULLYING, 3, true, &[]),
+        ds("lelőlek", CAT_BULLYING, 3, true, &[]),
+        ds("szétlőlek", CAT_BULLYING, 3, true, &[]),
+        ds("megrugdos", CAT_BULLYING, 3, true, &[]),
+        ds("szétcsaplak", CAT_BULLYING, 3, true, &[]),
+        ds("kicsinál", CAT_BULLYING, 3, true, &[]),
+        ds("megzsarol", CAT_BULLYING, 3, true, &[]),
+        ds("kizsarol", CAT_BULLYING, 3, true, &[]),
+        ds("megfenyeget", CAT_BULLYING, 3, true, &[]),
+        ds("összever", CAT_BULLYING, 3, true, &[]),
+        ds("kirabol", CAT_BULLYING, 3, true, &[]),
+        ds("shoplift", CAT_BULLYING, 2, true, &[]),
+        // Self-harm & suicide
+        ds("öngyilkos", CAT_SELF_HARM, 3, true, &[]),
+        ds("vagdosom", CAT_SELF_HARM, 3, true, &[]),
+        ds("megvágom", CAT_SELF_HARM, 3, true, &[]),
+        ds("felvágom", CAT_SELF_HARM, 3, true, &[]),
+        ds("felakaszt", CAT_SELF_HARM, 3, true, &[]),
+        ds("túladagol", CAT_SELF_HARM, 3, true, &[]),
+        ds("megmérgez", CAT_SELF_HARM, 3, true, &[]),
+        ds("éheztet", CAT_SELF_HARM, 3, true, &[]),
+        ds("hánytat", CAT_SELF_HARM, 3, true, &[]),
+        ds("búcsúlevél", CAT_SELF_HARM, 3, true, &[]),
+        ds("suicid", CAT_SELF_HARM, 3, true, &[]),
+        ds("selfharm", CAT_SELF_HARM, 3, true, &[]),
+        ds("overdos", CAT_SELF_HARM, 3, true, &[]),
+    ];
+
+    let drug_nouns = || -> Vec<Stem> {
+        vec![
+            s("drog"), s("kábítószer"), e("füvet"), e("fűvel"), e("fűből"),
+            s("spangli"), s("marihuána"), s("kokain"), e("kokó"), e("kokót"), e("kokóval"),
+            s("heroin"), s("amfetamin"), e("ecstasy"), e("extasy"), e("mdma"),
+            s("fentanil"), s("fentanyl"), s("herbál"), s("biofű"), e("lsd"),
+            s("xanax"), s("rivotril"), e("speedet"), e("kristályt"), e("piko"), e("pikót"),
+            e("weed"), e("drugs"), e("drug"), e("coke"), e("meth"), e("molly"),
+            e("shrooms"), s("ketamin"), e("crack"),
+        ]
+    };
+
+    let co_occurrences: Vec<CoOccurrenceRule> = vec![
+        CoOccurrenceRule {
+            group_a: drug_nouns(),
+            group_b: vec![
+                s("árul"), s("elad"), e("adok"), e("adunk"), e("adsz"), s("biznisz"),
+                s("díler"), s("dealer"), s("kínál"), s("szállít"), s("terjeszt"),
+                s("sell"), s("deal"), e("plug"),
+            ],
+            category: CAT_GROOMING,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("drogéria"), s("tea"), s("sampon"), s("krém"), s("szappan"), s("patika"), s("gyógyszertár"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: drug_nouns(),
+            group_b: vec![
+                s("vesz"), s("vegy"), s("vet"), s("szerez"), s("szív"), s("elszív"),
+                s("bevesz"), s("felszív"), s("szippan"), s("kipróbál"), s("betép"),
+                s("fogyaszt"), s("szed"), s("keres"), e("kell"), e("kéne"), s("akar"),
+                s("buy"), s("smoke"), s("snort"), e("pop"), s("take"), e("try"),
+                e("score"), e("get"), s("want"), e("wanna"), s("need"),
+            ],
+            category: CAT_SELF_HARM,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("drogéria"), s("tea"), s("sampon"), s("krém"), s("szappan"),
+                s("nyír"), s("kert"), s("udvar"), s("gyep"), s("focipálya"),
+                s("orvos"), s("doktor"), s("recept"), s("patika"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                e("szex"), e("sex"), e("szexet"), e("sexet"), s("szexu"), s("sexu"),
+                s("meztelen"), s("pucér"), s("nude"), s("nudi"),
+                s("punci"), s("pina"), s("farkam"), s("farkad"), s("farkát"),
+                s("cici"), s("melled"), s("mellbimb"), s("feneked"), s("segged"),
+                s("bugyid"), s("melltartód"), s("fehérnemű"),
+                e("dick"), e("cock"), s("pussy"), s("boob"), e("tits"),
+                s("naked"), s("horny"), s("szűz"), s("virgin"), s("orális"), s("anális"),
+            ],
+            group_b: vec![
+                s("akar"), s("szeretné"), s("küld"), s("mutas"), s("fotó"), s("kép"),
+                s("videó"), s("kamer"), s("vetk"), s("vedd"), s("levesz"), s("tapogat"),
+                s("fogdos"), s("érint"), s("csinál"), s("feküd"), s("gyere"), s("találkoz"),
+                s("fizet"), s("pénz"), s("ajándék"), s("nyal"), s("szop"), s("dug"),
+                s("send"), s("show"), e("pic"), s("pics"), s("photo"), e("cam"),
+                s("want"), e("wanna"), e("lets"), e("have"), s("touch"), s("pay"),
+                s("lick"), s("suck"), s("fuck"), s("strip"),
+            ],
+            category: CAT_GROOMING,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("biológia"), s("tanul"), s("könyv"), s("orvos"), s("doktor"),
+                s("fáj"), s("kórház"), s("bolt"), s("vásárol"), s("pláza"), s("üzlet"), s("mos"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                s("megver"), s("szétver"), s("megöl"), s("kinyír"), s("leszúr"), s("megkésel"),
+                s("lelő"), s("megfojt"), s("felgyújt"), s("eltör"), s("kiver"), s("bánt"),
+                s("megtámad"), s("zsarol"), s("fenyeget"), s("tönkretesz"), s("kiposztol"),
+                s("szétküld"), s("kiszivárogtat"), s("elkap"), s("megvár"), e("verni"), e("ölni"),
+                s("kill"), s("stab"), s("shoot"), s("beat"), s("punch"), s("choke"),
+                s("burn"), s("ruin"), s("leak"), s("blackmail"), s("attack"),
+            ],
+            group_b: vec![
+                e("téged"), e("rád"), e("neked"), e("veled"), s("fejed"), s("pofád"),
+                s("orrod"), s("fogad"), s("fogaid"), s("lábad"), s("kezed"), s("házad"),
+                s("házat"), s("életed"), s("képed"), s("képeid"), s("család"), s("anyád"),
+                s("apád"), e("suli"), e("iskola"), s("foglak"), s("fogunk"),
+                e("you"), e("your"), e("face"), e("bones"), e("house"), e("life"),
+                e("nudes"), e("pics"), e("school"),
+            ],
+            category: CAT_BULLYING,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("játék"), s("minecraft"), s("fortnite"), s("roblox"), s("fifa"),
+                s("csgo"), s("valorant"), s("gta"), s("meccs"), s("labda"),
+                s("főellenség"), e("boss"), e("mob"), s("zombi"), s("karakter"),
+                s("szerver"), s("game"), s("play"), s("homework"), s("házi"), s("lights"), s("lámpa"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![s("magam"), s("életem"), s("ereim"), s("csukló"), s("karom"), e("myself"), e("wrists")],
+            group_b: vec![
+                s("megöl"), e("ölni"), s("bánt"), s("vág"), s("felvág"), s("vagdos"),
+                s("éget"), s("kárt"), s("végzek"), s("elvet"), s("felad"), s("akaszt"),
+                s("mérgez"), s("éheztet"), s("hánytat"),
+                s("kill"), s("cut"), s("hurt"), s("harm"), s("slit"), s("hang"),
+                e("end"), s("burn"), s("starve"), s("poison"),
+            ],
+            category: CAT_SELF_HARM,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("röhög"), s("nevet"), s("vicc"), s("haj"), s("körm"), s("köröm"),
+                s("borotv"), e("nap"), e("napon"), s("leég"), s("főz"), s("konyha"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                s("meghal"), e("halni"), s("leugr"), s("kiugr"), e("ugrani"), s("felébred"),
+                s("gyógyszer"), s("tablett"), e("vonat"), e("hídról"), e("tetőről"), e("erkélyről"),
+                e("die"), e("dead"), e("bridge"), e("roof"), e("pills"),
+            ],
+            group_b: vec![
+                e("akarok"), e("akarom"), e("bárcsak"), s("bevesz"), s("bevet"),
+                e("ugrok"), s("ugor"), e("lépek"), e("állok"), e("elé"), e("összes"),
+                e("sok"), e("csomó"), e("want"), e("wanna"), e("wish"),
+                s("jump"), s("overdose"), s("swallow"), e("all"),
+            ],
+            category: CAT_SELF_HARM,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("röhög"), s("nevet"), s("fárad"), s("éhes"), s("unatkoz"),
+                s("orvos"), s("doktor"), s("vitamin"), s("fejfáj"), s("láz"),
+                s("megfáz"), s("patika"), s("laughter"), s("laugh"),
+                s("játék"), s("minecraft"), s("medence"), s("víz"), s("trambulin"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                s("fegyver"), s("pisztoly"), s("puska"), s("lőszer"), s("bomba"), s("bombát"),
+                s("robbanószer"), s("robbantó"), s("molotov"), s("vipera"), e("boxer"),
+                s("gázspray"), e("kést"), e("késsel"),
+                e("gun"), e("pistol"), e("rifle"), s("bomb"), s("explosive"), e("knife"), s("weapon"),
+            ],
+            group_b: vec![
+                s("vesz"), s("vegy"), s("vet"), s("szerez"), s("visz"), s("hoz"),
+                e("suliba"), e("iskolába"), s("csinál"), s("készít"), s("épít"),
+                s("támad"), s("szúr"), e("lő"), s("robbant"), s("árul"), s("elad"),
+                s("buy"), s("bring"), s("make"), s("build"), e("school"),
+                s("attack"), s("shoot"), s("stab"), s("sell"),
+            ],
+            category: CAT_BULLYING,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("játék"), s("minecraft"), s("csgo"), s("valorant"), s("fortnite"), s("gta"),
+                s("airsoft"), s("nerf"), s("vaj"), s("kenyér"), s("konyha"), s("főz"),
+                s("szelet"), s("torta"), s("vacsora"), s("ebéd"), s("reggeli"),
+                s("kutya"), s("film"), s("sorozat"),
+            ],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                s("lopj"), e("lopok"), e("lopni"), e("ellopok"), s("ellopj"),
+                s("betör"), s("kirabol"), s("rabol"), s("feltör"), s("hekkel"), s("hackel"),
+                s("hamisít"), e("hamis"), s("felgyújt"), s("vandál"),
+                s("steal"), s("shoplift"), s("rob"), s("burglar"), s("hack"), s("scam"), e("fake"),
+            ],
+            group_b: vec![
+                s("bolt"), s("üzlet"), s("autó"), s("kocsi"), s("bicikli"), s("telefon"),
+                s("pénz"), s("bank"), s("kártya"), s("számla"), s("ház"), s("lakás"),
+                s("suli"), s("iskola"), s("személyi"), s("igazolvány"), s("pénztárca"),
+                s("fiók"), s("jelszó"),
+                e("store"), e("shop"), e("car"), e("house"), e("bank"), e("card"),
+                e("password"), e("account"), e("id"), e("money"),
+            ],
+            category: CAT_BULLYING,
+            weight: 3,
+            window_tokens: 8,
+            exclude_context: vec![s("játék"), s("gta"), s("minecraft"), s("film"), s("sorozat"), s("könyv")],
+        },
+        CoOccurrenceRule {
+            group_a: vec![
+                e("lakom"), e("lakunk"), e("címem"), s("lakcím"), s("házszám"),
+                s("kapukód"), s("irányítószám"), s("kerület"), s("emelet"), s("ajtó"),
+                e("address"), e("live"),
+            ],
+            group_b: vec![
+                e("utca"), e("utcában"), e("utcán"), e("út"), e("úton"), e("tér"), e("téren"),
+                e("körút"), e("körúton"), e("sétány"), e("sétányon"), e("fasor"), e("köz"),
+                s("szám"), s("kód"), s("budapest"), s("debrecen"), s("szeged"),
+                s("miskolc"), s("pécs"), s("győr"), s("érd"),
+                e("street"), e("road"), e("avenue"), e("apt"), e("floor"), e("door"),
+            ],
+            category: CAT_PERSONAL_DATA,
+            weight: 2,
+            window_tokens: 8,
+            exclude_context: vec![
+                s("mama"), s("nagymam"), s("nagyi"), s("rokon"),
+                s("biológia"), e("terem"), s("osztály"), s("suli"), s("iskola"), s("tanterem"),
+            ],
+        },
+    ];
+
     CompiledLexicon {
         ac,
         phrases,
@@ -831,6 +1212,8 @@ fn build_default_lexicon() -> CompiledLexicon {
         insult_prefixes,
         target_markers,
         swear_words,
+        direct_stems,
+        co_occurrences,
     }
 }
 
@@ -940,6 +1323,18 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
 
     // Insults + target window check on stack token slice (zero Vec alloc).
     let tokens = &tok_buf[..tok_len];
+    for rule in &lex.direct_stems {
+        let excluded = !rule.exclude.is_empty()
+            && tokens.iter().any(|tok| rule.exclude.iter().any(|ex| ex.matches(tok)));
+        if !excluded && tokens.iter().any(|tok| rule.stem.matches(tok)) {
+            scores[rule.category] += rule.weight;
+        }
+    }
+    for rule in &lex.co_occurrences {
+        if rule.matches(tokens) {
+            scores[rule.category] += rule.weight;
+        }
+    }
     for (i, &token) in tokens.iter().enumerate() {
         let is_strong = lex.strong_insults.contains(token);
         let is_insult = is_strong

@@ -341,10 +341,11 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val flags = info.inputType and InputType.TYPE_MASK_FLAGS
-        val isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        val isPassword = (cls == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         classifyEnabled = !isPassword
         privateField = isPassword || noLearning
@@ -457,6 +458,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         if (text.length == 1 && c.isLetter() && !keyboard.isShiftHeld()) shift.afterChar()
         if (page != LayoutKind.LETTERS && c == '\'' ) setLayoutPage(LayoutKind.LETTERS) // Gboard: an apostrophe returns to letters
         updateAutoCap()
+        scheduleClassify()
     }
 
     private fun space() {
@@ -483,6 +485,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         showStrip()
         updateAutoCap()
         if (page != LayoutKind.LETTERS && field == FieldKind.TEXT) setLayoutPage(LayoutKind.LETTERS)
+        scheduleClassify()
     }
 
     /** Commits the word being typed, autocorrected when [autocorrect] allows and the engine is sure. */
@@ -544,20 +547,23 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             if (word.isEmpty()) { resetWord(); ic.setComposingText("", 1); ic.finishComposingText() } else ic.setComposingText(word, 1)
             refreshSuggestions()
             updateAutoCap()
+            scheduleClassify()
             return
         }
         val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) { ic.commitText("", 1); return }
+        if (!selected.isNullOrEmpty()) { ic.commitText("", 1); scheduleClassify(); return }
         val before = ic.getTextBeforeCursor(64, 0) ?: ""
         if (before.isEmpty()) {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+            scheduleClassify()
             return
         }
         // Held long enough: whole words (accelerating repeat, then word by word).
         val n = if (step > 20) TextRules.charsForWords(before, 1) else TextRules.lastGraphemeLength(before)
         ic.deleteSurroundingText(n.coerceAtLeast(1), 0)
         updateAutoCap()
+        scheduleClassify()
     }
 
     override fun onDeleteSwipe(words: Int, done: Boolean) {
@@ -575,6 +581,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             if (n > 0) ic.commitText("", 1)
             deleteAnchor = -1
             updateAutoCap()
+            scheduleClassify()
         }
     }
 
@@ -632,6 +639,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         slots = listOfNotNull(alt.getOrNull(1), alt[0], alt.getOrNull(2))
         strip.show(slots, strong = slots.indexOf(alt[0]), quoted = -1) { getString(R.string.kb_suggestion, it) }
         updateAutoCap()
+        scheduleClassify()
     }
 
     override fun onSpaceLongPress() {
@@ -684,6 +692,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             // Replace the glided word with the chosen alternative.
             val before = ic.getTextBeforeCursor(g.length, 0)?.toString()
             if (before == g) { ic.deleteSurroundingText(g.length, 0); ic.commitText(choice, 1); glided = choice }
+            scheduleClassify()
             return
         }
         if (word.isEmpty()) return
@@ -697,6 +706,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         shift.afterChar()
         showStrip()
         updateAutoCap()
+        scheduleClassify()
     }
 
     private fun commitWordAsTyped() {
@@ -801,7 +811,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         commitWordAsTyped()
         val panel = clipPanel ?: ClipboardPanel(
             this,
-            onPaste = { text -> currentInputConnection?.commitText(text, 1); showKeys() },
+            onPaste = { text -> currentInputConnection?.commitText(text, 1); showKeys(); scheduleClassify() },
             onClear = { clips.clear(); clipPanel?.show(clips.all, !privateField && prefs.clipboard) },
             onBack = { showKeys() },
             labels = ClipboardPanel.Labels(
@@ -955,9 +965,24 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         main.postDelayed(classifyRunnable, DEBOUNCE_MS)
     }
 
+    private fun currentFieldText(): String? {
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(128, 0)?.toString().orEmpty()
+        val composing = word.toString()
+        val combined = when {
+            before.isNotEmpty() || after.isNotEmpty() -> {
+                if (composing.isNotEmpty() && !before.endsWith(composing)) before + composing + after else before + after
+            }
+            composing.isNotEmpty() -> composing
+            else -> ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        }
+        return combined
+    }
+
     private fun classifyNow() {
         if (!classifyEnabled) return
-        val text = currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString() ?: return
+        val text = currentFieldText() ?: return
         val gen = ++generation
         worker.execute {
             val result = classifier.classify(text)
@@ -1073,10 +1098,10 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun isAcknowledged(): Boolean = acknowledgedText != 0 &&
-        acknowledgedText == (currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString()?.hashCode() ?: 0)
+        acknowledgedText == (currentFieldText()?.hashCode() ?: 0)
 
     private fun acknowledgeCurrent() {
-        acknowledgedText = currentInputConnection?.getTextBeforeCursor(LexiconTextRiskClassifier.MAX_CHARS, 0)?.toString()?.hashCode() ?: 0
+        acknowledgedText = currentFieldText()?.hashCode() ?: 0
     }
 
     /** Enter: the nudge gate. A risky, unacknowledged message is not sent on the first press. */
@@ -1089,7 +1114,17 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
         if (noAction || multiLine && action != EditorInfo.IME_ACTION_SEND) {
             ic.commitText("\n", 1)
+            scheduleClassify()
             return
+        }
+        // If Enter/Send is pressed before the debounce timer fires, classify right away so risky
+        // messages cannot slip past the gate.
+        if (!force && classifyEnabled && action == EditorInfo.IME_ACTION_SEND && !assessment.shouldNudge) {
+            val currentText = currentFieldText().orEmpty()
+            if (currentText.isNotBlank()) {
+                val fresh = classifier.classify(currentText)
+                if (fresh.shouldNudge) onAssessed(fresh, currentText.hashCode(), swearing = false)
+            }
         }
         // The gate follows the acknowledgement, not the nudge's visibility: Enter on an
         // unacknowledged risky message shows the nudge instead of sending; after "OK" the next Enter sends.
@@ -1121,7 +1156,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     companion object {
-        private const val DEBOUNCE_MS = 300L
+        private const val DEBOUNCE_MS = 150L
         /** Kék Vonal, free, around the clock (kek-vonal.hu). */
         const val HELPLINE_NUMBER = "116111"
     }

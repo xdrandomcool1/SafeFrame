@@ -14,8 +14,59 @@ class RiskLexicon(
     insultPrefixes: List<String>,
     strongInsults: List<String> = emptyList(),
     targetMarkers: List<String>,
-    swearWords: List<String> = emptyList()
+    swearWords: List<String> = emptyList(),
+    val directStems: List<DirectStem> = emptyList(),
+    val coOccurrences: List<CoOccurrenceRule> = emptyList()
 ) {
+    /** Token matcher normalized through [TextNormalizer.normalize]; supports exact or prefix stems. */
+    class Stem(raw: String, val prefix: Boolean = true) {
+        val value: String = TextNormalizer.normalize(raw).trim()
+        fun matches(token: String): Boolean =
+            if (prefix) token.startsWith(value) else token == value
+    }
+
+    /** Standalone high-confidence word stem (inflection-tolerant, e.g. "sexel*" -> "sexelni"). */
+    class DirectStem(
+        raw: String,
+        val category: RiskCategory,
+        val weight: Int,
+        prefix: Boolean = true,
+        excludeContext: List<String> = emptyList()
+    ) {
+        val stem = Stem(raw, prefix)
+        val exclude: List<Stem> = excludeContext.map { Stem(it, prefix = true) }
+    }
+
+    /**
+     * Order-independent, inflection-tolerant co-occurrence rule: fires when a token matching
+     * [groupA] and a distinct token matching [groupB] appear within [windowTokens] words, unless
+     * any token in the sentence matches [excludeContext].
+     */
+    class CoOccurrenceRule(
+        val groupA: List<Stem>,
+        val groupB: List<Stem>,
+        val category: RiskCategory,
+        val weight: Int,
+        val windowTokens: Int = 8,
+        val excludeContext: List<Stem> = emptyList()
+    ) {
+        fun matches(tokens: List<String>): Boolean {
+            if (tokens.size < 2) return false
+            if (excludeContext.isNotEmpty() && tokens.any { tok -> excludeContext.any { it.matches(tok) } }) {
+                return false
+            }
+            for (i in tokens.indices) {
+                if (groupA.any { it.matches(tokens[i]) }) {
+                    val from = maxOf(0, i - windowTokens)
+                    val to = minOf(tokens.lastIndex, i + windowTokens)
+                    for (j in from..to) {
+                        if (j != i && groupB.any { it.matches(tokens[j]) }) return true
+                    }
+                }
+            }
+            return false
+        }
+    }
     class Phrase(
         raw: String,
         val category: RiskCategory,
@@ -86,7 +137,9 @@ class RiskLexicon(
             targetMarkers = listOf(
                 "te", "vagy", "vagytok", "téged", "rád", "titeket", "you", "you're", "youre", "ur", "u", "ure"
             ),
-            swearWords = listOf("kurva", "geci", "fasz", "faszfej", "balfasz", "seggfej", "köcsög", "pöcs")
+            swearWords = listOf("kurva", "geci", "fasz", "faszfej", "balfasz", "seggfej", "köcsög", "pöcs"),
+            directStems = SafetyLexiconLibrary.allDirectStems,
+            coOccurrences = SafetyLexiconLibrary.allCoOccurrences
         )
     }
 }

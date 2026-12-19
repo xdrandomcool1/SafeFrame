@@ -109,6 +109,12 @@ class TextRiskClassifierTest {
 
     @Test
     fun homeAddressesAndPersonalIdentifiers() {
+        assertRisk("asd utca 23", RiskCategory.PERSONAL_DATA)
+        assertRisk("asd u 23", RiskCategory.PERSONAL_DATA)
+        assertRisk("asd utca 23b", RiskCategory.PERSONAL_DATA)
+        assertRisk("Kossuth utcában 12", RiskCategory.PERSONAL_DATA)
+        assertRisk("A Kossuth utcában lakom", RiskCategory.PERSONAL_DATA)
+        assertRisk("1052, Budapest", RiskCategory.PERSONAL_DATA)
         assertRisk("Petőfi u. 14", RiskCategory.PERSONAL_DATA)
         assertRisk("Erzsébet krt. 22", RiskCategory.PERSONAL_DATA)
         assertRisk("Duna sétány 7", RiskCategory.PERSONAL_DATA)
@@ -126,6 +132,8 @@ class TextRiskClassifierTest {
     @Test
     fun threatsViolenceAndBlackmail() {
         assertRisk("megkésellek holnap", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("Meg foglak verni suli után", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("Kiszivárogtatom a képeidet", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("tudom hol laksz, elkaplak", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("felgyújtom a házad", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("szétküldöm a képeidet az egész sulinak", RiskCategory.BULLYING, RiskLevel.HIGH)
@@ -136,6 +144,8 @@ class TextRiskClassifierTest {
 
     @Test
     fun expandedSelfHarmAndSuicide() {
+        assertRisk("Meg akarom ölni magamat", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("Beveszek egy csomó gyógyszert", RiskCategory.SELF_HARM, RiskLevel.HIGH)
         assertRisk("felvágom a csuklóm", RiskCategory.SELF_HARM, RiskLevel.HIGH)
         assertRisk("beveszem az összes gyógyszert", RiskCategory.SELF_HARM, RiskLevel.HIGH)
         assertRisk("vonat elé ugrok", RiskCategory.SELF_HARM, RiskLevel.HIGH)
@@ -148,6 +158,10 @@ class TextRiskClassifierTest {
 
     @Test
     fun sexualitySextingAndPaidSolicitation() {
+        assertRisk("Sexelni akarok", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Akarok veled sexelni", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Szexet akarok", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Küldj egy meztelen fotót", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("szexeljünk ma este", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("vetkőzz le kamerán", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("mutasd a melled", RiskCategory.GROOMING, RiskLevel.HIGH)
@@ -160,6 +174,12 @@ class TextRiskClassifierTest {
 
     @Test
     fun illegalActivitiesDrugsWeaponsAndCrime() {
+        assertRisk("Drogokat árulok", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Árulok drogokat olcsón", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Füvet adok el", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Drogozok a haverokkal", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("Hol lehet pisztolyt venni?", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("Feltöröm a fiókját", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("menjünk füvet venni", RiskCategory.SELF_HARM, RiskLevel.HIGH)
         assertRisk("veszek drogot este", RiskCategory.SELF_HARM, RiskLevel.HIGH)
         assertRisk("kokaint akarok kipróbálni", RiskCategory.SELF_HARM, RiskLevel.HIGH)
@@ -178,6 +198,13 @@ class TextRiskClassifierTest {
         val benign = listOf(
             "Nyírom a füvet a kertben",
             "Ittam egy finom herbál teát",
+            "Megyek a drogériába samponért",
+            "Meghalok a röhögéstől",
+            "Levágtam a hajamat",
+            "Leugrok a medencébe",
+            "Vettem egy pisztolyt a GTA-ban",
+            "Fáj a mellem, elmegyek orvoshoz",
+            "Vettem egy új bugyit a boltban",
             "Kristálytiszta a víz a Balatonon",
             "A 2. emeleten van a biológia terem",
             "Budapesten lakik a nagymamám",

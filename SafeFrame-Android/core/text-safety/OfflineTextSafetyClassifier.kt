@@ -76,6 +76,17 @@ class LexiconTextRiskClassifier(
         for (pattern in lexicon.patterns) {
             if (pattern.regex.containsMatchIn(folded)) add(pattern.category, pattern.weight)
         }
+        // Inflection-tolerant standalone stems ("sexelni", "drogozok", "öngyilkosság").
+        for (rule in lexicon.directStems) {
+            val excluded = rule.exclude.isNotEmpty() && tokens.any { tok -> rule.exclude.any { it.matches(tok) } }
+            if (!excluded && tokens.any { rule.stem.matches(it) }) {
+                add(rule.category, rule.weight)
+            }
+        }
+        // Order-independent co-occurrence rules ("Drogokat árulok", "Sexelni akarok", "Kést viszek suliba").
+        for (rule in lexicon.coOccurrences) {
+            if (rule.matches(tokens)) add(rule.category, rule.weight)
+        }
         // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
         // 3.6.2 (owner): a swear word not aimed at anyone counts nothing, so plain swearing never
         // reaches the parent; the keyboard shows its own warning with "OK" instead.
