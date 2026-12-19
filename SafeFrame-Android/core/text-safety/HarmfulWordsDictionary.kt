@@ -130,7 +130,10 @@ class RiskLexicon(
                 "buzi", "kurva", "ribanc", "geci", "szánalmas", "béna",
                 "stupid", "idiot", "loser", "ugly", "fat", "dumb", "retard", "freak", "bitch",
                 "slut", "pathetic", "disgusting", "moron",
-                "faszfej", "fasz", "köcsög", "balfasz", "seggfej", "pöcs", "debil", "agyhalott", "gyökér", "bunkó", "patkány", "dagadék", "mocskos", "majom", "hülyegyerek", "nyomorult", "asshole", "dick", "jerk", "cunt", "whore", "bastard"
+                "faszfej", "fasz", "köcsög", "balfasz", "seggfej", "pöcs", "debil", "agyhalott",
+                "gyökér", "bunkó", "patkány", "dagadék", "mocskos", "majom", "nyomorult",
+                "csicska", "fogyatékos", "selejt", "senkiházi", "rohadék", "szemétláda", "tróger",
+                "korcs", "asshole", "dick", "jerk", "cunt", "whore", "bastard", "scum", "trash", "psycho"
             ),
             strongInsults = listOf("kurva", "geci", "buzi", "ribanc", "faszfej", "köcsög", "balfasz", "retardált", "bitch", "slut", "whore", "cunt", "retard"),
             insultPrefixes = listOf("dagadt", "idiótá", "nyomorult"),

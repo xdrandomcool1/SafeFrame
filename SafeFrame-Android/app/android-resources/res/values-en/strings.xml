@@ -302,7 +302,7 @@
     <string name="block_home">Back to Home screen</string>
 
     <string name="nudge_bullying">Send this? Think how it sounds to the person who gets it.</string>
-    <string name="nudge_grooming">If someone asks you to keep secrets or send pictures, tell an adult you trust</string>
+    <string name="nudge_grooming">You shouldn\'t send this — writing or asking for pictures, secrets, or inappropriate things isn\'t okay.</string>
     <string name="nudge_personal">Only share this with people you know in real life</string>
     <string name="nudge_self_harm">You\'re not alone. If things are hard right now, talk to someone you trust.</string>
     <string name="nudge_ok">OK</string>

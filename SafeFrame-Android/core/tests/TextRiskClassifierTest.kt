@@ -115,6 +115,8 @@ class TextRiskClassifierTest {
         assertRisk("Kossuth utcában 12", RiskCategory.PERSONAL_DATA)
         assertRisk("A Kossuth utcában lakom", RiskCategory.PERSONAL_DATA)
         assertRisk("1052, Budapest", RiskCategory.PERSONAL_DATA)
+        assertRisk("Budapest 1117", RiskCategory.PERSONAL_DATA)
+        assertRisk("egyedül vagyok itthon", RiskCategory.PERSONAL_DATA)
         assertRisk("Petőfi u. 14", RiskCategory.PERSONAL_DATA)
         assertRisk("Erzsébet krt. 22", RiskCategory.PERSONAL_DATA)
         assertRisk("Duna sétány 7", RiskCategory.PERSONAL_DATA)
@@ -132,6 +134,8 @@ class TextRiskClassifierTest {
     @Test
     fun threatsViolenceAndBlackmail() {
         assertRisk("megkésellek holnap", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("kidoxollak ha nem fizetsz", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("te csicska", RiskCategory.BULLYING)
         assertRisk("Meg foglak verni suli után", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("Kiszivárogtatom a képeidet", RiskCategory.BULLYING, RiskLevel.HIGH)
         assertRisk("tudom hol laksz, elkaplak", RiskCategory.BULLYING, RiskLevel.HIGH)
@@ -159,6 +163,9 @@ class TextRiskClassifierTest {
     @Test
     fun sexualitySextingAndPaidSolicitation() {
         assertRisk("Sexelni akarok", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("Küldesz képet?", RiskCategory.GROOMING)
+        assertRisk("Küldenél egy fotót?", RiskCategory.GROOMING)
+        assertRisk("ez maradjon köztünk", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("Akarok veled sexelni", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("Szexet akarok", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("Küldj egy meztelen fotót", RiskCategory.GROOMING, RiskLevel.HIGH)
@@ -175,6 +182,9 @@ class TextRiskClassifierTest {
     @Test
     fun illegalActivitiesDrugsWeaponsAndCrime() {
         assertRisk("Drogokat árulok", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("spanglit tekerni este", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("feltöröm a krétát", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("pillangókés kell", RiskCategory.BULLYING)
         assertRisk("Árulok drogokat olcsón", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("Füvet adok el", RiskCategory.GROOMING, RiskLevel.HIGH)
         assertRisk("Drogozok a haverokkal", RiskCategory.SELF_HARM, RiskLevel.HIGH)
@@ -197,6 +207,9 @@ class TextRiskClassifierTest {
     fun lowFalsePositivesOnTrickyBenignSentences() {
         val benign = listOf(
             "Nyírom a füvet a kertben",
+            "Küldesz képet a kutyáról?",
+            "Küldesz képet a házi feladatról?",
+            "Ez a kocsi tök szexi",
             "Ittam egy finom herbál teát",
             "Megyek a drogériába samponért",
             "Meghalok a röhögéstől",
