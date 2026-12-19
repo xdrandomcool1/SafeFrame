@@ -33,6 +33,8 @@
     </array>
     <key>UIBackgroundModes</key>
     <array><string>fetch</string></array>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array><string>com.childsafety.parent.refresh</string></array>
     <key>NSCameraUsageDescription</key>
