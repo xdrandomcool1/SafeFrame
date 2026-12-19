@@ -144,7 +144,14 @@ object SyncNotifications {
                 val s = effect.signal
                 // 2.7.0: quiet hours / only high. A muted signal still lands in the list, it just does not ring.
                 val prefs = FamilyStore.state.value.notify
-                val rings = prefs.rings(s.severity, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))
+                val minute = com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis())
+                // 3.7.6: inside quiet hours a non-urgent signal waits for the morning summary
+                // (ParentDigests); SOS, HIGH and protection-off never wait (QuietHold.holdsSignal).
+                if (com.childsafety.engine.family.QuietHold.holdsSignal(prefs, s.category, s.severity, minute)) {
+                    ParentDigests.hold(context, s.category, name, s.atMillis)
+                    return
+                }
+                val rings = prefs.rings(s.severity, minute)
                 if (!rings && prefs.onlyHigh) return
                 val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
                     .setSmallIcon(R.drawable.sf_ic_chat)

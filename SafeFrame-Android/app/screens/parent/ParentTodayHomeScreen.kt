@@ -109,6 +109,11 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             sub = TodaySub.SIGNALS
             com.childsafety.engine.ui.PendingNavigation.clear()
         }
+        // 3.7.6: the evening digest opens the day summary.
+        if (target.destination == com.childsafety.engine.ui.AppDestination.DAY_SUMMARY) {
+            sub = TodaySub.DAY
+            com.childsafety.engine.ui.PendingNavigation.clear()
+        }
     }
     val usage by actions.usage.collectAsStateWithLifecycle()
     // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.

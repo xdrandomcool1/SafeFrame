@@ -85,8 +85,11 @@ private enum class Tab(val label: Int) {
 private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)
 private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
 
-/** 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests). */
-enum class AppDestination { TODAY, LOCATION, SIGNALS }
+/**
+ * 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests).
+ * 3.7.6: launcher shortcuts add the child's time sheet and SOS confirmation, the digest the day summary.
+ */
+enum class AppDestination { TODAY, LOCATION, SIGNALS, CHILD_TIME_REQUEST, CHILD_SOS, DAY_SUMMARY }
 
 object PendingNavigation {
     data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long)
@@ -188,12 +191,16 @@ private fun TabbedApp(
                 selected = Tab.TODAY
                 PendingNavigation.clear()
             }
-            AppDestination.SIGNALS -> {
+            AppDestination.SIGNALS, AppDestination.DAY_SUMMARY -> {
                 if (isParent) {
-                    selected = Tab.TODAY // TodayScreen consumes SIGNALS and opens SignalsScreen
+                    selected = Tab.TODAY // TodayScreen consumes SIGNALS / DAY_SUMMARY and opens the page
                 } else {
                     PendingNavigation.clear()
                 }
+            }
+            // 3.7.6: the child's shortcuts; ChildTodayScreen opens the sheet / the SOS confirmation.
+            AppDestination.CHILD_TIME_REQUEST, AppDestination.CHILD_SOS -> {
+                if (!isParent) selected = Tab.TODAY else PendingNavigation.clear()
             }
         }
     }
