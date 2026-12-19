@@ -46,11 +46,32 @@ object Caps {
     /** Child: the heartbeat reports `applied` revisions and the running values. */
     const val APPLIED_REPORT = "applied_report"
 
+    /** 3.7.6: understands `checkin` (a parent shows and announces check-ins; the child's widget offers them). */
+    const val CHECKIN = "checkin"
+    /** 3.7.6: understands the optional `note` on `time_answer` / `pause_answer`. */
+    const val ANSWER_NOTE = "answerNote"
+
     /** What this build announces, in both roles. */
-    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT)
+    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE)
+
+    /** 3.7.6: features a parent app adds; once any parent announced one, the child keeps it. */
+    val PARENT_FEATURES: Set<String> = setOf(CHECKIN, ANSWER_NOTE)
 
     /** A parent app that manages the moved settings: the child can drop its local fallback. */
     fun parentManagesChild(caps: Set<String>): Boolean = CHILD_SETTINGS in caps && ALLOWED_APPS in caps
+
+    /** 3.7.6, child phone: a parent app shows check-ins, so the check-in widget offers its buttons. */
+    fun parentTakesCheckIns(caps: Set<String>): Boolean = CHECKIN in caps
+
+    /**
+     * Child phone: the caps to keep after a `parent_hello` announcing [heard]. One managing parent
+     * is enough (an older second parent never brings the local fallback back), and a feature one
+     * parent announced ([PARENT_FEATURES]) is kept when an older second parent says hello later.
+     */
+    fun mergeParentHello(current: Set<String>, heard: Set<String>): Set<String> {
+        val base = if (parentManagesChild(current) && !parentManagesChild(heard)) current else heard
+        return base + current.intersect(PARENT_FEATURES)
+    }
 }
 
 /** Revisions the child's phone has applied, from its heartbeat. 0 = nothing applied yet. */

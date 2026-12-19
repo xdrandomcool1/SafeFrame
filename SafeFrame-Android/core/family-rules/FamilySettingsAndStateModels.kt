@@ -171,7 +171,15 @@ enum class RequestKind { MORE_TIME, PROTECTION_PAUSE }
  * Optional, child-chosen reason. A fixed list, never free text, so nothing personal is stored.
  * READING and FAMILY are 2.7.0; an older app shows the request without a reason.
  */
-enum class RequestReason { HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT, READING, FAMILY }
+enum class RequestReason {
+    HOMEWORK, FINISH_GAME, TALKING, MUSIC_SPORT, READING, FAMILY,
+    /**
+     * 3.7.6: "Filmet nézek" (the time-request widget's "Film +45" template). An older parent app
+     * (Android before 3.7.6, iOS before 1.8.0) decodes an unknown reason as none and shows the
+     * request without one, as with READING / FAMILY in 2.7.0.
+     */
+    MOVIE
+}
 
 data class TimeRequest(
     val id: Long,
@@ -182,7 +190,12 @@ data class TimeRequest(
     val reason: RequestReason? = null,
     /** What the parent actually granted; may differ from [minutes]. Null for [RequestKind.PROTECTION_PAUSE]. */
     val grantedMinutes: Int? = null,
-    val kind: RequestKind = RequestKind.MORE_TIME
+    val kind: RequestKind = RequestKind.MORE_TIME,
+    /**
+     * 3.7.6: the parent's optional short note with the answer ([AnswerNote], at most 80
+     * characters), e.g. "Holnap több lesz". Null = none (or an older parent app).
+     */
+    val parentNote: String? = null
 ) {
     /** True when the child asked for "Szünet" (turn screen protection off), not extra minutes. */
     val isProtectionPause: Boolean get() = kind == RequestKind.PROTECTION_PAUSE
@@ -275,7 +288,12 @@ data class FamilyState(
      * 2.18.0, parent phone: child devices in this family at the last sync (-1 = not known). More
      * than one = two children paired into one family before 2.18.0: they share limits and key.
      */
-    val familyChildren: Int = -1
+    val familyChildren: Int = -1,
+    /**
+     * 3.7.6 ([CheckIns]). Parent phone: the child's last [CheckIns.MAX_KEPT] check-ins, newest
+     * first. Child phone: the ones this phone sent (the rate limit and the widget read the newest).
+     */
+    val checkIns: List<CheckIn> = emptyList()
 )
 
 /**

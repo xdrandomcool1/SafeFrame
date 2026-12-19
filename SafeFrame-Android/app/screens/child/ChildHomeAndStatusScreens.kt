@@ -228,7 +228,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                             if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_pause_request_pending_paired
                             else R.string.child_pause_request_pending_sub
                         )
-                        else -> null
+                        // 3.7.6: the parent's short note with the answer.
+                        else -> latestPause.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
                     icon = when {
                         expiredPause -> Icons.Outlined.Schedule
@@ -258,7 +259,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                             if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
                             else R.string.child_request_pending_sub
                         )
-                        else -> null
+                        else -> latestTime.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
                     icon = when {
                         expiredTime -> Icons.Outlined.Schedule

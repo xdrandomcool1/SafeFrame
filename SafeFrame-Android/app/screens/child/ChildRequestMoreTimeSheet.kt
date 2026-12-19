@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -205,6 +206,7 @@ private fun reasonIcon(reason: RequestReason): ImageVector = when (reason) {
     RequestReason.MUSIC_SPORT -> SfIcons.Music16
     RequestReason.READING -> SfIcons.Book16
     RequestReason.FAMILY -> Icons.Outlined.Home
+    RequestReason.MOVIE -> Icons.Outlined.Movie
 }
 
 /** Quick amounts as number chips; a custom amount appears selected in its sorted place, labelled ones ("Csak 10") last. */
@@ -324,5 +326,6 @@ fun reasonLabel(reason: RequestReason): String = stringResource(
         RequestReason.MUSIC_SPORT -> R.string.reason_music_sport
         RequestReason.READING -> R.string.reason_reading
         RequestReason.FAMILY -> R.string.reason_family
+        RequestReason.MOVIE -> R.string.reason_movie
     }
 )
