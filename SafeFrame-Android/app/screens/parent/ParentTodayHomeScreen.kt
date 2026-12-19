@@ -115,6 +115,11 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             com.childsafety.engine.ui.PendingNavigation.clear()
         }
     }
+    // 3.7.7: a tapped pairing link (another child) opens the pairing page; ParentPairingScreen takes it.
+    val linkedInvite by com.childsafety.engine.ui.pairing.PendingInvite.flow.collectAsStateWithLifecycle()
+    LaunchedEffect(linkedInvite) {
+        if (linkedInvite != null) sub = TodaySub.PAIRING
+    }
     val usage by actions.usage.collectAsStateWithLifecycle()
     // 2.7.0: what was new when the parent opened "Ma"; the tab's dot goes away now, the pills stay.
     val seenBefore = remember { state.signalsSeenAt }

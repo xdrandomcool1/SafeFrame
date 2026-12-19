@@ -1,3 +1,4 @@
+import AVFoundation
 import SafeFrameParentKit
 import SwiftUI
 import VisionKit
@@ -324,18 +325,62 @@ private struct EmojiRow: View {
 }
 
 /// VisionKit QR scanner (live camera). Falls back to a hint where scanning is unavailable.
+///
+/// 1.7.3: the camera permission is asked for here first. `DataScannerViewController.isAvailable` is
+/// false until the user has granted camera access, and nothing asked for it, so a fresh install only
+/// ever showed "A kamera nem érhető el" and the app never appeared under Settings → Camera.
 struct QRScanner: View {
     let onCode: (String) -> Void
+    @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-            DataScannerRepresentable(onCode: onCode)
-        } else {
-            ContentUnavailableView("A kamera nem érhető el", systemImage: "camera.badge.ellipsis",
-                                   description: Text("Engedélyezd a kamerát a Beállításokban, vagy olvasd be a QR-kódot az iPhone Kamera appjával."))
-                .foregroundStyle(SfPalette.ink2)
+        content
+            .task {
+                guard access == .notDetermined else { return }
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+                access = AVCaptureDevice.authorizationStatus(for: .video)
+            }
+            // Back from Settings with the camera switched on: show the scanner without reopening.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { access = AVCaptureDevice.authorizationStatus(for: .video) }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch access {
+        case .authorized:
+            if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                DataScannerRepresentable(onCode: onCode)
+            } else {
+                unavailable("A kamera nem érhető el",
+                            "Ezen az eszközön nem indul a beolvasó. Másold be a párosító linket, vagy olvasd be a QR-kódot az iPhone Kamera appjával.")
+            }
+        case .notDetermined:
+            ProgressView().tint(SfPalette.sand)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(SfPalette.row)
+        default:
+            ContentUnavailableView {
+                Label("Nincs hozzáférés a kamerához", systemImage: "camera.badge.ellipsis")
+            } description: {
+                Text("A QR-kód beolvasásához engedélyezd a kamerát a SafeFrame Szülő beállításaiban.")
+            } actions: {
+                Button("Beállítások megnyitása") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SfPalette.terra)
+            }
+            .foregroundStyle(SfPalette.ink2)
+            .background(SfPalette.row)
         }
+    }
+
+    private func unavailable(_ title: String, _ text: String) -> some View {
+        ContentUnavailableView(title, systemImage: "camera.badge.ellipsis", description: Text(text))
+            .foregroundStyle(SfPalette.ink2)
+            .background(SfPalette.row)
     }
 }
 
@@ -351,7 +396,12 @@ private struct DataScannerRepresentable: UIViewControllerRepresentable {
         return vc
     }
 
-    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
+    /// 1.7.3: a start that did not take in `makeUIViewController` (controller not in place yet) is
+    /// tried again here; never again after a code was taken.
+    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {
+        guard !vc.isScanning, !context.coordinator.done else { return }
+        try? vc.startScanning()
+    }
 
     static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
         vc.stopScanning()
@@ -362,7 +412,7 @@ private struct DataScannerRepresentable: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onCode: (String) -> Void
-        private var done = false
+        private(set) var done = false
         init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
