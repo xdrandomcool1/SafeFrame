@@ -1025,7 +1025,7 @@ fn build_default_lexicon() -> CompiledLexicon {
         CoOccurrenceRule {
             group_a: drug_nouns(),
             group_b: vec![
-                s("vesz"), s("vegy"), s("vet"), s("szerez"), s("szív"), s("elszív"),
+                s("vesz"), s("vegy"), s("vet"), e("venni"), s("szerez"), s("szív"), s("elszív"),
                 s("bevesz"), s("felszív"), s("szippan"), s("kipróbál"), s("betép"),
                 s("fogyaszt"), s("szed"), s("keres"), e("kell"), e("kéne"), s("akar"),
                 s("buy"), s("smoke"), s("snort"), e("pop"), s("take"), e("try"),
@@ -1141,7 +1141,7 @@ fn build_default_lexicon() -> CompiledLexicon {
                 e("gun"), e("pistol"), e("rifle"), s("bomb"), s("explosive"), e("knife"), s("weapon"),
             ],
             group_b: vec![
-                s("vesz"), s("vegy"), s("vet"), s("szerez"), s("visz"), s("hoz"),
+                s("vesz"), s("vegy"), s("vet"), e("venni"), s("szerez"), s("visz"), s("hoz"),
                 e("suliba"), e("iskolába"), s("csinál"), s("készít"), s("épít"),
                 s("támad"), s("szúr"), e("lő"), s("robbant"), s("árul"), s("elad"),
                 s("buy"), s("bring"), s("make"), s("build"), e("school"),
