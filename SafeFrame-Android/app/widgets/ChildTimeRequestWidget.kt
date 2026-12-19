@@ -179,18 +179,17 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                 }
             } else {
                 Row(GlanceModifier.fillMaxWidth()) {
-                    // 3.7.6: templates with a reason, so the parent sees why; "+15" stays plain.
-                    TemplateChip(context.getString(R.string.widget_req_homework), 20, RequestReason.HOMEWORK, GlanceModifier.defaultWeight())
+                    TemplateChip("+15 p", 15, null, GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(6.dp))
-                    TemplateChip(context.getString(R.string.widget_req_movie), 45, RequestReason.MOVIE, GlanceModifier.defaultWeight())
+                    TemplateChip("+30 p", 30, null, GlanceModifier.defaultWeight())
                     if (wide) {
                         Spacer(GlanceModifier.width(6.dp))
-                        TemplateChip(context.getString(R.string.widget_req_plus15), 15, null, GlanceModifier.defaultWeight())
+                        TemplateChip("+60 p", 60, null, GlanceModifier.defaultWeight())
                     }
                 }
                 if (!wide) {
                     Spacer(GlanceModifier.height(6.dp))
-                    TemplateChip(context.getString(R.string.widget_req_plus15), 15, null, GlanceModifier.fillMaxWidth())
+                    TemplateChip("+60 p", 60, null, GlanceModifier.fillMaxWidth())
                 }
                 val recent = d.state.requests.firstOrNull {
                     !it.isProtectionPause &&
