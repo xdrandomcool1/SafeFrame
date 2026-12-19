@@ -146,7 +146,10 @@ object FamilyStore {
         val requests = s.requests
             .filter { it.status == RequestStatus.PENDING || now - it.requestedAt < RETENTION_MS }
             .map { if (it.isStale(now)) it.copy(status = RequestStatus.EXPIRED) else it }
-        return if (signals.size == s.signals.size && requests == s.requests) s else s.copy(signals = signals, requests = requests)
+        // 3.7.6: check-ins follow the signals' retention.
+        val checkIns = s.checkIns.filter { now - it.atMillis < RETENTION_MS }
+        return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size) s
+        else s.copy(signals = signals, requests = requests, checkIns = checkIns)
     }
 
     /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
@@ -217,16 +220,20 @@ object FamilyStore {
         return id
     }
 
-    /** The parent approves (optionally with a different amount for time requests) or declines. */
-    fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis()) {
+    /**
+     * The parent approves (optionally with a different amount for time requests) or declines.
+     * [note] (3.7.6): the parent's optional short note, kept on the request ([AnswerNote.clean]).
+     */
+    fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis(), note: String? = null) {
         val request = state.value.requests.firstOrNull { it.id == id } ?: return
         // Answered once: a late retry never grants twice (an expired request may still be answered).
         if (request.status != RequestStatus.PENDING && request.status != RequestStatus.EXPIRED) return
+        val cleanNote = AnswerNote.clean(note)
         if (request.isProtectionPause) {
             update { s ->
                 val updated = s.requests.map {
                     if (it.id != id) it
-                    else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null)
+                    else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null, parentNote = cleanNote)
                 }
                 if (approve) {
                     val rev = maxOf(s.protection.revision, now)
@@ -245,8 +252,8 @@ object FamilyStore {
         update { s ->
             s.copy(requests = s.requests.map {
                 if (it.id != id) it
-                else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = granted)
-                else it.copy(status = RequestStatus.DENIED)
+                else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = granted, parentNote = cleanNote)
+                else it.copy(status = RequestStatus.DENIED, parentNote = cleanNote)
             })
         }
         if (approve) addBonusMinutes(granted, now)
@@ -297,6 +304,7 @@ object FamilyStore {
                     JSONObject().put("id", it.id).put("m", it.minutes).put("t", it.requestedAt).put("st", it.status.name)
                         .put("r", it.reason?.name ?: "").put("g", it.grantedMinutes ?: 0)
                         .put("k", it.kind.name)
+                        .apply { it.parentNote?.let { n -> put("n", n) } }
                 )
             }
         })
@@ -350,6 +358,12 @@ object FamilyStore {
         put("parentCaps", JSONArray(s.parentCaps.sorted()))
         put("parentSeenAt", s.parentSeenAt)
         put("familyChildren", s.familyChildren)
+        // 3.7.6: check-ins (kind, time and a place name only).
+        put("checkIns", JSONArray().apply {
+            s.checkIns.forEach {
+                put(JSONObject().put("id", it.id).put("k", it.kind.name).put("t", it.atMillis).apply { it.place?.let { p -> put("p", p) } })
+            }
+        })
     }
 
     private fun decode(o: JSONObject): FamilyState {
@@ -394,7 +408,8 @@ object FamilyStore {
                     it.optLong("id"), it.optInt("m"), it.optLong("t"), enumOr(it.optString("st"), RequestStatus.PENDING),
                     reason = RequestReason.entries.firstOrNull { r -> r.name == it.optString("r") },
                     grantedMinutes = it.optInt("g").takeIf { g -> g > 0 },
-                    kind = RequestKind.entries.firstOrNull { k -> k.name == it.optString("k") } ?: RequestKind.MORE_TIME
+                    kind = RequestKind.entries.firstOrNull { k -> k.name == it.optString("k") } ?: RequestKind.MORE_TIME,
+                    parentNote = AnswerNote.clean(it.opt("n") as? String)
                 )
             },
             bonusMinutes = o.optInt("bonus"),
@@ -450,7 +465,13 @@ object FamilyStore {
             appliedLimitsRev = o.optLong("appliedLimitsRev"),
             parentCaps = o.optJSONArray("parentCaps").strings().toSet(),
             parentSeenAt = o.optLong("parentSeenAt"),
-            familyChildren = o.optInt("familyChildren", -1)
+            familyChildren = o.optInt("familyChildren", -1),
+            // 3.7.6: a file from an older build has no check-ins, which is what it meant.
+            checkIns = o.optJSONArray("checkIns").objects().mapNotNull {
+                val kind = CheckInKind.entries.firstOrNull { k -> k.name == it.optString("k") } ?: return@mapNotNull null
+                val id = it.optLong("id")
+                if (id <= 0L) null else CheckIn(id, kind, it.optLong("t"), CheckIns.cleanPlace(it.opt("p") as? String))
+            }.sortedByDescending { it.atMillis }.take(CheckIns.MAX_KEPT)
         )
     }
 

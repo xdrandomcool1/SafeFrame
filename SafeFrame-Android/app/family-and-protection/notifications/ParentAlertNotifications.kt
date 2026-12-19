@@ -194,17 +194,63 @@ object SyncNotifications {
                     effect.approved -> context.getString(R.string.notif_answer_yes, effect.minutes)
                     else -> context.getString(R.string.child_request_denied)
                 }
+                // 3.7.6: the parent's short note, under the answer.
+                val note = effect.note?.let { context.getString(R.string.answer_note_prefix, it) }
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
                     .setSmallIcon(R.drawable.sf_ic_check)
                     .setContentTitle("SafeFrame")
-                    .setContentText(body)
+                    .setContentText(if (note != null) "$body · $note" else body)
+                    .apply { if (note != null) setStyle(NotificationCompat.BigTextStyle().bigText("$body\n$note")) }
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
                 nm.notify(7001, n)
             }
+            is FamilyActions.Effect.NewCheckIn -> notifyCheckIn(context, nm, name, effect.checkIn, open, idBase, many)
             else -> Unit
         }
+    }
+
+    /** 3.7.6: notification channel for check-ins: default importance (no heads-up, never the SOS channel). */
+    const val CHANNEL_CHECKINS = "checkins"
+    private const val CHECKIN_NOTIFICATION_ID = 7376
+
+    /**
+     * 3.7.6: "Bence: Megérkeztem · Iskola". A calm, non-urgent notice on its own default-importance
+     * channel: quiet hours keep it silent, "only high" leaves it in the widget feed only.
+     */
+    private fun notifyCheckIn(
+        context: Context, nm: NotificationManagerCompat, name: String, c: com.childsafety.engine.family.CheckIn,
+        open: PendingIntent, idBase: Int, many: Boolean
+    ) {
+        val prefs = FamilyStore.state.value.notify
+        val rings = prefs.rings(Severity.LOW, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))
+        if (!rings && prefs.onlyHigh) return
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+            NotificationChannel(CHANNEL_CHECKINS, context.getString(R.string.checkin_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val kind = context.getString(checkInRes(c.kind))
+        val title = c.place?.let { context.getString(R.string.checkin_notif_title_place, name, kind, it) }
+            ?: context.getString(R.string.checkin_notif_title, name, kind)
+        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(c.atMillis))
+        val n = NotificationCompat.Builder(context, CHANNEL_CHECKINS)
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
+            .setContentTitle(title)
+            .setContentText(context.getString(R.string.checkin_notif_body, clock))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setWhen(c.atMillis).setShowWhen(true)
+            .apply { if (many) setSubText(name) }
+            .setSilent(!rings)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(CHECKIN_NOTIFICATION_ID + idBase, n)
+    }
+
+    fun checkInRes(k: com.childsafety.engine.family.CheckInKind) = when (k) {
+        com.childsafety.engine.family.CheckInKind.ARRIVED -> R.string.checkin_arrived
+        com.childsafety.engine.family.CheckInKind.DEPARTED -> R.string.checkin_departed
     }
 
     /**
@@ -363,6 +409,7 @@ object SyncNotifications {
         RequestReason.MUSIC_SPORT -> R.string.reason_music_sport
         RequestReason.READING -> R.string.reason_reading
         RequestReason.FAMILY -> R.string.reason_family
+        RequestReason.MOVIE -> R.string.reason_movie
     }
 
     fun signalRes(c: SignalCategory) = when (c) {

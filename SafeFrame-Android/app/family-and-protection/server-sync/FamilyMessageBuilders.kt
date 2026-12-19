@@ -3,10 +3,14 @@ package com.childsafety.engine.sync
 import com.childsafety.engine.core.sync.Incoming
 import com.childsafety.engine.core.sync.WireMessage
 import com.childsafety.engine.family.Agreement
+import com.childsafety.engine.family.AnswerNote
 import com.childsafety.engine.family.AppliedRevisions
 import com.childsafety.engine.family.Caps
 import com.childsafety.engine.family.ChildDeviceStatus
 import com.childsafety.engine.family.ChildSettings
+import com.childsafety.engine.family.CheckIn
+import com.childsafety.engine.family.CheckInKind
+import com.childsafety.engine.family.CheckIns
 import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.ChildApp
 import com.childsafety.engine.family.ChildLocation
@@ -85,6 +89,26 @@ object FamilyActions {
         )
         appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
     }
+
+    /**
+     * 3.7.6, child phone: "Megérkeztem" / "Elindultam" from the check-in widget. At most one per
+     * [CheckIns.MIN_INTERVAL_MS]; returns the check-in sent, or null (not a child, or too soon).
+     * Kind and time only: the child's phone does not know the parent's places, so no `place`.
+     */
+    fun checkIn(kind: CheckInKind, now: Long = System.currentTimeMillis()): CheckIn? {
+        val s = FamilyStore.state.value
+        if (s.role != DeviceRole.CHILD) return null
+        if (!CheckIns.canSend(s.checkIns.firstOrNull()?.atMillis, now)) return null
+        val c = CheckIn(CheckIns.newId(s.checkIns, now), kind, now)
+        FamilyStore.update { st -> st.copy(checkIns = CheckIns.record(st.checkIns, c) ?: st.checkIns) }
+        FamilySync.send(WireMessage.CHECKIN, checkInJson(c))
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return c
+    }
+
+    /** `checkin` body: `{"id", "kind", "atMillis", "place"?}`; `place` only when known. */
+    fun checkInJson(c: CheckIn): JSONObject = JSONObject().put("id", c.id).put("kind", c.kind.name).put("atMillis", c.atMillis)
+        .apply { c.place?.let { put("place", it) } }
 
     /** Signals recorded by the keyboard / guard since the last sync: category, severity, time. */
     fun sendNewSignals(lastSentAt: Long): Long {
@@ -303,11 +327,17 @@ object FamilyActions {
         FamilySync.send(WireMessage.APP_LIST_REQUEST, JSONObject().put("at", System.currentTimeMillis()))
     }
 
-    fun answer(requestId: Long, approve: Boolean, granted: Int? = null, now: Long = System.currentTimeMillis()) {
+    /**
+     * [note] (3.7.6): the parent's optional short note ([AnswerNote.clean]: trimmed, at most 80
+     * characters, blank = none). Sent as `note` only when there is one; an older child ignores it.
+     * Widget and notification answers simply leave it out.
+     */
+    fun answer(requestId: Long, approve: Boolean, granted: Int? = null, now: Long = System.currentTimeMillis(), note: String? = null) {
         val request = FamilyStore.state.value.requests.firstOrNull { it.id == requestId } ?: return
+        val cleanNote = AnswerNote.clean(note)
         if (request.isProtectionPause) {
             if (FamilyStore.state.value.role == DeviceRole.CHILD) {
-                FamilyStore.answerRequest(requestId, approve, null, now)
+                FamilyStore.answerRequest(requestId, approve, null, now, cleanNote)
                 if (approve) {
                     appContext?.let { com.childsafety.engine.capture.ProtectionController.onParentChanged(it) }
                 }
@@ -315,13 +345,10 @@ object FamilyActions {
                 FamilyStore.update { s ->
                     s.copy(requests = s.requests.map {
                         if (it.id != requestId) it
-                        else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null)
+                        else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null, parentNote = cleanNote)
                     })
                 }
-                FamilySync.send(
-                    WireMessage.PAUSE_ANSWER,
-                    JSONObject().put("requestId", requestId).put("approved", approve)
-                )
+                FamilySync.send(WireMessage.PAUSE_ANSWER, pauseAnswerJson(requestId, approve, cleanNote))
                 if (approve) {
                     updateProtection(FamilyStore.state.value.protection.copy(enabled = false), now)
                 }
@@ -331,19 +358,32 @@ object FamilyActions {
         }
         val minutes = (granted ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
         if (FamilyStore.state.value.role == DeviceRole.CHILD) {
-            FamilyStore.answerRequest(requestId, approve, minutes, now)
+            FamilyStore.answerRequest(requestId, approve, minutes, now, cleanNote)
         } else {
             FamilyStore.update { s ->
                 s.copy(requests = s.requests.map {
                     if (it.id != requestId) it
-                    else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = minutes)
-                    else it.copy(status = RequestStatus.DENIED)
+                    else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = minutes, parentNote = cleanNote)
+                    else it.copy(status = RequestStatus.DENIED, parentNote = cleanNote)
                 })
             }
         }
-        FamilySync.send(WireMessage.TIME_ANSWER, JSONObject().put("requestId", requestId).put("approved", approve).put("grantedMinutes", minutes))
+        FamilySync.send(WireMessage.TIME_ANSWER, timeAnswerJson(requestId, approve, minutes, cleanNote))
         appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
     }
+
+    /** `time_answer` body; `note` (3.7.6) only when there is one. */
+    fun timeAnswerJson(requestId: Long, approve: Boolean, grantedMinutes: Int, note: String? = null): JSONObject =
+        JSONObject().put("requestId", requestId).put("approved", approve).put("grantedMinutes", grantedMinutes)
+            .apply { AnswerNote.clean(note)?.let { put("note", it) } }
+
+    /** `pause_answer` body; `note` (3.7.6) only when there is one. */
+    fun pauseAnswerJson(requestId: Long, approve: Boolean, note: String? = null): JSONObject =
+        JSONObject().put("requestId", requestId).put("approved", approve)
+            .apply { AnswerNote.clean(note)?.let { put("note", it) } }
+
+    /** The `note` of an answer body, cleaned; a missing, blank or non-string value is no note. */
+    fun parseNote(b: JSONObject): String? = AnswerNote.clean(b.opt("note") as? String)
 
     /**
      * [minutes] (2.7.0): how long "Szünet" lasts; null = until switched off (12 hours). An older
@@ -481,7 +521,8 @@ object FamilyActions {
     sealed interface Effect {
         data class NewRequest(val request: TimeRequest) : Effect
         data class NewSignal(val signal: SafetySignal) : Effect
-        data class Answered(val approved: Boolean, val minutes: Int, val kind: RequestKind = RequestKind.MORE_TIME) : Effect
+        /** [note] (3.7.6): the parent's short note, shown in the child's answer notification. */
+        data class Answered(val approved: Boolean, val minutes: Int, val kind: RequestKind = RequestKind.MORE_TIME, val note: String? = null) : Effect
         data object LimitsChanged : Effect
         data object LocationUpdated : Effect
         /** Child phone: the parent changed the AI screen protection. */
@@ -496,6 +537,8 @@ object FamilyActions {
         data class ChildBatteryLow(val pct: Int) : Effect
         /** Parent phone (2.10.1): from one new position, the child arrived at / left saved places. */
         data class PlacesChanged(val entered: List<Place>, val left: List<Place>) : Effect
+        /** Parent phone (3.7.6): the child checked in ("Megérkeztem" / "Elindultam"); place already resolved. */
+        data class NewCheckIn(val checkIn: CheckIn) : Effect
         data object None : Effect
     }
 
@@ -533,8 +576,9 @@ object FamilyActions {
                 if (pending != null) { // a retried answer never grants twice
                     val approved = b.optBoolean("approved")
                     val minutes = b.optInt("grantedMinutes", pending.minutes)
-                    FamilyStore.answerRequest(id, approved, minutes, now)
-                    effect = Effect.Answered(approved, minutes, RequestKind.MORE_TIME)
+                    val note = parseNote(b)
+                    FamilyStore.answerRequest(id, approved, minutes, now, note)
+                    effect = Effect.Answered(approved, minutes, RequestKind.MORE_TIME, note)
                 }
             }
             WireMessage.PAUSE_REQUEST -> if (role == DeviceRole.PARENT) {
@@ -562,8 +606,22 @@ object FamilyActions {
                 }
                 if (pending != null) {
                     val approved = b.optBoolean("approved")
-                    FamilyStore.answerRequest(id, approved, null, now)
-                    effect = Effect.Answered(approved, minutes = 0, kind = RequestKind.PROTECTION_PAUSE)
+                    val note = parseNote(b)
+                    FamilyStore.answerRequest(id, approved, null, now, note)
+                    effect = Effect.Answered(approved, minutes = 0, kind = RequestKind.PROTECTION_PAUSE, note = note)
+                }
+            }
+            // 3.7.6: a check-in from the child. Deduplicated by id; an unknown kind is ignored.
+            WireMessage.CHECKIN -> if (role == DeviceRole.PARENT) {
+                val c = CheckIns.fromWire(b.optLong("id"), b.opt("kind") as? String, b.optLong("atMillis"), b.opt("place") as? String, now)
+                if (c != null) {
+                    val before = FamilyStore.state.value
+                    val resolved = c.copy(place = CheckIns.resolvePlace(c, before.places, before.insidePlaces))
+                    val list = CheckIns.record(before.checkIns, resolved)
+                    if (list != null) {
+                        FamilyStore.update { it.copy(checkIns = CheckIns.record(it.checkIns, resolved) ?: it.checkIns) }
+                        effect = Effect.NewCheckIn(resolved)
+                    }
                 }
             }
             WireMessage.SIGNAL -> if (role == DeviceRole.PARENT) {
@@ -609,8 +667,9 @@ object FamilyActions {
                 val caps = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(32).toSet()
                 FamilyStore.update { s ->
                     // One parent that manages the moved settings is enough; an older second
-                    // parent (no hello) never brings the local fallback back.
-                    val merged = if (Caps.parentManagesChild(s.parentCaps) && !Caps.parentManagesChild(caps)) s.parentCaps else caps
+                    // parent (no hello) never brings the local fallback back. 3.7.6: nor does it
+                    // take away check-ins / answer notes another parent announced.
+                    val merged = Caps.mergeParentHello(s.parentCaps, caps)
                     s.copy(parentCaps = merged, parentSeenAt = maxOf(s.parentSeenAt, incoming.message.sentAt.coerceAtMost(now)))
                 }
             }

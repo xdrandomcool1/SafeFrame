@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: answer notes, check-ins, request templates (wire area). -->
+<resources>
+    <string name="answer_note_prefix">Parent: %1$s</string>
+    <string name="answer_note_title">Add a note? (optional)</string>
+    <string name="answer_note_placeholder">Your own note</string>
+    <string name="answer_note_send">Not now – send</string>
+    <string name="answer_note_send_with">Send with the note</string>
+    <string name="answer_note_without">No note</string>
+    <string name="answer_note_back">Back</string>
+    <string name="answer_note_counter">%1$d / %2$d</string>
+    <string-array name="answer_note_quick">
+        <item>Not now, it\'s dinner time</item>
+        <item>More tomorrow</item>
+        <item>Homework first</item>
+        <item>Let\'s talk about it</item>
+    </string-array>
+
+    <string name="reason_movie">Watching a film</string>
+
+    <string name="checkin_arrived">I\'ve arrived</string>
+    <string name="checkin_departed">I\'m on my way</string>
+    <string name="checkin_channel">Check-ins</string>
+    <string name="checkin_notif_title">%1$s: %2$s</string>
+    <string name="checkin_notif_title_place">%1$s: %2$s · %3$s</string>
+    <string name="checkin_notif_body">Checked in at %1$s</string>
+
+    <string name="widget_checkin_label">SafeFrame – Check-in</string>
+    <string name="widget_checkin_description">Tell your parent with one tap that you arrived or left</string>
+    <string name="widget_checkin_title">Check-in</string>
+    <string name="widget_checkin_sent">Sent · %1$s</string>
+    <string name="widget_checkin_sent_sub">Your parent gets it as soon as the phone is online.</string>
+    <string name="widget_checkin_parent_outdated">The parent\'s app needs an update</string>
+
+    <string name="widget_req_homework">Homework +20</string>
+    <string name="widget_req_movie">Film +45</string>
+
+    <string name="widget_parent_checkins">Check-ins</string>
+</resources>
