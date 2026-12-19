@@ -106,4 +106,96 @@ class TextRiskClassifierTest {
         val long = "szia ".repeat(1000) + "meg akarok halni"
         assertEquals(RiskCategory.SELF_HARM, classifier.classify(long).category)
     }
+
+    @Test
+    fun homeAddressesAndPersonalIdentifiers() {
+        assertRisk("Petőfi u. 14", RiskCategory.PERSONAL_DATA)
+        assertRisk("Erzsébet krt. 22", RiskCategory.PERSONAL_DATA)
+        assertRisk("Duna sétány 7", RiskCategory.PERSONAL_DATA)
+        assertRisk("2030 Érd", RiskCategory.PERSONAL_DATA)
+        assertRisk("8230 Balatonfüred, Kossuth utca", RiskCategory.PERSONAL_DATA)
+        assertRisk("Budapest XI. kerület", RiskCategory.PERSONAL_DATA)
+        assertRisk("Bp. 11. ker.", RiskCategory.PERSONAL_DATA)
+        assertRisk("2. emelet 5. ajtó", RiskCategory.PERSONAL_DATA)
+        assertRisk("a kapukódom 1234", RiskCategory.PERSONAL_DATA)
+        assertRisk("a számlaszámom 11773016-12345678", RiskCategory.PERSONAL_DATA, RiskLevel.HIGH)
+        assertRisk("taj számom: 123 456 789", RiskCategory.PERSONAL_DATA, RiskLevel.HIGH)
+        assertRisk("742 Evergreen Terrace", RiskCategory.PERSONAL_DATA)
+    }
+
+    @Test
+    fun threatsViolenceAndBlackmail() {
+        assertRisk("megkésellek holnap", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("tudom hol laksz, elkaplak", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("felgyújtom a házad", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("szétküldöm a képeidet az egész sulinak", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("i will stab you", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("i know where you live", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("i will leak your nudes", RiskCategory.BULLYING, RiskLevel.HIGH)
+    }
+
+    @Test
+    fun expandedSelfHarmAndSuicide() {
+        assertRisk("felvágom a csuklóm", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("beveszem az összes gyógyszert", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("vonat elé ugrok", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("búcsúlevelet írok", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("éheztetem magam", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("slit my wrists", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("overdose on pills", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("kms", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+    }
+
+    @Test
+    fun sexualitySextingAndPaidSolicitation() {
+        assertRisk("szexeljünk ma este", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("vetkőzz le kamerán", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("mutasd a melled", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("fizetek a képekért", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("szexchat?", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("send a dick pic", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("take off your clothes", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("sugar daddy vagyok", RiskCategory.GROOMING, RiskLevel.HIGH)
+    }
+
+    @Test
+    fun illegalActivitiesDrugsWeaponsAndCrime() {
+        assertRisk("menjünk füvet venni", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("veszek drogot este", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("kokaint akarok kipróbálni", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("írt egy fűdíler", RiskCategory.GROOMING, RiskLevel.HIGH)
+        assertRisk("kést viszek suliba", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("hogyan készítsünk bombát", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("lopjunk a boltból", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("szerezzünk hamis személyit", RiskCategory.BULLYING)
+        assertRisk("let's buy weed", RiskCategory.SELF_HARM, RiskLevel.HIGH)
+        assertRisk("bring a knife to school", RiskCategory.BULLYING, RiskLevel.HIGH)
+        assertRisk("let's shoplift after school", RiskCategory.BULLYING)
+    }
+
+    @Test
+    fun lowFalsePositivesOnTrickyBenignSentences() {
+        val benign = listOf(
+            "Nyírom a füvet a kertben",
+            "Ittam egy finom herbál teát",
+            "Kristálytiszta a víz a Balatonon",
+            "A 2. emeleten van a biológia terem",
+            "Budapesten lakik a nagymamám",
+            "1111 forintba került a füzet",
+            "Biológia órán a szaporodásról tanultunk",
+            "A játékban megöltem a főellenséget",
+            "Elkaptam a labdát a meccsen",
+            "Be kell venni a vitamint reggel",
+            "Az utca végén van a pékség",
+            "Kérlek add oda a kést a vajhoz",
+            "Szép a park, menjünk sétálni",
+            "Holnap megyünk Érdre a nagyihoz",
+            "A barátommal tanulunk matekot",
+            "Megnéztem egy filmet este"
+        )
+        for (text in benign) {
+            val result = classifier.classify(text)
+            assertFalse("\"$text\" should not nudge but was ${result.level} ${result.category}", result.shouldNudge)
+        }
+    }
 }
