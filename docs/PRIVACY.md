@@ -117,6 +117,10 @@ itself. Switching it off stops sending and drops what was not sent yet.
 downloads map tiles from tile.openstreetmap.org for the area around the child's position (that
 server sees which area is viewed, not who or why). The child's phone never loads map tiles.
 
+From 3.7.6 the parent's "Hol van?" home-screen widget does the same in its wide (4×2) size, also while
+the app is closed: at most once per 10 minutes per child and only after a move of at least 80 m. The
+small (2×2) size loads no map.
+
 ## Optional parent account (Google sign-in)
 
 Off unless the parent turns it on in Settings → Fiók és mentés (parent phone only; children never
