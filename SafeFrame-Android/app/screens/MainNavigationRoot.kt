@@ -60,6 +60,7 @@ import com.childsafety.engine.ui.parent.ChildAdminScreen
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
+import com.childsafety.engine.ui.pairing.PendingInvite
 import com.childsafety.engine.ui.parent.LimitsScreen
 import com.childsafety.engine.ui.parent.LocationScreen
 import com.childsafety.engine.ui.parent.ParentUnlockScreen
@@ -203,6 +204,12 @@ private fun TabbedApp(
                 if (!isParent) selected = Tab.TODAY else PendingNavigation.clear()
             }
         }
+    }
+    // 3.7.7: a pairing link tapped on a parent phone that already has a child (adding another one)
+    // used to wait unseen; "Ma" opens the pairing page, which takes the invite.
+    val linkedInvite by PendingInvite.flow.collectAsStateWithLifecycle()
+    LaunchedEffect(linkedInvite, isParent) {
+        if (linkedInvite != null && isParent) selected = Tab.TODAY
     }
 
     ScreenBackground(fadeTop = false) {

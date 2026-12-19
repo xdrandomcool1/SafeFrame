@@ -365,7 +365,6 @@
     <string name="pairing_title">Kösd össze a telefonokat</string>
     <string name="pairing_child_body">Olvasd be a szülő telefonjával, és ott add meg ugyanazt a PIN-kódot, amelyet itt beállítottál. Ezután a kérések és jelzések oda is megérkeznek – titkosítva, tartalom nélkül.</string>
     <string name="pairing_qr_a11y">Párosító QR-kód</string>
-    <string name="pairing_code">Kód: %1$s</string>
     <string name="pairing_code_rules">A kód 10 percig érvényes, és csak egyszer használható. A szülő telefonján 2.15.0 vagy újabb SafeFrame kell.</string>
     <string name="pairing_compare_child">Ugyanez a négy jel látszik a szülő telefonján?</string>
     <string name="pairing_compare_parent">Ugyanez a négy jel látszik a gyerek telefonján?</string>

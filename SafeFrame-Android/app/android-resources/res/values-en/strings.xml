@@ -349,7 +349,6 @@
     <string name="pairing_title">Connect the phones</string>
     <string name="pairing_child_body">Scan it with the parent\'s phone and enter the same PIN you set here. Requests and signals then reach them too – encrypted, without content.</string>
     <string name="pairing_qr_a11y">Pairing QR code</string>
-    <string name="pairing_code">Code: %1$s</string>
     <string name="pairing_code_rules">The code is valid for 10 minutes and works only once. The parent\'s phone needs SafeFrame 2.15.0 or newer.</string>
     <string name="pairing_compare_child">Does the parent\'s phone show the same four symbols?</string>
     <string name="pairing_compare_parent">Does your child\'s phone show the same four symbols?</string>

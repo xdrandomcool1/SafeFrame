@@ -141,6 +141,7 @@ private fun failureMessage(e: Throwable?): String {
             e is RelayException && (e.status == 404 || e.status == 410 || e.code == "wrong_code" || e.code.startsWith("pairing_")) -> R.string.pairing_err_expired
             e is RelayException -> R.string.pairing_parent_failed
             e is NoPinYet -> R.string.pairing_no_pin
+            e is NoServer -> R.string.pairing_no_server
             e?.message?.contains("mismatch") == true -> R.string.pairing_qr_mismatch
             else -> R.string.pairing_failed
         }
@@ -149,6 +150,9 @@ private fun failureMessage(e: Throwable?): String {
 
 /** The child's phone has no parent PIN yet (setup interrupted before the PIN step, or wiped). */
 private class NoPinYet : Exception("no pin")
+
+/** This build has no relay address (FamilySync.api is null). */
+private class NoServer : Exception("no server")
 
 /** Where the child's pairing screen is: the QR flow, or the PIN detour (change / forgot). */
 private enum class PinDetour { NONE, UNLOCK, CHANGE }
@@ -240,27 +244,19 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                 Body(stringResource(R.string.pairing_child_body))
                 SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp), paper = true) {
                     val qr = remember(invite) { invite?.let { qrBitmap(it.toUri()) } }
-                    Box(Modifier.align(Alignment.CenterHorizontally).size(220.dp), contentAlignment = Alignment.Center) {
+                    // 3.7.7: bigger, plain code (no logo over the middle) so it scans from a distance
+                    // and at an angle; the quiet zone is the white padding. The 6-digit code is no
+                    // longer shown: no parent app has a place to type it, it is inside the QR code.
+                    Box(Modifier.align(Alignment.CenterHorizontally).size(260.dp), contentAlignment = Alignment.Center) {
                         if (qr != null) {
                             Image(
                                 qr.asImageBitmap(), contentDescription = stringResource(R.string.pairing_qr_a11y),
                                 filterQuality = FilterQuality.None,
-                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color.White).padding(14.dp)
+                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(18.dp)
                             )
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(SfPalette.Page), contentAlignment = Alignment.Center) {
-                                androidx.compose.material3.Icon(SfIcons.Id, null, tint = SfPalette.Primary, modifier = Modifier.size(20.dp))
-                            }
                         } else if (!failed) {
                             SettlingDots(color = SfPalette.Sage)
                         }
-                    }
-                    invite?.let {
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            stringResource(R.string.pairing_code, it.code.take(3) + "-" + it.code.takeLast(3)),
-                            style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        )
                     }
                 }
                 invite?.takeIf { !failed }?.let { inv ->
@@ -366,7 +362,8 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     // Scanned: check the code and fetch the child's PIN parameters, then ask for the PIN.
     LaunchedEffect(scanned) {
         val invite = scanned ?: return@LaunchedEffect
-        val api = FamilySync.api ?: return@LaunchedEffect
+        // 3.7.7: without a configured relay this used to spin forever after the scan.
+        val api = FamilySync.api ?: run { fail(NoServer()); return@LaunchedEffect }
         failed = false
         // 2.18.0: every child gets a family (and key) of its own (docs/PAIRING_PROTOCOL.md §3).
         val p = ParentPairing(api, FamilySync.identity, FamilySync.family, newFamily = true)
@@ -617,12 +614,20 @@ private fun Done(onClose: () -> Unit) {
     PrimaryButton(stringResource(R.string.done), onClick = onClose)
 }
 
-private fun qrBitmap(text: String, size: Int = 600): Bitmap {
-    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(
-        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 0
+/**
+ * The pairing link as a QR code, one bitmap pixel per module (scaled up on screen without
+ * filtering, so every module stays square). 3.7.7: level M instead of H: the ~123-character link
+ * was a dense version-11 code (61 modules) under a logo and failed when slightly out of focus;
+ * at M it is 41 modules with nothing covering it.
+ */
+internal fun qrBitmap(text: String): Bitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 0
     ))
-    val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    val w = matrix.width
+    val h = matrix.height
+    val pixels = IntArray(w * h) { i -> if (matrix[i % w, i / w]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
 }
 
 /** CameraX preview + ML Kit QR detection. */
