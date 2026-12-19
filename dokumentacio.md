@@ -1,7 +1,7 @@
 # SafeFrame — Funkció- és frissítési napló
 
 > SafeFrame (xdrandomcool1/SafeFrame, origin/main)  
-> Osszes commit: 355 (merge-ek nelkul: 307) | 2026-09-29 - 2026-12-19
+> Osszes commit: 357 (merge-ek nelkul: 309) | 2026-09-29 - 2026-12-19
 
 ## ANDROID - AI & FELISMERO MOTOR (60)
 
@@ -158,7 +158,7 @@
 2026-12-19 22:05 | 64b93db | feat(v3.7.7): 3332-phrase safety lexicon catalog, child-facing grooming nudge, bump versionCode 100
 ```
 
-## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (16)
+## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (17)
 
 ```text
 2026-11-01 13:19 | cf10d2b | feat: SafeFrame 1.0.0 – Android parity with iOS, mandatory pairing, faster sync
@@ -177,6 +177,7 @@
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 08:06 | f0a4545 | fix(widgets): all seven streak dots; 3.7.6 / 1.7.2 changelogs: what was verified
 2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
+2026-12-19 22:47 | a371916 | fix(widgets): restore plain +15 p, +30 p, +60 p buttons on child time-request widget
 ```
 
 ## ANDROID - GYEREK: IDOKORLAT (4)
@@ -188,7 +189,7 @@
 2026-12-19 07:17 | 8eefcda | feat(child-widgets): streak and rest-time widgets, time-left tones, two-step heads-up
 ```
 
-## ANDROID - GYEREK: KEREK (IDO & SZUNET) (7)
+## ANDROID - GYEREK: KEREK (IDO & SZUNET) (8)
 
 ```text
 2026-10-31 19:31 | 1173b36 | feat(android): child picks any request amount, parent can grant a different one (v0.9.1)
@@ -198,6 +199,7 @@
 2026-12-18 18:43 | c84aa8e | fix(widgets): also hide child SOS and time-request widgets on parent phones
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
+2026-12-19 22:47 | a371916 | fix(widgets): restore plain +15 p, +30 p, +60 p buttons on child time-request widget
 ```
 
 ## ANDROID - GYEREK: SOS (10)
@@ -564,7 +566,7 @@
 2026-12-18 22:16 | a1113ff | fix(relay-deploy): default to node pve, stop early on the wrong node
 ```
 
-## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (100)
+## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (101)
 
 ```text
 2026-09-29 14:59 | 0e4c2c8 | Initial commit
@@ -667,4 +669,5 @@
 2026-12-18 22:43 | ffd4b39 | docs: shorten README and update requirements to 8 GB RAM / 4-core CPU
 2026-12-19 07:31 | 36058f4 | feat(ios-parent): widgets, Live Activities and App Intents (1.7.2)
 2026-12-19 16:03 | cda73db | docs: add feature update log as dokumentacio.md
+2026-12-19 22:45 | e71ea38 | docs: update dokumentacio.md with all latest v3.7.7 commits
 ```
