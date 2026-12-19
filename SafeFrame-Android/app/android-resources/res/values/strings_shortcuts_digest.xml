@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: launcher shortcuts (long-press the icon), quiet hours with a morning summary, the
+     evening digest. Hungarian (default). Keys prefixed sd_. -->
+<resources>
+    <!-- App shortcuts: child phone -->
+    <string name="sd_sc_time_short">Időt kérek</string>
+    <string name="sd_sc_time_long">Több időt kérek</string>
+    <string name="sd_sc_sos_short">SOS</string>
+    <string name="sd_sc_sos_long">SOS a szülőnek</string>
+    <!-- App shortcuts: parent phone -->
+    <string name="sd_sc_requests_short">Kérések</string>
+    <string name="sd_sc_requests_long">Nyitott kérések</string>
+    <string name="sd_sc_location_short">Helyzet</string>
+    <string name="sd_sc_location_long">Hol van most?</string>
+    <string name="sd_sc_signals_short">Riasztások</string>
+    <string name="sd_sc_signals_long">Jelzések és riasztások</string>
+    <string name="sd_sc_disabled">Ez a parancsikon ezen a telefonon nem használható</string>
+
+    <!-- Notification channel for both summaries (silent) -->
+    <string name="sd_channel_digest">Összefoglalók</string>
+
+    <!-- Morning summary after quiet hours -->
+    <plurals name="sd_night_signals">
+        <item quantity="one">%d jelzés</item>
+        <item quantity="other">%d jelzés</item>
+    </plurals>
+    <plurals name="sd_night_requests">
+        <item quantity="one">%d kérés</item>
+        <item quantity="other">%d kérés</item>
+    </plurals>
+    <!-- "Éjszaka: 3 jelzés, 1 kérés" -->
+    <string name="sd_night_title">Éjszaka: %1$s</string>
+    <!-- "Éjszaka: 3 jelzés (Bence, Lili)" -->
+    <string name="sd_night_title_children">Éjszaka: %1$s (%2$s)</string>
+    <string name="sd_night_body">A csendes órákban érkeztek, mind ott van a jelzések között.</string>
+
+    <!-- Evening digest -->
+    <string name="sd_evening_title">Esti összefoglaló</string>
+    <!-- "Bence ma: 1 ó 40 p, 2 jelzés, 1 kérés" -->
+    <string name="sd_evening_line">%1$s ma: %2$s</string>
+    <string name="sd_evening_quiet">nem volt jelzés, sem kérés</string>
+
+    <!-- Settings rows (replace parent28_quiet_hours_sub, parent28_notify_footer, parent28_digest_sub) -->
+    <string name="sd_quiet_hours_sub">22:00 és 07:00 között csak a magas kockázatú jelzés szól, a többiről reggel 7-kor egy összefoglaló jön</string>
+    <string name="sd_notify_footer">Az SOS és a magas kockázatú jelzés csendes órákban is azonnal szól. Ha a védelem leáll, arról ilyenkor is rögtön kapsz egy néma értesítést. A többi jelzés csendben a listába kerül, és reggel 7-kor egy összefoglalóban látod. Ez a beállítás ezen a telefonon érvényes.</string>
+    <string name="sd_digest_sub">Minden este 20:00-kor egy néma értesítés: gyerekenként mennyit használta a telefont, hány jelzés és kérés volt</string>
+</resources>

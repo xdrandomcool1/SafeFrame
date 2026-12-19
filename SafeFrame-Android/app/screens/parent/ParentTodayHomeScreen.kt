@@ -108,8 +108,9 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
             openSignalAt = target.signalAtMillis
             sub = TodaySub.SIGNALS
             com.childsafety.engine.ui.PendingNavigation.clear()
-        } else if (target.destination == com.childsafety.engine.ui.AppDestination.DAY_SUMMARY) {
-            // 3.7.6: the week widget opens the day summary page.
+        }
+        // 3.7.6: the evening digest and the week widget open the day summary.
+        if (target.destination == com.childsafety.engine.ui.AppDestination.DAY_SUMMARY) {
             sub = TodaySub.DAY
             com.childsafety.engine.ui.PendingNavigation.clear()
         }

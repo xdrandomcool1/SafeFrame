@@ -102,7 +102,7 @@ object ParentWidgetPrefs {
 /** Deep links from the parent widgets into the app (MainActivity → PendingNavigation). */
 object ParentWidgetLinks {
     /** Opens the "Mai összefoglaló" page of "Ma" (AppDestination.DAY_SUMMARY). */
-    const val DEST_DAY_SUMMARY = "day_summary"
+    const val DEST_DAY_SUMMARY = com.childsafety.engine.ui.AppShortcutPlan.DEST_DAY_SUMMARY
 
     fun intent(context: Context, destination: String, familyId: String?): Intent =
         Intent(context, MainActivity::class.java).apply {

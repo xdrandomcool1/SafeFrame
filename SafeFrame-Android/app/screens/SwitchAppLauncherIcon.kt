@@ -68,6 +68,10 @@ object LauncherIcon {
             !isParent,
             defaultOn = true
         )
+        // 3.7.6: launcher shortcuts follow the role (and the enabled icon alias); the parent's
+        // quiet-hours morning summary and evening digest are (re-)armed once per process.
+        com.childsafety.engine.ui.AppShortcuts.sync(context, isParent)
+        if (isParent) com.childsafety.engine.sync.ParentDigests.ensureScheduled(context)
     }
 
     private fun set(pm: PackageManager, component: ComponentName, enabled: Boolean, defaultOn: Boolean) {

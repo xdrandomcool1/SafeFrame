@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: launcher shortcuts, quiet hours with a morning summary, the evening digest. English. -->
+<resources>
+    <string name="sd_sc_time_short">Ask for time</string>
+    <string name="sd_sc_time_long">Ask for more time</string>
+    <string name="sd_sc_sos_short">SOS</string>
+    <string name="sd_sc_sos_long">SOS to my parent</string>
+    <string name="sd_sc_requests_short">Requests</string>
+    <string name="sd_sc_requests_long">Open requests</string>
+    <string name="sd_sc_location_short">Location</string>
+    <string name="sd_sc_location_long">Where is my child?</string>
+    <string name="sd_sc_signals_short">Alerts</string>
+    <string name="sd_sc_signals_long">Signals and alerts</string>
+    <string name="sd_sc_disabled">This shortcut cannot be used on this phone</string>
+
+    <string name="sd_channel_digest">Summaries</string>
+
+    <plurals name="sd_night_signals">
+        <item quantity="one">%d signal</item>
+        <item quantity="other">%d signals</item>
+    </plurals>
+    <plurals name="sd_night_requests">
+        <item quantity="one">%d request</item>
+        <item quantity="other">%d requests</item>
+    </plurals>
+    <string name="sd_night_title">Overnight: %1$s</string>
+    <string name="sd_night_title_children">Overnight: %1$s (%2$s)</string>
+    <string name="sd_night_body">They came in during quiet hours; all of them are in the signals list.</string>
+
+    <string name="sd_evening_title">Evening summary</string>
+    <string name="sd_evening_line">%1$s today: %2$s</string>
+    <string name="sd_evening_quiet">no signals or requests</string>
+
+    <string name="sd_quiet_hours_sub">From 22:00 to 07:00 only high-risk signals ring; a summary of the rest arrives at 7 in the morning</string>
+    <string name="sd_notify_footer">SOS and high-risk signals ring at once, even in quiet hours. If the protection stops, you still get a silent notification right away. Other signals go into the list silently and you see them in a summary at 7 in the morning. This setting applies on this phone.</string>
+    <string name="sd_digest_sub">Every evening at 20:00, one silent notification: for each child, how much the phone was used and how many signals and requests there were</string>
+</resources>
