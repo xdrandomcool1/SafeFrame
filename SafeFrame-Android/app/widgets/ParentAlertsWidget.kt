@@ -19,6 +19,7 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -80,6 +81,8 @@ class ParentAlertsWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val app = context.applicationContext
+        // 3.7.6: the feed may be set to one child for this widget (ParentWidgetConfigActivity).
+        val appWidgetId = runCatching { GlanceAppWidgetManager(app).getAppWidgetId(id) }.getOrDefault(WidgetChildChoiceStore.INVALID_ID)
         withContext(Dispatchers.IO) {
             FamilyStore.init(app)
             FamilySync.init(app)
@@ -90,7 +93,7 @@ class ParentAlertsWidget : GlanceAppWidget() {
             val paired by FamilySync.paired.collectAsState()
             val familyIds by FamilySync.familyIds.collectAsState()
             val tick by WidgetRefreshBus.tick.collectAsState()
-            val data = remember(storeRev, paired, familyIds, tick) { loadFromMemory(app) }
+            val data = remember(storeRev, paired, familyIds, tick) { loadFromMemory(app, appWidgetId) }
             GlanceTheme { Content(context, data) }
         }
     }
@@ -102,16 +105,20 @@ class ParentAlertsWidget : GlanceAppWidget() {
         val paired: Boolean,
         val activeFamilyId: String?,
         val feed: ParentWidgetFeed,
-        val now: Long
+        val now: Long,
+        /** 3.7.6: the one child this widget is set to; null = every child (the quick controls act on the selected one). */
+        val scopedFamilyId: String? = null
     )
 
-    private fun loadFromMemory(app: Context): Data {
+    private fun loadFromMemory(app: Context, appWidgetId: Int): Data {
         val now = System.currentTimeMillis()
-        val activeState = FamilyStore.state.value
         val household = FamilySync.household()
         val defaultName = app.getString(R.string.child_default_name)
+        val scoped = (ParentWidgetChildren.target(app, appWidgetId, allowAll = true, default = WidgetChildDefault.ALL) as? WidgetChildTarget.Child)
+            ?.familyId?.takeIf { it in household.familyIds }
+        val activeState = scoped?.let { FamilyStore.stateOf(household.slotOf(it)) } ?: FamilyStore.state.value
 
-        val children = if (household.familyIds.isEmpty()) {
+        val allChildren = if (household.familyIds.isEmpty()) {
             val slot = FamilyStore.selectedSlot
             val used = WidgetRefreshBus.usedForParentSlot(slot)
             listOf(ParentWidgetChildSnapshot(null, slot, activeState.childName, activeState, used))
@@ -122,10 +129,11 @@ class ParentAlertsWidget : GlanceAppWidget() {
                 ParentWidgetChildSnapshot(fid, slot, st.childName, st, WidgetRefreshBus.usedForParentSlot(slot))
             }
         }
+        val children = if (scoped != null) allChildren.filter { it.familyId == scoped } else allChildren
 
-        val activeSlot = FamilyStore.selectedSlot
+        val activeSlot = scoped?.let { household.slotOf(it) } ?: FamilyStore.selectedSlot
         val activeUsed = WidgetRefreshBus.usedForParentSlot(activeSlot)
-        val activeFamilyId = if (household.familyIds.size > 1) household.active else household.familyIds.firstOrNull()
+        val activeFamilyId = scoped ?: if (household.familyIds.size > 1) household.active else household.familyIds.firstOrNull()
         val feed = ParentWidgetFeedBuilder.build(
             children = children,
             now = now,
@@ -139,7 +147,8 @@ class ParentAlertsWidget : GlanceAppWidget() {
             paired = FamilySync.isPaired,
             activeFamilyId = activeFamilyId,
             feed = feed,
-            now = now
+            now = now,
+            scopedFamilyId = scoped
         )
     }
 
@@ -230,7 +239,11 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     Box(
                         GlanceModifier.background(UrgentBadge).cornerRadius(12.dp)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .clickable(actionRunCallback<ParentAckAllSignalsCallback>())
+                            .clickable(
+                                actionRunCallback<ParentAckAllSignalsCallback>(
+                                    actionParametersOf(ParentAckAllSignalsCallback.FAMILY_ID to (d.scopedFamilyId ?: ""))
+                                )
+                            )
                     ) {
                         Text(
                             context.getString(R.string.widget_parent_mark_all_read, feed.totalUnreadAlerts),
@@ -306,7 +319,9 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     bg = PrimaryAction,
                     fg = BtnInk,
                     modifier = GlanceModifier.defaultWeight(),
-                    action = actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 1))
+                    action = actionRunCallback<ParentGrantTimeCallback>(
+                        actionParametersOf(ParentGrantTimeCallback.STEPS to 1, ParentGrantTimeCallback.FAMILY_ID to (d.scopedFamilyId ?: ""))
+                    )
                 )
                 Spacer(GlanceModifier.width(5.dp))
                 QuickControlButton(
@@ -314,7 +329,9 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     bg = PrimaryAction,
                     fg = BtnInk,
                     modifier = GlanceModifier.defaultWeight(),
-                    action = actionRunCallback<ParentGrantTimeCallback>(actionParametersOf(ParentGrantTimeCallback.STEPS to 2))
+                    action = actionRunCallback<ParentGrantTimeCallback>(
+                        actionParametersOf(ParentGrantTimeCallback.STEPS to 2, ParentGrantTimeCallback.FAMILY_ID to (d.scopedFamilyId ?: ""))
+                    )
                 )
                 Spacer(GlanceModifier.width(5.dp))
                 QuickControlButton(
@@ -324,7 +341,8 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     modifier = GlanceModifier.defaultWeight(),
                     action = actionRunCallback<ParentQuickActionCallback>(
                         actionParametersOf(
-                            ParentQuickActionCallback.ACTION to if (paused) FamilyActions.Quick.PAUSE_END.name else FamilyActions.Quick.PAUSE_NOW.name
+                            ParentQuickActionCallback.ACTION to if (paused) FamilyActions.Quick.PAUSE_END.name else FamilyActions.Quick.PAUSE_NOW.name,
+                            ParentQuickActionCallback.FAMILY_ID to (d.scopedFamilyId ?: "")
                         )
                     )
                 )
@@ -337,7 +355,8 @@ class ParentAlertsWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.defaultWeight(),
                         action = actionRunCallback<ParentQuickActionCallback>(
                             actionParametersOf(
-                                ParentQuickActionCallback.ACTION to if (bedtime) FamilyActions.Quick.BEDTIME_END.name else FamilyActions.Quick.BEDTIME_NOW.name
+                                ParentQuickActionCallback.ACTION to if (bedtime) FamilyActions.Quick.BEDTIME_END.name else FamilyActions.Quick.BEDTIME_NOW.name,
+                                ParentQuickActionCallback.FAMILY_ID to (d.scopedFamilyId ?: "")
                             )
                         )
                     )
@@ -666,11 +685,14 @@ class ParentGrantTimeCallback : ActionCallback {
         if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
         val steps = (parameters[STEPS] ?: 1).coerceIn(1, 4)
         withContext(Dispatchers.IO) {
-            val baseNow = System.currentTimeMillis()
-            repeat(steps) { idx ->
-                FamilyActions.quick(FamilyActions.Quick.PLUS_15, now = baseNow + idx)
+            // 3.7.6: a widget set to one child acts on that child (empty / absent = the selected one).
+            ParentAlertsWidget.runInChildScope(parameters[FAMILY_ID]) {
+                val baseNow = System.currentTimeMillis()
+                repeat(steps) { idx ->
+                    FamilyActions.quick(FamilyActions.Quick.PLUS_15, now = baseNow + idx)
+                }
+                FamilyStore.commitNow()
             }
-            FamilyStore.commitNow()
         }
         SafeFrameWidget.updateAllNow(app)
         withContext(Dispatchers.IO) {
@@ -680,6 +702,7 @@ class ParentGrantTimeCallback : ActionCallback {
 
     companion object {
         val STEPS = ActionParameters.Key<Int>("steps")
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
     }
 }
 
@@ -692,8 +715,10 @@ class ParentQuickActionCallback : ActionCallback {
         if (FamilyStore.state.value.role != DeviceRole.PARENT || !FamilySync.isPaired) return
         val action = FamilyActions.Quick.entries.firstOrNull { it.name == parameters[ACTION] } ?: return
         withContext(Dispatchers.IO) {
-            FamilyActions.quick(action)
-            FamilyStore.commitNow()
+            ParentAlertsWidget.runInChildScope(parameters[FAMILY_ID]) {
+                FamilyActions.quick(action)
+                FamilyStore.commitNow()
+            }
         }
         SafeFrameWidget.updateAllNow(app)
         withContext(Dispatchers.IO) {
@@ -703,6 +728,7 @@ class ParentQuickActionCallback : ActionCallback {
 
     companion object {
         val ACTION = ActionParameters.Key<String>("action")
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
     }
 }
 
@@ -766,9 +792,19 @@ class ParentAckAllSignalsCallback : ActionCallback {
         FamilyStore.init(app)
         FamilySync.init(app)
         if (FamilyStore.state.value.role != DeviceRole.PARENT) return
+        val only = parameters[FAMILY_ID]?.takeIf { it.isNotBlank() }
         withContext(Dispatchers.IO) {
             val h = FamilySync.household()
-            if (h.familyIds.isEmpty()) {
+            if (only != null && only in h.familyIds) {
+                // 3.7.6: a widget set to one child marks only that child's alerts read.
+                ParentAlertsWidget.runInChildScope(only) {
+                    FamilyStore.update { s ->
+                        val newest = s.signals.maxOfOrNull { it.atMillis } ?: s.signalsSeenAt
+                        if (newest > s.signalsSeenAt) s.copy(signalsSeenAt = newest) else s
+                    }
+                    FamilyStore.commitNow()
+                }
+            } else if (h.familyIds.isEmpty()) {
                 FamilyStore.update { s ->
                     val newest = s.signals.maxOfOrNull { it.atMillis } ?: s.signalsSeenAt
                     if (newest > s.signalsSeenAt) s.copy(signalsSeenAt = newest) else s
@@ -786,6 +822,10 @@ class ParentAckAllSignalsCallback : ActionCallback {
         }
         SafeFrameWidget.updateAllNow(app)
     }
+
+    companion object {
+        val FAMILY_ID = ActionParameters.Key<String>("family_id")
+    }
 }
 
 /** Immediately silences an active 5-second SOS alarm right from the parent widget. */
@@ -799,4 +839,9 @@ class ParentStopSosCallback : ActionCallback {
 
 class ParentAlertsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ParentAlertsWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        ParentWidgetPrefs.choices(context).remove(appWidgetIds)
+    }
 }
