@@ -149,17 +149,20 @@ class ChildStreakWidget : GlanceAppWidget() {
     @Composable
     private fun Dots(marks: List<DayMark>, dot: Dp, gap: Dp) {
         Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+            // One child per day: Glance draws at most 10 children of a Row, so separate spacers
+            // (7 + 6 = 13) would cut off the two newest days.
             marks.forEachIndexed { i, mark ->
-                if (i > 0) Spacer(GlanceModifier.width(gap))
-                when (mark) {
-                    DayMark.KEPT -> Box(GlanceModifier.size(dot).background(Sage).cornerRadius(dot / 2)) {}
-                    DayMark.OVER -> Box(GlanceModifier.size(dot).background(Over).cornerRadius(dot / 2)) {}
-                    // Glance has no border: a ring is a track-coloured dot with a surface-coloured core.
-                    DayMark.UNKNOWN -> Box(
-                        GlanceModifier.size(dot).background(Ring).cornerRadius(dot / 2),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(GlanceModifier.size(dot - 4.dp).background(Surface).cornerRadius((dot - 4.dp) / 2)) {}
+                Box(GlanceModifier.padding(start = if (i > 0) gap else 0.dp)) {
+                    when (mark) {
+                        DayMark.KEPT -> Box(GlanceModifier.size(dot).background(Sage).cornerRadius(dot / 2)) {}
+                        DayMark.OVER -> Box(GlanceModifier.size(dot).background(Over).cornerRadius(dot / 2)) {}
+                        // Glance has no border: a ring is a track-coloured dot with a surface-coloured core.
+                        DayMark.UNKNOWN -> Box(
+                            GlanceModifier.size(dot).background(Ring).cornerRadius(dot / 2),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(GlanceModifier.size(dot - 4.dp).background(Surface).cornerRadius((dot - 4.dp) / 2)) {}
+                        }
                     }
                 }
             }
