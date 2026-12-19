@@ -19,12 +19,16 @@ android {
         versionName = "3.7.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); empty = sync off, the app works fully offline.
-        val apiBase = System.getenv("SAFEFRAME_API_BASE_URL")
+        // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); defaults to the production relay
+        // so local builds connect out of the box. Override via env or local.properties.
+        val apiBase = (System.getenv("SAFEFRAME_API_BASE_URL")
             ?: Properties().apply {
                 val f = rootProject.file("local.properties")
                 if (f.exists()) f.inputStream().use { load(it) }
-            }.getProperty("SAFEFRAME_API_BASE_URL", "")
+            }.getProperty("SAFEFRAME_API_BASE_URL"))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "https://safeframe-api.csg.technology"
         buildConfigField("String", "SAFEFRAME_API_BASE_URL", "\"$apiBase\"")
         // Optional FCM (instant notifications). Firebase project values, not secrets; empty = polling only.
         val localProps = Properties().apply {
