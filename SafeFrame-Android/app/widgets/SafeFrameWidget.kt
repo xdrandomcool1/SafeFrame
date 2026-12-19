@@ -47,6 +47,7 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.TimeLeftTone
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import kotlinx.coroutines.CoroutineScope
@@ -142,12 +143,14 @@ class SafeFrameWidget : GlanceAppWidget() {
                 d.left == 0 -> context.getString(R.string.guard_time_up)
                 else -> context.getString(R.string.widget_left_today)
             }
+            // 3.7.6: the child's time left turns sand under 15 minutes and terracotta under 5.
+            val childTone = if (isParent) null else childToneColor(TimeLeftTone.of(d.left))
             if (size.height < MEDIUM.height && size.width >= STRIP.width) {
                 // 4×1 strip: name · time left · bar
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(if (isParent) name else caption, style = TextStyle(color = Secondary, fontSize = 13.sp))
-                        Text(big, style = TextStyle(color = White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
+                        Text(big, style = TextStyle(color = childTone?.text ?: White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
                     }
                     if (isParent) QuickButton(context.getString(R.string.tile_plus15), FamilyActions.Quick.PLUS_15)
                 }
@@ -155,8 +158,8 @@ class SafeFrameWidget : GlanceAppWidget() {
                 return@Column
             }
             Text(if (isParent) name else context.getString(R.string.app_name), style = TextStyle(color = Secondary, fontSize = 13.sp))
-            Text(big, style = TextStyle(color = White, fontSize = 30.sp, fontWeight = FontWeight.Medium))
-            Text(caption, style = TextStyle(color = Mint, fontSize = 13.sp))
+            Text(big, style = TextStyle(color = childTone?.text ?: White, fontSize = 30.sp, fontWeight = FontWeight.Medium))
+            Text(caption, style = TextStyle(color = childTone?.accent ?: Mint, fontSize = 13.sp))
             Spacer(GlanceModifier.height(8.dp))
             Bar(d)
             if (size.width >= MEDIUM.width && size.height >= MEDIUM.height) {
@@ -243,12 +246,26 @@ class SafeFrameWidget : GlanceAppWidget() {
     @Composable
     private fun Bar(d: Data) {
         if (d.left == null || d.limit <= 0) return
+        val color = if (d.state.role == DeviceRole.PARENT) {
+            if (d.left == 0) Sunset else Mint
+        } else {
+            childToneColor(TimeLeftTone.of(d.left)).accent
+        }
         LinearProgressIndicator(
             progress = (d.used.toFloat() / d.limit).coerceIn(0f, 1f),
             modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-            color = if (d.left == 0) Sunset else Mint,
+            color = color,
             backgroundColor = Track
         )
+    }
+
+    /** 3.7.6: child mode only. [text] for the big number, [accent] for the caption and the bar. */
+    private class ToneColors(val text: androidx.glance.unit.ColorProvider, val accent: androidx.glance.unit.ColorProvider)
+
+    private fun childToneColor(tone: TimeLeftTone): ToneColors = when (tone) {
+        TimeLeftTone.NORMAL -> ToneColors(White, Mint)
+        TimeLeftTone.LOW -> ToneColors(Sunset, Sunset)
+        TimeLeftTone.CRITICAL -> ToneColors(Terra, Terra)
     }
 
     @Composable
@@ -288,6 +305,8 @@ class SafeFrameWidget : GlanceAppWidget() {
         private val Secondary = c(0xFF4A574A, 0xFFBDBAB0)
         private val Mint = c(0xFF3F5034, 0xFFA3B58F)
         private val Sunset = c(0xFF8A5A12, 0xFFE2B56A)
+        /** 3.7.6: terracotta for the child's last 5 minutes (SfPalette.TerraButton by day, Terra by night). */
+        private val Terra = c(0xFFA8543A, 0xFFC96F4F)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val updateLock = Mutex()
@@ -317,6 +336,8 @@ class SafeFrameWidget : GlanceAppWidget() {
                 } else {
                     runCatching { ChildSosWidget().updateAll(app) }
                     runCatching { ChildTimeRequestWidget().updateAll(app) }
+                    runCatching { ChildStreakWidget().updateAll(app) }
+                    runCatching { ChildBedtimeWidget().updateAll(app) }
                 }
                 com.childsafety.engine.wear.WatchBridge.push(app)
             }

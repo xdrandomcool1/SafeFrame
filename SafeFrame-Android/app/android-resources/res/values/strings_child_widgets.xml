@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: the child's streak and rest-time widgets, the two-step heads-up before the limit/downtime. -->
+<resources>
+    <string name="cw_streak_label">Jó napok</string>
+    <string name="cw_streak_description">Hány napja tartod a napi időt, az elmúlt hét nap pöttyökkel.</string>
+    <string name="cw_streak_title">Jó napok</string>
+    <plurals name="cw_streak_days_big">
+        <item quantity="one">%d nap</item>
+        <item quantity="other">%d nap</item>
+    </plurals>
+    <plurals name="cw_streak_line_many">
+        <item quantity="one">Szuper, %d napja tartod!</item>
+        <item quantity="other">Szuper, %d napja tartod!</item>
+    </plurals>
+    <string name="cw_streak_line_one">Jó kezdés, tegnap sikerült!</string>
+    <string name="cw_streak_line_zero">Ma új nap kezdődik.</string>
+    <string name="cw_streak_line_no_limit">Nincs napi időkeret beállítva.</string>
+    <string name="cw_streak_line_no_data">Még nincs adat erről a hétről.</string>
+    <string name="cw_unknown_value">–</string>
+
+    <string name="cw_bedtime_label">Pihenőidő</string>
+    <string name="cw_bedtime_description">Mennyi idő van még a pihenőidőig.</string>
+    <string name="cw_bedtime_title">Pihenőidő</string>
+    <string name="cw_bedtime_soon">Pihenőidőig %1$s</string>
+    <string name="cw_bedtime_soon_caption">%1$s-kor kezdődik</string>
+    <string name="cw_bedtime_later">Pihenőidő %1$s-kor</string>
+    <string name="cw_bedtime_later_caption">Addig nyugodtan.</string>
+    <string name="cw_bedtime_active">Pihenőidő · %1$s</string>
+    <string name="cw_bedtime_active_big">Pihenj</string>
+    <string name="cw_bedtime_until">%1$s-ig</string>
+    <string name="cw_bedtime_until_morning">reggel %1$s-ig</string>
+    <string name="cw_bedtime_none">Ma nincs pihenőidő</string>
+    <string name="cw_bedtime_done">A mai pihenőidő véget ért</string>
+
+    <string name="cw_channel_ahead_quiet">Csendes előjelzés</string>
+    <plurals name="cw_warn_limit_early_title">
+        <item quantity="one">%d perced maradt mára</item>
+        <item quantity="other">%d perced maradt mára</item>
+    </plurals>
+    <string name="cw_warn_limit_early_text">Érdemes lassan befejezni, amit csinálsz.</string>
+    <plurals name="cw_warn_limit_final_title">
+        <item quantity="one">Még %d perc</item>
+        <item quantity="other">Még %d perc</item>
+    </plurals>
+    <string name="cw_warn_limit_final_text">Mentsd el, amit csinálsz.</string>
+    <plurals name="cw_warn_downtime_early_title">
+        <item quantity="one">%d perc múlva pihenőidő</item>
+        <item quantity="other">%d perc múlva pihenőidő</item>
+    </plurals>
+    <string name="cw_warn_downtime_early_text">Lassan készülj a pihenésre.</string>
+    <plurals name="cw_warn_downtime_final_title">
+        <item quantity="one">Még %d perc a pihenőidőig</item>
+        <item quantity="other">Még %d perc a pihenőidőig</item>
+    </plurals>
+    <string name="cw_warn_downtime_final_text">Mentsd el, amit csinálsz.</string>
+</resources>

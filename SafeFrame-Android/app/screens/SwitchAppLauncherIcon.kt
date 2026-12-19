@@ -42,6 +42,19 @@ object LauncherIcon {
             !isParent,
             defaultOn = true
         )
+        // 3.7.6: the child's "Jó napok" streak and rest-time countdown widgets, child phones only.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildStreakWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildBedtimeWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
     }
 
     private fun set(pm: PackageManager, component: ComponentName, enabled: Boolean, defaultOn: Boolean) {
