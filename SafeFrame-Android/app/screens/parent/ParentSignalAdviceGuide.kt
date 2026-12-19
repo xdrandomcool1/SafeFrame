@@ -51,24 +51,26 @@ fun SignalGuideDialog(signal: SafetySignal, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SfPalette.Sheet,
-        title = { Text(signalLabel(signal.category)) },
+        titleContentColor = SfPalette.Ink,
+        textContentColor = SfPalette.Ink,
+        title = { Text(signalLabel(signal.category), color = SfPalette.Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(guide.what), color = Sf.colors.secondary)
-                Text(stringResource(R.string.guide_steps_title), color = Sf.colors.ink, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(guide.what), color = SfPalette.Ink2)
+                Text(stringResource(R.string.guide_steps_title), color = SfPalette.Ink, fontWeight = FontWeight.SemiBold)
                 steps.forEachIndexed { i, step ->
                     Row {
-                        Text("${i + 1}.", color = Sf.colors.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(22.dp))
-                        Text(step, color = Sf.colors.ink)
+                        Text("${i + 1}.", color = SfPalette.Terra, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(22.dp))
+                        Text(step, color = SfPalette.Ink)
                     }
                 }
-                Text(stringResource(R.string.guide_ask_title), color = Sf.colors.ink, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(guide.ask), color = Sf.colors.ink, fontStyle = FontStyle.Italic)
-                Text(stringResource(R.string.guide_footer), color = Sf.colors.secondary, style = Sf.label)
+                Text(stringResource(R.string.guide_ask_title), color = SfPalette.Ink, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(guide.ask), color = SfPalette.Ink, fontStyle = FontStyle.Italic)
+                Text(stringResource(R.string.guide_footer), color = SfPalette.Ink2, style = Sf.label)
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_close), color = Sf.colors.ink) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.guide_close), color = SfPalette.Ink) }
         }
     )
 }

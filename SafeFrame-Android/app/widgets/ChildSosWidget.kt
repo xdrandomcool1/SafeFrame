@@ -276,7 +276,7 @@ class ChildSosWidget : GlanceAppWidget() {
         internal const val KEY_CONFIRM_UNTIL = "confirm_until"
         internal const val KEY_COOLDOWN_UNTIL = "cooldown_until"
         internal const val ACTION_RESET = "com.childsafety.engine.SOS_WIDGET_RESET"
-        private const val COOLDOWN_STEP_MS = 10_000L
+        private const val COOLDOWN_STEP_MS = 1_000L
 
         internal val stateLock = Any()
 

@@ -122,7 +122,8 @@ data class SosTapResult(
 object SosWidgetStateMachine {
     const val PRE_ARM_WINDOW_MS = 5_000L
     const val CONFIRM_WINDOW_MS = 8_000L
-    const val COOLDOWN_MS = 60_000L
+    /** 5 s lock after sending SOS so accidental repeats are prevented without long waiting. */
+    const val COOLDOWN_MS = 5_000L
 
     fun resolve(ts: SosWidgetTimestamps, now: Long): SosWidgetState = when {
         now < ts.cooldownUntil -> SosWidgetState(
