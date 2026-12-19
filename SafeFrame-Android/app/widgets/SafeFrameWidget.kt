@@ -358,6 +358,7 @@ class SafeFrameWidget : GlanceAppWidget() {
                     runCatching { ChildTimeRequestWidget().updateAll(app) }
                     runCatching { ChildStreakWidget().updateAll(app) }
                     runCatching { ChildBedtimeWidget().updateAll(app) }
+                    runCatching { ChildCheckInWidget().updateAll(app) }
                 }
                 com.childsafety.engine.wear.WatchBridge.push(app)
             }

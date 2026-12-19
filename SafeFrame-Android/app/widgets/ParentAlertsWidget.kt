@@ -286,6 +286,15 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     }
                 }
 
+                items(
+                    feed.checkIns,
+                    itemId = { (4L shl 56) or ((it.checkIn.id xor ((it.familyId?.hashCode()?.toLong() ?: 0L) shl 20)) and 0x00FF_FFFF_FFFF_FFFFL) }
+                ) { item ->
+                    Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        CheckInRow(context, item, showChild = feed.multiChild)
+                    }
+                }
+
                 if (feed.isEmpty) {
                     item(itemId = 2L) {
                         Box(
@@ -570,6 +579,37 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     Text("✓", style = TextStyle(color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold))
                 }
             }
+        }
+    }
+
+    /** 3.7.6: "Bence · Megérkeztem · Iskola" with the time; a tap opens "Hol van?". */
+    @Composable
+    private fun CheckInRow(context: Context, item: ParentWidgetCheckInItem, showChild: Boolean) {
+        val c = item.checkIn
+        val label = listOfNotNull(
+            item.childName.takeIf { showChild },
+            context.getString(SyncNotifications.checkInRes(c.kind)),
+            c.place
+        ).joinToString(" · ")
+        Row(
+            GlanceModifier.fillMaxWidth().background(CardBg).cornerRadius(14.dp)
+                .padding(horizontal = 10.dp, vertical = 9.dp)
+                .clickable(actionStartActivity(navIntent(context, SyncNotifications.DEST_LOCATION, item.familyId))),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Text("✓", style = TextStyle(color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+            Spacer(GlanceModifier.width(7.dp))
+            Text(
+                label,
+                style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                modifier = GlanceModifier.defaultWeight(),
+                maxLines = 1
+            )
+            Spacer(GlanceModifier.width(4.dp))
+            Text(
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(c.atMillis)),
+                style = TextStyle(color = Muted, fontSize = 11.sp)
+            )
         }
     }
 

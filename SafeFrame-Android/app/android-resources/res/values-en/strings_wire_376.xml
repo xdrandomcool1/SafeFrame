@@ -36,4 +36,17 @@
     <string name="widget_req_movie">Film +45</string>
 
     <string name="widget_parent_checkins">Check-ins</string>
+
+    <!-- Quiet hours morning summary -->
+    <plurals name="checkin_night">
+        <item quantity="one">%d check-in</item>
+        <item quantity="other">%d check-ins</item>
+    </plurals>
+    <string name="checkin_night_body">They came in during quiet hours.</string>
+
+    <!-- Integrity screen: what travels -->
+    <string name="integrity_type_checkin">Check-in</string>
+    <string name="integrity_type_checkin_body">Sent when the child taps I\'ve arrived or I\'m on my way on the widget. Only the kind and the time, no location.</string>
+    <string name="integrity_type_answer_note">Note with an answer</string>
+    <string name="integrity_type_answer_note_body">The short note next to an answer (80 characters at most), if the parent writes one. The other fields are unchanged.</string>
 </resources>

@@ -3,7 +3,7 @@ package com.childsafety.engine.family
 import java.text.BreakIterator
 
 /**
- * 3.7.6 (iOS parent 1.8.0): the parent's short note on an answer ("Holnap több lesz").
+ * 3.7.6 (iOS parent 1.7.2): the parent's short note on an answer ("Holnap több lesz").
  *
  * Travels as the optional `note` key of `time_answer` and `pause_answer` (docs/PAIRING_PROTOCOL.md
  * §9). Mirrored by SafeFrameParentKit `AnswerNote` (CheckInsAndAnswerNotes.swift); shared vectors
@@ -26,6 +26,15 @@ object AnswerNote {
         val collapsed = SPACES.replace(flat, " ").trim()
         if (collapsed.isEmpty()) return null
         return cut(collapsed, MAX_CHARS).trimEnd().ifEmpty { null }
+    }
+
+    /** User-perceived characters in [s], counted the way [cut] counts them. */
+    fun length(s: String): Int {
+        val it = BreakIterator.getCharacterInstance()
+        it.setText(s)
+        var n = 0
+        while (it.next() != BreakIterator.DONE) n++
+        return n
     }
 
     /** The first [max] characters of [s], cut between grapheme clusters. */

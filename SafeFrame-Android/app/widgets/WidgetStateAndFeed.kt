@@ -2,6 +2,8 @@ package com.childsafety.engine.widget
 
 import android.content.Context
 import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.family.CheckIn
+import com.childsafety.engine.family.CheckIns
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.HouseholdScope
@@ -220,21 +222,27 @@ data class ParentWidgetAlertItem(
 )
 
 /** Aggregated, scrollable feed of everything a parent can see and handle from the home-screen widget. */
+data class ParentWidgetCheckInItem(val familyId: String?, val childName: String, val checkIn: CheckIn)
+
 data class ParentWidgetFeed(
     val sosAlarmPlaying: Boolean,
     val openRequests: List<ParentWidgetRequestItem>,
     val protectionIssues: List<ParentWidgetProtectionIssue>,
     val alerts: List<ParentWidgetAlertItem>,
     val totalUnreadAlerts: Int,
-    val multiChild: Boolean
+    val multiChild: Boolean,
+    /** 3.7.6: "Megérkeztem" / "Elindultam" of the last [ParentWidgetFeedBuilder.CHECKIN_WINDOW_MS], newest first. */
+    val checkIns: List<ParentWidgetCheckInItem> = emptyList()
 ) {
     val totalOpenRequests: Int get() = openRequests.size
-    val isEmpty: Boolean get() = !sosAlarmPlaying && openRequests.isEmpty() && protectionIssues.isEmpty() && alerts.isEmpty()
+    val isEmpty: Boolean get() = !sosAlarmPlaying && openRequests.isEmpty() && protectionIssues.isEmpty() && alerts.isEmpty() && checkIns.isEmpty()
 }
 
 /** Pure, unit-tested builder for [ParentAlertsWidget]'s unified requests + protection + alerts feed. */
 object ParentWidgetFeedBuilder {
     const val MAX_ALERTS = 15
+    const val MAX_CHECKINS = 3
+    const val CHECKIN_WINDOW_MS = 12 * 60 * 60_000L
 
     fun build(
         children: List<ParentWidgetChildSnapshot>,
@@ -245,6 +253,7 @@ object ParentWidgetFeedBuilder {
         val requests = ArrayList<ParentWidgetRequestItem>()
         val issues = ArrayList<ParentWidgetProtectionIssue>()
         val alerts = ArrayList<ParentWidgetAlertItem>()
+        val checkIns = ArrayList<ParentWidgetCheckInItem>()
         var unreadTotal = 0
 
         for (child in children) {
@@ -260,6 +269,7 @@ object ParentWidgetFeedBuilder {
             } else if (s.childProtectionRunning == false) {
                 issues += ParentWidgetProtectionIssue(child.familyId, displayName, isOff = false)
             }
+            CheckIns.recent(s.checkIns, now, CHECKIN_WINDOW_MS).forEach { checkIns += ParentWidgetCheckInItem(child.familyId, displayName, it) }
             for (sig in s.signals) {
                 val unread = sig.atMillis > s.signalsSeenAt
                 if (unread) unreadTotal++
@@ -268,6 +278,7 @@ object ParentWidgetFeedBuilder {
         }
 
         requests.sortByDescending { it.request.requestedAt }
+        checkIns.sortByDescending { it.checkIn.atMillis }
         alerts.sortByDescending { it.signal.atMillis }
 
         return ParentWidgetFeed(
@@ -276,7 +287,8 @@ object ParentWidgetFeedBuilder {
             protectionIssues = issues,
             alerts = alerts.take(MAX_ALERTS),
             totalUnreadAlerts = unreadTotal,
-            multiChild = children.size > 1
+            multiChild = children.size > 1,
+            checkIns = checkIns.take(MAX_CHECKINS)
         )
     }
 }

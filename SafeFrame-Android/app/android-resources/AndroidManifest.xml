@@ -121,6 +121,11 @@
             android:name=".widget.ChildSosResetReceiver"
             android:exported="false" />
 
+        <!-- 3.7.6: the same backup alarm for the check-in widget's 60-second "Elküldve" state -->
+        <receiver
+            android:name=".widget.ChildCheckInResetReceiver"
+            android:exported="false" />
+
         <!-- Child phone: uninstall protection (device admin with no policies; security/UninstallProtection.kt) -->
         <receiver
             android:name=".security.AdminReceiver"
@@ -285,6 +290,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/safeframe_bedtime_widget_info" />
+        </receiver>
+        <!-- 3.7.6: Child phone check-in widget (role-gated by LauncherIcon.syncWidgets) -->
+        <receiver
+            android:name=".widget.ChildCheckInWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_checkin_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_checkin_widget_info" />
         </receiver>
         <!-- 3.7.6: the rest-time widget's inexact, non-waking minute alarm (own app only) -->
         <receiver

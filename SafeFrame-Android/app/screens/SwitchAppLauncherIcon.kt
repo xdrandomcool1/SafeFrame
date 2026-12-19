@@ -68,6 +68,13 @@ object LauncherIcon {
             !isParent,
             defaultOn = true
         )
+        // 3.7.6: "Megérkeztem" / "Elindultam", child phones only.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ChildCheckInWidgetReceiver"),
+            !isParent,
+            defaultOn = true
+        )
         // 3.7.6: launcher shortcuts follow the role (and the enabled icon alias); the parent's
         // quiet-hours morning summary and evening digest are (re-)armed once per process.
         com.childsafety.engine.ui.AppShortcuts.sync(context, isParent)

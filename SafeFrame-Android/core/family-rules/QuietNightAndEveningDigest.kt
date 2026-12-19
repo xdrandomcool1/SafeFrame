@@ -13,11 +13,11 @@ import java.util.TimeZone
  * content), and at 07:00 one summary notification says what came in overnight.
  *
  * Never held, whatever the settings: SOS, a HIGH severity signal, the two protection-off signals
- * ([NEVER_HELD]) and everything that is not a signal (time and pause requests stay urgent: the child
- * is waiting for the answer). "Csak magas kockázat" is not a hold either: those signals are not
+ * ([NEVER_HELD]) and time / pause requests (they stay urgent: the child is waiting for the answer).
+ * A check-in ("Megérkeztem") waits like a non-urgent signal ([QuietHold.holdsCheckIn]). "Csak magas kockázat" is not a hold either: those signals are not
  * notified at all, as before, so they are not summarised in the morning.
  */
-enum class HeldKind { SIGNAL, REQUEST }
+enum class HeldKind { SIGNAL, REQUEST, CHECKIN }
 
 /** One held-back notification. Deliberately without text: what, whose, when. */
 data class HeldItem(
@@ -31,13 +31,15 @@ data class HeldItem(
 data class HeldQueue(
     val items: List<HeldItem> = emptyList(),
     val droppedSignals: Int = 0,
-    val droppedRequests: Int = 0
+    val droppedRequests: Int = 0,
+    val droppedCheckIns: Int = 0
 ) {
-    val isEmpty: Boolean get() = items.isEmpty() && droppedSignals == 0 && droppedRequests == 0
+    val isEmpty: Boolean
+        get() = items.isEmpty() && droppedSignals == 0 && droppedRequests == 0 && droppedCheckIns == 0
 }
 
 /** "Éjszaka: 3 jelzés, 1 kérés (Bence, Lili)" in numbers. */
-data class NightSummary(val signals: Int, val requests: Int, val children: List<String>)
+data class NightSummary(val signals: Int, val requests: Int, val children: List<String>, val checkIns: Int = 0)
 
 object QuietHold {
     const val CAP = 50
@@ -61,6 +63,13 @@ object QuietHold {
         return NotifyPrefs.QUIET.contains(minuteOfDay)
     }
 
+    /**
+     * Whether a check-in arriving at [minuteOfDay] waits for the morning summary. It is in the list
+     * at once either way. With "Csak magas kockázat" it is not notified at all, so not held either.
+     */
+    fun holdsCheckIn(prefs: NotifyPrefs, minuteOfDay: Int): Boolean =
+        prefs.quietHours && !prefs.onlyHigh && NotifyPrefs.QUIET.contains(minuteOfDay)
+
     /** Appends [item], keeping the newest [CAP] entries and counting what fell off. */
     fun add(queue: HeldQueue, item: HeldItem): HeldQueue {
         val all = queue.items + item
@@ -69,7 +78,8 @@ object QuietHold {
         return HeldQueue(
             items = all.subList(all.size - CAP, all.size).toList(),
             droppedSignals = queue.droppedSignals + drop.count { it.kind == HeldKind.SIGNAL },
-            droppedRequests = queue.droppedRequests + drop.count { it.kind == HeldKind.REQUEST }
+            droppedRequests = queue.droppedRequests + drop.count { it.kind == HeldKind.REQUEST },
+            droppedCheckIns = queue.droppedCheckIns + drop.count { it.kind == HeldKind.CHECKIN }
         )
     }
 
@@ -81,7 +91,8 @@ object QuietHold {
         return NightSummary(
             signals = queue.items.count { it.kind == HeldKind.SIGNAL } + queue.droppedSignals,
             requests = queue.items.count { it.kind == HeldKind.REQUEST } + queue.droppedRequests,
-            children = names.toList()
+            children = names.toList(),
+            checkIns = queue.items.count { it.kind == HeldKind.CHECKIN } + queue.droppedCheckIns
         )
     }
 
@@ -100,6 +111,7 @@ object QuietHold {
 
     fun encode(queue: HeldQueue): String = buildString {
         append("v1|").append(queue.droppedSignals).append('|').append(queue.droppedRequests)
+            .append('|').append(queue.droppedCheckIns)
         for (i in queue.items) {
             append('\n').append(i.kind.name).append('|').append(i.category?.name ?: "-")
                 .append('|').append(i.atMillis).append('|').append(i.child.replace('\n', ' '))
@@ -111,7 +123,7 @@ object QuietHold {
         if (text.isNullOrBlank()) return HeldQueue()
         val lines = text.split('\n')
         val head = lines.first().split('|')
-        if (head.size != 3 || head[0] != "v1") return HeldQueue()
+        if (head.size !in 3..4 || head[0] != "v1") return HeldQueue()
         val items = ArrayList<HeldItem>()
         for (line in lines.drop(1)) {
             val p = line.split('|', limit = 4)
@@ -124,7 +136,8 @@ object QuietHold {
         return HeldQueue(
             items = items.takeLast(CAP),
             droppedSignals = head[1].toIntOrNull()?.coerceAtLeast(0) ?: 0,
-            droppedRequests = head[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            droppedRequests = head[2].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+            droppedCheckIns = head.getOrNull(3)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         )
     }
 }

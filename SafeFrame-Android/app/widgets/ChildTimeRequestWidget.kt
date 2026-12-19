@@ -48,6 +48,7 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
+import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.sync.FamilyActions
@@ -57,8 +58,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * 3.7.2 / 3.7.5: Dedicated home-screen Time Request widget for the child's phone.
- * Shows remaining screen time today and lets the child send an extra-time request (+15 / +30 /
- * +60 min) in one tap. Once sent, stays in the waiting state ("Várakozás a szülő válaszára")
+ * Shows remaining screen time today and lets the child send an extra-time request ("Házi +20" /
+ * "Film +45" / "+15", 3.7.6) in one tap. Once sent, stays in the waiting state ("Várakozás a szülő válaszára")
  * until the parent actually approves or declines it — reactively driven by [FamilyStore.revision]
  * and [WidgetRefreshBus.tick] so an active Glance session never reverts to a stale snapshot.
  */
@@ -178,13 +179,18 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                 }
             } else {
                 Row(GlanceModifier.fillMaxWidth()) {
-                    MinuteChip(context.getString(R.string.widget_req_plus15), 15, GlanceModifier.defaultWeight())
-                    Spacer(GlanceModifier.width(8.dp))
-                    MinuteChip(context.getString(R.string.widget_req_plus30), 30, GlanceModifier.defaultWeight())
+                    // 3.7.6: templates with a reason, so the parent sees why; "+15" stays plain.
+                    TemplateChip(context.getString(R.string.widget_req_homework), 20, RequestReason.HOMEWORK, GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(6.dp))
+                    TemplateChip(context.getString(R.string.widget_req_movie), 45, RequestReason.MOVIE, GlanceModifier.defaultWeight())
                     if (wide) {
-                        Spacer(GlanceModifier.width(8.dp))
-                        MinuteChip(context.getString(R.string.widget_req_plus60), 60, GlanceModifier.defaultWeight())
+                        Spacer(GlanceModifier.width(6.dp))
+                        TemplateChip(context.getString(R.string.widget_req_plus15), 15, null, GlanceModifier.defaultWeight())
                     }
+                }
+                if (!wide) {
+                    Spacer(GlanceModifier.height(6.dp))
+                    TemplateChip(context.getString(R.string.widget_req_plus15), 15, null, GlanceModifier.fillMaxWidth())
                 }
                 val recent = d.state.requests.firstOrNull {
                     !it.isProtectionPause &&
@@ -210,21 +216,34 @@ class ChildTimeRequestWidget : GlanceAppWidget() {
                         style = TextStyle(color = if (recent.status == RequestStatus.APPROVED) Mint else Muted, fontSize = 11.sp),
                         maxLines = 1
                     )
+                    recent.parentNote?.let {
+                        Text(
+                            context.getString(R.string.answer_note_prefix, it),
+                            style = TextStyle(color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                            maxLines = 2
+                        )
+                    }
                 }
             }
         }
     }
 
     @Composable
-    private fun MinuteChip(label: String, minutes: Int, modifier: GlanceModifier) {
+    private fun TemplateChip(label: String, minutes: Int, reason: RequestReason?, modifier: GlanceModifier) {
         Box(
             modifier.background(AccentBtn).cornerRadius(14.dp).padding(vertical = 10.dp)
-                .clickable(actionRunCallback<ChildRequestTimeCallback>(actionParametersOf(ChildRequestTimeCallback.MINUTES to minutes))),
+                .clickable(actionRunCallback<ChildRequestTimeCallback>(
+                    actionParametersOf(
+                        ChildRequestTimeCallback.MINUTES to minutes,
+                        ChildRequestTimeCallback.REASON to (reason?.name ?: "")
+                    )
+                )),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 label,
-                style = TextStyle(color = BtnInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                style = TextStyle(color = BtnInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = 1
             )
         }
     }
@@ -275,9 +294,10 @@ class ChildRequestTimeCallback : ActionCallback {
             return
         }
         val minutes = (parameters[MINUTES] ?: 15).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
+        val reason = RequestReason.entries.firstOrNull { it.name == parameters[REASON] }
         // Persist locally first and flip the widget to waiting immediately before network I/O.
         withContext(Dispatchers.IO) {
-            FamilyActions.requestMoreTime(minutes, null, now)
+            FamilyActions.requestMoreTime(minutes, reason, now)
             FamilyStore.commitNow()
         }
         SafeFrameWidget.updateAllNow(app)
@@ -290,6 +310,7 @@ class ChildRequestTimeCallback : ActionCallback {
 
     companion object {
         val MINUTES = ActionParameters.Key<Int>("minutes")
+        val REASON = ActionParameters.Key<String>("reason")
     }
 }
 

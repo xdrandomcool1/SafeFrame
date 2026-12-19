@@ -59,12 +59,19 @@ object ParentDigests {
     private var armedThisProcess = false
 
     /** Records a held signal and arms the morning flush. */
-    fun hold(context: Context, category: SignalCategory, child: String, atMillis: Long) {
+    fun hold(context: Context, category: SignalCategory, child: String, atMillis: Long) =
+        hold(context, HeldItem(HeldKind.SIGNAL, category, child, atMillis))
+
+    /** Records a check-in that arrived in quiet hours ([QuietHold.holdsCheckIn]). */
+    fun holdCheckIn(context: Context, child: String, atMillis: Long) =
+        hold(context, HeldItem(HeldKind.CHECKIN, null, child, atMillis))
+
+    private fun hold(context: Context, item: HeldItem) {
         val app = context.applicationContext
         synchronized(lock) {
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val queue = QuietHold.decode(prefs.getString(KEY_QUEUE, null))
-            val next = QuietHold.add(queue, HeldItem(HeldKind.SIGNAL, category, child, atMillis))
+            val next = QuietHold.add(queue, item)
             prefs.edit().putString(KEY_QUEUE, QuietHold.encode(next)).commit()
         }
         armNight(app)
@@ -130,11 +137,18 @@ object ParentDigests {
         val parts = buildList {
             if (summary.signals > 0) add(r.getQuantityString(R.plurals.sd_night_signals, summary.signals, summary.signals))
             if (summary.requests > 0) add(r.getQuantityString(R.plurals.sd_night_requests, summary.requests, summary.requests))
+            if (summary.checkIns > 0) add(r.getQuantityString(R.plurals.checkin_night, summary.checkIns, summary.checkIns))
         }.joinToString(", ")
         if (parts.isEmpty()) return
         val title = if (summary.children.isEmpty()) app.getString(R.string.sd_night_title, parts)
         else app.getString(R.string.sd_night_title_children, parts, summary.children.joinToString(", "))
-        post(app, NOTIFY_NIGHT, title, app.getString(R.string.sd_night_body), SyncNotifications.DEST_SIGNALS)
+        // Only check-ins overnight: the signals page has nothing about them, so "Ma" opens.
+        val onlyCheckIns = summary.signals == 0 && summary.requests == 0
+        post(
+            app, NOTIFY_NIGHT, title,
+            app.getString(if (onlyCheckIns) R.string.checkin_night_body else R.string.sd_night_body),
+            if (onlyCheckIns) SyncNotifications.DEST_TODAY else SyncNotifications.DEST_SIGNALS
+        )
     }
 
     /** The evening job: one line per child, then re-armed for tomorrow. */

@@ -231,8 +231,13 @@ object SyncNotifications {
         open: PendingIntent, idBase: Int, many: Boolean
     ) {
         val prefs = FamilyStore.state.value.notify
-        val rings = prefs.rings(Severity.LOW, com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis()))
-        if (!rings && prefs.onlyHigh) return
+        val minute = com.childsafety.engine.family.LimitPolicy.minuteOfDay(System.currentTimeMillis())
+        // Quiet hours: it waits for the morning summary, like a non-urgent signal.
+        if (com.childsafety.engine.family.QuietHold.holdsCheckIn(prefs, minute)) {
+            ParentDigests.holdCheckIn(context, name, c.atMillis)
+            return
+        }
+        if (!prefs.rings(Severity.LOW, minute)) return
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL_CHECKINS, context.getString(R.string.checkin_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
@@ -248,7 +253,6 @@ object SyncNotifications {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setWhen(c.atMillis).setShowWhen(true)
             .apply { if (many) setSubText(name) }
-            .setSilent(!rings)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

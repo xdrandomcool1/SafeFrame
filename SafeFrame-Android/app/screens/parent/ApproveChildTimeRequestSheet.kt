@@ -2,7 +2,10 @@ package com.childsafety.engine.ui.parent
 
 import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,12 +14,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,10 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.R
+import com.childsafety.engine.family.AnswerNote
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
@@ -41,6 +51,7 @@ import com.childsafety.engine.ui.child.MinuteStepper
 import com.childsafety.engine.ui.child.reasonLabel
 import com.childsafety.engine.ui.components.Avatar
 import com.childsafety.engine.ui.components.CapsuleButton
+import com.childsafety.engine.ui.components.GlassChip
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.formatClock
 import com.childsafety.engine.ui.formatMinutes
@@ -56,6 +67,8 @@ import com.childsafety.engine.ui.theme.SfPalette
 @Composable
 fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: Int, state: FamilyState, onDismiss: () -> Unit) {
     var granted by rememberSaveable(request.id) { mutableIntStateOf(request.minutes) }
+    // 3.7.6: "Most nem" first offers a short note for the child; sending without one is one tap.
+    var declining by rememberSaveable(request.id) { androidx.compose.runtime.mutableStateOf(false) }
     val haptics = com.childsafety.engine.ui.rememberHaptics()
     // 2.16: after "Mehet" the sheet shows the success moment (ring, check, sand, the minutes) for
     // about a second before it closes. The answer is already sent when it starts.
@@ -80,6 +93,17 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
                     Text("+$granted", style = Sf.numeral.copy(fontSize = 44.sp, lineHeight = 48.sp), color = Sf.colors.ink)
                 }
             }
+            return@GlassSheet
+        }
+        if (declining) {
+            DeclineWithNote(
+                onBack = { declining = false },
+                onSend = { note ->
+                    FamilyActions.answer(request.id, approve = false, note = note)
+                    haptics.reject()
+                    onDismiss()
+                }
+            )
             return@GlassSheet
         }
         if (request.isProtectionPause) {
@@ -123,11 +147,7 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
                 approved = true
             })
             Spacer(Modifier.height(12.dp))
-            CapsuleButton(stringResource(R.string.request_deny), onClick = {
-                FamilyActions.answer(request.id, approve = false)
-                haptics.reject()
-                onDismiss()
-            }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
+            CapsuleButton(stringResource(R.string.request_deny), onClick = { declining = true }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
             return@GlassSheet
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,10 +203,57 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
             approved = true
         })
         Spacer(Modifier.height(12.dp))
-        CapsuleButton(stringResource(R.string.request_deny), onClick = {
-            FamilyActions.answer(request.id, approve = false)
-            haptics.reject()
-            onDismiss()
-        }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
+        CapsuleButton(stringResource(R.string.request_deny), onClick = { declining = true }, modifier = Modifier.fillMaxWidth(), height = 56.dp)
     }
+}
+
+/** 3.7.6: the optional note with a "no": four quick texts or an own one, at most [AnswerNote.MAX_CHARS]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeclineWithNote(onBack: () -> Unit, onSend: (String?) -> Unit) {
+    var note by rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    val quick = stringArrayResource(R.array.answer_note_quick)
+    val clean = AnswerNote.clean(note)
+    Text(
+        stringResource(R.string.answer_note_title),
+        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp),
+        color = Sf.colors.ink
+    )
+    Spacer(Modifier.height(16.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        quick.forEach { text ->
+            GlassChip(text = text, selected = note == text, onClick = { note = if (note == text) "" else text })
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        modifier = Modifier.fillMaxWidth(),
+        value = note,
+        onValueChange = { note = AnswerNote.cut(it.replace('\n', ' '), AnswerNote.MAX_CHARS) },
+        placeholder = { Text(stringResource(R.string.answer_note_placeholder), color = Sf.colors.secondary) },
+        supportingText = {
+            Text(
+                stringResource(R.string.answer_note_counter, AnswerNote.length(note), AnswerNote.MAX_CHARS),
+                color = Sf.colors.secondary
+            )
+        },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Sf.colors.ink),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        shape = Sf.buttonShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = SfPalette.Primary,
+            unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
+            focusedContainerColor = SfPalette.Raised,
+            unfocusedContainerColor = SfPalette.Card,
+            cursorColor = SfPalette.Primary
+        )
+    )
+    Spacer(Modifier.height(12.dp))
+    PrimaryButton(
+        stringResource(if (clean == null) R.string.answer_note_send else R.string.answer_note_send_with),
+        onClick = { onSend(clean) }
+    )
+    Spacer(Modifier.height(12.dp))
+    CapsuleButton(stringResource(R.string.answer_note_back), onClick = onBack, modifier = Modifier.fillMaxWidth(), height = 56.dp)
 }

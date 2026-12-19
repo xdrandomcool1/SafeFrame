@@ -42,4 +42,17 @@
 
     <!-- Parent widget feed -->
     <string name="widget_parent_checkins">Jelentkezések</string>
+
+    <!-- Quiet hours morning summary -->
+    <plurals name="checkin_night">
+        <item quantity="one">%d jelentkezés</item>
+        <item quantity="other">%d jelentkezés</item>
+    </plurals>
+    <string name="checkin_night_body">A csendes órákban érkeztek.</string>
+
+    <!-- Integrity screen: what travels -->
+    <string name="integrity_type_checkin">Jelentkezés</string>
+    <string name="integrity_type_checkin_body">Amikor a gyerek a widgeten megnyomja: Megérkeztem vagy Elindultam. Csak a fajta és az időpont megy át, hely nélkül.</string>
+    <string name="integrity_type_answer_note">Üzenet a válasz mellett</string>
+    <string name="integrity_type_answer_note_body">A válasz melletti rövid üzenet (legfeljebb 80 karakter), ha a szülő ír ilyet. A többi mező változatlan.</string>
 </resources>

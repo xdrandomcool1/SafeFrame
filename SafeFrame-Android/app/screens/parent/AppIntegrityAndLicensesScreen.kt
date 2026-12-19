@@ -663,6 +663,16 @@ private val MESSAGE_TYPES = listOf(
         fromChild = false, fromParent = true
     ),
     MessageType(
+        R.string.integrity_type_answer_note,
+        R.string.integrity_type_answer_note_body,
+        fromChild = false, fromParent = true
+    ),
+    MessageType(
+        R.string.integrity_type_checkin,
+        R.string.integrity_type_checkin_body,
+        fromChild = true, fromParent = false
+    ),
+    MessageType(
         R.string.integrity10_type_signal,
         R.string.integrity10_type_signal_body,
         fromChild = true, fromParent = false
