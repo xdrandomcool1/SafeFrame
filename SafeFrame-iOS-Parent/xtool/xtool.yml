@@ -3,7 +3,10 @@ bundleID: com.childsafety.parent
 product: SafeFrameParent
 infoPath: Info.plist
 iconPath: Resources/AppIcon.png
-# No entitlements: the app has no extensions, app groups or push (project.yml says the same).
+# The App Group shared with the widget extension (project.yml says the same). xtool registers it
+# when it signs with an Apple ID; if the account refuses, the app still works and the widgets ask
+# to open the app. No push.
+entitlementsPath: Config/SafeFrameParent.entitlements
 # Copied into the app bundle root, where Info.plist UIAppFonts finds them.
 resources:
   - Resources/Fonts/inter.ttf
@@ -13,3 +16,11 @@ resources:
   - Resources/Images/sf_grain.png
   - Resources/Images/sf_branch.webp
   - Resources/Images/sf_arch.webp
+# The WidgetKit extension (Widgets/): Home / Lock Screen widgets, Live Activities, Control Center.
+extensions:
+  - product: SafeFrameParentWidgets
+    bundleID: com.childsafety.parent.widgets
+    infoPath: Widgets-Info.plist
+    entitlementsPath: Config/SafeFrameParentWidgets.entitlements
+    resources:
+      - Resources/Fonts/anton.ttf

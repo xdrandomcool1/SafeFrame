@@ -7,7 +7,13 @@
 #
 # It copies App/, SafeFrameParentKit/, the fonts, the images and the icon into $SF_BUILD_DIR
 # (default /root/SafeFrameParent-build), adds Package.swift, xtool.yml and Info.plist from this
-# folder, and runs `xtool dev build --ipa`. The IPA is UNSIGNED: this script never signs, never
+# folder, and runs `xtool dev build --ipa`.
+# Widgets: xtool builds app extensions from xtool.yml `extensions` (xtool's Appex guide). The
+# extension SafeFrameParentWidgets gets Widgets/Extension + Widgets/Shared (the app gets
+# Widgets/Shared too), Config/Widgets-Info.plist with the $(…) settings filled in here, and the App
+# Group entitlements (Config/*.entitlements). Not tried on the build Mac (no xtool there); if your
+# xtool is too old for `extensions`, set SF_NO_WIDGETS=1 to build the app alone as before (the app
+# then simply has no widgets). The IPA is UNSIGNED: this script never signs, never
 # logs in to Apple and never installs. Sideloadly / AltStore / SideStore sign it later.
 #
 # Environment: SAFEFRAME_API_BASE_URL (the relay; default: the built-in https://safeframe-api.csg.technology),
@@ -26,14 +32,31 @@ API="${SAFEFRAME_API_BASE_URL:-https://safeframe-api.csg.technology}"
 GOOGLE="${GOOGLE_IOS_CLIENT_ID:-}"
 [ -n "$VERSION" ] || { echo "MARKETING_VERSION not found in project.yml" >&2; exit 1; }
 
-mkdir -p "$OUT/Sources/SafeFrameParent" "$OUT/Resources/Fonts" "$OUT/Resources/Images"
+mkdir -p "$OUT/Sources/SafeFrameParent" "$OUT/Resources/Fonts" "$OUT/Resources/Images" "$OUT/Config"
 rsync -a --delete "$SRC/App/" "$OUT/Sources/SafeFrameParent/"
+rsync -a --delete "$SRC/Widgets/Shared/" "$OUT/Sources/SafeFrameParent/WidgetsShared/"
 rsync -a --delete --exclude .build --exclude .swiftpm "$SRC/SafeFrameParentKit/" "$OUT/SafeFrameParentKit/"
 rsync -a --delete "$SRC/Resources/Fonts/" "$OUT/Resources/Fonts/"
 rsync -a --delete "$SRC/Resources/Images/" "$OUT/Resources/Images/"
 cp "$SRC/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png" "$OUT/Resources/AppIcon.png"
 cp "$HERE/Package.swift" "$HERE/xtool.yml" "$OUT/"
 sed -e "s|@VERSION@|$VERSION|" -e "s|@BUILD@|$BUILD|" -e "s|@API@|$API|" -e "s|@GOOGLE@|$GOOGLE|" "$HERE/Info.plist.in" > "$OUT/Info.plist"
+cp "$SRC/Config/SafeFrameParent.entitlements" "$SRC/Config/SafeFrameParentWidgets.entitlements" "$OUT/Config/"
+if [ "${SF_NO_WIDGETS:-0}" = "1" ]; then
+  # Without the extension (Package.swift reads SF_NO_WIDGETS too): the app keeps Widgets/Shared
+  # (it writes the snapshot and runs Live Activities, harmless without an extension to read them).
+  rm -rf "$OUT/Sources/SafeFrameParentWidgets"
+  sed -i.bak -e '/^# The WidgetKit extension/,$d' "$OUT/xtool.yml" && rm -f "$OUT/xtool.yml.bak"
+  export SF_NO_WIDGETS
+else
+  mkdir -p "$OUT/Sources/SafeFrameParentWidgets"
+  rsync -a --delete "$SRC/Widgets/Extension/" "$OUT/Sources/SafeFrameParentWidgets/"
+  rsync -a "$SRC/Widgets/Shared/" "$OUT/Sources/SafeFrameParentWidgets/Shared/"
+  sed -e "s|\$(MARKETING_VERSION)|$VERSION|" -e "s|\$(CURRENT_PROJECT_VERSION)|$BUILD|" \
+      -e "s|\$(EXECUTABLE_NAME)|SafeFrameParentWidgets|" -e "s|\$(PRODUCT_NAME)|SafeFrameParentWidgets|" \
+      -e "s|\$(PRODUCT_BUNDLE_IDENTIFIER)|com.childsafety.parent.widgets|" \
+      "$SRC/Config/Widgets-Info.plist" > "$OUT/Widgets-Info.plist"
+fi
 
 cd "$OUT"
 echo "SafeFrame Szülő $VERSION ($BUILD), $CONFIG, relay: ${API:-<asked at first start>}"

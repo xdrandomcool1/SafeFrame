@@ -11,6 +11,9 @@ struct SafeFrameParentApp: App {
 
     init() {
         SfFont.styleNavigationBars()
+        // Widget, Live Activity and Control Center buttons run their App Intent here, in the app's
+        // process (launched in the background if needed), with the keys only the app holds.
+        WidgetActionRouter.handler = { action in await AppDelegate.model.performWidgetAction(action) }
     }
 
     var body: some Scene {
@@ -19,7 +22,12 @@ struct SafeFrameParentApp: App {
                 .environment(AppDelegate.model)
                 .onOpenURL { url in
                     // The iPhone camera app opens safeframe://pair links from the child's QR code.
-                    if let invite = PairingInvite.parse(url.absoluteString) { AppDelegate.model.pendingInvite = invite }
+                    if let invite = PairingInvite.parse(url.absoluteString) {
+                        AppDelegate.model.pendingInvite = invite
+                    } else if let link = WidgetDeepLink.parse(url) {
+                        // Widgets and Live Activities: safeframe://today|location|directions?child=…
+                        AppDelegate.model.openDeepLink(link)
+                    }
                 }
         }
         .onChange(of: scenePhase) { _, p in AppDelegate.model.scenePhaseChanged(p) }

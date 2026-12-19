@@ -81,6 +81,7 @@ final class AppModel {
             locked = lockEnabled && PinVault.isSet
         }
         applyLaunchRoute()
+        widgetsChanged()
     }
 
     /// Simulator screenshots (tools/screens/capture_ios_screenshots.py): `-sfTab limits` opens a tab,
@@ -135,6 +136,7 @@ final class AppModel {
     }
 
     private func refreshChildren() {
+        widgetsChanged()
         guard !isDemo else { children = []; return }
         children = RelayService.families.enumerated().map { i, f in Child(familyId: f.familyId, name: displayName(stateOf(f.familyId), index: i)) }
     }
@@ -210,10 +212,13 @@ final class AppModel {
             if let bg = lastBackground, Date().timeIntervalSince(bg) > 30, lockEnabled, hasPin, phase == .ready { locked = true }
             lastBackground = nil
             startLoop()
+            runPendingWidgetActions()
         case .background:
             lastBackground = Date()
             stopLoop()
             BackgroundRefresh.schedule()
+            // The widgets and Live Activities show the newest state once the parent leaves the app.
+            WidgetPublisher.shared.publishNow(widgetSnapshot())
         default:
             break
         }
@@ -245,6 +250,7 @@ final class AppModel {
             demo = d
             apply(msgs)
             state.lastSyncAt = now
+            widgetsChanged()
             return
         }
         var anyOffline = false
@@ -294,6 +300,7 @@ final class AppModel {
             f(&s)
             others[familyId] = s
             StateFile.save(s, slot: slot(familyId))
+            widgetsChanged()
         }
     }
 
@@ -401,6 +408,20 @@ final class AppModel {
         case .pauseEnd: toast = "Szünet vége"
         case .bedtimeNow: toast = "Alvásidő elindítva"
         case .bedtimeEnd: toast = "Alvásidő vége"
+        }
+    }
+
+    /// Widgets / Control Center: a quick action for any child, not only the one on screen.
+    func quick(_ a: WireCodec.QuickAction, minutes: Int? = nil, familyId: String?) {
+        guard let familyId, familyId != selectedFamilyId, !isDemo, RelayService.secrets(for: familyId) != nil else {
+            quick(a, minutes: minutes)
+            return
+        }
+        let t = now
+        mutateAll(in: familyId) { [ParentReducer.quick(a, minutes: minutes, state: &$0, now: t)] }
+        if a == .plus15 {
+            let index = RelayService.families.firstIndex { $0.familyId == familyId } ?? 0
+            toast = "+15 perc \(displayName(stateOf(familyId), index: index)) mai idejéhez"
         }
     }
 
@@ -594,6 +615,7 @@ final class AppModel {
         state = ParentState()
         phase = .welcome
         locked = false
+        widgetsChanged()
     }
 
     // MARK: Demo mode
@@ -609,6 +631,7 @@ final class AppModel {
         phase = .ready
         locked = false
         UserDefaults.standard.set(true, forKey: "demo_active")
+        widgetsChanged()
         if announce {
             toast = "Bemutató mód: \(DemoChild.childName) telefonja szimulálva"
             // Asked when it is useful (the demo child asks for time after 20 s), not on first launch.
@@ -635,6 +658,7 @@ final class AppModel {
             state = ParentState()
             phase = .welcome
         }
+        widgetsChanged()
     }
 
     /// Restarts the demo script from the beginning (before a new presentation).
@@ -658,6 +682,7 @@ final class AppModel {
     // MARK: Persistence
 
     private func save() {
+        widgetsChanged()
         guard !isDemo, phase == .ready, let id = selectedFamilyId else { return }
         StateFile.save(state, slot: slot(id))
     }
@@ -665,7 +690,74 @@ final class AppModel {
     /// Background refresh: one round without UI.
     func backgroundRound() async {
         guard phase == .ready, !isDemo else { return }
+        runPendingWidgetActions()
         await syncOnce()
+        WidgetPublisher.shared.publishNow(widgetSnapshot())
+    }
+
+    // MARK: Widgets (Widgets/, App/Services/WidgetBridge.swift)
+
+    /// Every child in the household order, as the widgets show them. No keys, no coordinates.
+    func widgetSnapshot() -> WidgetSnapshot {
+        let t = now
+        if isDemo {
+            return WidgetSnapshotBuilder.build([.init(id: WidgetSnapshot.demoChildId, name: childName, state: state)], paired: true, demo: true, now: t)
+        }
+        guard phase == .ready else { return .empty(now: t) }
+        let inputs = RelayService.families.enumerated().map { i, f in
+            let s = stateOf(f.familyId)
+            return WidgetSnapshotBuilder.Input(id: f.familyId, name: displayName(s, index: i), state: s)
+        }
+        return WidgetSnapshotBuilder.build(inputs, paired: true, demo: false, now: t)
+    }
+
+    private func widgetsChanged() {
+        WidgetPublisher.shared.schedule { [weak self] in self?.widgetSnapshot() ?? .empty(now: Date().millis) }
+    }
+
+    /// The family a widget's child id means: nil = the one on screen (demo, or no id = the first child).
+    private func widgetFamily(_ childId: String?) -> (ok: Bool, familyId: String?) {
+        if isDemo { return (childId == nil || childId == WidgetSnapshot.demoChildId, nil) }
+        guard let id = childId ?? RelayService.household.primary else { return (false, nil) }
+        return (RelayService.secrets(for: id) != nil, id)
+    }
+
+    /// A widget, Live Activity or Control Center button (`AnswerRequestIntent`, `AddFifteenMinutesIntent`),
+    /// run here in the app's process with the same `answer` / `quick` as the "Ma" screen. Waits a few
+    /// seconds for the outbox to reach the relay: the app may have been launched just for this.
+    func performWidgetAction(_ action: WidgetAction) async {
+        guard phase == .ready else { return }
+        switch action {
+        case .answer(let childId, let requestId, let approve, let minutes, _):
+            let target = widgetFamily(childId)
+            guard target.ok else { return }
+            // Already answered (here, on another parent's phone, or expired): nothing to send.
+            let s = target.familyId.map(stateOf) ?? state
+            guard s.requests.contains(where: { $0.id == requestId && $0.isOpen(now: now) }) else { return }
+            answer(requestId, approve: approve, minutes: minutes, familyId: target.familyId)
+        case .plus15(let childId):
+            let target = widgetFamily(childId)
+            guard target.ok else { return }
+            quick(.plus15, familyId: target.familyId)
+        }
+        await deliverOutbox()
+        WidgetPublisher.shared.publishNow(widgetSnapshot())
+    }
+
+    /// Actions a widget queued while the app could not take them (WidgetSharedStore.enqueue).
+    private func runPendingWidgetActions() {
+        let actions = WidgetSharedStore.drainPending(now: now)
+        guard !actions.isEmpty else { return }
+        Task { for a in actions { await performWidgetAction(a) } }
+    }
+
+    private func deliverOutbox() async {
+        if isDemo { await syncOnce(); return }
+        for _ in 0..<12 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            queued = await relay.queued
+            if queued == 0 { return }
+        }
     }
 }
 
