@@ -277,6 +277,44 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/safeframe_parent_widget_info" />
         </receiver>
+        <!-- 3.7.6: Parent phone "Hol van?" and weekly screen-time widgets. Disabled by default like
+             the requests widget; LauncherIcon.syncWidgets enables them on onboarded parent phones. -->
+        <receiver
+            android:name=".widget.ParentLocationWidgetReceiver"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/pwidget_location_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_parent_location_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.ParentWeekWidgetReceiver"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/pwidget_week_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/safeframe_parent_week_widget_info" />
+        </receiver>
+        <!-- 3.7.6: "Melyik gyerek?" for one parent widget (android:configure of the parent widgets
+             and SafeFrameWidget). Exported for the launcher; it only accepts this app's widget ids. -->
+        <activity
+            android:name=".widget.ParentWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.childsafety.engine.widgetconfig"
+            android:theme="@style/Theme.ChildSafetyEngine">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <!-- Child phone: location updates (PendingIntent) for the parent's "Hol van?" -->
         <receiver

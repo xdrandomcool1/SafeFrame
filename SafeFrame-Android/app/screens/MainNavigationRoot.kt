@@ -86,7 +86,7 @@ private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.AGREEME
 private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
 
 /** 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests). */
-enum class AppDestination { TODAY, LOCATION, SIGNALS }
+enum class AppDestination { TODAY, LOCATION, SIGNALS, /** 3.7.6: the "Mai összefoglaló" page (week widget). */ DAY_SUMMARY }
 
 object PendingNavigation {
     data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long)
@@ -191,6 +191,13 @@ private fun TabbedApp(
             AppDestination.SIGNALS -> {
                 if (isParent) {
                     selected = Tab.TODAY // TodayScreen consumes SIGNALS and opens SignalsScreen
+                } else {
+                    PendingNavigation.clear()
+                }
+            }
+            AppDestination.DAY_SUMMARY -> {
+                if (isParent) {
+                    selected = Tab.TODAY // TodayScreen consumes DAY_SUMMARY and opens the day page
                 } else {
                     PendingNavigation.clear()
                 }

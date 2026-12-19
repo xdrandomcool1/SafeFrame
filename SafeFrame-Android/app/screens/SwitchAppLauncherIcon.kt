@@ -30,6 +30,19 @@ object LauncherIcon {
             isParent,
             defaultOn = false
         )
+        // 3.7.6: the location and week widgets are parent-only too.
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ParentLocationWidgetReceiver"),
+            isParent,
+            defaultOn = false
+        )
+        set(
+            pm,
+            ComponentName(context, "com.childsafety.engine.widget.ParentWeekWidgetReceiver"),
+            isParent,
+            defaultOn = false
+        )
         set(
             pm,
             ComponentName(context, "com.childsafety.engine.widget.ChildSosWidgetReceiver"),

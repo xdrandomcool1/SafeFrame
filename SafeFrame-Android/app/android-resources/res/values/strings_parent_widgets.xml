@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.6: the parent phone's location and week widgets, and the per-widget child choice.
+     Hungarian (default). Tone: calm, plain, "te" form, short enough for a home-screen widget.
+     Keys prefixed pwidget_. -->
+<resources>
+    <!-- Widget picker -->
+    <string name="pwidget_location_label">SafeFrame Szülő – Hol van?</string>
+    <string name="pwidget_location_description">Hol van a gyerek, mióta, és mennyi az aksija</string>
+    <string name="pwidget_week_label">SafeFrame Szülő – Heti képernyőidő</string>
+    <string name="pwidget_week_description">Az elmúlt hét nap képernyőideje és a mai nap röviden</string>
+
+    <!-- Location widget -->
+    <string name="pwidget_on_the_way">Úton</string>
+    <string name="pwidget_elsewhere">Máshol</string>
+    <string name="pwidget_no_location">Még nincs helyadat</string>
+    <string name="pwidget_no_location_sub">Megjelenik, amint a gyerek telefonja megosztja</string>
+    <string name="pwidget_since_today">%1$s óta</string>
+    <string name="pwidget_since_yesterday">tegnap %1$s óta</string>
+    <string name="pwidget_since_earlier">%1$s óta</string>
+    <string name="pwidget_age_now">most</string>
+    <string name="pwidget_age_min">%1$d perce</string>
+    <string name="pwidget_age_hour">%1$d órája</string>
+    <string name="pwidget_age_day">%1$d napja</string>
+    <string name="pwidget_updated">%1$s frissült</string>
+    <string name="pwidget_updated_now">Most frissült</string>
+    <string name="pwidget_stale">Régi adat · %1$s</string>
+    <string name="pwidget_battery">%1$d %%</string>
+    <string name="pwidget_battery_charging">⚡ %1$d %%</string>
+
+    <!-- Week widget -->
+    <string name="pwidget_week_title">Heti képernyőidő</string>
+    <string name="pwidget_today">ma</string>
+    <string name="pwidget_today_unknown">Mai idő: nincs adat</string>
+    <string name="pwidget_week_no_data">Még nincs heti adat</string>
+    <string name="pwidget_limit_legend">keret: %1$s</string>
+
+    <!-- Per-widget child choice -->
+    <string name="pwidget_config_title">Melyik gyerek?</string>
+    <string name="pwidget_config_subtitle">Ezt mutatja a widget. Bármikor átállíthatod: tartsd nyomva a widgetet.</string>
+    <string name="pwidget_config_all">Mindegyik gyerek</string>
+    <string name="pwidget_config_all_sub">Minden kérés és riasztás egy helyen</string>
+    <string name="pwidget_config_selected">Akit az appban nézel</string>
+    <string name="pwidget_config_selected_sub">Követi a kiválasztott gyereket</string>
+    <string name="pwidget_config_parent_only">Ezt a szülő telefonján tudod beállítani.</string>
+    <string name="pwidget_config_none">Még nincs párosított gyerek.</string>
+    <string name="pwidget_config_done">Kész</string>
+
+    <!-- Static previews in the widget picker (example data, nobody real) -->
+    <string name="pwidget_preview_name">Anna</string>
+    <string name="pwidget_preview_place">Iskola</string>
+    <string name="pwidget_preview_since">8:05 óta · 3 perce frissült</string>
+    <string name="pwidget_preview_battery">78 %</string>
+    <string name="pwidget_preview_week_today">1 ó 25 p · ma</string>
+    <string name="pwidget_preview_week_line">Nyugodt nap</string>
+</resources>
