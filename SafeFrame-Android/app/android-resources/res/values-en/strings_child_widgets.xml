@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cw_streak_label">Good days</string>
+    <string name="cw_streak_description">How many days in a row you kept your daily time, with the last seven days as dots.</string>
+    <string name="cw_streak_title">Good days</string>
+    <plurals name="cw_streak_days_big">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="cw_streak_line_many">
+        <item quantity="one">Great, %d day in a row!</item>
+        <item quantity="other">Great, %d days in a row!</item>
+    </plurals>
+    <string name="cw_streak_line_one">Nice start, yesterday worked!</string>
+    <string name="cw_streak_line_zero">Today is a new day.</string>
+    <string name="cw_streak_line_no_limit">No daily time limit is set.</string>
+    <string name="cw_streak_line_no_data">No data for this week yet.</string>
+    <string name="cw_unknown_value">–</string>
+
+    <string name="cw_bedtime_label">Rest time</string>
+    <string name="cw_bedtime_description">How long until rest time.</string>
+    <string name="cw_bedtime_title">Rest time</string>
+    <string name="cw_bedtime_soon">Rest time in %1$s</string>
+    <string name="cw_bedtime_soon_caption">Starts at %1$s</string>
+    <string name="cw_bedtime_later">Rest time at %1$s</string>
+    <string name="cw_bedtime_later_caption">Plenty of time until then.</string>
+    <string name="cw_bedtime_active">Rest time · %1$s</string>
+    <string name="cw_bedtime_active_big">Rest</string>
+    <string name="cw_bedtime_until">until %1$s</string>
+    <string name="cw_bedtime_until_morning">until %1$s in the morning</string>
+    <string name="cw_bedtime_none">No rest time today</string>
+    <string name="cw_bedtime_done">Today\'s rest time is over</string>
+
+    <string name="cw_channel_ahead_quiet">Quiet heads-up</string>
+    <plurals name="cw_warn_limit_early_title">
+        <item quantity="one">%d minute left today</item>
+        <item quantity="other">%d minutes left today</item>
+    </plurals>
+    <string name="cw_warn_limit_early_text">A good moment to start wrapping up.</string>
+    <plurals name="cw_warn_limit_final_title">
+        <item quantity="one">%d more minute</item>
+        <item quantity="other">%d more minutes</item>
+    </plurals>
+    <string name="cw_warn_limit_final_text">Save what you are doing.</string>
+    <plurals name="cw_warn_downtime_early_title">
+        <item quantity="one">Rest time in %d minute</item>
+        <item quantity="other">Rest time in %d minutes</item>
+    </plurals>
+    <string name="cw_warn_downtime_early_text">Slowly get ready to rest.</string>
+    <plurals name="cw_warn_downtime_final_title">
+        <item quantity="one">%d more minute until rest time</item>
+        <item quantity="other">%d more minutes until rest time</item>
+    </plurals>
+    <string name="cw_warn_downtime_final_text">Save what you are doing.</string>
+</resources>
