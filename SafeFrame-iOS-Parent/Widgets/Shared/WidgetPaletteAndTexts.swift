@@ -47,6 +47,7 @@ enum WidgetText {
         case .musicSport: "Zene / edzés"
         case .reading: "Olvasok"
         case .family: "Családi program"
+        case .movie: "Filmet nézek"
         }
     }
 

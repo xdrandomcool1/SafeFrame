@@ -96,13 +96,19 @@ object FamilyActions {
      * Kind and time only: the child's phone does not know the parent's places, so no `place`.
      */
     fun checkIn(kind: CheckInKind, now: Long = System.currentTimeMillis()): CheckIn? {
+        val c = recordCheckIn(kind, now) ?: return null
+        FamilySync.send(WireMessage.CHECKIN, checkInJson(c))
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return c
+    }
+
+    /** The local half of [checkIn]: role, the 60-second limit and the store; nothing is sent. */
+    internal fun recordCheckIn(kind: CheckInKind, now: Long): CheckIn? {
         val s = FamilyStore.state.value
         if (s.role != DeviceRole.CHILD) return null
         if (!CheckIns.canSend(s.checkIns.firstOrNull()?.atMillis, now)) return null
         val c = CheckIn(CheckIns.newId(s.checkIns, now), kind, now)
         FamilyStore.update { st -> st.copy(checkIns = CheckIns.record(st.checkIns, c) ?: st.checkIns) }
-        FamilySync.send(WireMessage.CHECKIN, checkInJson(c))
-        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
         return c
     }
 

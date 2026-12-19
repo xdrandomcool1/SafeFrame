@@ -8,7 +8,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.7.1, build 16 (own line; independent of the Android versions) |
+| Version | 1.7.2, build 17 (own line; independent of the Android versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
 | Relay address | built in: `https://safeframe-api.csg.technology` (1.7.1; `project.yml`, `RelayService.builtInURL`) |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |
@@ -54,6 +54,11 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   just cannot confirm. The app sends `parent_hello` (its feature list) after pairing and daily.
 - **Notifications**: local notifications with "Mehet / +15 perc / Most nem" actions. A free Apple
   ID cannot use APNs, so they come while the app is open (sync every 5 s) or on a background refresh.
+- **Widgets** (1.7.2): Home and Lock Screen widgets, a "+15 perc" control, Live Activities for a
+  request and an SOS (they start only while the app is open: no push). They need the App Group
+  `group.com.childsafety.parent`; without it the app works as before and the widgets ask to open it.
+- **Answer notes and check-ins** (1.7.2, Android 3.7.6): a short note with a decline; the child's
+  "Megérkeztem" / "Elindultam" on Ma and as a notification (held until 7:00 in quiet hours).
 - **Bemutató mód (demo)**: a simulated Android child phone inside the app (`DemoChild`). It sends
   and receives the real message types through the same `ParentReducer`, follows a short script
   (time request after 20 s, a bullying signal after 50 s, a walk from school to home on the map),

@@ -105,6 +105,20 @@ class QuietNightDigestTest {
         assertTrue(QuietHold.decode("garbage").isEmpty)
     }
 
+    @Test fun checkInsWaitOnlyInQuietHoursAndAreCounted() {
+        assertTrue(QuietHold.holdsCheckIn(quiet, 23 * 60))
+        assertFalse(QuietHold.holdsCheckIn(quiet, 7 * 60))
+        assertFalse(QuietHold.holdsCheckIn(NotifyPrefs(), 23 * 60))
+        assertFalse(QuietHold.holdsCheckIn(NotifyPrefs(quietHours = true, onlyHigh = true), 23 * 60))
+        var q = HeldQueue()
+        repeat(QuietHold.CAP + 2) { q = QuietHold.add(q, held("Bence", HeldKind.CHECKIN, at = it.toLong())) }
+        assertEquals(q, QuietHold.decode(QuietHold.encode(q)))
+        val s = QuietHold.summarize(q)!!
+        assertEquals(QuietHold.CAP + 2, s.checkIns)
+        assertEquals(0, s.signals)
+        assertEquals(2, QuietHold.decode("v1|2|0").droppedSignals) // the header without the check-in count
+    }
+
     @Test fun flushesWhenTheWindowEndsOrQuietHoursAreSwitchedOff() {
         val q = QuietHold.add(HeldQueue(), held("Bence"))
         assertFalse(QuietHold.shouldFlush(true, 23 * 60, q))

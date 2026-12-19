@@ -30,4 +30,15 @@
     <string name="complication_label">SafeFrame: hátralévő idő</string>
     <string name="decrease">Kevesebb</string>
     <string name="increase">Több</string>
+    <!-- 3.7.6: tile and complication -->
+    <string name="no_data">Nincs mai adat</string>
+    <string name="open_requests">%1$d nyitott kérés</string>
+    <string name="protection_stopped">A védelem leállt</string>
+    <string name="protection_off">A védelem kikapcsolva</string>
+    <string name="protection_running">Védelem fut</string>
+    <string name="rest_from">Pihenőidő kezdete: %1$s</string>
+    <string name="rest_until">Pihenőidő eddig: %1$s</string>
+    <string name="answer">Válaszolok</string>
+    <string name="request_short">Időt kérek</string>
+    <string name="asks_short">kér</string>
 </resources>

@@ -20,4 +20,9 @@ object ParentUsage {
 
     fun load(context: Context): Int =
         context.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE).getInt(ParentHousehold.key("child_used"), 0)
+
+    /** 3.7.6: when [save] last ran for this child; null = never (then [load]'s 0 is not a number to show). */
+    fun savedAt(context: Context): Long? =
+        context.getSharedPreferences("safeframe_sync_meta", Context.MODE_PRIVATE)
+            .getLong(ParentHousehold.key("child_used_at"), 0L).takeIf { it > 0L }
 }

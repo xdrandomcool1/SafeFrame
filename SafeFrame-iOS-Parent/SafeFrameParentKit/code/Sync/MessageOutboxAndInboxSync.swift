@@ -11,6 +11,8 @@ public struct WireMessage: Sendable {
     public static let appList = "app_list", appListRequest = "app_list_request"
     /// 1.3.0 (Android 2.17.0): parent → child settings, and which remote features this app understands.
     public static let childSettings = "child_settings", parentHello = "parent_hello"
+    /// 1.7.2 (Android 3.7.6), child → parent: "Megérkeztem" / "Elindultam".
+    public static let checkin = "checkin"
 
     public let type: String
     /// JSON object bytes.

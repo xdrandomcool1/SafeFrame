@@ -1068,4 +1068,32 @@ docs/changelogs/android/v3.7.5.md. No AI model, threshold, mask rule, or wire-pr
   `ParentGrantTimeCallback`, `ParentQuickActionCallback`, `ParentEnableProtectionCallback`,
   `ParentAckSignalCallback`, `ParentAckAllSignalsCallback`, `ParentStopSosCallback`).
 
+## 42. Widgets, answer notes, check-ins, quiet-hours summary, watch tile (v3.7.6, iOS parent 1.7.2)
 
+Owner's request (2026-12-18). `versionCode 99` (Wear `1099`), iOS 1.7.2 build 17. Full lists:
+docs/changelogs/android/v3.7.6.md, docs/changelogs/ios-parent/v1.7.2.md. No AI model, threshold or
+mask rule change; the wire protocol gained optional parts (docs/PAIRING_PROTOCOL.md §9), the relay is
+unchanged.
+
+- **Rules in core (`core/family-rules/`):** `ChildWidgetRules.kt` (streak, `BedtimeCountdown`,
+  `TimeLeftTone`, `WarnSteps`), `QuietNightAndEveningDigest.kt` (`QuietHold`, `EveningDigest`),
+  `CheckInsAndAnswerNotes.kt` (`AnswerNote`, `CheckIns`). Swift mirror of the last one:
+  `SafeFrameParentKit/code/Model/CheckInsAndAnswerNotes.swift`.
+- **New Android widgets (`app/widgets/`):** `ChildStreakWidget`, `ChildBedtimeWidget`,
+  `ChildCheckInWidget`, `ParentLocationWidget`, `ParentWeekWidget`, with `ParentWidgetConfigActivity`
+  choosing the child per widget. Role gating in `LauncherIcon.syncWidgets`, redraw in
+  `SafeFrameWidget.updateAllNow`.
+- **Check-ins:** child `FamilyActions.checkIn` → `checkin` → parent `Effect.NewCheckIn` →
+  `notifyCheckIn` (held by `ParentDigestDelivery` in quiet hours). Shown in `ParentWidgetFeedBuilder`
+  and on "Ma" for 12 hours. The child's widget shows its buttons only when a parent announced
+  `checkin` (`Caps.parentTakesCheckIns`).
+- **Quiet hours:** `QuietHold` queues signals under HIGH and check-ins; a WorkManager job posts one
+  silent summary when quiet hours end. The evening digest runs at 20:00.
+- **Location widget map (4×2):** OpenStreetMap tiles on the parent's phone, after a move of at least
+  80 m, at most once per 10 minutes per child, at most 6 tiles per picture, cache shared with the SOS map.
+- **Watch:** `WatchGlance.of` (core/watch-contract) turns a `WatchSnapshot` into what the tile,
+  complication and watch app show; a snapshot from an earlier day or `usedKnown = false` has no
+  number. Protection and rest time are optional fields; an older phone sends none.
+- **iOS:** `Widgets/Extension` (WidgetKit, ActivityKit, App Intents), `Widgets/Shared`, snapshot built
+  by `WidgetSnapshotBuilder` in the kit and written by `App/Services/WidgetBridge.swift` to the App
+  Group. No App Group: everything but the widgets works.

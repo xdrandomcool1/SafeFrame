@@ -373,13 +373,13 @@ final class AppModel {
     // MARK: Parent actions
 
     /// `familyId`: the child the request came from (a notification); nil = the one on screen.
-    func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil, familyId: String? = nil) {
+    func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil, note: String? = nil, familyId: String? = nil) {
         let t = now
         let elsewhere = familyId.flatMap { $0 != selectedFamilyId && !isDemo ? $0 : nil }
         if let elsewhere {
-            mutateAll(in: elsewhere) { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, state: &$0, now: t) }
+            mutateAll(in: elsewhere) { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, note: note, state: &$0, now: t) }
         } else {
-            mutateAll { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, state: &$0, now: t) }
+            mutateAll { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, note: note, state: &$0, now: t) }
         }
         Notifier.clearRequest(requestId)
         let requests = elsewhere.map { stateOf($0).requests } ?? state.requests
@@ -728,13 +728,13 @@ final class AppModel {
     func performWidgetAction(_ action: WidgetAction) async {
         guard phase == .ready else { return }
         switch action {
-        case .answer(let childId, let requestId, let approve, let minutes, _):
+        case .answer(let childId, let requestId, let approve, let minutes, let note):
             let target = widgetFamily(childId)
             guard target.ok else { return }
             // Already answered (here, on another parent's phone, or expired): nothing to send.
             let s = target.familyId.map(stateOf) ?? state
             guard s.requests.contains(where: { $0.id == requestId && $0.isOpen(now: now) }) else { return }
-            answer(requestId, approve: approve, minutes: minutes, familyId: target.familyId)
+            answer(requestId, approve: approve, minutes: minutes, note: note, familyId: target.familyId)
         case .plus15(let childId):
             let target = widgetFamily(childId)
             guard target.ok else { return }

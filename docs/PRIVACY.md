@@ -28,7 +28,8 @@
 | Message | Fields |
 | --- | --- |
 | `time_request` | request id, minutes, optional reason from a fixed list, time |
-| `time_answer` | request id, approved, granted minutes |
+| `time_answer`, `pause_answer` | request id, approved, granted minutes (`time_answer` only); from 3.7.6 an optional note the parent writes or picks (at most 80 characters) |
+| `checkin` (3.7.6) | child to parent, only when the child taps "Megérkeztem" or "Elindultam" on the widget: id, which of the two, time. No position; the parent's phone adds the name of its own saved place |
 | `signal` | category (bullying, grooming, personal data, self-harm, explicit image covered, limit reached, uninstall protection off, screen protection stopped), severity, time |
 | `limits_update` | daily limit, downtime window, category blocks, always-allowed package names (from 2.17.0 picked on the parent's phone from the child's app list) |
 | `agreement_update` | the agreement rules and confirmation times |

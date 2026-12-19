@@ -10,6 +10,8 @@ public enum ParentEffect: Equatable, Sendable {
     /// A newer family PIN record arrived; the app stores it in the Keychain.
     case pinUpdate(PinRecord)
     case appListUpdated
+    /// 1.7.2: the child tapped "Megérkeztem" / "Elindultam" (place already resolved).
+    case newCheckIn(CheckIn)
 }
 
 /// An outgoing message: type and body, sealed and queued by the sync layer.
@@ -68,6 +70,13 @@ public enum ParentReducer {
             let signal = SafetySignal(category: c, severity: sev, atMillis: at, location: loc)
             s.signals = Array(([signal] + s.signals).prefix(200))
             return [.newSignal(signal)]
+
+        case WireMessage.checkin:
+            guard var c = CheckIns.fromWire(b, now: now) else { return [] }
+            c.place = CheckIns.resolvePlace(c, places: s.places, inside: s.insidePlaces)
+            guard let list = CheckIns.record(s.checkIns, c) else { return [] }
+            s.checkIns = list
+            return [.newCheckIn(c)]
 
         case WireMessage.agreementUpdate:
             if let a = b.object("agreement") { s.agreement = WireCodec.parseAgreement(a) }
@@ -175,18 +184,19 @@ public enum ParentReducer {
 
     // MARK: Outgoing (local state first, then the message)
 
-    public static func answer(requestId: Int64, approve: Bool, granted: Int?, state s: inout ParentState) -> Outgoing? {
-        answerAll(requestId: requestId, approve: approve, granted: granted, state: &s, now: Date().millis).first
+    public static func answer(requestId: Int64, approve: Bool, granted: Int?, note: String? = nil, state s: inout ParentState) -> Outgoing? {
+        answerAll(requestId: requestId, approve: approve, granted: granted, note: note, state: &s, now: Date().millis).first
     }
 
     /// Answers a time request or a protection-pause request. Approving a protection pause also
     /// turns AI screen protection off and emits `protection_update` so the child stops immediately.
-    public static func answerAll(requestId: Int64, approve: Bool, granted: Int?, state s: inout ParentState, now: Int64) -> [Outgoing] {
+    public static func answerAll(requestId: Int64, approve: Bool, granted: Int?, note: String? = nil, state s: inout ParentState, now: Int64) -> [Outgoing] {
         guard let i = s.requests.firstIndex(where: { $0.id == requestId }) else { return [] }
+        s.requests[i].parentNote = AnswerNote.clean(note)
         if s.requests[i].isProtectionPause {
             s.requests[i].status = approve ? .approved : .denied
             s.requests[i].grantedMinutes = nil
-            var out = [Outgoing(WireMessage.pauseAnswer, WireCodec.pauseAnswer(requestId: requestId, approved: approve))]
+            var out = [Outgoing(WireMessage.pauseAnswer, WireCodec.pauseAnswer(requestId: requestId, approved: approve, note: note))]
             if approve {
                 var p = s.protection
                 p.enabled = false
@@ -201,7 +211,7 @@ public enum ParentReducer {
         } else {
             s.requests[i].status = .denied
         }
-        return [Outgoing(WireMessage.timeAnswer, WireCodec.timeAnswer(requestId: requestId, approved: approve, granted: minutes))]
+        return [Outgoing(WireMessage.timeAnswer, WireCodec.timeAnswer(requestId: requestId, approved: approve, granted: minutes, note: note))]
     }
 
     /// `minutes`: how long "Szünet" lasts; nil = until switched off (the child's phone caps it at 12 h).

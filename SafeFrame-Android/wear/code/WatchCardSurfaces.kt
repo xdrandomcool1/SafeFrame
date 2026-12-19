@@ -5,16 +5,18 @@ import android.content.Context
 import android.content.Intent
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
+import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.material.ChipColors
 import androidx.wear.protolayout.material.CircularProgressIndicator
+import androidx.wear.protolayout.material.CompactChip
 import androidx.wear.protolayout.material.ProgressIndicatorColors
 import androidx.wear.protolayout.material.Text
 import androidx.wear.protolayout.material.Typography
-import androidx.wear.protolayout.material.layouts.EdgeContentLayout
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -26,63 +28,67 @@ import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import com.childsafety.engine.core.watch.WatchGlance
+import com.childsafety.engine.core.watch.WatchProtection
 import com.childsafety.engine.core.watch.WatchSnapshot
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-/** What the tile and the complication show, for both roles. */
-private data class Glance(val big: String, val caption: String, val value: Float, val max: Float)
-
 private fun clock(minutes: Int) = "%d:%02d".format(minutes / 60, minutes % 60)
 
-private fun glance(context: Context, s: WatchSnapshot): Glance {
-    val pending = s.pendingMinutes
-    val left = s.leftMinutes
-    return when {
-        s.isParent && pending != null -> Glance("+$pending", context.getString(R.string.asks, s.childName, pending), s.usedMinutes.toFloat(), s.limitMinutes.toFloat())
-        s.isParent -> Glance(clock(s.usedMinutes), s.childName, s.usedMinutes.toFloat(), s.limitMinutes.toFloat())
-        left != null -> Glance("$left", context.getString(R.string.minutes_left), left.toFloat(), s.limitMinutes.toFloat())
-        else -> Glance(clock(s.usedMinutes), context.getString(R.string.used_today), 0f, 0f)
-    }
+/** The one big figure; "–" when the phone does not know it (never a made-up 0). */
+private fun big(g: WatchGlance): String = when (g.kind) {
+    WatchGlance.Kind.TIME_REQUEST -> "+${g.minutes}"
+    WatchGlance.Kind.USED -> g.minutes?.let(::clock)
+    WatchGlance.Kind.PAUSE_REQUEST -> "II"
+    else -> g.minutes?.toString()
+} ?: "–"
+
+private fun caption(context: Context, g: WatchGlance, s: WatchSnapshot): String = when (g.kind) {
+    WatchGlance.Kind.TIME_REQUEST -> context.getString(R.string.asks, s.childName, g.minutes ?: 0)
+    WatchGlance.Kind.PAUSE_REQUEST -> context.getString(R.string.asks_pause, s.childName)
+    WatchGlance.Kind.LEFT -> context.getString(R.string.minutes_left)
+    WatchGlance.Kind.USED -> if (s.isParent) s.childName else context.getString(R.string.used_today)
+    else -> context.getString(R.string.no_data)
+}
+
+/** Second line: what a request means, more requests waiting, a protection problem, or the rest time. */
+private fun status(context: Context, g: WatchGlance): String? = when {
+    g.kind == WatchGlance.Kind.PAUSE_REQUEST -> context.getString(R.string.asks_pause_sub)
+    g.openRequests > 1 -> context.getString(R.string.open_requests, g.openRequests)
+    g.protection == WatchProtection.STOPPED -> context.getString(R.string.protection_stopped)
+    g.protection == WatchProtection.OFF -> context.getString(R.string.protection_off)
+    g.resting && g.restMinute != null -> context.getString(R.string.rest_until, clock(g.restMinute!!))
+    g.restMinute != null -> context.getString(R.string.rest_from, clock(g.restMinute!!))
+    g.protection == WatchProtection.RUNNING -> context.getString(R.string.protection_running)
+    else -> null
 }
 
 private const val MINT = 0xFF2EE6B8.toInt()
 private const val TRACK = 0x26FFFFFF
 private const val WHITE = 0xFFFFFFFF.toInt()
+private const val INK = 0xFF1B1640.toInt()
 private const val SECONDARY = 0xB3FFFFFF.toInt()
 
-/** Tile: the time ring with today's number; tap opens the app. Redrawn when the phone pushes. */
+/**
+ * Tile: the time ring with today's number, then protection / rest time, and one button that opens
+ * what the watch app already does: the child's minute picker, or the parent's answer buttons. A
+ * request is never answered from the tile itself, so a stray tap grants nothing. Redrawn when the
+ * phone pushes a new state.
+ */
 class SafeFrameTileService : TileService() {
 
     override fun onTileRequest(request: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val s = WatchStore.load(this)
-        val content: LayoutElementBuilders.LayoutElement = if (s == null || !s.paired) {
-            Text.Builder(this, getString(if (s == null) R.string.waiting else R.string.not_paired))
-                .setTypography(Typography.TYPOGRAPHY_CAPTION1).setColor(argb(WHITE)).setMaxLines(3).build()
+        val g = WatchGlance.of(s, System.currentTimeMillis())
+        val content: LayoutElementBuilders.LayoutElement = if (s == null || g.kind == WatchGlance.Kind.NO_DATA) {
+            text(getString(if (s == null) R.string.waiting else R.string.not_paired), Typography.TYPOGRAPHY_CAPTION1, WHITE, lines = 3)
         } else {
-            val g = glance(this, s)
-            EdgeContentLayout.Builder(request.deviceConfiguration)
-                .setEdgeContent(
-                    CircularProgressIndicator.Builder()
-                        .setProgress(s.progress)
-                        .setCircularProgressIndicatorColors(ProgressIndicatorColors(argb(MINT), argb(TRACK)))
-                        .build()
-                )
-                .setPrimaryLabelTextContent(Text.Builder(this, getString(R.string.app_name)).setTypography(Typography.TYPOGRAPHY_CAPTION1).setColor(argb(SECONDARY)).build())
-                .setContent(Text.Builder(this, g.big).setTypography(Typography.TYPOGRAPHY_DISPLAY1).setColor(argb(WHITE)).build())
-                .setSecondaryLabelTextContent(Text.Builder(this, g.caption).setTypography(Typography.TYPOGRAPHY_CAPTION2).setColor(argb(SECONDARY)).setMaxLines(2).build())
-                .build()
+            face(request, s, g)
         }
-        val open = ModifiersBuilders.Clickable.Builder()
-            .setId("open")
-            .setOnClick(
-                ActionBuilders.LaunchAction.Builder().setAndroidActivity(
-                    ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(WatchActivity::class.java.name).build()
-                ).build()
-            ).build()
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(expand()).setHeight(expand())
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(open).build())
+            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(open("open", pick = false)).build())
             .addContent(content)
             .build()
         return Futures.immediateFuture(
@@ -94,6 +100,55 @@ class SafeFrameTileService : TileService() {
         )
     }
 
+    private fun face(request: RequestBuilders.TileRequest, s: WatchSnapshot, g: WatchGlance): LayoutElementBuilders.LayoutElement {
+        val column = LayoutElementBuilders.Column.Builder()
+            .addContent(text(big(g), Typography.TYPOGRAPHY_DISPLAY2, WHITE))
+            .addContent(text(caption(this, g, s), Typography.TYPOGRAPHY_CAPTION1, WHITE))
+        status(this, g)?.let { column.addContent(text(it, Typography.TYPOGRAPHY_CAPTION2, SECONDARY, lines = 2)) }
+        val waiting = s.pendingId != null
+        val button = when {
+            s.isParent && waiting -> chip(request, R.string.answer, "answer", pick = false)
+            !s.isParent && !waiting && g.kind != WatchGlance.Kind.UNKNOWN -> chip(request, R.string.request_short, "pick", pick = true)
+            else -> null
+        }
+        button?.let {
+            column.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build()).addContent(it)
+        }
+        val box = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
+        // No ring without a limit or without today's number: an empty one would read as "0 used".
+        g.progress?.let {
+            box.addContent(
+                CircularProgressIndicator.Builder()
+                    .setProgress(it)
+                    .setCircularProgressIndicatorColors(ProgressIndicatorColors(argb(MINT), argb(TRACK)))
+                    .build()
+            )
+        }
+        return box.addContent(
+            LayoutElementBuilders.Box.Builder()
+                .setModifiers(
+                    ModifiersBuilders.Modifiers.Builder()
+                        .setPadding(ModifiersBuilders.Padding.Builder().setStart(dp(26f)).setEnd(dp(26f)).build()).build()
+                )
+                .addContent(column.build()).build()
+        ).build()
+    }
+
+    private fun text(value: String, typography: Int, color: Int, lines: Int = 1) =
+        Text.Builder(this, value).setTypography(typography).setColor(argb(color)).setMaxLines(lines).build()
+
+    private fun chip(request: RequestBuilders.TileRequest, label: Int, id: String, pick: Boolean) =
+        CompactChip.Builder(this, getString(label), open(id, pick), request.deviceConfiguration)
+            .setChipColors(ChipColors(argb(MINT), argb(INK))).build()
+
+    private fun open(id: String, pick: Boolean): ModifiersBuilders.Clickable {
+        val activity = ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(WatchActivity::class.java.name)
+        if (pick) activity.addKeyToExtraMapping(WatchActivity.EXTRA_PICK, ActionBuilders.booleanExtra(true))
+        return ModifiersBuilders.Clickable.Builder().setId(id)
+            .setOnClick(ActionBuilders.LaunchAction.Builder().setAndroidActivity(activity.build()).build())
+            .build()
+    }
+
     override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion(RESOURCES).build())
 
@@ -102,30 +157,45 @@ class SafeFrameTileService : TileService() {
     }
 }
 
-/** Complication: minutes left (child) or used / the pending request (parent). */
+/**
+ * Complication: minutes left (child), used or the waiting request (parent). Not known, not paired or
+ * not from today: [NoDataComplicationData], never a 0.
+ */
 class MinutesComplicationService : SuspendingComplicationDataSourceService() {
 
-    override fun getPreviewData(type: ComplicationType): ComplicationData? = data(
-        type, WatchSnapshot(isParent = false, paired = true, childName = "Bence", usedMinutes = 85, limitMinutes = 120, leftMinutes = 35)
-    )
+    override fun getPreviewData(type: ComplicationType): ComplicationData? {
+        val now = System.currentTimeMillis()
+        val s = WatchSnapshot(isParent = false, paired = true, childName = "Bence", usedMinutes = 85, limitMinutes = 120, leftMinutes = 35, updatedAt = now)
+        return data(type, s, WatchGlance.of(s, now))
+    }
 
-    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? =
-        WatchStore.load(this)?.takeIf { it.paired }?.let { data(request.complicationType, it) } ?: NoDataComplicationData()
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
+        val s = WatchStore.load(this) ?: return NoDataComplicationData()
+        return data(request.complicationType, s, WatchGlance.of(s, System.currentTimeMillis())) ?: NoDataComplicationData()
+    }
 
-    private fun data(type: ComplicationType, s: WatchSnapshot): ComplicationData? {
-        val g = glance(this, s)
-        val description = PlainComplicationText.Builder("${g.big} ${g.caption}").build()
+    private fun data(type: ComplicationType, s: WatchSnapshot, g: WatchGlance): ComplicationData? {
+        if (!g.hasNumber) return null
+        val text = PlainComplicationText.Builder(big(g)).build()
+        val description = PlainComplicationText.Builder("${big(g)} ${caption(this, g, s)}").build()
+        val title = PlainComplicationText.Builder(
+            getString(
+                when (g.kind) {
+                    WatchGlance.Kind.LEFT -> R.string.minutes
+                    WatchGlance.Kind.TIME_REQUEST -> R.string.asks_short
+                    else -> R.string.today
+                }
+            )
+        ).build()
         val tap = PendingIntent.getActivity(this, 0, Intent(this, WatchActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val max = g.max.coerceAtLeast(1f)
         return when (type) {
-            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(PlainComplicationText.Builder(g.big).build(), description)
-                .setTitle(PlainComplicationText.Builder(getString(R.string.minutes)).build())
-                .setTapAction(tap)
-                .build()
-            ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(g.value.coerceIn(0f, max), 0f, max, description)
-                .setText(PlainComplicationText.Builder(g.big).build())
-                .setTapAction(tap)
-                .build()
+            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text, description).setTitle(title).setTapAction(tap).build()
+            // A range needs a limit; without one a face with this slot shows no data.
+            ComplicationType.RANGED_VALUE -> g.progress?.let { used ->
+                // The child's arc empties with the time left, the parent's fills with the time used.
+                val value = if (g.kind == WatchGlance.Kind.LEFT) 1f - used else used
+                RangedValueComplicationData.Builder(value, 0f, 1f, description).setText(text).setTitle(title).setTapAction(tap).build()
+            }
             else -> null
         }
     }

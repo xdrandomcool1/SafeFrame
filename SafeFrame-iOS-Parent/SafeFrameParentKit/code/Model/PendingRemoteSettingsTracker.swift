@@ -38,7 +38,10 @@ public enum Caps {
     public static let childSettings = "child_settings"
     public static let allowedApps = "allowed_apps"
     public static let appliedReport = "applied_report"
-    public static let all: Set<String> = [childSettings, allowedApps, appliedReport]
+    /// 1.7.2 (Android 3.7.6): this parent shows check-ins / sends notes with an answer.
+    public static let checkin = "checkin"
+    public static let answerNote = "answerNote"
+    public static let all: Set<String> = [childSettings, allowedApps, appliedReport, checkin, answerNote]
 
     /// A parent app that manages the moved settings: the child can drop its local fallback.
     public static func parentManagesChild(_ caps: Set<String>) -> Bool { caps.contains(childSettings) && caps.contains(allowedApps) }

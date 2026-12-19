@@ -1,7 +1,7 @@
 {
   "description": "2.17.0 remote control of the child phone (docs/PAIRING_PROTOCOL.md §8). Checked by the Kotlin app tests (RemoteControlTest) and SafeFrameParentKit (RemoteControlTests). Every field is optional: a missing key means 'not reported', never 'off'.",
   "caps": {
-    "all": ["allowed_apps", "applied_report", "child_settings"],
+    "all": ["allowed_apps", "answerNote", "applied_report", "checkin", "child_settings"],
     "managesChild": [
       { "caps": ["allowed_apps", "applied_report", "child_settings"], "expect": true },
       { "caps": ["child_settings", "allowed_apps", "something_newer"], "expect": true },
@@ -67,6 +67,29 @@
     }
   },
   "parentHello": {
-    "wire": { "platform": "ios", "versionCode": 0, "versionName": "1.3.0", "caps": ["allowed_apps", "applied_report", "child_settings"], "at": 1764763200000 }
+    "wire": { "platform": "ios", "versionCode": 0, "versionName": "1.7.2", "caps": ["allowed_apps", "answerNote", "applied_report", "checkin", "child_settings"], "at": 1764763200000 }
+  },
+  "answerNote": {
+    "clean": [
+      { "raw": "Holnap több lesz", "expect": "Holnap több lesz" },
+      { "raw": "  Előbb \n a\t házi  ", "expect": "Előbb a házi" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null },
+      { "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "expect": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+    ],
+    "timeAnswer": { "requestId": 1764763200000, "approved": false, "grantedMinutes": 15, "note": "Holnap több lesz" },
+    "pauseAnswer": { "requestId": 1764763200001, "approved": false, "note": "Beszéljük meg" },
+    "timeAnswerWithoutNote": { "requestId": 1764763200000, "approved": false, "grantedMinutes": 15 }
+  },
+  "checkin": {
+    "now": 1764763260000,
+    "cases": [
+      { "wire": { "id": 1764763200000, "kind": "ARRIVED", "atMillis": 1764763200000 }, "expect": { "id": 1764763200000, "kind": "ARRIVED", "atMillis": 1764763200000, "place": null } },
+      { "wire": { "id": 5, "kind": "DEPARTED", "atMillis": 1764763200000, "place": " Nagyi   háza " }, "expect": { "id": 5, "kind": "DEPARTED", "atMillis": 1764763200000, "place": "Nagyi háza" } },
+      { "wire": { "id": 6, "kind": "ARRIVED", "atMillis": 1764770000000 }, "expect": { "id": 6, "kind": "ARRIVED", "atMillis": 1764763260000, "place": null } },
+      { "wire": { "id": 7, "kind": "TELEPORTED", "atMillis": 1764763200000 }, "expect": null },
+      { "wire": { "id": 0, "kind": "ARRIVED", "atMillis": 1764763200000 }, "expect": null },
+      { "wire": { "kind": "ARRIVED" }, "expect": null }
+    ]
   }
 }

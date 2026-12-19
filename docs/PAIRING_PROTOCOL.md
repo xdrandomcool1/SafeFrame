@@ -291,7 +291,8 @@ never "off", and unknown keys and message types are ignored. Shared vectors:
 `docs/test-vectors/remote-control.json` (Kotlin `RemoteControlTest`, Swift `RemoteControlTests`).
 
 **Capabilities (`caps`).** A peer announces the remote features it understands:
-`child_settings`, `allowed_apps`, `applied_report`. Unknown names are ignored.
+`child_settings`, `allowed_apps`, `applied_report`, and from Android 3.7.6 / iOS parent 1.7.2
+`checkin` and `answerNote` (§9). Unknown names are ignored.
 
 **`parent_hello`** (parent → family), after pairing and once a day (Android also right after an app update):
 
@@ -346,3 +347,39 @@ arrive with a `versionCode` but no `applied`.
 2.17 child + 2.16 parent or iOS 1.2: no `parent_hello` arrives, so the child keeps its local
 fallback switches and its own always-allowed list; `child_settings` is never sent. Both 2.17: the
 child's PIN area shows only what is bound to that phone.
+
+## 9. Answer notes and check-ins (3.7.6, iOS parent 1.7.2)
+
+Both are optional and travel inside the §4 envelopes; the relay needs no change (it never sees or
+filters message types). Shared vectors: `answerNote` and `checkin` in
+`docs/test-vectors/remote-control.json` (Kotlin `CheckInAndAnswerNoteTest`, Swift
+`CheckInAndAnswerNoteTests`).
+
+**`time_answer` / `pause_answer`** (parent → child) may carry `note`, the parent's short text:
+
+```json
+{"requestId": 1764763200000, "approved": false, "grantedMinutes": 15, "note": "Holnap több lesz"}
+```
+
+One line, single spaces, trimmed, at most 80 characters (cut between grapheme clusters). An empty
+note is left out, never sent as `""`. The receiver cleans it again by the same rule. An older child
+ignores the key and shows the plain answer.
+
+**`checkin`** (child → parent), one tap on the child's check-in widget:
+
+```json
+{"id": 1764763200000, "kind": "ARRIVED", "atMillis": 1764763200000}
+```
+
+`kind` is `ARRIVED` or `DEPARTED`; an unknown kind is ignored. `place` (a place's name, at most 40
+characters) is optional, and the Android child never sends one: saved places live on the parent's
+phone only, which fills the name in from the place it currently sees the child inside. A time more
+than 5 minutes ahead of the parent's clock is stored as the time of receipt. The parent keeps the last
+20, deduplicated by `id`; the child sends at most one per 60 seconds.
+
+**Features.** `parent_hello` announces `checkin` and `answerNote`. The child's check-in widget shows
+its buttons only after a parent announced `checkin`; a feature one parent announced is kept when an
+older second parent says hello later (`Caps.mergeParentHello`).
+
+`time_request.reason` gains `MOVIE`. An older parent drops a reason it does not know and shows the
+request without one.

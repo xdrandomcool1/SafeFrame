@@ -173,12 +173,19 @@ public enum WireCodec {
                   childConfirmedAt: o.int64("childConfirmedAt").flatMap { $0 > 0 ? $0 : nil }).sanitized()
     }
 
-    public static func timeAnswer(requestId: Int64, approved: Bool, granted: Int) -> [String: Any] {
-        ["requestId": requestId, "approved": approved, "grantedMinutes": granted]
+    public static func timeAnswer(requestId: Int64, approved: Bool, granted: Int, note: String? = nil) -> [String: Any] {
+        withNote(["requestId": requestId, "approved": approved, "grantedMinutes": granted], note)
     }
 
-    public static func pauseAnswer(requestId: Int64, approved: Bool) -> [String: Any] {
-        ["requestId": requestId, "approved": approved]
+    public static func pauseAnswer(requestId: Int64, approved: Bool, note: String? = nil) -> [String: Any] {
+        withNote(["requestId": requestId, "approved": approved], note)
+    }
+
+    /// 1.7.2: the `note` key is there only when there is a note.
+    private static func withNote(_ body: [String: Any], _ note: String?) -> [String: Any] {
+        var o = body
+        if let n = AnswerNote.clean(note) { o["note"] = n }
+        return o
     }
 
     public static func quick(_ a: QuickAction, at: Int64, minutes: Int?) -> [String: Any] {

@@ -58,6 +58,7 @@ import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import com.childsafety.engine.core.watch.WatchAction
+import com.childsafety.engine.core.watch.WatchGlance
 import com.childsafety.engine.core.watch.WatchSnapshot
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -76,17 +77,23 @@ class WatchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WatchStore.load(this)
-        setContent { MaterialTheme { WatchRoot() } }
+        // 3.7.6: the tile's "Időt kérek" button opens the minute picker (child only, checked there).
+        val pick = savedInstanceState == null && intent?.getBooleanExtra(EXTRA_PICK, false) == true
+        setContent { MaterialTheme { WatchRoot(pick) } }
+    }
+
+    companion object {
+        const val EXTRA_PICK = "pick"
     }
 }
 
 @Composable
-private fun WatchRoot() {
+private fun WatchRoot(pickFirst: Boolean) {
     val context = LocalContext.current
     val snapshot by WatchStore.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { WatchStore.refresh(context) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(pickFirst) }
     val scope = rememberCoroutineScope()
     val noPhone = stringResource(R.string.no_phone)
     val sent = stringResource(R.string.sent)
@@ -100,12 +107,16 @@ private fun WatchRoot() {
         when {
             s == null -> Message(stringResource(R.string.waiting))
             !s.paired -> Message(stringResource(R.string.not_paired))
-            picking -> MinutePicker(onSend = { send(WatchAction.Request(it)); picking = false })
+            picking && !s.isParent && s.pendingId == null -> MinutePicker(onSend = { send(WatchAction.Request(it)); picking = false })
             s.isParent -> ParentScreen(s, notice, ::send)
             else -> ChildScreen(s, notice, onAsk = { picking = true })
         }
     }
 }
+
+/** 3.7.6: the tile's rule ([WatchGlance]): minutes the phone does not know today show as "–". */
+private fun todaysMinutesKnown(s: WatchSnapshot): Boolean =
+    WatchGlance.of(s.copy(pendingId = null), System.currentTimeMillis()).hasNumber
 
 @Composable
 private fun Message(text: String) {
@@ -132,6 +143,7 @@ private fun Ring(progress: Float, size: Int, content: @Composable () -> Unit) {
 /** 9:22 parent Ma, and 9:3 when a request waits. */
 @Composable
 private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) -> Unit) {
+    val known = todaysMinutesKnown(s)
     val list = rememberScalingLazyListState()
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(list) }) {
         ScalingLazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -171,9 +183,9 @@ private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) 
                 }
             } else {
                 item {
-                    Ring(s.progress, 110) {
+                    Ring(if (known) s.progress else 0f, 110) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("%d:%02d".format(s.usedMinutes / 60, s.usedMinutes % 60), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text(if (known) "%d:%02d".format(s.usedMinutes / 60, s.usedMinutes % 60) else "–", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                             Text(s.childName, color = Secondary, fontSize = 12.sp)
                         }
                     }
@@ -222,6 +234,7 @@ private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) 
 /** 9:40 time ring + "Több időt kérek". */
 @Composable
 private fun ChildScreen(s: WatchSnapshot, notice: String?, onAsk: () -> Unit) {
+    val known = todaysMinutesKnown(s)
     Scaffold(timeText = { TimeText() }) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -229,11 +242,11 @@ private fun ChildScreen(s: WatchSnapshot, notice: String?, onAsk: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.height(14.dp))
-            Ring(s.progress, 112) {
+            Ring(if (known) s.progress else 0f, 112) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val left = s.leftMinutes
-                    Text(left?.toString() ?: "∞", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Text(stringResource(if (left != null) R.string.minutes_left else R.string.no_limit), color = Secondary, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Text(if (!known) "–" else left?.toString() ?: "∞", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(if (!known) R.string.no_data else if (left != null) R.string.minutes_left else R.string.no_limit), color = Secondary, fontSize = 11.sp, textAlign = TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(8.dp))
