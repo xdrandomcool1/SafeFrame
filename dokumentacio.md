@@ -1,7 +1,7 @@
 # SafeFrame — Funkció- és frissítési napló
 
 > SafeFrame (xdrandomcool1/SafeFrame, origin/main)  
-> Osszes commit: 347 (merge-ek nelkul: 300) | 2026-09-29 - 2026-12-19
+> Osszes commit: 355 (merge-ek nelkul: 307) | 2026-09-29 - 2026-12-19
 
 ## ANDROID - AI & FELISMERO MOTOR (60)
 
@@ -127,7 +127,7 @@
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 ```
 
-## ANDROID - BILLENTYUZET & SZOVEGBIZTONSAG (23)
+## ANDROID - BILLENTYUZET & SZOVEGBIZTONSAG (26)
 
 ```text
 2026-10-31 19:10 | 1d88b17 | feat(android): calm parental-control app, limits, agreement and SafeFrame keyboard (v0.9.0)
@@ -153,9 +153,12 @@
 2026-12-16 14:24 | 7cfd0be | feat: swearing alone only warns, aimed insults still signal
 2026-12-16 20:24 | 843c2ad | feat(v3.6.3): faster video big shields with 2.5s settle, anti-flicker, single OK keyboard nudge & green bottom bar
 2026-12-19 15:46 | 751d41d | feat(text-safety): comprehensive safety lexicon for addresses, threats, self-harm, sexuality, and illegal activities
+2026-12-19 17:44 | 0aa4974 | fix(keyboard,text-safety): trigger classification on every keystroke, fix URI password bug, add stem & co-occurrence rules
+2026-12-19 17:46 | 3897b9a | fix(text-safety): include 'venni' infinitive in drug and weapon co-occurrence rules
+2026-12-19 22:05 | 64b93db | feat(v3.7.7): 3332-phrase safety lexicon catalog, child-facing grooming nudge, bump versionCode 100
 ```
 
-## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (15)
+## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (16)
 
 ```text
 2026-11-01 13:19 | cf10d2b | feat: SafeFrame 1.0.0 – Android parity with iOS, mandatory pairing, faster sync
@@ -173,6 +176,7 @@
 2026-12-19 07:23 | 17701e1 | feat(shortcuts-digest): launcher shortcuts per role, quiet-hours morning summary, evening digest
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 08:06 | f0a4545 | fix(widgets): all seven streak dots; 3.7.6 / 1.7.2 changelogs: what was verified
+2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
 ```
 
 ## ANDROID - GYEREK: IDOKORLAT (4)
@@ -196,7 +200,7 @@
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 ```
 
-## ANDROID - GYEREK: SOS (9)
+## ANDROID - GYEREK: SOS (10)
 
 ```text
 2026-11-24 21:04 | 1c99245 | feat(android): SOS, places, school time, age presets, weekly summary (2.6.0)
@@ -208,6 +212,7 @@
 2026-12-18 18:43 | c84aa8e | fix(widgets): also hide child SOS and time-request widgets on parent phones
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 2026-12-19 15:30 | c7b89d5 | feat(sos): softer deeper sustained SOS chime and rear flashlight blink
+2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
 ```
 
 ## ANDROID - GYEREK: CHECK-IN & HELYMEGJELOLES (3)
@@ -250,7 +255,7 @@
 2026-12-18 18:27 | 3499604 | fix(widgets): hide parent widget on child phones and refresh widgets immediately
 ```
 
-## ANDROID - SZULO: PAROSITAS & PIN (10)
+## ANDROID - SZULO: PAROSITAS & PIN (11)
 
 ```text
 2026-10-31 19:10 | 60eac3e | privacy: remove remote log shipping and benchmark upload
@@ -263,9 +268,10 @@
 2026-12-02 18:41 | 5ac9e7f | feat(2.15.0): Gboard-style keyboard and one family PIN verified by the relay (relay 1.11.0, iOS 1.2.0)
 2026-12-07 14:10 | 858addc | perf(model): pin the input's free dimensions in the ONNX session
 2026-12-13 20:37 | f0600c5 | refactor(android/screens): group child, parent, setup, components and theme under app/screens
+2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
 ```
 
-## ANDROID - SZULO: SZINKRON & ERTESITESEK (22)
+## ANDROID - SZULO: SZINKRON & ERTESITESEK (23)
 
 ```text
 2026-10-31 19:10 | 60eac3e | privacy: remove remote log shipping and benchmark upload
@@ -290,6 +296,7 @@
 2026-12-19 07:23 | 17701e1 | feat(shortcuts-digest): launcher shortcuts per role, quiet-hours morning summary, evening digest
 2026-12-19 07:27 | a696561 | feat(wire): answer notes and check-ins, Android core (work in progress)
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
+2026-12-19 21:48 | 1e0bc2d | fix(build): default SAFEFRAME_API_BASE_URL to production relay when unset
 ```
 
 ## ANDROID - SZULO: TAVKEZELES & SZABALYOK (18)
@@ -324,7 +331,7 @@
 2026-12-19 07:22 | 0327ae4 | feat(parent-widgets): location and week widgets, per-widget child choice
 ```
 
-## ANDROID - SZULO: OSSZEFOGLALOK & JELZESEK (12)
+## ANDROID - SZULO: OSSZEFOGLALOK & JELZESEK (13)
 
 ```text
 2026-11-01 19:37 | 92df361 | fix: one parent PIN for the family, iOS location to the parent, a working iOS keyboard
@@ -339,6 +346,7 @@
 2026-12-19 07:27 | a696561 | feat(wire): answer notes and check-ins, Android core (work in progress)
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
+2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
 ```
 
 ## ANDROID - SZULO: SOS RIASZTAS & TERKEP (9)
@@ -363,7 +371,7 @@
 2026-12-18 21:18 | 2acc373 | docs: bring agent docs and READMEs up to Android 3.7.4 / iOS parent 1.7.1
 ```
 
-## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (52)
+## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (54)
 
 ```text
 2026-09-30 15:52 | 9148323 | feat: unified single-file session logging per launch with async queue and export (v0.0.5)
@@ -418,6 +426,8 @@
 2026-12-18 20:44 | 6d82769 | docs: new release signing key set from 3.7.4
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
+2026-12-19 21:48 | 1e0bc2d | fix(build): default SAFEFRAME_API_BASE_URL to production relay when unset
+2026-12-19 22:05 | 64b93db | feat(v3.7.7): 3332-phrase safety lexicon catalog, child-facing grooming nudge, bump versionCode 100
 ```
 
 ## WEAR OS (OKOSORA) (14)
@@ -439,7 +449,7 @@
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
 ```
 
-## IOS SZULOI APP (SafeFrame-iOS-Parent) (26)
+## IOS SZULOI APP (SafeFrame-iOS-Parent) (27)
 
 ```text
 2026-11-01 16:07 | 2128d9e | feat: new setup flow, two app icons, haptics, uninstall protection (Android 1.2.0, iOS 1.1.0)
@@ -468,6 +478,7 @@
 2026-12-18 21:18 | 2acc373 | docs: bring agent docs and READMEs up to Android 3.7.4 / iOS parent 1.7.1
 2026-12-19 07:31 | 36058f4 | feat(ios-parent): widgets, Live Activities and App Intents (1.7.2)
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
+2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
 ```
 
 ## IOS & WATCHOS - KORABBI GYEREK+SZULO APP (SafeFrame-iOS, eltavolitva) (18)
@@ -553,7 +564,7 @@
 2026-12-18 22:16 | a1113ff | fix(relay-deploy): default to node pve, stop early on the wrong node
 ```
 
-## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (99)
+## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (100)
 
 ```text
 2026-09-29 14:59 | 0e4c2c8 | Initial commit
@@ -655,4 +666,5 @@
 2026-12-18 20:39 | 4588429 | feat: premium redesign (Android 3.7.4, iOS parent 1.7.1), built-in relay
 2026-12-18 22:43 | ffd4b39 | docs: shorten README and update requirements to 8 GB RAM / 4-core CPU
 2026-12-19 07:31 | 36058f4 | feat(ios-parent): widgets, Live Activities and App Intents (1.7.2)
+2026-12-19 16:03 | cda73db | docs: add feature update log as dokumentacio.md
 ```
