@@ -14,11 +14,13 @@ import kotlin.math.sqrt
 class SosAlertTest {
 
     @Test
-    fun alertSynthGeneratesLoudSeamlessFiveSecondAlertLoop() {
+    fun alertSynthGeneratesGentleNoticeableSeamlessAlertLoop() {
         assertEquals(44_100, SosBuzzSynth.SAMPLE_RATE)
+        assertEquals(2_000, SosBuzzSynth.LOOP_DURATION_MS)
         assertEquals(5_000L, SosBuzzSynth.ALERT_DURATION_MS)
+        val expectedSamples = (SosBuzzSynth.SAMPLE_RATE.toLong() * SosBuzzSynth.LOOP_DURATION_MS / 1_000L).toInt()
         val pcm = SosBuzzSynth.generateBuzzLoopPcm()
-        assertEquals(SosBuzzSynth.SAMPLE_RATE, pcm.size)
+        assertEquals(expectedSamples, pcm.size)
 
         var peak = 0
         var sum = 0.0
@@ -33,14 +35,13 @@ class SosAlertTest {
         val mean = sum / pcm.size
         val rms = sqrt(sq / pcm.size)
 
-        assertTrue("peak should be near full scale (was $peak)", peak > 30_000)
-        assertTrue("RMS should be extremely loud for phone speakers (was $rms)", rms > 20_000.0)
+        assertTrue("peak should stay clear without clipping (was $peak)", peak in 24_000..28_500)
+        assertTrue("RMS should be gentle yet clearly audible (was $rms)", rms in 4_000.0..10_000.0)
         assertTrue("DC offset should be negligible (was $mean)", abs(mean) < 5.0)
 
-        // Seamless loop: step from last sample back to first should match a typical adjacent step.
+        // Seamless loop: tail fades to silence so wrap-around produces zero click.
         val wrapDelta = abs(pcm.first().toInt() - pcm.last().toInt())
-        val maxStep = (1 until pcm.size).maxOf { abs(pcm[it].toInt() - pcm[it - 1].toInt()) }
-        assertTrue("loop wrap ($wrapDelta) should not click worse than max intra-loop step ($maxStep)", wrapDelta <= maxStep)
+        assertTrue("loop wrap ($wrapDelta) should be click-free", wrapDelta <= 2)
     }
 
     @Test
@@ -48,7 +49,8 @@ class SosAlertTest {
         val expected = SosBuzzSynth.encodeWavBytes()
         assertEquals("RIFF", String(expected, 0, 4, Charsets.US_ASCII))
         assertEquals("WAVE", String(expected, 8, 4, Charsets.US_ASCII))
-        assertEquals(44 + SosBuzzSynth.SAMPLE_RATE * 2, expected.size)
+        val expectedSamples = (SosBuzzSynth.SAMPLE_RATE.toLong() * SosBuzzSynth.LOOP_DURATION_MS / 1_000L).toInt()
+        assertEquals(44 + expectedSamples * 2, expected.size)
 
         val wavFile = File("android-resources/res/raw/sf_sos_alert.wav")
         assertTrue("Bundled SOS WAV resource missing at ${wavFile.absolutePath}", wavFile.isFile)

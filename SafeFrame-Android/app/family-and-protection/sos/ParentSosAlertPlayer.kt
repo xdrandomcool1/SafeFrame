@@ -1,6 +1,8 @@
 package com.childsafety.engine.sync
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -21,75 +23,67 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 
 /**
- * 3.7.1: Pure PCM synthesis for the parent's SOS alert sound — a piercing, maximum-loudness
- * 44.1 kHz emergency alert tuned to smartphone micro-speaker and human hearing peak sensitivity
- * (850–3,160 Hz) so it cuts through Do Not Disturb and is clearly heard from across a room.
+ * Pure PCM synthesis for the parent's SOS alert sound — a deep, warm, drawn-out, yet unmistakably
+ * noticeable 44.1 kHz harmonic two-note rising chime (D4 -> G4, 2.0 s loop). Smooth 55-60 ms
+ * raised-cosine attacks and long natural exponential decay avoid startle/harshness while remaining
+ * clear on smartphone speakers across a room and cutting through Do Not Disturb.
  * Kept free of Android framework imports so unit tests verify the waveform and bundled WAV asset.
  */
 object SosBuzzSynth {
     const val SAMPLE_RATE = 44_100
-    const val LOOP_DURATION_MS = 1_000
+    const val LOOP_DURATION_MS = 2_000
     const val ALERT_DURATION_MS = 5_000L
 
-    /** Urgent buzzer tremor (Hz). Exact integer cycles per 250 ms pulse → click-free transitions. */
-    private const val TREMOR_HZ = 28.0
-
-    /**
-     * Alternating emergency dual-tone chords. Every frequency completes an exact integer number of
-     * cycles in each 250 ms pulse and in the 1 s loop, avoiding phase clicks while packing maximal
-     * acoustic energy into the phone speaker's loudest band.
-     */
-    private val CHORD_A = arrayOf(
-        2_800.0 to 1.00,
-        2_100.0 to 0.85,
-        1_400.0 to 0.70,
-        960.0 to 0.60,
-        852.0 to 0.55
-    )
-
-    private val CHORD_B = arrayOf(
-        3_160.0 to 1.00,
-        2_360.0 to 0.85,
-        1_580.0 to 0.70,
-        1_060.0 to 0.60,
-        920.0 to 0.55
-    )
-
-    private fun pulseEnvelope(posMs: Double): Double = when {
-        posMs < 4.0 -> 0.22 + 0.78 * (posMs / 4.0)
-        posMs < 216.0 -> 1.0
-        posMs < 220.0 -> 1.0 - 0.78 * ((posMs - 216.0) / 4.0)
-        else -> 0.22
+    private fun chimeNote(
+        t: Double,
+        startSec: Double,
+        freqHz: Double,
+        amp: Double,
+        attackSec: Double,
+        decaySec: Double
+    ): Double {
+        if (t < startSec) return 0.0
+        val dt = t - startSec
+        val attack = if (dt < attackSec) 0.5 * (1.0 - cos(PI * dt / attackSec)) else 1.0
+        return amp * attack * exp(-dt / decaySec) * sin(2.0 * PI * freqHz * dt)
     }
 
     /**
-     * Generates a seamlessly loopable 44.1 kHz 16-bit mono PCM alert buffer normalized close to
-     * full scale with soft-clipping saturation for maximum perceived loudness on phone speakers.
+     * Generates a seamlessly loopable 44.1 kHz 16-bit mono PCM deep warm chime buffer with clean
+     * headroom (no clipping or harsh buzzer harmonics) and an exact zero-crossing loop boundary.
      */
     fun generateBuzzLoopPcm(sampleRate: Int = SAMPLE_RATE, durationMs: Int = LOOP_DURATION_MS): ShortArray {
         val count = ((sampleRate.toLong() * durationMs) / 1_000L).toInt().coerceAtLeast(1)
         val raw = DoubleArray(count)
-        val twoPi = 2.0 * PI
         var mean = 0.0
         for (i in 0 until count) {
             val t = i.toDouble() / sampleRate.toDouble()
-            val ms = t * 1_000.0
-            val pulseIndex = (ms / 250.0).toInt()
-            val posMs = ms - pulseIndex * 250.0
-            val chord = if (pulseIndex % 2 == 0) CHORD_A else CHORD_B
-            var sample = 0.0
-            for ((freq, weight) in chord) {
-                sample += weight * sin(twoPi * freq * t)
+            // Deep, warm, drawn-out two-note rising chime (D4 -> G4) with gentle phone-speaker harmonic body.
+            var sample =
+                chimeNote(t, 0.030, 293.66, 1.00, 0.055, 0.55) +
+                chimeNote(t, 0.030, 220.00, 0.25, 0.060, 0.52) +
+                chimeNote(t, 0.030, 587.33, 0.22, 0.045, 0.28) +
+                chimeNote(t, 0.420, 392.00, 1.00, 0.060, 0.68) +
+                chimeNote(t, 0.420, 196.00, 0.22, 0.065, 0.65) +
+                chimeNote(t, 0.420, 246.94, 0.15, 0.065, 0.58) +
+                chimeNote(t, 0.420, 783.99, 0.14, 0.045, 0.16)
+
+            // Smooth raised-cosine fade to exact silence before loop wrap so there is never a click.
+            val fade = when {
+                t >= 1.970 -> 0.0
+                t > 1.720 -> 0.5 * (1.0 + cos(PI * (t - 1.720) / 0.250))
+                else -> 1.0
             }
-            val tremor = 0.88 + 0.12 * sin(twoPi * TREMOR_HZ * t)
-            val shaped = tanh(2.4 * sample) * tremor * pulseEnvelope(posMs)
-            raw[i] = shaped
-            mean += shaped
+            sample *= fade
+            raw[i] = sample
+            mean += sample
         }
         mean /= count.toDouble()
 
@@ -101,7 +95,7 @@ object SosBuzzSynth {
             if (a > peak) peak = a
         }
 
-        val scale = if (peak > 1e-9) (Short.MAX_VALUE * 0.98) / peak else 0.0
+        val scale = if (peak > 1e-9) (Short.MAX_VALUE * 0.82) / peak else 0.0
         return ShortArray(count) { i ->
             (raw[i] * scale).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
@@ -292,6 +286,7 @@ object SosAlertPlayer {
         val fallbackTracks = ArrayList<StreamingTrackHandle>(3)
         var fallbackRingtone: Ringtone? = null
         var focusRequest: AudioFocusRequest? = null
+        var torchBlinker: TorchBlinkHandle? = null
 
         synchronized(sessionLock) { activeThread = Thread.currentThread() }
         try {
@@ -300,20 +295,21 @@ object SosAlertPlayer {
                 maximizeStreams(audioManager, savedVolumes)
             }
 
-            // Start ALL three audio streams simultaneously with slight start-time offsets so they
-            // reinforce rather than phase-cancel, and muting any one (or two) cannot hide an SOS.
+            // Play across Alarm, Media, and Notification streams with zero offset and balanced
+            // gain so the warm chime stays clean (no comb-filter echo) while remaining audible
+            // even if one or two streams are muted or Do Not Disturb is enabled.
             val streamSpecs = arrayOf(
-                Triple(AudioAttributes.USAGE_ALARM, AudioAttributes.CONTENT_TYPE_SONIFICATION, 0),
-                Triple(AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MUSIC, 19),
-                Triple(AudioAttributes.USAGE_NOTIFICATION, AudioAttributes.CONTENT_TYPE_SONIFICATION, 41)
+                Triple(AudioAttributes.USAGE_ALARM, AudioAttributes.CONTENT_TYPE_SONIFICATION, 0.55f),
+                Triple(AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MUSIC, 0.35f),
+                Triple(AudioAttributes.USAGE_NOTIFICATION, AudioAttributes.CONTENT_TYPE_SONIFICATION, 0.35f)
             )
-            for ((usage, contentType, offsetMs) in streamSpecs) {
+            for ((usage, contentType, gain) in streamSpecs) {
                 if (synchronized(sessionLock) { stopRequested }) break
-                val mp = startLoopingMediaPlayer(app, usage, contentType, offsetMs)
+                val mp = startLoopingMediaPlayer(app, usage, contentType, gain)
                 if (mp != null) {
                     mediaPlayers += mp
                 } else {
-                    val trackHandle = startStreamingAudioTrack(usage, contentType, offsetMs)
+                    val trackHandle = startStreamingAudioTrack(usage, contentType, gain)
                     if (trackHandle != null) fallbackTracks += trackHandle
                 }
             }
@@ -326,6 +322,7 @@ object SosAlertPlayer {
 
             if (!synchronized(sessionLock) { stopRequested }) {
                 startContinuousVibration(app)
+                torchBlinker = startTorchBlink(app)
             }
 
             synchronized(sessionLock) {
@@ -346,6 +343,7 @@ object SosAlertPlayer {
             }
             fallbackTracks.forEach { handle -> handle.stopAndRelease() }
             fallbackRingtone?.let { rt -> runCatching { rt.stop() } }
+            torchBlinker?.stopAndTurnOff()
             stopVibration(app)
             if (audioManager != null) {
                 restoreStreams(audioManager, savedVolumes)
@@ -374,12 +372,13 @@ object SosAlertPlayer {
             runCatching {
                 val current = audioManager.getStreamVolume(stream)
                 val max = audioManager.getStreamMaxVolume(stream)
+                val target = ceil(max * 0.75).toInt().coerceIn(1, max)
                 val muted = runCatching { audioManager.isStreamMute(stream) }.getOrDefault(false)
-                if (max > 0 && (current < max || muted)) {
+                if (max > 0 && (current < target || muted)) {
                     if (muted) {
                         runCatching { audioManager.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
                     }
-                    audioManager.setStreamVolume(stream, max, 0)
+                    audioManager.setStreamVolume(stream, target, 0)
                     saved[stream] = SavedStream(current, muted)
                 }
             }
@@ -413,7 +412,7 @@ object SosAlertPlayer {
         app: Context,
         usage: Int,
         contentType: Int,
-        startOffsetMs: Int
+        gain: Float
     ): MediaPlayer? {
         var mp: MediaPlayer? = null
         return runCatching {
@@ -428,9 +427,9 @@ object SosAlertPlayer {
                     setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 }
                 isLooping = true
-                setVolume(1.0f, 1.0f)
+                val v = gain.coerceIn(0.1f, 1.0f)
+                setVolume(v, v)
                 prepare()
-                if (startOffsetMs > 0) runCatching { seekTo(startOffsetMs) }
                 start()
             }
             mp
@@ -446,7 +445,7 @@ object SosAlertPlayer {
     private fun startStreamingAudioTrack(
         usage: Int,
         contentType: Int,
-        startOffsetMs: Int
+        gain: Float
     ): StreamingTrackHandle? {
         var track: AudioTrack? = null
         return runCatching {
@@ -477,13 +476,12 @@ object SosAlertPlayer {
                 track!!.release()
                 return null
             }
-            track!!.setVolume(AudioTrack.getMaxVolume())
+            track!!.setVolume(AudioTrack.getMaxVolume() * gain.coerceIn(0.1f, 1.0f))
             track!!.play()
             val stopFlag = AtomicBoolean(false)
-            val startIndex = ((SosBuzzSynth.SAMPLE_RATE.toLong() * startOffsetMs) / 1_000L).toInt() % samples.size
             val activeTrack = track!!
             val feeder = Thread({
-                var pos = startIndex
+                var pos = 0
                 val chunkSize = 2_048
                 while (!stopFlag.get() && !Thread.currentThread().isInterrupted) {
                     val count = minOf(chunkSize, samples.size - pos)
@@ -529,17 +527,17 @@ object SosAlertPlayer {
     }.getOrNull()
 
     /**
-     * Continuous max-amplitude vibration repeating seamlessly until [stopVibration] cancels it
-     * after the 5-second alert window. Uses a looping waveform instead of a single 5 s one-shot so
-     * OEM haptic HALs with short one-shot caps still vibrate continuously for the full duration.
+     * Gentle rhythmic double-pulse vibration synchronized with the 2.0 s two-note chime loop,
+     * repeating smoothly until [stopVibration] cancels it after the 5-second alert window.
      */
     private fun startContinuousVibration(context: Context) {
         val v = vibrator(context) ?: return
         runCatching {
+            val timings = longArrayOf(30L, 220L, 170L, 320L, 1_260L)
             val effect = if (v.hasAmplitudeControl()) {
-                VibrationEffect.createWaveform(longArrayOf(1_000L), intArrayOf(255), 0)
+                VibrationEffect.createWaveform(timings, intArrayOf(0, 150, 0, 190, 0), 0)
             } else {
-                VibrationEffect.createWaveform(longArrayOf(0L, 1_000L), 0)
+                VibrationEffect.createWaveform(timings, 0)
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 val attrs = VibrationAttributes.Builder()
@@ -559,6 +557,71 @@ object SosAlertPlayer {
 
     private fun stopVibration(context: Context) {
         runCatching { vibrator(context)?.cancel() }
+    }
+
+    private class TorchBlinkHandle(
+        private val stopFlag: AtomicBoolean,
+        private val worker: Thread,
+        private val turnOff: () -> Unit
+    ) {
+        fun stopAndTurnOff() {
+            stopFlag.set(true)
+            worker.interrupt()
+            runCatching { worker.join(400L) }
+            runCatching { turnOff() }
+        }
+    }
+
+    /**
+     * Blinks the rear camera LED flashlight in a gentle double-flash rhythm synchronized with the
+     * 2.0 s SOS chime. Best-effort: silently no-ops on devices without a rear flash or when the
+     * camera is busy, and always guarantees the torch is switched off when stopped.
+     */
+    private fun startTorchBlink(context: Context): TorchBlinkHandle? {
+        val cm = runCatching { context.getSystemService(CameraManager::class.java) }.getOrNull() ?: return null
+        val cameraId = runCatching {
+            var fallbackId: String? = null
+            for (id in cm.cameraIdList) {
+                val chars = cm.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                if (!hasFlash) continue
+                if (fallbackId == null) fallbackId = id
+                if (chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) {
+                    return@runCatching id
+                }
+            }
+            fallbackId
+        }.getOrNull() ?: return null
+
+        val stopFlag = AtomicBoolean(false)
+        val turnOff = { runCatching { cm.setTorchMode(cameraId, false) }; Unit }
+        val pattern = arrayOf(
+            true to 220L,
+            false to 160L,
+            true to 260L,
+            false to 1_360L
+        )
+        val worker = Thread({
+            try {
+                var idx = 0
+                while (!stopFlag.get() && !Thread.currentThread().isInterrupted) {
+                    val (on, durationMs) = pattern[idx]
+                    runCatching { cm.setTorchMode(cameraId, on) }
+                    try {
+                        Thread.sleep(durationMs)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    idx = (idx + 1) % pattern.size
+                }
+            } finally {
+                turnOff()
+            }
+        }, "SafeFrame-SosTorch").apply {
+            isDaemon = true
+            start()
+        }
+        return TorchBlinkHandle(stopFlag, worker, turnOff)
     }
 
     private fun acquireWakeLock(context: Context, timeoutMs: Long): PowerManager.WakeLock? = runCatching {

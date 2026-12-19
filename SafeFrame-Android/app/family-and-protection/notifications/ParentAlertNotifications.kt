@@ -32,16 +32,17 @@ object SyncNotifications {
     const val CHANNEL_SIGNALS = "signals"
     const val CHANNEL_SYSTEM = "system"
     /**
-     * 2.10.1 / 3.7.1: the child's SOS has a channel of its own (`sos_v3`), at IMPORTANCE_HIGH with
-     * our custom high-loudness alarm WAV on `USAGE_ALARM`, DND bypass, continuous vibration pattern
-     * and lockscreen visibility — backing up [SosAlertPlayer]'s 5-second multi-stream alert.
+     * 2.10.1 / 3.7.1: the child's SOS has a channel of its own (`sos_v4`), at IMPORTANCE_HIGH with
+     * our warm, noticeable two-note chime WAV on `USAGE_ALARM`, DND bypass, gentle rhythmic
+     * vibration pattern and lockscreen visibility — backing up [SosAlertPlayer]'s 5-second alert.
      */
-    const val CHANNEL_SOS = "sos_v3"
+    const val CHANNEL_SOS = "sos_v4"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         runCatching { nm.deleteNotificationChannel("sos") }
         runCatching { nm.deleteNotificationChannel("sos_v2") }
+        runCatching { nm.deleteNotificationChannel("sos_v3") }
         val sosSoundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.sf_sos_alert}")
         val sosAudioAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -54,7 +55,7 @@ object SyncNotifications {
         ).apply {
             setSound(sosSoundUri, sosAudioAttrs)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0L, 5_000L)
+            vibrationPattern = longArrayOf(30L, 220L, 170L, 320L, 1_260L)
             setBypassDnd(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
