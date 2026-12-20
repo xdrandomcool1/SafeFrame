@@ -101,7 +101,16 @@ class PreciseSpatialDetector(
         /** Self-heal: how long to wait for another detector's lane before giving up for now. */
         private const val HEAL_LOCK_TIMEOUT_MS = 500L
 
-        fun sha256Hex(bytes: ByteArray): String = ModelRuntime.sha256Hex(bytes)
+        /** Second region beside an incoming scroll edge; small squares remain valid partners. */
+        internal fun incomingEdgePartner(eligibleMask: Int, edge: Int, alternate: Boolean): Int {
+            val others = eligibleMask and (1 shl edge).inv()
+            return when (Integer.bitCount(others)) {
+                0 -> -1
+                1 -> Integer.numberOfTrailingZeros(others)
+                else -> if (alternate) Integer.numberOfTrailingZeros(others)
+                else 31 - Integer.numberOfLeadingZeros(others)
+            }
+        }
     }
 
     private var lastLoadAttemptMs = 0L
@@ -303,7 +312,7 @@ class PreciseSpatialDetector(
      * 2.18.3: the last analysed screen frame held back a weak box that waits for a second look
      * ([MaskRules.SKIP_UNCONFIRMED]). The cascade then analyses the next frame instead of reusing
      * this one's result, so on a still screen the second look comes one frame later, not after
-     * the 4 s forced rescan. Only the live path sets it (never the Proof Room).
+     * the 4 s forced rescan.
      */
     @Volatile var pendingConfirmation = false
         private set
@@ -389,27 +398,11 @@ class PreciseSpatialDetector(
      * Detects objects in the source bitmap.
      * Fail-closed: when inference or the model itself is unavailable, [SpatialDetectionResult.inferenceFailed]
      * is set so downstream policy can keep existing masks instead of treating the frame as safe.
-     *
-     * 2.10.0 (competition): the same analysis, but every NMS survivor's decision trace is appended
-     * to [lab] instead of being discarded. Used only by [DetectorLab] (the Proof Room).
-     *
-     * Lab mode deliberately diverges from the live path in three ways, all of them required:
-     *  - it never writes the detection log (a photo is not a screen, it must not pollute the tuning
-     *    statistics the relay collects);
-     *  - it never touches the temporal-confirm history (that history belongs to the live screen, and
-     *    a photo confirming or poisoning a live box would change real masking behaviour);
-     *  - it reports every candidate, including the ones under the class threshold, because the
-     *    point of the screen is to show the skips too.
-     *
-     * Both overloads are @Synchronized (2.14.1): close() can otherwise free the lane bitmaps while
-     * a caller is mid-frame — the lab path used to serialize while the live path did not.
+     * Every public overload is @Synchronized (2.14.1): close() can otherwise free the lane
+     * bitmaps while a caller is mid-frame.
      */
     @Synchronized
-    fun detect(srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?): SpatialDetectionResult =
-        detectInternal(srcBitmap, lab)
-
-    @Synchronized
-    fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap, null)
+    fun detect(srcBitmap: Bitmap): SpatialDetectionResult = detectInternal(srcBitmap)
 
     /**
      * Live screen frame with its [mapping] (where the screen sits in the frame). When the screen
@@ -423,22 +416,22 @@ class PreciseSpatialDetector(
         srcBitmap: Bitmap,
         mapping: CaptureMapping?,
         scrollMode: Boolean = false
-    ): SpatialDetectionResult = detectInternal(srcBitmap, null, mapping, scrollMode)
+    ): SpatialDetectionResult = detectInternal(srcBitmap, mapping, scrollMode)
 
     private fun detectInternal(
-        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping? = null,
+        srcBitmap: Bitmap, mapping: CaptureMapping? = null,
         scrollMode: Boolean = false
     ): SpatialDetectionResult {
         detecting = true
         try {
-            return detectFrame(srcBitmap, lab, mapping, scrollMode)
+            return detectFrame(srcBitmap, mapping, scrollMode)
         } finally {
             detecting = false
         }
     }
 
     private fun detectFrame(
-        srcBitmap: Bitmap, lab: MutableList<BoxExplanation>?, mapping: CaptureMapping?,
+        srcBitmap: Bitmap, mapping: CaptureMapping?,
         scrollMode: Boolean = false
     ): SpatialDetectionResult {
         val startTime = System.nanoTime()
@@ -468,10 +461,9 @@ class PreciseSpatialDetector(
         // mirrors the runtime's state before its first frame.
         if (!borrowed || activeModelName.isEmpty()) adoptRuntime()
 
-        val logging = lab == null && DetectionLog.enabled
-        // 2.10.0: the local ledger counts every analysed screen frame, whether or not the tuning
-        // log is on. A Proof Room photo is not a screen frame, so it is excluded (lab != null).
-        if (lab == null) DecisionLedger.frame()
+        val logging = DetectionLog.enabled
+        // The local ledger counts every analysed live screen frame, whether or not tuning is on.
+        DecisionLedger.frame()
         if (logging) {
             DetectionLog.model = activeModelName
             DetectionLog.frame()
@@ -502,8 +494,8 @@ class PreciseSpatialDetector(
         // 3.5.0: the grid scheduler on live frames when the remote config switches it on
         // ("scheduler": 1, canary phones); by default the 3.4.0 tile path below, unchanged. A
         // switch either way starts the new path from a clean state.
-        val useGrid = tuning.usesGrid(live = lab == null)
-        if (lab == null && useGrid != gridActive) switchPath(useGrid)
+        val useGrid = tuning.usesGrid()
+        if (useGrid != gridActive) switchPath(useGrid)
         if (useGrid) return detectGridFrame(srcBitmap, tuning, logging, rx, ry, rw, rh, startTime, scrollMode)
 
         val tiles = min(FrameTiling.tileCount(rw, rh), tuning.tiles)
@@ -511,15 +503,11 @@ class PreciseSpatialDetector(
 
         var inferenceFailed = false
         var detections: List<DetectedObject> = emptyList()
-        // Lab mode keeps its own history out of the live one: a photo must never confirm, unconfirm
-        // or reset the temporal state of the running screen (GEMINI.md §12).
         // A weak box of the previous frame waits for a real second look: no tile is reused then.
         val pendingBefore = pendingConfirmation
-        if (lab == null) {
-            temporal.begin(System.currentTimeMillis())
-            pendingConfirmation = false
-            lastPostNanos = -1L
-        }
+        temporal.begin(System.currentTimeMillis())
+        pendingConfirmation = false
+        lastPostNanos = -1L
 
         // Both tiles have the same dimensions, so one geometry serves the whole frame; each lane
         // re-pads inside its lock when it was last padded for another layout (preparePadding).
@@ -532,7 +520,7 @@ class PreciseSpatialDetector(
 
         var lanesStuck = false
         try {
-            val admitLow = logging || lab != null
+            val admitLow = logging
             for (tile in 0 until tiles) {
                 val lane = tileLanes[tile]
                 FrameTiling.tileBounds(rx, ry, rw, rh, tiles, tile, tileBox)
@@ -547,12 +535,11 @@ class PreciseSpatialDetector(
                 lane.runNanos = -1L
             }
             // Tile reuse: on a two-tile live frame where one tile did not move since its lane's last
-            // run, that lane keeps its candidates and only the other tile runs (inline, one hop
-            // less). A Proof Room photo never reuses and always invalidates (it overwrites the sets).
+            // run, that lane keeps its candidates and only the other tile runs (one hop less).
             val changes = tileChanges
             val now = System.currentTimeMillis()
             var reuse = -1
-            if (lab == null && changes != null && tiles == 2 && !pendingBefore) {
+            if (changes != null && tiles == 2 && !pendingBefore) {
                 val ok0 = laneCacheValid(tileLanes[0], g, now)
                 val ok1 = laneCacheValid(tileLanes[1], g, now)
                 reuse = TileReuse.pick(
@@ -594,20 +581,18 @@ class PreciseSpatialDetector(
 
             val postStart = System.nanoTime()
             val count = LaneMerge.merge(laneSets, tiles, merged)
-            detections = finish(count, logging, tuning, tiles, lab)
-            if (lab == null) {
-                temporal.end()
-                lastPostNanos = System.nanoTime() - postStart
-                // 3.4.0 (#2): the lanes that ran on this live frame (a reused lane did not).
-                val timing = StageTimes.live
-                for (i in 0 until tiles) {
-                    val lane = tileLanes[i]
-                    if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
-                    if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
-                }
+            detections = finish(count, logging, tuning, tiles)
+            temporal.end()
+            lastPostNanos = System.nanoTime() - postStart
+            // 3.4.0 (#2): the lanes that ran on this live frame (a reused lane did not).
+            val timing = StageTimes.live
+            for (i in 0 until tiles) {
+                val lane = tileLanes[i]
+                if (lane.packNanos >= 0L) timing.record(StageTimes.PACK0 + i, lane.packNanos)
+                if (lane.runNanos >= 0L) timing.record(StageTimes.RUN0 + i, lane.runNanos)
             }
             consecutiveFailures = 0
-            if (lab == null && changes != null) {
+            if (changes != null) {
                 for (i in 0 until tiles) {
                     if (i == reuse) continue
                     val lane = tileLanes[i]
@@ -620,13 +605,12 @@ class PreciseSpatialDetector(
                     changes.markAnalysed(i)
                 }
             }
-            if (lab != null) for (lane in tileLanes) lane.cached = false
         } catch (t: Throwable) {
             // Fail-closed: signal the failure instead of returning an empty (safe-looking) result
             inferenceFailed = true
             for (lane in tileLanes) lane.cached = false
             lastReusedLane = -1
-            if (lab == null) temporal.reset()
+            temporal.reset()
             selfHeal(lanesStuck)
         }
 
@@ -728,31 +712,17 @@ class PreciseSpatialDetector(
             }
         }
 
-        // 3.5.8: while broadly scrolling, focus BOTH parallel ONNX lanes on the 3 big full-width
-        // squares (`b1..b3`) so the whole screen is covered in ~1.5 slots (~70 ms) instead of 6.
-        // The moment scrolling settles, `markSmallSquaresDirty()` sweeps all 8 small high-res squares.
-        val effectiveEligible = if (scrollMode) {
-            val big = eligibleMask and GridRegions.BIG_MASK
-            if (big != 0) big else GridRegions.BIG_MASK
-        } else {
-            eligibleMask
-        }
+        // Every eligible region stays eligible during motion, including the 8 small high-resolution
+        // squares. Precise boxes must not disappear just because a scroll started.
+        val effectiveEligible = eligibleMask
         scheduler.nextPair(effectiveEligible, pairBox)
-        // 3.6.2: the incoming edge of a scroll is analysed in every slot (new content is found one
-        // slot sooner); the other two big squares alternate, so none waits longer than before (2
-        // slots; the scheduler's own pair cycle also left each big square out up to 2 slots).
+        // The incoming scroll edge is analysed in every slot; the second lane alternates through
+        // every other eligible big OR small square instead of forcing the big-shield path.
         val edge = incomingEdge
         if (scrollMode && edge in 0 until GridRegions.BIG_COUNT && (effectiveEligible and (1 shl edge)) != 0) {
-            val others = effectiveEligible and GridRegions.BIG_MASK and (1 shl edge).inv()
             pairBox[0] = edge
-            pairBox[1] = when (Integer.bitCount(others)) {
-                0 -> -1
-                1 -> Integer.numberOfTrailingZeros(others)
-                else -> {
-                    edgeTurn = !edgeTurn
-                    if (edgeTurn) Integer.numberOfTrailingZeros(others) else 31 - Integer.numberOfLeadingZeros(others)
-                }
-            }
+            edgeTurn = !edgeTurn
+            pairBox[1] = incomingEdgePartner(effectiveEligible, edge, edgeTurn)
         }
         val r0 = pairBox[0]
         val r1 = pairBox[1]
@@ -805,18 +775,6 @@ class PreciseSpatialDetector(
                 val now = System.currentTimeMillis()
                 board.dropStale(regionAnalysedAt, lastCutAtMs, now, CUT_KEEP_MS)
                 if (now - lastCutAtMs > CUT_KEEP_MS) lastCutAtMs = 0L
-            }
-            // 3.6.3: while motion/video big-shield mode is active only b1..b3 run, never s1..s8.
-            // Drop any small square whose pixels changed or aged past CUT_KEEP_MS so stale small
-            // boxes cannot linger at wrong positions while big shields track the moving video.
-            if (scrollMode) {
-                for (r in GridRegions.BIG_COUNT until GridRegions.COUNT) {
-                    if (board.count(r) > 0 &&
-                        ((eligibleMask and (1 shl r)) != 0 || slotAtMs - regionAnalysedAt[r] > CUT_KEEP_MS)
-                    ) {
-                        board.clearRegion(r)
-                    }
-                }
             }
             val kept = board.total()
             if (kept > 0) {
@@ -878,7 +836,7 @@ class PreciseSpatialDetector(
         pendingConfirmation = false
         val count = LaneMerge.merge(laneSet, 1, merged)
         hotScore.reset()
-        val fresh = finish(count, logging, tuning, activeCount, null, history, hotScore, region, slotAtMs, scrollMode)
+        val fresh = finish(count, logging, tuning, activeCount, history, hotScore, region, slotAtMs, scrollMode)
         history.end()
         pendingRegions = if (pendingConfirmation) {
             pendingRegions or (1 shl region)
@@ -1043,8 +1001,8 @@ class PreciseSpatialDetector(
      * One tile's full critical section on its lane: padding (when the lane was last padded for
      * another layout), pack, run, collect into the lane's own scratch. Runs on the lane's worker
      * ([workers]) for two-tile frames (both lanes at once) or inline on the analysis thread for
-     * single-tile frames. The lane lock is the same object any other detector instance takes, so
-     * the live path and a Proof Room photo can never interleave on one lane's tensors (2.13.0).
+     * single-tile frames. The lane lock is shared by every detector instance, so two live paths
+     * can never interleave on one lane's tensors (2.13.0).
      * The per-frame parameters come from the lane's fields (2.13.1: no capturing lambda).
      */
     private fun laneTask(lane: TileLane, srcBitmap: Bitmap, g: LetterboxGeometry) {
@@ -1177,9 +1135,7 @@ class PreciseSpatialDetector(
         for (col in 0 until n) {
             val best = lane.scanBest[col]
             val cls = lane.scanClass[col]
-            // With the detection log on, weaker candidates are kept too (logged, never masked).
-            // The Proof Room (2.10.0) does the same without logging: showing the boxes the model
-            // nearly masked is the whole point of that screen.
+            // With the always-on detection log, weaker candidates are kept too (logged, never masked).
             if (cls == -1 || best < (if (admitLow) min(DetectionLog.LOG_MIN_SCORE, classThreshold[cls]) else classThreshold[cls])) continue
 
             val cx = out.get(col); val cy = out.get(n + col)
@@ -1241,7 +1197,7 @@ class PreciseSpatialDetector(
      */
     private fun finish(
         count: Int, logging: Boolean, tuning: DetectionTuning, tiles: Int,
-        lab: MutableList<BoxExplanation>? = null, history: TemporalConfirm = temporal,
+        history: TemporalConfirm = temporal,
         hot: RegionHotScore? = null, regionIndex: Int = -1, slotAtMs: Long = 0L,
         scrollMode: Boolean = false
     ): List<DetectedObject> {
@@ -1326,49 +1282,34 @@ class PreciseSpatialDetector(
             }
             // Post-filter score, before the temporal check.
             hot?.offer(decision, score)
-            if (lab == null) {
-                // Only remember covered boxes that actually passed the bikini Skin Halo (never plain shirts).
-                if (decision != MaskRules.BELOW && (!covered || decision == MaskRules.MASK)) {
-                    history.add(cls, candL[i], candT[i], candR[i], candB[i])
-                }
-                val effectiveThreshold = SizeRule.threshold(th, area, tuning)
-                // 3.5.8: during fast scrolling, shield exposed detections on the VERY FIRST frame
-                // (never wait for a second look after content has already scrolled past), while
-                // keeping temporal confirmation on covered classes so clothing stays false-alarm free.
-                val waits = if (decision != MaskRules.MASK || (scrollMode && !covered)) {
-                    false
-                } else if (regionIndex >= 0) {
-                    regionTemporal.mustWait(
-                        regionIndex, cls, score, effectiveThreshold, tuning.confirmMargin,
-                        candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow, slotAtMs
-                    )
-                } else {
-                    history.mustWait(
-                        cls, score, effectiveThreshold, tuning.confirmMargin,
-                        candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow
-                    )
-                }
-                if (waits) {
-                    decision = MaskRules.SKIP_UNCONFIRMED
-                    pendingConfirmation = true
-                }
+            // Only remember covered boxes that actually passed the bikini Skin Halo (never plain shirts).
+            if (decision != MaskRules.BELOW && (!covered || decision == MaskRules.MASK)) {
+                history.add(cls, candL[i], candT[i], candR[i], candB[i])
             }
-            if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
-            // 2.10.0: the local decision ledger. Always on, never uploaded, never persisted — it is
-            // the wall the parent can scroll through in the Decision Ledger screen. The Proof Room
-            // (lab != null) is a photo, not the screen, so it stays out of the ledger.
-            if (lab == null) DecisionLedger.record(cls, score, area, candSkin[i], decision)
-            if (lab != null) {
-                // 2.10.0: the trace the live path throws away. Allocated only for a photo.
-                lab.add(
-                    BoxExplanation(
-                        classId = cls, score = score, area = area, skin = candSkin[i],
-                        threshold = th, required = SizeRule.threshold(th, area, tuning),
-                        aspect = aspect, decision = decision,
-                        box = RectF(candL[i], candT[i], candR[i], candB[i])
-                    )
+            val effectiveThreshold = SizeRule.threshold(th, area, tuning)
+            // 3.5.8: during fast scrolling, shield exposed detections on the VERY FIRST frame
+            // (never wait for a second look after content has already scrolled past), while
+            // keeping temporal confirmation on covered classes so clothing stays false-alarm free.
+            val waits = if (decision != MaskRules.MASK || (scrollMode && !covered)) {
+                false
+            } else if (regionIndex >= 0) {
+                regionTemporal.mustWait(
+                    regionIndex, cls, score, effectiveThreshold, tuning.confirmMargin,
+                    candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow, slotAtMs
+                )
+            } else {
+                history.mustWait(
+                    cls, score, effectiveThreshold, tuning.confirmMargin,
+                    candL[i], candT[i], candR[i], candB[i], tuning.confirmWindow
                 )
             }
+            if (waits) {
+                decision = MaskRules.SKIP_UNCONFIRMED
+                pendingConfirmation = true
+            }
+            if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
+            // The local Decision Ledger is always on, never uploaded and never persisted.
+            DecisionLedger.record(cls, score, area, candSkin[i], decision)
             if (decision != MaskRules.MASK) continue
             val category = mapNudeNetClassToCategory(cls) ?: continue
             val out = result ?: ArrayList<DetectedObject>(kept).also { result = it }
@@ -1406,7 +1347,7 @@ class PreciseSpatialDetector(
      *
      * 2.13.1 (B1): also stops this detector's two lane workers — after waiting (bounded) for a
      * lane task that is still running, so no task is cut off mid-run. 2.13.0 never shut its pool
-     * down: every capture restart and every Proof Room detector leaked two threads. The letterbox
+     * down: every capture restart leaked two threads. The letterbox
      * bitmaps are only recycled when nothing can still be drawing into them (a stuck task, or a
      * live detect() still running after the service's 2 s stop wait); otherwise the GC takes them.
      * A closed detector stays usable: its next two-tile frame starts fresh workers.

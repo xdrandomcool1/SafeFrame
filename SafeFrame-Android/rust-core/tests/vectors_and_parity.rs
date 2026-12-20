@@ -232,6 +232,11 @@ fn collect_lane_and_nms_and_skin_and_change_and_dns_sanity() {
     let r1 = cd.evaluate_argb_pixels(&f1, 1000);
     assert!(r1.changed);
     assert!(r1.last_frame_blank);
+    assert!(r1.last_frame_changed_strongly);
+    assert_eq!(r1.last_changed_share, 0.0);
+    assert_eq!(r1.last_strong_changed_share, 0.0);
+    assert_eq!(r1.last_strong_changed_rows, 0);
+    assert_eq!(r1.last_strong_block_mask, 0);
     let r2 = cd.evaluate_argb_pixels(&f1, 1100);
     assert!(!r2.changed);
 

@@ -241,13 +241,92 @@ object FamilyActions {
     }
 
     /**
-     * 2.17.0, parent phone: the child phone's settings (nudges, vibration, the two debug switches)
-     * that used to be switched in the child's parent mode. Newest revision wins on the child.
+     * 2.17.0 remote child settings. Outgoing values always keep diagnostic telemetry on,
+     * including from an iOS parent mirror; newest revision wins on the child.
      */
+    internal fun outgoingChildSettings(settings: ChildSettings, now: Long): ChildSettings =
+        settings.copy(detectionLog = true, revision = now)
+
+    /** Applies and sends one parent edit of nudges, vibration and plate debug. */
     fun updateChildSettings(settings: ChildSettings, now: Long = System.currentTimeMillis()) {
-        val s = settings.copy(revision = now)
+        val s = outgoingChildSettings(settings, now)
         FamilyStore.update { it.copy(childSettings = s, sent = it.sent.copy(settings = now)) }
         FamilySync.send(WireMessage.CHILD_SETTINGS, JSONObject().put("settings", settingsJson(s)))
+    }
+
+    internal data class ResumeTargets(
+        val protection: ScreenProtection,
+        val settings: ChildSettings,
+        val limits: Limits
+    )
+
+    /** Values for "switch everything back on"; pure so the restore rules are unit-testable. */
+    internal fun resumeTargets(s: FamilyState): ResumeTargets {
+        // Only the explicit edit paths below replace this snapshot. A heartbeat or an incidental
+        // re-send of the pause's zeroed limits can never launder those zeros into a "new" edit.
+        val backup = s.protectionPauseBackup
+        return ResumeTargets(
+            // Pausing only changed `enabled`; current apps/frequency/DNS include any newer edits.
+            protection = s.protection.copy(enabled = true),
+            // The owner explicitly asked for one action that turns keyboard warnings back on.
+            settings = s.childSettings.copy(keyboardNudges = true, detectionLog = true),
+            limits = backup?.limits ?: s.limits
+        )
+    }
+
+    /**
+     * One action restores AI screen protection, forces keyboard warnings on and restores the
+     * pre-"Leállítás" limits unless a newer edit superseded them. Existing wire messages are reused;
+     * the backup itself never leaves the phone.
+     */
+    fun resumeAllProtection(now: Long = System.currentTimeMillis()) {
+        val before = FamilyStore.state.value
+        if (before.protection.enabled && before.childSettings.keyboardNudges && before.protectionPauseBackup == null) return
+        if (before.role == DeviceRole.PARENT) {
+            val targets = resumeTargets(before)
+            updateProtection(targets.protection, now)
+            updateChildSettings(targets.settings, now)
+            updateLimits(targets.limits, now)
+            FamilyStore.update { it.copy(protectionPauseBackup = null) }
+        } else {
+            FamilyStore.update { current ->
+                val targets = resumeTargets(current)
+                current.copy(
+                    // Local restore sends no wire message: keep every real applied/sent revision.
+                    protection = targets.protection,
+                    keyboardNudges = true,
+                    childSettings = targets.settings,
+                    limits = targets.limits,
+                    protectionPauseBackup = null
+                )
+            }
+            // The Activity still presents Android's capture consent; this only restores the wanted
+            // state and the reminder if the user does not complete that system dialog.
+            appContext?.let { com.childsafety.engine.capture.ProtectionController.ensureOrPrompt(it) }
+        }
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+    }
+
+    /**
+     * Child-side completion of a remote resume. Protection and keyboard warnings must both be on,
+     * so a manual single-switch edit does not accidentally consume the pause snapshot. The limits
+     * revision is one actually received on the wire; no local timestamp is invented here.
+     */
+    private fun completeRemoteResumeIfReady() {
+        FamilyStore.update { s ->
+            val backup = s.protectionPauseBackup
+            if (s.role == DeviceRole.CHILD && backup != null && s.protection.enabled &&
+                s.keyboardNudges && s.childSettings.keyboardNudges
+            ) {
+                s.copy(
+                    limits = backup.limits,
+                    appliedLimitsRev = maxOf(s.appliedLimitsRev, backup.limitsRevision ?: s.appliedLimitsRev),
+                    protectionPauseBackup = null
+                )
+            } else {
+                s
+            }
+        }
     }
 
     /** 2.17.0, parent phone: the child's name now (it travels inside `limits_update`, as on iOS). */
@@ -340,6 +419,9 @@ object FamilyActions {
      */
     fun answer(requestId: Long, approve: Boolean, granted: Int? = null, now: Long = System.currentTimeMillis(), note: String? = null) {
         val request = FamilyStore.state.value.requests.firstOrNull { it.id == requestId } ?: return
+        // Every surface (sheet, card, notification, widget, watch) comes through here. An already
+        // answered request returns before any wire message or protection update can be emitted.
+        if (!request.canBeAnswered) return
         val cleanNote = AnswerNote.clean(note)
         if (request.isProtectionPause) {
             if (FamilyStore.state.value.role == DeviceRole.CHILD) {
@@ -348,12 +430,7 @@ object FamilyActions {
                     appContext?.let { com.childsafety.engine.capture.ProtectionController.onParentChanged(it) }
                 }
             } else {
-                FamilyStore.update { s ->
-                    s.copy(requests = s.requests.map {
-                        if (it.id != requestId) it
-                        else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null, parentNote = cleanNote)
-                    })
-                }
+                if (!FamilyStore.answerParentRequest(requestId, approve, note = cleanNote)) return
                 FamilySync.send(WireMessage.PAUSE_ANSWER, pauseAnswerJson(requestId, approve, cleanNote))
                 if (approve) {
                     updateProtection(FamilyStore.state.value.protection.copy(enabled = false), now)
@@ -366,13 +443,7 @@ object FamilyActions {
         if (FamilyStore.state.value.role == DeviceRole.CHILD) {
             FamilyStore.answerRequest(requestId, approve, minutes, now, cleanNote)
         } else {
-            FamilyStore.update { s ->
-                s.copy(requests = s.requests.map {
-                    if (it.id != requestId) it
-                    else if (approve) it.copy(status = RequestStatus.APPROVED, grantedMinutes = minutes, parentNote = cleanNote)
-                    else it.copy(status = RequestStatus.DENIED, parentNote = cleanNote)
-                })
-            }
+            if (!FamilyStore.answerParentRequest(requestId, approve, minutes, cleanNote)) return
         }
         FamilySync.send(WireMessage.TIME_ANSWER, timeAnswerJson(requestId, approve, minutes, cleanNote))
         appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
@@ -404,11 +475,32 @@ object FamilyActions {
     }
 
     fun updateLimits(limits: Limits, now: Long = System.currentTimeMillis()) {
-        FamilyStore.update { it.copy(limits = limits, sent = sentLimits(it, now)) }
+        FamilyStore.update { s -> applyLocalLimitsEdit(s, limits, now) }
         FamilySync.send(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", limitsJson(limits)).put("revision", now))
     }
 
     private fun sentLimits(s: FamilyState, now: Long) = if (s.role == DeviceRole.PARENT) s.sent.copy(limits = now) else s.sent
+
+    /** Records a deliberate local edit, including its desired value in an active pause snapshot. */
+    internal fun applyLocalLimitsEdit(s: FamilyState, limits: Limits, now: Long): FamilyState {
+        val backup = s.protectionPauseBackup
+        val incidentalPauseResend = backup != null && limits.hasProtectionPauseShape()
+        val keepActiveLimitsPaused = s.role == DeviceRole.CHILD && backup != null
+        return s.copy(
+            limits = if (keepActiveLimitsPaused) s.limits else limits,
+            sent = sentLimits(s, now),
+            // Outside a pause a local child edit applies this revision locally; a pause or local
+            // resume creates no newly applied revision.
+            appliedLimitsRev = if (s.role == DeviceRole.CHILD && !keepActiveLimitsPaused) {
+                maxOf(s.appliedLimitsRev, now)
+            } else {
+                s.appliedLimitsRev
+            },
+            protectionPauseBackup = backup?.let {
+                if (incidentalPauseResend) it else it.copy(limits = limits, limitsRevision = now)
+            }
+        )
+    }
 
     fun updateAgreement(agreement: Agreement, now: Long = System.currentTimeMillis()) {
         val clean = agreement.sanitized()
@@ -416,15 +508,33 @@ object FamilyActions {
         FamilySync.send(WireMessage.AGREEMENT_UPDATE, JSONObject().put("agreement", agreementJson(clean)).put("revision", now))
     }
 
+    /** Pure first half of [edit], testable without Android or a relay; pauses edit desired limits. */
+    internal fun transformFamilyEdit(s: FamilyState, transform: (FamilyState) -> FamilyState): FamilyState {
+        val pausedChildBackup = if (s.role == DeviceRole.CHILD) s.protectionPauseBackup else null
+        val base = if (pausedChildBackup != null) s.copy(limits = pausedChildBackup.limits) else s
+        val transformed = transform(base).let { it.copy(agreement = it.agreement.sanitized()) }
+        if (pausedChildBackup == null) return transformed
+        val desired = if (transformed.limits.hasProtectionPauseShape()) pausedChildBackup
+        else pausedChildBackup.copy(limits = transformed.limits)
+        return transformed.copy(limits = s.limits, protectionPauseBackup = desired)
+    }
+
     /** Local edit from the Limits / Agreement screens; limit and agreement changes are synced. */
     fun edit(transform: (FamilyState) -> FamilyState) {
         val before = FamilyStore.state.value
-        FamilyStore.update { s -> transform(s).let { it.copy(agreement = it.agreement.sanitized()) } }
+        FamilyStore.update { s -> transformFamilyEdit(s, transform) }
         val after = FamilyStore.state.value
         val now = System.currentTimeMillis()
-        if (after.limits != before.limits) {
-            FamilyStore.update { it.copy(sent = sentLimits(it, now)) }
-            FamilySync.send(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", limitsJson(after.limits)).put("revision", now))
+        val limitsChanged = after.limits != before.limits ||
+            after.protectionPauseBackup?.limits != before.protectionPauseBackup?.limits
+        if (limitsChanged) {
+            val desired = if (after.role == DeviceRole.CHILD) {
+                after.protectionPauseBackup?.limits ?: after.limits
+            } else {
+                after.limits
+            }
+            FamilyStore.update { s -> applyLocalLimitsEdit(s, desired, now) }
+            FamilySync.send(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", limitsJson(desired)).put("revision", now))
         }
         if (after.agreement != before.agreement) {
             FamilySync.send(WireMessage.AGREEMENT_UPDATE, JSONObject().put("agreement", agreementJson(after.agreement)).put("revision", now))
@@ -644,12 +754,23 @@ object FamilyActions {
                 b.optJSONObject("limits")?.let { l ->
                     val name = cleanChildName(l.optString("childName").ifBlank { b.optString("childName") })
                     val rev = b.optLong("revision")
-                    FamilyStore.update {
-                        it.copy(
-                            limits = parseLimits(l), childName = name.ifBlank { it.childName },
-                            // 2.17.0: reported back in the heartbeat ("applied").
-                            appliedLimitsRev = maxOf(it.appliedLimitsRev, rev)
-                        )
+                    val parsed = parseLimits(l)
+                    FamilyStore.update { s ->
+                        val backup = s.protectionPauseBackup
+                        if (backup == null) {
+                            s.copy(
+                                limits = parsed, childName = name.ifBlank { s.childName },
+                                // 2.17.0: reported back in the heartbeat ("applied").
+                                appliedLimitsRev = maxOf(s.appliedLimitsRev, rev)
+                            )
+                        } else {
+                            // While paused the active limits stay zeroed. A real edit updates only
+                            // the desired snapshot; an incidental pause-shaped re-send changes neither
+                            // that snapshot nor the applied revision. A rename still arrives by name.
+                            val nextBackup = if (parsed.hasProtectionPauseShape()) backup
+                            else backup.copy(limits = parsed, limitsRevision = rev)
+                            s.copy(childName = name.ifBlank { s.childName }, protectionPauseBackup = nextBackup)
+                        }
                     }
                     effect = Effect.LimitsChanged
                 }
@@ -658,10 +779,13 @@ object FamilyActions {
             // parents show the same switches.
             WireMessage.CHILD_SETTINGS -> b.optJSONObject("settings")?.let { o ->
                 val current = FamilyStore.state.value.childSettings
-                val next = parseSettings(o, current)
+                val next = parseSettings(o, current).let {
+                    if (role == DeviceRole.CHILD) it.copy(detectionLog = true) else it
+                }
                 if (next.revision >= current.revision) {
                     if (role == DeviceRole.CHILD) {
                         FamilyStore.update { it.copy(childSettings = next, keyboardNudges = next.keyboardNudges, haptics = next.haptics) }
+                        completeRemoteResumeIfReady()
                         effect = Effect.ChildSettingsChanged(next)
                     } else if (next.revision > current.revision) {
                         FamilyStore.update { it.copy(childSettings = next) }
@@ -716,6 +840,7 @@ object FamilyActions {
                     // A late, older edit never overrides a newer one.
                     if (p.revision >= FamilyStore.state.value.protection.revision) {
                         FamilyStore.update { it.copy(protection = p) }
+                        completeRemoteResumeIfReady()
                         effect = Effect.ProtectionChanged(p)
                     }
                 }
@@ -755,14 +880,16 @@ object FamilyActions {
                     // value set on the child before 2.17 (or by another parent) shows as it really is.
                     val s = applyChildReport(s0, b)
                     val limitsPending = s.childApplied?.let { it.limits < s.sent.limits } == true
+                    val limitsPauseActive = s.protectionPauseBackup != null
                     s.copy(
                         child = status,
                         childProtectionRunning = if (b.has("screenProtection")) b.optBoolean("screenProtection") else s.childProtectionRunning,
                         childUsageAccess = if (b.has("usageAccess")) b.optBoolean("usageAccess") else s.childUsageAccess,
-                        childName = if (limitsPending) s.childName else cleanChildName(b.optString("childName")).ifBlank { s.childName },
+                        childName = if (limitsPending || limitsPauseActive) s.childName else cleanChildName(b.optString("childName")).ifBlank { s.childName },
                         // Mirror fields from the heartbeat, coerced like parseLimits: a buggy or
                         // tampered child build cannot wedge the parent's mirror with absurd values.
-                        limits = if (limitsPending) s.limits else s.limits.copy(
+                        // A protection pause is the exception: its reported zeros are not an edit.
+                        limits = if (limitsPending || limitsPauseActive) s.limits else s.limits.copy(
                             dailyLimitMinutes = b.optInt("limitMinutes", s.limits.dailyLimitMinutes)
                                 .coerceIn(0, Limits.MAX_LIMIT_MINUTES)
                         ),
@@ -803,22 +930,34 @@ object FamilyActions {
             limits = a.optLong("limits").coerceAtLeast(0), protection = a.optLong("protection").coerceAtLeast(0),
             settings = a.optLong("settings").coerceAtLeast(0)
         )
+        val reportedProtection = b.optJSONObject("protectionNow")?.let { parseProtection(it) }
+        val reportedSettings = b.optJSONObject("settingsNow")?.let { parseSettings(it, s.childSettings) }
+        // A different parent may have completed the resume. Only a current report proving both
+        // protection and keyboard warnings are back may consume this phone's snapshot as well.
+        val resumeConfirmed = applied != null && s.protectionPauseBackup != null &&
+            reportedProtection?.enabled == true && reportedSettings?.keyboardNudges == true &&
+            applied.protection >= s.protection.revision && applied.settings >= s.childSettings.revision
         var next = s.copy(
             childCaps = caps, childApplied = applied,
-            childDevice = b.optJSONObject("device")?.let { parseDevice(it) } ?: s.childDevice
+            childDevice = b.optJSONObject("device")?.let { parseDevice(it) } ?: s.childDevice,
+            protectionPauseBackup = if (resumeConfirmed) null else s.protectionPauseBackup
         )
         if (applied != null) {
-            if (applied.limits >= s.sent.limits) b.optJSONObject("limitsNow")?.let { l ->
-                // Name and the parent's own fields are not in limitsNow; only the rules are adopted.
-                next = next.copy(limits = parseLimits(l).let { p ->
-                    if (l.has("allowedApps")) p else p.copy(alwaysAllowed = s.limits.alwaysAllowed)
-                })
+            // During a protection pause limitsNow is deliberately zeroed. It is not a new parent
+            // edit and must not replace either the current desired rules or their local snapshot.
+            if (applied.limits >= s.sent.limits && (s.protectionPauseBackup == null || resumeConfirmed)) {
+                b.optJSONObject("limitsNow")?.let { l ->
+                    // Name and the parent's own fields are not in limitsNow; only the rules are adopted.
+                    next = next.copy(limits = parseLimits(l).let { p ->
+                        if (l.has("allowedApps")) p else p.copy(alwaysAllowed = s.limits.alwaysAllowed)
+                    })
+                }
             }
-            if (applied.protection >= s.sent.protection) b.optJSONObject("protectionNow")?.let { p ->
-                next = next.copy(protection = parseProtection(p))
+            if (applied.protection >= s.sent.protection && reportedProtection != null) {
+                next = next.copy(protection = reportedProtection)
             }
-            if (applied.settings >= s.sent.settings) b.optJSONObject("settingsNow")?.let { o ->
-                next = next.copy(childSettings = parseSettings(o, s.childSettings).copy(revision = maxOf(applied.settings, s.childSettings.revision)))
+            if (applied.settings >= s.sent.settings && reportedSettings != null) {
+                next = next.copy(childSettings = reportedSettings.copy(revision = maxOf(applied.settings, s.childSettings.revision)))
             }
         }
         return next

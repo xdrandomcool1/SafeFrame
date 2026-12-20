@@ -129,9 +129,12 @@ public enum ParentReducer {
             // values stay; afterwards the child's report wins (Android FamilyActions.applyChildReport).
             applyChildReport(b, state: &s)
             let limitsPending = s.childApplied.map { $0.limits < s.sent.limits } ?? false
+            let limitsPauseActive = s.protectionPauseActive
             let name = cleanChildName(b.string("childName") ?? "")
-            if !name.isEmpty, !limitsPending { s.childName = name }
-            if let l = b.int("limitMinutes"), !limitsPending { s.limits.dailyLimitMinutes = min(max(l, 0), Limits.maxLimitMinutes) }
+            if !name.isEmpty, !limitsPending, !limitsPauseActive { s.childName = name }
+            if let l = b.int("limitMinutes"), !limitsPending, !limitsPauseActive {
+                s.limits.dailyLimitMinutes = min(max(l, 0), Limits.maxLimitMinutes)
+            }
             if let v = b.int("bonusMinutes") { s.bonusMinutes = v }
             if let v = b.int64("bonusDay") { s.bonusDay = v }
             if let v = b.int64("pauseUntil") { s.pauseUntil = v }
@@ -166,17 +169,37 @@ public enum ParentReducer {
         }
         if let d = b.object("device") { s.childDevice = WireCodec.parseDevice(d) }
         guard let applied = s.childApplied else { return }
-        if applied.limits >= s.sent.limits, let l = b.object("limitsNow") {
-            let keep = s.limits.alwaysAllowed
+
+        let reportedLimits = b.object("limitsNow").map { l -> Limits in
             var parsed = WireCodec.parseLimits(l)
-            if !l.has("allowedApps") { parsed.alwaysAllowed = keep }
+            if !l.has("allowedApps") { parsed.alwaysAllowed = s.limits.alwaysAllowed }
+            return parsed
+        }
+        let reportedProtection = b.object("protectionNow").map { WireCodec.parseProtection($0) }
+        let reportedSettings = b.object("settingsNow").map { WireCodec.parseSettings($0, base: s.childSettings) }
+
+        // Mirrors Android's pause guards. A pause-shaped report with protection off starts the
+        // local pause state; only a current report proving protection AND keyboard are back ends it.
+        if s.protectionPauseActive {
+            let protectionCurrent = applied.protection >= max(s.protection.revision, s.sent.protection)
+            let settingsCurrent = applied.settings >= max(s.childSettings.revision, s.sent.settings)
+            if reportedProtection?.enabled == true, reportedSettings?.keyboardNudges == true,
+               protectionCurrent, settingsCurrent {
+                s.protectionPauseActive = false
+            }
+        } else if reportedProtection?.enabled == false, reportedLimits?.hasProtectionPauseShape == true {
+            s.protectionPauseActive = true
+        }
+
+        // During the pause limitsNow is deliberately zeroed, not a new parent edit. Once a
+        // confirmed resume clears the flag, the restored limits are adopted in this same pass.
+        if applied.limits >= s.sent.limits, !s.protectionPauseActive, let parsed = reportedLimits {
             s.limits = parsed
         }
-        if applied.protection >= s.sent.protection, let p = b.object("protectionNow") {
-            s.protection = WireCodec.parseProtection(p)
+        if applied.protection >= s.sent.protection, let p = reportedProtection {
+            s.protection = p
         }
-        if applied.settings >= s.sent.settings, let o = b.object("settingsNow") {
-            var c = WireCodec.parseSettings(o, base: s.childSettings)
+        if applied.settings >= s.sent.settings, var c = reportedSettings {
             c.revision = max(applied.settings, s.childSettings.revision)
             s.childSettings = c
         }
@@ -198,6 +221,7 @@ public enum ParentReducer {
             s.requests[i].grantedMinutes = nil
             var out = [Outgoing(WireMessage.pauseAnswer, WireCodec.pauseAnswer(requestId: requestId, approved: approve, note: note))]
             if approve {
+                s.protectionPauseActive = true
                 var p = s.protection
                 p.enabled = false
                 out.append(updateProtection(p, state: &s, now: now))
@@ -243,10 +267,13 @@ public enum ParentReducer {
                                                    "revision": now])
     }
 
-    /// 1.3.0: the child phone's settings (nudges, vibration, the two debug switches).
+    /// 1.3.0: the child phone's settings (nudges, vibration, plate debug and always-on telemetry).
     public static func updateChildSettings(_ c: ChildSettings, state s: inout ParentState, now: Int64) -> Outgoing {
         var c = c
         c.revision = now
+        // Mirrors Android FamilyActions.outgoingChildSettings: the legacy field stays on the wire,
+        // but current parents never ask the child to disable diagnostic telemetry.
+        c.detectionLog = true
         s.childSettings = c
         s.sent.settings = now
         return Outgoing(WireMessage.childSettings, ["settings": WireCodec.settings(c)])

@@ -308,12 +308,15 @@ managing parent is enough: an older second parent (no hello) never brings the fa
 **`child_settings`** (parent → child), newest `revision` (the parent's edit time) wins:
 
 ```json
-{"settings": {"keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": false,
+{"settings": {"keyboardNudges": false, "haptics": true, "plateDebug": true, "detectionLog": true,
               "revision": 1764763200000}}
 ```
 
 A second parent phone mirrors a newer revision so both parents show the same switches. A missing
-key keeps the child's current value.
+key keeps the child's current value. The legacy `detectionLog` field remains for wire compatibility:
+current Android and iOS parents send `true` in outgoing updates, and current Android also forces it
+to `true` on the child. A remote or legacy `false` never disables the always-on diagnostic telemetry.
+The shared `outgoingAlwaysOn` vector in `docs/test-vectors/remote-control.json` checks both parents.
 
 **`limits_update`** gains `revision` (body level, the edit time) and, only for a child that
 announced `allowed_apps`, `limits.allowedApps`: always-allowed package names picked from the
@@ -330,7 +333,7 @@ without `allowed_apps` is never sent `allowedApps`; the parent's picker says to 
 | `limitsNow` | the limits the child runs, `allowedApps` included |
 | `protectionNow` | the AI protection the child runs (watched apps under `apps`) |
 | `settingsNow` | the child-phone settings it runs |
-| `device` | `overlay`, `notifications`, `keyboard`, `uninstallProtection`, `battery` (booleans); `location` (`always`/`foreground`/`off`); `dns` (`running`/`consent`/`off`); `detLogFailing`, `detLogAt` (15-minute resolution) only while the detection log is on |
+| `device` | `overlay`, `notifications`, `keyboard`, `uninstallProtection`, `battery` (booleans); `location` (`always`/`foreground`/`off`); `dns` (`running`/`consent`/`off`); `detLogFailing`, `detLogAt` (15-minute resolution) for the always-on diagnostic telemetry on current Android |
 
 The parent adopts `limitsNow` / `protectionNow` / `settingsNow` only for an area where its own
 last edit is not pending, so an edit made while the child is offline is never overwritten by the

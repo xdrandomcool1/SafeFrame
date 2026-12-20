@@ -16,8 +16,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 105
-        versionName = "3.7.12"
+        versionCode = 106
+        versionName = "3.7.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); defaults to the production relay

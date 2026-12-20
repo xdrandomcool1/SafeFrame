@@ -38,6 +38,17 @@ final class RemoteControlTests: XCTestCase {
                        settings(try XCTUnwrap(partial.object("expect"))))
     }
 
+    func testOutgoingTelemetryAlwaysOnMatchesVector() throws {
+        let v = try XCTUnwrap(try vectors().object("childSettings")?.object("outgoingAlwaysOn"))
+        let expected = settings(try XCTUnwrap(v.object("expect")))
+        var s = ParentState()
+        let out = ParentReducer.updateChildSettings(settings(try XCTUnwrap(v.object("input"))), state: &s, now: expected.revision)
+        let body = try XCTUnwrap(roundTrip(out.body).object("settings"))
+        XCTAssertEqual(WireCodec.parseSettings(body), expected)
+        XCTAssertEqual(s.childSettings, expected)
+        XCTAssertEqual(body.bool("detectionLog"), true)
+    }
+
     func testDeviceMatchesVectors() throws {
         let d = try XCTUnwrap(try vectors().object("device"))
         let full = try XCTUnwrap(d.object("full"))
@@ -109,9 +120,68 @@ final class RemoteControlTests: XCTestCase {
         XCTAssertEqual(out.type, "child_settings")
         let b = roundTrip(out.body).object("settings")!
         XCTAssertEqual(b.bool("keyboardNudges"), false)
+        XCTAssertEqual(b.bool("detectionLog"), true)
         XCTAssertEqual(b.int64("revision"), now)
+        XCTAssertTrue(s.childSettings.detectionLog)
         XCTAssertEqual(s.sent.settings, now)
         XCTAssertEqual(s.applyState(.settings), .unconfirmed, "no heartbeat yet")
+    }
+
+    func testHeartbeatPauseZerosStayOutOfDesiredLimits() {
+        var s = ParentState()
+        s.childName = "Old"
+        var saved = Limits()
+        saved.dailyLimitMinutes = 90
+        s.limits = saved
+        s.sent = SentRevisions(limits: 100, protection: 300, settings: 400)
+        s.protection.enabled = false
+        s.protection.revision = 300
+        s.childSettings.keyboardNudges = false
+        s.childSettings.revision = 400
+
+        func heartbeat(_ appliedLimits: Int64, _ appliedProtection: Int64, _ appliedSettings: Int64,
+                       _ limits: Limits, _ protection: ScreenProtection, _ settings: ChildSettings,
+                       _ name: String) -> [String: Any] {
+            ["caps": Array(Caps.all),
+             "applied": ["limits": appliedLimits, "protection": appliedProtection, "settings": appliedSettings],
+             "limitsNow": WireCodec.limits(limits, childName: "", withAllowedApps: true),
+             "protectionNow": WireCodec.protection(protection),
+             "settingsNow": WireCodec.settings(settings),
+             "limitMinutes": limits.dailyLimitMinutes, "childName": name]
+        }
+
+        var pausedProtection = ScreenProtection()
+        pausedProtection.enabled = false
+        pausedProtection.revision = 300
+        var pausedSettings = ChildSettings()
+        pausedSettings.keyboardNudges = false
+        pausedSettings.revision = 400
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, heartbeat(
+            100, 300, 400, saved.pausedForProtectionStop(), pausedProtection, pausedSettings, "New")), state: &s, now: now)
+        XCTAssertTrue(s.protectionPauseActive)
+        XCTAssertEqual(s.limits.dailyLimitMinutes, 90)
+        XCTAssertEqual(s.childName, "Old")
+
+        // An iOS edit during the pause starts from the preserved 90, not the reported zero.
+        var edited = s.limits
+        edited.dailyLimitMinutes = 35
+        let editRevision = now + 1
+        _ = ParentReducer.updateLimits(edited, state: &s, now: editRevision)
+        XCTAssertEqual(s.limits.dailyLimitMinutes, 35)
+        XCTAssertTrue(s.protectionPauseActive)
+
+        var resumedProtection = ScreenProtection()
+        resumedProtection.enabled = true
+        resumedProtection.revision = editRevision + 2
+        var resumedSettings = ChildSettings()
+        resumedSettings.keyboardNudges = true
+        resumedSettings.revision = editRevision + 3
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, heartbeat(
+            editRevision + 1, editRevision + 2, editRevision + 3,
+            edited, resumedProtection, resumedSettings, "New")), state: &s, now: now + 10)
+        XCTAssertFalse(s.protectionPauseActive)
+        XCTAssertEqual(s.limits.dailyLimitMinutes, 35)
+        XCTAssertEqual(s.childName, "New")
     }
 
     func testAllowedAppsGoOnlyToAChildThatTakesThem() {
@@ -150,6 +220,7 @@ final class RemoteControlTests: XCTestCase {
         XCTAssertEqual(s.childName, "Bence")
         XCTAssertEqual(s.limits.dailyLimitMinutes, 90)
         XCTAssertEqual(s.protection.frequency, .saver)
+        XCTAssertFalse(s.protectionPauseActive)
         XCTAssertEqual(s.agreement, Agreement())
         XCTAssertNil(s.childApplied)
         XCTAssertEqual(s.sent, SentRevisions())

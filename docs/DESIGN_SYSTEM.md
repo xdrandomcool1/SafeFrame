@@ -37,7 +37,7 @@ Inter (variable, `res/font/inter.ttf`, opsz 14–32, wght 100–900) for everyth
 at weight 650 with −0.045 em tracking (`displaySmall` 38 sp, page titles), titles and body at
 400–600; labels in upper case at 500 with 0.16 em tracking (`Sf.eyebrow`). Anton
 (`res/font/anton.ttf`) only for big figures (`Sf.numeral`: the minutes left, the ring time) and the
-`SAFEFRAME` wordmark. JetBrains Mono stays for codes (recovery code, the proof room). Inter and
+`SAFEFRAME` wordmark. JetBrains Mono stays for codes and numeric measurements (recovery code, Decision Ledger). Inter and
 Anton were converted locally from the site's own WOFF files (OFL; licences in
 `assets/licenses/OFL-inter.txt`, `OFL-anton.txt`); Hungarian ő/ű are covered.
 

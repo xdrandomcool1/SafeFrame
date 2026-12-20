@@ -107,14 +107,12 @@ struct ChildPhoneScreen: View {
                     RowLabel(title: "Biztonság a takarásokon",
                              subtitle: "A fekete takaráson látszik, mit talált a modell és hány százalékban biztos benne.", symbol: "ladybug")
                 }
-                Toggle(isOn: Binding(get: { c.detectionLog }, set: { v in set { $0.detectionLog = v } })) {
-                    RowLabel(title: "Észlelések küldése a szerverre", subtitle: detectionLogLine(s), symbol: "chart.xyaxis.line",
-                             tint: s.childSettings.detectionLog && s.childDevice.detectionLogFailing == true ? SfPalette.attention : SfPalette.sageLight)
-                }
+                RowLabel(title: "Telemetria – mindig be", subtitle: detectionLogLine(s), symbol: "chart.xyaxis.line",
+                         tint: s.childDevice.detectionLogFailing == true ? SfPalette.attention : SfPalette.sageLight)
             } header: {
-                SfHeader("Hibakeresés")
+                SfHeader("Diagnosztika")
             } footer: {
-                SfFooter("Csak a finomhangoláshoz. Az észlelési napló kizárólag számokat küld (kategória, pontszám), képet és szöveget soha.")
+                SfFooter("Automatikus, nem kapcsolható ki. Diagnosztikai számokat és app-csomagneveket küld a SafeFrame szerverére; képernyőképet, begépelt szöveget és képernyőtartalmat soha.")
             }
             .disabled(older)
             .sfRows()
@@ -136,14 +134,11 @@ struct ChildPhoneScreen: View {
 
     private func detectionLogLine(_ s: ParentState) -> String {
         let d = s.childDevice
-        if !s.childSettings.detectionLog {
-            return "Félpercenként elküldi, mit talált a modell és mennyire volt biztos benne. Csak számok."
-        }
-        if d.detectionLogFailing == true { return "Bekapcsolva, de a küldés nem sikerül." }
+        if d.detectionLogFailing == true { return "Mindig be, de a küldés most nem sikerül; az app újrapróbálja." }
         if let at = d.detectionLogSentAt {
-            return "Bekapcsolva · utoljára elküldve \(Date(millis: at).formatted(date: .omitted, time: .shortened))"
+            return "Mindig be · utoljára elküldve \(Date(millis: at).formatted(date: .omitted, time: .shortened))"
         }
-        return "Bekapcsolva. Az első csomag fél percen belül megy."
+        return "Mindig be. Az első csomag fél percen belül megy."
     }
 }
 

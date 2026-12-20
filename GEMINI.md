@@ -86,7 +86,7 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `app/ai/detector/DetectionMathAndSkinFilter.kt`), padding gray 114/255.
-- **Two tiles on a phone screen (v2.4.0; legacy `scheduler: 0` fallback):** live capture targets a 640 px short side (1080x2400 → 640x1424), not half the screen; the default since 3.5.9 is the 11-region grid (§33). On the tile fallback a frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `app/ai/detector/DetectionMathAndSkinFilter.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Tall tiles are stretched to 320x320 (`FrameTiling.STRETCH_TALL_TILES`). Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/changelogs/android/v2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/changelogs/android/v2.13.1.md).
+- **Two tiles on a phone screen (v2.4.0; legacy `scheduler: 0` fallback):** live capture targets a 640 px short side (1080x2400 → 640x1424), not half the screen; the default since 3.5.9 is the 11-region grid (§33). On the tile fallback a frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `app/ai/detector/DetectionMathAndSkinFilter.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Tall tiles are stretched to 320x320 (`FrameTiling.STRETCH_TALL_TILES`). Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/changelogs/android/v2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so another detector's layout can no longer leave pixels in the live padding (docs/changelogs/android/v2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 - **Tile pack (3.4.0, #6):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The 3.3.0 loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
 
@@ -171,7 +171,7 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
 - Every release that phones should receive must go through `publishUpdate` and be signed with the same keystore; otherwise Android refuses the update.
 
 ## 10. Detection log for threshold tuning (v2.3.0)
-- `app/ai/performance/AnonymousDetectionLogUploader.kt`: off by default; parent view on the child's phone → "Debug: detekciók küldése a szerverre". While on, `PreciseSpatialDetector.decode` keeps candidates from 0.25 (`LOG_MIN_SCORE`), records every NMS survivor (class, score, area, masked) into a primitive ring (no per-frame allocation) and masks only those ≥ the class threshold. Identical repeats from the 2 s forced rescan are dropped (same class, score and box within 3 s). Upload every 30 s, signed, to `POST /debug/detections`.
+- `app/ai/performance/AnonymousDetectionLogUploader.kt`: always on on current Android; neither the parent nor a legacy remote `detectionLog=false` can disable it. `PreciseSpatialDetector.decode` keeps candidates from 0.25 (`LOG_MIN_SCORE`), records every NMS survivor (class, score, area, masked) into a primitive ring (no per-frame allocation) and masks only those ≥ the class threshold. Identical repeats from the 2 s forced rescan are dropped (same class, score and box within 3 s). Upload every 30 s, signed, to `POST /debug/detections`; the child sees the always-on state in "Mit lát?".
 - Numbers only, never pixels (docs/PRIVACY.md). The child sees the state in "Mit lát?". The settings row shows how many were sent and when, or that sending fails. Frames whose app the phone cannot tell (no usage access) appear as `(unknown)` in the summary.
 - Relay: `SafeFrame-Backend/src/telemetry/detection-log-storage.ts`, NDJSON per day under `SAFEFRAME_DETECTIONS_DIR`, 30-day retention; `GET /debug/detections/summary?days=&app=&format=text` on the server only. See docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log".
 
@@ -309,30 +309,24 @@ Full list: docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Universal APK", "Download page",
 2.10.0 changes no detection rule, no threshold and no frame rate. It exists so the claim the app
 already makes can be **checked on the device**, by someone who does not trust it.
 
-- **`MaskRules.decide` already computed every number that decided a mask and threw it away** (only
-  the resulting `why` byte reached the detection log). 2.10.0 keeps the trace:
-  `app/ai/detector/DetectionReasonExplainer.kt` (`BoxExplanation`, `decisionToken`) and
-  `PreciseSpatialDetector.detect(bitmap, lab)`.
-- **Lab mode diverges from the live path in exactly three ways, all required:** it never writes the
-  detection log (a photo is not a screen and must not pollute the tuning statistics), it never
-  touches the temporal-confirm history (that belongs to the live screen — a photo confirming or
-  poisoning a live box would change real masking), and it admits candidates below the class
-  threshold (showing the skips is the point). Do not "unify" these; each one is load-bearing.
+- **Decision tokens stay shared.** `app/ai/detector/DetectionReasonExplainer.kt` keeps
+  `Explanation.decisionToken` and `TOKENS`, the stable reason strings used by the live Decision
+  Ledger and the detection log. The removed photo-lab trace and its `detect(bitmap, lab)` overload
+  are not part of the live detector.
 - **Per-lane locking (2.13.0+).** Each lane has its own `OrtSession`, its own pinned input/output
-  tensors and its own `ReentrantLock`; `laneLock(i)` guards pack + run + collect for one tile. The
-  live capture path and `DetectorLab` both take it, so a photo is never analysed concurrently with a
-  frame on the same lane. Every path that creates or closes a session takes the locks in one fixed
-  order — lane 0, lane 1, then the `ModelRuntime` monitor — each with a bounded wait (2.13.1, §19).
-  This was the blocking constraint that parked the Proof Room in 2.8.0.
-- **`telemetry/DecisionLedger`** is the deliberate opposite of `DetectionLog`: always on, in memory
-  only, no enable flag, **no upload path of any kind** and no persistence. It is the wall the parent
-  scrolls through in the Decision Ledger screen. Anything that gives it a network path or a file
-  breaks the privacy claim it exists to demonstrate.
-- **Screens** (all behind the parent PIN, under Beállítások → Bizonyíték): Proof Room
-  (`app/screens/parent/ProofRoomTestPhotoScreen.kt`), Decision Ledger (`app/screens/parent/MaskDecisionHistoryScreen.kt`), Integrity
-  (`app/screens/parent/AppIntegrityAndLicensesScreen.kt`). The Proof Room's offline badge reads the real `ConnectivityManager` state;
-  the Integrity screen's byte counter reads real `TrafficStats` and says "nem mérhető" when the
-  platform refuses rather than showing a fake zero.
+  tensors and its own `ReentrantLock`; `laneLock(i)` guards pack + run + collect for one tile.
+  Every detector instance takes it, so two live paths never analyse concurrently on the same lane.
+  Every path that creates or closes a session takes the locks in one fixed order — lane 0, lane 1,
+  then the `ModelRuntime` monitor — each with a bounded wait (2.13.1, §19).
+- **`telemetry/DecisionLedger`** is the local-only counterpart of `DetectionLog`: always on, in
+  memory only, **no upload path of any kind** and no persistence. It is the wall the parent scrolls
+  through in the Decision Ledger screen. Anything that gives it a network path or a file breaks the
+  privacy claim it exists to demonstrate.
+- **Screens** (both behind the parent PIN, under Beállítások → Bizonyíték): Decision Ledger
+  (`app/screens/parent/MaskDecisionHistoryScreen.kt`) and Integrity
+  (`app/screens/parent/AppIntegrityAndLicensesScreen.kt`). The shared offline notice reads the real
+  `ConnectivityManager` state; the Integrity screen's byte counter reads real `TrafficStats` and
+  says "nem mérhető" when the platform refuses rather than showing a fake zero.
 - **Never fabricate a measurement.** Missing data is shown as missing. This applies to the digest
   card, the download counter and the egress meter alike.
 - **Mask shape-following is built but NOT wired.** `app/ai/detector/MaskBoxOutlineGeometry.kt` and `app/ai/detector/SmoothMaskBoxes.kt` are
@@ -399,14 +393,14 @@ changed. One model (`app/ai/model/safeframe_vision_320.onnx`, FP32, SHA-256 pinn
   thread settings: parallel pair 17 ms vs 31 ms sequential; batch-2 gives no win. Phone-side p90 is
   still unmeasured — check it on a canary before trusting the win.
 - **2.13.1 — three fixes.** (B1) the fixed 2-thread pool created per detector leaked two daemon
-  threads on every capture restart and every Proof Room detector; replaced by `LaneWorkers` (one
+  threads on every capture restart; replaced by `LaneWorkers` (one
   reusable thread per lane, no per-frame allocation, `TILE_JOIN_TIMEOUT_MS` = 2 s bounded join that
   fails closed, workers stopped in `PreciseSpatialDetector.close()`; a closed detector restarts its
   workers on the next two-tile frame). (B2) the lane locks are `ReentrantLock`s taken in one fixed
   order — lane 0, lane 1, then the `ModelRuntime` monitor — so `invalidate()` can no longer close a
   session mid-run; a busy lane makes it return `false` and the detector's self-heal retries. (B3)
-  each lane remembers which layout its padding was written for (`ModelRuntime.preparePadding`), so a
-  Proof Room photo can no longer leave pixels in the live padding.
+  each lane remembers which layout its padding was written for (`ModelRuntime.preparePadding`), so
+  another detector's layout can no longer leave pixels in the live padding.
 - Tests: `LaneMergeTest`, `LaneWorkersTest`, `ModelRuntimeTest` (two concurrent healers included).
 
 ## 20. Feedback motion (v2.14.0)
@@ -525,6 +519,14 @@ Full list and inventory: docs/changelogs/android/v2.17.0.md. Wire: docs/PAIRING_
 - Rules: never adopt the child's reported values for an area with a pending edit; never send
   `allowedApps` or `child_settings` to a child that did not announce the cap; never read a 2.16
   parent's `alwaysAllowed`; "not reported" is never shown as "off".
+- Owner update in 3.7.13: `ProtectionPauseBackup` is Android-local only (desired limits + real
+  wire revision, persisted and round-trip tested). Deliberate edits update that snapshot; heartbeat
+  zeros and pause-shaped re-sends never replace it. Remote resume completes on the child only when
+  protection and keyboard warnings are both on, in either message order. iOS `ParentState` keeps only
+  the local `protectionPauseActive` flag, not a second limits snapshot; both iOS heartbeat adoption
+  paths mirror the same guard and adopt restored limits only after a confirmed resume. An upgrade-era
+  approved pause with no snapshot shows an honest "limits must be set again" action instead of
+  promising unrecoverable pre-pause values.
 
 ## 25. iOS parent app rework (iOS parent 1.4.0, build 4)
 
@@ -705,7 +707,7 @@ masked classes, model, 320 input, 2 threads, no thermal guard) unchanged; no wir
   laid out; in landscape only the screen's band of the portrait capture is tiled.
 - **Tile reuse** (`TileReuse`, `ChangeDetector.markAnalysed` / `changedSince`, per-lane keyframes):
   a still tile keeps its lane's candidates for at most 4 s; never both lanes, a one-tile frame, a
-  pending weak box or a Proof Room photo. `[PerfMetrics]` ends with `Csempe-újra: N%`.
+  pending weak box. `[PerfMetrics]` ends with `Csempe-újra: N%`.
 - **ONNX session**: batch/height/width pinned with `setSymbolicDimensionValue` (same file).
 - **Bounded single tile** (`LaneWorkers.runOne`): no tile runs inline any more; a stuck run fails
   closed after 2 s instead of stopping the analysis.
@@ -740,8 +742,8 @@ masked classes, model, 320 input, 2 threads, frame rates and the fail-closed cov
   with a window of the revisit bound x slot interval (slot capped at 2 s, never under 4.5 s).
 - **`GridSweep`**: a strong change marks all 11 regions due; the cascade skips its still-screen
   cache (`sweepPending`) until each was analysed; a flat frame clears it.
-- **Switching** (`DetectionTuning.scheduler`, clamped to 0/1; `usesGrid(live)`): a path switch, an
-  app change or a stop resets the grid state. The Proof Room never takes the grid.
+- **Switching** (`DetectionTuning.scheduler`, clamped to 0/1; `usesGrid()`): a path switch, an
+  app change or a stop resets the grid state.
 - `[PerfMetrics]` ends with `Rács: keres|követ|nagy, forró N, kör Nms` (`Rács: ki` on tiles).
 - Simulated (Python port of the scheduler, no phone): worst unmasked window 2.2 s search, 5.6 s
   tracking, 6.4 s big-tile mode at 5 FPS (3.4.0: 0.2 s); model runs −50 % when scrolling.
@@ -796,8 +798,8 @@ no wire change. Relay 1.19.0 only adds the optional `motion` switch.
   frame go) and makes every square due; `PlateMemory.shift` moves the held boxes (held at most
   1.5 s after the model last saw them, still only while black). Anything else is handled as in 3.6.1.
 - **Incoming edge.** While a scroll is latched in portrait, the big square where new content comes
-  in (bottom when the content moves up) runs on lane 0 in every slot; the other two alternate on
-  lane 1 (each still at least every second slot, as with the scheduler's own pair cycle).
+  in (bottom when the content moves up) runs on lane 0 in every slot; lane 1 alternates through every
+  other eligible big OR small square, so precise small regions never drop out during motion.
 - **Grow ahead.** `CascadeEvaluationResult.motionLeadY` = speed x (processing time + 150 ms), at
   most 12 % of the frame; `PolicyEngine` adds it to every plate on the leading side only, after
   the dense check (it never turns plates into a full-screen cover).
@@ -805,9 +807,10 @@ no wire change. Relay 1.19.0 only adds the optional `motion` switch.
   analysed again, at most `CUT_KEEP_MS` (250 ms) after their own analysis (`RegionBoard.dropStale`);
   a cut within `CONTINUOUS_CUT_MS` (400 ms) of the previous one is continuous motion, and the plate
   memory marks its boxes moved (`markMoved`, ≤ 1.5 s, only while black) instead of clearing them.
-  A first cut after calm (a page switch) still clears the memory. The policy and the overlay still
-  get `sceneCut`, so plates left behind go at once.
-- **Kill switch.** `DetectionTuning.motion` (`"motion": 0`) restores 3.6.1 everywhere above.
+  A first cut after calm (a page switch) still clears the memory and reaches policy/overlay as
+  `sceneCut`; measured scroll and continuous video do not clear and re-add the precise plates.
+- **Kill switch.** `DetectionTuning.motion` (`"motion": 0`) disables measured translation, grow-ahead
+  and video hold; plate geometry remains precise in every mode.
 - **Keyboard.** `HungarianProfanity` (core `text-safety/`): per-word stem + allowed-prefix +
   allowed-ending rules over accent-folded text (accent kept where it decides: "szár", "Pócs"),
   stretched letters, spaced / dotted / split words, digits and symbols, `*`/`#` for letters, q/w
@@ -821,57 +824,46 @@ no wire change. Relay 1.19.0 only adds the optional `motion` switch.
 - Tests: app `ScrollAndVideoMotionTest` (units + a timeline simulation, numbers labelled
   simulated), core `HungarianProfanityTest`.
 
-## 36. Fast video big shields with 2.5 s settle, anti-flicker & placement accuracy, keyboard polish (v3.6.3)
+## 36. Precise small plates in every motion mode, anti-flicker & placement accuracy
 
-Full list: docs/changelogs/android/v3.6.3.md. `versionCode 91` (Wear `1091`). No threshold, mask
-rule, skin rule, model or wire change.
+Historical base: v3.6.3 (`versionCode 91`, Wear `1091`, docs/changelogs/android/v3.6.3.md). The
+owner's later precise-box request explicitly supersedes that release's large motion shields. No
+threshold, mask rule, skin rule, model or wire change is made by this UI/geometry policy update.
 
-- **Keyboard single "OK" & seamless green bottom** (`app/keyboard/SafeFrameKeyboardService.kt`):
-  - Removed left `"Átírom"` (`nudge_rewrite`) and `"Mégis elküldöm"` (`nudge_send_anyway`); both risk
-    nudges and swearing warnings share one right-aligned `"OK"` (`R.string.nudge_ok`). Risk nudges
-    acknowledge and close without auto-sending; Kék Vonal (`116-111`) on self-harm and Enter gate
-    remain intact.
-  - `applyWindowChrome()` matches `(root.parent as? View)` (`inputArea`), `navigationBarColor`,
-    `navigationBarDividerColor` (API 28+), and `android.R.id.navigationBarBackground` to
-    `theme.background`, clears `FLAG_TRANSLUCENT_NAVIGATION`, adds `FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`,
-    sets `isNavigationBarContrastEnforced = false` (API 29+), and sets nav-bar icon appearance
-    (without touching `decorView` background so the app above stays visible).
-- **Fast video / small-motion big shields & 2.5 s settle** (`ScreenAnalysisCoordinator.kt`,
-  `ScreenContentDetector.kt`, `GridScanRegionMemory.kt`, `SafetyMaskDecisionEngine.kt`,
-  `ProcessCapturedScreenFrames.kt`):
-  - Motion state in `MotionModeLatch` (pure, unit-tested; fixed before release, see the changelog's
-    "Fixed before release"): only a **broad** scroll / page cut (`lastFrameBroadScroll`) switches
-    the grid to the 3 big squares (`b1..b3`), and only until `SCROLL_REFINE_MS` (320 ms) of
-    stillness; then the 8 small squares (`s1..s8`) are swept again. The plates keep the large
-    moving padding for `SCROLL_HOLD_MS = 2_500L` (`movingBlockMask = -1`), so they shrink to the
-    precise boxes after 2.5 s. `refineDelayMs()` wakes at the next milestone (`MAX_FOLLOW_UPS = 12`).
-  - Localized strong motion (a video, GIF or ad in one area) never switches the whole screen: only
-    its own 8x8 blocks get the moving padding for 2.5 s; the small squares keep running. Small
-    video movement (`changedShare >= 0.03f && score >= 1.4f`) only gets the big squares analysed at
-    once (`markBigSquaresDirty`).
-  - Slightly wider big-shield motion padding (`scrollPadX` 32% / 4.5–12%, `scrollPadY` 38% / 5.5–15%,
-    `SCROLL_MERGE_GAP_SHARE = 0.085f`, `SCROLL_EXTRA_PADDING_PX = 24`) and snappier `DebounceFilter`
-    snap threshold (24 px, keeping `< 6 px` still deadband).
-  - Continuous video motion within `CONTINUOUS_CUT_MS` marks `PlateMemory` entries moved so moving
-    video backgrounds don't break the ring and flash big shields: back-to-back cuts and continuous
-    broad motion mark every entry (`markMoved`). Shifted entries ignore the ring and expire strictly
-    at `MOTION_HOLD_MS`. (3.6.3 also had a block-based `markMovedIn` for localized motion; 3.6.4
-    replaced it with the per-plate video hold, §37.)
-- **Still-screen anti-flicker & accurate placement** (`RememberCoveredPlates.kt`,
-  `ScreenContentDetector.kt`, `EstimateScrollMotion.kt`, `ProcessCapturedScreenFrames.kt`,
-  `ScreenCaptureService.kt`, `BlackOverlayWindowManager.kt`):
-  - `PlateMemory.APPEAR_GRACE_MS` (220 ms, `now - confirmedAt in 1 until APPEAR_GRACE_MS`) holds
-    brand-new unrendered plates before `seenBlack` becomes true; `PlateLookup` + `RING_PLATE_EPS`
-    re-anchors ring signatures when a plate resizes/settles; `onPlateRemoved()` calls
-    `memory.invalidateRings()`.
-  - First hard scene cuts clear `RegionBoard` immediately (`onSceneCut(keepBriefly = continuousCut)`);
-    `scrollMode` clears changed/stale `s1..s8` entries in `RegionBoard`; `ScrollMotion.measure`
-    skips `plateRegions` (+ 0.008 slack) and `luma <= PLATE_LUMA` and only translates boxes on
-    `lastFrameBroadScroll`.
-  - Physical display bounds use `WindowManager.maximumWindowMetrics.bounds` (API 30+, fallback
-    `Display.getRealSize`), and overlay plates use `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` (API 30+)
-    and `Gravity.TOP or Gravity.LEFT`.
-- Tests: `ScrollAndVideoMotionTest`, `StillScreenHoldTest` (+6 new unit tests).
+- **Keyboard single "OK" & seamless bottom (unchanged).** Risk nudges and swearing warnings share
+  one right-aligned `"OK"` (`R.string.nudge_ok`); there is no left `"Átírom"` button. Risk nudges
+  acknowledge and close without auto-sending; Kék Vonal (`116-111`) on self-harm and the Enter gate
+  remain intact. `applyWindowChrome()` matches the IME navigation bar, divider and `inputArea` to
+  `theme.background`, with `isNavigationBarContrastEnforced = false`.
+- **Precise geometry in every mode** (`SafetyMaskDecisionEngine.kt`): `PolicyEngine` always uses the
+  tight still padding and up to `MaskMerge.MAX_REGIONS` (28) small plates. The old moving-candidate
+  merge, `scrollPadX/Y`, `SCROLL_MERGE_GAP_SHARE`, `SCROLL_EXTRA_PADDING_PX` and the 72% scroll dense
+  threshold are removed. Measured scroll may still add only the leading-edge `growAhead` (max 12%).
+- **No artificial first-frame motion** (`DetectScreenChanges.kt`, `rust-core/src/change_detector.rs`):
+  the first frame forces a full analysis but reports zero changed share, strong share, strong rows
+  and block mask. It is not a broad scroll or scene cut; a later genuinely broad frame still is.
+- **Small regions stay alive during motion** (`ScreenContentDetector.kt`): every eligible big and
+  small square remains eligible and `RegionBoard` entries are not cleared merely because
+  `scrollMode` is true. `incomingEdgePartner` can pair the incoming edge with a small high-resolution
+  square. `MotionModeLatch` (320 ms / 2_500 ms) schedules analysis and follow-ups only; it never
+  changes visible plate geometry.
+- **Hard cuts are distinct from content motion** (`ScreenAnalysisCoordinator.kt`, `PlateSettle.kt`):
+  `hardOverlayCut` reaches policy/overlay only for a genuine first hard cut. Measured scroll and
+  continuous video do not clear and re-add precise plates. First hard cuts still clear `RegionBoard`
+  immediately (`onSceneCut(keepBriefly = continuousCut)`); blank frames and app changes still clear.
+- **Attachment and anti-flicker** (`BlackOverlayWindowManager.kt`, `RememberCoveredPlates.kt`): a
+  `TrackedPlate` is published only after a successful `WindowManager.addView()`, so a failed add is
+  retried instead of refreshing an invisible window. `PlateMemory.APPEAR_GRACE_MS` (220 ms) bridges
+  brand-new unrendered plates; `PlateLookup` + `RING_PLATE_EPS` re-anchors rings on resize/settle;
+  `onPlateRemoved()` invalidates rings; shifted boxes ignore moving rings and expire strictly at
+  `MOTION_HOLD_MS`. Debounce/expiry durations are not raised to conceal flicker.
+- **Physical placement (unchanged).** Display bounds use
+  `WindowManager.maximumWindowMetrics.bounds` (API 30+, fallback `Display.getRealSize`), and plates
+  use `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` with `Gravity.TOP or Gravity.LEFT`.
+- Tests: `PolicyEngineTest.motionModesKeepTheSamePreciseSmallBoxes`,
+  `GridRegionStateTest.incomingScrollEdgeKeepsSmallSquaresAsPartners`,
+  `DetectionMathTest` first/later-frame checks, `MaskFlickerRegressionTest` hard-cut checks,
+  `ScrollAndVideoMotionTest`, `StillScreenHoldTest`, Rust `vectors_and_parity`.
 
 ## 37. Video hold around a covered spot (v3.6.4)
 

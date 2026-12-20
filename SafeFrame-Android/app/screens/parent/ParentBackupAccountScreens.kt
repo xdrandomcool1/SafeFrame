@@ -4,7 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.text.format.DateUtils
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -38,9 +45,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -59,6 +71,7 @@ import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.pressScale
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.Sf
@@ -72,14 +85,79 @@ private fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+/** The official Google "G" mark, shown at its native colors and aspect ratio. */
+@Composable
+private fun GoogleLogo(modifier: Modifier = Modifier) {
+    val desc = stringResource(R.string.google_logo_content_desc)
+    Image(
+        painter = painterResource(R.drawable.sf_ic_google_g),
+        contentDescription = desc,
+        modifier = modifier.semantics { contentDescription = desc }
+    )
+}
+
+/**
+ * A button that carries the Google "G" logo next to a label, in the forest design system.
+ * Used on the restore screen where the Google sign-in is the primary action.
+ * The logo is the official four-color mark; the button surface follows the app theme
+ * so it stays readable in both light and dark.
+ */
+@Composable
+private fun GoogleSignInButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val haptics = rememberHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    val onPaper = !Sf.colors.isDark
+    val bg = if (onPaper) SfPalette.Card else SfPalette.Raised
+    val fg = Sf.colors.ink
+    val borderColor = if (onPaper) Color(0x332E3A2F) else SfPalette.Line2
+    val buttonDesc = stringResource(R.string.google_sign_in_button_desc)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .then(if (enabled) Modifier.pressScale(interaction, 0.97f) else Modifier)
+            .clip(Sf.buttonShape)
+            .background(bg)
+            .border(1.dp, borderColor, Sf.buttonShape)
+            .then(
+                if (enabled) Modifier.clickable(
+                    interaction,
+                    rememberRipple(),
+                    enabled = true,
+                    role = Role.Button
+                ) { haptics.tap(); onClick() }
+                else Modifier
+            )
+            .semantics { contentDescription = buttonDesc }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GoogleLogo(Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) fg else Sf.colors.muted,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
 /** What went wrong, in words a parent can act on; null = the user just closed the picker. */
 @Composable
 private fun accountError(e: Throwable?): String? = when {
     e == null || e is GetCredentialCancellationException -> null
-    e is NoCredentialException -> stringResource(R.string.account_err_no_google)
-    e is FamilyBackup.WrongCode -> stringResource(R.string.account_err_code)
-    e is RelayException && e.code == "accounts_disabled" -> stringResource(R.string.account_err_disabled)
-    e is RelayException && e.code == "bad_id_token" -> stringResource(R.string.account_err_google)
+    e is NoCredentialException -> stringResource(R.string.google_err_no_account)
+    e is FamilyBackup.WrongCode -> stringResource(R.string.google_err_code_wrong)
+    e is RelayException && e.code == "accounts_disabled" -> stringResource(R.string.google_err_disabled)
+    e is RelayException && e.code == "bad_id_token" -> stringResource(R.string.google_err_failed)
     e is RelayException && e.code == "rate_limited" -> stringResource(R.string.pairing_err_rate)
     e is RelayException && e.code == "too_many_children" -> stringResource(R.string.kids18_full, com.childsafety.engine.core.sync.Household.MAX_CHILDREN)
     else -> stringResource(R.string.pairing_failed)
@@ -102,44 +180,60 @@ fun AccountSection(onShowCode: (String) -> Unit) {
         busy = false
     }
 
-    InsetGroup(header = stringResource(R.string.account_header), footer = stringResource(R.string.account_footer)) {
-        if (!status.signedIn) {
-            GroupRow(
-                title = stringResource(R.string.account_sign_in),
-                subtitle = stringResource(R.string.account_sign_in_sub),
-                icon = Icons.Outlined.Person, showChevron = !busy,
-                onClick = if (busy) null else ({
-                    run {
-                        val activity = requireNotNull(context.activity())
-                        ParentAccount.signIn(context, ParentAccount.googleIdToken(activity))
-                        onShowCode(ParentAccount.enableBackup(context))
-                    }
-                }),
-                trailing = { if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.padding(start = 8.dp)) }
-            )
-        } else {
-            GroupRow(
-                title = stringResource(R.string.account_backup_on),
-                subtitle = if (status.backupAt > 0) DateUtils.getRelativeTimeSpanString(status.backupAt).toString() else null,
-                icon = Icons.Outlined.CloudDone
-            )
-            RowDivider()
-            GroupRow(
-                title = stringResource(R.string.account_new_code), icon = Icons.Outlined.Key, showChevron = true,
-                // 2.18.0: a child added after a 2.17 backup could not be sealed without the code.
-                subtitle = if (status.needsNewCode) stringResource(R.string.kids18_backup_needs_code) else null,
-                iconTint = if (status.needsNewCode) Sf.colors.attention else null,
-                onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
-            )
-            RowDivider()
-            GroupRow(
-                title = stringResource(R.string.account_sign_out), icon = Icons.Outlined.Logout, iconTint = Sf.colors.serious,
-                titleColor = Sf.colors.serious,
-                onClick = if (busy) null else ({ run { ParentAccount.signOut(context) } })
-            )
-        }
-        accountError(error)?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Sf.colors.attention, modifier = Modifier.padding(16.dp))
+    Column {
+        // Plain-language explainer above the group: what this is, and what it is not.
+        Text(
+            stringResource(R.string.google_account_badges),
+            style = MaterialTheme.typography.labelMedium,
+            color = SfPalette.Primary,
+            modifier = Modifier.padding(start = 10.dp, bottom = 4.dp)
+        )
+        Text(
+            stringResource(R.string.google_account_explainer),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Sf.text75,
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+        )
+        InsetGroup(header = stringResource(R.string.google_account_header)) {
+            if (!status.signedIn) {
+                GroupRow(
+                    title = stringResource(R.string.google_sign_in_title),
+                    subtitle = stringResource(R.string.google_sign_in_sub),
+                    leading = { GoogleLogo(Modifier.size(24.dp)) },
+                    showChevron = !busy,
+                    onClick = if (busy) null else ({
+                        run {
+                            val activity = requireNotNull(context.activity())
+                            ParentAccount.signIn(context, ParentAccount.googleIdToken(activity))
+                            onShowCode(ParentAccount.enableBackup(context))
+                        }
+                    }),
+                    trailing = { if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.padding(start = 8.dp)) }
+                )
+            } else {
+                GroupRow(
+                    title = stringResource(R.string.google_backup_on),
+                    subtitle = if (status.backupAt > 0) DateUtils.getRelativeTimeSpanString(status.backupAt).toString() else null,
+                    icon = Icons.Outlined.CloudDone
+                )
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.google_new_code), icon = Icons.Outlined.Key, showChevron = true,
+                    // 2.18.0: a child added after a 2.17 backup could not be sealed without the code.
+                    subtitle = if (status.needsNewCode) stringResource(R.string.kids18_backup_needs_code) else null,
+                    iconTint = if (status.needsNewCode) Sf.colors.attention else null,
+                    onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
+                )
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.google_sign_out), icon = Icons.Outlined.Logout, iconTint = Sf.colors.serious,
+                    titleColor = Sf.colors.serious,
+                    onClick = if (busy) null else ({ run { ParentAccount.signOut(context) } })
+                )
+            }
+            accountError(error)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Sf.colors.attention, modifier = Modifier.padding(16.dp))
+            }
         }
     }
 }
@@ -153,9 +247,9 @@ fun BackupCodeScreen(code: String, onDone: () -> Unit) {
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Spacer(Modifier.height(24.dp))
-            Text(stringResource(R.string.account_code_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
+            Text(stringResource(R.string.google_code_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.account_code_body), style = MaterialTheme.typography.bodyLarge, color = Sf.text75)
+            Text(stringResource(R.string.google_code_body), style = MaterialTheme.typography.bodyLarge, color = Sf.text75)
             Spacer(Modifier.height(24.dp))
             Text(
                 code, fontSize = 30.sp, letterSpacing = 3.sp, fontFamily = com.childsafety.engine.ui.theme.SfSans, fontWeight = FontWeight.Medium,
@@ -176,6 +270,8 @@ fun BackupCodeScreen(code: String, onDone: () -> Unit) {
 /**
  * Onboarding on a new parent phone: sign in with Google, type the restore code, and the family is
  * back (the relay swaps the old phone out). Pairing again is not needed.
+ * The screen walks through the two steps in plain language: pick the Google account, then enter
+ * the code from the old phone.
  */
 @Composable
 fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
@@ -196,24 +292,33 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(24.dp))
-        Text(stringResource(R.string.restore_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
+        Text(stringResource(R.string.google_restore_title), style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, fontWeight = FontWeight.Medium), color = Sf.colors.ink)
+        Text(stringResource(R.string.google_restore_intro), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Sf.text75)
         val list = backups
         when {
             list == null -> {
-                Text(stringResource(R.string.restore_body), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Sf.text75)
-                PrimaryButton(stringResource(R.string.account_sign_in), enabled = !busy, onClick = {
-                    run {
-                        val activity = requireNotNull(context.activity())
-                        ParentAccount.signIn(context, ParentAccount.googleIdToken(activity))
-                        backups = ParentAccount.backups()
+                // Step 1: choose the Google account.
+                Text(stringResource(R.string.google_restore_step1_title), style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink)
+                Text(stringResource(R.string.google_restore_step1_body), style = MaterialTheme.typography.bodyMedium, color = Sf.text75)
+                GoogleSignInButton(
+                    text = stringResource(R.string.google_sign_in_cta),
+                    enabled = !busy,
+                    onClick = {
+                        run {
+                            val activity = requireNotNull(context.activity())
+                            ParentAccount.signIn(context, ParentAccount.googleIdToken(activity))
+                            backups = ParentAccount.backups()
+                        }
                     }
-                })
+                )
             }
             list.isEmpty() -> {
-                Text(stringResource(R.string.restore_none), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Sf.text75)
+                Text(stringResource(R.string.google_restore_none), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Sf.text75)
             }
             else -> {
-                Text(stringResource(R.string.restore_code_body), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = Sf.text75)
+                // Step 2: enter the restore code from the old phone.
+                Text(stringResource(R.string.google_restore_step2_title), style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink)
+                Text(stringResource(R.string.google_restore_step2_body), style = MaterialTheme.typography.bodyMedium, color = Sf.text75)
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it.take(16) },
@@ -228,7 +333,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                PrimaryButton(stringResource(R.string.restore_cta), enabled = !busy && FamilyBackup.normalize(code) != null, onClick = {
+                PrimaryButton(stringResource(R.string.google_restore_cta), enabled = !busy && FamilyBackup.normalize(code) != null, onClick = {
                     // 2.18.0: every child's backup the code opens comes back.
                     run {
                         ParentAccount.restore(context, list, code)
@@ -240,7 +345,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
         }
         if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.align(Alignment.CenterHorizontally))
         accountError(error)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.attention) }
-        CapsuleButton(stringResource(R.string.restore_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth())
+        CapsuleButton(stringResource(R.string.google_restore_cancel), onClick = onCancel, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(24.dp))
     }
 }

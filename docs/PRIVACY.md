@@ -21,7 +21,8 @@
   the server, and the parent phone keeps only the newest one).
 - Passwords (password fields are skipped by the keyboard: no classification, no suggestions, no
   learning, no clipboard history).
-- Which app is open and for how long, per app (only today's total minutes go to the parent).
+- Per-app usage duration (only today's total minutes go to the parent). The always-on diagnostic
+  telemetry described below does send the foreground app's package name and analysed-frame counts.
 
 ## What travels between family devices (encrypted)
 
@@ -35,8 +36,8 @@
 | `agreement_update` | the agreement rules and confirmation times |
 | `quick_action` | +15 / pause / bedtime, time |
 | `heartbeat` | today's used minutes, last 7 days' totals, limit/bonus, child's first name, whether the AI screen protection is running |
-| `heartbeat` additions (2.17.0) | which remote features the child app understands (`caps`); the revisions it has applied (`applied`: three times); the limits, AI-protection settings and child-phone settings it really runs (`limitsNow` with the always-allowed package names, `protectionNow`, `settingsNow`); and `device`: yes/no for overlay, notifications, SafeFrame keyboard, uninstall protection, unrestricted battery, location mode (always / foreground / off), family DNS state (running / consent / off), and – only while the detection log is on – whether its upload fails and the last upload time rounded down to 15 minutes. Switches, numbers and package names only: no usage per app, no content |
-| `child_settings` (2.17.0) | parent to child: keyboard nudges on/off, vibration on/off, plate debug on/off, detection log on/off, edit time |
+| `heartbeat` additions (2.17.0) | which remote features the child app understands (`caps`); the revisions it has applied (`applied`: three times); the limits, AI-protection settings and child-phone settings it really runs (`limitsNow` with the always-allowed package names, `protectionNow`, `settingsNow`); and `device`: yes/no for overlay, notifications, SafeFrame keyboard, uninstall protection, unrestricted battery, location mode (always / foreground / off), family DNS state (running / consent / off), and whether the always-on diagnostic upload fails plus its last upload time rounded down to 15 minutes. Switches, numbers and package names only: no usage duration per app, no content |
+| `child_settings` (2.17.0) | parent to child: keyboard nudges on/off, vibration on/off, plate debug on/off, edit time. The legacy `detectionLog` field remains for wire compatibility; current Android and iOS parents send `true`, and current Android ignores an incoming `false` and keeps diagnostic telemetry on |
 | `parent_hello` (2.17.0) | parent to family: which remote features the parent app understands, its platform and version, time. Sent after pairing and once a day |
 | `protection_update` | parent to child: AI screen protection on/off, all apps or a list of package names, scan frequency, edit time |
 | `app_list` | child to parent: the launcher apps' package names and names (no usage, no content), so the parent can choose what the screen protection watches; sent when the list changes |
@@ -64,16 +65,17 @@ The relay ([SafeFrame-Backend](../SafeFrame-Backend)) is a blind mailbox:
 
 It stores no names, no minutes, no categories, no text and no IP addresses in its database. Logs
 contain method, route and status only. There are no user accounts or passwords for using the
-apps, no analytics, no ads and no third-party trackers; the only account is the optional Google
+apps, no ads and no third-party trackers or third-party analytics. The first-party, always-on
+diagnostic telemetry is documented below; the only account is the optional Google
 sign-in on a parent phone, which exists solely to restore the family keys on a new phone (see
 "Optional parent account" below).
 
-## Detection log (debug, off by default)
+## Detection telemetry (always on)
 
-For tuning the screen protection's threshold, the parent can switch on "Debug: detekciók küldése a
-szerverre" in the parent view on the child's phone (behind the PIN). The child sees whether it is on
-in "Mit lát?" ("Detekciós napló"). While on, the phone sends, signed with its device
-key, to our own relay (`POST /debug/detections`) every 30 seconds:
+For tuning the screen protection's threshold, current Android phones automatically send diagnostic
+metadata, signed with the device key, to our own relay (`POST /debug/detections`) every 30 seconds.
+There is no user or remote off switch; a legacy saved or remote `detectionLog=false` is ignored.
+The child sees "Telemetria – Mindig be" in "Mit lát?". Each batch contains:
 
 - per detection: time, the app in front (package name), the model's class (e.g. covered breast),
   its score, the box size as a share of the screen, and whether it was masked; from 2.5.0 also the
@@ -82,8 +84,7 @@ key, to our own relay (`POST /debug/detections`) every 30 seconds:
   size rule);
 - per app: how many frames were analysed;
 - from 2.5.0: the phone type (manufacturer and model, e.g. "Xiaomi 25010PN30G"), and once a minute
-  the analysis time (median and 90th percentile), the battery temperature and whether the phone
-  dropped to one tile because it was warm.
+  the analysis time (median and 90th percentile), the battery temperature and the tile count.
 
 Never pixels, screenshots, text or anything typed; the relay rejects any other field. The skin
 share is one number per box; the pixels it is counted from never leave the phone.
@@ -107,9 +108,10 @@ operator-only:
   so the relay can offer a test version to the phones the parent listed. The relay stores nothing
   about the request (logs: method, route, status).
 - Once an hour the phone downloads the detector settings (`GET /app/android/config`: a few numbers
-  for the size rule and the skin filter). Nothing is sent but the request itself. The relay
-keeps the files for 30 days (`detections/` on the server) and shows the totals only on the server
-itself. Switching it off stops sending and drops what was not sent yet.
+  for the size rule and the skin filter). Nothing is sent but the request itself.
+- Diagnostic telemetry batches are kept for 30 days (`detections/` on the server), with the always-on
+  behavior and operator-only access described above. A legacy `detectionLog=false` does not stop current
+  phones or drop their pending batches.
 
 ## Map tiles (parent's Android phone)
 

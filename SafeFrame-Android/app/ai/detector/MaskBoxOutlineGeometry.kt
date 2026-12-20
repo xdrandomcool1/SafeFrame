@@ -49,8 +49,8 @@ import kotlin.math.min
  * **Determinism.** No randomness and no hash containers: the grid, the component scan, the square
  * scan and the stitching all run in index order, so the same pixels always give the same points.
  *
- * **Threads.** The scratch arrays are shared, so [outline] is synchronized: the live detector and
- * the Proof Room's detector ([DetectorLab]) can both call it. [coverage] touches no shared state.
+ * **Threads.** The scratch arrays are shared, so [outline] is synchronized for concurrent
+ * callers. [coverage] touches no shared state.
  *
  * Pure Kotlin, no Android types: unit-testable on the JVM.
  */

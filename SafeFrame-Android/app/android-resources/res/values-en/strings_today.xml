@@ -12,6 +12,10 @@
     <string name="today10_protection_off_title">Protection is switched off</string>
     <string name="today10_protection_off_body">Until it is on, nothing is covered on the child\'s phone.</string>
     <string name="today10_protection_start">Switch protection on</string>
+    <string name="today10_protection_resume_all">Switch all protection back on</string>
+    <string name="today10_protection_resume_all_body">Restores screen protection, keyboard warnings and the screen-time limits saved before stopping.</string>
+    <string name="today10_protection_resume_no_backup">Restore protection and keyboard warnings</string>
+    <string name="today10_protection_resume_no_backup_body">Screen protection and keyboard warnings can be restored. The limits from before stopping are not recoverable from this save; set them again.</string>
     <string name="today10_protection_stopped_title">Protection stopped on the child\'s phone</string>
     <string name="today10_protection_stopped_body">The setting is on, but it is not running on the child\'s phone right now. Once it starts again, you will see it here.</string>
     <string name="today10_protection_resend">Send the settings again</string>

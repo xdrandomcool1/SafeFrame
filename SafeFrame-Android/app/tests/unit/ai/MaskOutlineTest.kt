@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The mask outline (2.10.0) is drawn over the Proof Room photo: the skin cells of a box traced as
+ * The mask outline traces the skin cells of a box as
  * a polygon, so the parent sees the shape that was masked, not the detector's loose rectangle.
  *
  * The buffers are built here pixel by pixel; every colour used passes [SkinTone.isSkin] (checked in

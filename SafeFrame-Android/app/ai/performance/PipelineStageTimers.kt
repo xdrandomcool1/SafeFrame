@@ -10,8 +10,7 @@ package com.childsafety.engine.metrics
  *
  * Writers: the capture thread ([COPY]), the analysis lane (pack, run, post, overlay) and the main
  * thread ([UI]). Each call holds this object's monitor for a few array writes; uncontended in
- * practice, and it keeps the display values consistent. Only the live screen is timed: a Proof
- * Room photo never records a sample.
+ * practice, and it keeps the display values consistent. Only the live screen is timed.
  */
 class StageTimes {
 

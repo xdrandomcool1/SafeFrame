@@ -28,6 +28,10 @@ object PlateSettle {
     /** The overlay's scene-cut flag for a cascade result: only a real scene cut, never a refinement. */
     fun overlaySceneCut(sceneCut: Boolean, @Suppress("UNUSED_PARAMETER") modeRefined: Boolean): Boolean = sceneCut
 
+    /** Raw content change becomes an overlay cut only for a genuine, non-continuous hard cut. */
+    fun hardOverlayCut(contentSceneCut: Boolean, translated: Boolean, continuousCut: Boolean): Boolean =
+        contentSceneCut && !translated && !continuousCut
+
     /** Whether a plate not matched on this pass is removed now. */
     fun expireNow(sceneCut: Boolean, nowMs: Long, lastSeenMs: Long, expiryMs: Long): Boolean =
         sceneCut || nowMs - lastSeenMs > expiryMs

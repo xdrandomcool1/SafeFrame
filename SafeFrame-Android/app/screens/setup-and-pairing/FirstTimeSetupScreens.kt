@@ -464,7 +464,7 @@ private fun RoleStep(role: DeviceRole?, onSelect: (DeviceRole) -> Unit, onNext: 
         if (role == DeviceRole.PARENT && com.childsafety.engine.sync.ParentAccount.isConfigured) {
             Spacer(Modifier.height(14.dp))
             com.childsafety.engine.ui.components.CapsuleButton(
-                stringResource(R.string.restore_entry), onClick = onRestore, modifier = Modifier.fillMaxWidth()
+                stringResource(R.string.google_restore_entry), onClick = onRestore, modifier = Modifier.fillMaxWidth()
             )
         }
     }

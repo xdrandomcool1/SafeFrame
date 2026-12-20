@@ -772,7 +772,7 @@ class ParentQuickActionCallback : ActionCallback {
     }
 }
 
-/** Re-enables or resends AI screen protection directly from the parent widget. */
+/** Restores screen protection, keyboard warnings and the saved limits directly from the parent widget. */
 class ParentEnableProtectionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val app = context.applicationContext
@@ -782,8 +782,7 @@ class ParentEnableProtectionCallback : ActionCallback {
         val familyId = parameters[FAMILY_ID]
         withContext(Dispatchers.IO) {
             ParentAlertsWidget.runInChildScope(familyId) {
-                val p = FamilyStore.state.value.protection
-                FamilyActions.updateProtection(p.copy(enabled = true))
+                FamilyActions.resumeAllProtection()
                 FamilyStore.commitNow()
             }
         }

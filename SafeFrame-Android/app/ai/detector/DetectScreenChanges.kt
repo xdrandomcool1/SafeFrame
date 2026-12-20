@@ -380,15 +380,16 @@ class ChangeDetector(
         lastFrameBlank = maxLuma - minLuma <= BLANK_LUMA_SPREAD
 
         if (prev == null) {
-            // First frame: initialize buffer
+            // First frame: force a full analysis, but there is no previous image to call motion
+            // or a scene cut. Zero motion metrics prevent an initial large shield and flicker.
             previousLumaBuffer = currentLumaBuffer.clone()
             consecutiveStaticFrames = 0
             lastScore = 100f
             lastFrameChangedStrongly = true
-            lastChangedShare = 1f
-            lastStrongChangedShare = 1f
-            lastStrongChangedRows = BLOCK_ROWS
-            lastStrongBlockMask = -1L
+            lastChangedShare = 0f
+            lastStrongChangedShare = 0f
+            lastStrongChangedRows = 0
+            lastStrongBlockMask = 0L
             return true
         }
 

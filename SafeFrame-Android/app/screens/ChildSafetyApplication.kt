@@ -29,6 +29,8 @@ class ChildSafetyApplication : Application() {
     companion object {
         const val CHANNEL_ID = "child_safety_engine_channel"
         const val CHANNEL_NAME = "SafeFrame"
+        /** Silent channel for the mandatory ongoing MediaProjection foreground notification. */
+        const val SERVICE_CHANNEL_ID = "child_safety_engine_service_v2"
 
         /**
          * 3.7.10: True once the user has unlocked the device after reboot (credential-encrypted
@@ -49,6 +51,25 @@ class ChildSafetyApplication : Application() {
                     description = context.getString(R.string.channel_protection_description)
                     setShowBadge(false)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+                val manager = context.getSystemService(NotificationManager::class.java)
+                manager?.createNotificationChannel(channel)
+            }
+        }
+
+        /** A new channel id is intentional: an existing HIGH-importance channel cannot be silenced retroactively. */
+        fun ensureServiceChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    SERVICE_CHANNEL_ID,
+                    context.getString(R.string.service_notification_title),
+                    NotificationManager.IMPORTANCE_MIN
+                ).apply {
+                    description = context.getString(R.string.channel_protection_description)
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 }
                 val manager = context.getSystemService(NotificationManager::class.java)
                 manager?.createNotificationChannel(channel)
@@ -114,6 +135,7 @@ class ChildSafetyApplication : Application() {
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.nativebridge.NativeCrashGuard.logDecisionOnce()
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
+            com.childsafety.engine.telemetry.DetectionLog.init(this)
             com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(
                 this,
                 fromBoot = fromUserUnlock,

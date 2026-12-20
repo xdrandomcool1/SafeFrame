@@ -500,10 +500,12 @@ child's phone gets the "turn on screen protection" reminder (screen capture need
 Relay 1.4.0+ with `SAFEFRAME_DETECTIONS_DIR=/detections` (set in `docker-compose.yml`). Once, on the
 server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compose up -d --build api`.
 
-1. On the child's phone (2.3.0+), parent view: Beállítások → Védelem → "Debug: detekciók küldése a
-   szerverre". "Debug: biztonság a takarásokon" shows the same scores on the masks.
+1. On current Android phones diagnostic telemetry is always on; there is no switch to enable.
+   "Debug: biztonság a takarásokon" can additionally show the same scores on the masks. The child
+   sees the always-on state in "Mit lát?".
 2. Use the phone normally (TikTok etc.). Every detection scored 0.25 or more is logged, masked or
-   not, and uploaded every 30 seconds (the settings row shows the count and time sent). Only numbers (docs/PRIVACY.md "Detection log").
+   not, and uploaded every 30 seconds (the settings row shows the count and time sent). Diagnostic
+   numbers and package names only, never screenshots or text (docs/PRIVACY.md "Detection telemetry").
 3. On the server (the summary never answers through Cloudflare):
    ```bash
    curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
@@ -526,7 +528,7 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
    False masks on generated harmless screens, 2.4.0 vs 2.5.0 rules: `python tools/eval/false_positive_eval.py`
    (`pip install onnxruntime pillow numpy`; images stay in memory; from 2.11.0 always the app's one
    FP32 model).
-5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Switch the log off afterwards.
+5. Pick the threshold per class, set it in `PreciseSpatialDetector.getPerClassThreshold`, release with `publishUpdate`. Telemetry remains on; use the retention and summary controls on the relay for operations.
 
 ### Accuracy diff: old vs new rules or model (3.4.0)
 
@@ -554,8 +556,8 @@ python tools/eval/test_accuracy_diff.py                                  # the t
   from a log); (2) the 150 harmless generated screens of `false_positive_eval.py`, where every mask is a
   false mask; (3) the skin swatches of `skin_fairness.py` per Monk Skin Tone.
 - No log on this PC? The tool says so and runs parts 2 and 3. The newest real log here is
-  `dist/detections/` (2026-11-23/24, app 2.3.0–2.5.0); for current phones switch the debug log on
-  for a day (steps 1–3) and copy the files. Phone ids are never printed; never commit the logs.
+  `dist/detections/` (2026-11-23/24, app 2.3.0–2.5.0); current phones send telemetry automatically,
+  so collect a day of files with steps 1–3. Phone ids are never printed; never commit the logs.
 - Needs `numpy onnxruntime pillow`. Read "dropped" on a log as "masks the new side gives up" (no
   ground truth there) and on the harmless screens as "false masks removed".
 

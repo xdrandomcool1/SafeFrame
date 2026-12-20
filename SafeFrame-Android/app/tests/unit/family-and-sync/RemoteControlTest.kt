@@ -10,6 +10,7 @@ import com.childsafety.engine.family.ChildSettings
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Limits
+import com.childsafety.engine.family.ProtectionPauseBackup
 import com.childsafety.engine.family.ScanFrequency
 import com.childsafety.engine.family.ScreenProtection
 import com.childsafety.engine.family.SentRevisions
@@ -19,6 +20,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,6 +72,14 @@ class RemoteControlTest {
             settings(partial.getJSONObject("expect")),
             FamilyActions.parseSettings(partial.getJSONObject("wire"), settings(partial.getJSONObject("base")))
         )
+    }
+
+    @Test fun outgoingSettingsKeepTelemetryOnFromSharedVector() {
+        val v = vectors.getJSONObject("childSettings").getJSONObject("outgoingAlwaysOn")
+        val expected = settings(v.getJSONObject("expect"))
+        val out = FamilyActions.outgoingChildSettings(settings(v.getJSONObject("input")), expected.revision)
+        assertEquals(expected, out)
+        assertEquals(expected, FamilyActions.parseSettings(FamilyActions.settingsJson(out)))
     }
 
     @Test fun deviceMatchesVectors() {
@@ -152,7 +162,7 @@ class RemoteControlTest {
         assertEquals(ApplyState.UNCONFIRMED, ApplyState.of(s.sent.protection, s.childApplied?.protection, s.childApplied != null))
     }
 
-    @Test fun childAppliesNewestSettingsOnly() {
+    @Test fun childAppliesNewestSettingsOnlyButTelemetryStaysOn() {
         FamilyStore.update { it.copy(onboarded = true, role = DeviceRole.CHILD) }
         val newer = ChildSettings(keyboardNudges = false, haptics = false, plateDebug = true, detectionLog = false, revision = 200)
         val effect = FamilyActions.handle(msg(WireMessage.CHILD_SETTINGS, JSONObject().put("settings", FamilyActions.settingsJson(newer))))
@@ -162,7 +172,8 @@ class RemoteControlTest {
         )
         assertEquals(FamilyActions.Effect.None, late)
         val s = FamilyStore.state.value
-        assertEquals(newer, s.childSettings)
+        assertEquals(newer.copy(detectionLog = true), s.childSettings)
+        assertTrue(s.childSettings.detectionLog)
         assertFalse(s.keyboardNudges)
         assertFalse(s.haptics)
     }
@@ -191,6 +202,155 @@ class RemoteControlTest {
         FamilyActions.handle(msg(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", new).put("revision", 400)))
         assertEquals(setOf("com.duolingo"), FamilyStore.state.value.limits.alwaysAllowed)
         assertEquals(500, FamilyStore.state.value.appliedLimitsRev) // never goes back
+    }
+
+    @Test fun remoteEditWaitsInSnapshotAndLocalResumeKeepsRealRevisions() {
+        FamilyStore.update {
+            it.copy(
+                onboarded = true,
+                role = DeviceRole.CHILD,
+                limits = Limits(dailyLimitMinutes = 120).pausedForProtectionStop(),
+                appliedLimitsRev = 100,
+                protection = ScreenProtection(enabled = false, revision = 300),
+                keyboardNudges = false,
+                childSettings = ChildSettings(keyboardNudges = false, revision = 400),
+                protectionPauseBackup = ProtectionPauseBackup(Limits(dailyLimitMinutes = 90), 100)
+            )
+        }
+        val edited = JSONObject().put("dailyLimitMinutes", 35)
+            .put("allowedApps", JSONArray(listOf("com.duolingo")))
+        FamilyActions.handle(msg(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", edited).put("revision", 500)))
+
+        val during = FamilyStore.state.value
+        assertEquals(0, during.limits.dailyLimitMinutes)
+        assertEquals(100, during.appliedLimitsRev)
+        assertEquals(35, during.protectionPauseBackup?.limits?.dailyLimitMinutes)
+        assertEquals(500L, during.protectionPauseBackup?.limitsRevision)
+        assertEquals(35, FamilyActions.resumeTargets(during).limits.dailyLimitMinutes)
+
+        // An incidental pause-shaped re-send is not a new edit and cannot erase the desired 35.
+        val paused = JSONObject().put("dailyLimitMinutes", 0).put("weekendLimitMinutes", Limits.SAME_AS_WEEKDAY)
+            .put("downtime", JSONObject().put("enabled", false)).put("school", JSONObject().put("enabled", false))
+        FamilyActions.handle(msg(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", paused).put("revision", 600)))
+        assertEquals(35, FamilyStore.state.value.protectionPauseBackup?.limits?.dailyLimitMinutes)
+        assertEquals(500L, FamilyStore.state.value.protectionPauseBackup?.limitsRevision)
+        assertEquals(100, FamilyStore.state.value.appliedLimitsRev)
+
+        FamilyActions.resumeAllProtection(now = 900)
+        val resumed = FamilyStore.state.value
+        assertEquals(35, resumed.limits.dailyLimitMinutes)
+        assertEquals(100, resumed.appliedLimitsRev) // local restore invents no wire revision
+        assertEquals(100, resumed.limitsRevision)
+        assertEquals(300, resumed.protection.revision)
+        assertEquals(400, resumed.childSettings.revision)
+        assertTrue(resumed.protection.enabled)
+        assertTrue(resumed.keyboardNudges)
+        assertTrue(resumed.childSettings.keyboardNudges)
+        assertNull(resumed.protectionPauseBackup)
+    }
+
+    @Test fun remoteResumeCompletesOnlyWithProtectionAndKeyboard() {
+        FamilyStore.update {
+            it.copy(
+                onboarded = true, role = DeviceRole.CHILD,
+                limits = Limits(dailyLimitMinutes = 120).pausedForProtectionStop(), appliedLimitsRev = 100,
+                protection = ScreenProtection(enabled = false, revision = 300), keyboardNudges = false,
+                childSettings = ChildSettings(keyboardNudges = false, revision = 400),
+                protectionPauseBackup = ProtectionPauseBackup(Limits(dailyLimitMinutes = 90), 100)
+            )
+        }
+        val edited = JSONObject().put("dailyLimitMinutes", 35)
+        FamilyActions.handle(msg(WireMessage.LIMITS_UPDATE, JSONObject().put("limits", edited).put("revision", 500)))
+        FamilyActions.handle(msg(WireMessage.PROTECTION_UPDATE,
+            JSONObject().put("protection", FamilyActions.protectionJson(ScreenProtection(enabled = true, revision = 600)))))
+
+        val waiting = FamilyStore.state.value
+        assertNotNull(waiting.protectionPauseBackup)
+        assertEquals(0, waiting.limits.dailyLimitMinutes)
+        assertEquals(100, waiting.appliedLimitsRev)
+
+        FamilyActions.handle(msg(WireMessage.CHILD_SETTINGS,
+            JSONObject().put("settings", FamilyActions.settingsJson(ChildSettings(keyboardNudges = true, revision = 700)))))
+        val done = FamilyStore.state.value
+        assertEquals(35, done.limits.dailyLimitMinutes)
+        assertEquals(500, done.appliedLimitsRev)
+        assertNull(done.protectionPauseBackup)
+        assertTrue(done.protection.enabled)
+        assertTrue(done.keyboardNudges)
+    }
+
+    @Test fun remoteResumeInParentMessageOrderAppliesTheLastLimits() {
+        FamilyStore.update {
+            it.copy(
+                onboarded = true, role = DeviceRole.CHILD,
+                limits = Limits(dailyLimitMinutes = 120).pausedForProtectionStop(), appliedLimitsRev = 100,
+                protection = ScreenProtection(enabled = false, revision = 300), keyboardNudges = false,
+                childSettings = ChildSettings(keyboardNudges = false, revision = 400),
+                protectionPauseBackup = ProtectionPauseBackup(Limits(dailyLimitMinutes = 90), 100)
+            )
+        }
+        FamilyActions.handle(msg(WireMessage.PROTECTION_UPDATE,
+            JSONObject().put("protection", FamilyActions.protectionJson(ScreenProtection(enabled = true, revision = 600)))))
+        FamilyActions.handle(msg(WireMessage.CHILD_SETTINGS,
+            JSONObject().put("settings", FamilyActions.settingsJson(ChildSettings(keyboardNudges = true, revision = 700)))))
+        assertEquals(90, FamilyStore.state.value.limits.dailyLimitMinutes)
+        assertNull(FamilyStore.state.value.protectionPauseBackup)
+
+        // The parent sends limits after protection/settings; with no active pause they apply normally.
+        FamilyActions.handle(msg(WireMessage.LIMITS_UPDATE,
+            JSONObject().put("limits", JSONObject().put("dailyLimitMinutes", 45)).put("revision", 800)))
+        assertEquals(45, FamilyStore.state.value.limits.dailyLimitMinutes)
+        assertEquals(800, FamilyStore.state.value.appliedLimitsRev)
+        assertNull(FamilyStore.state.value.protectionPauseBackup)
+    }
+
+    @Test fun heartbeatCannotLaunderPauseZerosAndConfirmedResumeClearsParentBackup() {
+        val saved = Limits(dailyLimitMinutes = 90)
+        FamilyStore.update {
+            it.copy(
+                onboarded = true, role = DeviceRole.PARENT, childName = "Old", limits = saved,
+                sent = SentRevisions(limits = 100, protection = 300, settings = 400),
+                protection = ScreenProtection(enabled = false, revision = 300),
+                childSettings = ChildSettings(keyboardNudges = false, revision = 400),
+                protectionPauseBackup = ProtectionPauseBackup(saved, 100)
+            )
+        }
+
+        fun heartbeat(
+            appliedLimits: Long, appliedProtection: Long, appliedSettings: Long,
+            limits: Limits, protection: ScreenProtection, settings: ChildSettings, name: String
+        ) = JSONObject()
+            .put("caps", JSONArray(Caps.ALL.toList()))
+            .put("applied", JSONObject().put("limits", appliedLimits).put("protection", appliedProtection).put("settings", appliedSettings))
+            .put("limitsNow", FamilyActions.limitsJson(limits, withName = false, withAllowed = true))
+            .put("protectionNow", FamilyActions.protectionJson(protection))
+            .put("settingsNow", FamilyActions.settingsJson(settings))
+            .put("limitMinutes", limits.dailyLimitMinutes)
+            .put("childName", name)
+
+        FamilyActions.handle(msg(WireMessage.HEARTBEAT, heartbeat(
+            100, 300, 400, saved.pausedForProtectionStop(),
+            ScreenProtection(enabled = false, revision = 300), ChildSettings(keyboardNudges = false, revision = 400), "New"
+        )))
+        val paused = FamilyStore.state.value
+        assertEquals(90, paused.limits.dailyLimitMinutes)
+        assertEquals(90, paused.protectionPauseBackup?.limits?.dailyLimitMinutes)
+        assertEquals("Old", paused.childName)
+
+        // A rename/re-send advances the wire revision but cannot turn the reported zeros into an edit.
+        val resent = FamilyActions.applyLocalLimitsEdit(paused, paused.limits, 200)
+        FamilyStore.update { resent }
+        assertEquals(90, FamilyActions.resumeTargets(resent).limits.dailyLimitMinutes)
+
+        val restored = saved.copy(dailyLimitMinutes = 35)
+        FamilyActions.handle(msg(WireMessage.HEARTBEAT, heartbeat(
+            500, 600, 700, restored,
+            ScreenProtection(enabled = true, revision = 600), ChildSettings(keyboardNudges = true, revision = 700), "New"
+        )))
+        val confirmed = FamilyStore.state.value
+        assertNull(confirmed.protectionPauseBackup)
+        assertEquals(35, confirmed.limits.dailyLimitMinutes)
+        assertEquals("New", confirmed.childName)
     }
 
     @Test fun parentSendsAllowedAppsOnlyToAChildThatTakesThem() {

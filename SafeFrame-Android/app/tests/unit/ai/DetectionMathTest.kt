@@ -84,7 +84,12 @@ class DetectionMathTest {
         val detector = ChangeDetector(lowResWidth = w, lowResHeight = h, changeThreshold = 0.8f)
         val frame = IntArray(w * h) { 0xFF808080.toInt() }
 
-        assertTrue(detector.evaluatePixels(frame.copyOf())) // first frame always "changed"
+        assertTrue(detector.evaluatePixels(frame.copyOf())) // first frame always forces analysis
+        assertFalse("no baseline means no broad scroll", detector.lastFrameBroadScroll)
+        assertEquals(0f, detector.lastChangedShare, 0f)
+        assertEquals(0f, detector.lastStrongChangedShare, 0f)
+        assertEquals(0, detector.lastStrongChangedRows)
+        assertEquals(0L, detector.lastStrongBlockMask)
         assertFalse(detector.evaluatePixels(frame.copyOf()))
         assertEquals(1, detector.getConsecutiveStaticFrames())
 
@@ -94,6 +99,21 @@ class DetectionMathTest {
         assertTrue(detector.evaluatePixels(changed))
         assertTrue(detector.lastScore > 50f)
         assertEquals(0, detector.getConsecutiveStaticFrames())
+    }
+
+    @Test
+    fun secondGenuinelyBroadFrameStillFlagsMotion() {
+        val w = 64
+        val h = 36
+        val detector = ChangeDetector(lowResWidth = w, lowResHeight = h, changeThreshold = 0.8f)
+        val first = IntArray(w * h) { 0xFF808080.toInt() }
+        val second = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        assertTrue(detector.evaluatePixels(first))
+        assertFalse(detector.lastFrameBroadScroll)
+        assertTrue(detector.evaluatePixels(second))
+        assertTrue(detector.lastFrameBroadScroll)
+        assertTrue(detector.lastChangedShare > 0f)
+        assertTrue(detector.lastStrongChangedShare > 0f)
     }
 
     @Test

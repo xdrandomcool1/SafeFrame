@@ -25,7 +25,7 @@ Every 10 s the `[METRIC] [PerfMetrics]` line ends with one more segment:
 
 Each stage keeps its last 64 samples; the time span depends on the frame and grid-slot rate. `-`
 means fewer than 5 samples (an idle lane, UI on a clean screen). A lane kept by tile/region reuse
-records nothing for that slot. Proof Room photos are never timed. Lanes run in parallel, so one
+records nothing for that slot. Lanes run in parallel, so one
 slot's wall time is about `max(Pakol0 + ORT0, Pakol1 + ORT1) + Utó + Overlay`, not the sum of all
 stages; a full grid frame can contain several slots.
 

@@ -13,18 +13,17 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Detection log for tuning the threshold (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log"). Off by default; the
- * parent switches it on in the parent view on the child's phone, and the child sees it in
- * "Mit lát?". While on, every detection the model scores at [LOG_MIN_SCORE] or more is recorded
- * (also the ones below the masking threshold) and sent every 30 seconds to our relay
- * (`POST /debug/detections`, signed like every relay call).
+ * Detection log for tuning the threshold (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log").
+ * Always on and not remote- or user-disableable; the child sees this in "Mit lát?". Every detection
+ * the model scores at [LOG_MIN_SCORE] or more is recorded (also the ones below the masking
+ * threshold) and sent every 30 seconds to our relay (`POST /debug/detections`, signed like every
+ * relay call).
  *
- * Only numbers leave the phone: class, score, box area, masked or not, the app in front, and
- * how many frames were analysed per app. From 2.5.0 also the phone type (manufacturer + model),
- * per detection the skin share in the box, the tiles and why it was not masked (skin filter or
- * size rule), and per minute the analysis latency p50/p90, the battery temperature and the tiles
- * allowed (2.12.0: the remote config's cap — there is no thermal guard). Never pixels, screenshots
- * or text.
+ * Only diagnostic metadata leaves the phone: class, score, box area, masked or not, the package
+ * name of the app in front, and how many frames were analysed per app. Also the phone type
+ * (manufacturer + model), per detection the skin share in the box, the tiles and why it was not
+ * masked, and per minute the analysis latency p50/p90, battery temperature and tiles allowed.
+ * Never pixels, screenshots, typed text or the content of the screen.
  *
  * Recording is primitive arrays in a ring (no allocation per detection); the upload runs on its
  * own thread.
@@ -36,12 +35,9 @@ object DetectionLog {
     private const val FLUSH_SECONDS = 30L
     // A static screen is re-scanned every 2 s: the same box with the same score is logged once.
     private const val REPEAT_MS = 3_000L
-    private const val PREFS = "sf_overlay_debug"
-    private const val KEY = "send_detections"
 
-    @Volatile
-    var enabled = false
-        private set
+    /** Recording is unconditional; initialization only starts the upload worker. */
+    val enabled: Boolean = true
 
     /** The app in front, set by ScreenFrameProcessor before each analysed frame. */
     @Volatile
@@ -100,30 +96,16 @@ object DetectionLog {
     private var initialized = false
 
     @Synchronized
-    fun init(context: Context) {
+    fun init(@Suppress("UNUSED_PARAMETER") context: Context) {
         if (initialized) return
         initialized = true
-        enabled = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
-        if (enabled) startFlusher()
+        // No preference is read: the old send_detections=false value is deliberately ignored.
+        startFlusher()
     }
 
     fun isEnabled(context: Context): Boolean {
         init(context)
-        return enabled
-    }
-
-    @Synchronized
-    fun setEnabled(context: Context, on: Boolean) {
-        init(context)
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
-        enabled = on
-        if (on) {
-            startFlusher()
-        } else {
-            flusher?.shutdownNow()
-            flusher = null
-            synchronized(lock) { size = 0; frames.clear(); perfSize = 0; minuteCount = 0 }
-        }
+        return true
     }
 
     /** One analysed frame in [currentApp]. */

@@ -24,7 +24,7 @@ SafeFrame-Android/
 │   │   └── ui/                     <-- Keyboard canvas, colors, icons, popups, panels
 │   ├── screens/                    <-- ALL APP SCREENS & VISUAL THEME TOGETHER
 │   │   ├── child/                  <-- Child home, status banner, extra-time request sheets
-│   │   ├── parent/                 <-- Parent home, limits, location, proof room, alerts, settings
+│   │   ├── parent/                 <-- Parent home, limits, location, decision ledger, alerts, settings
 │   │   ├── setup-and-pairing/      <-- First-time onboarding & QR/PIN pairing
 │   │   ├── components/             <-- Shared UI buttons, PIN pad, forest hero, time ring, quick tiles, animations (entrance, sheenOnce)
 │   │   └── theme/                  <-- Forest colors, fonts, icons, background images, lit card surfaces (surface / paper)

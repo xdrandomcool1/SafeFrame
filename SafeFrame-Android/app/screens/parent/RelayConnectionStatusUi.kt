@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.parent
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -24,6 +25,17 @@ import com.childsafety.engine.ui.components.cardEnter
 import com.childsafety.engine.ui.components.cardExit
 import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.theme.Sf
+
+/**
+ * True only when the active network has a validated internet capability. If the state cannot be
+ * read at all it answers true, so the parent is never told the phone is offline when it is not.
+ */
+internal fun hasValidatedInternet(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
+    val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
 
 /**
  * 2.19.0: whether this phone has validated internet, live (default-network callback on the main

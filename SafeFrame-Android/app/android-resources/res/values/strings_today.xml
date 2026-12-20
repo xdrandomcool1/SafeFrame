@@ -13,6 +13,10 @@
     <string name="today10_protection_off_title">A védelem ki van kapcsolva</string>
     <string name="today10_protection_off_body">Amíg nincs bekapcsolva, a gyerek telefonján semmi nem takaródik el.</string>
     <string name="today10_protection_start">Védelem bekapcsolása</string>
+    <string name="today10_protection_resume_all">Minden védelem visszakapcsolása</string>
+    <string name="today10_protection_resume_all_body">Visszakapcsolja a képernyővédelmet, a billentyűzet-figyelmeztetéseket és a leállítás előtti időkorlátokat.</string>
+    <string name="today10_protection_resume_no_backup">Védelem és billentyűzet visszakapcsolása</string>
+    <string name="today10_protection_resume_no_backup_body">A képernyővédelem és a billentyűzet-figyelmeztetések visszakapcsolhatók. A leállítás előtti időkorlátok ebből a mentésből nem állíthatók vissza; állítsd be őket újra.</string>
     <string name="today10_protection_stopped_title">A védelem leállt a gyerek telefonján</string>
     <string name="today10_protection_stopped_body">A beállítás be van kapcsolva, de a gyerek telefonján most nem fut. Ha újraindul, itt látszik.</string>
     <string name="today10_protection_resend">Beállítások újraküldése</string>

@@ -154,10 +154,10 @@ fun ChildPhoneScreen(state: FamilyState, onBack: () -> Unit) {
             )
             RowDivider()
             val d = state.childDevice
-            ToggleRow(
+            GroupRow(
                 title = stringResource(R.string.settings_debug_detections),
-                subtitle = when {
-                    !c.detectionLog -> stringResource(R.string.settings_debug_detections_sub)
+                subtitle = stringResource(R.string.settings_debug_detections_sub),
+                value = when {
                     d.detectionLogFailing == true -> stringResource(R.string.rc17_detlog_failing)
                     d.detectionLogSentAt != null -> stringResource(
                         R.string.rc17_detlog_last,
@@ -165,10 +165,7 @@ fun ChildPhoneScreen(state: FamilyState, onBack: () -> Unit) {
                     )
                     else -> stringResource(R.string.settings_debug_detections_waiting)
                 },
-                icon = Icons.Outlined.QueryStats,
-                checked = c.detectionLog,
-                enabled = !older,
-                onCheckedChange = { v -> change(c.copy(detectionLog = v)) }
+                icon = Icons.Outlined.QueryStats
             )
         }
 

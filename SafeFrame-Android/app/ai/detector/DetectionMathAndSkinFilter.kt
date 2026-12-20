@@ -859,8 +859,7 @@ data class DetectionTuning(
      * 3.6.0: how the live screen is analysed. [SCHEDULER_GRID] (1, default): the live screen is
      * divided into 3 overlapping squares (320x320 on a 320-wide capture) driven by [GridScheduler].
      * [SCHEDULER_TILES] (0): the legacy whole-screen 2-tile path, kept as a remote kill switch
-     * (`"scheduler": 0` in config.json). Anything else takes the default. The Proof Room always
-     * uses the whole-image tile path (a photo is analysed whole).
+     * (`"scheduler": 0` in config.json). Anything else takes the default.
      */
     val scheduler: Int = SCHEDULER_GRID,
     /**
@@ -875,8 +874,8 @@ data class DetectionTuning(
     /** 3.6.2: whether the motion-following path is on. */
     val motionOn: Boolean get() = motion == MOTION_ON
 
-    /** Whether a frame takes the 3-square scheduler path: live frames with [scheduler] on, never a photo. */
-    fun usesGrid(live: Boolean): Boolean = live && scheduler == SCHEDULER_GRID
+    /** Whether a live frame takes the grid scheduler path. */
+    fun usesGrid(): Boolean = scheduler == SCHEDULER_GRID
 
     /** Extra threshold for [cls] in [app]; 0 when there is no rule. No allocation. */
     fun boost(app: String, cls: Int): Float {

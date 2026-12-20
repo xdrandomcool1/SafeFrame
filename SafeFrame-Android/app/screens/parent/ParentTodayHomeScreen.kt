@@ -53,6 +53,7 @@ import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.family.RequestStatus
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.TimeRequest
@@ -439,17 +440,31 @@ private class ProtectionCopy(
  * word at card-title size, one plain sentence, and the one action the parent actually has.
  * Static only, no animation.
  */
+ /** True only for an upgrade-era approved pause whose pre-pause limits were never snapshotted. */
+internal fun resumeLimitsUnavailable(state: FamilyState): Boolean =
+    state.protectionPauseBackup == null && !state.protection.enabled && state.limits.hasProtectionPauseShape() &&
+        state.requests.any { it.isProtectionPause && it.status == RequestStatus.APPROVED }
+
 @Composable
 private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, actions: AppActions) {
     val local = state.role == DeviceRole.CHILD
+    val limitsUnavailable = resumeLimitsUnavailable(state)
     val copy = when (status) {
         ProtectionStatus.OFF -> ProtectionCopy(
             title = stringResource(if (local) R.string.today10_protection_local_off_title else R.string.today10_protection_off_title),
-            body = stringResource(if (local) R.string.today10_protection_local_off_body else R.string.today10_protection_off_body),
+            body = stringResource(
+                if (limitsUnavailable) R.string.today10_protection_resume_no_backup_body
+                else R.string.today10_protection_resume_all_body
+            ),
             color = Sf.colors.attention,
-            actionLabel = stringResource(if (local) R.string.today10_protection_local_start else R.string.today10_protection_start),
-            onAction = if (local) ({ actions.startScreenProtection() })
-            else ({ FamilyActions.updateProtection(state.protection.copy(enabled = true)) })
+            actionLabel = stringResource(
+                if (limitsUnavailable) R.string.today10_protection_resume_no_backup
+                else R.string.today10_protection_resume_all
+            ),
+            onAction = if (local) ({
+                FamilyActions.resumeAllProtection()
+                actions.startScreenProtection()
+            }) else ({ FamilyActions.resumeAllProtection() })
         )
         ProtectionStatus.STOPPED -> if (local) ProtectionCopy(
             title = stringResource(R.string.today10_protection_local_off_title),

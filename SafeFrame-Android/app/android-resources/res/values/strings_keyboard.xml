@@ -83,6 +83,6 @@
     <string name="kbs_long_press">Hosszú lenyomás ideje</string>
     <string name="kbs_privacy_footer">A billentyűzet nem használ internetet. Amit írsz, nem menti el és nem küldi el. Jelszómezőben nincs javaslat, tanulás és vágólap-előzmény. A biztonsági jelzéseket a szülő állítja be a szülői nézetben.</string>
     <string name="kbs_enable">Billentyűzetek a rendszerben</string>
-    <string name="settings_keyboard_prefs">Gépelés beállításai</string>
-    <string name="settings_keyboard_prefs_sub">Rezgés, számsor, javaslatok, csúsztatás, téma, magasság</string>
+    <string name="settings_keyboard_prefs">Gépelési beállítások</string>
+    <string name="settings_keyboard_prefs_sub">Rezgés, javaslatok, téma és egyebek</string>
 </resources>

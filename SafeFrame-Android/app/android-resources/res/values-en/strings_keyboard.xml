@@ -83,5 +83,5 @@
     <string name="kbs_privacy_footer">The keyboard does not use the internet. What you type is not saved or sent. Password fields get no suggestions, learning or clipboard history. The safety nudges are set by a parent in the parent view.</string>
     <string name="kbs_enable">Keyboards in system settings</string>
     <string name="settings_keyboard_prefs">Typing settings</string>
-    <string name="settings_keyboard_prefs_sub">Vibration, number row, suggestions, glide, theme, height</string>
+    <string name="settings_keyboard_prefs_sub">Vibration, suggestions, theme and more</string>
 </resources>

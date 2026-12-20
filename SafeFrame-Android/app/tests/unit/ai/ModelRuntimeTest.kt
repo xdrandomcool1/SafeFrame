@@ -260,7 +260,7 @@ class ModelRuntimeTest {
         assertTrue(ModelRuntime.loadWith(model, FakeFactory(), MapMemo(key, Memo(2, 30)), key))
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
-        // Another detector (the Proof Room) is mid-run on lane 1.
+        // Another detector is mid-run on lane 1.
         val other = Thread {
             val lock = ModelRuntime.laneLock(1)
             lock.lock()
@@ -327,12 +327,12 @@ class ModelRuntimeTest {
     @Test
     fun paddingIsRewrittenOnlyForANewLayoutOrAfterAReload() {
         val live = Any()
-        val photo = Any()
+        val other = Any()
         assertTrue(ModelRuntime.preparePadding(0, live))
         assertFalse(ModelRuntime.preparePadding(0, live))
         assertEquals(114f / 255f, ModelRuntime.lanes[0].inputBuffer.get(0), 0f)
-        // A Proof Room photo with another layout used the lane: the live detector re-pads.
-        assertTrue(ModelRuntime.preparePadding(0, photo))
+        // Another detector with another layout used the lane: the live detector re-pads.
+        assertTrue(ModelRuntime.preparePadding(0, other))
         assertTrue(ModelRuntime.preparePadding(0, live))
         // Lane 1 is tracked on its own.
         assertTrue(ModelRuntime.preparePadding(1, live))

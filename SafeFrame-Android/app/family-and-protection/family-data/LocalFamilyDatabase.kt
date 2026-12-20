@@ -230,7 +230,7 @@ object FamilyStore {
     fun answerRequest(id: Long, approve: Boolean, grantedMinutes: Int? = null, now: Long = System.currentTimeMillis(), note: String? = null) {
         val request = state.value.requests.firstOrNull { it.id == id } ?: return
         // Answered once: a late retry never grants twice (an expired request may still be answered).
-        if (request.status != RequestStatus.PENDING && request.status != RequestStatus.EXPIRED) return
+        if (!request.canBeAnswered) return
         val cleanNote = AnswerNote.clean(note)
         if (request.isProtectionPause) {
             update { s ->
@@ -246,16 +246,12 @@ object FamilyStore {
                     val settingsRev = maxOf(s.childSettings.revision, now)
                     s.copy(
                         requests = updated,
+                        protectionPauseBackup = s.protectionPauseBackup ?: ProtectionPauseBackup(s.limits, s.limitsRevision),
                         protection = s.protection.copy(enabled = false, revision = rev),
                         screenProtectionEnabled = false,
                         keyboardNudges = false,
                         childSettings = s.childSettings.copy(keyboardNudges = false, revision = settingsRev),
-                        limits = s.limits.copy(
-                            dailyLimitMinutes = 0,
-                            weekendLimitMinutes = Limits.SAME_AS_WEEKDAY,
-                            downtime = s.limits.downtime.copy(enabled = false),
-                            school = s.limits.school.copy(enabled = false)
-                        )
+                        limits = s.limits.pausedForProtectionStop()
                     )
                 } else {
                     s.copy(requests = updated)
@@ -274,6 +270,49 @@ object FamilyStore {
         if (approve) addBonusMinutes(granted, now)
     }
 
+    /**
+     * Parent-side answer transition. The status check and the write happen in the same
+     * [update] critical section; the caller sends a wire message only when this returns true.
+     * A repeated tap therefore cannot send a second answer or a second protection update.
+     */
+    fun answerParentRequest(
+        id: Long,
+        approve: Boolean,
+        grantedMinutes: Int? = null,
+        note: String? = null
+    ): Boolean {
+        var accepted = false
+        val cleanNote = AnswerNote.clean(note)
+        update { s ->
+            val request = s.requests.firstOrNull { it.id == id }
+            if (request == null || !request.canBeAnswered) return@update s
+            accepted = true
+            val granted = (grantedMinutes ?: request.minutes).coerceIn(TimeRequest.MIN_MINUTES, TimeRequest.MAX_MINUTES)
+            s.copy(
+                requests = s.requests.map {
+                    if (it.id != id) it
+                    else if (request.isProtectionPause) {
+                        it.copy(
+                            status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED,
+                            grantedMinutes = null,
+                            parentNote = cleanNote
+                        )
+                    } else if (approve) {
+                        it.copy(status = RequestStatus.APPROVED, grantedMinutes = granted, parentNote = cleanNote)
+                    } else {
+                        it.copy(status = RequestStatus.DENIED, parentNote = cleanNote)
+                    }
+                },
+                protectionPauseBackup = if (approve && request.isProtectionPause) {
+                    s.protectionPauseBackup ?: ProtectionPauseBackup(s.limits, s.limitsRevision)
+                } else {
+                    s.protectionPauseBackup
+                }
+            )
+        }
+        return accepted
+    }
+
     @Synchronized
     fun wipe() {
         prefs?.edit()?.clear()?.apply()
@@ -285,7 +324,8 @@ object FamilyStore {
 
     // --- JSON ---
 
-    private fun encode(s: FamilyState): JSONObject = JSONObject().apply {
+    /** Internal for the local persistence round-trip unit test; no wire or relay representation. */
+    internal fun encode(s: FamilyState): JSONObject = JSONObject().apply {
         put("onboarded", s.onboarded)
         put("role", s.role.name)
         put("childName", s.childName)
@@ -330,6 +370,12 @@ object FamilyStore {
         put("nudges", s.keyboardNudges)
         put("screen", s.screenProtectionEnabled)
         put("protection", com.childsafety.engine.sync.FamilyActions.protectionJson(s.protection))
+        // Local only: preserves the pre-pause limits and their revision across a restart.
+        s.protectionPauseBackup?.let { backup ->
+            put("protectionPauseBackup", JSONObject()
+                .put("limits", com.childsafety.engine.sync.FamilyActions.limitsJson(backup.limits, withName = false, withAllowed = true))
+                .apply { backup.limitsRevision?.let { put("limitsRevision", it) } })
+        }
         put("childApps", JSONArray().apply { s.childApps.forEach { put(JSONObject().put("p", it.packageName).put("l", it.label)) } })
         s.childProtectionRunning?.let { put("childScreen", it) }
         s.childUsageAccess?.let { put("childUsage", it) }
@@ -381,7 +427,8 @@ object FamilyStore {
         })
     }
 
-    private fun decode(o: JSONObject): FamilyState {
+    /** Internal counterpart of [encode], exercised by the persistence round-trip unit test. */
+    internal fun decode(o: JSONObject): FamilyState {
         val l = o.optJSONObject("limits") ?: JSONObject()
         val a = o.optJSONObject("agreement") ?: JSONObject()
         return FamilyState(
@@ -486,7 +533,14 @@ object FamilyStore {
                 val kind = CheckInKind.entries.firstOrNull { k -> k.name == it.optString("k") } ?: return@mapNotNull null
                 val id = it.optLong("id")
                 if (id <= 0L) null else CheckIn(id, kind, it.optLong("t"), CheckIns.cleanPlace(it.opt("p") as? String))
-            }.sortedByDescending { it.atMillis }.take(CheckIns.MAX_KEPT)
+            }.sortedByDescending { it.atMillis }.take(CheckIns.MAX_KEPT),
+            protectionPauseBackup = o.optJSONObject("protectionPauseBackup")?.let { backup ->
+                val limits = backup.optJSONObject("limits") ?: return@let null
+                ProtectionPauseBackup(
+                    com.childsafety.engine.sync.FamilyActions.parseLimits(limits),
+                    if (backup.has("limitsRevision")) backup.optLong("limitsRevision") else null
+                )
+            }
         )
     }
 

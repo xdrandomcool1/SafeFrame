@@ -77,6 +77,21 @@ public struct Limits: Codable, Hashable, Sendable {
     public var school = Schedule(startMinute: 8 * 60, endMinute: 14 * 60, enabled: false)
     public var schoolBlocked: Set<AppCategory> = Limits.defaultSchoolBlocked
 
+    /// Mirrors Android Limits.pausedForProtectionStop for heartbeat pause detection and tests.
+    public func pausedForProtectionStop() -> Limits {
+        var l = self
+        l.dailyLimitMinutes = 0
+        l.weekendLimitMinutes = Limits.sameAsWeekday
+        l.downtime.enabled = false
+        l.school.enabled = false
+        return l
+    }
+
+    /// The exact four fields cleared by an approved Android protection pause.
+    public var hasProtectionPauseShape: Bool {
+        dailyLimitMinutes == 0 && weekendLimitMinutes == Limits.sameAsWeekday && !downtime.enabled && !school.enabled
+    }
+
     public init() {}
 }
 
@@ -291,6 +306,9 @@ public struct ParentState: Codable, Hashable, Sendable {
     /// "Alvásidő most": downtime started early at this time.
     public var bedtimeFrom: Int64 = 0
     public var protection = ScreenProtection()
+    /// Local only, mirrored from Android's pause snapshot presence; never travels on the wire.
+    /// Keeps desired limits intact while the child reports the pause's deliberately zeroed values.
+    public var protectionPauseActive = false
     public var childApps: [ChildApp] = []
     /// From the heartbeat: whether the AI protection runs on the child's phone.
     public var childProtectionRunning: Bool?
@@ -340,7 +358,7 @@ public struct ParentState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case childName, limits, agreement, signals, requests, bonusMinutes, bonusDay, pauseUntil, bedtimeFrom
-        case protection, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
+        case protection, protectionPauseActive, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
         case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren, checkIns
     }
@@ -360,6 +378,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         pauseUntil = v(.pauseUntil, 0)
         bedtimeFrom = v(.bedtimeFrom, 0)
         protection = v(.protection, ScreenProtection())
+        protectionPauseActive = v(.protectionPauseActive, false)
         childApps = v(.childApps, [])
         childProtectionRunning = (try? c.decodeIfPresent(Bool.self, forKey: .childProtectionRunning)) ?? nil
         childUsageAccess = (try? c.decodeIfPresent(Bool.self, forKey: .childUsageAccess)) ?? nil

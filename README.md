@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.12-blue.svg?style=flat)](docs/changelogs/android/v3.7.12.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.13-blue.svg?style=flat)](docs/changelogs/android/v3.7.13.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#fő-funkciók)
@@ -18,11 +18,11 @@ A SafeFrame teljes egészében a telefonon futó mesterséges intelligenciával 
 - **Időkeret, kérések és widgetek:** Napi és hétvégi keret, alvásidő, iskolai idő, tiltott alkalmazáskategóriák. A gyerek kezdőképernyős widgetről is kérhet plusz időt (`+15 / +30 / +60 p`) vagy küldhet SOS-t (2 koppintás → piros „Biztos?” megerősítés → 60 mp cooldown), a szülő pedig a saját görgethető widgetéből az app megnyitása nélkül kezelheti az összes kérést, riasztást és gyorsparancsot.
 - **Kíméletes billentyűzet és SOS:** A SafeFrame billentyűzet helyben felismeri a zaklatást, gyanús közeledést, személyes adat kiadását, önbántást és káromkodást; a szülő csak a témát, időpontot és súlyosságot kapja meg, beszélgetési útmutatóval. SOS esetén a szülő telefonja Ne zavarjanak módban is hangosan jelez és térképes értesítést mutat.
 - **Több gyerek, több platform:** Egy szülői telefonon akár 8 gyerek kezelhető külön titkosítási kulccsal. Elérhető Androidra (gyerek + szülő), iPhone-ra (`SafeFrame Szülő`, SwiftUI) és Wear OS 3+ órára is.
-- **Adatvédelem alapból:** X25519 + Ed25519 + ChaCha20-Poly1305 titkosítás, fiók nélküli működés, vak relé szerver, nincs reklám vagy analitika. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
+- **Adatvédelem alapból:** X25519 + Ed25519 + ChaCha20-Poly1305 titkosítás, fiók nélküli működés, vak relé szerver, nincs reklám, harmadik féltől származó követés vagy analitika; az Android gyerekapp saját diagnosztikai telemetriája mindig bekapcsolt, és kizárólag metaadatokat küld. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
 
 ## Aktuális verziók
 
-- **Android:** `3.7.12` ([changelog](docs/changelogs/android/v3.7.12.md)) — a 3.7.4-től új aláírókulcs, korábbi verziókról újratelepítés és újrapárosítás szükséges.
+- **Android:** `3.7.13` ([changelog](docs/changelogs/android/v3.7.13.md)) — a 3.7.4-től új aláírókulcs, korábbi verziókról újratelepítés és újrapárosítás szükséges.
 - **iPhone (SafeFrame Szülő):** `1.7.2` ([changelog](docs/changelogs/ios-parent/v1.7.2.md))
 - **Vak relé szerver:** `1.18.0` · **Wear OS:** Wear OS 3+
 
@@ -90,7 +90,7 @@ SafeFrame/
 │   │   │   └── ui/                     billentyűzet rajzolás, színek, ikonok, felugrók
 │   │   ├── screens/                    Android alkalmazás képernyői és mélylink-navigáció
 │   │   │   ├── child/                  gyerek „Ma” képernyő, állapotsáv, időkérés ablakok
-│   │   │   ├── parent/                 szülő „Ma”, időkeretek, térkép, jelzések, bizonyító szoba, beállítások
+│   │   │   ├── parent/                 szülő „Ma”, időkeretek, térkép, jelzések, döntés-főkönyv, beállítások
 │   │   │   ├── setup-and-pairing/      első indítás és QR/PIN párosítás
 │   │   │   ├── components/             közös UI gombok, PIN-billentyűzet, animációk
 │   │   │   └── theme/                  erdős színpaletta, betűtípusok, ikonok, háttérképek

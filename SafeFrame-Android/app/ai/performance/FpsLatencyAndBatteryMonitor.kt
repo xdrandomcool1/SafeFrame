@@ -266,8 +266,8 @@ object PerformanceMonitor {
     @Volatile private var tilesAllowed = GridRegions.COUNT
     @Volatile private var latencyP90Ms = -1L
 
-    // Tile reuse counters of the current log window (display only: a lost update from a Proof Room
-    // photo on another thread only skews one 10 s percentage).
+    // Tile reuse counters of the current log window (display only: a lost update from another
+    // thread only skews one 10 s percentage).
     @Volatile private var windowTiles = 0
     @Volatile private var windowTilesReused = 0
 

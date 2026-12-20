@@ -1,24 +1,27 @@
 package com.childsafety.engine.ui.parent
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.QueryStats
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -54,12 +57,14 @@ import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
+import com.childsafety.engine.ui.components.rememberReduceMotion
+import com.childsafety.engine.ui.components.statusSwapTransform
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
 
-private enum class AdminPage { MAIN, SCREEN, PIN, PAIRING, TRANSPARENCY, PRIVACY, RELAY, PROOF, LEDGER, INTEGRITY, ALLOWED }
+private enum class AdminPage { MAIN, SCREEN, PIN, PAIRING, TRANSPARENCY, PRIVACY, RELAY, LEDGER, INTEGRITY, ALLOWED }
 
 /**
  * 2.17.0, child's phone: the PIN-protected area that replaced the parent tabs. The rules (limits,
@@ -68,7 +73,7 @@ private enum class AdminPage { MAIN, SCREEN, PIN, PAIRING, TRANSPARENCY, PRIVACY
  * - Android permissions and system dialogs (usage access, overlay, notifications, battery,
  *   location, keyboard, uninstall protection, screen capture, the DNS filter's VPN consent);
  * - recovery: pairing, PIN change, wiping this phone (the parent's phone may be lost);
- * - this phone's own diagnostics and the proof screens (nothing on them is uploaded);
+ * - this phone's own diagnostics, Decision Ledger and Integrity screens;
  * - one offline lever (+15 minutes), for when the parent's phone cannot reach this one;
  * - the moved settings, only while no parent app that manages them has said hello (older parent).
  * Leaving the app locks it again (AppRoot).
@@ -87,7 +92,6 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
         AdminPage.TRANSPARENCY -> { TransparencyScreen(state, backLabel = label, onBack = back); return }
         AdminPage.PRIVACY -> { PrivacyScreen(onBack = back); return }
         AdminPage.RELAY -> { RelayTransparencyScreen(onBack = back); return }
-        AdminPage.PROOF -> { ProofRoomScreen(onClose = back); return }
         AdminPage.LEDGER -> { LedgerScreen(onClose = back); return }
         AdminPage.INTEGRITY -> { IntegrityScreen(onClose = back); return }
         AdminPage.ALLOWED -> { AlwaysAllowedPicker(state, actions, onDone = back, backLabel = label); return }
@@ -150,22 +154,6 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
             )
             RowDivider()
             GroupRow(
-                title = stringResource(R.string.settings_keyboard), value = v(permissions.keyboardEnabled), icon = Icons.Outlined.Keyboard,
-                iconTint = if (!permissions.keyboardEnabled) Sf.colors.attention else null, showChevron = true,
-                onClick = actions::openKeyboardSettings
-            )
-            RowDivider()
-            GroupRow(
-                title = stringResource(R.string.perm_keyboard_default_title),
-                subtitle = stringResource(R.string.onb2_why_keyboard_default),
-                value = v(permissions.keyboardSelected),
-                icon = Icons.Outlined.Keyboard,
-                iconTint = if (!permissions.keyboardSelected) Sf.colors.attention else Sf.colors.ok,
-                showChevron = true,
-                onClick = actions::openKeyboardPicker
-            )
-            RowDivider()
-            GroupRow(
                 title = stringResource(R.string.settings_location),
                 value = when {
                     permissions.locationAlways -> stringResource(R.string.settings_location_on)
@@ -181,15 +169,36 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
             ToggleRow(
                 title = stringResource(R.string.protect_title),
                 subtitle = stringResource(R.string.settings_protect_sub),
+                icon = Icons.Outlined.AdminPanelSettings,
                 checked = permissions.uninstallProtection,
                 onCheckedChange = { on -> if (on) actions.requestUninstallProtection() else actions.disableUninstallProtection() }
             )
-            RowDivider(inset = false)
+        }
+
+        // The keyboard's rows together: enabled, the active one, and its own typing settings.
+        InsetGroup(header = stringResource(R.string.rc17_admin_keyboard_header)) {
+            GroupRow(
+                title = stringResource(R.string.settings_keyboard), value = v(permissions.keyboardEnabled), icon = Icons.Outlined.Keyboard,
+                iconTint = if (!permissions.keyboardEnabled) Sf.colors.attention else null, showChevron = true,
+                onClick = actions::openKeyboardSettings
+            )
+            RowDivider()
+            GroupRow(
+                title = stringResource(R.string.perm_keyboard_default_title),
+                subtitle = stringResource(R.string.onb2_why_keyboard_default),
+                value = v(permissions.keyboardSelected),
+                icon = Icons.Outlined.CheckCircle,
+                iconTint = if (!permissions.keyboardSelected) Sf.colors.attention else Sf.colors.ok,
+                showChevron = true,
+                onClick = actions::openKeyboardPicker
+            )
+            RowDivider()
             // 2.15.0: the keyboard's own typing settings, local to this phone (also on the keyboard's gear).
             val ctx = LocalContext.current
             GroupRow(
                 title = stringResource(R.string.settings_keyboard_prefs),
                 subtitle = stringResource(R.string.settings_keyboard_prefs_sub),
+                icon = SfIcons.Gear,
                 showChevron = true,
                 onClick = {
                     runCatching { ctx.startActivity(android.content.Intent(ctx, com.childsafety.engine.keyboard.KeyboardSettingsActivity::class.java)) }
@@ -199,12 +208,20 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
 
         // The one lever that must work without the parent's phone.
         InsetGroup(header = stringResource(R.string.rc17_admin_offline_header), footer = stringResource(R.string.rc17_admin_offline_footer)) {
-            GroupRow(
-                title = stringResource(R.string.rc17_admin_plus15),
-                subtitle = if (plusDone) stringResource(R.string.rc17_admin_plus15_done) else null,
-                icon = Icons.Outlined.Add,
-                onClick = { FamilyActions.quick(FamilyActions.Quick.PLUS_15); plusDone = true }
-            )
+            // The confirmation line unfolds in place once, so the tap's result is noticed (2.19 motion rule).
+            val reduceMotion = rememberReduceMotion()
+            AnimatedContent(
+                targetState = plusDone,
+                transitionSpec = { statusSwapTransform(reduceMotion) },
+                label = "plus15Confirmation"
+            ) { done ->
+                GroupRow(
+                    title = stringResource(R.string.rc17_admin_plus15),
+                    subtitle = if (done) stringResource(R.string.rc17_admin_plus15_done) else null,
+                    icon = SfIcons.Plus,
+                    onClick = { FamilyActions.quick(FamilyActions.Quick.PLUS_15); plusDone = true }
+                )
+            }
         }
 
         // Per-app time stays on this phone (PRIVACY.md): it is shown here, never sent.
@@ -247,13 +264,11 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
                     onCheckedChange = { on -> com.childsafety.engine.overlay.OverlayDebug.setShowConfidence(context, on); showConfidence = on }
                 )
                 RowDivider()
-                var sendDetections by remember { mutableStateOf(com.childsafety.engine.telemetry.DetectionLog.isEnabled(context)) }
-                ToggleRow(
+                GroupRow(
                     title = stringResource(R.string.settings_debug_detections),
                     subtitle = stringResource(R.string.settings_debug_detections_sub),
-                    icon = Icons.Outlined.QueryStats,
-                    checked = sendDetections,
-                    onCheckedChange = { on -> com.childsafety.engine.telemetry.DetectionLog.setEnabled(context, on); sendDetections = on }
+                    icon = Icons.Outlined.CloudUpload,
+                    value = stringResource(R.string.transparency_detection_log_always)
                 )
                 RowDivider()
                 GroupRow(
@@ -271,7 +286,7 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
             GroupRow(
                 title = stringResource(R.string.pairing_row),
                 subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),
-                icon = SfIcons.Phone,
+                icon = Icons.Outlined.Link,
                 showChevron = true,
                 onClick = { page = AdminPage.PAIRING }
             )
@@ -290,8 +305,6 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
         DiagnosticsSection(state)
 
         InsetGroup(header = stringResource(R.string.comp10_header), footer = stringResource(R.string.comp10_footer)) {
-            GroupRow(title = stringResource(R.string.comp10_proof_row), subtitle = stringResource(R.string.comp10_proof_sub), icon = Icons.Outlined.Science, showChevron = true, onClick = { page = AdminPage.PROOF })
-            RowDivider()
             GroupRow(title = stringResource(R.string.comp10_ledger_row), subtitle = stringResource(R.string.comp10_ledger_sub), icon = Icons.Outlined.GridView, showChevron = true, onClick = { page = AdminPage.LEDGER })
             RowDivider()
             GroupRow(title = stringResource(R.string.comp10_integrity_row), subtitle = stringResource(R.string.comp10_integrity_sub), icon = Icons.Outlined.VerifiedUser, showChevron = true, onClick = { page = AdminPage.INTEGRITY })
@@ -302,7 +315,7 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
             RowDivider()
             GroupRow(title = stringResource(R.string.parent28_relay_row), icon = Icons.Outlined.CloudDone, showChevron = true, onClick = { page = AdminPage.RELAY })
             RowDivider()
-            GroupRow(title = stringResource(R.string.privacy_title), icon = Icons.Outlined.PrivacyTip, showChevron = true, onClick = { page = AdminPage.PRIVACY })
+            GroupRow(title = stringResource(R.string.rc17_admin_privacy_row), icon = Icons.Outlined.PrivacyTip, showChevron = true, onClick = { page = AdminPage.PRIVACY })
         }
 
         InsetGroup {

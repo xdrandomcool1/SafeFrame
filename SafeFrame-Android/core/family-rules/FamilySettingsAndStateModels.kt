@@ -82,6 +82,18 @@ data class Limits(
     val school: Schedule = Schedule(8 * 60, 14 * 60, enabled = false),
     val schoolBlocked: Set<AppCategory> = DEFAULT_SCHOOL_BLOCKED
 ) {
+    /** The exact four fields cleared by an approved protection pause; app lists stay device-bound. */
+    fun pausedForProtectionStop(): Limits = copy(
+        dailyLimitMinutes = 0,
+        weekendLimitMinutes = SAME_AS_WEEKDAY,
+        downtime = downtime.copy(enabled = false),
+        school = school.copy(enabled = false)
+    )
+
+    /** Recognises an incidental re-send of the pause shape, not a deliberate new limits edit. */
+    fun hasProtectionPauseShape(): Boolean =
+        dailyLimitMinutes == 0 && weekendLimitMinutes == SAME_AS_WEEKDAY && !downtime.enabled && !school.enabled
+
     companion object {
         const val SAME_AS_WEEKDAY = -1
         const val MAX_LIMIT_MINUTES = 12 * 60
@@ -206,6 +218,9 @@ data class TimeRequest(
     /** Waiting for an answer and not stale. */
     fun isOpen(now: Long): Boolean = status == RequestStatus.PENDING && !isStale(now)
 
+    /** A late answer to an expired request still counts, but an answered request never answers twice. */
+    val canBeAnswered: Boolean get() = status == RequestStatus.PENDING || status == RequestStatus.EXPIRED
+
     companion object {
         const val MIN_MINUTES = 5
         const val MAX_MINUTES = 120
@@ -213,6 +228,17 @@ data class TimeRequest(
         const val EXPIRY_MS = 2 * 3_600_000L
     }
 }
+
+/**
+ * Local-only limit snapshot taken before "Leállítás"; never travels in a wire message.
+ * [limitsRevision] is the real wire revision of the desired snapshot, reported when a remote
+ * resume applies it. Null is only for a legacy local save whose revision is unknown.
+ * Protection settings are not duplicated: pausing changes only `FamilyState.protection.enabled`.
+ */
+data class ProtectionPauseBackup(
+    val limits: Limits,
+    val limitsRevision: Long? = null
+)
 
 data class FamilyState(
     val onboarded: Boolean = false,
@@ -293,8 +319,14 @@ data class FamilyState(
      * 3.7.6 ([CheckIns]). Parent phone: the child's last [CheckIns.MAX_KEPT] check-ins, newest
      * first. Child phone: the ones this phone sent (the rate limit and the widget read the newest).
      */
-    val checkIns: List<CheckIn> = emptyList()
-)
+    val checkIns: List<CheckIn> = emptyList(),
+    /** Previous limits kept locally while an approved "Leállítás" has switched protection off. */
+    val protectionPauseBackup: ProtectionPauseBackup? = null
+) {
+    /** Newest local, sent or child-confirmed limits revision; recorded when a pause snapshot is captured. */
+    val limitsRevision: Long
+        get() = maxOf(sent.limits, appliedLimitsRev, childApplied?.limits ?: 0L)
+}
 
 /**
  * One saved place on the parent's phone (2.10.1). [radiusM] is the "is here" radius; leaving needs

@@ -281,6 +281,13 @@ class PolicyEngineTest {
         left = l; top = t; right = r; bottom = b
     }
 
+    private fun assertRectFields(expected: Rect, actual: Rect) {
+        assertEquals(expected.left, actual.left)
+        assertEquals(expected.top, actual.top)
+        assertEquals(expected.right, actual.right)
+        assertEquals(expected.bottom, actual.bottom)
+    }
+
     private fun maskRegion(l: Int, t: Int, r: Int, b: Int, conf: Float = 0.8f) = ResolvedMaskRegion(
         category = SafetyCategory.NUDITY,
         action = MaskAction.MASK_SOLID_SHIELD,
@@ -607,9 +614,8 @@ class PolicyEngineTest {
     }
 
     @Test
-    fun scrollModePlacesFewerLargerShieldsWhileStillAndMotionlessRegionsKeepSmallStackedBoxes() {
+    fun motionModesKeepTheSamePreciseSmallBoxes() {
         val engine = PolicyEngine(ParentalProfile.STRICT)
-        // 8 detections: 4 in top moving cluster (y 0.06..0.24), 4 in bottom motionless half (y 0.55..0.85).
         val topMovingDets = listOf(
             DetectedObject(SafetyCategory.NUDITY, 0.80f, normRect(0.10f, 0.06f, 0.24f, 0.14f), 3),
             DetectedObject(SafetyCategory.NUDITY, 0.80f, normRect(0.28f, 0.06f, 0.42f, 0.14f), 3),
@@ -624,18 +630,13 @@ class PolicyEngineTest {
         )
         val allDets = topMovingDets + bottomStillDets
 
-        // 1) Broad scroll mode: fewer, larger merged shields (<= SCROLL_MAX_REGIONS = 6).
         val scrollDecision = engine.evaluate(
             CascadeEvaluationResult(frameSkippedDueToNoChange = false, detections = allDets, scrollMode = true),
             1080, 2400
         )
         assertFalse(scrollDecision.isFullScreenBlocked)
-        assertTrue(
-            "scroll mode should merge into fewer shields (<= ${PolicyEngine.SCROLL_MAX_REGIONS}), got ${scrollDecision.regionsToMask.size}",
-            scrollDecision.regionsToMask.size in 1..PolicyEngine.SCROLL_MAX_REGIONS && scrollDecision.regionsToMask.size < allDets.size
-        )
+        assertEquals("broad scroll keeps every precise box", 8, scrollDecision.regionsToMask.size)
 
-        // 2) Still / precision mode (modeRefined = true): ALL 8 detections stay crisp, tighter small boxes!
         val stillDecision = engine.evaluate(
             CascadeEvaluationResult(
                 frameSkippedDueToNoChange = false, detections = allDets,
@@ -645,8 +646,14 @@ class PolicyEngineTest {
         )
         assertFalse(stillDecision.isFullScreenBlocked)
         assertEquals(8, stillDecision.regionsToMask.size)
+        for (i in stillDecision.regionsToMask.indices) {
+            assertRectFields(
+                stillDecision.regionsToMask[i].screenBounds,
+                scrollDecision.regionsToMask[i].screenBounds
+            )
+        }
 
-        // Verify scroll shields actually cover larger area than tight still boxes for the same single target.
+        // The same target has exactly the same geometry; motion no longer creates a large first shield.
         val single = listOf(DetectedObject(SafetyCategory.NUDITY, 0.85f, normRect(0.35f, 0.40f, 0.50f, 0.50f), 3))
         val singleScroll = engine.evaluate(
             CascadeEvaluationResult(frameSkippedDueToNoChange = false, detections = single, scrollMode = true),
@@ -656,25 +663,20 @@ class PolicyEngineTest {
             CascadeEvaluationResult(frameSkippedDueToNoChange = false, detections = single, scrollMode = false, modeRefined = true),
             1080, 2400
         ).regionsToMask.single().screenBounds
-        val scrollArea = (singleScroll.right - singleScroll.left).toLong() * (singleScroll.bottom - singleScroll.top)
-        val stillArea = (singleStill.right - singleStill.left).toLong() * (singleStill.bottom - singleStill.top)
-        assertTrue("scroll box area ($scrollArea) must exceed tight still box area ($stillArea)", scrollArea > stillArea * 1.4)
+        assertRectFields(singleStill, singleScroll)
 
-        // 3) Localized motion ONLY in top 2 block rows (bits 0..15):
-        // top 4 detections merge into a larger moving shield, while bottom 4 motionless boxes stay 4 separate crisp plates!
-        val topTwoRowsMask = 0xFFFFL
+        // Localized video motion also keeps all eight small plates, in both halves of the screen.
         val mixedDecision = engine.evaluate(
             CascadeEvaluationResult(
                 frameSkippedDueToNoChange = false, detections = allDets,
-                scrollMode = false, movingBlockMask = topTwoRowsMask
+                scrollMode = false, movingBlockMask = 0xFFFFL
             ),
             1080, 2400
         )
         assertFalse(mixedDecision.isFullScreenBlocked)
-        val bottomPlates = mixedDecision.regionsToMask.filter { it.screenBounds.top >= 1200 }
-        val topPlates = mixedDecision.regionsToMask.filter { it.screenBounds.top < 1200 }
-        assertEquals("motionless bottom must keep all 4 precise small boxes", 4, bottomPlates.size)
-        assertTrue("moving top cluster should merge into fewer larger shields (< 4), got ${topPlates.size}", topPlates.size in 1..2)
+        assertEquals(8, mixedDecision.regionsToMask.size)
+        assertEquals(4, mixedDecision.regionsToMask.count { it.screenBounds.top >= 1200 })
+        assertEquals(4, mixedDecision.regionsToMask.count { it.screenBounds.top < 1200 })
     }
 
     @Test

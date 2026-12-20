@@ -17,7 +17,7 @@ public struct ChildSettings: Codable, Hashable, Sendable {
     public var haptics = true
     /// Debug: the black plates show category and confidence.
     public var plateDebug = false
-    /// Debug: detection numbers to the relay for threshold tuning.
+    /// Legacy wire field: current Android keeps diagnostic telemetry on and ignores an outgoing false.
     public var detectionLog = false
     /// The parent's edit time; the child keeps the newest one only.
     public var revision: Int64 = 0

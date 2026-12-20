@@ -4,7 +4,7 @@
 
 - **`develop`** — target branch for all new feature work and experiments. Open feature PRs
   against `develop`.
-- **`main`** — receives **only owner-approved releases** (currently Android `3.7.12`, versionCode 105,
+- **`main`** — receives **only owner-approved releases** (currently Android `3.7.13`, versionCode 106,
   iOS parent `1.7.3` build 18, relay `1.19.0`). Do not push directly to `main`; open a PR for owner review.
 
 ## Architecture & rules

@@ -20,13 +20,11 @@ import androidx.core.app.NotificationCompat
 import com.childsafety.engine.ChildSafetyApplication
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
-import com.childsafety.engine.family.ScanFrequency
 import com.childsafety.engine.logging.AppLogger
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.policy.PolicyEngine
-import kotlin.math.roundToInt
 
 class MediaProjectionService : Service() {
 
@@ -39,10 +37,6 @@ class MediaProjectionService : Service() {
         const val ACTION_DISMISS_TEST_STACK = "com.childsafety.engine.action.DISMISS_TEST_STACK"
         const val EXTRA_PROFILE_ID = "extra_profile_id"
         private const val NOTIFICATION_ID = 1001
-        /** 2.8.0 (idea 107): how often the ongoing notification text is refreshed. */
-        private const val NOTIFICATION_UPDATE_MS = 30_000L
-        /** Placeholder for a value the engine has not measured yet. */
-        private const val UNKNOWN_VALUE = "–"
         /** 2.8.0 (idea 95): retry delays for the reminder after a system-ended capture. */
         private val REMIND_RETRY_DELAYS_MS = longArrayOf(30_000L, 120_000L)
         /** Shared main-looper handler for the reminder retries (holds no service reference). */
@@ -215,7 +209,7 @@ class MediaProjectionService : Service() {
     }
 
     private fun startForegroundWithNotification() {
-        ChildSafetyApplication.ensureChannel(this)
+        ChildSafetyApplication.ensureServiceChannel(this)
 
         val notification = buildNotification()
 
@@ -241,64 +235,21 @@ class MediaProjectionService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        return NotificationCompat.Builder(this, ChildSafetyApplication.CHANNEL_ID)
+        // Android requires one ongoing notification while MediaProjection runs in the foreground.
+        // It is posted once on a silent MIN-importance channel and never refreshed per frame or timer.
+        return NotificationCompat.Builder(this, ChildSafetyApplication.SERVICE_CHANNEL_ID)
             .setContentTitle(getString(R.string.service_notification_title))
-            .setContentText(stateText() ?: getString(R.string.service_notification_text))
+            .setContentText(getString(R.string.service_notification_text))
             .setSmallIcon(R.drawable.ic_stat_safeframe)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
-
-    /**
-     * 2.8.0 (idea 107): the ongoing notification says what the engine is actually doing: how often
-     * the parent asked it to look, how many tiles the last analysed frame used (and how many the
-     * thermal guard allows) and the battery temperature. Null until the first frame is measured, so
-     * the plain text shows meanwhile.
-     */
-    private fun stateText(): String? {
-        val metrics = PerformanceMonitor.metrics.value
-        if (metrics.tilesUsed <= 0 && metrics.batteryTempC <= 0f) return null
-        val frequency = com.childsafety.engine.family.FamilyStore.state.value.protection.frequency
-        // The same labels the parent picked on the AI protection screen (strings.xml).
-        val frequencyLabel = getString(
-            when (frequency) {
-                ScanFrequency.REALTIME -> R.string.ai_freq_realtime
-                ScanFrequency.BALANCED -> R.string.ai_freq_balanced
-                ScanFrequency.SAVER -> R.string.ai_freq_saver
-                ScanFrequency.LOW -> R.string.ai_freq_low
-            }
-        )
-        val tiles = if (metrics.tilesUsed > 0) "${metrics.tilesUsed}/${metrics.tilesAllowed}" else UNKNOWN_VALUE
-        val temperature = if (metrics.batteryTempC > 0f) "${metrics.batteryTempC.roundToInt()} °C" else UNKNOWN_VALUE
-        return getString(R.string.service_notification_state, frequencyLabel, tiles, temperature)
-    }
-
-    /**
-     * Refreshes the notification text at most every [NOTIFICATION_UPDATE_MS] on the capture
-     * background thread. Never per frame: the metrics snapshot changes every minute at most.
-     */
-    private val notificationUpdater = object : Runnable {
-        override fun run() {
-            if (!notificationUpdatesActive) return
-            try {
-                androidx.core.app.NotificationManagerCompat.from(this@MediaProjectionService)
-                    .notify(NOTIFICATION_ID, buildNotification())
-            } catch (e: Exception) {
-                // No notification permission: the foreground notification is already up.
-            }
-            // Re-posts only while the capture is still up, so a stopped service leaves no timer.
-            if (notificationUpdatesActive) backgroundHandler?.postDelayed(this, NOTIFICATION_UPDATE_MS)
-        }
-    }
-
-    // Set false in stopCapture() before the background thread is quit, so an update already
-    // running cannot schedule itself again onto a dead handler.
-    @Volatile
-    private var notificationUpdatesActive = false
 
     private fun startCapture(resultCode: Int, resultData: Intent) {
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -398,11 +349,8 @@ class MediaProjectionService : Service() {
             handler
         )
 
-        // Wake lock and the periodic notification refresh follow the screen: both only make sense
-        // while the phone is in use (the screen receiver handles the transitions).
+        // The wake lock follows the screen; the mandatory service notification is not re-posted.
         acquireWakeLock()
-        notificationUpdatesActive = true
-        handler.postDelayed(notificationUpdater, NOTIFICATION_UPDATE_MS)
     }
 
     private val mainHandler = Handler(android.os.Looper.getMainLooper())
@@ -450,11 +398,6 @@ class MediaProjectionService : Service() {
     }
 
     private fun stopCapture() {
-        // The notification refresher and the wake lock die with the capture (they are tied to it).
-        notificationUpdatesActive = false
-        try {
-            backgroundHandler?.removeCallbacks(notificationUpdater)
-        } catch (e: Exception) {}
         releaseWakeLock()
 
         try {

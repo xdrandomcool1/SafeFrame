@@ -1,0 +1,19 @@
+Google "G" logo (sf_ic_google_g.xml)
+
+The Google "G" logo is a trademark of Google LLC.
+Source: Google Brand Resource Center / Google Identity branding guidelines
+        https://developers.google.com/identity/branding-guidelines
+        https://developers.google.com/identity/gsi/web/guides/resources
+
+The vector paths and brand colors (Blue #4285F4, Green #34A853,
+Yellow #FBBC05, Red #EA4335) are the official Google "G" icon distributed
+for use in "Sign in with Google" integrations.
+
+Use in this app: the logo appears only on the optional parent-only
+Google account backup/restore button, to identify the Google sign-in
+method. It is shown at its native aspect ratio with clear space around
+it, in the official four-color form, unmodified and undistorted.
+
+This use does not imply Google endorses SafeFrame. Google is a trademark
+of Google LLC. SafeFrame is not affiliated with, sponsored, or endorsed
+by Google.

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google account backup/restore — parent-only, optional.
+  This is NOT a SafeFrame account and NOT a child account.
+  It lets a parent restore the family keys on a new phone.
+  Kept in a dedicated file to avoid conflicts with the general strings.xml.
+-->
+<resources>
+    <!-- Settings → Account section header and explainer -->
+    <string name="google_account_header">Backup with Google</string>
+    <string name="google_account_badges">Optional · Parent phone only</string>
+    <string name="google_account_explainer">SafeFrame works without a Google account. If you turn this on, you can restore your family on a new phone with this Google account and a restore code — no pairing again. This is not a SafeFrame account and not your child\'s account. The server only sees an encrypted backup, never the code.</string>
+
+    <!-- Sign-in row (not yet signed in) -->
+    <string name="google_sign_in_title">Turn on with Google</string>
+    <string name="google_sign_in_cta">Continue with Google</string>
+    <string name="google_sign_in_sub">Google\'s account picker opens. Then you get a code to write down.</string>
+
+    <!-- Signed-in state -->
+    <string name="google_backup_on">Backup is on</string>
+    <string name="google_new_code">New restore code</string>
+    <string name="google_sign_out">Sign out and delete backup</string>
+
+    <!-- Restore code screen -->
+    <string name="google_code_title">Restore code</string>
+    <string name="google_code_body">Write down this 12-character code and keep it safe. On a new phone you\'ll enter it after signing in with Google. If you lose it, SafeFrame cannot give it back.</string>
+
+    <!-- Errors -->
+    <string name="google_err_no_account">No Google account on this phone. Add one in the phone\'s Settings first.</string>
+    <string name="google_err_code_wrong">This code doesn\'t open the backup. Check the characters and try again.</string>
+    <string name="google_err_disabled">Google sign-in is not turned on on the SafeFrame server.</string>
+    <string name="google_err_failed">Google sign-in didn\'t work. Try again.</string>
+
+    <!-- Onboarding: restore entry point -->
+    <string name="google_restore_entry">Restore from old phone</string>
+
+    <!-- Restore screen -->
+    <string name="google_restore_title">Restore your family</string>
+    <string name="google_restore_intro">If you turned on Google backup on your old phone, you can bring your family back here. You need two things: the same Google account and the 12-character restore code.</string>
+    <string name="google_restore_step1_title">1. Choose your Google account</string>
+    <string name="google_restore_step1_body">Use the same Google account you turned the backup on with on your old phone.</string>
+    <string name="google_restore_none">There\'s no backup for this Google account. If you haven\'t turned on backup on your old phone yet, set up this phone as new.</string>
+    <string name="google_restore_step2_title">2. Enter the restore code</string>
+    <string name="google_restore_step2_body">The 12-character code you got on your old phone when you turned on backup.</string>
+    <string name="google_restore_cta">Restore family</string>
+    <string name="google_restore_cancel">Cancel, set up as new</string>
+
+    <!-- Accessibility -->
+    <string name="google_logo_content_desc">Google</string>
+    <string name="google_sign_in_button_desc">Continue with Google. Google\'s account picker will open.</string>
+</resources>

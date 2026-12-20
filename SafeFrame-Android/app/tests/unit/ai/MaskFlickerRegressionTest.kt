@@ -107,6 +107,12 @@ class MaskFlickerRegressionTest {
         assertTrue(PlateSettle.expireNow(true, 100L, 100L, 350L))
         assertFalse(PlateSettle.expireNow(false, 400L, 100L, 350L))
         assertTrue(PlateSettle.expireNow(false, 451L, 100L, 350L))
+
+        // Measured scroll and continuous video are not hard cuts; a genuine first page cut is.
+        assertFalse(PlateSettle.hardOverlayCut(contentSceneCut = true, translated = true, continuousCut = false))
+        assertFalse(PlateSettle.hardOverlayCut(contentSceneCut = true, translated = false, continuousCut = true))
+        assertTrue(PlateSettle.hardOverlayCut(contentSceneCut = true, translated = false, continuousCut = false))
+        assertFalse(PlateSettle.hardOverlayCut(contentSceneCut = false, translated = false, continuousCut = false))
     }
 
     /**

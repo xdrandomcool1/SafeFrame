@@ -4,7 +4,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.CascadeEvaluationResult
-import com.childsafety.engine.ai.ChangeDetector
 import com.childsafety.engine.ai.CoordinateTransformer
 import com.childsafety.engine.ai.DetectedObject
 import com.childsafety.engine.nativebridge.SafeFrameNative
@@ -158,19 +157,6 @@ class PolicyEngine(
          */
         const val MERGE_GAP_SHARE = 0.012f
 
-        /** 3.5.8: scroll/motion mode caps plates to fewer, larger merged shields for rapid coverage. */
-        const val SCROLL_MAX_REGIONS = 6
-        /** 3.6.3: generous merge gap (~92 px on 1080p) to fuse adjacent boxes while scrolling or watching video. */
-        const val SCROLL_MERGE_GAP_SHARE = 0.085f
-        /** 3.6.3: minimum extra pixel edge cushion added to moving/video shields. */
-        const val SCROLL_EXTRA_PADDING_PX = 24
-        /** 3.5.8: slightly higher union cap while scrolling so big shields don't trigger full-screen cover needlessly. */
-        const val SCROLL_DENSE_COVERAGE = 0.72f
-
-        /**
-         * 3.5.8: generous motion/scroll padding (wider vertically along scroll travel so fast-moving
-         * explicit content cannot slip out from under a plate between frames).
-         */
         /**
          * 3.6.2: [leadY] (frame-normalized, + = down) in display pixels, through [mapping] when
          * the screen is a band of the frame. Pure.
@@ -192,9 +178,6 @@ class PolicyEngine(
             }
             return region.copy(screenBounds = grown)
         }
-
-        fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.32f).coerceIn(0.045f, 0.12f)
-        fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.38f).coerceIn(0.055f, 0.15f)
 
         /** Shared once, instead of a new comparator chain on every analysed frame. */
         private val REGION_ORDER = compareBy<ResolvedMaskRegion>(
@@ -342,10 +325,9 @@ class PolicyEngine(
         if (hasActiveDetections) {
             lastMaskTimestamp = now
 
-            // 3.5.8: split detections into motionless (precise small stacked boxes, up to 28) vs
-            // scrolling/locally moving (fewer, larger merged protective shields, up to 6).
+            // Precise small stacked boxes in every motion mode (up to 28). Motion must not turn
+            // the first analysis into one large shield that later shrinks into small plates.
             val stillCandidates = mutableListOf<ResolvedMaskRegion>()
-            val movingCandidates = mutableListOf<ResolvedMaskRegion>()
             var triggerCategory: SafetyCategory? = null
             var maxConfidence = 0f
 
@@ -376,25 +358,13 @@ class PolicyEngine(
                 }
                 val boxW = (box.right - box.left).coerceAtLeast(0f)
                 val boxH = (box.bottom - box.top).coerceAtLeast(0f)
-                val boxMoving = evaluation.scrollMode || ChangeDetector.isRegionMoving(
-                    evaluation.movingBlockMask, frameBox.left, frameBox.top, frameBox.right, frameBox.bottom
-                )
-                val padX: Float
-                val padY: Float
-                val extraPx: Int
-                if (boxMoving) {
-                    padX = scrollPadX(boxW)
-                    padY = scrollPadY(boxH)
-                    extraPx = maxOf(rule.paddingPx, SCROLL_EXTRA_PADDING_PX)
-                } else {
-                    val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
-                    val share = paddingShare(detection.classId, nudity)
-                    val minPad = paddingMin(detection.classId, nudity)
-                    val maxPad = paddingMax(detection.classId, nudity)
-                    padX = (boxW * share).coerceIn(minPad, maxPad)
-                    padY = (boxH * share).coerceIn(minPad, maxPad)
-                    extraPx = rule.paddingPx
-                }
+                val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
+                val share = paddingShare(detection.classId, nudity)
+                val minPad = paddingMin(detection.classId, nudity)
+                val maxPad = paddingMax(detection.classId, nudity)
+                val padX = (boxW * share).coerceIn(minPad, maxPad)
+                val padY = (boxH * share).coerceIn(minPad, maxPad)
+                val extraPx = rule.paddingPx
                 val expandedBox = expandedBoxScratch.apply {
                     left = (box.left - padX).coerceIn(0f, 1f)
                     top = (box.top - padY).coerceIn(0f, 1f)
@@ -418,7 +388,7 @@ class PolicyEngine(
                     skin = detection.skin,
                     threshold = detection.threshold
                 )
-                if (boxMoving) movingCandidates.add(resolved) else stillCandidates.add(resolved)
+                stillCandidates.add(resolved)
             }
 
             val screenArea = screenWidth.toLong() * screenHeight
@@ -476,31 +446,13 @@ class PolicyEngine(
                 }
             }
 
-            // 2) Scrolling / locally moving regions: fewer, larger merged protective shields (max 6).
-            val movingFinal = if (movingCandidates.isEmpty()) {
-                emptyList()
-            } else {
-                movingCandidates.sortWith(REGION_ORDER)
-                MaskMerge.merge(
-                    regions = movingCandidates,
-                    maxRegions = SCROLL_MAX_REGIONS,
-                    gapPx = (minOf(screenWidth, screenHeight) * SCROLL_MERGE_GAP_SHARE).toInt(),
-                    screenArea = cappedScreenArea
-                )
-            }
+            val finalRegions = stillFinal
 
-            val finalRegions = when {
-                movingFinal.isEmpty() -> stillFinal
-                stillFinal.isEmpty() -> movingFinal
-                else -> (stillFinal + movingFinal).sortedWith(REGION_ORDER)
-            }
-
-            // True union coverage (never double-counts stacked plates): switch to one full-screen
-            // cover only when the actual covered display area exceeds 65 % (72 % during scroll).
+            // True union coverage (never double-counts stacked plates): one full-screen cover only
+            // when the precise boxes themselves cover more than 65 % of the display.
             val explicit = finalRegions.any { it.category == SafetyCategory.EXPLICIT_SEXUAL }
             val unionShare = unionCoverage(finalRegions, screenWidth, screenHeight)
-            val denseThreshold = if (evaluation.scrollMode) SCROLL_DENSE_COVERAGE else 0.65f
-            val dense = (finalRegions.size >= 3 || explicit) && unionShare > denseThreshold
+            val dense = (finalRegions.size >= 3 || explicit) && unionShare > 0.65f
             if (dense) {
                 lastBlockTimestamp = now
                 val fullDecision = PolicyDecision(

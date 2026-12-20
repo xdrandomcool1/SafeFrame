@@ -576,13 +576,14 @@ class SafetyOverlayManager(private val context: Context) {
                 stableX = initialX,
                 stableY = initialY
             )
-            trackedPlates.add(tp)
-            matchedPlates.add(tp)
-
             setupPlateListeners(tp)
 
             try {
                 windowManager.addView(plate, params)
+                // Publish only a successfully attached window. A failed add stays untracked, so
+                // the next apply retries instead of refreshing an invisible plate until expiry.
+                trackedPlates.add(tp)
+                matchedPlates.add(tp)
             } catch (_: Exception) {
             }
         }

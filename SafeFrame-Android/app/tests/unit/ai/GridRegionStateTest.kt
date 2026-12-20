@@ -8,6 +8,7 @@ import com.childsafety.engine.ai.GridScheduler
 import com.childsafety.engine.ai.GridSweep
 import com.childsafety.engine.ai.LetterboxGeometry
 import com.childsafety.engine.ai.MaskRules
+import com.childsafety.engine.ai.PreciseSpatialDetector
 import com.childsafety.engine.ai.RegionBoard
 import com.childsafety.engine.ai.RegionHotScore
 import com.childsafety.engine.ai.RegionTemporal
@@ -447,19 +448,30 @@ class GridRegionStateTest {
     @Test
     fun schedulerDefaultsToThreeSquarePathAndZeroSwitchesToLegacyTiles() {
         assertEquals(DetectionTuning.SCHEDULER_GRID, DetectionTuning.DEFAULT.scheduler)
-        assertTrue(DetectionTuning.DEFAULT.usesGrid(live = true))
-        assertFalse(DetectionTuning.DEFAULT.usesGrid(live = false)) // Proof Room always uses whole-image tiles
+        assertTrue(DetectionTuning.DEFAULT.usesGrid())
         assertEquals(DetectionTuning.DEFAULT, RemoteConfig.parse(JSONObject("{}")))
         assertEquals(DetectionTuning.DEFAULT, RemoteConfig.parse(JSONObject("""{"scheduler":1}""")))
 
         val legacy = RemoteConfig.parse(JSONObject("""{"scheduler":0}"""))
         assertEquals(DetectionTuning.SCHEDULER_TILES, legacy.scheduler)
-        assertFalse(legacy.usesGrid(live = true))
+        assertFalse(legacy.usesGrid())
 
         // Invalid values clamp back to the default (3-square path).
         for (json in listOf("""{"scheduler":2}""", """{"scheduler":-1}""", """{"scheduler":"x"}""", """{"scheduler":null}""")) {
             assertEquals(json, DetectionTuning.SCHEDULER_GRID, RemoteConfig.parse(JSONObject(json)).scheduler)
         }
+    }
+
+    @Test
+    fun incomingScrollEdgeKeepsSmallSquaresAsPartners() {
+        val smallOnly = (1 shl 0) or (1 shl 5)
+        assertEquals(5, PreciseSpatialDetector.incomingEdgePartner(smallOnly, edge = 0, alternate = false))
+        assertEquals(5, PreciseSpatialDetector.incomingEdgePartner(smallOnly, edge = 0, alternate = true))
+
+        // With every region eligible, the alternating high partner is a small square, not a big shield.
+        assertEquals(GridRegions.COUNT - 1,
+            PreciseSpatialDetector.incomingEdgePartner(GridRegions.ALL_MASK, edge = 0, alternate = false))
+        assertEquals(-1, PreciseSpatialDetector.incomingEdgePartner(1 shl 0, edge = 0, alternate = true))
     }
 
     @Test

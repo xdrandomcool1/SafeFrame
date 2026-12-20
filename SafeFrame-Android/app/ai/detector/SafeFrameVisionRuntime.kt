@@ -33,8 +33,8 @@ import java.util.concurrent.locks.ReentrantLock
  * serially, so parallel tiles need parallel sessions. Each [Lane] owns its session, its
  * pinned input/output tensors and their direct buffers, and its own lock: the detector holds
  * the lock around a whole tile (pack + run + collect), so the two tiles of a frame never
- * touch one lane's buffers together and two detector instances (live capture and the Proof
- * Room) can never interleave on the same lane. The extra RAM is one more optimized session
+ * touch one lane's buffers together and two detector instances can never interleave on the
+ * same lane. The extra RAM is one more optimized session
  * (~a few tens of MB); the memoized thread count applies to both lanes.
  *
  * The shapes are fixed (1x3x320x320 in, 1x22x2100 out, GEMINI.md §3B). The detector writes the
@@ -49,8 +49,8 @@ import java.util.concurrent.locks.ReentrantLock
  * 2.13.1: every path that creates or closes a lane's session ([ensureLoaded], [invalidate],
  * [releaseIfIdle], [shutdown]) first takes BOTH lane locks in a fixed order (lane 0, then lane 1,
  * then this object's monitor), with a bounded wait. 2.13.0 closed the sessions holding only the
- * monitor, so a Proof Room detector (a second instance sharing these lanes) could be mid-run on
- * a session being closed. A detector only ever holds one lane lock at a time, so the fixed order
+ * monitor, so a second detector instance sharing these lanes could be mid-run on a session
+ * being closed. A detector only ever holds one lane lock at a time, so the fixed order
  * cannot deadlock. The ONNX Runtime calls sit behind [SessionFactory] / [LaneSession] and the
  * memo behind [MemoStore], so the lane build, memo hit/miss, the pinned-output fallback and
  * invalidate/shutdown are unit-tested on the JVM (ModelRuntimeTest).
@@ -95,8 +95,8 @@ object ModelRuntime {
         /**
          * 2.13.1: which letterbox layout the gray padding of [inputBuffer] was written for (the
          * caller's geometry object), null = unknown. The lanes are shared by every detector
-         * instance: in 2.13.0 a Proof Room photo with a different layout (or a warm-up pattern
-         * after a reload) left its pixels in the live detector's padding, because the live
+         * instance: in 2.13.0 a detector with a different layout (or a warm-up pattern after
+         * a reload) left its pixels in another detector's padding, because the live
          * detector only knew about its OWN geometry changes. See [preparePadding].
          */
         internal var paddedFor: Any? = null
@@ -197,8 +197,8 @@ object ModelRuntime {
      * its next load.
      *
      * 2.13.1: takes both lane locks (fixed order, bounded by [timeoutMs]) before closing, so no
-     * detector instance — the live one or the Proof Room's — can be mid-run on a session being
-     * closed. Returns false, closing nothing, when a lane did not become free in time; the
+     * detector instance can be mid-run on a session being closed. Returns false, closing nothing,
+     * when a lane did not become free in time; the
      * caller tries again on its next failure.
      */
     fun invalidate(context: Context?, timeoutMs: Long = LOCK_TIMEOUT_MS): Boolean =

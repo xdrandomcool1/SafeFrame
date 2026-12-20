@@ -68,10 +68,7 @@ object ChildDeviceProbe {
     fun applySettings(context: Context, settings: ChildSettings) {
         val app = context.applicationContext
         runCatching { com.childsafety.engine.overlay.OverlayDebug.setShowConfidence(app, settings.plateDebug) }
-        runCatching {
-            if (com.childsafety.engine.telemetry.DetectionLog.isEnabled(app) != settings.detectionLog) {
-                com.childsafety.engine.telemetry.DetectionLog.setEnabled(app, settings.detectionLog)
-            }
-        }
+        // Detection telemetry is always on; a remote or legacy detectionLog=false is ignored.
+        runCatching { com.childsafety.engine.telemetry.DetectionLog.init(app) }
     }
 }

@@ -11,8 +11,8 @@ fun interface LaneBody {
  * 2.13.0 submitted a capturing lambda to a fixed 2-thread pool and joined an `ArrayList<Future>`
  * without a timeout. That allocated a list, a lambda, a FutureTask and a queue node on every
  * two-tile frame (AGENTS.md: the hot path must not allocate), a stuck native run hung detect()
- * forever, and nobody ever shut the pool down, so every capture restart and every Proof Room
- * detector leaked two daemon threads. This class replaces it:
+ * forever, and nobody ever shut the pool down, so every capture restart leaked two daemon
+ * threads. This class replaces it:
  *
  *  - no per-frame allocation: the per-frame parameters live in fields of the caller's lane
  *    objects (set before [runAll]); the handoff is a counter and two flag arrays under one

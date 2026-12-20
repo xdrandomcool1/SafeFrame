@@ -51,11 +51,11 @@ data class CascadeEvaluationResult(
     val timestampMs: Long = System.currentTimeMillis(),
     /** 3.5.7: true on a fast swipe / page switch so old plates drop at once instead of lingering. */
     val sceneCut: Boolean = false,
-    /** 3.5.8: true while broadly scrolling (fewer, larger merged shields for fast max coverage). */
+    /** True while broad motion is latched; plate geometry stays precise in this mode too. */
     val scrollMode: Boolean = false,
-    /** 3.5.8: 64-bit 8x8 block mask of locally moving zones when not broadly scrolling (0L = still). */
+    /** 64-bit 8x8 block mask of locally moving zones when not broadly scrolling (0L = still). */
     val movingBlockMask: Long = 0L,
-    /** 3.5.8: true on the frame transitioning from scroll/motion big shields back to precise small boxes. */
+    /** True when the motion latch refines; this is not a scene cut and never clears precise plates. */
     val modeRefined: Boolean = false,
     /**
      * 3.6.2: the content scrolled in this frame; the plates are grown by this much (frame-normalized,

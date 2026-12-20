@@ -119,7 +119,7 @@ class LaneWorkersTest {
 
     @Test
     fun tenStartStopCyclesLeaveNoThreadsBehind() {
-        // The 2.13.0 leak: each capture restart / Proof Room detector left two pool threads.
+        // The 2.13.0 leak: each capture restart left two pool threads.
         repeat(10) {
             val w = LaneWorkers(2, "lw-cycle", LaneBody { })
             assertEquals(LaneWorkers.OK, w.runAll(2, 1_000))

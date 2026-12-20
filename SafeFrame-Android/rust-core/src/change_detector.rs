@@ -278,10 +278,11 @@ impl NativeChangeDetector {
                 last_score: 100.0,
                 last_frame_changed_strongly: true,
                 last_frame_blank: (max_luma - min_luma) <= BLANK_LUMA_SPREAD,
-                last_changed_share: 1.0,
-                last_strong_changed_share: 1.0,
-                last_strong_changed_rows: BLOCK_ROWS as i32,
-                last_strong_block_mask: -1,
+                // A full first scan is required, but without a baseline it is not motion/cut.
+                last_changed_share: 0.0,
+                last_strong_changed_share: 0.0,
+                last_strong_changed_rows: 0,
+                last_strong_block_mask: 0,
                 consecutive_static_frames: 0,
             };
             return self.state;
