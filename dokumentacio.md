@@ -1,7 +1,7 @@
 # SafeFrame — Funkció- és frissítési napló
 
 > SafeFrame (xdrandomcool1/SafeFrame, origin/main)  
-> Osszes commit: 374 (merge-ek nelkul: 322) | 2026-09-29 - 2026-12-20
+> Osszes commit: 376 (merge-ek nelkul: 324) | 2026-09-29 - 2026-12-20
 
 ## ANDROID - AI & FELISMERO MOTOR (60)
 
@@ -165,6 +165,7 @@
 2026-12-20 10:54 | 07139da | feat(android): keyboard finalization step, QR preview fix, and parent avatar child menu (3.7.11)
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
+2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
 ```
 
 ## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (17)
@@ -281,6 +282,7 @@
 2026-12-13 20:37 | f0600c5 | refactor(android/screens): group child, parent, setup, components and theme under app/screens
 2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
+2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
 ```
 
 ## ANDROID - SZULO: SZINKRON & ERTESITESEK (23)
@@ -383,7 +385,7 @@
 2026-12-18 21:18 | 2acc373 | docs: bring agent docs and READMEs up to Android 3.7.4 / iOS parent 1.7.1
 ```
 
-## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (63)
+## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (64)
 
 ```text
 2026-09-30 15:52 | 9148323 | feat: unified single-file session logging per launch with async queue and export (v0.0.5)
@@ -449,6 +451,7 @@
 2026-12-20 10:54 | 07139da | feat(android): keyboard finalization step, QR preview fix, and parent avatar child menu (3.7.11)
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
+2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
 ```
 
 ## WEAR OS (OKOSORA) (14)
@@ -470,7 +473,7 @@
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
 ```
 
-## IOS SZULOI APP (SafeFrame-iOS-Parent) (28)
+## IOS SZULOI APP (SafeFrame-iOS-Parent) (29)
 
 ```text
 2026-11-01 16:07 | 2128d9e | feat: new setup flow, two app icons, haptics, uninstall protection (Android 1.2.0, iOS 1.1.0)
@@ -501,6 +504,7 @@
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
 2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
+2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
 ```
 
 ## IOS & WATCHOS - KORABBI GYEREK+SZULO APP (SafeFrame-iOS, eltavolitva) (18)
@@ -586,7 +590,7 @@
 2026-12-18 22:16 | a1113ff | fix(relay-deploy): default to node pve, stop early on the wrong node
 ```
 
-## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (104)
+## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (105)
 
 ```text
 2026-09-29 14:59 | 0e4c2c8 | Initial commit
@@ -693,4 +697,5 @@
 2026-12-20 06:55 | 68d7a2f | fix(text-safety): restore the Rust lexicon parts lost in 64b93db
 2026-12-20 09:44 | 7c00e0b | chore(gitignore): never track the private safeframe skill pack (live secrets)
 2026-12-20 09:45 | 3afb5fc | chore(gitignore): ignore agent scratch dirs and root simulator screenshots
+2026-12-20 11:57 | e8ca998 | docs: update dokumentacio.md, README, and v3.7.11 changelog from latest commits
 ```
