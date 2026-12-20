@@ -14,6 +14,7 @@ import com.childsafety.engine.ai.RegionBoard
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.ai.ScrollEstimator
 import com.childsafety.engine.ai.ScrollMotion
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.PolicyEngine
 import com.childsafety.engine.policy.ResolvedMaskRegion
@@ -103,6 +104,10 @@ class ScrollAndVideoMotionTest {
 
     @Test
     fun plateMemoryHoldsMovedBoxesOnlyWhileBlackAndNotTooLong() {
+        // The 4.0.1 PLATE_LAG grace below is steady-flag-ON behavior: inject it explicitly.
+        val previous = SteadyPlateTuning.current
+        SteadyPlateTuning.current = SteadyPlateTuning.ALL_ON
+        try {
         val m = PlateMemory()
         val black = { _: RectF -> 1f }
         m.merge(listOf(det(0.4f, 0.5f)), 0, sceneCut = false, blackShare = black)
@@ -111,11 +116,14 @@ class ScrollAndVideoMotionTest {
         m.markMoved()
         assertEquals(0, m.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, blackShare = black).size)
         // Moved, but no plate over the new place: held only while the plate may still be on its way
-        // there (4.0.1), then not.
+        // there (4.0.1, steady ON), then not.
         m.merge(listOf(det(0.4f, 0.5f)), 10_000, sceneCut = false, blackShare = black)
         m.shift(-0.1f)
         assertEquals(1, m.merge(emptyList(), 10_100, sceneCut = false, blackShare = { 0f }).size)
         assertEquals(0, m.merge(emptyList(), 10_100 + PlateMemory.PLATE_LAG_MS, sceneCut = false, blackShare = { 0f }).size)
+        } finally {
+            SteadyPlateTuning.current = previous
+        }
     }
 
     @Test

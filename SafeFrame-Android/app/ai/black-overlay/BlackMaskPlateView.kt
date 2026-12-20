@@ -14,14 +14,17 @@ import android.view.WindowManager
 import com.childsafety.engine.MainActivity
 import com.childsafety.engine.R
 import com.childsafety.engine.ai.PreciseSpatialDetector
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.telemetry.FalseMask
 import kotlin.math.abs
 
 /**
  * Privacy mask overlay plate: 100% opaque, zero transparency, a solid rectangle completely blocking
- * unwanted content. Since 4.0.1 it is a night sky with a sleeping moon ([PlateArt]) instead of plain
- * black; it must stay near-black to the capture, see there.
+ * unwanted content. Rendering follows [SteadyPlateTuning.friendlyArtEnabled] (local/test-only,
+ * default OFF): OFF = the legacy 8d0900d solid black plate with the quiet gray "SafeFrame" mark;
+ * ON = the 4.0.1 night sky with a sleeping moon ([PlateArt]), which must stay near-black to the
+ * capture (see there).
  *
  * 2.8.0: a long press opens a small bubble on the plate itself (no extra window) with what was
  * hidden ("BREAST · 62%"), a "Mozgatás" drag handle and "Ez téves" for a wrong mask. The plate
@@ -42,9 +45,9 @@ class MaskPlateView(context: Context) : View(context) {
     var onDragEnd: (() -> Unit)? = null
 
     init {
-        // 100% solid background at the View level. A plate too small for the drawing skips onDraw
-        // entirely (one opaque pass); the others draw once per size change, nothing is animated.
-        setBackgroundColor(PlateArt.NIGHT)
+        // 100% solid background at the View level, following the friendly-art flag (default OFF =
+        // legacy black). onSizeChanged re-applies it so a test-time flag flip re-renders correctly.
+        setBackgroundColor(if (friendlyArtOn()) PlateArt.NIGHT else Color.BLACK)
         setWillNotDraw(true)
         alpha = 1.0f
         OverlayDebug.register(this)
@@ -69,9 +72,26 @@ class MaskPlateView(context: Context) : View(context) {
         }.also { labelPaintValue = it }
     private var label: String? = null
 
-    // 4.0.1: the sleeping moon, with "SafeFrame vigyáz rád" where it fits, so the child knows what
-    // covers the picture (and that it is not a broken app). Replaces the gray 2.7.0 "SafeFrame".
+    // 2.7.0 legacy (friendly art OFF, the default): a quiet "SafeFrame" in dark gray on plates big
+    // enough for it, so the child knows what covers the picture (and that it is not a broken app).
+    // Near black, so the plate stays a plate.
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x2E, 0x2E, 0x33)
+        textSize = 11f * resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+        letterSpacing = 0.08f
+    }
+    private var markFontMetrics: Paint.FontMetrics? = null
+    private val markText = context.getString(R.string.app_name)
+    private var showMark = false
+
+    // 4.0.1 (friendly art ON only): the sleeping moon, with "SafeFrame vigyáz rád" where it fits.
+    // Replaces the gray 2.7.0 "SafeFrame" mark when the flag is on.
     private val art = PlateArt(context)
+
+    /** Friendly artwork only via explicit local/test injection ([SteadyPlateTuning]), never remote. */
+    private fun friendlyArtOn(): Boolean = SteadyPlateTuning.current.friendlyArtEnabled
 
     // 2.8.0 (idea 108): a plate that covers most of the screen carries a coral line on its top
     // edge, so the child can tell it is SafeFrame and not a broken app. Static, no animation.
@@ -170,7 +190,11 @@ class MaskPlateView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        art.layout(w, h)
+        val artOn = friendlyArtOn()
+        setBackgroundColor(if (artOn) PlateArt.NIGHT else Color.BLACK)
+        if (artOn) art.layout(w, h)
+        // Legacy mark sizing (friendly art OFF); the art tier decides itself when ON.
+        showMark = !artOn && w >= MARK_MIN_WIDTH_DP * density && h >= MARK_MIN_HEIGHT_DP * density
         val metrics = resources.displayMetrics
         val screenArea = metrics.widthPixels.toLong() * metrics.heightPixels
         val large = screenArea > 0 && w.toLong() * h * 100 >= screenArea * LARGE_PLATE_PERCENT
@@ -181,7 +205,8 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     private fun updateWillNotDraw() {
-        setWillNotDraw(label == null && art.tier == PlateArt.PLAIN && !showCoral && !sheetVisible)
+        val clean = if (friendlyArtOn()) art.tier == PlateArt.PLAIN else !showMark
+        setWillNotDraw(label == null && clean && !showCoral && !sheetVisible)
     }
 
     /**
@@ -221,8 +246,12 @@ class MaskPlateView(context: Context) : View(context) {
             val text = label
             if (text != null) {
                 canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
-            } else {
+            } else if (friendlyArtOn()) {
                 art.draw(canvas)
+            } else if (showMark) {
+                // Legacy (8d0900d, friendly art OFF): the quiet gray "SafeFrame" mark.
+                val fm = markFontMetrics ?: markPaint.fontMetrics.also { markFontMetrics = it }
+                canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
             }
         }
         if (showCoral) {
@@ -395,6 +424,10 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     private companion object {
+        /** 2.7.0 legacy mark (friendly art OFF): only on plates at least this big. */
+        const val MARK_MIN_WIDTH_DP = 140
+        const val MARK_MIN_HEIGHT_DP = 56
+
         /** 2.8.0: a plate over this share of the screen gets the coral line (idea 108). */
         const val LARGE_PLATE_PERCENT = 40L
         const val CORAL_HEIGHT_DP = 2f
