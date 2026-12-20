@@ -73,3 +73,8 @@ SafeFrame-Android/rust-core/target/
 # Private project skill pack with LIVE secrets (owner's, synced from ~/.claude/skills/safeframe).
 # Never commit credentials: this directory must stay untracked. 2026-12-20.
 /safeframe.skill, secrets/
+
+# Agent session scratch at the repo root (other agents' worktrees) and root-level
+# simulator screenshots: never committed, same rule as .agents/ above. 2026-12-20.
+.claude/
+/Simulator Screenshot*.png
