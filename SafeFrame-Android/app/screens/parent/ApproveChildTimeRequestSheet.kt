@@ -45,6 +45,8 @@ import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.TimeRequest
+import com.childsafety.engine.ui.AppActions
+import com.childsafety.engine.ui.PinCheck
 import com.childsafety.engine.ui.child.GlassSheet
 import com.childsafety.engine.ui.child.MinuteChips
 import com.childsafety.engine.ui.child.MinuteStepper
@@ -52,7 +54,10 @@ import com.childsafety.engine.ui.child.reasonLabel
 import com.childsafety.engine.ui.components.Avatar
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.GlassChip
+import com.childsafety.engine.ui.components.PIN_LENGTH
+import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
+import kotlinx.coroutines.launch
 import com.childsafety.engine.ui.formatClock
 import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.formatSignalTime
@@ -65,10 +70,26 @@ import com.childsafety.engine.ui.theme.SfPalette
  * approve as asked, approve a different amount, or decline.
  */
 @Composable
-fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: Int, state: FamilyState, onDismiss: () -> Unit) {
+fun ApproveRequestSheet(
+    request: TimeRequest,
+    childName: String,
+    usedMinutes: Int,
+    state: FamilyState,
+    actions: AppActions,
+    onDismiss: () -> Unit
+) {
     var granted by rememberSaveable(request.id) { mutableIntStateOf(request.minutes) }
     // 3.7.6: "Most nem" first offers a short note for the child; sending without one is one tap.
     var declining by rememberSaveable(request.id) { androidx.compose.runtime.mutableStateOf(false) }
+    // 3.7.11: approving "Leállítás" requires the parent PIN before turning off all protections.
+    var confirmingPin by remember(request.id) { androidx.compose.runtime.mutableStateOf(false) }
+    var pin by remember(request.id) { androidx.compose.runtime.mutableStateOf("") }
+    var pinError by remember(request.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var pinErrors by remember(request.id) { mutableIntStateOf(0) }
+    var checkingPin by remember(request.id) { androidx.compose.runtime.mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pinWrongText = stringResource(R.string.pin_wrong)
+    val pinLockedFormat = stringResource(R.string.pin_locked)
     val haptics = com.childsafety.engine.ui.rememberHaptics()
     // 2.16: after "Mehet" the sheet shows the success moment (ring, check, sand, the minutes) for
     // about a second before it closes. The answer is already sent when it starts.
@@ -107,6 +128,54 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
             return@GlassSheet
         }
         if (request.isProtectionPause) {
+            if (confirmingPin) {
+                PinPad(
+                    title = stringResource(R.string.pin_enter),
+                    entered = pin,
+                    message = pinError,
+                    messageIsError = pinError != null,
+                    errorCount = pinErrors,
+                    enabled = !checkingPin,
+                    onChange = { value ->
+                        pin = value
+                        pinError = null
+                        if (value.length == PIN_LENGTH) {
+                            checkingPin = true
+                            scope.launch {
+                                when (val res = actions.checkPin(value)) {
+                                    PinCheck.Ok -> {
+                                        pin = ""
+                                        confirmingPin = false
+                                        FamilyActions.answer(request.id, approve = true)
+                                        haptics.success()
+                                        approved = true
+                                    }
+                                    PinCheck.Wrong -> {
+                                        pin = ""
+                                        pinErrors++
+                                        pinError = pinWrongText
+                                        haptics.reject()
+                                    }
+                                    is PinCheck.Locked -> {
+                                        pin = ""
+                                        pinErrors++
+                                        pinError = String.format(pinLockedFormat, res.seconds)
+                                        haptics.reject()
+                                    }
+                                }
+                                checkingPin = false
+                            }
+                        }
+                    }
+                )
+                Spacer(Modifier.height(12.dp))
+                CapsuleButton(
+                    stringResource(R.string.action_cancel),
+                    onClick = { confirmingPin = false; pin = ""; pinError = null },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                return@GlassSheet
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(childName.take(1).uppercase())
                 Spacer(Modifier.width(14.dp))
@@ -142,9 +211,9 @@ fun ApproveRequestSheet(request: TimeRequest, childName: String, usedMinutes: In
             }
             Spacer(Modifier.height(20.dp))
             PrimaryButton(stringResource(R.string.pause_request_approve_cta), icon = Icons.Outlined.Check, onClick = {
-                FamilyActions.answer(request.id, approve = true)
-                haptics.success()
-                approved = true
+                confirmingPin = true
+                pin = ""
+                pinError = null
             })
             Spacer(Modifier.height(12.dp))
             CapsuleButton(stringResource(R.string.request_deny), onClick = { declining = true }, modifier = Modifier.fillMaxWidth(), height = 56.dp)

@@ -192,7 +192,7 @@ private fun TodayHome(
     var choosingPause by remember { mutableStateOf(false) }
     val reduce = rememberReduceMotion()
     val online = rememberOnline()
-    answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state) { answering = null } }
+    answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state, actions) { answering = null } }
     if (choosingPause) PauseChooser(state, onDismiss = { choosingPause = false })
 
     Page(
@@ -658,7 +658,11 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
             )
             CapsuleButton(
                 stringResource(if (request.isProtectionPause) R.string.pause_request_approve_short else R.string.request_approve),
-                onClick = { FamilyActions.answer(request.id, approve = true) },
+                onClick = {
+                    // 3.7.11: approving "Leállítás" requires PIN verification inside ApproveRequestSheet.
+                    if (request.isProtectionPause) onTap()
+                    else FamilyActions.answer(request.id, approve = true)
+                },
                 modifier = Modifier.weight(1f),
                 filled = true,
                 icon = SfIcons.Check

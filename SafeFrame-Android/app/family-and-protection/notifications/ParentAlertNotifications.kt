@@ -118,7 +118,8 @@ object SyncNotifications {
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setContentIntent(open)
                         .setAutoCancel(true)
-                        .addAction(0, context.getString(R.string.pause_request_approve_short), action(context, r.id, ACTION_APPROVE, 0, familyId))
+                        // 3.7.11: "Leállítás" opens the app so the parent verifies their PIN before turning off all protections.
+                        .addAction(0, context.getString(R.string.pause_request_approve_short), open)
                         .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
                         .extend(NotificationCompat.WearableExtender())
                         .build()

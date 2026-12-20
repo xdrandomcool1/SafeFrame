@@ -239,11 +239,23 @@ object FamilyStore {
                     else it.copy(status = if (approve) RequestStatus.APPROVED else RequestStatus.DENIED, grantedMinutes = null, parentNote = cleanNote)
                 }
                 if (approve) {
+                    // 3.7.11: "Leállítás" turns off censorship, keyboard nudges/warnings (keeping
+                    // SafeFrame Keyboard active), and all screen-time limits until the parent turns
+                    // them back on.
                     val rev = maxOf(s.protection.revision, now)
+                    val settingsRev = maxOf(s.childSettings.revision, now)
                     s.copy(
                         requests = updated,
                         protection = s.protection.copy(enabled = false, revision = rev),
-                        screenProtectionEnabled = false
+                        screenProtectionEnabled = false,
+                        keyboardNudges = false,
+                        childSettings = s.childSettings.copy(keyboardNudges = false, revision = settingsRev),
+                        limits = s.limits.copy(
+                            dailyLimitMinutes = 0,
+                            weekendLimitMinutes = Limits.SAME_AS_WEEKDAY,
+                            downtime = s.limits.downtime.copy(enabled = false),
+                            school = s.limits.school.copy(enabled = false)
+                        )
                     )
                 } else {
                     s.copy(requests = updated)
