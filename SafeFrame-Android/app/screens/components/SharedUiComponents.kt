@@ -621,15 +621,23 @@ fun PrimaryButton(
                 if (enabled) drawLine(Color.White.copy(alpha = 0.18f), Offset(size.height / 2, 0.5.dp.toPx()), Offset(size.width - size.height / 2, 0.5.dp.toPx()), 1.dp.toPx())
             }
             .clickable(interaction, androidx.compose.material.ripple.rememberRipple(color = Color.White), enabled = enabled, role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, textAlign = TextAlign.Center)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -664,15 +672,23 @@ fun CapsuleButton(
                 }
             )
             .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.tap(); onClick() }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -747,13 +763,29 @@ private fun SecondaryButtonFrame(onClick: () -> Unit, modifier: Modifier, conten
 @Composable
 private fun SecondaryLabel(text: String, icon: ImageVector?, color: Color) {
     if (icon == null) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, color = color, textAlign = TextAlign.Center)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -950,7 +982,9 @@ fun QuickTile(
             style = MaterialTheme.typography.labelMedium,
             color = SfPalette.Ink,
             textAlign = TextAlign.Center,
-            maxLines = 2
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
