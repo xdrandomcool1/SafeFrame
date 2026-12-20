@@ -48,11 +48,11 @@ enum AppTab: Hashable, CaseIterable {
 
 /// Every page that is pushed onto a tab's navigation stack.
 enum Route: String, Hashable {
-    case signals, daySummary, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account
+    case signals, daySummary, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account, sosIncidents
 
     var tab: AppTab {
         switch self {
-        case .signals, .daySummary: .today
+        case .signals, .daySummary, .sosIncidents: .today
         case .watchedApps: .protection
         case .allowedApps: .limits
         case .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
@@ -71,6 +71,7 @@ enum Route: String, Hashable {
         case .notifications: NotificationsScreen()
         case .connection: ConnectionScreen()
         case .account: AccountScreen()
+        case .sosIncidents: SosIncidentsScreen()
         }
     }
 }
@@ -129,6 +130,10 @@ struct MainTabs: View {
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil, model.canAddChild { model.addingChild = true } }
         .onChange(of: model.tab) { _, _ in Haptics.selection() }
         .onChange(of: model.openRequestId) { _, id in if id != nil { model.tab = .today; model.todayPath = [] } }
+        // 4.0 SOS 2.0: a notification tapped → open the SOS list on the Today tab.
+        .onChange(of: model.openSosIncidentId) { _, id in
+            if id != nil { model.tab = .today; model.todayPath = [.sosIncidents] }
+        }
     }
 }
 

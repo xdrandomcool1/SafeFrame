@@ -344,6 +344,9 @@ public struct ParentState: Codable, Hashable, Sendable {
     public var familyChildren = -1
     /// 1.7.2 (Android 3.7.6): the child's last check-ins, newest first (`CheckIns.maxKept`).
     public var checkIns: [CheckIn] = []
+    /// 4.0 (SOS 2.0): shared SOS incidents, newest first. Resolved ones are pruned after
+    /// `SosRules.resolvedRetentionMs`.
+    public var sosIncidents: [SosIncidentState] = []
 
     public init() {}
 
@@ -361,6 +364,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         case protection, protectionPauseActive, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
         case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren, checkIns
+        case sosIncidents
     }
 
     /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
@@ -399,6 +403,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         helloSentAt = v(.helloSentAt, 0)
         familyChildren = v(.familyChildren, -1)
         checkIns = v(.checkIns, [])
+        sosIncidents = v(.sosIncidents, [])
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

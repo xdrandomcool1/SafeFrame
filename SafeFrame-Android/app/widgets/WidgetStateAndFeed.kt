@@ -233,10 +233,13 @@ data class ParentWidgetFeed(
     val totalUnreadAlerts: Int,
     val multiChild: Boolean,
     /** 3.7.6: "Megérkeztem" / "Elindultam" of the last [ParentWidgetFeedBuilder.CHECKIN_WINDOW_MS], newest first. */
-    val checkIns: List<ParentWidgetCheckInItem> = emptyList()
+    val checkIns: List<ParentWidgetCheckInItem> = emptyList(),
+    /** 4.0 (SOS 2.0): active shared SOS incidents across all children, newest first. */
+    val sosIncidents: List<Sos2WidgetIncidentItem> = emptyList()
 ) {
     val totalOpenRequests: Int get() = openRequests.size
-    val isEmpty: Boolean get() = !sosAlarmPlaying && openRequests.isEmpty() && protectionIssues.isEmpty() && alerts.isEmpty() && checkIns.isEmpty()
+    val totalActiveSosIncidents: Int get() = sosIncidents.count { it.isActive }
+    val isEmpty: Boolean get() = !sosAlarmPlaying && openRequests.isEmpty() && protectionIssues.isEmpty() && alerts.isEmpty() && checkIns.isEmpty() && sosIncidents.isEmpty()
 }
 
 /** Pure, unit-tested builder for [ParentAlertsWidget]'s unified requests + protection + alerts feed. */
@@ -282,6 +285,9 @@ object ParentWidgetFeedBuilder {
         checkIns.sortByDescending { it.checkIn.atMillis }
         alerts.sortByDescending { it.signal.atMillis }
 
+        // 4.0 (SOS 2.0): active shared incidents across every child, newest first.
+        val sosView = Sos2WidgetStateMapper.parentView(children, defaultChildName)
+
         return ParentWidgetFeed(
             sosAlarmPlaying = sosAlarmPlaying,
             openRequests = requests,
@@ -289,7 +295,8 @@ object ParentWidgetFeedBuilder {
             alerts = alerts.take(MAX_ALERTS),
             totalUnreadAlerts = unreadTotal,
             multiChild = children.size > 1,
-            checkIns = checkIns.take(MAX_CHECKINS)
+            checkIns = checkIns.take(MAX_CHECKINS),
+            sosIncidents = sosView.activeIncidents
         )
     }
 }

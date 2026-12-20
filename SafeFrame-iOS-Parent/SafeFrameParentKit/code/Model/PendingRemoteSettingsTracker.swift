@@ -41,7 +41,11 @@ public enum Caps {
     /// 1.7.2 (Android 3.7.6): this parent shows check-ins / sends notes with an answer.
     public static let checkin = "checkin"
     public static let answerNote = "answerNote"
-    public static let all: Set<String> = [childSettings, allowedApps, appliedReport, checkin, answerNote]
+    /// 4.0: understands the SOS 2.0 shared-incident wire types (`sos_incident` … `sos_resolve`).
+    public static let sos2 = "sos2"
+    /// 4.0: accepts free-text SOS chat (default false; quick replies always work with `sos2`).
+    public static let sos2FreeText = "sos2_free_text"
+    public static let all: Set<String> = [childSettings, allowedApps, appliedReport, checkin, answerNote, sos2]
 
     /// A parent app that manages the moved settings: the child can drop its local fallback.
     public static func parentManagesChild(_ caps: Set<String>) -> Bool { caps.contains(childSettings) && caps.contains(allowedApps) }

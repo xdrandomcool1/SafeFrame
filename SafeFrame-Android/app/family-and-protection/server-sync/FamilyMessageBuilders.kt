@@ -30,6 +30,18 @@ import com.childsafety.engine.family.SafetySignal
 import com.childsafety.engine.family.Schedule
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.family.SosChatKind
+import com.childsafety.engine.family.SosChatMessage
+import com.childsafety.engine.family.SosIncident
+import com.childsafety.engine.family.SosIncidentState
+import com.childsafety.engine.family.SosIncidentStatus
+import com.childsafety.engine.family.SosLocationShare
+import com.childsafety.engine.family.SosPrimaryClaim
+import com.childsafety.engine.family.SosPrimaryClaimStatus
+import com.childsafety.engine.family.SosQuickReply
+import com.childsafety.engine.family.SosResponse
+import com.childsafety.engine.family.SosResponseEvent
+import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.family.cleanChildName
 import org.json.JSONArray
@@ -212,6 +224,279 @@ object FamilyActions {
                 }
         )
     }
+
+    // --- SOS 2.0 (4.0): shared incidents ---
+    //
+    // Additive wire types unknown to older clients (they ignore them). The legacy `sos()` above
+    // is unchanged: it still sends the ordinary `signal` envelope every parent understands.
+    // Bodies and rules mirror SafeFrameParentKit (SosIncidentModels.swift, WireCodec, ParentReducer);
+    // shared vectors in docs/test-vectors/sos2.json; docs/PAIRING_PROTOCOL.md §10.
+    //
+    // The relay excludes the sender from messagesSince, so every outgoing SOS event is applied
+    // locally first (same generated id, same authenticated local device id) and then sent — the
+    // sender's own FamilyState shows the event immediately and the wire copy is deduped by id.
+
+    /** The authenticated local device id, or null when the Keystore/identity is not ready yet. */
+    private fun localDeviceId(): String? = runCatching { FamilySync.identity.deviceId }.getOrNull()
+
+    /**
+     * Child phone: opens a shared SOS incident with dual-send — the legacy `signal` (SOS/HIGH,
+     * optional location) goes out first so older parent apps still see and announce the SOS
+     * exactly as before, then the new `sos_incident` for SOS 2.0-aware parents. Returns the
+     * incident, or null (not a child). This is the single entry point the child UI integrator
+     * calls; the legacy [sos] remains available unchanged for callers that only want the old
+     * behavior.
+     */
+    fun sosCreateIncident(location: ChildLocation? = null, now: Long = System.currentTimeMillis()): SosIncident? {
+        val s = FamilyStore.state.value
+        if (!SosRules.canCreateIncident(s.role)) return null
+        // Legacy FIRST, before requiring the local identity: a cold-start Keystore problem must
+        // never suppress the legacy emergency alarm that older parents rely on.
+        sos(location, now)
+        // The new shared incident needs the authenticated device id for createdBy; without it we
+        // skip only the SOS 2.0 incident, never the legacy signal above.
+        val me = localDeviceId() ?: return null
+        val id = java.util.UUID.randomUUID().toString()
+        val incident = SosIncident(id, createdBy = me, createdAt = now)
+        FamilyStore.update { st ->
+            if (st.sosIncidents.any { it.incident.id == id }) st
+            else st.copy(sosIncidents = SosRules.pruneIncidents(
+                listOf(SosIncidentState(incident)) + st.sosIncidents, now))
+        }
+        FamilySync.send(
+            WireMessage.SOS_INCIDENT,
+            JSONObject().put("id", id).put("createdAt", now)
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return incident
+    }
+
+    /** Child phone: resolves an active incident. Returns true when sent. */
+    fun sosResolve(incidentId: String, now: Long = System.currentTimeMillis()): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canResolveIncident(s.role)) return false
+        val me = localDeviceId() ?: return false
+        val existing = s.sosIncidents.firstOrNull { it.incident.id == incidentId } ?: return false
+        if (!existing.incident.isActive) return false
+        FamilyStore.update { st ->
+            st.copy(sosIncidents = st.sosIncidents.map {
+                if (it.incident.id != incidentId) it
+                else it.copy(incident = SosRules.resolve(it.incident, resolvedBy = me, now = now))
+            })
+        }
+        FamilySync.send(
+            WireMessage.SOS_RESOLVE,
+            JSONObject().put("incidentId", incidentId).put("resolvedAt", now)
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /** Parent phone: responds to an incident (SEEN / CAN_GO / CANNOT_GO / GOING). */
+    fun sosRespond(
+        incidentId: String, response: SosResponse, alias: String? = null,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canRespond(s.role)) return false
+        // Fail closed: unknown or inactive incident → send nothing.
+        val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
+        if (cur == null || !cur.incident.isActive) return false
+        val me = localDeviceId() ?: return false
+        val eventId = java.util.UUID.randomUUID().toString()
+        val cleanAlias = SosRules.cleanAlias(alias)
+        // Local echo first: same event id and sender id as the wire copy.
+        val event = SosResponseEvent(eventId, incidentId, me, cleanAlias, response, now)
+        val next = SosRules.applyResponse(cur.responses, event)
+        if (next != null) {
+            FamilyStore.update { st ->
+                st.copy(sosIncidents = st.sosIncidents.map {
+                    if (it.incident.id != incidentId) it else it.copy(responses = next)
+                })
+            }
+        }
+        FamilySync.send(
+            WireMessage.SOS_RESPONSE,
+            JSONObject().put("id", eventId).put("incidentId", incidentId)
+                .put("response", response.name).put("atMillis", now)
+                .apply { cleanAlias?.let { put("alias", it) } }
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /**
+     * Parent phone: claims the primary responder role. 4.0 hardening: claim-only — [supersedesId]
+     * is kept in the signature for UI source compatibility but any non-null value fails closed
+     * (returns false, sends nothing). Only the child's [sosAcceptPrimary] resolves competing claims.
+     */
+    fun sosClaimPrimary(
+        incidentId: String, alias: String? = null, supersedesId: String? = null,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canClaimPrimary(s.role)) return false
+        // 4.0: parent handoff/takeover is no longer allowed — fail closed.
+        if (supersedesId != null) return false
+        // Fail closed: unknown or inactive incident → send nothing.
+        val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
+        if (cur == null || !cur.incident.isActive) return false
+        val me = localDeviceId() ?: return false
+        val claimId = java.util.UUID.randomUUID().toString()
+        val cleanAlias = SosRules.cleanAlias(alias)
+        // Local echo first: same claim id and claimant id as the wire copy. Always PENDING.
+        val claim = SosPrimaryClaim(claimId, incidentId, me, cleanAlias, now)
+        val next = SosRules.applyPrimaryClaim(cur.primaryClaims, claim)
+        if (next != null) {
+            FamilyStore.update { st ->
+                st.copy(sosIncidents = st.sosIncidents.map {
+                    if (it.incident.id != incidentId) it else it.copy(primaryClaims = next)
+                })
+            }
+        }
+        FamilySync.send(
+            WireMessage.SOS_PRIMARY,
+            JSONObject().put("id", claimId).put("incidentId", incidentId)
+                .put("claimedAt", now)
+                .apply { cleanAlias?.let { put("alias", it) } }
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /**
+     * Child phone: accepts a pending primary claim — the only way to resolve competing claims.
+     * Checks CHILD role, own authenticated incident (createdBy == local device id), active state
+     * and PENDING claim; applies the same local transition, then sends (relay excludes sender).
+     */
+    fun sosAcceptPrimary(incidentId: String, claimId: String, now: Long = System.currentTimeMillis()): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canResolveIncident(s.role)) return false // child-only, same role gate
+        val me = localDeviceId() ?: return false
+        val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId } ?: return false
+        if (!cur.incident.isActive) return false
+        if (cur.incident.createdBy != me) return false // only the creating child may accept
+        val claim = cur.primaryClaims.firstOrNull { it.id == claimId } ?: return false
+        if (claim.status != SosPrimaryClaimStatus.PENDING) return false
+        val next = SosRules.acceptClaim(cur.primaryClaims, claimId, now) ?: return false
+        FamilyStore.update { st ->
+            st.copy(sosIncidents = st.sosIncidents.map {
+                if (it.incident.id != incidentId) it else it.copy(primaryClaims = next)
+            })
+        }
+        FamilySync.send(
+            WireMessage.SOS_PRIMARY_ACCEPT,
+            JSONObject().put("incidentId", incidentId).put("claimId", claimId).put("acceptedAt", now)
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /** Parent phone: shares this phone's position for an active incident (opt-in, expiring). */
+    fun sosShareLocation(
+        incidentId: String, latitude: Double, longitude: Double, accuracy: Double,
+        atMillis: Long, ttlMs: Long = SosLocationShare.MAX_TTL_MS,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canShareLocation(s.role)) return false
+        // Fail closed: unknown or inactive incident → send nothing.
+        val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
+        if (cur == null || !cur.incident.isActive) return false
+        val me = localDeviceId() ?: return false
+        val shareId = java.util.UUID.randomUUID().toString()
+        val expiresAt = (atMillis + ttlMs.coerceAtMost(SosLocationShare.MAX_TTL_MS)).coerceAtMost(now + SosLocationShare.MAX_TTL_MS)
+        // Fail closed: invalid or already-expired share → send nothing.
+        val share = SosLocationShare(shareId, incidentId, me, latitude, longitude, accuracy, atMillis, expiresAt)
+        if (!share.isValid() || share.isExpired(now)) return false
+        // Local echo: the parent sees their own shared position on the incident.
+        val next = SosRules.applyLocationShare(cur.locationShares, share, now, true)
+        if (next != null) {
+            FamilyStore.update { st ->
+                st.copy(sosIncidents = st.sosIncidents.map {
+                    if (it.incident.id != incidentId) it else it.copy(locationShares = next)
+                })
+            }
+        }
+        FamilySync.send(
+            WireMessage.SOS_LOCATION,
+            JSONObject().put("id", shareId).put("incidentId", incidentId)
+                .put("lat", latitude).put("lon", longitude).put("accuracy", accuracy)
+                .put("at", atMillis).put("expiresAt", expiresAt)
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /** Either role: sends an incident chat message (quick reply, or free text when allowed). */
+    fun sosChat(
+        incidentId: String, kind: SosChatKind, text: String, alias: String? = null,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        val s = FamilyStore.state.value
+        if (!SosRules.canChat(s.role)) return false
+        // Fail closed: unknown or inactive incident → send nothing.
+        val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
+        if (cur == null || !cur.incident.isActive) return false
+        val me = localDeviceId() ?: return false
+        val freeTextAllowed = Caps.SOS2_FREE_TEXT in s.parentCaps || Caps.SOS2_FREE_TEXT in s.childCaps
+        if (kind == SosChatKind.FREE_TEXT && !freeTextAllowed) return false
+        val msgId = java.util.UUID.randomUUID().toString()
+        val clean = when (kind) {
+            SosChatKind.QUICK_REPLY -> SosQuickReply.fromWire(text)?.wire ?: return false
+            SosChatKind.FREE_TEXT -> SosRules.cleanFreeText(text) ?: return false
+        }
+        val cleanAlias = SosRules.cleanAlias(alias)
+        // Local echo first: same message id and sender id as the wire copy.
+        val msg = SosChatMessage(msgId, incidentId, me, cleanAlias, kind, clean, now)
+        val next = SosRules.applyChat(cur.chat, msg, true)
+        if (next != null) {
+            FamilyStore.update { st ->
+                st.copy(sosIncidents = st.sosIncidents.map {
+                    if (it.incident.id != incidentId) it else it.copy(chat = next)
+                })
+            }
+        }
+        FamilySync.send(
+            WireMessage.SOS_CHAT,
+            JSONObject().put("id", msgId).put("incidentId", incidentId)
+                .put("kind", kind.name).put("text", clean).put("atMillis", now)
+                .apply { cleanAlias?.let { put("alias", it) } }
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    // --- SOS 2.0 wire bodies (shared with SafeFrameParentKit WireCodec) ---
+
+    fun sosIncidentJson(id: String, createdAt: Long): JSONObject =
+        JSONObject().put("id", id).put("createdAt", createdAt)
+
+    fun sosResponseJson(id: String, incidentId: String, response: SosResponse, atMillis: Long, alias: String? = null): JSONObject =
+        JSONObject().put("id", id).put("incidentId", incidentId).put("response", response.name)
+            .put("atMillis", atMillis)
+            .apply { SosRules.cleanAlias(alias)?.let { put("alias", it) } }
+
+    /** 4.0: claim-only — supersedesId is no longer emitted; kept in signature for source compat. */
+    fun sosPrimaryJson(id: String, incidentId: String, claimedAt: Long, alias: String? = null, supersedesId: String? = null): JSONObject =
+        JSONObject().put("id", id).put("incidentId", incidentId).put("claimedAt", claimedAt)
+            .apply { SosRules.cleanAlias(alias)?.let { put("alias", it) } }
+
+    /** 4.0: child-gated primary acceptance body. */
+    fun sosPrimaryAcceptJson(incidentId: String, claimId: String, acceptedAt: Long): JSONObject =
+        JSONObject().put("incidentId", incidentId).put("claimId", claimId).put("acceptedAt", acceptedAt)
+
+    fun sosLocationJson(id: String, incidentId: String, lat: Double, lon: Double, accuracy: Double, at: Long, expiresAt: Long): JSONObject =
+        JSONObject().put("id", id).put("incidentId", incidentId).put("lat", lat).put("lon", lon)
+            .put("accuracy", accuracy).put("at", at).put("expiresAt", expiresAt)
+
+    fun sosChatJson(id: String, incidentId: String, kind: SosChatKind, text: String, atMillis: Long, alias: String? = null): JSONObject =
+        JSONObject().put("id", id).put("incidentId", incidentId).put("kind", kind.name)
+            .put("text", text).put("atMillis", atMillis)
+            .apply { SosRules.cleanAlias(alias)?.let { put("alias", it) } }
+
+    fun sosResolveJson(incidentId: String, resolvedAt: Long): JSONObject =
+        JSONObject().put("incidentId", incidentId).put("resolvedAt", resolvedAt)
 
     /**
      * Child phone: the launcher apps for the parent's protection picker (package + name only).
@@ -655,6 +940,18 @@ object FamilyActions {
         data class PlacesChanged(val entered: List<Place>, val left: List<Place>) : Effect
         /** Parent phone (3.7.6): the child checked in ("Megérkeztem" / "Elindultam"); place already resolved. */
         data class NewCheckIn(val checkIn: CheckIn) : Effect
+        /** 4.0: a new shared SOS incident arrived (parent phone) or was created (child phone). */
+        data class SosIncidentOpened(val incident: SosIncident) : Effect
+        /** 4.0: a parent responded to an incident. */
+        data class SosResponseReceived(val event: SosResponseEvent) : Effect
+        /** 4.0: a primary-responder claim or handoff arrived. */
+        data class SosPrimaryClaimReceived(val claim: SosPrimaryClaim) : Effect
+        /** 4.0: a parent shared its position for an active incident (child phone). */
+        data class SosLocationReceived(val share: SosLocationShare) : Effect
+        /** 4.0: an incident chat message arrived. */
+        data class SosChatReceived(val message: SosChatMessage) : Effect
+        /** 4.0: the child resolved an incident. */
+        data class SosIncidentResolved(val incidentId: String) : Effect
         data object None : Effect
     }
 
@@ -662,6 +959,18 @@ object FamilyActions {
     fun handle(incoming: Incoming, now: Long = System.currentTimeMillis(), usage: (Int, List<Int>) -> Unit = { _, _ -> }): Effect {
         val b = incoming.message.body
         val role = FamilyStore.state.value.role
+        val wireType = incoming.message.type
+        // 4.0: sender-role enforcement. New SOS 2.0 types fail closed on a null/unknown role;
+        // legacy child-direction types are role-checked when the relay told us the role.
+        val isSosType = wireType == WireMessage.SOS_INCIDENT || wireType == WireMessage.SOS_RESPONSE ||
+            wireType == WireMessage.SOS_PRIMARY || wireType == WireMessage.SOS_PRIMARY_ACCEPT ||
+            wireType == WireMessage.SOS_LOCATION ||
+            wireType == WireMessage.SOS_CHAT || wireType == WireMessage.SOS_RESOLVE
+        if (isSosType) {
+            if (!SosRules.senderRoleAllowedForSosType(wireType, incoming.senderRole)) return Effect.None
+        } else if (!SosRules.senderRoleAllowedForLegacyType(wireType, incoming.senderRole)) {
+            return Effect.None
+        }
         var effect: Effect = Effect.None
         when (incoming.message.type) {
             WireMessage.TIME_REQUEST -> if (role == DeviceRole.PARENT) {
@@ -857,6 +1166,175 @@ object FamilyActions {
             WireMessage.APP_LIST_REQUEST -> if (role == DeviceRole.CHILD) {
                 effect = Effect.AppListRequested
             }
+            // --- SOS 2.0 (4.0): shared incidents ---
+            WireMessage.SOS_INCIDENT -> {
+                val inc = SosRules.parseIncident(
+                    b.optString("id").ifBlank { null },
+                    b.optLong("createdAt"),
+                    incoming.sender,
+                    now
+                )
+                if (inc != null && FamilyStore.state.value.sosIncidents.none { it.incident.id == inc.id }) {
+                    val state = SosIncidentState(inc)
+                    FamilyStore.update { st ->
+                        st.copy(sosIncidents = SosRules.pruneIncidents(listOf(state) + st.sosIncidents, now))
+                    }
+                    effect = Effect.SosIncidentOpened(inc)
+                }
+            }
+            WireMessage.SOS_RESPONSE -> {
+                val ev = SosRules.parseResponse(
+                    b.optString("id").ifBlank { null },
+                    b.optString("incidentId").ifBlank { null },
+                    b.optString("response").ifBlank { null },
+                    incoming.sender,
+                    b.optString("alias").ifBlank { null },
+                    b.optLong("atMillis"),
+                    now
+                )
+                if (ev != null) {
+                    val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == ev.incidentId }
+                    if (cur != null && cur.incident.isActive) {
+                        val next = SosRules.applyResponse(cur.responses, ev)
+                        if (next != null) {
+                            FamilyStore.update { st ->
+                                st.copy(sosIncidents = st.sosIncidents.map {
+                                    if (it.incident.id != ev.incidentId) it else it.copy(responses = next)
+                                })
+                            }
+                            effect = Effect.SosResponseReceived(ev)
+                        }
+                    }
+                }
+            }
+            WireMessage.SOS_PRIMARY -> {
+                val claim = SosRules.parsePrimaryClaim(
+                    b.optString("id").ifBlank { null },
+                    b.optString("incidentId").ifBlank { null },
+                    incoming.sender,
+                    b.optString("alias").ifBlank { null },
+                    b.optLong("claimedAt"),
+                    b.optString("supersedesId").ifBlank { null },
+                    now
+                )
+                if (claim != null) {
+                    val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == claim.incidentId }
+                    if (cur != null && cur.incident.isActive) {
+                        val next = SosRules.applyPrimaryClaim(cur.primaryClaims, claim)
+                        if (next != null) {
+                            FamilyStore.update { st ->
+                                st.copy(sosIncidents = st.sosIncidents.map {
+                                    if (it.incident.id != claim.incidentId) it else it.copy(primaryClaims = next)
+                                })
+                            }
+                            effect = Effect.SosPrimaryClaimReceived(claim)
+                        }
+                    }
+                }
+            }
+            // 4.0: child-gated primary acceptance. Only the child who created the incident may
+            // accept a claim; the claim must be PENDING. No notification effect — state update only.
+            WireMessage.SOS_PRIMARY_ACCEPT -> {
+                val parsed = SosRules.parsePrimaryAccept(
+                    b.optString("incidentId").ifBlank { null },
+                    b.optString("claimId").ifBlank { null },
+                    b.optLong("acceptedAt"),
+                    now
+                )
+                if (parsed != null) {
+                    val (incidentId, claimId, _) = parsed
+                    val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == incidentId }
+                    // Fail closed: incident must exist, be active, and be created by the
+                    // authenticated sender (another child in a legacy shared-key family cannot
+                    // accept). The claim must be PENDING.
+                    if (cur != null && cur.incident.isActive && cur.incident.createdBy == incoming.sender) {
+                        val next = SosRules.acceptClaim(cur.primaryClaims, claimId, now)
+                        if (next != null) {
+                            FamilyStore.update { st ->
+                                st.copy(sosIncidents = st.sosIncidents.map {
+                                    if (it.incident.id != incidentId) it else it.copy(primaryClaims = next)
+                                })
+                            }
+                            // No new notification/alarm: state update only (documented in §10).
+                            effect = Effect.SosPrimaryClaimReceived(
+                                cur.primaryClaims.first { it.id == claimId }.copy(status = SosPrimaryClaimStatus.ACCEPTED)
+                            )
+                        }
+                    }
+                }
+            }
+            WireMessage.SOS_LOCATION -> if (role == DeviceRole.CHILD) {
+                val share = SosRules.parseLocationShare(
+                    b.optString("id").ifBlank { null },
+                    b.optString("incidentId").ifBlank { null },
+                    incoming.sender,
+                    b.optDouble("lat", Double.NaN),
+                    b.optDouble("lon", Double.NaN),
+                    b.optDouble("accuracy", 0.0),
+                    b.optLong("at"),
+                    b.optLong("expiresAt"),
+                    now
+                )
+                if (share != null) {
+                    val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == share.incidentId }
+                    if (cur != null) {
+                        val next = SosRules.applyLocationShare(cur.locationShares, share, now, cur.incident.isActive)
+                        if (next != null) {
+                            FamilyStore.update { st ->
+                                st.copy(sosIncidents = st.sosIncidents.map {
+                                    if (it.incident.id != share.incidentId) it else it.copy(locationShares = next)
+                                })
+                            }
+                            effect = Effect.SosLocationReceived(share)
+                        }
+                    }
+                }
+            }
+            WireMessage.SOS_CHAT -> {
+                val s = FamilyStore.state.value
+                val freeTextAllowed = Caps.SOS2_FREE_TEXT in s.parentCaps || Caps.SOS2_FREE_TEXT in s.childCaps
+                val msg = SosRules.parseChat(
+                    b.optString("id").ifBlank { null },
+                    b.optString("incidentId").ifBlank { null },
+                    incoming.sender,
+                    b.optString("alias").ifBlank { null },
+                    b.optString("kind").ifBlank { null },
+                    b.optString("text").ifBlank { null },
+                    b.optLong("atMillis"),
+                    now,
+                    freeTextAllowed
+                )
+                if (msg != null) {
+                    val cur = s.sosIncidents.firstOrNull { it.incident.id == msg.incidentId }
+                    if (cur != null) {
+                        val next = SosRules.applyChat(cur.chat, msg, cur.incident.isActive)
+                        if (next != null) {
+                            FamilyStore.update { st ->
+                                st.copy(sosIncidents = st.sosIncidents.map {
+                                    if (it.incident.id != msg.incidentId) it else it.copy(chat = next)
+                                })
+                            }
+                            effect = Effect.SosChatReceived(msg)
+                        }
+                    }
+                }
+            }
+            WireMessage.SOS_RESOLVE -> {
+                val incidentId = b.optString("incidentId").ifBlank { null }
+                if (incidentId != null && SosIncident.isValidId(incidentId)) {
+                    val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == incidentId }
+                    if (cur != null && cur.incident.isActive) {
+                        val resolvedAt = SosIncident.clampTimestamp(b.optLong("resolvedAt"), now)
+                        FamilyStore.update { st ->
+                            st.copy(sosIncidents = st.sosIncidents.map {
+                                if (it.incident.id != incidentId) it
+                                else it.copy(incident = SosRules.resolve(it.incident, incoming.sender, resolvedAt))
+                            })
+                        }
+                        effect = Effect.SosIncidentResolved(incidentId)
+                    }
+                }
+            }
             WireMessage.HEARTBEAT -> if (role == DeviceRole.PARENT) {
                 val before = FamilyStore.state.value.child
                 val week = b.optJSONArray("week")?.let { a -> (0 until a.length()).map { a.optInt(it).coerceIn(0, 24 * 60) } } ?: emptyList()
@@ -914,7 +1392,9 @@ object FamilyActions {
     private val FROM_PARENT = setOf(
         WireMessage.TIME_ANSWER, WireMessage.PAUSE_ANSWER, WireMessage.LIMITS_UPDATE, WireMessage.AGREEMENT_UPDATE, WireMessage.QUICK_ACTION,
         WireMessage.PIN_UPDATE, WireMessage.PROTECTION_UPDATE, WireMessage.APP_LIST_REQUEST, WireMessage.CHILD_SETTINGS,
-        WireMessage.PARENT_HELLO
+        WireMessage.PARENT_HELLO,
+        // 4.0: SOS 2.0 types a parent sends (the child tracks parentSeenAt from these too).
+        WireMessage.SOS_RESPONSE, WireMessage.SOS_PRIMARY, WireMessage.SOS_LOCATION, WireMessage.SOS_CHAT
     )
 
     /**

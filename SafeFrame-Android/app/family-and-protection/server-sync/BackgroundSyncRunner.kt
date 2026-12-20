@@ -81,6 +81,11 @@ object SyncRunner {
             SyncNotifications.show(app, effect)
         }
         if (protectionChanged) com.childsafety.engine.capture.ProtectionController.onParentChanged(app)
+        // 4.0 (SOS 2.0): reconcile parent→child location sharing with the incident list after
+        // every round — a resolved or opted-out incident stops sharing immediately.
+        if (FamilyStore.state.value.role == DeviceRole.PARENT) {
+            Sos2ParentLocationSharing.syncWithIncidents(app)
+        }
         if (appListRequested && FamilyStore.state.value.role == DeviceRole.CHILD) {
             prefs.edit().remove(KEY_APPS_FP).remove(KEY_APPS_AT).apply()
             sendAppListIfDue(app, prefs, UsageRepository(app))

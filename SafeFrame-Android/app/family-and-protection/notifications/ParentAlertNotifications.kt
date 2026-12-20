@@ -22,6 +22,12 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.RequestReason
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.family.SosIncident
+import com.childsafety.engine.family.SosIncidentState
+import com.childsafety.engine.family.SosPrimaryClaim
+import com.childsafety.engine.family.SosPrimaryClaimStatus
+import com.childsafety.engine.family.SosResponse
+import com.childsafety.engine.family.SosResponseEvent
 
 /**
  * "Kérések", "Jelzések" and "Rendszer" channels. A request arrives as a heads-up notification with
@@ -80,7 +86,18 @@ object SyncNotifications {
         // and ALWAYS triggers the 5-second multi-stream alarm (Alarm + Media + Notification +
         // continuous vibration) afterwards so the notification can never preempt the 5-second
         // vibration or audio focus, and the alert still sounds even if POST_NOTIFICATIONS was denied.
+        // 4.0: deduped against the sos_incident half of the child's dual-send (Sos2ParentDedupe)
+        // so one SOS press alerts exactly once; scoped by familyId so one child's SOS never
+        // suppresses another child's alarm; fail safe toward alerting.
+        // Review finding C: when the incident arrived FIRST and this legacy signal is the deduped
+        // second half, we still post the legacy interactive notification (map / Útvonal /
+        // Leállítás) — only the 5-second alarm is suppressed, never the notification capabilities.
         if (effect is FamilyActions.Effect.NewSignal && effect.signal.category == SignalCategory.SOS) {
+            val signalAt = effect.signal.atMillis
+            val alertNow = Sos2ParentDedupe.shouldAlertForLegacySignal(context, signalAt, familyId)
+            if (alertNow) {
+                Sos2ParentDedupe.recordLegacyAlert(context, signalAt, familyId)
+            }
             createChannels(context)
             val state = FamilyStore.state.value
             val location = state.location
@@ -92,7 +109,64 @@ object SyncNotifications {
                 val placeName = state.places.firstOrNull { it.id in state.insidePlaces }?.name
                 notifySos(context, NotificationManagerCompat.from(context), name, idBase, if (many) familyId else null, freshLoc, placeName)
             }
-            SosAlertController.trigger(context, name, hasLocation, if (many) familyId else null)
+            // Only trigger the 5-second alarm when this half is the one that alerts. When the
+            // incident already alerted (deduped), the alarm is already sounding — do not restart it.
+            if (alertNow) {
+                SosAlertController.trigger(context, name, hasLocation, if (many) familyId else null)
+            }
+            return
+        }
+
+        // 4.0 (SOS 2.0): a new shared incident. Alerts once (deduped against the legacy signal
+        // half of the child's dual-send, scoped by familyId), then posts the incident notification
+        // with inline SEEN / CAN_GO / CANNOT_GO / GOING actions and a deep link to the detail.
+        if (effect is FamilyActions.Effect.SosIncidentOpened) {
+            val incident = effect.incident
+            val alertNow = Sos2ParentDedupe.shouldAlertForIncident(context, incident.id, incident.createdAt, familyId)
+            if (alertNow) {
+                Sos2ParentDedupe.recordIncidentAlert(context, incident.id, incident.createdAt, familyId)
+                createChannels(context)
+                val state = FamilyStore.state.value
+                val location = state.location
+                val freshLoc = location?.takeIf { System.currentTimeMillis() - it.atMillis < SOS_LOCATION_MAX_AGE_MS }
+                SosAlertController.trigger(context, name, freshLoc != null, if (many) familyId else null)
+            }
+            notifySos2Incident(context, incident, name, idBase, if (many) familyId else null, alertNow)
+            return
+        }
+
+        // 4.0: someone responded / claimed / chatted on an incident — refresh its notification.
+        if (effect is FamilyActions.Effect.SosResponseReceived ||
+            effect is FamilyActions.Effect.SosPrimaryClaimReceived ||
+            effect is FamilyActions.Effect.SosChatReceived
+        ) {
+            val incidentId = when (effect) {
+                is FamilyActions.Effect.SosResponseReceived -> effect.event.incidentId
+                is FamilyActions.Effect.SosPrimaryClaimReceived -> effect.claim.incidentId
+                is FamilyActions.Effect.SosChatReceived -> effect.message.incidentId
+                else -> null
+            }
+            if (incidentId != null) {
+                val incident = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == incidentId }
+                if (incident != null) {
+                    notifySos2IncidentUpdate(context, incident, name, idBase, if (many) familyId else null)
+                }
+            }
+            return
+        }
+
+        // 4.0: the child resolved the incident — stop location sharing, free its notification
+        // slot, and clear its notification.
+        if (effect is FamilyActions.Effect.SosIncidentResolved) {
+            Sos2ParentLocationSharing.stop(context, effect.incidentId)
+            Sos2ParentLocationSharing.recordOptOut(context, effect.incidentId)
+            // Cancel the persisted ID before freeing its slot. Allocating after the incident
+            // left the active set would return a new ID and leave the old notification visible.
+            val notifId = Sos2NotificationSlotAllocator.existingNotificationId(
+                context, effect.incidentId, familyId, idBase
+            )
+            Sos2NotificationSlotAllocator.free(context, effect.incidentId, familyId)
+            if (notifId != null) NotificationManagerCompat.from(context).cancel(notifId)
             return
         }
 
@@ -407,6 +481,169 @@ object SyncNotifications {
     /** A position older than this is not offered as "on the map" in the SOS notification. */
     private const val SOS_LOCATION_MAX_AGE_MS = 30 * 60_000L
 
+    // --- 4.0 (SOS 2.0): shared incident notifications with inline response actions ---
+
+    /**
+     * Stable per-incident notification id via the collision-safe slot allocator
+     * ([Sos2NotificationSlotAllocator]). Each active incident in a family gets a unique, stable
+     * slot from the dedicated 8600+ band — two incidents can never replace each other's
+     * notification (a raw 8-bit hash has ~52% collision probability at 20 incidents).
+     *
+     * [activeIncidentIds] is the set of currently active incident ids in this family, used to
+     * free slots of resolved/pruned incidents.
+     */
+    private fun sos2NotificationId(
+        context: Context,
+        incidentId: String,
+        idBase: Int,
+        familyId: String?,
+        activeIncidentIds: Set<String>
+    ): Int? = Sos2NotificationSlotAllocator.notificationId(context, incidentId, familyId, idBase, activeIncidentIds)
+
+    /**
+     * 4.0: posts (or updates) the SOS 2.0 incident notification: the child needs help, every
+     * parent sees the same incident, and this phone can answer inline — SEEN / CAN_GO /
+     * CANNOT_GO / GOING — without opening the app. The content intent deep-links to the incident
+     * detail ([DEST_SOS_INCIDENT] + [EXTRA_SOS_INCIDENT_ID]) inside the right family.
+     *
+     * [alertNow] is false when the dedupe already fired the 5-second alarm for this press (the
+     * legacy signal half arrived first); the notification is still posted either way so the
+     * parent can act on the incident.
+     */
+    private fun notifySos2Incident(
+        context: Context,
+        incident: SosIncident,
+        childName: String,
+        idBase: Int,
+        familyId: String?,
+        alertNow: Boolean
+    ) {
+        val canNotify = android.os.Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!canNotify) return
+        createChannels(context)
+        val activeIds = FamilyStore.state.value.sosIncidents
+            .filter { it.incident.isActive }.map { it.incident.id }.toSet()
+        val notifId = sos2NotificationId(context, incident.id, idBase, familyId, activeIds) ?: return
+        val nm = NotificationManagerCompat.from(context)
+        nm.notify(notifId, buildSos2Notification(context, incident.id, childName, idBase, familyId, alertNow, silent = !alertNow, notifId = notifId))
+    }
+
+    /** Refreshes an existing incident notification after a response / claim / chat arrived. */
+    private fun notifySos2IncidentUpdate(
+        context: Context,
+        state: SosIncidentState,
+        childName: String,
+        idBase: Int,
+        familyId: String?
+    ) {
+        val canNotify = android.os.Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!canNotify) return
+        val activeIds = FamilyStore.state.value.sosIncidents
+            .filter { it.incident.isActive }.map { it.incident.id }.toSet()
+        if (!state.incident.isActive) {
+            val notifId = Sos2NotificationSlotAllocator.existingNotificationId(
+                context, state.incident.id, familyId, idBase
+            )
+            Sos2NotificationSlotAllocator.free(context, state.incident.id, familyId)
+            if (notifId != null) NotificationManagerCompat.from(context).cancel(notifId)
+            return
+        }
+        val notifId = sos2NotificationId(context, state.incident.id, idBase, familyId, activeIds) ?: return
+        val nm = NotificationManagerCompat.from(context)
+        nm.notify(notifId, buildSos2Notification(context, state.incident.id, childName, idBase, familyId, alertNow = false, silent = true, state = state, notifId = notifId))
+    }
+
+    private fun buildSos2Notification(
+        context: Context,
+        incidentId: String,
+        childName: String,
+        idBase: Int,
+        familyId: String?,
+        alertNow: Boolean,
+        silent: Boolean,
+        state: SosIncidentState? = null,
+        notifId: Int
+    ): android.app.Notification {
+        val incidentState = state ?: FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == incidentId }
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = "com.childsafety.engine.OPEN_SOS2_${familyId ?: "primary"}_$incidentId"
+            if (familyId != null) putExtra(EXTRA_FAMILY, familyId)
+            putExtra(EXTRA_DESTINATION, DEST_SOS_INCIDENT)
+            putExtra(EXTRA_SOS_INCIDENT_ID, incidentId)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val openPending = PendingIntent.getActivity(
+            context, (familyId?.hashCode() ?: 0) xor incidentId.hashCode() xor 0x6061,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        // Summary line: who has answered what so far (latest per parent).
+        val responses = incidentState?.latestResponses().orEmpty()
+        val summary = when {
+            responses.isEmpty() -> context.getString(R.string.sos2_notif_no_response_yet)
+            else -> responses.take(3).joinToString(" · ") { r ->
+                val who = r.senderAlias ?: context.getString(R.string.sos2_parent_generic)
+                "$who: ${context.getString(sos2ResponseRes(r.response))}"
+            }
+        }
+        // Competing primary claims are surfaced, never hidden (never silent last-write-wins).
+        val competing = incidentState?.competingClaims.orEmpty()
+        val claimLine = when {
+            competing.size > 1 -> context.getString(R.string.sos2_notif_competing_claims, competing.size)
+            incidentState?.primaryResponderId != null -> context.getString(R.string.sos2_notif_primary_set)
+            else -> null
+        }
+
+        val body = listOfNotNull(summary, claimLine).joinToString("\n")
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_SOS)
+            .setSmallIcon(R.drawable.sf_ic_phone)
+            .setContentTitle(context.getString(R.string.sos2_notif_title, childName))
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSilent(silent)
+            .setOnlyAlertOnce(silent)
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .setGroup("sos2_$incidentId")
+
+        // Inline response actions (max 3 visible on most platforms; the detail screen has all).
+        // SEEN is the lowest-commitment acknowledgement, GOING the strongest; CANNOT_GO is
+        // honest and important, so it always gets a slot.
+        // [notifId] is passed in from the caller (the slot allocator assigned it).
+        fun actionPending(response: SosResponse, requestCode: Int): PendingIntent {
+            val intent = Intent(context, Sos2ActionReceiver::class.java)
+                .setAction(Sos2ActionRules.actionForResponse(response))
+                .putExtra(Sos2ActionReceiver.EXTRA_INCIDENT_ID, incidentId)
+                .putExtra(Sos2ActionReceiver.EXTRA_NOTIFICATION_ID, notifId)
+                .apply { if (familyId != null) putExtra(EXTRA_FAMILY, familyId) }
+            return PendingIntent.getBroadcast(
+                context, requestCode, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
+        val baseReq = (familyId?.hashCode() ?: 0) xor incidentId.hashCode()
+        builder.addAction(0, context.getString(R.string.sos2_action_seen), actionPending(SosResponse.SEEN, baseReq xor 0x01))
+        builder.addAction(0, context.getString(R.string.sos2_action_can_go), actionPending(SosResponse.CAN_GO, baseReq xor 0x02))
+        builder.addAction(0, context.getString(R.string.sos2_action_going), actionPending(SosResponse.GOING, baseReq xor 0x03))
+
+        return builder.build()
+    }
+
+    /** String resource for one SOS response, for notification text. */
+    fun sos2ResponseRes(r: SosResponse): Int = when (r) {
+        SosResponse.SEEN -> R.string.sos2_response_seen
+        SosResponse.CAN_GO -> R.string.sos2_response_can_go
+        SosResponse.CANNOT_GO -> R.string.sos2_response_cannot_go
+        SosResponse.GOING -> R.string.sos2_response_going
+    }
+
     private fun action(context: Context, id: Long, action: String, minutes: Int, familyId: String?): PendingIntent {
         val intent = Intent(context, RequestActionReceiver::class.java)
             .setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_MINUTES, minutes)
@@ -455,9 +692,13 @@ object SyncNotifications {
     /** 3.7.2: deep-link tab / sub-page when opening MainActivity from notifications or widgets. */
     const val EXTRA_DESTINATION = "sf_dest"
     const val EXTRA_SIGNAL_AT = "sf_signal_at"
+    /** 4.0: the SOS 2.0 incident a notification opens. */
+    const val EXTRA_SOS_INCIDENT_ID = "sf_sos2_incident_id"
     const val DEST_TODAY = "today"
     const val DEST_LOCATION = "location"
     const val DEST_SIGNALS = "signals"
+    /** 4.0: opens the SOS 2.0 incident detail (with [EXTRA_SOS_INCIDENT_ID]). */
+    const val DEST_SOS_INCIDENT = "sos_incident"
 }
 
 /** 3.7.2: Stops the 5-second SOS alarm sound + vibration immediately when the parent taps "Leállítás". */

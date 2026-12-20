@@ -31,6 +31,12 @@ struct TodayScreen: View {
                     SosCard(signal: sos, name: name)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
+                // 4.0 SOS 2.0: shared incidents with responses, chat and location sharing.
+                let activeSosIncidents = s.sosIncidents.filter { $0.incident.isActive }
+                if !activeSosIncidents.isEmpty {
+                    SosIncidentsCard(incidents: activeSosIncidents, now: now, myDeviceId: model.myDeviceId, name: name)
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
                 ForEach(openRequests) { req in
                     RequestCard(request: req, name: name) { answering = req }
                         .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
@@ -54,6 +60,7 @@ struct TodayScreen: View {
             .padding(.bottom, 24)
             .animation(change, value: openRequests.map(\.id))
             .animation(change, value: sos?.id)
+            .animation(change, value: s.sosIncidents.filter { $0.incident.isActive }.map { $0.incident.id })
             .animation(change, value: model.offline)
             .animation(change, value: protectionStatus(s))
         }
@@ -199,6 +206,94 @@ private struct SosCard: View {
         }
         .sfPaper()
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// 4.0 SOS 2.0: active shared incidents on "Ma". Each row shows the latest state; a tap opens the
+/// full SOS list (Route.sosIncidents), where the detail sheet has responses, chat and location.
+private struct SosIncidentsCard: View {
+    @Environment(AppModel.self) private var model
+    let incidents: [SosIncidentState]
+    let now: Int64
+    let myDeviceId: String
+    let name: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "sos.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(SfPalette.paperSerious)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: incidents.first?.incident.createdAt ?? 0)
+                Text(incidents.count == 1 ? "\(name) SOS-t küldött" : "\(name): \(incidents.count) aktív SOS")
+                    .sfDisplay(22, relativeTo: .title2)
+                    .foregroundStyle(SfPalette.paperInk)
+            }
+            ForEach(incidents.prefix(3), id: \.incident.id) { incident in
+                SosIncidentSummaryLine(incident: incident, now: now, myDeviceId: myDeviceId)
+                if incident.incident.id != incidents.prefix(3).last?.incident.id {
+                    Divider().overlay(SfPalette.paperInk.opacity(0.12))
+                }
+            }
+            NavigationLink(value: Route.sosIncidents) {
+                Label("Összes SOS esemény", systemImage: "arrow.right.circle")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(SfPalette.paperSerious)
+            .controlSize(.large)
+        }
+        .sfPaper()
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// One line in the Today card: time, my response, primary responder, message count.
+private struct SosIncidentSummaryLine: View {
+    let incident: SosIncidentState
+    let now: Int64
+    let myDeviceId: String
+
+    var body: some View {
+        let latest = incident.latestResponses()
+        let mine = latest.first { $0.senderId == myDeviceId }
+        let primary = incident.primaryResponderId
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Fmt.signalTime(incident.incident.createdAt))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SfPalette.paperInk)
+                Text(summary(latest: latest, mine: mine, primary: primary))
+                    .font(.footnote)
+                    .foregroundStyle(SfPalette.paperSec)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            if incident.incident.isActive {
+                Text("AKTÍV")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(SfPalette.cream)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(SfPalette.paperSerious, in: Capsule())
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func summary(latest: [SosResponseEvent], mine: SosResponseEvent?, primary: String?) -> String {
+        var parts: [String] = []
+        if let mine { parts.append("Te: \(SosLabels.response(mine.response))") }
+        let others = latest.filter { $0.senderId != myDeviceId }.count
+        if others > 0 { parts.append("\(others) másik szülő") }
+        if let primary {
+            parts.append(primary == myDeviceId ? "Te viszed" : "Más viszi")
+        } else if incident.competingClaims.count > 1 {
+            parts.append("\(incident.competingClaims.count) versengő igénylés")
+        }
+        if !incident.chat.isEmpty { parts.append("\(incident.chat.count) üzenet") }
+        return parts.isEmpty ? "Még nincs válasz" : parts.joined(separator: " · ")
     }
 }
 

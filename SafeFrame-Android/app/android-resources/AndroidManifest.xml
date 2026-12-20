@@ -116,6 +116,12 @@
             android:name=".sync.SosStopReceiver"
             android:exported="false" />
 
+        <!-- 4.0: inline SEEN / CAN_GO / CANNOT_GO / GOING actions on the SOS 2.0 incident
+             notification (lock screen, watch); hands off to Sos2ActionWorker via WorkManager -->
+        <receiver
+            android:name=".sync.Sos2ActionReceiver"
+            android:exported="false" />
+
         <!-- 3.7.3: Backup alarm receiver to reset an expired armed/sent child SOS widget -->
         <receiver
             android:name=".widget.ChildSosResetReceiver"

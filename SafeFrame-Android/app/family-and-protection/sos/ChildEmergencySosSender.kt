@@ -9,8 +9,17 @@ import androidx.core.content.ContextCompat
 import com.childsafety.engine.family.ChildLocation
 
 /**
- * Child phone: SOS (2.6.0). Sends at once with the freshest position the phone already has (no
- * waiting for a new fix: a recent one is better than a late message), then syncs right away.
+ * Child phone: SOS (2.6.0, SOS 2.0 dual-send since 4.0). Sends at once with the freshest position
+ * the phone already has (no waiting for a new fix: a recent one is better than a late message),
+ * then syncs right away.
+ *
+ * 4.0: the send goes through [FamilyActions.sosCreateIncident], the single child entry point.
+ * It dual-sends — the legacy `location` (when a fresh fix exists) + `signal` (SOS/HIGH) go out
+ * first, exactly as [FamilyActions.sos] always did, then the new shared `sos_incident`. Older
+ * parent apps see precisely what they always saw; SOS 2.0-aware parents additionally get the
+ * shared incident the child's status surface ([com.childsafety.engine.ui.child.Sos2ChildIncidentSection])
+ * follows. Every child SOS entry point (the "Ma" row's confirmation, the Quick Settings tile, the
+ * home-screen widget) calls this one function, so they all open a shared incident now.
  */
 object SosSender {
     private const val MAX_AGE_MS = 15 * 60_000L
@@ -18,7 +27,7 @@ object SosSender {
     fun send(context: Context) {
         val app = context.applicationContext
         FamilySync.init(app)
-        FamilyActions.sos(lastKnown(app))
+        FamilyActions.sosCreateIncident(lastKnown(app))
         // 3.7.0: push immediately on this background thread instead of waiting for WorkManager
         // scheduling latency, then enqueue syncNow() as the offline/retry fallback.
         runCatching { FamilySync.flushOnly() }

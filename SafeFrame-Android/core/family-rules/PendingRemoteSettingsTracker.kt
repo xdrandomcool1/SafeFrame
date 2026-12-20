@@ -50,12 +50,16 @@ object Caps {
     const val CHECKIN = "checkin"
     /** 3.7.6: understands the optional `note` on `time_answer` / `pause_answer`. */
     const val ANSWER_NOTE = "answerNote"
+    /** 4.0: understands the SOS 2.0 shared-incident wire types (`sos_incident` … `sos_resolve`). */
+    const val SOS2 = "sos2"
+    /** 4.0: accepts free-text SOS chat (default false; quick replies always work with `sos2`). */
+    const val SOS2_FREE_TEXT = "sos2_free_text"
 
     /** What this build announces, in both roles. */
-    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE)
+    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE, SOS2)
 
     /** 3.7.6: features a parent app adds; once any parent announced one, the child keeps it. */
-    val PARENT_FEATURES: Set<String> = setOf(CHECKIN, ANSWER_NOTE)
+    val PARENT_FEATURES: Set<String> = setOf(CHECKIN, ANSWER_NOTE, SOS2)
 
     /** A parent app that manages the moved settings: the child can drop its local fallback. */
     fun parentManagesChild(caps: Set<String>): Boolean = CHILD_SETTINGS in caps && ALLOWED_APPS in caps

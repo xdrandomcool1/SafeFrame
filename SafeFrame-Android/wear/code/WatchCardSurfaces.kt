@@ -36,17 +36,47 @@ import com.google.common.util.concurrent.ListenableFuture
 
 private fun clock(minutes: Int) = "%d:%02d".format(minutes / 60, minutes % 60)
 
+// --- 4.0 (SOS 2.0): locale-neutral contract fields → localised display strings (tile context) ---
+
+/** String resource for a SosResponse enum name as displayed in a summary (third person). */
+private fun sosResponseLabelRes(name: String?): Int = when (name) {
+    "SEEN" -> R.string.sos_response_label_seen
+    "CAN_GO" -> R.string.sos_response_label_can_go
+    "CANNOT_GO" -> R.string.sos_response_label_cannot_go
+    "GOING" -> R.string.sos_response_label_going
+    else -> R.string.sos_response_label_seen
+}
+
+/** Builds the response summary from locale-neutral WatchGlance fields; null = no response yet. */
+private fun sosResponseSummary(context: Context, g: WatchGlance): String? {
+    if (g.sosResponseCount <= 0 || g.sosLatestResponseName == null) return null
+    val alias = g.sosLatestResponseAlias?.takeIf { it.isNotBlank() }
+        ?: context.getString(R.string.sos_parent_generic)
+    val label = context.getString(sosResponseLabelRes(g.sosLatestResponseName))
+    return context.getString(R.string.sos_response_summary, g.sosResponseCount, alias, label)
+}
+
+/** True when the claim state is COMPETING. */
+private fun sosHasCompetingClaims(g: WatchGlance): Boolean =
+    g.sosClaimStateName == "COMPETING" || g.sosCompetingCount >= 2
+
 /** The one big figure; "–" when the phone does not know it (never a made-up 0). */
 private fun big(g: WatchGlance): String = when (g.kind) {
     WatchGlance.Kind.TIME_REQUEST -> "+${g.minutes}"
     WatchGlance.Kind.USED -> g.minutes?.let(::clock)
     WatchGlance.Kind.PAUSE_REQUEST -> "II"
+    WatchGlance.Kind.SOS_ACTIVE -> "SOS"
     else -> g.minutes?.toString()
 } ?: "–"
 
 private fun caption(context: Context, g: WatchGlance, s: WatchSnapshot): String = when (g.kind) {
     WatchGlance.Kind.TIME_REQUEST -> context.getString(R.string.asks, s.childName, g.minutes ?: 0)
     WatchGlance.Kind.PAUSE_REQUEST -> context.getString(R.string.asks_pause, s.childName)
+    WatchGlance.Kind.SOS_ACTIVE -> {
+        val name = s.sosChildName?.takeIf { it.isNotBlank() }
+        if (name != null && s.isParent) context.getString(R.string.sos_active_child, name)
+        else context.getString(R.string.sos_active_title)
+    }
     WatchGlance.Kind.LEFT -> context.getString(R.string.minutes_left)
     WatchGlance.Kind.USED -> if (s.isParent) s.childName else context.getString(R.string.used_today)
     else -> context.getString(R.string.no_data)
@@ -54,6 +84,7 @@ private fun caption(context: Context, g: WatchGlance, s: WatchSnapshot): String 
 
 /** Second line: what a request means, more requests waiting, a protection problem, or the rest time. */
 private fun status(context: Context, g: WatchGlance): String? = when {
+    g.kind == WatchGlance.Kind.SOS_ACTIVE -> sosResponseSummary(context, g) ?: context.getString(R.string.sos_no_response)
     g.kind == WatchGlance.Kind.PAUSE_REQUEST -> context.getString(R.string.asks_pause_sub)
     g.openRequests > 1 -> context.getString(R.string.open_requests, g.openRequests)
     g.protection == WatchProtection.STOPPED -> context.getString(R.string.protection_stopped)
@@ -102,11 +133,17 @@ class SafeFrameTileService : TileService() {
 
     private fun face(request: RequestBuilders.TileRequest, s: WatchSnapshot, g: WatchGlance): LayoutElementBuilders.LayoutElement {
         val column = LayoutElementBuilders.Column.Builder()
-            .addContent(text(big(g), Typography.TYPOGRAPHY_DISPLAY2, WHITE))
+            .addContent(text(big(g), Typography.TYPOGRAPHY_DISPLAY2, if (g.kind == WatchGlance.Kind.SOS_ACTIVE) 0xFFFF4D6D.toInt() else WHITE))
             .addContent(text(caption(this, g, s), Typography.TYPOGRAPHY_CAPTION1, WHITE))
         status(this, g)?.let { column.addContent(text(it, Typography.TYPOGRAPHY_CAPTION2, SECONDARY, lines = 2)) }
+        // 4.0: competing claims get a warning line on the tile.
+        if (g.kind == WatchGlance.Kind.SOS_ACTIVE && sosHasCompetingClaims(g)) {
+            column.addContent(text(getString(R.string.sos_competing_claims), Typography.TYPOGRAPHY_CAPTION2, 0xFFFF4D6D.toInt(), lines = 1))
+        }
         val waiting = s.pendingId != null
         val button = when {
+            // 4.0: an active SOS opens the watch app (where the response chips live), never a quick action.
+            g.kind == WatchGlance.Kind.SOS_ACTIVE -> chip(request, R.string.answer, "open", pick = false)
             s.isParent && waiting -> chip(request, R.string.answer, "answer", pick = false)
             !s.isParent && !waiting && g.kind != WatchGlance.Kind.UNKNOWN -> chip(request, R.string.request_short, "pick", pick = true)
             else -> null

@@ -14,6 +14,16 @@ enum Notifier {
     static let requestIdKey = "requestId"
     /// 1.5.0: which child's family a notification is about (only with several children).
     static let familyKey = "familyId"
+    /// 4.0 SOS 2.0: which incident a notification is about.
+    static let sosIncidentIdKey = "sosIncidentId"
+    /// 4.0: the child dual-send gives both halves the exact same `now` timestamp. Zero tolerance
+    /// is intentional: a time window would suppress a genuine repeat SOS press. Network arrival
+    /// delay does not change the event timestamp, so delayed duplicates still match exactly.
+    static let sosDedupWindowMs: Int64 = 0
+
+    static func isDuplicateSosTimestamp(_ eventAt: Int64, _ alreadyAlertedAt: Int64?) -> Bool {
+        SosAlertDedupe.matches(eventAt, alreadyAlertedAt)
+    }
 
     static func registerCategories() {
         let approve = UNNotificationAction(identifier: approveAction, title: "Mehet", options: [.authenticationRequired],
@@ -35,7 +45,8 @@ enum Notifier {
 
     /// `name`: the child's name as the app shows it. `familyId`: set when this iPhone has several
     /// children, so a tap opens that child and the answer buttons answer in that child's family.
-    static func post(for effects: [ParentEffect], state: ParentState, name: String, familyId: String?, now: Int64) {
+    static func post(for effects: [ParentEffect], state: ParentState, stateBeforeBatch: ParentState,
+                     name: String, familyId: String?, now: Int64) {
         func post(id: String, title: String, body: String, category: String?, info: [String: Any], level: UNNotificationInterruptionLevel, at: Int64? = nil) {
             var info = info
             if let familyId { info[familyKey] = familyId }
@@ -43,6 +54,13 @@ enum Notifier {
                           level: level, thread: familyId.map { "safeframe-\($0)" } ?? "safeframe",
                           after: at.map { max(0, Double($0 - now) / 1000) } ?? 0)
         }
+        // Baselines come from before this batch, never from the already-mutated post-batch state.
+        let lastLegacySosAt = stateBeforeBatch.signals.first { $0.category == .sos }?.atMillis
+        let lastSosIncidentAt = stateBeforeBatch.sosIncidents.first { $0.incident.isActive }?.incident.createdAt
+        // Track only alerts actually posted earlier in this same batch. This makes either arrival
+        // order produce one alert without letting the two halves suppress each other retroactively.
+        var dedupe = SosAlertDedupe(previousLegacyAt: lastLegacySosAt, previousIncidentAt: lastSosIncidentAt)
+
         for e in effects {
             switch e {
             case .newRequest(let r):
@@ -59,10 +77,16 @@ enum Notifier {
                 }
             case .newSignal(let s):
                 guard state.notify.rings(s.severity, minuteOfDay: LimitPolicy.minuteOfDay(now)) else { continue }
+                // 4.0 dedup: only the exact shared dual-send timestamp matches. Check both the
+                // pre-batch incident and an incident alert already posted in this batch.
+                if s.category == .sos && dedupe.shouldSkipLegacy(s.atMillis) {
+                    continue
+                }
                 let title = s.category == .sos ? "SOS – \(name) segítséget kér" : Labels.signal(s.category)
                 let body = s.category == .sos ? "Nyisd meg a SafeFrame-et a helyzetért." : "\(name) telefonján · \(Labels.severity(s.severity))"
                 post(id: "signal-\(s.id)", title: title, body: body, category: nil, info: [:],
                      level: s.severity == .high ? .timeSensitive : .active)
+                if s.category == .sos { dedupe.recordLegacyAlert(s.atMillis) }
             case .newCheckIn(let c):
                 // Quiet hours: iOS itself holds the notification until they end (07:00), no wake-up needed.
                 guard let at = state.notify.checkInNotifyAt(now: now) else { continue }
@@ -73,6 +97,46 @@ enum Notifier {
                 for p in left { post(id: "place-out-\(p.id)-\(now)", title: "\(name) elindult", body: "Elhagyta: \(p.name)", category: nil, info: [:], level: .active) }
             case .childBatteryLow(let pct):
                 post(id: "battery-\(now)", title: "\(name) telefonja lemerülőben", body: "\(pct) % és nem töltődik", category: nil, info: [:], level: .active)
+            // MARK: 4.0 SOS 2.0
+            case .sosIncidentOpened(let inc):
+                // Check the pre-batch legacy alert and any legacy alert posted earlier here.
+                if dedupe.shouldSkipIncident(inc.createdAt) {
+                    continue
+                }
+                // No chat content, no location in the lock-screen notification.
+                post(id: "sos-incident-\(inc.id)", title: "SOS – \(name) segítséget kér",
+                     body: "Nyisd meg a SafeFrame-et a válaszhoz.",
+                     category: nil,
+                     info: [sosIncidentIdKey: inc.id],
+                     level: .timeSensitive)
+                dedupe.recordIncidentAlert(inc.createdAt)
+            case .sosResponseReceived(let ev):
+                // Only notify about OTHER parents' responses, not my own (I just sent it).
+                // Body carries no message content — just that someone responded.
+                post(id: "sos-response-\(ev.id)", title: "SOS válasz érkezett",
+                     body: "\(name) eseményéhez egy szülő válaszolt.",
+                     category: nil,
+                     info: [sosIncidentIdKey: ev.incidentId],
+                     level: .active)
+            case .sosPrimaryClaimReceived(let claim):
+                post(id: "sos-claim-\(claim.id)", title: "SOS: elsődleges segítő",
+                     body: "\(name) eseményéhez valaki jelentkezett elsődleges segítőnek.",
+                     category: nil,
+                     info: [sosIncidentIdKey: claim.incidentId],
+                     level: .active)
+            case .sosChatReceived(let msg):
+                // 4.0 privacy: NO chat content in the notification — only that a message arrived.
+                post(id: "sos-chat-\(msg.id)", title: "SOS üzenet",
+                     body: "\(name) eseményéhez új üzenet érkezett. Nyisd meg az appot.",
+                     category: nil,
+                     info: [sosIncidentIdKey: msg.incidentId],
+                     level: .active)
+            case .sosIncidentResolved(let incidentId):
+                post(id: "sos-resolved-\(incidentId)", title: "SOS lezárva",
+                     body: "\(name) SOS eseménye lezárult.",
+                     category: nil,
+                     info: [sosIncidentIdKey: incidentId],
+                     level: .active)
             case .locationUpdated, .pinUpdate, .appListUpdated:
                 break
             }
@@ -96,5 +160,13 @@ enum Notifier {
     static func clearRequest(_ id: Int64) {
         let ids = ["request-\(id)"] + RelayService.families.map { "\($0.familyId)-request-\(id)" }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    /// 4.0: clear all delivered notifications for one SOS incident (when it resolves).
+    static func clearSosIncident(_ incidentId: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { notes in
+            let ids = notes.map { $0.request.identifier }.filter { $0.contains(incidentId) }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 }

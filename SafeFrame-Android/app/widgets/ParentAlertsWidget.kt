@@ -54,11 +54,16 @@ import com.childsafety.engine.family.HouseholdScope
 import com.childsafety.engine.family.LimitPolicy
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
+import com.childsafety.engine.family.SosResponse
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.SosAlertController
 import com.childsafety.engine.sync.SosAlertPlayer
 import com.childsafety.engine.sync.SyncNotifications
+import com.childsafety.engine.widget.Sos2ClaimSummary
+import com.childsafety.engine.widget.Sos2ResponseSummary
+import com.childsafety.engine.widget.Sos2WidgetIncidentItem
+import com.childsafety.engine.widget.Sos2WidgetStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -256,7 +261,7 @@ class ParentAlertsWidget : GlanceAppWidget() {
 
             Spacer(GlanceModifier.height(8.dp))
 
-            // 2. Scrollable unified feed: SOS stop banner + ALL open requests + protection status + ALL alerts
+            // 2. Scrollable unified feed: SOS stop banner + SOS 2.0 incidents + ALL open requests + protection status + ALL alerts
             LazyColumn(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight()
             ) {
@@ -265,6 +270,16 @@ class ParentAlertsWidget : GlanceAppWidget() {
                         Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
                             SosActiveBanner(context)
                         }
+                    }
+                }
+
+                // 4.0 (SOS 2.0): active shared SOS incidents with inline parent responses.
+                items(
+                    feed.sosIncidents,
+                    itemId = { (5L shl 56) or ((it.incidentId.hashCode().toLong() xor ((it.familyId?.hashCode()?.toLong() ?: 0L) shl 20)) and 0x00FF_FFFF_FFFF_FFFFL) }
+                ) { incident ->
+                    Box(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        SosIncidentCard(context, incident, showChild = feed.multiChild)
                     }
                 }
 
@@ -399,6 +414,119 @@ class ParentAlertsWidget : GlanceAppWidget() {
                     style = TextStyle(color = UrgentBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 )
             }
+        }
+    }
+
+    /**
+     * 4.0 (SOS 2.0): one active shared SOS incident on the parent's widget. Shows the child name
+     * (family scope), time, latest responses per parent, competing/accepted primary claims, and
+     * inline SEEN / CAN_GO / CANNOT_GO / GOING buttons via [Sos2RespondCallback].
+     *
+     * No precise location and no chat text here — those stay in the app by default.
+     * All user-facing strings come from the existing HU/EN SOS2 resources via [Context.getString].
+     */
+    @Composable
+    private fun SosIncidentCard(context: Context, incident: Sos2WidgetIncidentItem, showChild: Boolean) {
+        val genericParent = context.getString(R.string.sos2_parent_generic)
+        val prefix = if (showChild) "${incident.childName} · " else ""
+        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(incident.createdAt))
+        val stateLabel = context.getString(
+            if (incident.isActive) R.string.sos2_list_active else R.string.sos2_list_resolved
+        )
+        val title = prefix + "SOS · " + stateLabel
+
+        // Latest response summary line.
+        val responseLine = when (incident.responseSummary) {
+            Sos2ResponseSummary.NO_RESPONSE -> context.getString(R.string.sos2_responses_empty)
+            Sos2ResponseSummary.HAS_RESPONSES -> {
+                incident.latestResponses.take(3).joinToString(" · ") { r ->
+                    val who = r.senderAlias?.takeIf { it.isNotBlank() } ?: genericParent
+                    val label = context.getString(Sos2WidgetStrings.forSummary(r.response))
+                    "$who: $label"
+                }
+            }
+        }
+
+        // Primary claim line.
+        val claimLine = when (incident.claimSummary) {
+            Sos2ClaimSummary.NONE -> null
+            Sos2ClaimSummary.PENDING_ONE -> context.getString(R.string.sos2_child_primary_pending_sub)
+            Sos2ClaimSummary.COMPETING -> context.getString(R.string.sos2_primary_competing_title)
+            Sos2ClaimSummary.ACCEPTED -> {
+                val alias = incident.primaryAlias?.takeIf { it.isNotBlank() } ?: genericParent
+                context.getString(R.string.sos2_primary_is, alias)
+            }
+        }
+
+        Column(
+            GlanceModifier.fillMaxWidth().background(UrgentBadge).cornerRadius(14.dp).padding(10.dp)
+        ) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                Text(
+                    title,
+                    style = TextStyle(color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight(),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(timeText, style = TextStyle(color = SoftWhite, fontSize = 11.sp))
+            }
+            Spacer(GlanceModifier.height(3.dp))
+            Text(
+                responseLine,
+                style = TextStyle(color = SoftWhite, fontSize = 11.sp),
+                maxLines = 2
+            )
+            if (claimLine != null) {
+                Spacer(GlanceModifier.height(2.dp))
+                Text(
+                    claimLine,
+                    style = TextStyle(color = SoftWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 2
+                )
+            }
+
+            // Inline response buttons — only for active incidents.
+            if (incident.isActive) {
+                Spacer(GlanceModifier.height(6.dp))
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                    SosResponseButton(context, incident, SosResponse.SEEN, modifier = GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(4.dp))
+                    SosResponseButton(context, incident, SosResponse.CAN_GO, modifier = GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(4.dp))
+                    SosResponseButton(context, incident, SosResponse.GOING, modifier = GlanceModifier.defaultWeight())
+                    Spacer(GlanceModifier.width(4.dp))
+                    SosResponseButton(context, incident, SosResponse.CANNOT_GO, modifier = GlanceModifier.defaultWeight())
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SosResponseButton(
+        context: Context,
+        incident: Sos2WidgetIncidentItem,
+        response: SosResponse,
+        modifier: GlanceModifier
+    ) {
+        Box(
+            modifier.background(PureWhite).cornerRadius(8.dp).padding(vertical = 5.dp)
+                .clickable(
+                    actionRunCallback<Sos2RespondCallback>(
+                        actionParametersOf(
+                            Sos2RespondCallback.INCIDENT_ID to incident.incidentId,
+                            Sos2RespondCallback.RESPONSE to response.name,
+                            Sos2RespondCallback.FAMILY_ID to (incident.familyId ?: "")
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                context.getString(Sos2WidgetStrings.forButton(response)),
+                style = TextStyle(color = UrgentBadge, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = 1
+            )
         }
     }
 
@@ -660,6 +788,7 @@ class ParentAlertsWidget : GlanceAppWidget() {
         private val Ink = c(0xFF2E3A2F, 0xFFF1EDE3)
         private val BtnInk = c(0xFFF8F6EE, 0xFFF1EDE3)
         private val PureWhite = c(0xFFFFFFFF, 0xFFFFFFFF)
+        private val SoftWhite = c(0xFFEBE7DF, 0xFFEBE7DF)
         private val Muted = c(0xFF4A574A, 0xFFBDBAB0)
         private val Mint = c(0xFF3F5034, 0xFFA3B58F)
         private val Sunset = c(0xFF8A5A12, 0xFFE2B56A)

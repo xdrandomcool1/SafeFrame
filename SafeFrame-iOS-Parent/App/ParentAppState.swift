@@ -51,6 +51,10 @@ final class AppModel {
     var protectionPath: [Route] = []
     var limitsPath: [Route] = []
     var settingsPath: [Route] = []
+    /// 4.0 SOS 2.0: a notification was tapped; the Today tab opens that incident's detail.
+    var openSosIncidentId: String?
+    /// 4.0 SOS 2.0: this iPhone's position sharing for the child (opt-in, foreground-only).
+    @ObservationIgnored let sosLocationSharing = SosLocationSharing()
 
     @ObservationIgnored private var demo: DemoChild?
     /// The states of the children not on screen, by family id (loaded from their files on demand).
@@ -313,10 +317,21 @@ final class AppModel {
     private func apply(_ messages: [Incoming], to s: inout ParentState, familyId: String?, index: Int, multi: Bool) {
         guard !messages.isEmpty else { return }
         let t = now
+        // Keep the pre-batch value for notification dedupe. The reducer mutates s before the
+        // notifier runs; using only that post-batch state lets the two halves of one dual-send
+        // suppress each other (and can suppress both alerts).
+        let stateBeforeBatch = s
         var effects: [ParentEffect] = []
         for m in messages { effects += ParentReducer.handle(m, state: &s, now: t) }
         for case .pinUpdate(let r) in effects where !isDemo { PinVault.adopt(r) }
-        Notifier.post(for: effects, state: s, name: displayName(s, index: index), familyId: multi ? familyId : nil, now: t)
+        // 4.0 SOS 2.0: when the child resolves an incident, this phone stops sharing its position
+        // and clears the incident's delivered notifications.
+        for case .sosIncidentResolved(let incidentId) in effects {
+            sosIncidentDidResolve(incidentId: incidentId)
+            Notifier.clearSosIncident(incidentId)
+        }
+        Notifier.post(for: effects, state: s, stateBeforeBatch: stateBeforeBatch,
+                      name: displayName(s, index: index), familyId: multi ? familyId : nil, now: t)
         if effects.contains(where: { if case .newRequest = $0 { return true } else { return false } }) { Haptics.notify() }
     }
 
@@ -475,6 +490,162 @@ final class AppModel {
         guard state.unreadSignals() > 0 else { return }
         state.signalsSeenAt = now
         save()
+    }
+
+    // MARK: SOS 2.0 (4.0)
+
+    /// The display alias this parent sends with SOS responses, claims and chat messages.
+    /// Optional; cleaned by `SosRules.cleanAlias` (max 30 chars, no control characters).
+    var sosParentAlias: String? {
+        get { UserDefaults.standard.string(forKey: "sos_parent_alias").flatMap { SosRules.cleanAlias($0) } }
+        set { UserDefaults.standard.set(newValue ?? "", forKey: "sos_parent_alias") }
+    }
+
+    /// This iPhone's device id as the family sees it (the `senderId` of my own SOS events).
+    var myDeviceId: String { isDemo ? "demo-parent-device" : relay.identity.deviceId }
+
+    /// Responds to an incident (SEEN / CAN_GO / CANNOT_GO / GOING). Latest response per parent wins.
+    func sosRespond(incidentId: String, response: SosResponse) {
+        let t = now
+        let eventId = UUID().uuidString.lowercased()
+        let alias = sosParentAlias
+        let senderId = myDeviceId
+        mutate { s in
+            if let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+               s.sosIncidents[idx].incident.isActive {
+                let ev = SosResponseEvent(id: eventId, incidentId: incidentId, senderId: senderId,
+                                          senderAlias: alias, response: response, atMillis: t)
+                if let next = SosRules.applyResponse(s.sosIncidents[idx].responses, ev) {
+                    s.sosIncidents[idx].responses = next
+                }
+            }
+            return ParentReducer.sosRespond(incidentId: incidentId, response: response, alias: alias,
+                                            eventId: eventId, now: t)
+        }
+    }
+
+    /// Claims the primary responder role (PENDING only). 4.0 hardening: parents cannot hand off
+    /// or take over — only the child's `sos_primary_accept` marks a claim ACCEPTED. The reducer
+    /// Outgoing is obtained first; the optimistic local PENDING claim is applied only when the
+    /// outgoing is non-nil and the incident is active. Unknown/inactive incidents fail closed:
+    /// nothing is sent and nothing is applied locally.
+    func sosClaimPrimary(incidentId: String) {
+        let t = now
+        let claimId = UUID().uuidString.lowercased()
+        let alias = sosParentAlias
+        let senderId = myDeviceId
+
+        // Fail closed: unknown or inactive incident → nothing sent, nothing applied.
+        guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive })
+        else {
+            toast = "Ez az SOS esemény már nem aktív."
+            return
+        }
+
+        mutate { s in
+            // Re-check inside the mutation (defense in depth).
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive
+            else { return nil }
+
+            // Obtain the reducer Outgoing first — nil means the claim must not be sent or applied.
+            guard let out = ParentReducer.sosClaimPrimary(incidentId: incidentId, alias: alias,
+                                                           claimId: claimId, now: t)
+            else { return nil }
+
+            // Apply the optimistic PENDING claim locally only because the outgoing is non-nil.
+            // No supersedesId: parents cannot hand off or take over (4.0 hardening).
+            let claim = SosPrimaryClaim(id: claimId, incidentId: incidentId, claimantId: senderId,
+                                        claimantAlias: alias, claimedAt: t)
+            if let next = SosRules.applyPrimaryClaim(s.sosIncidents[idx].primaryClaims, claim) {
+                s.sosIncidents[idx].primaryClaims = next
+            }
+            return out
+        }
+        Haptics.notify()
+    }
+
+    /// Sends an incident chat message. Quick replies always work; free text only when the child
+    /// announced the `sos2_free_text` cap (default false). The capability is checked here, not
+    /// just by hiding the button — a hidden button is not a security boundary.
+    func sosSendChat(incidentId: String, kind: SosChatKind, text: String) {
+        // Free text requires the child's explicit capability announcement.
+        if kind == .freeText && !state.childCaps.contains(Caps.sos2FreeText) {
+            toast = "A szabad szöveges üzenet nincs engedélyezve \(childName) telefonján."
+            return
+        }
+        let t = now
+        let messageId = UUID().uuidString.lowercased()
+        let alias = sosParentAlias
+        let senderId = myDeviceId
+        mutate { s in
+            guard let out = ParentReducer.sosChat(incidentId: incidentId, kind: kind, text: text,
+                                                  alias: alias, messageId: messageId, now: t)
+            else { return nil }
+            if let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+               s.sosIncidents[idx].incident.isActive {
+                let cleanText: String
+                switch kind {
+                case .quickReply: cleanText = text
+                case .freeText: cleanText = SosRules.cleanFreeText(text) ?? text
+                }
+                let msg = SosChatMessage(id: messageId, incidentId: incidentId, senderId: senderId,
+                                         senderAlias: alias, kind: kind, text: cleanText, atMillis: t)
+                if let next = SosRules.applyChat(s.sosIncidents[idx].chat, msg,
+                                                 incidentActive: s.sosIncidents[idx].incident.isActive) {
+                    s.sosIncidents[idx].chat = next
+                }
+            }
+            return out
+        }
+    }
+
+    /// Shares this iPhone's position with the child's phone for one active incident.
+    /// Called by `SosLocationSharing` after the parent opted in and a fix arrived.
+    /// Expiring (30 min default, never more than `SosLocationShare.maxTtlMs`), latest-only.
+    func sosShareLocation(incidentId: String, latitude: Double, longitude: Double, accuracy: Double) {
+        let t = now
+        let shareId = UUID().uuidString.lowercased()
+        let senderId = myDeviceId
+        let ttl = min(SosLocationShare.maxTtlMs, 30 * 60_000)
+        let expiresAt = t + ttl
+        mutate { s in
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive
+            else {
+                return ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
+                                                      longitude: longitude, accuracy: accuracy,
+                                                      atMillis: t, expiresAt: expiresAt, shareId: shareId)
+            }
+            let share = SosLocationShare(id: shareId, incidentId: incidentId, senderId: senderId,
+                                         latitude: latitude, longitude: longitude, accuracy: accuracy,
+                                         atMillis: t, expiresAt: expiresAt)
+            if let next = SosRules.applyLocationShare(s.sosIncidents[idx].locationShares, share,
+                                                      now: t, incidentActive: true) {
+                s.sosIncidents[idx].locationShares = next
+            }
+            return ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
+                                                  longitude: longitude, accuracy: accuracy,
+                                                  atMillis: t, expiresAt: expiresAt, shareId: shareId)
+        }
+        toast = "Egyszeri helyzeted megosztva \(childName) telefonjával · 30 percig érvényes, nem frissül magától"
+    }
+
+    /// Opts out of location sharing for the current incident. The child keeps the last share until
+    /// it expires; no new fixes are sent. Also called automatically when the incident resolves.
+    func sosStopLocationSharing() {
+        sosLocationSharing.stopSharing()
+    }
+
+    /// Call when an incident resolves (from the sync effect): stops this phone's location sharing.
+    func sosIncidentDidResolve(incidentId: String) {
+        sosLocationSharing.incidentResolved(incidentId: incidentId)
+    }
+
+    /// A notification was tapped: show that incident's detail on the Today tab.
+    func openSosIncident(_ incidentId: String, familyId: String?) {
+        if let familyId { select(familyId) }
+        openSosIncidentId = incidentId
     }
 
     /// "Előzmények törlése": this phone's list only.

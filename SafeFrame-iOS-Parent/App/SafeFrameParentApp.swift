@@ -53,6 +53,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let family = info[Notifier.familyKey] as? String
+        // 4.0 SOS 2.0: an SOS incident notification was tapped → open the incident.
+        if let sosIncidentId = info[Notifier.sosIncidentIdKey] as? String {
+            await MainActor.run {
+                AppDelegate.model.openSosIncident(sosIncidentId, familyId: family)
+            }
+            return
+        }
         guard let id = (info[Notifier.requestIdKey] as? NSNumber)?.int64Value else {
             // 1.5.0: any other notification about one of several children opens that child.
             if let family { await MainActor.run { AppDelegate.model.select(family) } }

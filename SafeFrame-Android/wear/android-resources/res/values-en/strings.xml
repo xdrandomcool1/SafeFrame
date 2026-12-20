@@ -40,4 +40,28 @@
     <string name="answer">Answer</string>
     <string name="request_short">Ask for time</string>
     <string name="asks_short">asks</string>
+    <!-- 4.0 (SOS 2.0): active incident surfaces on the watch. The phone sends locale-neutral
+         structured fields; every user-facing word is localised here on the watch. -->
+    <string name="sos_active_title">SOS active</string>
+    <string name="sos_active_child">%1$s sent an SOS</string>
+    <string name="sos_no_response">No response yet</string>
+    <string name="sos_parent_generic">Parent</string>
+    <!-- Response summary: "%1$d responses · %2$s: %3$s" (count, alias, response label) -->
+    <string name="sos_response_summary">%1$d responses · %2$s: %3$s</string>
+    <!-- Response labels as displayed in summaries (third person) -->
+    <string name="sos_response_label_seen">Seen</string>
+    <string name="sos_response_label_can_go">Can come</string>
+    <string name="sos_response_label_cannot_go">Can\'t come</string>
+    <string name="sos_response_label_going">On the way</string>
+    <!-- Inline response button labels (first person) -->
+    <string name="sos_response_seen">Seen</string>
+    <string name="sos_response_can_go">Can come</string>
+    <string name="sos_response_cannot_go">Can\'t come</string>
+    <string name="sos_response_going">On my way</string>
+    <!-- Primary claim states -->
+    <string name="sos_claim_accepted">Primary responder: %1$s</string>
+    <string name="sos_claim_pending">A helper claimed (pending)</string>
+    <string name="sos_claim_competing">%1$d helpers claimed — conflict</string>
+    <string name="sos_competing_claims">Multiple helpers responded</string>
+    <string name="sos_resolve">All OK</string>
 </resources>

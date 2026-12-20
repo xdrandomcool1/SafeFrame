@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.0 SOS 2.0 (parent Android): shared incident list/detail, inline notification actions,
+     opt-in parent→child location sharing. Hungarian (default).
+     Tone: calm, plain, "te" form, no jargon, no exclamation marks. Keys prefixed sos2_. -->
+<resources>
+    <!-- Notification -->
+    <string name="sos2_notif_title">%1$s SOS-t küldött</string>
+    <string name="sos2_notif_no_response_yet">Még senki nem válaszolt. Nyisd meg a részletekhez.</string>
+    <string name="sos2_notif_competing_claims">%1$d szülő is jelzi, hogy ő megy – a részleteknél egyeztessétek.</string>
+    <string name="sos2_notif_primary_set">Van kijelölt elsődleges segítő.</string>
+    <string name="sos2_parent_generic">Szülő</string>
+
+    <!-- Inline notification actions -->
+    <string name="sos2_action_seen">Láttam</string>
+    <string name="sos2_action_can_go">Tudok menni</string>
+    <string name="sos2_action_cannot_go">Nem tudok menni</string>
+    <string name="sos2_action_going">Megyek</string>
+
+    <!-- Response labels -->
+    <string name="sos2_response_seen">Láttam</string>
+    <string name="sos2_response_can_go">Tud menni</string>
+    <string name="sos2_response_cannot_go">Nem tud menni</string>
+    <string name="sos2_response_going">Megy</string>
+
+    <!-- Incident list -->
+    <string name="sos2_list_title">SOS események</string>
+    <string name="sos2_list_empty_title">Nincs SOS esemény</string>
+    <string name="sos2_list_empty_body">Ha a gyermeked SOS-t küld, itt jelenik meg, és minden szülő ugyanazt látja.</string>
+    <string name="sos2_list_active">Aktív</string>
+    <string name="sos2_list_resolved">Lezárva</string>
+    <string name="sos2_list_open">Megnyitás</string>
+
+    <!-- Incident detail -->
+    <string name="sos2_detail_title">SOS esemény</string>
+    <string name="sos2_detail_started">Elkezdődött: %1$s</string>
+    <string name="sos2_detail_resolved">Lezárva: %1$s</string>
+    <string name="sos2_detail_active_badge">Aktív</string>
+    <string name="sos2_detail_resolved_badge">Lezárva</string>
+
+    <!-- Responses section -->
+    <string name="sos2_responses_title">Válaszok</string>
+    <string name="sos2_responses_empty">Még nincs válasz.</string>
+    <string name="sos2_responses_you">Te</string>
+
+    <!-- My response buttons -->
+    <string name="sos2_my_response_title">A te válaszod</string>
+    <string name="sos2_my_response_current">Jelenleg: %1$s</string>
+
+    <!-- Primary responder -->
+    <string name="sos2_primary_title">Elsődleges segítő</string>
+    <string name="sos2_primary_none">Még nincs kijelölve.</string>
+    <string name="sos2_primary_is">%1$s az elsődleges segítő.</string>
+    <string name="sos2_primary_claim">Jelzem, hogy én megyek elsődlegesként</string>
+    <string name="sos2_primary_competing_title">Többen is jelzitek, hogy mentek</string>
+    <string name="sos2_primary_competing_body">%1$s és %2$s is elsődleges segítőnek jelölte magát. Ez nem döntődik el magától – beszéljétek meg, ki megy, és a gyermek telefonján a gyermek erősíti meg.</string>
+    <string name="sos2_primary_you_claimed">Te jelezted, hogy mész.</string>
+    <string name="sos2_primary_pending">Jelzésed függőben van.</string>
+
+    <!-- Chat -->
+    <string name="sos2_chat_title">Üzenetek</string>
+    <string name="sos2_chat_empty">Még nincs üzenet.</string>
+    <string name="sos2_chat_quick_on_my_way">Úton vagyok</string>
+    <string name="sos2_chat_quick_calling_you">Hívlak</string>
+    <string name="sos2_chat_quick_stay_calm">Maradj nyugodt</string>
+    <string name="sos2_chat_quick_help_coming">Jön a segítség</string>
+    <string name="sos2_chat_quick_ok_seen">Rendben, látom</string>
+    <string name="sos2_chat_send">Küldés</string>
+    <string name="sos2_chat_you">Te</string>
+
+    <!-- Location sharing (parent → child) -->
+    <string name="sos2_location_title">Helyzet megosztása a gyermekkel</string>
+    <string name="sos2_location_body">Ha bekapcsolod, a telefonod helyzetét elküldjük a gyermeked telefonjára ehhez az eseményhez. Csak amíg az esemény aktív, és legfeljebb 1 óráig. Bármikor kikapcsolhatod.</string>
+    <string name="sos2_location_opt_in">Helyzet megosztása bekapcsolása</string>
+    <string name="sos2_location_opt_out">Helyzet megosztása kikapcsolása</string>
+    <string name="sos2_location_sharing_active">A helyzetedet megosztjuk.</string>
+    <string name="sos2_location_foreground_only">Csak amíg a SafeFrame nyitva van – a háttérben való megosztáshoz „Mindig engedélyez” szükséges a rendszerbeállításokban.</string>
+    <string name="sos2_location_permission_needed">A helyzet megosztásához helyzet-hozzáférés kell. A rendszer ezután kérdez rá.</string>
+    <string name="sos2_location_permission_denied">A helyzet-hozzáférést megtagadtad. A helyzet megosztása nem működik, amíg a rendszerbeállításokban engedélyezed.</string>
+    <string name="sos2_location_resolved_stops">Az esemény lezárásakor a megosztás azonnal leáll.</string>
+
+    <!-- Only this parent's own parent→child shares are shown on the parent incident. -->
+    <string name="sos2_location_shared_title">Saját megosztott helyzet</string>
+    <string name="sos2_location_shared_empty">Még nem osztottál meg helyzetet.</string>
+    <string name="sos2_location_freshness">%1$s · ±%2$d m</string>
+    <string name="sos2_location_freshness_now">most</string>
+    <string name="sos2_location_freshness_minutes">%1$d perce</string>
+    <string name="sos2_location_expired">Lejárt</string>
+    <string name="sos2_location_eta_label">Becsült érkezés: %1$s</string>
+    <string name="sos2_location_eta_disclaimer">Becslés, nem garancia – a forgalom és az útviszonyok változhatnak.</string>
+
+    <!-- Quick replies content descriptions -->
+    <string name="sos2_a11y_incident_card">SOS esemény, %1$s, %2$s</string>
+</resources>

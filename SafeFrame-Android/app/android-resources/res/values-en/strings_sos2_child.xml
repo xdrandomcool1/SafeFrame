@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.0 SOS 2.0, child phone: the shared-incident status surface under the SOS row on "Ma"
+     (Sos2ChildIncidentCard.kt). English. Same keys, same order as values/strings_sos2_child.xml. -->
+<resources>
+    <!-- Section + status -->
+    <string name="sos2_child_section_header">SOS status</string>
+    <string name="sos2_child_active_title">SOS sent – the incident is active</string>
+    <string name="sos2_child_active_sub">Your parents\' responses, locations and messages appear here.</string>
+    <string name="sos2_child_resolved_title">The SOS is resolved.</string>
+    <string name="sos2_child_resolved_sub">Location sharing and chat have stopped for everyone.</string>
+    <string name="sos2_child_created_at">Sent: %1$s</string>
+    <string name="sos2_child_resolved_at">Resolved: %1$s</string>
+
+    <!-- Offline honesty -->
+    <string name="sos2_child_offline_note">No relay connection. Your parents\' responses may still arrive later.</string>
+
+    <!-- Each parent\'s latest response -->
+    <string name="sos2_child_responses_header">Parent responses</string>
+    <string name="sos2_child_responses_empty">No parent has responded yet.</string>
+    <string name="sos2_child_response_seen">Seen</string>
+    <string name="sos2_child_response_can_go">Can come</string>
+    <string name="sos2_child_response_cannot_go">Cannot come</string>
+    <string name="sos2_child_response_going">On the way</string>
+    <string name="sos2_child_unknown_parent">Parent (no name)</string>
+
+    <!-- Primary responder: accepted + competing claims, conflicts visible -->
+    <string name="sos2_child_primary_header">Primary responder</string>
+    <string name="sos2_child_primary_accepted_sub">Accepted primary responder</string>
+    <string name="sos2_child_primary_pending_sub">Claimed, waiting for a decision</string>
+    <string name="sos2_child_primary_conflict_footer">More than one parent claimed to help. Every claim stays visible; none overwrites another.</string>
+
+    <!-- Explicit claim acceptance on the child\'s own active incident (FamilyActions.sosAcceptPrimary) -->
+    <string name="sos2_child_accept_claim">Accept: %1$s</string>
+    <string name="sos2_child_accept_a11y">Accept primary responder: %1$s</string>
+    <string name="sos2_child_accept_confirm_title">Accept the claim from %1$s?</string>
+    <string name="sos2_child_accept_confirm_body">This makes %1$s the primary responder. Other pending claims are withdrawn, and the whole family sees the decision.</string>
+    <string name="sos2_child_accept_confirm_yes">Accept</string>
+    <string name="sos2_child_accept_confirm_no">Cancel</string>
+    <string name="sos2_child_accept_failed">Could not accept. The incident or the claim changed in the meantime.</string>
+
+    <!-- Latest unexpired parent location shares, no history -->
+    <string name="sos2_child_location_header">Parent locations</string>
+    <string name="sos2_child_location_footer">Only the latest still-valid position is shown, with no history.</string>
+    <string name="sos2_child_location_expired">The shared position has expired.</string>
+    <string name="sos2_child_location_row_sub">%1$s · accuracy: %2$s</string>
+    <string name="sos2_child_location_accuracy_unknown">unknown</string>
+
+    <!-- Incident-scoped chat + quick replies -->
+    <string name="sos2_child_chat_header">Messages</string>
+    <string name="sos2_child_chat_empty">No messages yet.</string>
+    <string name="sos2_child_chat_resolved_note">The incident is resolved; no new messages can be sent.</string>
+    <string name="sos2_child_qr_on_my_way">On my way</string>
+    <string name="sos2_child_qr_calling_you">Calling you</string>
+    <string name="sos2_child_qr_stay_calm">Stay calm</string>
+    <string name="sos2_child_qr_help_coming">Help is coming</string>
+    <string name="sos2_child_qr_ok_seen">OK</string>
+    <string name="sos2_child_qr_sent">Sent</string>
+    <string name="sos2_child_qr_a11y">Send quick reply: %1$s</string>
+
+    <!-- Free text: only behind the default-false sos2_free_text capability -->
+    <string name="sos2_child_free_text_hint">Message (up to 280 characters)</string>
+    <string name="sos2_child_free_text_send">Send</string>
+
+    <!-- Resolve, through the protocol API only -->
+    <string name="sos2_child_resolve_button">Resolve the SOS</string>
+    <string name="sos2_child_resolve_confirm_title">Resolve the SOS?</string>
+    <string name="sos2_child_resolve_confirm_body">Location sharing and chat stop on your parents\' phones too.</string>
+    <string name="sos2_child_resolve_confirm_yes">Resolve</string>
+    <string name="sos2_child_resolve_confirm_no">Cancel</string>
+</resources>

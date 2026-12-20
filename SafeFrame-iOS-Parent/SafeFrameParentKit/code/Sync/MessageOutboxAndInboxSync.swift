@@ -13,6 +13,20 @@ public struct WireMessage: Sendable {
     public static let childSettings = "child_settings", parentHello = "parent_hello"
     /// 1.7.2 (Android 3.7.6), child → parent: "Megérkeztem" / "Elindultam".
     public static let checkin = "checkin"
+    /// 4.0, child → family: a new shared SOS incident (SosIncidentModels.swift).
+    public static let sosIncident = "sos_incident"
+    /// 4.0, parent → family: SEEN / CAN_GO / CANNOT_GO / GOING on an incident.
+    public static let sosResponse = "sos_response"
+    /// 4.0, parent → family: claim / explicit handoff of the primary responder role.
+    public static let sosPrimary = "sos_primary"
+    /// 4.0, child → family: accept a pending primary claim (the only way to resolve competing claims).
+    public static let sosPrimaryAccept = "sos_primary_accept"
+    /// 4.0, parent → child: one position for an active incident, opt-in, expiring.
+    public static let sosLocation = "sos_location"
+    /// 4.0, both directions: incident-scoped chat (quick replies; free text capability-gated).
+    public static let sosChat = "sos_chat"
+    /// 4.0, child → family: the incident is over; stops location/chat acceptance.
+    public static let sosResolve = "sos_resolve"
 
     public let type: String
     /// JSON object bytes.
@@ -41,12 +55,18 @@ public struct WireMessage: Sendable {
     public var json: JSONBody { JSONBody(data: body) }
 }
 
-/// A message decrypted from a known family member.
+/// A message decrypted from a known family member. `senderRole` is the member's role from the
+/// relay's family member rows ("PARENT" / "CHILD"); nil when the row did not carry one (older
+/// relay). Handlers use it to enforce sender-role rules: new SOS 2.0 types fail closed on a nil
+/// role, legacy types keep working for compatibility.
 public struct Incoming: Sendable {
     public let id: String
     public let sender: String
     public let message: WireMessage
-    public init(id: String, sender: String, message: WireMessage) { self.id = id; self.sender = sender; self.message = message }
+    public let senderRole: String?
+    public init(id: String, sender: String, message: WireMessage, senderRole: String? = nil) {
+        self.id = id; self.sender = sender; self.message = message; self.senderRole = senderRole
+    }
 }
 
 public struct FamilySecrets: Sendable, Codable, Equatable {
@@ -169,7 +189,15 @@ public actor SyncEngine {
         guard let s = secrets() else { return 0 }
         let memberRows = (try await api.family(s.familyId)).array("members") as? [[String: Any]] ?? []
         let members = Set(memberRows.compactMap { $0["deviceId"] as? String })
-        childMembers = memberRows.filter { ($0["role"] as? String) == "CHILD" }.count
+        // 4.0: deviceId → role, so handlers can enforce sender-role rules (SOS 2.0 fails closed
+        // on a nil role; legacy types keep working for compatibility with older relays).
+        var roles: [String: String] = [:]
+        for row in memberRows {
+            if let id = row["deviceId"] as? String, let role = row["role"] as? String, !role.isEmpty {
+                roles[id] = role
+            }
+        }
+        childMembers = roles.values.filter { $0 == "CHILD" }.count
         var state = store.load()
         var seen = state.seenIds
         var seenSet = Set(seen)
@@ -189,7 +217,7 @@ public actor SyncEngine {
                 else { continue }
                 seen.append(env.id)
                 seenSet.insert(env.id)
-                await handle(Incoming(id: env.id, sender: env.sender, message: message))
+                await handle(Incoming(id: env.id, sender: env.sender, message: message, senderRole: roles[env.sender]))
                 delivered += 1
             }
             if rows.count < Self.page { break }

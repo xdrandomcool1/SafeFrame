@@ -19,6 +19,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -51,6 +52,11 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.SosSender
+import com.childsafety.engine.widget.Sos2ClaimSummary
+import com.childsafety.engine.widget.Sos2ResponseSummary
+import com.childsafety.engine.widget.Sos2WidgetIncidentItem
+import com.childsafety.engine.widget.Sos2WidgetStateMapper
+import com.childsafety.engine.widget.Sos2WidgetStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,7 +99,9 @@ class ChildSosWidget : GlanceAppWidget() {
         val onboarded: Boolean,
         val isChild: Boolean,
         val paired: Boolean,
-        val sos: SosWidgetState
+        val sos: SosWidgetState,
+        /** 4.0 (SOS 2.0): the child's own active incident, when one exists. */
+        val activeIncident: Sos2WidgetIncidentItem? = null
     )
 
     private fun load(app: Context): Data {
@@ -105,7 +113,9 @@ class ChildSosWidget : GlanceAppWidget() {
             if (r.normalized != ts) writeTimestamps(app, r.normalized)
             r
         }
-        return Data(s.onboarded, s.role == DeviceRole.CHILD, FamilySync.isPaired, resolved)
+        // 4.0: the child's own newest active SOS 2.0 incident, for the status line.
+        val incidentView = Sos2WidgetStateMapper.childView(s, now, app.getString(R.string.child_default_name))
+        return Data(s.onboarded, s.role == DeviceRole.CHILD, FamilySync.isPaired, resolved, incidentView.newestActive)
     }
 
     @Composable
@@ -262,7 +272,92 @@ class ChildSosWidget : GlanceAppWidget() {
                             style = TextStyle(color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
                         )
                     }
+
+                    // 4.0 (SOS 2.0): active incident status — responses received, primary claim state.
+                    // Shown only in IDLE/PRE_ARMED so it never interferes with the confirm/cooldown flow.
+                    val incident = d.activeIncident
+                    if (incident != null && incident.isActive) {
+                        Spacer(GlanceModifier.height(8.dp))
+                        ChildIncidentStatus(context, incident, wide)
+                    }
                 }
+            }
+        }
+    }
+
+    /**
+     * 4.0 (SOS 2.0): the child's own active incident status — how many parents responded and
+     * whether a primary responder is accepted. No location, no chat text. The resolve button
+     * goes through [Sos2ResolveCallback] → [FamilyActions.sosResolve].
+     *
+     * All user-facing strings come from the existing HU/EN SOS2 resources via
+     * [Context.getString] — no hardcoded literals. Widget-compact format strings that do not
+     * yet exist as resources are flagged in docs/SOS2_WIDGETS_AND_WEAR.md for the strings owner.
+     */
+    @Composable
+    private fun ChildIncidentStatus(context: Context, incident: Sos2WidgetIncidentItem, wide: Boolean) {
+        val genericParent = context.getString(R.string.sos2_parent_generic)
+        val responseText = when (incident.responseSummary) {
+            Sos2ResponseSummary.NO_RESPONSE -> context.getString(R.string.sos2_child_responses_empty)
+            Sos2ResponseSummary.HAS_RESPONSES -> {
+                val latest = incident.latestResponses.firstOrNull()
+                val who = latest?.senderAlias?.takeIf { it.isNotBlank() } ?: genericParent
+                val what = latest?.response?.let { context.getString(Sos2WidgetStrings.forSummary(it)) } ?: ""
+                // Compact widget line: "<count> · <alias>: <label>". A dedicated format-arg
+                // resource (e.g. sos2_widget_response_summary) should replace this concatenation.
+                "${incident.responseCount} · $who: $what"
+            }
+        }
+        val claimText = when (incident.claimSummary) {
+            Sos2ClaimSummary.NONE -> null
+            Sos2ClaimSummary.PENDING_ONE -> context.getString(R.string.sos2_child_primary_pending_sub)
+            Sos2ClaimSummary.COMPETING -> context.getString(R.string.sos2_child_primary_conflict_footer)
+            Sos2ClaimSummary.ACCEPTED -> {
+                val alias = incident.primaryAlias?.takeIf { it.isNotBlank() } ?: genericParent
+                context.getString(R.string.sos2_primary_is, alias)
+            }
+        }
+
+        Column(
+            GlanceModifier.fillMaxWidth().background(SentBg).cornerRadius(12.dp).padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                Text(
+                    context.getString(R.string.sos2_child_active_title),
+                    style = TextStyle(color = PureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight(),
+                    maxLines = 1
+                )
+                Box(
+                    GlanceModifier.background(PureWhite).cornerRadius(8.dp)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clickable(
+                            actionRunCallback<Sos2ResolveCallback>(
+                                actionParametersOf(Sos2ResolveCallback.INCIDENT_ID to incident.incidentId)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        context.getString(R.string.sos2_child_resolve_button),
+                        style = TextStyle(color = SentBg, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(3.dp))
+            Text(
+                responseText,
+                style = TextStyle(color = SoftWhite, fontSize = 11.sp),
+                maxLines = 1
+            )
+            if (claimText != null) {
+                Spacer(GlanceModifier.height(2.dp))
+                Text(
+                    claimText,
+                    style = TextStyle(color = SoftWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 2
+                )
             }
         }
     }

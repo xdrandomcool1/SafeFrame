@@ -177,15 +177,22 @@ class MainActivity : ComponentActivity(), AppActions {
     private fun takeDestination(intent: Intent?) {
         val dest = intent?.getStringExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_DESTINATION) ?: return
         val signalAt = intent.getLongExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SIGNAL_AT, 0L).takeIf { it > 0L }
+        // 4.0: SOS 2.0 incident deep link carries the incident id.
+        val incidentId = intent.getStringExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SOS_INCIDENT_ID)
         intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_DESTINATION)
         intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SIGNAL_AT)
+        intent.removeExtra(com.childsafety.engine.sync.SyncNotifications.EXTRA_SOS_INCIDENT_ID)
         val parsed = when (dest) {
             com.childsafety.engine.sync.SyncNotifications.DEST_LOCATION -> com.childsafety.engine.ui.AppDestination.LOCATION
             com.childsafety.engine.sync.SyncNotifications.DEST_SIGNALS -> com.childsafety.engine.ui.AppDestination.SIGNALS
             com.childsafety.engine.sync.SyncNotifications.DEST_TODAY -> com.childsafety.engine.ui.AppDestination.TODAY
+            // 4.0: SOS 2.0 incident detail / list.
+            com.childsafety.engine.sync.SyncNotifications.DEST_SOS_INCIDENT ->
+                if (incidentId != null) com.childsafety.engine.ui.AppDestination.SOS_INCIDENT
+                else com.childsafety.engine.ui.AppDestination.SOS_INCIDENT_LIST
             else -> com.childsafety.engine.ui.AppShortcutPlan.destinationFor(dest) // 3.7.6: shortcuts, digest
         }
-        if (parsed != null) com.childsafety.engine.ui.PendingNavigation.open(parsed, signalAt)
+        if (parsed != null) com.childsafety.engine.ui.PendingNavigation.open(parsed, signalAt, incidentId)
     }
 
     private fun takeProtectionStart(intent: Intent?) {
@@ -444,6 +451,14 @@ class MainActivity : ComponentActivity(), AppActions {
             runCatching { stopService(Intent(this, com.childsafety.engine.dns.FamilyDnsService::class.java)) }
         }
         LocationReporter.stop(this)
+        // 4.0 (SOS 2.0 review fix): stop any active parent→child location sharing and clear all
+        // SOS 2.0 dedupe + opt-in + notification slot state so a wipe never leaves stale
+        // suppression, a running location listener, or allocated notification slots behind.
+        // Never silently resumes after re-pairing.
+        com.childsafety.engine.sync.Sos2ParentLocationSharing.stopAll(this)
+        com.childsafety.engine.sync.Sos2ParentLocationSharing.clearAll(this)
+        com.childsafety.engine.sync.Sos2ParentDedupe.clear(this)
+        com.childsafety.engine.sync.Sos2NotificationSlotAllocator.clearAll(this)
         // Erasing everything also lets SafeFrame be uninstalled again.
         com.childsafety.engine.security.UninstallProtection.deactivate(this)
         // On the application scope: an activity-scoped coroutine would be cancelled if the user

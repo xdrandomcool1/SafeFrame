@@ -41,6 +41,20 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val PARENT_HELLO = "parent_hello"
         /** 3.7.6, child to parent: "Megérkeztem" / "Elindultam" (family/CheckInsAndAnswerNotes.kt). */
         const val CHECKIN = "checkin"
+        /** 4.0, child to family: a new shared SOS incident (family/SosIncidentModels.kt). */
+        const val SOS_INCIDENT = "sos_incident"
+        /** 4.0, parent to family: SEEN / CAN_GO / CANNOT_GO / GOING on an incident. */
+        const val SOS_RESPONSE = "sos_response"
+        /** 4.0, parent to family: claim / explicit handoff of the primary responder role. */
+        const val SOS_PRIMARY = "sos_primary"
+        /** 4.0, child to family: accept a pending primary claim (the only way to resolve competing claims). */
+        const val SOS_PRIMARY_ACCEPT = "sos_primary_accept"
+        /** 4.0, parent to child: one position for an active incident, opt-in, expiring. */
+        const val SOS_LOCATION = "sos_location"
+        /** 4.0, both directions: incident-scoped chat (quick replies; free text capability-gated). */
+        const val SOS_CHAT = "sos_chat"
+        /** 4.0, child to family: the incident is over; stops location/chat acceptance. */
+        const val SOS_RESOLVE = "sos_resolve"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
@@ -49,8 +63,13 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
     }
 }
 
-/** A message decrypted from a known family member. */
-data class Incoming(val id: String, val sender: String, val message: WireMessage)
+/**
+ * A message decrypted from a known family member. [senderRole] is the member's role from the
+ * relay's family member rows ("PARENT" / "CHILD"); null when the row did not carry one (older
+ * relay). Handlers use it to enforce sender-role rules: new SOS 2.0 types fail closed on a null
+ * role, legacy types keep working for compatibility.
+ */
+data class Incoming(val id: String, val sender: String, val message: WireMessage, val senderRole: String? = null)
 
 class FamilySecrets(val familyId: String, val familyKey: ByteArray)
 
@@ -195,7 +214,15 @@ class SyncEngine(
         val s = secrets() ?: return 0
         val membersJson = api.family(s.familyId).getJSONArray("members")
         val members = (0 until membersJson.length()).map { membersJson.getJSONObject(it).getString("deviceId") }.toSet()
-        childMembers = (0 until membersJson.length()).count { membersJson.getJSONObject(it).optString("role") == "CHILD" }
+        // 4.0: deviceId → role, so handlers can enforce sender-role rules (SOS 2.0 fails closed
+        // on a null role; legacy types keep working for compatibility with older relays).
+        val roles = HashMap<String, String>(membersJson.length())
+        for (i in 0 until membersJson.length()) {
+            val m = membersJson.getJSONObject(i)
+            val role = m.optString("role").ifBlank { null }
+            if (role != null) roles[m.getString("deviceId")] = role
+        }
+        childMembers = roles.values.count { it == "CHILD" }
         var cursor = state.cursor()
         val seen = LinkedHashSet(state.seenIds())
         var delivered = 0
@@ -214,7 +241,7 @@ class SyncEngine(
                     val plain = runCatching { WireCrypto.open(s.familyKey, env) }.getOrNull() ?: return@runCatching
                     val message = runCatching { WireMessage.decode(plain) }.getOrNull() ?: return@runCatching
                     seen += env.id
-                    handle(Incoming(env.id, env.sender, message))
+                    handle(Incoming(env.id, env.sender, message, roles[env.sender]))
                     delivered++
                 }
             }

@@ -207,4 +207,48 @@ public enum WireCodec {
     public static func location(_ l: ChildLocation) -> [String: Any] {
         ["lat": l.latitude, "lon": l.longitude, "accuracy": l.accuracy, "speed": l.speed, "at": l.atMillis]
     }
+
+    // MARK: 4.0 SOS 2.0 (SosIncidentModels.swift, docs/PAIRING_PROTOCOL.md §10)
+
+    public static func sosIncident(id: String, createdAt: Int64) -> [String: Any] {
+        ["id": id, "createdAt": createdAt]
+    }
+
+    public static func sosResponse(id: String, incidentId: String, response: SosResponse,
+                                   atMillis: Int64, alias: String? = nil) -> [String: Any] {
+        var o: [String: Any] = ["id": id, "incidentId": incidentId, "response": response.rawValue, "atMillis": atMillis]
+        if let a = SosRules.cleanAlias(alias) { o["alias"] = a }
+        return o
+    }
+
+    /// 4.0: claim-only — supersedesId is no longer emitted; kept for source compatibility.
+    public static func sosPrimary(id: String, incidentId: String, claimedAt: Int64,
+                                  alias: String? = nil, supersedesId: String? = nil) -> [String: Any] {
+        var o: [String: Any] = ["id": id, "incidentId": incidentId, "claimedAt": claimedAt]
+        if let a = SosRules.cleanAlias(alias) { o["alias"] = a }
+        return o
+    }
+
+    /// 4.0: child-gated primary acceptance body.
+    public static func sosPrimaryAccept(incidentId: String, claimId: String, acceptedAt: Int64) -> [String: Any] {
+        ["incidentId": incidentId, "claimId": claimId, "acceptedAt": acceptedAt]
+    }
+
+    public static func sosLocation(id: String, incidentId: String, lat: Double, lon: Double,
+                                   accuracy: Double, at: Int64, expiresAt: Int64) -> [String: Any] {
+        ["id": id, "incidentId": incidentId, "lat": lat, "lon": lon, "accuracy": accuracy,
+         "at": at, "expiresAt": expiresAt]
+    }
+
+    public static func sosChat(id: String, incidentId: String, kind: SosChatKind, text: String,
+                               atMillis: Int64, alias: String? = nil) -> [String: Any] {
+        var o: [String: Any] = ["id": id, "incidentId": incidentId, "kind": kind.rawValue,
+                                "text": text, "atMillis": atMillis]
+        if let a = SosRules.cleanAlias(alias) { o["alias"] = a }
+        return o
+    }
+
+    public static func sosResolve(incidentId: String, resolvedAt: Int64) -> [String: Any] {
+        ["incidentId": incidentId, "resolvedAt": resolvedAt]
+    }
 }

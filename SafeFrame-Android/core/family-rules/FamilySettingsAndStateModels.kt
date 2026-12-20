@@ -321,7 +321,12 @@ data class FamilyState(
      */
     val checkIns: List<CheckIn> = emptyList(),
     /** Previous limits kept locally while an approved "Leállítás" has switched protection off. */
-    val protectionPauseBackup: ProtectionPauseBackup? = null
+    val protectionPauseBackup: ProtectionPauseBackup? = null,
+    /**
+     * 4.0 (SOS 2.0): shared SOS incidents, newest first. Both roles keep the incidents of their
+     * family; resolved ones are pruned after [SosRules.RESOLVED_RETENTION_MS].
+     */
+    val sosIncidents: List<SosIncidentState> = emptyList()
 ) {
     /** Newest local, sent or child-confirmed limits revision; recorded when a pause snapshot is captured. */
     val limitsRevision: Long

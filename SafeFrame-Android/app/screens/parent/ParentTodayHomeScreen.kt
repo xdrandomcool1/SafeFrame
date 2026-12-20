@@ -90,8 +90,8 @@ import java.util.Date
 
 private val CardGap = 14.dp
 
-/** 2.19.0: the pages "Ma" opens over itself. */
-enum class TodaySub { NONE, PAIRING, SIGNALS, DAY }
+/** 2.19.0: the pages "Ma" opens over itself. 4.0: SOS 2.0 incident list / detail. */
+enum class TodaySub { NONE, PAIRING, SIGNALS, DAY, SOS_INCIDENTS, SOS_INCIDENT }
 
 /**
  * Parent "Ma" and the pages it opens (pairing, every signal, the day summary). 2.19.0: the swap is
@@ -102,6 +102,8 @@ enum class TodaySub { NONE, PAIRING, SIGNALS, DAY }
 fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit)? = null) {
     var sub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TodaySub.NONE) }
     var openSignalAt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    // 4.0: the SOS 2.0 incident a deep link opened.
+    var openSosIncidentId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
     LaunchedEffect(navTarget) {
         val target = navTarget ?: return@LaunchedEffect
@@ -113,6 +115,16 @@ fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit
         // 3.7.6: the evening digest and the week widget open the day summary.
         if (target.destination == com.childsafety.engine.ui.AppDestination.DAY_SUMMARY) {
             sub = TodaySub.DAY
+            com.childsafety.engine.ui.PendingNavigation.clear()
+        }
+        // 4.0: SOS 2.0 incident deep links from notifications.
+        if (target.destination == com.childsafety.engine.ui.AppDestination.SOS_INCIDENT) {
+            openSosIncidentId = target.incidentId
+            sub = if (target.incidentId != null) TodaySub.SOS_INCIDENT else TodaySub.SOS_INCIDENTS
+            com.childsafety.engine.ui.PendingNavigation.clear()
+        }
+        if (target.destination == com.childsafety.engine.ui.AppDestination.SOS_INCIDENT_LIST) {
+            sub = TodaySub.SOS_INCIDENTS
             com.childsafety.engine.ui.PendingNavigation.clear()
         }
     }
@@ -155,12 +167,37 @@ fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit
                     androidx.activity.compose.BackHandler { close() }
                     DaySummaryScreen(state, usage.totalMinutes, seenBefore, onBack = close)
                 }
+                // 4.0: SOS 2.0 incident list and detail.
+                TodaySub.SOS_INCIDENTS -> {
+                    androidx.activity.compose.BackHandler { close() }
+                    Sos2IncidentListScreen(
+                        state = state,
+                        onOpenIncident = { id -> openSosIncidentId = id; sub = TodaySub.SOS_INCIDENT },
+                        onBack = close
+                    )
+                }
+                TodaySub.SOS_INCIDENT -> {
+                    androidx.activity.compose.BackHandler {
+                        if (openSosIncidentId != null) { sub = TodaySub.SOS_INCIDENTS } else close()
+                    }
+                    val id = openSosIncidentId
+                    if (id != null) {
+                        Sos2IncidentDetailScreen(
+                            state = state,
+                            incidentId = id,
+                            onBack = { sub = TodaySub.SOS_INCIDENTS }
+                        )
+                    } else {
+                        LaunchedEffect(Unit) { sub = TodaySub.SOS_INCIDENTS }
+                    }
+                }
                 TodaySub.NONE -> TodayHome(
                     state = state,
                     actions = actions,
                     seenBefore = seenBefore,
                     onOpen = { sub = it },
-                    onAddChild = onAddChild ?: { sub = TodaySub.PAIRING }
+                    onAddChild = onAddChild ?: { sub = TodaySub.PAIRING },
+                    onOpenSosIncident = { id -> openSosIncidentId = id; sub = TodaySub.SOS_INCIDENT }
                 )
             }
         }
@@ -174,7 +211,8 @@ private fun TodayHome(
     actions: AppActions,
     seenBefore: Long,
     onOpen: (TodaySub) -> Unit,
-    onAddChild: () -> Unit
+    onAddChild: () -> Unit,
+    onOpenSosIncident: (String) -> Unit = {}
 ) {
     val usage by actions.usage.collectAsStateWithLifecycle()
     val permissions by actions.permissions.collectAsStateWithLifecycle()
@@ -297,6 +335,25 @@ private fun TodayHome(
                 Column {
                     requests.forEach { request ->
                         RequestCard(request, name, onOpen = { answering = request })
+                        Spacer(Modifier.height(CardGap))
+                    }
+                }
+            }
+        }
+
+        // 4.0 (SOS 2.0): active shared SOS incidents stay at the top, above everything else —
+        // they are the most time-critical thing on this screen. A tap opens the incident detail.
+        val activeIncidents = state.sosIncidents.filter { it.incident.isActive }
+        if (state.role == DeviceRole.PARENT && activeIncidents.isNotEmpty()) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = activeIncidents,
+                contentKey = { list -> list.map { it.incident.id } },
+                transitionSpec = { statusSwapTransform(reduce) },
+                label = "sos2-incidents"
+            ) { incidents ->
+                Column {
+                    incidents.forEach { inc ->
+                        Sos2ActiveIncidentCard(inc, name, onOpen = { onOpenSosIncident(inc.incident.id) })
                         Spacer(Modifier.height(CardGap))
                     }
                 }
@@ -683,6 +740,78 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
                 icon = SfIcons.Check
             )
         }
+    }
+}
+
+/**
+ * 4.0 (SOS 2.0): an active shared SOS incident on the parent's "Ma", above everything else.
+ * Shows who has responded so far and opens the incident detail on tap.
+ */
+@Composable
+private fun Sos2ActiveIncidentCard(inc: com.childsafety.engine.family.SosIncidentState, name: String, onOpen: () -> Unit) {
+    val now = System.currentTimeMillis()
+    val responses = inc.latestResponses()
+    val competing = inc.competingClaims
+    val a11y = stringResource(R.string.sos2_a11y_incident_card,
+        stringResource(R.string.sos2_list_active),
+        formatSignalTime(inc.incident.createdAt))
+    // Keep resource reads in this composable body; joinToString's lambda is not composable.
+    var responseSummary = ""
+    for (r in responses.take(3)) {
+        if (responseSummary.isNotEmpty()) responseSummary += " · "
+        responseSummary += (r.senderAlias ?: stringResource(R.string.sos2_parent_generic)) + ": " +
+            stringResource(
+                when (r.response) {
+                    com.childsafety.engine.family.SosResponse.SEEN -> R.string.sos2_response_seen
+                    com.childsafety.engine.family.SosResponse.CAN_GO -> R.string.sos2_response_can_go
+                    com.childsafety.engine.family.SosResponse.CANNOT_GO -> R.string.sos2_response_cannot_go
+                    com.childsafety.engine.family.SosResponse.GOING -> R.string.sos2_response_going
+                }
+            )
+    }
+    SurfaceCard(
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = a11y },
+        paper = true,
+        padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(SfIcons.Phone, tint = Sf.colors.serious)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.sos2_notif_title, name),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = Sf.colors.serious
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    formatSignalTime(inc.incident.createdAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Sf.colors.secondary
+                )
+            }
+            StatusDot(Sf.colors.serious, Modifier.padding(start = 8.dp))
+        }
+        if (responses.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                responseSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = Sf.colors.secondary
+            )
+        }
+        if (competing.size > 1) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.sos2_notif_competing_claims, competing.size),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Sf.colors.attention
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(stringResource(R.string.sos2_list_open), onClick = onOpen)
     }
 }
 

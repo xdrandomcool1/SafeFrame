@@ -72,6 +72,53 @@ private val Ink = Color(0xFF1B1640)
 private val Secondary = Color(0xB3FFFFFF)
 private val PrimaryBrush = Brush.horizontalGradient(listOf(Blue, Violet))
 
+// --- 4.0 (SOS 2.0): locale-neutral contract fields → localised display strings ---
+// The phone sends structured data only (enum names, counts, aliases); every user-facing word
+// is localised here on the watch with its own HU/EN resources. No pre-localised string crosses
+// the Data Layer.
+
+/** String resource for a SosResponse enum name as displayed in a summary (third person). */
+private fun sosResponseLabelRes(name: String?): Int = when (name) {
+    "SEEN" -> R.string.sos_response_label_seen
+    "CAN_GO" -> R.string.sos_response_label_can_go
+    "CANNOT_GO" -> R.string.sos_response_label_cannot_go
+    "GOING" -> R.string.sos_response_label_going
+    else -> R.string.sos_response_label_seen
+}
+
+/**
+ * Builds the response summary line from locale-neutral fields, e.g. "2 válasz · Anyuka: Úton van".
+ * Returns null when there is no response yet (the caller shows [R.string.sos_no_response]).
+ */
+@Composable
+private fun sosResponseSummary(s: WatchSnapshot): String? {
+    if (s.sosResponseCount <= 0 || s.sosLatestResponseName == null) return null
+    val alias = s.sosLatestResponseAlias?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.sos_parent_generic)
+    val label = stringResource(sosResponseLabelRes(s.sosLatestResponseName))
+    return stringResource(R.string.sos_response_summary, s.sosResponseCount, alias, label)
+}
+
+/**
+ * Builds the primary-claim line from locale-neutral fields.
+ * Returns null when there is no claim to show (NONE state or no active incident).
+ */
+@Composable
+private fun sosClaimSummary(s: WatchSnapshot): String? = when (s.sosClaimStateName) {
+    "ACCEPTED" -> {
+        val alias = s.sosPrimaryAlias?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.sos_parent_generic)
+        stringResource(R.string.sos_claim_accepted, alias)
+    }
+    "PENDING_ONE" -> stringResource(R.string.sos_claim_pending)
+    "COMPETING" -> stringResource(R.string.sos_claim_competing, s.sosCompetingCount)
+    else -> null
+}
+
+/** True when the claim state is COMPETING (drives the red warning colour). */
+private fun sosHasCompetingClaims(s: WatchSnapshot): Boolean =
+    s.sosClaimStateName == "COMPETING" || s.sosCompetingCount >= 2
+
 /** Wear OS counterpart of the Apple Watch app (Figma 9:3, 9:22, 9:40, 9:57). */
 class WatchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,8 +192,71 @@ private fun Ring(progress: Float, size: Int, content: @Composable () -> Unit) {
 private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) -> Unit) {
     val known = todaysMinutesKnown(s)
     val list = rememberScalingLazyListState()
+    // These are composable resource reads; hoist them out of the list-scope lambda.
+    val responseSummary = sosResponseSummary(s)
+    val claimText = sosClaimSummary(s)
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(list) }) {
         ScalingLazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
+            // 4.0 (SOS 2.0): active SOS incident takes priority — banner + inline response chips.
+            if (s.hasActiveSos) {
+                item {
+                    SosIncidentBanner(s)
+                }
+                item {
+                    Text(
+                        responseSummary ?: stringResource(R.string.sos_no_response),
+                        color = Secondary, fontSize = 13.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    )
+                }
+                if (claimText != null) {
+                    item {
+                        Text(
+                            claimText,
+                            color = if (sosHasCompetingClaims(s)) Rose else Secondary,
+                            fontSize = 12.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+                // Inline response chips — the parent answers without opening the phone app.
+                val incidentId = s.sosIncidentId
+                if (incidentId != null) {
+                    item {
+                        Chip(
+                            label = { Text(stringResource(R.string.sos_response_seen)) },
+                            onClick = { send(WatchAction.SosRespond(incidentId, "SEEN")) },
+                            colors = ChipDefaults.secondaryChipColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Chip(
+                                label = { Text(stringResource(R.string.sos_response_can_go), maxLines = 1) },
+                                onClick = { send(WatchAction.SosRespond(incidentId, "CAN_GO")) },
+                                colors = ChipDefaults.chipColors(backgroundColor = Color.White),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Chip(
+                                label = { Text(stringResource(R.string.sos_response_going), maxLines = 1) },
+                                onClick = { send(WatchAction.SosRespond(incidentId, "GOING")) },
+                                colors = ChipDefaults.chipColors(backgroundColor = Mint),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    item {
+                        Chip(
+                            label = { Text(stringResource(R.string.sos_response_cannot_go)) },
+                            onClick = { send(WatchAction.SosRespond(incidentId, "CANNOT_GO")) },
+                            colors = ChipDefaults.secondaryChipColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             val pendingId = s.pendingId
             val pendingMinutes = s.pendingMinutes
             if (pendingId != null && (pendingMinutes != null || s.pendingProtectionPause)) {
@@ -231,6 +341,37 @@ private fun ParentScreen(s: WatchSnapshot, notice: String?, send: (WatchAction) 
     }
 }
 
+/**
+ * 4.0 (SOS 2.0): red banner on the parent's watch when a child has an active SOS incident.
+ * No precise location, no chat text — those stay on the phone.
+ */
+@Composable
+private fun SosIncidentBanner(s: WatchSnapshot) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(16.dp)).background(Rose).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            stringResource(R.string.sos_active_title),
+            color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
+        )
+        val childLabel = s.sosChildName?.takeIf { it.isNotBlank() }
+        if (childLabel != null && s.isParent) {
+            Text(
+                stringResource(R.string.sos_active_child, childLabel),
+                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp
+            )
+        }
+        if (s.sosActiveCount > 1) {
+            Text(
+                "+%d".format(s.sosActiveCount - 1),
+                color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp
+            )
+        }
+    }
+}
+
 /** 9:40 time ring + "Több időt kérek". */
 @Composable
 private fun ChildScreen(s: WatchSnapshot, notice: String?, onAsk: () -> Unit) {
@@ -242,6 +383,33 @@ private fun ChildScreen(s: WatchSnapshot, notice: String?, onAsk: () -> Unit) {
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.height(14.dp))
+
+            // 4.0 (SOS 2.0): the child sees their own active incident status on the watch.
+            if (s.hasActiveSos) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Rose).padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        stringResource(R.string.sos_active_title),
+                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        sosResponseSummary(s) ?: stringResource(R.string.sos_no_response),
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, textAlign = TextAlign.Center
+                    )
+                    val claimText = sosClaimSummary(s)
+                    if (claimText != null) {
+                        Text(
+                            claimText,
+                            color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
             Ring(if (known) s.progress else 0f, 112) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val left = s.leftMinutes

@@ -87,18 +87,19 @@ private val ChildTabs = listOf(Tab.TODAY, Tab.TRANSPARENCY)
 /**
  * 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests).
  * 3.7.6: launcher shortcuts add the child's time sheet and SOS confirmation, the digest the day summary.
+ * 4.0: SOS 2.0 incident notifications open the incident detail (SOS_INCIDENT + incident id).
  */
-enum class AppDestination { TODAY, LOCATION, SIGNALS, CHILD_TIME_REQUEST, CHILD_SOS, DAY_SUMMARY }
+enum class AppDestination { TODAY, LOCATION, SIGNALS, CHILD_TIME_REQUEST, CHILD_SOS, DAY_SUMMARY, SOS_INCIDENT, SOS_INCIDENT_LIST }
 
 object PendingNavigation {
-    data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long)
+    data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long, val incidentId: String? = null)
 
     private val seqGen = AtomicLong(0L)
     private val _pending = MutableStateFlow<Target?>(null)
     val pending: StateFlow<Target?> = _pending.asStateFlow()
 
-    fun open(destination: AppDestination, signalAtMillis: Long? = null) {
-        _pending.value = Target(destination, signalAtMillis, seqGen.incrementAndGet())
+    fun open(destination: AppDestination, signalAtMillis: Long? = null, incidentId: String? = null) {
+        _pending.value = Target(destination, signalAtMillis, seqGen.incrementAndGet(), incidentId)
     }
 
     fun clear() {
@@ -201,6 +202,11 @@ private fun TabbedApp(
             // 3.7.6: the child's shortcuts; ChildTodayScreen opens the sheet / the SOS confirmation.
             AppDestination.CHILD_TIME_REQUEST, AppDestination.CHILD_SOS -> {
                 if (!isParent) selected = Tab.TODAY else PendingNavigation.clear()
+            }
+            // 4.0: SOS 2.0 incident deep links open the Today tab, which routes to the incident
+            // list / detail (TodayScreen consumes SOS_INCIDENT / SOS_INCIDENT_LIST).
+            AppDestination.SOS_INCIDENT, AppDestination.SOS_INCIDENT_LIST -> {
+                if (isParent) selected = Tab.TODAY else PendingNavigation.clear()
             }
         }
     }

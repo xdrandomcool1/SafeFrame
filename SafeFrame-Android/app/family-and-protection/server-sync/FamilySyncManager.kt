@@ -256,6 +256,11 @@ object FamilySync {
             FamilyStore.deleteSlot(familyId)
         }
         synchronized(engines) { engines.clear() } // storage names may have moved
+        // 4.0 SOS 2.0: unpairing one child must not leave stale alert suppression,
+        // location opt-in state or notification slots behind for a later re-pairing.
+        com.childsafety.engine.sync.Sos2ParentDedupe.clearFamily(app, familyId)
+        com.childsafety.engine.sync.Sos2ParentLocationSharing.clearFamily(app, familyId)
+        com.childsafety.engine.sync.Sos2NotificationSlotAllocator.clearFamily(app, familyId)
     }
 
     /** Runs [block] once per family, inside that child's [HouseholdScope]. */
@@ -333,6 +338,11 @@ object FamilySync {
         ParentSyncService.stop(app)
         connect()
         ready = true // a fresh identity for a new start; the old one no longer exists on the relay
+        // 4.0 SOS 2.0: every erase path stops location delivery and clears all incident prefs.
+        com.childsafety.engine.sync.Sos2ParentLocationSharing.stopAll(app)
+        com.childsafety.engine.sync.Sos2ParentLocationSharing.clearAll(app)
+        com.childsafety.engine.sync.Sos2ParentDedupe.clear(app)
+        com.childsafety.engine.sync.Sos2NotificationSlotAllocator.clearAll(app)
     }
 
     fun syncNow() {

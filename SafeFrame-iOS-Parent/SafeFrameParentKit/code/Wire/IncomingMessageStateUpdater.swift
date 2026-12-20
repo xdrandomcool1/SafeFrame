@@ -12,6 +12,16 @@ public enum ParentEffect: Equatable, Sendable {
     case appListUpdated
     /// 1.7.2: the child tapped "Megérkeztem" / "Elindultam" (place already resolved).
     case newCheckIn(CheckIn)
+    /// 4.0: a new shared SOS incident arrived.
+    case sosIncidentOpened(SosIncident)
+    /// 4.0: a parent responded to an incident.
+    case sosResponseReceived(SosResponseEvent)
+    /// 4.0: a primary-responder claim or handoff arrived.
+    case sosPrimaryClaimReceived(SosPrimaryClaim)
+    /// 4.0: an incident chat message arrived.
+    case sosChatReceived(SosChatMessage)
+    /// 4.0: the child resolved an incident.
+    case sosIncidentResolved(String)
 }
 
 /// An outgoing message: type and body, sealed and queued by the sync layer.
@@ -37,6 +47,18 @@ public enum ParentReducer {
     /// unknown types are ignored.
     public static func handle(_ incoming: Incoming, state s: inout ParentState, now: Int64) -> [ParentEffect] {
         let b = incoming.message.json
+        let wireType = incoming.message.type
+        // 4.0: sender-role enforcement. New SOS 2.0 types fail closed on a nil/unknown role;
+        // legacy child-direction types are role-checked when the relay told us the role.
+        let isSosType = wireType == WireMessage.sosIncident || wireType == WireMessage.sosResponse ||
+            wireType == WireMessage.sosPrimary || wireType == WireMessage.sosPrimaryAccept ||
+            wireType == WireMessage.sosLocation ||
+            wireType == WireMessage.sosChat || wireType == WireMessage.sosResolve
+        if isSosType {
+            guard SosRules.senderRoleAllowedForSosType(wireType, senderRole: incoming.senderRole) else { return [] }
+        } else if !SosRules.senderRoleAllowedForLegacyType(wireType, senderRole: incoming.senderRole) {
+            return []
+        }
         switch incoming.message.type {
         case WireMessage.timeRequest:
             guard let id = b.int64("id"), id != 0, !s.requests.contains(where: { $0.id == id }) else { return [] }
@@ -151,6 +173,90 @@ public enum ParentReducer {
             let next = WireCodec.parseSettings(o, base: s.childSettings)
             if next.revision > s.childSettings.revision { s.childSettings = next }
             return []
+
+        // MARK: 4.0 SOS 2.0
+
+        case WireMessage.sosIncident:
+            guard let inc = SosRules.parseIncident(id: b.string("id"), createdAt: b.int64("createdAt") ?? 0,
+                                                    senderId: incoming.sender, now: now),
+                  !s.sosIncidents.contains(where: { $0.incident.id == inc.id }) else { return [] }
+            let state = SosIncidentState(incident: inc)
+            s.sosIncidents = SosRules.pruneIncidents([state] + s.sosIncidents, now: now)
+            return [.sosIncidentOpened(inc)]
+
+        case WireMessage.sosResponse:
+            guard let ev = SosRules.parseResponse(id: b.string("id"), incidentId: b.string("incidentId"),
+                                                   response: b.string("response"), senderId: incoming.sender,
+                                                   alias: b.string("alias"), atMillis: b.int64("atMillis") ?? 0, now: now)
+            else { return [] }
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == ev.incidentId }),
+                  s.sosIncidents[idx].incident.isActive
+            else { return [] }
+            guard let next = SosRules.applyResponse(s.sosIncidents[idx].responses, ev) else { return [] }
+            s.sosIncidents[idx].responses = next
+            return [.sosResponseReceived(ev)]
+
+        case WireMessage.sosPrimary:
+            guard let claim = SosRules.parsePrimaryClaim(id: b.string("id"), incidentId: b.string("incidentId"),
+                                                          claimantId: incoming.sender, alias: b.string("alias"),
+                                                          claimedAt: b.int64("claimedAt") ?? 0,
+                                                          supersedesId: b.string("supersedesId"), now: now)
+            else { return [] }
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == claim.incidentId }),
+                  s.sosIncidents[idx].incident.isActive
+            else { return [] }
+            guard let next = SosRules.applyPrimaryClaim(s.sosIncidents[idx].primaryClaims, claim) else { return [] }
+            s.sosIncidents[idx].primaryClaims = next
+            return [.sosPrimaryClaimReceived(claim)]
+
+        /// 4.0: child-gated primary acceptance. Only the child who created the incident may
+        /// accept; the claim must be PENDING. No notification effect — state update only.
+        case WireMessage.sosPrimaryAccept:
+            guard let parsed = SosRules.parsePrimaryAccept(incidentId: b.string("incidentId"),
+                                                           claimId: b.string("claimId"),
+                                                           acceptedAt: b.int64("acceptedAt") ?? 0, now: now)
+            else { return [] }
+            let (incidentId, claimId, _) = parsed
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive,
+                  s.sosIncidents[idx].incident.createdBy == incoming.sender
+            else { return [] }
+            guard let target = s.sosIncidents[idx].primaryClaims.first(where: { $0.id == claimId }),
+                  target.status == .pending
+            else { return [] }
+            guard let next = SosRules.acceptClaim(s.sosIncidents[idx].primaryClaims, claimId: claimId, now: now)
+            else { return [] }
+            s.sosIncidents[idx].primaryClaims = next
+            // No new notification/alarm: state update only (documented in §10).
+            var accepted = target
+            accepted.status = .accepted
+            return [.sosPrimaryClaimReceived(accepted)]
+
+        case WireMessage.sosChat:
+            let freeTextAllowed = s.childCaps.contains(Caps.sos2FreeText)
+            guard let msg = SosRules.parseChat(id: b.string("id"), incidentId: b.string("incidentId"),
+                                                senderId: incoming.sender, alias: b.string("alias"),
+                                                kind: b.string("kind"), text: b.string("text"),
+                                                atMillis: b.int64("atMillis") ?? 0, now: now,
+                                                freeTextAllowed: freeTextAllowed)
+            else { return [] }
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == msg.incidentId })
+            else { return [] }
+            guard let next = SosRules.applyChat(s.sosIncidents[idx].chat, msg,
+                                                 incidentActive: s.sosIncidents[idx].incident.isActive)
+            else { return [] }
+            s.sosIncidents[idx].chat = next
+            return [.sosChatReceived(msg)]
+
+        case WireMessage.sosResolve:
+            guard let incidentId = b.string("incidentId"), SosIncident.isValidId(incidentId),
+                  let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive
+            else { return [] }
+            let resolvedAt = SosIncident.clampTimestamp(b.int64("resolvedAt") ?? 0, now: now)
+            s.sosIncidents[idx].incident = SosRules.resolve(s.sosIncidents[idx].incident,
+                                                             resolvedBy: incoming.sender, now: resolvedAt)
+            return [.sosIncidentResolved(incidentId)]
 
         default:
             return []
@@ -305,6 +411,51 @@ public enum ParentReducer {
     public static func requestAppList(now: Int64) -> Outgoing { Outgoing(WireMessage.appListRequest, ["at": now]) }
 
     public static func pin(_ r: PinRecord) -> Outgoing { Outgoing(WireMessage.pinUpdate, WireCodec.pin(r)) }
+
+    // MARK: 4.0 SOS 2.0 outgoing (parent role)
+
+    /// Parent phone: responds to an incident (SEEN / CAN_GO / CANNOT_GO / GOING).
+    public static func sosRespond(incidentId: String, response: SosResponse, alias: String? = nil,
+                                  eventId: String, now: Int64) -> Outgoing {
+        Outgoing(WireMessage.sosResponse,
+                 WireCodec.sosResponse(id: eventId, incidentId: incidentId, response: response,
+                                       atMillis: now, alias: alias))
+    }
+
+    /// Parent phone: claims the primary responder role. 4.0 hardening: claim-only — `supersedesId`
+    /// is kept for source compatibility but any non-nil value returns nil (sends nothing).
+    public static func sosClaimPrimary(incidentId: String, alias: String? = nil, supersedesId: String? = nil,
+                                       claimId: String, now: Int64) -> Outgoing? {
+        if supersedesId != nil { return nil } // parent handoff/takeover no longer allowed
+        return Outgoing(WireMessage.sosPrimary,
+                        WireCodec.sosPrimary(id: claimId, incidentId: incidentId, claimedAt: now, alias: alias))
+    }
+
+    /// Parent phone: shares this phone's position for an active incident (opt-in, expiring).
+    public static func sosShareLocation(incidentId: String, latitude: Double, longitude: Double,
+                                        accuracy: Double, atMillis: Int64, expiresAt: Int64,
+                                        shareId: String) -> Outgoing {
+        Outgoing(WireMessage.sosLocation,
+                 WireCodec.sosLocation(id: shareId, incidentId: incidentId, lat: latitude, lon: longitude,
+                                       accuracy: accuracy, at: atMillis, expiresAt: expiresAt))
+    }
+
+    /// Parent phone: sends an incident chat message (quick reply, or free text when allowed).
+    public static func sosChat(incidentId: String, kind: SosChatKind, text: String, alias: String? = nil,
+                               messageId: String, now: Int64) -> Outgoing? {
+        let clean: String
+        switch kind {
+        case .quickReply:
+            guard let q = SosQuickReply.fromWire(text) else { return nil }
+            clean = q.rawValue
+        case .freeText:
+            guard let t = SosRules.cleanFreeText(text) else { return nil }
+            clean = t
+        }
+        return Outgoing(WireMessage.sosChat,
+                        WireCodec.sosChat(id: messageId, incidentId: incidentId, kind: kind,
+                                          text: clean, atMillis: now, alias: alias))
+    }
 
     // MARK: Saved places (never leave this phone)
 

@@ -345,6 +345,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         // the same frame and row as everything else, one calm sentence under the title.
         if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
             SosBlock(openConfirm = sosConfirmRequested, onOpenConsumed = { sosConfirmRequested = false })
+            // 4.0 SOS 2.0: the shared incident's live status under the SOS row — active/resolved
+            // state, each parent's latest response, primary claims, latest location shares and the
+            // incident chat. Hidden when there is no incident.
+            Sos2ChildIncidentSection(state)
         }
         Spacer(Modifier.height(18.dp))
 
@@ -388,8 +392,11 @@ fun greeting(name: String, now: Long): String? {
  * plainly that nothing leaves the phone until "Küldés".
  *
  * Sending goes through [SosSender], which takes the freshest position the phone already has (no
- * waiting for a fix) and starts a sync right away; the row then says "Elküldve" for a few seconds
- * and is a normal row again, so a second SOS is still one tap.
+ * waiting for a fix) and starts a sync right away; since 4.0 that send is the SOS 2.0 dual-send
+ * ([FamilyActions.sosCreateIncident]): the legacy location + SOS signal go out first, exactly as
+ * before, then the shared `sos_incident` that [Sos2ChildIncidentSection] follows below this row.
+ * The row then says "Elküldve" for a few seconds and is a normal row again, so a second SOS is
+ * still one tap.
  */
 @Composable
 private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = {}) {

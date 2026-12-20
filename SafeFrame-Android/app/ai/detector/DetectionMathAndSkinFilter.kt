@@ -985,6 +985,44 @@ object MaskRules {
     /** 2.8.0 (idea 70): the box lies in the status bar / navigation bar / tab bar. */
     const val SKIP_CHROME = 10
 
+    // --- Protection 2.0 decision-layer codes (append-only, never renumber 0..10 above) ---
+    // All Protection2 features are default OFF (Protection2Tuning.DEFAULT); when off, none of
+    // these codes is ever produced and every decision is bit-for-bit the legacy one.
+
+    /**
+     * Protection 2.0: the box passed every legacy rule but its score sits inside the recheck
+     * band just above the effective threshold — too close to the line to mask on one look.
+     * The same model re-runs on the same region next slot (existing pending-confirmation
+     * infrastructure); not masked yet.
+     */
+    const val P2_RECHECK_PENDING = 11
+
+    /**
+     * Protection 2.0: the same-model recheck confirmed the box (second look still over the
+     * effective threshold). Masked when the recheck feature is on. The decision layer returns this
+     * code; current detector logging intentionally records the legacy decision before the P2 hook
+     * until final-decision logging is integrated.
+     */
+    const val P2_RECHECK_CONFIRMED = 12
+
+    /**
+     * Protection 2.0: the same-model recheck cleared the box (second look fell under the
+     * effective threshold). Not masked. Only produced when the recheck feature is on.
+     */
+    const val P2_RECHECK_CLEARED = 13
+
+    /**
+     * Protection 2.0: the context feature skipped the box (surrounding-region context vetoed
+     * it). Default OFF; only produced when the context feature is on.
+     */
+    const val P2_CONTEXT_SKIP = 14
+
+    /**
+     * Protection 2.0: the multi-view feature skipped the box (a second view of the same region
+     * did not reproduce it). Default OFF; only produced when the multi-view feature is on.
+     */
+    const val P2_MULTIVIEW_SKIP = 15
+
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f
 

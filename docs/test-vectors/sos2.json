@@ -1,0 +1,129 @@
+{
+  "description": "4.0 SOS 2.0 shared incidents (docs/PAIRING_PROTOCOL.md §10). Checked by the Kotlin app tests (SosProtocolTest) and SafeFrameParentKit (SosProtocolTests). Additive wire types unknown to older clients, which ignore them safely. The legacy child SOS `signal` (category SOS/HIGH) is unchanged.",
+  "caps": {
+    "sos2": "sos2",
+    "sos2FreeText": "sos2_free_text",
+    "all": ["allowed_apps", "answerNote", "applied_report", "checkin", "child_settings", "sos2"]
+  },
+  "incidentId": {
+    "valid": ["a1b2c3d4-e5f6-7890-abcd-ef1234567890", "00000000-0000-0000-0000-000000000000"],
+    "invalid": [null, "", "not-a-uuid", "A1B2C3D4-E5F6-7890-ABCD-EF1234567890", "a1b2c3d4e5f67890abcdef1234567890", "a1b2c3d4-e5f6-7890-abcd-ef123456789"]
+  },
+  "alias": {
+    "clean": [
+      { "raw": "Anyuka", "expect": "Anyuka" },
+      { "raw": "  Anyuka  ", "expect": "Anyuka" },
+      { "raw": "A\n\nB", "expect": "A B" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null },
+      { "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "expect": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+    ]
+  },
+  "freeText": {
+    "maxChars": 280,
+    "clean": [
+      { "raw": "hello world", "expect": "hello world" },
+      { "raw": "  hello   world  ", "expect": "hello world" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null }
+    ]
+  },
+  "roles": {
+    "canCreateIncident": { "CHILD": true, "PARENT": false },
+    "canResolveIncident": { "CHILD": true, "PARENT": false },
+    "canRespond": { "CHILD": false, "PARENT": true },
+    "canClaimPrimary": { "CHILD": false, "PARENT": true },
+    "canShareLocation": { "CHILD": false, "PARENT": true },
+    "canChat": { "CHILD": true, "PARENT": true }
+  },
+  "senderRoleEnforcement": {
+    "description": "Sender role comes from the authenticated relay member row (Incoming.senderRole), never the body. New SOS types fail closed on null/unknown role; legacy types are role-checked in BOTH directions when known, allowed when unknown (older relay).",
+    "sosTypes": [
+      { "type": "sos_incident", "role": "CHILD", "expect": true },
+      { "type": "sos_incident", "role": "PARENT", "expect": false },
+      { "type": "sos_incident", "role": null, "expect": false },
+      { "type": "sos_resolve", "role": "CHILD", "expect": true },
+      { "type": "sos_resolve", "role": "PARENT", "expect": false },
+      { "type": "sos_resolve", "role": null, "expect": false },
+      { "type": "sos_response", "role": "PARENT", "expect": true },
+      { "type": "sos_response", "role": "CHILD", "expect": false },
+      { "type": "sos_response", "role": null, "expect": false },
+      { "type": "sos_primary", "role": "PARENT", "expect": true },
+      { "type": "sos_primary", "role": "CHILD", "expect": false },
+      { "type": "sos_primary", "role": null, "expect": false },
+      { "type": "sos_primary_accept", "role": "CHILD", "expect": true },
+      { "type": "sos_primary_accept", "role": "PARENT", "expect": false },
+      { "type": "sos_primary_accept", "role": null, "expect": false },
+      { "type": "sos_location", "role": "PARENT", "expect": true },
+      { "type": "sos_location", "role": "CHILD", "expect": false },
+      { "type": "sos_location", "role": null, "expect": false },
+      { "type": "sos_chat", "role": "CHILD", "expect": true },
+      { "type": "sos_chat", "role": "PARENT", "expect": true },
+      { "type": "sos_chat", "role": null, "expect": false }
+    ],
+    "legacyTypes": [
+      { "type": "signal", "role": "CHILD", "expect": true },
+      { "type": "signal", "role": "PARENT", "expect": false },
+      { "type": "signal", "role": null, "expect": true },
+      { "type": "location", "role": "CHILD", "expect": true },
+      { "type": "location", "role": "PARENT", "expect": false },
+      { "type": "location", "role": null, "expect": true },
+      { "type": "heartbeat", "role": "CHILD", "expect": true },
+      { "type": "heartbeat", "role": "PARENT", "expect": false },
+      { "type": "heartbeat", "role": null, "expect": true },
+      { "type": "time_request", "role": "CHILD", "expect": true },
+      { "type": "time_request", "role": "PARENT", "expect": false },
+      { "type": "checkin", "role": "CHILD", "expect": true },
+      { "type": "checkin", "role": "PARENT", "expect": false },
+      { "type": "app_list", "role": "CHILD", "expect": true },
+      { "type": "app_list", "role": "PARENT", "expect": false },
+      { "type": "time_answer", "role": "PARENT", "expect": true },
+      { "type": "time_answer", "role": "CHILD", "expect": false },
+      { "type": "time_answer", "role": null, "expect": true },
+      { "type": "pause_answer", "role": "PARENT", "expect": true },
+      { "type": "pause_answer", "role": "CHILD", "expect": false },
+      { "type": "limits_update", "role": "PARENT", "expect": true },
+      { "type": "limits_update", "role": "CHILD", "expect": false },
+      { "type": "limits_update", "role": null, "expect": true },
+      { "type": "agreement_update", "role": "PARENT", "expect": true },
+      { "type": "agreement_update", "role": "CHILD", "expect": false },
+      { "type": "quick_action", "role": "PARENT", "expect": true },
+      { "type": "quick_action", "role": "CHILD", "expect": false },
+      { "type": "protection_update", "role": "PARENT", "expect": true },
+      { "type": "protection_update", "role": "CHILD", "expect": false },
+      { "type": "child_settings", "role": "PARENT", "expect": true },
+      { "type": "child_settings", "role": "CHILD", "expect": false },
+      { "type": "app_list_request", "role": "PARENT", "expect": true },
+      { "type": "app_list_request", "role": "CHILD", "expect": false },
+      { "type": "pin_update", "role": "CHILD", "expect": true },
+      { "type": "pin_update", "role": "PARENT", "expect": true },
+      { "type": "pin_update", "role": null, "expect": true },
+      { "type": "parent_hello", "role": "PARENT", "expect": true },
+      { "type": "parent_hello", "role": null, "expect": true }
+    ]
+  },
+  "responses": ["SEEN", "CAN_GO", "CANNOT_GO", "GOING"],
+  "quickReplies": ["ON_MY_WAY", "CALLING_YOU", "STAY_CALM", "HELP_COMING", "OK_SEEN"],
+  "limits": {
+    "maxAliasChars": 30,
+    "maxFreeTextChars": 280,
+    "resolvedRetentionMs": 86400000,
+    "maxChatPerIncident": 100,
+    "maxLocationsPerIncident": 8,
+    "maxResponsesPerIncident": 50,
+    "maxIncidents": 20,
+    "locationMaxTtlMs": 3600000,
+    "locationMaxAgeMs": 600000,
+    "futureToleranceMs": 300000
+  },
+  "wireBodies": {
+    "sosIncident": { "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "createdAt": 1766000000000 },
+    "sosResponse": { "id": "e1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "response": "CAN_GO", "atMillis": 1766000000000, "alias": "Anyuka" },
+    "sosPrimary": { "id": "c1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "claimedAt": 1766000000000, "alias": "Anyuka" },
+    "sosPrimaryAccept": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "claimId": "c1", "acceptedAt": 1766000000000 },
+    "sosLocation": { "id": "l1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "lat": 47.5, "lon": 19.0, "accuracy": 10.0, "at": 1766000000000, "expiresAt": 1766003600000 },
+    "sosChatQuickReply": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "kind": "QUICK_REPLY", "text": "ON_MY_WAY", "atMillis": 1766000000000 },
+    "sosChatFreeText": { "id": "m2", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "kind": "FREE_TEXT", "text": "hello world", "atMillis": 1766000000000 },
+    "sosResolve": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "resolvedAt": 1766000000000 }
+  }
+}

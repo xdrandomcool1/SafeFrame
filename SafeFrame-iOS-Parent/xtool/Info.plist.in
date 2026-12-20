@@ -41,6 +41,8 @@
     <string>A párosító QR-kódot a gyerek telefonjáról olvasod be vele.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>A szülői nézet Face ID-val is megnyitható.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Amikor egy aktív SOS eseménynél te magad döntesz úgy, hogy megosztod a helyzetedet a gyerek telefonjával, hogy tudja, közeledsz. Az app csak akkor kér helyzetet, amikor te elindítod a megosztást; háttérben nem fér hozzá a helyzetedhez.</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>SFApiBaseURL</key>

@@ -151,8 +151,11 @@ object FamilyStore {
             .map { if (it.isStale(now)) it.copy(status = RequestStatus.EXPIRED) else it }
         // 3.7.6: check-ins follow the signals' retention.
         val checkIns = s.checkIns.filter { now - it.atMillis < RETENTION_MS }
-        return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size) s
-        else s.copy(signals = signals, requests = requests, checkIns = checkIns)
+        // 4.0: SOS incidents have their own (shorter post-resolution) retention.
+        val sosIncidents = SosRules.pruneIncidents(s.sosIncidents, now)
+        return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size
+            && sosIncidents.size == s.sosIncidents.size) s
+        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents)
     }
 
     /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
@@ -425,6 +428,50 @@ object FamilyStore {
                 put(JSONObject().put("id", it.id).put("k", it.kind.name).put("t", it.atMillis).apply { it.place?.let { p -> put("p", p) } })
             }
         })
+        // 4.0: SOS 2.0 shared incidents.
+        put("sosIncidents", JSONArray().apply {
+            s.sosIncidents.forEach { st ->
+                put(JSONObject().apply {
+                    put("id", st.incident.id)
+                    put("by", st.incident.createdBy)
+                    put("at", st.incident.createdAt)
+                    put("status", st.incident.status.name)
+                    st.incident.resolvedAt?.let { put("resAt", it) }
+                    st.incident.resolvedBy?.let { put("resBy", it) }
+                    put("responses", JSONArray().apply {
+                        st.responses.forEach { r ->
+                            put(JSONObject().put("id", r.id).put("snd", r.senderId)
+                                .put("r", r.response.name).put("t", r.atMillis)
+                                .apply { r.senderAlias?.let { a -> put("al", a) } })
+                        }
+                    })
+                    put("claims", JSONArray().apply {
+                        st.primaryClaims.forEach { c ->
+                            put(JSONObject().put("id", c.id).put("snd", c.claimantId)
+                                .put("t", c.claimedAt).put("st", c.status.name)
+                                .apply {
+                                    c.claimantAlias?.let { a -> put("al", a) }
+                                    c.supersedesId?.let { s -> put("sup", s) }
+                                })
+                        }
+                    })
+                    put("locations", JSONArray().apply {
+                        st.locationShares.forEach { l ->
+                            put(JSONObject().put("id", l.id).put("snd", l.senderId)
+                                .put("lat", l.latitude).put("lon", l.longitude).put("acc", l.accuracy)
+                                .put("t", l.atMillis).put("exp", l.expiresAt))
+                        }
+                    })
+                    put("chat", JSONArray().apply {
+                        st.chat.forEach { m ->
+                            put(JSONObject().put("id", m.id).put("snd", m.senderId)
+                                .put("k", m.kind.name).put("x", m.text).put("t", m.atMillis)
+                                .apply { m.senderAlias?.let { a -> put("al", a) } })
+                        }
+                    })
+                })
+            }
+        })
     }
 
     /** Internal counterpart of [encode], exercised by the persistence round-trip unit test. */
@@ -539,6 +586,50 @@ object FamilyStore {
                 ProtectionPauseBackup(
                     com.childsafety.engine.sync.FamilyActions.parseLimits(limits),
                     if (backup.has("limitsRevision")) backup.optLong("limitsRevision") else null
+                )
+            },
+            // 4.0: a file from an older build has no SOS incidents, which is what it meant.
+            sosIncidents = o.optJSONArray("sosIncidents").objects().mapNotNull { si ->
+                val id = si.optString("id")
+                if (!SosIncident.isValidId(id)) return@mapNotNull null
+                val status = SosIncidentStatus.entries.firstOrNull { it.name == si.optString("status") }
+                    ?: SosIncidentStatus.ACTIVE
+                val incident = SosIncident(
+                    id = id,
+                    createdBy = si.optString("by"),
+                    createdAt = si.optLong("at"),
+                    status = status,
+                    resolvedAt = si.optLong("resAt").takeIf { it > 0 },
+                    resolvedBy = si.optString("resBy").ifBlank { null }
+                )
+                SosIncidentState(
+                    incident = incident,
+                    responses = si.optJSONArray("responses").objects().mapNotNull { r ->
+                        val rid = r.optString("id")
+                        val resp = SosResponse.entries.firstOrNull { it.name == r.optString("r") }
+                        if (rid.isBlank() || resp == null) null
+                        else SosResponseEvent(rid, id, r.optString("snd"), r.optString("al").ifBlank { null }, resp, r.optLong("t"))
+                    },
+                    primaryClaims = si.optJSONArray("claims").objects().mapNotNull { c ->
+                        val cid = c.optString("id")
+                        val cst = SosPrimaryClaimStatus.entries.firstOrNull { it.name == c.optString("st") }
+                        if (cid.isBlank() || cst == null) null
+                        else SosPrimaryClaim(cid, id, c.optString("snd"), c.optString("al").ifBlank { null },
+                            c.optLong("t"), cst, c.optString("sup").ifBlank { null })
+                    },
+                    locationShares = si.optJSONArray("locations").objects().mapNotNull { l ->
+                        val lid = l.optString("id")
+                        if (lid.isBlank()) null
+                        else SosLocationShare(lid, id, l.optString("snd"), l.optDouble("lat", Double.NaN),
+                            l.optDouble("lon", Double.NaN), l.optDouble("acc", 0.0), l.optLong("t"), l.optLong("exp"))
+                    }.filter { it.isValid() },
+                    chat = si.optJSONArray("chat").objects().mapNotNull { m ->
+                        val mid = m.optString("id")
+                        val mk = SosChatKind.entries.firstOrNull { it.name == m.optString("k") }
+                        if (mid.isBlank() || mk == null) null
+                        else SosChatMessage(mid, id, m.optString("snd"), m.optString("al").ifBlank { null },
+                            mk, m.optString("x"), m.optLong("t"))
+                    }
                 )
             }
         )

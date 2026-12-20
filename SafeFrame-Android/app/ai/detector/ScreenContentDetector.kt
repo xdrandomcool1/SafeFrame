@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.nativebridge.SafeFrameNative
 import com.childsafety.engine.policy.SafetyCategory
+import com.childsafety.engine.config.Protection2Tuning
 import kotlin.math.max
 import kotlin.math.min
 
@@ -342,6 +343,15 @@ class PreciseSpatialDetector(
     private val bellyR = FloatArray(8)
     private val bellyB = FloatArray(8)
 
+    // --- Protection 2.0 decision layer (default OFF: zero hot-path cost when disabled) ---
+    // All features are local/test-only flags (Protection2Tuning.current, never remote). When
+    // every flag is off — the default — the hook in finish() is one volatile read + one branch
+    // and the decisions are bit-for-bit the legacy ones. No second model, no threshold change.
+    private val p2Layer = Protection2DecisionLayer()
+    private val p2Features = Protection2FeatureBuffer(MAX_DETECTIONS)
+    private val p2Tracker = Protection2RecheckTracker(32)
+    private var p2RechecksUsed = 0
+
     fun isModelLoaded(): Boolean = ModelRuntime.isReady()
 
     /**
@@ -581,6 +591,13 @@ class PreciseSpatialDetector(
 
             val postStart = System.nanoTime()
             val count = LaneMerge.merge(laneSets, tiles, merged)
+            // Protection 2.0: per-frame tracker rotation (tile path: one finish() per frame).
+            // Proof Room/lab was removed in 3.7.13; every remaining detector path is live.
+            if (Protection2Tuning.current.anyEnabled) {
+                p2Features.clear()
+                p2RechecksUsed = 0
+                p2Tracker.beginFrame()
+            }
             detections = finish(count, logging, tuning, tiles)
             temporal.end()
             lastPostNanos = System.nanoTime() - postStart
@@ -762,6 +779,14 @@ class PreciseSpatialDetector(
 
             val postStart = System.nanoTime()
             val sweepNowMs = postStart / 1_000_000L
+            // Protection 2.0: per-slot tracker rotation (grid path: finish() runs once per
+            // region inside commitGridLane, so the rotation happens here, once per slot).
+            // Proof Room/lab was removed in 3.7.13, so this is always a live detector path.
+            if (Protection2Tuning.current.anyEnabled) {
+                p2Features.clear()
+                p2RechecksUsed = 0
+                p2Tracker.beginFrame()
+            }
             commitGridLane(r0, laneSet0, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
             if (r1 >= 0) {
                 commitGridLane(r1, laneSet1, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
@@ -886,6 +911,7 @@ class PreciseSpatialDetector(
         regionCachedAt.fill(0L)
         pendingRegions = 0
         lastSlotAtMs = -1L
+        p2Tracker.reset()
         sweepPending = gridActive && sweep.pending
         bigSweepPending = gridActive && sweep.bigPending
     }
@@ -958,6 +984,7 @@ class PreciseSpatialDetector(
         } else {
             lastCutAtMs = 0L
             board.clear()
+            p2Tracker.reset()
         }
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()
@@ -979,6 +1006,7 @@ class PreciseSpatialDetector(
         tileChanges?.invalidateLanes()
         pendingRegions = 0
         pendingConfirmation = false
+        p2Tracker.reset()
         sweepPending = false
         bigSweepPending = false
     }
@@ -1204,6 +1232,15 @@ class PreciseSpatialDetector(
         if (count == 0) return emptyList()
         val app = foregroundApp
 
+        // Protection 2.0: one volatile read per finish() call. When every flag is off (the
+        // default), p2On is false and the hook in the candidate loop below is a single
+        // branch — the decisions are bit-for-bit the legacy ones. The per-frame tracker
+        // rotation (beginFrame) is done by the caller (detectFrame / detectGridFrame), not
+        // here, because the grid path calls finish() once per region.
+        val p2Tuning = Protection2Tuning.current
+        // 3.7.13 removed Proof Room/lab; every remaining finish() call is a live detector path.
+        val p2On = p2Tuning.anyEnabled
+
         val kept = DetectionMath.greedyNms(
             candScore, candL, candT, candR, candB, count, IOU_THRESHOLD, nmsOrder, nmsKeep, MAX_DETECTIONS, candPart
         )
@@ -1307,10 +1344,40 @@ class PreciseSpatialDetector(
                 decision = MaskRules.SKIP_UNCONFIRMED
                 pendingConfirmation = true
             }
+            // 3.7.13: diagnostic logging is always on and intentionally precedes the P2 hook.
+            // Until P2 logging is integrated, these records contain the legacy decision.
             if (logging) DetectionLog.record(cls, score, area, decision == MaskRules.MASK, candSkin[i], tiles, decision)
             // The local Decision Ledger is always on, never uploaded and never persisted.
             DecisionLedger.record(cls, score, area, candSkin[i], decision)
-            if (decision != MaskRules.MASK) continue
+            // --- Protection 2.0 decision layer (default OFF: this branch is not taken) ---
+            // When p2On is false (every Protection2Tuning flag off, the default), nothing below
+            // runs and the legacy decision flows to the mask check unchanged, bit-for-bit.
+            if (p2On) {
+                val required = SizeRule.threshold(th, area, tuning)
+                val part = TemporalConfirm.part(cls)
+                val priorState = p2Tracker.stateFor(part, candL[i], candT[i], candR[i], candB[i])
+                val r = p2Layer.apply(
+                    p2Tuning, decision, cls, score, area, candSkin[i], aspect,
+                    candSpread[i], candEdge[i], th, required,
+                    priorState, p2RechecksUsed, p2Features, p2Layer.reusableResult
+                )
+                if (r.holdForRecheck) {
+                    // Held for a same-model recheck: force the next frame to be analysed (the
+                    // existing pending-confirmation infrastructure re-runs the same region).
+                    p2RechecksUsed++
+                    pendingConfirmation = true
+                    p2Tracker.record(part, candL[i], candT[i], candR[i], candB[i], r.nextRecheckState)
+                    continue // not masked this frame
+                }
+                p2Tracker.record(part, candL[i], candT[i], candR[i], candB[i], r.nextRecheckState)
+                if (!r.mask) continue // recheck cleared or a P2 skip: not masked
+                if (r.decision != decision) {
+                    // Confirmed recheck: mask now. The legacy log above is deliberately not
+                    // rewritten; P2 final-decision logging remains a separate integration task.
+                    decision = r.decision
+                }
+            }
+            if (decision != MaskRules.MASK && decision != MaskRules.P2_RECHECK_CONFIRMED) continue
             val category = mapNudeNetClassToCategory(cls) ?: continue
             val out = result ?: ArrayList<DetectedObject>(kept).also { result = it }
             out.add(
@@ -1331,6 +1398,7 @@ class PreciseSpatialDetector(
     fun resetTemporal() {
         temporal.reset()
         pendingConfirmation = false
+        p2Tracker.reset()
         for (lane in tileLanes) lane.cached = false
         tileChanges?.invalidateLanes()
         // 3.5.0: the previous app's boxes, hot zones and region histories go with it.

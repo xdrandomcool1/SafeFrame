@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.0 SOS 2.0, child phone: the shared-incident status surface under the SOS row on "Ma"
+     (Sos2ChildIncidentCard.kt). Hungarian (default). Tone: calm, plain, "te" form, no jargon,
+     no exclamation marks — same as strings_sos.xml. Keys prefixed sos2_child_.
+     Honesty rules: a parent without an alias is "név nélkül", an expired share says it expired,
+     offline says responses may arrive later. Message content never leaves the unlocked app. -->
+<resources>
+    <!-- Section + status -->
+    <string name="sos2_child_section_header">SOS állapot</string>
+    <string name="sos2_child_active_title">SOS elküldve – az eset aktív</string>
+    <string name="sos2_child_active_sub">A szülők válaszai, helyzete és üzenetei itt jelennek meg.</string>
+    <string name="sos2_child_resolved_title">Az SOS le van zárva.</string>
+    <string name="sos2_child_resolved_sub">A helyzetmegosztás és az üzenetek mindenkinél leálltak.</string>
+    <string name="sos2_child_created_at">Elküldve: %1$s</string>
+    <string name="sos2_child_resolved_at">Lezárva: %1$s</string>
+
+    <!-- Offline honesty -->
+    <string name="sos2_child_offline_note">Nincs kapcsolat a relével. A szülők válaszai később is megérkezhetnek.</string>
+
+    <!-- Each parent\'s latest response -->
+    <string name="sos2_child_responses_header">Szülői válaszok</string>
+    <string name="sos2_child_responses_empty">Még egyik szülő sem válaszolt.</string>
+    <string name="sos2_child_response_seen">Látta</string>
+    <string name="sos2_child_response_can_go">Tud jönni</string>
+    <string name="sos2_child_response_cannot_go">Nem tud jönni</string>
+    <string name="sos2_child_response_going">Úton van</string>
+    <string name="sos2_child_unknown_parent">Szülő (név nélkül)</string>
+
+    <!-- Primary responder: accepted + competing claims, conflicts visible -->
+    <string name="sos2_child_primary_header">Elsődleges segítő</string>
+    <string name="sos2_child_primary_accepted_sub">Elfogadott elsődleges segítő</string>
+    <string name="sos2_child_primary_pending_sub">Jelentkezett, döntésre vár</string>
+    <string name="sos2_child_primary_conflict_footer">Több szülő is jelentkezett segítőnek. Mindegyikük jelzése látszik, egyik sem írja felül a másikat.</string>
+
+    <!-- Explicit claim acceptance on the child's own active incident (FamilyActions.sosAcceptPrimary) -->
+    <string name="sos2_child_accept_claim">Elfogadom: %1$s</string>
+    <string name="sos2_child_accept_a11y">Elsődleges segítő elfogadása: %1$s</string>
+    <string name="sos2_child_accept_confirm_title">Elfogadod %1$s jelentkezését?</string>
+    <string name="sos2_child_accept_confirm_body">Ezzel %1$s lesz az elsődleges segítő. A többi függőben lévő jelentkezést visszavonjuk, és a család minden tagja látja a döntést.</string>
+    <string name="sos2_child_accept_confirm_yes">Elfogadom</string>
+    <string name="sos2_child_accept_confirm_no">Mégse</string>
+    <string name="sos2_child_accept_failed">Nem sikerült elfogadni. Az eset vagy a jelentkezés közben megváltozott.</string>
+
+    <!-- Latest unexpired parent location shares, no history -->
+    <string name="sos2_child_location_header">Szülői helyzet</string>
+    <string name="sos2_child_location_footer">Csak a legfrissebb, még érvényes helyzet látszik, előzmények nélkül.</string>
+    <string name="sos2_child_location_expired">A megosztott helyzet lejárt.</string>
+    <string name="sos2_child_location_row_sub">%1$s · pontosság: %2$s</string>
+    <string name="sos2_child_location_accuracy_unknown">ismeretlen</string>
+
+    <!-- Incident-scoped chat + quick replies -->
+    <string name="sos2_child_chat_header">Üzenetek</string>
+    <string name="sos2_child_chat_empty">Még nincs üzenet.</string>
+    <string name="sos2_child_chat_resolved_note">Az eset lezárult, új üzenet már nem küldhető.</string>
+    <string name="sos2_child_qr_on_my_way">Úton vagyok</string>
+    <string name="sos2_child_qr_calling_you">Hívlak</string>
+    <string name="sos2_child_qr_stay_calm">Maradj nyugodt</string>
+    <string name="sos2_child_qr_help_coming">Jön a segítség</string>
+    <string name="sos2_child_qr_ok_seen">Rendben</string>
+    <string name="sos2_child_qr_sent">Elküldve</string>
+    <string name="sos2_child_qr_a11y">Gyorsüzenet küldése: %1$s</string>
+
+    <!-- Free text: only behind the default-false sos2_free_text capability -->
+    <string name="sos2_child_free_text_hint">Üzenet (legfeljebb 280 karakter)</string>
+    <string name="sos2_child_free_text_send">Küldés</string>
+
+    <!-- Resolve, through the protocol API only -->
+    <string name="sos2_child_resolve_button">Lezárom az SOS-t</string>
+    <string name="sos2_child_resolve_confirm_title">Lezárod az SOS-t?</string>
+    <string name="sos2_child_resolve_confirm_body">A helyzetmegosztás és az üzenetek a szülők telefonján is leállnak.</string>
+    <string name="sos2_child_resolve_confirm_yes">Lezárom</string>
+    <string name="sos2_child_resolve_confirm_no">Mégse</string>
+</resources>

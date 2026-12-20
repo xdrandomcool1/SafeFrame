@@ -103,6 +103,13 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `app_list_request` | `{"at": ms}` – parent → child |
 | `location` | `{"lat", "lon", "accuracy", "speed", "at"}` – metres, m/s (negative = unknown), millis; child → parent, newest wins |
 | `pin_update` | `{"salt", "hash", "iter", "at"}` – the parent PIN's PBKDF2-HMAC-SHA256 record (base64url, 32-byte hash), never the PIN; both directions, newest `at` wins; sent after setting/changing the PIN and by both phones right after pairing. Since 2.15.0 the PIN is set on the child's phone and proven by the parent at pairing (PAIRING_PROTOCOL.md §3a), so both records are the same PIN; the parent's (newer) one wins |
+| `sos_incident` | `{"id": uuid, "createdAt": ms}` – 4.0, child → family: a new shared SOS incident (PAIRING_PROTOCOL.md §10) |
+| `sos_response` | `{"id": uuid, "incidentId": uuid, "response": "SEEN"\|"CAN_GO"\|"CANNOT_GO"\|"GOING", "atMillis": ms, "alias"?: string}` – 4.0, parent → family |
+| `sos_primary` | `{"id": uuid, "incidentId": uuid, "claimedAt": ms, "alias"?: string}` – 4.0, parent → family: **claim-only**; competing claims coexist, any `supersedesId` rejected |
+| `sos_primary_accept` | `{"incidentId": uuid, "claimId": string, "acceptedAt": ms}` – 4.0, child → family: the only way to resolve competing claims; requires `incident.createdBy == sender`, active incident, PENDING claim |
+| `sos_location` | `{"id": uuid, "incidentId": uuid, "lat", "lon", "accuracy", "at": ms, "expiresAt": ms}` – 4.0, parent → child, active incident only, opt-in, expiring (≤ 1 h), no history |
+| `sos_chat` | `{"id": uuid, "incidentId": uuid, "kind": "QUICK_REPLY"\|"FREE_TEXT", "text": string, "atMillis": ms, "alias"?: string}` – 4.0, both directions; free text only behind the default-false `sos2_free_text` cap, max 280 chars |
+| `sos_resolve` | `{"incidentId": uuid, "resolvedAt": ms}` – 4.0, child → family: stops location/chat acceptance; resolved incidents pruned after 24 h |
 
 Receivers apply them idempotently: a request id is added once, an answer only changes a
 `PENDING` request (so a retried `time_answer` never grants twice), signals are deduplicated by

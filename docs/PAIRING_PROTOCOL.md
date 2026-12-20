@@ -386,3 +386,96 @@ older second parent says hello later (`Caps.mergeParentHello`).
 
 `time_request.reason` gains `MOVIE`. An older parent drops a reason it does not know and shows the
 request without one.
+
+## 10. SOS 2.0 shared incidents (4.0)
+
+The legacy child SOS `signal` (category `SOS`, severity `HIGH`, optional location) is preserved
+unchanged — every parent app, old or new, still shows and announces it. SOS 2.0 adds **shared
+incidents**: additive wire types inside the §4 envelopes that older clients ignore safely (the
+relay sees nothing new and needs no change). Shared vectors: `docs/test-vectors/sos2.json`
+(Kotlin `SosProtocolTest`, Swift `SosProtocolTests`). Mirrored in Android
+`core/family-rules/SosIncidentModels.kt` and SafeFrameParentKit `SosIncidentModels.swift`.
+
+**Capabilities.** `parent_hello` / heartbeat `caps` announce `sos2` (understands the SOS 2.0 wire
+types) and `sos2_free_text` (accepts free-text chat; default **false** — quick replies always work
+with `sos2` alone).
+
+**Wire types** (all E2E-encrypted, sender device id from the authenticated envelope, never a body
+field):
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `sos_incident` | child → family | `{"id": uuid, "createdAt": ms}` |
+| `sos_response` | parent → family | `{"id": uuid, "incidentId": uuid, "response": "SEEN"\|"CAN_GO"\|"CANNOT_GO"\|"GOING", "atMillis": ms, "alias"?: string}` |
+| `sos_primary` | parent → family | `{"id": uuid, "incidentId": uuid, "claimedAt": ms, "alias"?: string}` — **claim-only** (4.0): any `supersedesId` is rejected |
+| `sos_primary_accept` | child → family | `{"incidentId": uuid, "claimId": string, "acceptedAt": ms}` — 4.0: the only way to resolve competing claims |
+| `sos_location` | parent → child | `{"id": uuid, "incidentId": uuid, "lat", "lon", "accuracy", "at": ms, "expiresAt": ms}` |
+| `sos_chat` | both | `{"id": uuid, "incidentId": uuid, "kind": "QUICK_REPLY"\|"FREE_TEXT", "text": string, "atMillis": ms, "alias"?: string}` |
+| `sos_resolve` | child → family | `{"incidentId": uuid, "resolvedAt": ms}` |
+
+**Roles.** The child's phone creates and resolves incidents and accepts primary claims; parents
+respond, claim the primary responder role, share their location and chat. Both roles chat inside
+their family's incident. All family members receive all SOS 2.0 types — parents receive
+`sos_incident`/`sos_resolve`/`sos_primary_accept` (they must, to show the incident lifecycle);
+the child receives `sos_response`/`sos_primary`/`sos_location`.
+
+**Sender-role enforcement (4.0).** The sender's role comes from the authenticated relay member row
+(`Incoming.senderRole`, exact uppercase `PARENT`/`CHILD` from `GET /families/:id`), never from the
+message body. New SOS 2.0 types **fail closed** on a null/unknown role: `sos_incident`/
+`sos_resolve`/`sos_primary_accept` require `CHILD`; `sos_response`/`sos_primary`/`sos_location`
+require `PARENT`; `sos_chat` accepts both known roles. Legacy types are role-checked in **both
+directions** when the role is known (child-direction: `signal`, `location`, `heartbeat`, `checkin`,
+`time_request`, `pause_request`, `app_list` require CHILD; parent-direction: `time_answer`,
+`pause_answer`, `limits_update`, `agreement_update`, `quick_action`, `protection_update`,
+`child_settings`, `app_list_request` require PARENT; bidirectional: `pin_update`, `parent_hello`
+allowed from either), but allowed when the role is unknown (older relay compatibility).
+
+**Dual-send (4.0).** The child's SOS entry point (`FamilyActions.sosCreateIncident(location, now)`
+on Android) always sends the legacy `location` (when a fresh fix exists) + `signal` (SOS/HIGH)
+**first**, exactly as the legacy `sos()` did, then the new `sos_incident`. Older parent apps see
+precisely what they always saw; SOS 2.0-aware parents additionally get the shared incident. The
+legacy `sos()` remains available unchanged for callers that only want the old behavior.
+
+**Incident id.** A cryptographically random UUID (lowercase, 36 chars, 8-4-4-4-12 hex). Invalid ids
+are rejected on parse.
+
+**Responses.** `SEEN`, `CAN_GO`, `CANNOT_GO`, `GOING`. Deduplicated by event `id`; a sender's newer
+response replaces their older one (latest per parent). Responses from different parents coexist.
+
+**Primary responder (4.0: child-gated acceptance).** A parent claim is always `PENDING` —
+`sos_primary` is **claim-only**; any `supersedesId` handoff/takeover is rejected at parse time and
+`applyPrimaryClaim` never marks a parent claim `ACCEPTED`. **Competing claims coexist** — a second
+parent's claim never silently overwrites the first. The **only** way to resolve competing claims is
+the child's explicit `sos_primary_accept` (`{"incidentId", "claimId", "acceptedAt"}`), which the
+receiver applies only when: the incident exists, is active, `incident.createdBy ==
+authenticated sender` (another child in a legacy shared-key family cannot accept), and the
+referenced claim is `PENDING`. The transition sets the target `ACCEPTED`, any previous `ACCEPTED`
+to `SUPERSEDED`, and other `PENDING` claims to `WITHDRAWN`. Idempotent — re-accepting is a no-op.
+No new notification/alarm is raised; state update only. At most one claim is `ACCEPTED` at a time.
+
+**Location.** Parent → child only, for an active incident, explicit opt-in per share. Every share
+carries `expiresAt` (capped at 1 hour from the fix time); a fix older than 10 minutes on arrival or
+already expired is ignored. Latest share per parent wins; at most 8 kept. **No history by
+default.** Resolve stops location acceptance. A parent app may show its own optimistic share, but
+parent surfaces never render another parent's precise fix; the child is the location recipient.
+
+**Chat.** Incident-scoped, E2E-encrypted. Fixed quick replies first (`ON_MY_WAY`, `CALLING_YOU`,
+`STAY_CALM`, `HELP_COMING`, `OK_SEEN`); an unknown quick-reply wire name is rejected. Free text
+(max 280 chars, cleaned: one line, single spaces, no control chars) is accepted **only** when the
+peer announced `sos2_free_text` — default false. At most 100 messages per incident. No lockscreen
+preview. Resolve stops chat acceptance.
+
+**Resolve.** The child marks the incident `RESOLVED` (idempotent). Location and chat stop being
+accepted. Resolved incidents are pruned after 24 hours (`SosRules.resolvedRetentionMs`) — short
+post-resolution retention, never indefinite location/chat history. At most 20 incidents kept.
+
+**Display names.** The optional `alias` is a cleaned display name (trimmed, single spaces, no
+control chars, at most 30 chars; blank → absent). It is never relay plaintext — the relay sees only
+the encrypted envelope.
+
+**Ordering.** Events order explicitly by `(atMillis, id)`: a later timestamp wins, ties break by
+id. A timestamp more than 5 minutes ahead of the receiver's clock is clamped to the receive time.
+
+**Mixed versions.** An older parent app ignores every `sos_*` type and still shows the legacy SOS
+`signal`. A newer parent with an older child sees the legacy signal only. Both new: the full
+shared-incident flow works; free text only when both announced `sos2_free_text`.

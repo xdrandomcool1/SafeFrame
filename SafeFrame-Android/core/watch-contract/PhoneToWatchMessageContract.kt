@@ -44,10 +44,36 @@ data class WatchSnapshot(
     val restMinute: Int? = null,
     val resting: Boolean = false,
     /** Parent: how many requests are open, the pending one included. */
-    val openRequests: Int? = null
+    val openRequests: Int? = null,
+    // 4.0 (SOS 2.0), all optional and locale-neutral: an older phone sends none of them and the
+    // watch shows no SOS row. The phone sends STRUCTURED data only — never pre-localised strings —
+    // so the watch localises every user-facing word with its own resources (HU/EN parity).
+    // No precise location, no chat text — those stay on the phone by default.
+    /** How many SOS incidents are currently active (0 = none). */
+    val sosActiveCount: Int = 0,
+    /** Incident id of the newest active incident; null when none. */
+    val sosIncidentId: String? = null,
+    /** Child name for the parent watch (family scope); null on the child's own watch. */
+    val sosChildName: String? = null,
+    /** When the newest active incident was created (epoch ms); 0 = none. */
+    val sosCreatedAt: Long = 0,
+    /** How many parents have responded to the newest active incident (0 = none yet). */
+    val sosResponseCount: Int = 0,
+    /** Display alias of the parent with the latest response; null = no alias shared. */
+    val sosLatestResponseAlias: String? = null,
+    /** Enum name of the latest response (SEEN/CAN_GO/CANNOT_GO/GOING); null = no response yet. */
+    val sosLatestResponseName: String? = null,
+    /** Claim state: NONE / PENDING_ONE / COMPETING / ACCEPTED; null = no active incident. */
+    val sosClaimStateName: String? = null,
+    /** Display alias of the accepted primary responder; null = none or no alias shared. */
+    val sosPrimaryAlias: String? = null,
+    /** Number of competing PENDING primary claims (0 = no conflict). */
+    val sosCompetingCount: Int = 0
 ) {
     val openCount: Int get() = openRequests ?: if (pendingId != null) 1 else 0
 
+    /** True when there is at least one active SOS incident the watch should surface. */
+    val hasActiveSos: Boolean get() = sosActiveCount > 0 && sosIncidentId != null
 
     val progress: Float get() = if (limitMinutes <= 0) 0f else (usedMinutes.toFloat() / limitMinutes).coerceIn(0f, 1f)
 
@@ -62,6 +88,16 @@ data class WatchSnapshot(
         .put("usedKnown", usedKnown).put("protection", protection?.name ?: "")
         .put("restMinute", restMinute ?: -1).put("resting", resting)
         .put("openRequests", openRequests ?: -1)
+        .put("sosActiveCount", sosActiveCount)
+        .put("sosIncidentId", sosIncidentId ?: "")
+        .put("sosChildName", sosChildName ?: "")
+        .put("sosCreatedAt", sosCreatedAt)
+        .put("sosResponseCount", sosResponseCount)
+        .put("sosLatestResponseAlias", sosLatestResponseAlias ?: "")
+        .put("sosLatestResponseName", sosLatestResponseName ?: "")
+        .put("sosClaimStateName", sosClaimStateName ?: "")
+        .put("sosPrimaryAlias", sosPrimaryAlias ?: "")
+        .put("sosCompetingCount", sosCompetingCount)
         .toString()
 
     companion object {
@@ -90,7 +126,17 @@ data class WatchSnapshot(
                 protection = WatchProtection.entries.firstOrNull { it.name == o.optString("protection") },
                 restMinute = o.optInt("restMinute", -1).takeIf { it in 0 until 24 * 60 },
                 resting = o.optBoolean("resting"),
-                openRequests = o.optInt("openRequests", -1).takeIf { it >= 0 }
+                openRequests = o.optInt("openRequests", -1).takeIf { it >= 0 },
+                sosActiveCount = o.optInt("sosActiveCount", 0),
+                sosIncidentId = o.optString("sosIncidentId").ifBlank { null },
+                sosChildName = o.optString("sosChildName").ifBlank { null },
+                sosCreatedAt = o.optLong("sosCreatedAt", 0L),
+                sosResponseCount = o.optInt("sosResponseCount", 0),
+                sosLatestResponseAlias = o.optString("sosLatestResponseAlias").ifBlank { null },
+                sosLatestResponseName = o.optString("sosLatestResponseName").ifBlank { null },
+                sosClaimStateName = o.optString("sosClaimStateName").ifBlank { null },
+                sosPrimaryAlias = o.optString("sosPrimaryAlias").ifBlank { null },
+                sosCompetingCount = o.optInt("sosCompetingCount", 0)
             )
         }.getOrNull()
     }
@@ -104,11 +150,14 @@ sealed interface WatchAction {
     data class Quick(val action: String) : WatchAction
     /** Child: ask for more time from the crown picker. */
     data class Request(val minutes: Int) : WatchAction
+    /** 4.0 (SOS 2.0): parent responds to an active SOS incident (SEEN / CAN_GO / CANNOT_GO / GOING). */
+    data class SosRespond(val incidentId: String, val response: String) : WatchAction
 
     fun toJson(): String = when (this) {
         is Answer -> JSONObject().put("type", "answer").put("id", requestId).put("approve", approve).put("minutes", minutes ?: 0)
         is Quick -> JSONObject().put("type", "quick").put("action", action)
         is Request -> JSONObject().put("type", "request").put("minutes", minutes)
+        is SosRespond -> JSONObject().put("type", "sos_respond").put("incidentId", incidentId).put("response", response)
     }.toString()
 
     companion object {
@@ -118,6 +167,7 @@ sealed interface WatchAction {
                 "answer" -> Answer(o.getLong("id"), o.getBoolean("approve"), o.optInt("minutes").takeIf { it > 0 })
                 "quick" -> Quick(o.getString("action"))
                 "request" -> Request(o.getInt("minutes"))
+                "sos_respond" -> SosRespond(o.getString("incidentId"), o.getString("response"))
                 else -> null
             }
         }.getOrNull()

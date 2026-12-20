@@ -17,6 +17,10 @@ Offline scripts for evaluating `SafeFrame Vision` accuracy/speed and capturing a
 | `onnx_benchmark.py` | Benchmarks ONNX Runtime latency and thread/EP settings |
 | `build_int8_model.py` | Experimental static QDQ INT8 model builder (see `docs/WHY_FP32_MODEL_NOT_INT8.md`) |
 | `collect_screens.sh` | Captures harmless screenshots from a test phone/emulator into `tools/eval/screens/` |
+| `protection2_eval.py` | Protection 2.0 CLI (stdlib only, JSON): versioned harmless/hard-negative matrix, rule-dump validation, numeric-only shadow replay, MST 1–10 fairness, geometry/temporal sims, same-phone PerfMetrics canary comparison — see `docs/PROTECTION_2_EVAL.md` |
+| `protection2_rules.py` | Rule mirror (MaskRules/SizeRule/decideCovered), reason catalog, dump/matrix/report schemas + validation, deterministic case generation (shared by the CLI and its tests) |
+| `protection2_matrix.json` | Curated starter evaluation matrix (matrixVersion 1): 25 behavior-pinning harmless/hard-negative numeric cases |
+| `test_protection2_eval.py` | Unit tests for `protection2_eval.py` / `protection2_rules.py` (54 tests, stdlib only) |
 
 ## `tools/screens/` — Automated UI Screenshots
 

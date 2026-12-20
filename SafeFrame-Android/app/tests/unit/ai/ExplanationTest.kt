@@ -45,7 +45,9 @@ class ExplanationTest {
     @Test
     fun outOfRangeCodesAreUnknown() {
         assertEquals("unknown", Explanation.decisionToken(-1))
-        assertEquals("unknown", Explanation.decisionToken(11))
+        // 11..15 are the append-only Protection2 codes (valid since this slice);
+        // 16 is the first still-unassigned code.
+        assertEquals("unknown", Explanation.decisionToken(16))
         assertEquals("unknown", Explanation.decisionToken(99))
         assertEquals("unknown", Explanation.decisionToken(255))
     }

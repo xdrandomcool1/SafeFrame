@@ -41,4 +41,28 @@
     <string name="answer">Válaszolok</string>
     <string name="request_short">Időt kérek</string>
     <string name="asks_short">kér</string>
+    <!-- 4.0 (SOS 2.0): active incident surfaces on the watch. The phone sends locale-neutral
+         structured fields; every user-facing word is localised here on the watch. -->
+    <string name="sos_active_title">SOS aktív</string>
+    <string name="sos_active_child">%1$s SOS jelzést adott</string>
+    <string name="sos_no_response">Még nincs válasz</string>
+    <string name="sos_parent_generic">Szülő</string>
+    <!-- Response summary: "%1$d válasz · %2$s: %3$s" (count, alias, response label) -->
+    <string name="sos_response_summary">%1$d válasz · %2$s: %3$s</string>
+    <!-- Response labels as displayed in summaries (third person) -->
+    <string name="sos_response_label_seen">Látta</string>
+    <string name="sos_response_label_can_go">Tud jönni</string>
+    <string name="sos_response_label_cannot_go">Nem tud jönni</string>
+    <string name="sos_response_label_going">Úton van</string>
+    <!-- Inline response button labels (first person) -->
+    <string name="sos_response_seen">Láttam</string>
+    <string name="sos_response_can_go">Tudok menni</string>
+    <string name="sos_response_cannot_go">Nem tudok menni</string>
+    <string name="sos_response_going">Úton vagyok</string>
+    <!-- Primary claim states -->
+    <string name="sos_claim_accepted">Elsődleges segítő: %1$s</string>
+    <string name="sos_claim_pending">Segítő jelentkezett (függőben)</string>
+    <string name="sos_claim_competing">%1$d segítő jelentkezett — ütközés</string>
+    <string name="sos_competing_claims">Több segítő jelentkezett</string>
+    <string name="sos_resolve">Minden rendben</string>
 </resources>

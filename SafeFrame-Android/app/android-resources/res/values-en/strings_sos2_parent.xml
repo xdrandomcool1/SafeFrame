@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.0 SOS 2.0 (parent Android): shared incident list/detail, inline notification actions,
+     opt-in parent→child location sharing. English.
+     Tone: calm, plain, no jargon, no exclamation marks. Keys prefixed sos2_. -->
+<resources>
+    <!-- Notification -->
+    <string name="sos2_notif_title">%1$s sent an SOS</string>
+    <string name="sos2_notif_no_response_yet">No one has responded yet. Open for details.</string>
+    <string name="sos2_notif_competing_claims">%1$d parents say they are going – please coordinate in the details.</string>
+    <string name="sos2_notif_primary_set">A primary responder is set.</string>
+    <string name="sos2_parent_generic">Parent</string>
+
+    <!-- Inline notification actions -->
+    <string name="sos2_action_seen">Seen</string>
+    <string name="sos2_action_can_go">Can go</string>
+    <string name="sos2_action_cannot_go">Can\'t go</string>
+    <string name="sos2_action_going">Going</string>
+
+    <!-- Response labels -->
+    <string name="sos2_response_seen">Seen</string>
+    <string name="sos2_response_can_go">Can go</string>
+    <string name="sos2_response_cannot_go">Can\'t go</string>
+    <string name="sos2_response_going">Going</string>
+
+    <!-- Incident list -->
+    <string name="sos2_list_title">SOS incidents</string>
+    <string name="sos2_list_empty_title">No SOS incidents</string>
+    <string name="sos2_list_empty_body">When your child sends an SOS it appears here, and every parent sees the same thing.</string>
+    <string name="sos2_list_active">Active</string>
+    <string name="sos2_list_resolved">Resolved</string>
+    <string name="sos2_list_open">Open</string>
+
+    <!-- Incident detail -->
+    <string name="sos2_detail_title">SOS incident</string>
+    <string name="sos2_detail_started">Started: %1$s</string>
+    <string name="sos2_detail_resolved">Resolved: %1$s</string>
+    <string name="sos2_detail_active_badge">Active</string>
+    <string name="sos2_detail_resolved_badge">Resolved</string>
+
+    <!-- Responses section -->
+    <string name="sos2_responses_title">Responses</string>
+    <string name="sos2_responses_empty">No responses yet.</string>
+    <string name="sos2_responses_you">You</string>
+
+    <!-- My response buttons -->
+    <string name="sos2_my_response_title">Your response</string>
+    <string name="sos2_my_response_current">Current: %1$s</string>
+
+    <!-- Primary responder -->
+    <string name="sos2_primary_title">Primary responder</string>
+    <string name="sos2_primary_none">Not assigned yet.</string>
+    <string name="sos2_primary_is">%1$s is the primary responder.</string>
+    <string name="sos2_primary_claim">Claim primary responder</string>
+    <string name="sos2_primary_competing_title">More than one of you said you are going</string>
+    <string name="sos2_primary_competing_body">%1$s and %2$s both claimed to be the primary responder. This does not resolve itself – talk it through, and the child confirms on their phone.</string>
+    <string name="sos2_primary_you_claimed">You claimed to be going.</string>
+    <string name="sos2_primary_pending">Your claim is pending.</string>
+
+    <!-- Chat -->
+    <string name="sos2_chat_title">Messages</string>
+    <string name="sos2_chat_empty">No messages yet.</string>
+    <string name="sos2_chat_quick_on_my_way">On my way</string>
+    <string name="sos2_chat_quick_calling_you">Calling you</string>
+    <string name="sos2_chat_quick_stay_calm">Stay calm</string>
+    <string name="sos2_chat_quick_help_coming">Help is coming</string>
+    <string name="sos2_chat_quick_ok_seen">OK, seen</string>
+    <string name="sos2_chat_send">Send</string>
+    <string name="sos2_chat_you">You</string>
+
+    <!-- Location sharing (parent → child) -->
+    <string name="sos2_location_title">Share location with your child</string>
+    <string name="sos2_location_body">When you turn this on, this phone\'s position is sent to your child\'s phone for this incident. Only while the incident is active, and at most 1 hour. You can turn it off any time.</string>
+    <string name="sos2_location_opt_in">Turn on location sharing</string>
+    <string name="sos2_location_opt_out">Turn off location sharing</string>
+    <string name="sos2_location_sharing_active">Your location is being shared.</string>
+    <string name="sos2_location_foreground_only">Only while SafeFrame is open – background sharing needs “Allow all the time” in system settings.</string>
+    <string name="sos2_location_permission_needed">Location sharing needs location access. The system will ask next.</string>
+    <string name="sos2_location_permission_denied">You denied location access. Location sharing will not work until you allow it in system settings.</string>
+    <string name="sos2_location_resolved_stops">Sharing stops immediately when the incident is resolved.</string>
+
+    <!-- Only this parent's own parent→child shares are shown on the parent incident. -->
+    <string name="sos2_location_shared_title">Your shared location</string>
+    <string name="sos2_location_shared_empty">You have not shared a location yet.</string>
+    <string name="sos2_location_freshness">%1$s · ±%2$d m</string>
+    <string name="sos2_location_freshness_now">now</string>
+    <string name="sos2_location_freshness_minutes">%1$d min ago</string>
+    <string name="sos2_location_expired">Expired</string>
+    <string name="sos2_location_eta_label">Estimated arrival: %1$s</string>
+    <string name="sos2_location_eta_disclaimer">An estimate, not a guarantee – traffic and road conditions can change.</string>
+
+    <!-- Quick replies content descriptions -->
+    <string name="sos2_a11y_incident_card">SOS incident, %1$s, %2$s</string>
+</resources>
