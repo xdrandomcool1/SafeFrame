@@ -1,9 +1,9 @@
 # SafeFrame — Funkció- és frissítési napló
 
 > SafeFrame (xdrandomcool1/SafeFrame, origin/main)  
-> Osszes commit: 376 (merge-ek nelkul: 324) | 2026-09-29 - 2026-12-20
+> Osszes commit: 399 (merge-ek nelkul: 345) | 2026-09-29 - 2026-12-20
 
-## ANDROID - AI & FELISMERO MOTOR (60)
+## ANDROID - AI & FELISMERO MOTOR (63)
 
 ```text
 2026-10-01 18:36 | a0167bd | perf: boost scroll tracking to 10 FPS, anisotropic matching, and enlarged vertical margins
@@ -66,9 +66,12 @@
 2026-12-18 18:11 | 669902d | refactor(android): move widgets, sos, notifications, quick-tiles, and watch into dedicated folders
 2026-12-18 22:45 | 292e230 | docs: restore full architecture tree and Rust benchmark table in README, remove build/test sections
 2026-12-19 08:14 | 7ed467c | docs(privacy): map tiles in the parent's 4x2 location widget
+2026-12-20 15:45 | cbc7ca5 | feat(android): 3.7.12 recognition and overlay performance
+2026-12-20 19:39 | 3f1b2d5 | fix(android): tighten SOS map place saving and 4.0.2 capture
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
-## ANDROID - CENZURA, TAKAROLAPOK & SZUROSZABALYOK (54)
+## ANDROID - CENZURA, TAKAROLAPOK & SZUROSZABALYOK (60)
 
 ```text
 2026-09-29 15:15 | 4cb6e6a | Uploading files
@@ -125,9 +128,15 @@
 2026-12-17 09:16 | 3a201c1 | ci: run 3.6.3 on an Android emulator with an overlay plate device test
 2026-12-17 10:21 | eae76cd | feat(v3.6.4): hold the plate while a video plays around it, never on a scroll
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
+2026-12-20 14:53 | 6ed77ff | feat(android): rename child pause button to Leállítás, require parent PIN, stop censorship + keyboard nudges + limits (3.7.11)
+2026-12-20 15:45 | cbc7ca5 | feat(android): 3.7.12 recognition and overlay performance
+2026-12-20 18:11 | 9f218e5 | release: SafeFrame 3.7.13 precise plates and resume fixes
+2026-12-20 19:26 | 45458b2 | checkpoint: preserve steady friendly plates work
+2026-12-20 19:40 | ff909ce | feat(android): gate steady friendly plates behind default-off flags
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
-## ANDROID - BILLENTYUZET & SZOVEGBIZTONSAG (26)
+## ANDROID - BILLENTYUZET & SZOVEGBIZTONSAG (27)
 
 ```text
 2026-10-31 19:10 | 1d88b17 | feat(android): calm parental-control app, limits, agreement and SafeFrame keyboard (v0.9.0)
@@ -166,6 +175,7 @@
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
 2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
+2026-12-20 14:53 | 6ed77ff | feat(android): rename child pause button to Leállítás, require parent PIN, stop censorship + keyboard nudges + limits (3.7.11)
 ```
 
 ## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (17)
@@ -199,7 +209,7 @@
 2026-12-19 07:17 | 8eefcda | feat(child-widgets): streak and rest-time widgets, time-left tones, two-step heads-up
 ```
 
-## ANDROID - GYEREK: KEREK (IDO & SZUNET) (8)
+## ANDROID - GYEREK: KEREK (IDO & SZUNET) (10)
 
 ```text
 2026-10-31 19:31 | 1173b36 | feat(android): child picks any request amount, parent can grant a different one (v0.9.1)
@@ -210,9 +220,11 @@
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 22:47 | a371916 | fix(widgets): restore plain +15 p, +30 p, +60 p buttons on child time-request widget
+2026-12-20 14:53 | 6ed77ff | feat(android): rename child pause button to Leállítás, require parent PIN, stop censorship + keyboard nudges + limits (3.7.11)
+2026-12-20 14:55 | 0236646 | fix(android): use onOpen callback in RequestCard for Leállítás PIN sheet
 ```
 
-## ANDROID - GYEREK: SOS (10)
+## ANDROID - GYEREK: SOS (12)
 
 ```text
 2026-11-24 21:04 | 1c99245 | feat(android): SOS, places, school time, age presets, weekly summary (2.6.0)
@@ -225,6 +237,8 @@
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 2026-12-19 15:30 | c7b89d5 | feat(sos): softer deeper sustained SOS chime and rear flashlight blink
 2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
+2026-12-20 18:18 | 54c5a96 | checkpoint: SafeFrame 4.0 SOS 2.0 integration
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
 ## ANDROID - GYEREK: CHECK-IN & HELYMEGJELOLES (3)
@@ -313,7 +327,7 @@
 2026-12-19 21:48 | 1e0bc2d | fix(build): default SAFEFRAME_API_BASE_URL to production relay when unset
 ```
 
-## ANDROID - SZULO: TAVKEZELES & SZABALYOK (18)
+## ANDROID - SZULO: TAVKEZELES & SZABALYOK (19)
 
 ```text
 2026-10-31 19:10 | 60eac3e | privacy: remove remote log shipping and benchmark upload
@@ -334,6 +348,7 @@
 2026-12-19 07:27 | a696561 | feat(wire): answer notes and check-ins, Android core (work in progress)
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
+2026-12-20 19:36 | c3e3693 | feat(android): integrate parent UX + SOS2 protocol fixes for 4.0.2
 ```
 
 ## ANDROID - SZULO: TOBB GYEREK & GOOGLE MENTES (4)
@@ -361,9 +376,11 @@
 2026-12-19 07:31 | 7e18742 | feat(android): check-in widget, answer notes UI, request templates, quiet-hours check-ins
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
 2026-12-19 22:29 | 3b52b5a | fix(widgets,ui): 5s SOS widget cooldown and light text contrast in SignalGuideDialog
+2026-12-20 18:18 | 54c5a96 | checkpoint: SafeFrame 4.0 SOS 2.0 integration
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
-## ANDROID - SZULO: SOS RIASZTAS & TERKEP (9)
+## ANDROID - SZULO: SOS RIASZTAS & TERKEP (13)
 
 ```text
 2026-11-24 21:04 | 1c99245 | feat(android): SOS, places, school time, age presets, weekly summary (2.6.0)
@@ -375,6 +392,10 @@
 2026-12-18 18:43 | c84aa8e | fix(widgets): also hide child SOS and time-request widgets on parent phones
 2026-12-18 22:35 | 475c88d | feat(widgets): 2-tap SOS confirm with cooldown, persistent time-request waiting, and full inline parent widget
 2026-12-19 15:30 | c7b89d5 | feat(sos): softer deeper sustained SOS chime and rear flashlight blink
+2026-12-20 18:18 | 54c5a96 | checkpoint: SafeFrame 4.0 SOS 2.0 integration
+2026-12-20 19:36 | c3e3693 | feat(android): integrate parent UX + SOS2 protocol fixes for 4.0.2
+2026-12-20 19:39 | 3f1b2d5 | fix(android): tighten SOS map place saving and 4.0.2 capture
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
 ## ANDROID - SZULO: EGYEB (DESIGN, REFAKTOR, KIADAS) (3)
@@ -385,7 +406,7 @@
 2026-12-18 21:18 | 2acc373 | docs: bring agent docs and READMEs up to Android 3.7.4 / iOS parent 1.7.1
 ```
 
-## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (64)
+## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (67)
 
 ```text
 2026-09-30 15:52 | 9148323 | feat: unified single-file session logging per launch with async queue and export (v0.0.5)
@@ -452,6 +473,9 @@
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
 2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
+2026-12-20 18:11 | 9f218e5 | release: SafeFrame 3.7.13 precise plates and resume fixes
+2026-12-20 18:28 | 8d0900d | fix: finalize SafeFrame 4.0 integration
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
 ## WEAR OS (OKOSORA) (14)
@@ -473,7 +497,7 @@
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
 ```
 
-## IOS SZULOI APP (SafeFrame-iOS-Parent) (29)
+## IOS SZULOI APP (SafeFrame-iOS-Parent) (32)
 
 ```text
 2026-11-01 16:07 | 2128d9e | feat: new setup flow, two app icons, haptics, uninstall protection (Android 1.2.0, iOS 1.1.0)
@@ -505,6 +529,9 @@
 2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
 2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 2026-12-20 14:28 | 6dc547f | feat(android,ios): remove home helpline card, parent diagnostics/proof sections, and blocked categories (3.7.11)
+2026-12-20 19:34 | b5a9ef4 | feat(ios): integrate SOS 2.0 baseline with the simplified 4.0 UX (4.0.2/20)
+2026-12-20 19:55 | 0b5c0fd | docs(ios): record 4.0.2 device build and iPhone verification
+2026-12-20 21:28 | 0b02bd5 | feat(android,ios): SafeFrame 4.0.5 - child crash fixes, big scroll shields, SOS cleanup
 ```
 
 ## IOS & WATCHOS - KORABBI GYEREK+SZULO APP (SafeFrame-iOS, eltavolitva) (18)
@@ -590,7 +617,7 @@
 2026-12-18 22:16 | a1113ff | fix(relay-deploy): default to node pve, stop early on the wrong node
 ```
 
-## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (105)
+## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (114)
 
 ```text
 2026-09-29 14:59 | 0e4c2c8 | Initial commit
@@ -698,4 +725,13 @@
 2026-12-20 09:44 | 7c00e0b | chore(gitignore): never track the private safeframe skill pack (live secrets)
 2026-12-20 09:45 | 3afb5fc | chore(gitignore): ignore agent scratch dirs and root simulator screenshots
 2026-12-20 11:57 | e8ca998 | docs: update dokumentacio.md, README, and v3.7.11 changelog from latest commits
+2026-12-20 14:32 | ae74ba3 | docs: update dokumentacio.md after 6dc547f and v3.7.11 APK build
+2026-12-20 16:28 | 406d6c2 | test(android): fix PackBench result formatting
+2026-12-20 16:30 | 7a87503 | docs(android): record 3.7.12 VM verification
+2026-12-20 19:43 | c753198 | docs: finalize 4.0.2 release notes and safety defaults
+2026-12-20 19:44 | b9fcfc9 | chore(gitignore): ignore Kotlin session caches
+2026-12-20 19:53 | fd297f3 | docs(android): record 4.0.2 APK and emulator verification
+2026-12-20 19:55 | 0b5c0fd | docs(ios): record 4.0.2 device build and iPhone verification
+2026-12-20 19:57 | a9db9e4 | docs: add Hungarian SafeFrame 4.0.2 release notes
+2026-12-20 20:24 | e8e12ba | docs: expand SafeFrame 4.0.2 release and README
 ```
