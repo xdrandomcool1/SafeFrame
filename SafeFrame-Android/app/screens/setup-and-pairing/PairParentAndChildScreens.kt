@@ -630,48 +630,87 @@ internal fun qrBitmap(text: String): Bitmap {
     return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
 }
 
-/** CameraX preview + ML Kit QR detection. */
+/**
+ * CameraX preview + ML Kit QR detection.
+ *
+ * 3.7.11: Uses [PreviewView.ImplementationMode.COMPATIBLE] (`TextureView`) instead of the default
+ * `PERFORMANCE` (`SurfaceView`). When adding a second child from the parent tabs (`TodayScreen` or
+ * `SettingsScreen`), this composable sits inside `TabbedApp`'s `.edgeFade(...)` offscreen
+ * compositing layer (`CompositingStrategy.Offscreen`) and `AnimatedContent`. A `SurfaceView` cannot
+ * punch through an offscreen hardware layer, leaving the camera active (analyzing QR codes) while
+ * the visual preview stayed invisible behind the opaque background. `TextureView` composites
+ * directly into the Compose layer and respects rounded clipping everywhere.
+ */
 @Composable
 private fun QrScanner(modifier: Modifier, onCode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val scanner = remember {
+        BarcodeScanning.getClient(
+            com.google.mlkit.vision.barcode.BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+        )
+    }
     val bound = remember { arrayOfNulls<ProcessCameraProvider>(1) }
     val latestOnCode by androidx.compose.runtime.rememberUpdatedState(onCode)
     // The scanner leaves the screen as soon as a code is accepted. The camera is bound to the
     // activity's lifecycle, so it must be unbound here first: shutting the analysis executor down
     // while the camera still delivered frames threw RejectedExecutionException (the crash after
     // scanning the child's QR code).
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycle) {
         onDispose {
             runCatching { bound[0]?.unbindAll() }
+            runCatching { scanner.close() }
             executor.shutdown()
         }
     }
-    AndroidView(modifier = modifier, factory = { ctx ->
-        val view = PreviewView(ctx)
-        val providerFuture = ProcessCameraProvider.getInstance(ctx)
-        providerFuture.addListener({
-            if (executor.isShutdown) return@addListener // already left the screen
-            val provider = providerFuture.get()
-            bound[0] = provider
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-            val scanner = BarcodeScanning.getClient(
-                com.google.mlkit.vision.barcode.BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-            )
-            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            analysis.setAnalyzer(executor) { proxy ->
-                val media = proxy.image
-                if (media == null) { proxy.close(); return@setAnalyzer }
-                scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
-                    .addOnSuccessListener { codes -> codes.firstNotNullOfOrNull { it.rawValue }?.let { latestOnCode(it) } }
-                    .addOnCompleteListener { proxy.close() }
+    Box(
+        modifier
+            .background(Color.Black)
+            .border(1.dp, SfPalette.Sand.copy(alpha = 0.25f), RoundedCornerShape(32.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val view = PreviewView(ctx).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    layoutParams = android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+                val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                providerFuture.addListener({
+                    if (executor.isShutdown) return@addListener // already left the screen
+                    val provider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+                    bound[0] = provider
+                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                    analysis.setAnalyzer(executor) { proxy ->
+                        val media = proxy.image
+                        if (media == null) {
+                            proxy.close()
+                            return@setAnalyzer
+                        }
+                        scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
+                            .addOnSuccessListener { codes ->
+                                codes.firstNotNullOfOrNull { it.rawValue }?.let { latestOnCode(it) }
+                            }
+                            .addOnCompleteListener { proxy.close() }
+                    }
+                    runCatching {
+                        provider.unbindAll()
+                        provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    }
+                }, ContextCompat.getMainExecutor(context))
+                view
             }
-            runCatching {
-                provider.unbindAll()
-                provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            }
-        }, ContextCompat.getMainExecutor(context))
-        view
-    })
+        )
+    }
 }

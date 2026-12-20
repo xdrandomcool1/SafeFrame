@@ -608,6 +608,7 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
         if (role == DeviceRole.CHILD) {
             add(Perm(Icons.Outlined.Layers, false, R.string.perm_overlay_title, R.string.onb2_why_overlay, p.overlay, actions::openOverlaySettings))
             add(Perm(Icons.Outlined.Keyboard, false, R.string.perm_keyboard_title, R.string.onb2_why_keyboard, p.keyboardEnabled, actions::openKeyboardSettings))
+            add(Perm(Icons.Outlined.CheckCircle, false, R.string.perm_keyboard_default_title, R.string.onb2_why_keyboard_default, p.keyboardSelected, actions::openKeyboardPicker))
             add(Perm(Icons.Outlined.BatteryChargingFull, false, R.string.onb2_battery_title, R.string.onb2_why_battery, p.batteryUnrestricted, actions::requestBatteryExemption))
             add(Perm(Icons.Outlined.Shield, false, R.string.protect_title, R.string.onb2_why_protect, p.uninstallProtection, actions::requestUninstallProtection))
         }

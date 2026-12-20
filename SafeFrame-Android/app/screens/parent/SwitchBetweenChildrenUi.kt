@@ -1,19 +1,26 @@
 package com.childsafety.engine.ui.parent
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,9 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,15 +47,141 @@ import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.ParentHousehold
+import com.childsafety.engine.ui.child.GlassSheet
+import com.childsafety.engine.ui.components.Avatar
 import com.childsafety.engine.ui.components.GlassChip
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.SurfaceCard
+import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
 import kotlinx.coroutines.launch
+
+/**
+ * 3.7.11: Clickable top-right child initial badge on the parent's home screen. Tapping opens
+ * [ChildPickerSheet] so the parent can switch between children or pair a new child directly
+ * without navigating into Settings.
+ */
+@Composable
+fun ChildAvatarButton(initial: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val a11y = stringResource(R.string.kids18_avatar_a11y)
+    Avatar(
+        initial = initial,
+        modifier = modifier
+            .clip(CircleShape)
+            .semantics { contentDescription = a11y }
+            .clickable(role = Role.Button) {
+                haptics.tick()
+                onClick()
+            }
+    )
+}
+
+/**
+ * 3.7.11: Bottom sheet opened from the top-right child avatar on the parent phone. Lists every
+ * paired child for instant switching and includes a direct "Gyerek hozzáadása" action that starts
+ * QR pairing right away.
+ */
+@Composable
+fun ChildPickerSheet(
+    state: FamilyState,
+    onAddChild: () -> Unit,
+    onSelected: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ids by FamilySync.familyIds.collectAsStateWithLifecycle()
+    val revision by FamilyStore.revision.collectAsStateWithLifecycle()
+    val children = remember(ids, revision) { ParentHousehold.children() }
+    val fallback = stringResource(R.string.child_default_name)
+    val full = ids.size >= Household.MAX_CHILDREN
+    val haptics = rememberHaptics()
+
+    GlassSheet(onDismiss) {
+        Text(
+            stringResource(R.string.kids18_header),
+            style = MaterialTheme.typography.headlineSmall,
+            color = Sf.colors.ink
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(R.string.kids18_sheet_sub),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Sf.colors.secondary
+        )
+        Spacer(Modifier.height(16.dp))
+
+        InsetGroup {
+            if (children.isNotEmpty()) {
+                children.forEachIndexed { i, child ->
+                    if (i > 0) RowDivider()
+                    val displayName = child.name.ifBlank { "$fallback ${i + 1}" }
+                    ChildPickerRow(
+                        name = displayName,
+                        selected = child.selected,
+                        onClick = {
+                            if (!child.selected) {
+                                haptics.tick()
+                                ParentHousehold.select(child.familyId)
+                                onSelected()
+                            }
+                            onDismiss()
+                        }
+                    )
+                }
+            } else {
+                val singleName = state.childName.ifBlank { fallback }
+                ChildPickerRow(
+                    name = singleName,
+                    selected = true,
+                    onClick = onDismiss
+                )
+            }
+            RowDivider()
+            GroupRow(
+                title = stringResource(R.string.kids18_add),
+                subtitle = if (full) stringResource(R.string.kids18_full, Household.MAX_CHILDREN) else null,
+                icon = Icons.Outlined.Add,
+                iconTint = if (full) Sf.colors.muted else SfPalette.Primary,
+                showChevron = !full,
+                onClick = if (full) null else ({
+                    haptics.tick()
+                    onDismiss()
+                    onAddChild()
+                })
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChildPickerRow(name: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(name.take(1).uppercase(), size = 38.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink)
+        }
+        if (selected) {
+            Icon(
+                Icons.Outlined.Check,
+                contentDescription = null,
+                tint = Sf.colors.ok,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
 
 /**
  * 2.18.0, several children (docs/PAIRING_PROTOCOL.md §3): whose data the parent tabs show. One

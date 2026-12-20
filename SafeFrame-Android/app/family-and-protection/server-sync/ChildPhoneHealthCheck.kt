@@ -35,7 +35,9 @@ object ChildDeviceProbe {
             notifications = read { NotificationManagerCompat.from(app).areNotificationsEnabled() },
             keyboardEnabled = read {
                 val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.enabledInputMethodList.any { it.packageName == app.packageName }
+                val enabled = imm.enabledInputMethodList.any { it.packageName == app.packageName }
+                val defaultIme = Settings.Secure.getString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                enabled && (defaultIme.isNullOrBlank() || com.childsafety.engine.MainActivity.isDefaultInputMethod(defaultIme, app.packageName))
             },
             location = read {
                 when {

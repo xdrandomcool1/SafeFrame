@@ -17,6 +17,8 @@ data class Permissions(
     val overlay: Boolean = false,
     val notifications: Boolean = true,
     val keyboardEnabled: Boolean = false,
+    /** 3.7.11: Child phone: SafeFrame keyboard is selected as the active default IME (not Gboard). */
+    val keyboardSelected: Boolean = false,
     val batteryUnrestricted: Boolean = true,
     /** Child phone: location shared with the parent ("Hol van?"). */
     val location: Boolean = false,
@@ -40,6 +42,8 @@ interface AppActions {
     fun openUsageAccessSettings()
     fun openOverlaySettings()
     fun openKeyboardSettings()
+    /** Opens the system input method picker so the user switches from Gboard to SafeFrame. */
+    fun openKeyboardPicker()
     fun requestNotifications()
     fun requestBatteryExemption()
     fun requestLocation()
@@ -54,7 +58,7 @@ interface AppActions {
 
 /** Inert implementation for @Preview. */
 class PreviewActions(
-    permissions: Permissions = Permissions(usageAccess = true, overlay = true, keyboardEnabled = true),
+    permissions: Permissions = Permissions(usageAccess = true, overlay = true, keyboardEnabled = true, keyboardSelected = true),
     usage: TodayUsage = TodayUsage(
         84, listOf(
             AppUsage("a", "YouTube", 38), AppUsage("b", "Minecraft", 27), AppUsage("c", "Duolingo", 12), AppUsage("d", "Chrome", 7)
@@ -72,6 +76,7 @@ class PreviewActions(
     override fun openUsageAccessSettings() {}
     override fun openOverlaySettings() {}
     override fun openKeyboardSettings() {}
+    override fun openKeyboardPicker() {}
     override fun requestNotifications() {}
     override fun requestBatteryExemption() {}
     override fun requestLocation() {}

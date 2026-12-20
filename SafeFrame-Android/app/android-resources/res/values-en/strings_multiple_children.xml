@@ -5,6 +5,8 @@
     <string name="kids18_header">Children</string>
     <string name="kids18_footer">Every child gets a separate, encrypted connection: siblings cannot see each other\'s location or signals, and limits are set per child. The family PIN is the same for all of them.</string>
     <string name="kids18_add">Add a child</string>
+    <string name="kids18_avatar_a11y">Switch child or add a new child</string>
+    <string name="kids18_sheet_sub">Choose a child or pair a new phone</string>
     <plurals name="kids18_count">
         <item quantity="one">%d child on this phone</item>
         <item quantity="other">%d children on this phone</item>

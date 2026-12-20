@@ -156,6 +156,16 @@ fun ChildAdminScreen(state: FamilyState, actions: AppActions, onLeave: () -> Uni
             )
             RowDivider()
             GroupRow(
+                title = stringResource(R.string.perm_keyboard_default_title),
+                subtitle = stringResource(R.string.onb2_why_keyboard_default),
+                value = v(permissions.keyboardSelected),
+                icon = Icons.Outlined.Keyboard,
+                iconTint = if (!permissions.keyboardSelected) Sf.colors.attention else Sf.colors.ok,
+                showChevron = true,
+                onClick = actions::openKeyboardPicker
+            )
+            RowDivider()
+            GroupRow(
                 title = stringResource(R.string.settings_location),
                 value = when {
                     permissions.locationAlways -> stringResource(R.string.settings_location_on)

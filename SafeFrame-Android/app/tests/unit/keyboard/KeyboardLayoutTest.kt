@@ -162,4 +162,15 @@ class KeyboardLayoutTest {
         h.clear()
         assertTrue(h.isEmpty)
     }
+
+    @Test
+    fun defaultInputMethodMatchesOnlySafeFramePackage() {
+        val pkg = "com.childsafety.engine"
+        assertTrue(MainActivity.isDefaultInputMethod("$pkg/.keyboard.SafeFrameKeyboardService", pkg))
+        assertTrue(MainActivity.isDefaultInputMethod("$pkg/$pkg.keyboard.SafeFrameKeyboardService", pkg))
+        assertFalse(MainActivity.isDefaultInputMethod("com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME", pkg))
+        assertFalse(MainActivity.isDefaultInputMethod("$pkg.other/.Ime", pkg))
+        assertFalse(MainActivity.isDefaultInputMethod("", pkg))
+        assertFalse(MainActivity.isDefaultInputMethod(null, pkg))
+    }
 }

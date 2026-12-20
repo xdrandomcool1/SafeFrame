@@ -979,18 +979,20 @@ private val NightWellRim = Brush.verticalGradient(listOf(Color(0x24F1EDE3), Colo
 private val PaperWell = Brush.verticalGradient(listOf(Color(0xFFF3EDE1), Color(0xFFEBE3D3)))
 private val PaperWellRim = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.9f), Color.Transparent))
 
-/** The child's initial on a sand disc (44 dp). */
+/** The child's initial on a sand disc (default 46 dp). */
 @Composable
-fun Avatar(initial: String, modifier: Modifier = Modifier) {
+fun Avatar(initial: String, modifier: Modifier = Modifier, size: Dp = 46.dp) {
+    val fontSize = if (size <= 40.dp) 17.sp else 21.sp
+    val lineHeight = if (size <= 40.dp) 20.sp else 24.sp
     Box(
         modifier
-            .size(46.dp)
+            .size(size)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(SfPalette.Sand2, SfPalette.Sand)))
             .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 21.sp, lineHeight = 24.sp), color = SfPalette.PaperInk)
+        Text(initial, style = MaterialTheme.typography.headlineSmall.copy(fontSize = fontSize, lineHeight = lineHeight), color = SfPalette.PaperInk)
     }
 }
 

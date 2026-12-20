@@ -5,6 +5,8 @@
     <string name="kids18_header">Gyerekek</string>
     <string name="kids18_footer">Minden gyerek külön, titkosított kapcsolatot kap: a testvérek nem látják egymás helyét és jelzéseit, a korlátok gyerekenként külön állíthatók. A családi PIN mindegyiknél ugyanaz.</string>
     <string name="kids18_add">Gyerek hozzáadása</string>
+    <string name="kids18_avatar_a11y">Gyerek váltása vagy új gyerek hozzáadása</string>
+    <string name="kids18_sheet_sub">Válassz gyereket vagy csatolj új telefont</string>
     <plurals name="kids18_count">
         <item quantity="one">%d gyerek ezen a telefonon</item>
         <item quantity="other">%d gyerek ezen a telefonon</item>

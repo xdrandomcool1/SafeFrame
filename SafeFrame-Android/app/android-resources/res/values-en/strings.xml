@@ -445,7 +445,9 @@
     <string name="onb2_why_usage">Which app is open and for how long, without content. Limits and the AI app choice need it.</string>
     <string name="onb2_why_location">Where they are and how fast they move. Encrypted, no history.</string>
     <string name="onb2_why_overlay">Lets the \"That\'s it for today\" screen appear.</string>
-    <string name="onb2_why_keyboard">Speaks up before sending something hurtful or too personal. Turn it on, then pick it.</string>
+    <string name="onb2_why_keyboard">Enable SafeFrame Keyboard in the list, then set it as default in the step below.</string>
+    <string name="perm_keyboard_default_title">Set keyboard as default</string>
+    <string name="onb2_why_keyboard_default">Switch from Gboard to SafeFrame Keyboard so it becomes the active keyboard.</string>
     <string name="onb2_battery_title">Run in the background</string>
     <string name="onb2_why_battery">So Android does not stop the limits.</string>
     <string name="onb2_pin_body_child">A parent sets this. It becomes the family PIN: it opens the parent view on this phone, and you enter the same PIN on the parent\'s phone when pairing. Not your child\'s birthday.</string>

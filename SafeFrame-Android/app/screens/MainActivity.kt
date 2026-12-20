@@ -220,15 +220,29 @@ class MainActivity : ComponentActivity(), AppActions {
         Thread { com.childsafety.engine.ui.LauncherIcon.apply(app, role) }.start()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 3.7.11: system dialogs like the input-method picker do not pause MainActivity, so
+        // onResume() does not run when they close. Refreshing on focus regain updates the
+        // "Billentyűzet véglegesítése" checkmark immediately.
+        if (hasFocus) refresh()
+    }
+
     override fun refresh() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val keyboardEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
+        val defaultIme = runCatching {
+            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        }.getOrNull()
+        val keyboardSelected = keyboardEnabled && isDefaultInputMethod(defaultIme, packageName)
         permissions.value = Permissions(
             usageAccess = usageRepository.hasAccess(),
             overlay = Settings.canDrawOverlays(this),
             notifications = Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
-            keyboardEnabled = imm.enabledInputMethodList.any { it.packageName == packageName },
+            keyboardEnabled = keyboardEnabled,
+            keyboardSelected = keyboardSelected,
             batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(packageName) ?: true,
             location = LocationReporter.hasForeground(this),
             locationAlways = LocationReporter.hasBackground(this),
@@ -340,6 +354,21 @@ class MainActivity : ComponentActivity(), AppActions {
         openSettings(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS), Settings.ACTION_SETTINGS)
     }
 
+    override fun openKeyboardPicker() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val enabled = imm?.enabledInputMethodList?.any { it.packageName == packageName } == true
+        if (!enabled) {
+            // SafeFrame must be enabled in system IME settings before it appears in the picker.
+            openKeyboardSettings()
+            return
+        }
+        try {
+            imm?.showInputMethodPicker()
+        } catch (_: Exception) {
+            openKeyboardSettings()
+        }
+    }
+
     override fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
@@ -426,6 +455,17 @@ class MainActivity : ComponentActivity(), AppActions {
                 .onFailure { com.childsafety.engine.security.ParentalSecurityManager(applicationContext).wipe() }
             FamilyStore.wipe()
             ChildSafetyApplication.clearLastCrash(applicationContext)
+        }
+    }
+
+    companion object {
+        /**
+         * 3.7.11: Pure check (unit-tested) whether `Settings.Secure.DEFAULT_INPUT_METHOD` points
+         * to this app's package (e.g. `com.childsafety.engine/.keyboard.SafeFrameKeyboardService`).
+         */
+        fun isDefaultInputMethod(defaultIme: String?, packageName: String): Boolean {
+            if (defaultIme.isNullOrBlank() || packageName.isBlank()) return false
+            return defaultIme.substringBefore('/') == packageName
         }
     }
 }

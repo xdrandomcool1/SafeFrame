@@ -461,7 +461,9 @@
     <string name="onb2_why_usage">Melyik app van nyitva és mennyi ideig, tartalom nélkül. Ez kell a korlátokhoz és az AI appválasztásához.</string>
     <string name="onb2_why_location">Hol van és milyen gyorsan halad. Titkosítva, előzmény nélkül.</string>
     <string name="onb2_why_overlay">Ehhez jelenhet meg a „Mára ennyi volt” képernyő.</string>
-    <string name="onb2_why_keyboard">Küldés előtt szól, ha valami bántó vagy túl személyes. Kapcsold be, majd válaszd ki.</string>
+    <string name="onb2_why_keyboard">Engedélyezd a SafeFrame billentyűzetet a listában, majd véglegesítsd az alábbi lépésben.</string>
+    <string name="perm_keyboard_default_title">Billentyűzet véglegesítése</string>
+    <string name="onb2_why_keyboard_default">Állítsd át a Gboardról a SafeFrame billentyűzetre, hogy ez legyen az aktív billentyűzet.</string>
     <string name="onb2_battery_title">Futás a háttérben</string>
     <string name="onb2_why_battery">Hogy az Android ne állítsa le a korlátokat.</string>
     <string name="onb2_pin_body_child">Ezt a szülő adja meg. Ez lesz a család PIN-kódja: ezzel nyílik a szülői nézet ezen a telefonon, és a szülő telefonján is ezt kell beírni a párosításkor. Ne a gyerek születésnapja legyen.</string>

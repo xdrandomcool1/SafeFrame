@@ -178,16 +178,34 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
     val summary = if (needsPairing) null else todaySummary(signalsSinceMidnight(state, now).size)
     var answering by remember { mutableStateOf<TimeRequest?>(null) }
     var choosingPause by remember { mutableStateOf(false) }
+    var showChildPicker by remember { mutableStateOf(false) }
     val reduce = rememberReduceMotion()
     val online = rememberOnline()
     answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state) { answering = null } }
     if (choosingPause) PauseChooser(state, onDismiss = { choosingPause = false })
+    if (showChildPicker) {
+        ChildPickerSheet(
+            state = state,
+            onAddChild = { onOpen(TodaySub.PAIRING) },
+            onSelected = { actions.refresh() },
+            onDismiss = { showChildPicker = false }
+        )
+    }
 
     Page(
         title = stringResource(R.string.tab_today),
         eyebrow = todayLabel(now),
         subtitle = summary,
-        trailing = if (state.childName.isNotBlank()) ({ Avatar(state.childName.take(1).uppercase()) }) else null
+        trailing = when {
+            state.role == DeviceRole.PARENT && !needsPairing -> ({
+                ChildAvatarButton(
+                    initial = name.take(1).uppercase(),
+                    onClick = { showChildPicker = true }
+                )
+            })
+            state.childName.isNotBlank() -> ({ Avatar(state.childName.take(1).uppercase()) })
+            else -> null
+        }
     ) {
         if (needsPairing) {
             SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
