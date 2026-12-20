@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Screenshots of the Android parent screens in demo state, for design comparison (iOS parent app).
+"""Capture the 4.0.2 Android parent UX in demo mode on an adb device/emulator.
 
-Runs against any adb device (a phone on USB or an emulator) with the debug APK installed; it
-does not run on Codemagic's macOS machines (no nested virtualisation for the emulator):
-starts MainActivity with `--ez sf_demo true` (debug builds only, MainActivity.demoUsage), then
-walks the parent tabs and a few sub-pages by tapping accessibility labels found with uiautomator.
-Writes PNGs to the directory given as the first argument.
+The debug APK is required for `--ez sf_demo true`. The script walks the three-tab IA
+(Ma · Térkép · Beállítások), the Settings → Szabályok pages, and the legacy/SOS2 deep links.
+PNGs go to the directory given as the first argument. Demo data only; no real family is contacted.
 """
 import re
 import subprocess
@@ -42,13 +40,21 @@ def nodes():
 def tap(label, contains=False):
     for n in nodes():
         for attr in ("content-desc", "text"):
-            v = n.get(attr) or ""
-            if v == label or (contains and label.lower() in v.lower()):
+            value = n.get(attr) or ""
+            if value == label or (contains and label.lower() in value.lower()):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
                 adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
                 time.sleep(2.5)
                 return True
     print("not found:", label)
+    return False
+
+
+def tap_scrolling(label, contains=False, attempts=3):
+    for _ in range(attempts):
+        if tap(label, contains):
+            return True
+        scroll()
     return False
 
 
@@ -63,32 +69,65 @@ def back():
     time.sleep(2)
 
 
-adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
-adb("shell", "am", "force-stop", PKG)
-adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity", "--ez", "sf_demo", "true")
-time.sleep(10)
+def launch(destination=None):
+    adb("shell", "am", "force-stop", PKG)
+    args = ["shell", "am", "start", "-n", f"{PKG}/.MainActivity", "--ez", "sf_demo", "true"]
+    if destination:
+        args += ["--es", "sf_dest", destination]
+    adb(*args)
+    time.sleep(9)
 
+
+adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
+launch()
+
+# Ma: attention items, one day hero, recent signals and compact actions.
 shot("01-ma")
 scroll(); shot("02-ma-2")
 scroll(); shot("03-ma-3")
 scroll(2); shot("04-ma-4")
 
-if tap("Bence 25 percet kér", contains=True) or tap("25 perc", contains=True):
-    shot("05-kerés-lap")
+if tap_scrolling("Bence 25 percet kér", contains=True) or tap("25 perc", contains=True):
+    shot("05-keres-lap")
+    back()
+if tap_scrolling("SOS esemény", contains=True):
+    shot("06-sos2-incident-card")
     back()
 
-for i, tab in enumerate(["Hol van?", "Korlátok", "Megállapodás", "Beállítások"]):
-    if tap(tab):
-        shot(f"1{i}-{tab.replace('?', '').replace(' ', '_').lower()}")
-        scroll(); shot(f"1{i}-{tab.replace('?', '').replace(' ', '_').lower()}-2")
-        scroll(2); shot(f"1{i}-{tab.replace('?', '').replace(' ', '_').lower()}-3")
+# Exactly the new top-level destinations; Korlátok is now inside Beállítások → Szabályok.
+if tap("Térkép"):
+    shot("10-terkep")
+    scroll(); shot("11-terkep-2")
+    if tap_scrolling("Helyek"):
+        shot("12-terkep-helyek")
 
-# Settings sub-pages: the AI protection page and the PIN page.
-tap("Beállítások")
-for label in ["AI képernyővédelem", "Képernyővédelem"]:
-    if tap(label, contains=True):
-        shot("20-ai-vedelem")
-        scroll(); shot("21-ai-vedelem-2")
+if tap("Beállítások"):
+    shot("20-beallitasok")
+    scroll(); shot("21-beallitasok-2")
+    scroll(2); shot("22-beallitasok-3")
+
+# Settings → Szabályok and the single child-phone entrance.
+for label, name in [
+    ("Korlátok", "30-korlatok"),
+    ("AI képernyővédelem", "31-ai-vedelem"),
+    ("Mindig engedélyezett", "32-mindig-engedelyezett"),
+    ("A gyerek telefonja", "33-gyerek-telefonja"),
+]:
+    if tap_scrolling(label, contains=True):
+        shot(name)
+        scroll(); shot(name + "-2")
         back()
-        break
+
+if tap_scrolling("Haladó"):
+    shot("34-halado")
+
+# Deep-link contracts: SOS2 list/detail and the map tab, all with demo data.
+launch("sos_incident")
+shot("40-sos2-lista-deeplink")
+if tap_scrolling("Megnyitás", contains=True) or tap_scrolling("SOS esemény", contains=True):
+    shot("41-sos2-reszletek-deeplink")
+
+launch("location")
+shot("42-terkep-deeplink")
+
 print("done")

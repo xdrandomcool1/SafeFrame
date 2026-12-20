@@ -24,6 +24,7 @@
 
     <!-- When there is nothing to save yet -->
     <string name="places101_need_location">Helyet akkor tudsz menteni, ha már látszik a gyerek a térképen.</string>
+    <string name="places101_sos_focus">SOS helyzet nézegetésekor új helyet nem mentesz, nehogy egy régi pontból geofence legyen.</string>
 
     <!-- Notifications on the parent's phone -->
     <string name="places101_notif_arrived">%1$s megérkezett: %2$s</string>

@@ -86,16 +86,19 @@ fun LocationScreen(state: FamilyState, onAddChild: () -> Unit = {}, onChildSelec
     val mapLoc = LocationFocusLogic.mapFocusLocation(loc, activeSos, sosFocus)
     val sosFocused = activeSos != null && (activeSos.location != null || sosFocus?.location != null)
 
-    // The stop action exists only while the 5-second alarm can actually be stopped.
+    // The stop action exists only while the 5-second alarm can actually be stopped. Poll for a
+    // bounded 10 s window after this screen observes the SOS, never for the whole 30 min focus.
     var sosPlaying by remember { mutableStateOf(SosAlertPlayer.isPlaying) }
-    LaunchedEffect(activeSos != null) {
-        if (activeSos != null) {
-            while (true) {
-                sosPlaying = SosAlertPlayer.isPlaying
-                delay(500)
-            }
-        } else {
+    LaunchedEffect(activeSos?.atMillis) {
+        if (activeSos == null) {
             sosPlaying = false
+        } else {
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (System.currentTimeMillis() < deadline) {
+                sosPlaying = SosAlertPlayer.isPlaying
+                delay(250)
+            }
+            sosPlaying = SosAlertPlayer.isPlaying
         }
     }
 
@@ -183,8 +186,8 @@ fun LocationScreen(state: FamilyState, onAddChild: () -> Unit = {}, onChildSelec
             Spacer(Modifier.height(Sf.groupGap))
         }
 
-        // --- Saved places behind one collapsed row. ---
-        Places(state)
+        // --- Saved places behind one collapsed row. Adding always uses the exact point shown. ---
+        Places(state, mapLoc, allowAdd = !sosFocused)
         Spacer(Modifier.height(16.dp))
         Text(
             stringResource(R.string.location_footer),
@@ -218,10 +221,9 @@ private fun MapOverlayPill(name: String, loc: ChildLocation, modifier: Modifier 
  * 4.0.0: the whole management UI sits behind one collapsed row.
  */
 @Composable
-private fun Places(state: FamilyState) {
-    val loc = state.location
+private fun Places(state: FamilyState, loc: ChildLocation?, allowAdd: Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
+    var addingAt by remember { mutableStateOf<ChildLocation?>(null) }
     var removing by remember { mutableStateOf<Place?>(null) }
 
     InsetGroup(footer = if (open) stringResource(R.string.places101_footer) else null) {
@@ -249,6 +251,10 @@ private fun Places(state: FamilyState) {
             if (loc == null) {
                 // Nothing to save yet: the map has no position, so say so instead of offering rows.
                 if (state.places.isEmpty()) GroupRow(title = stringResource(R.string.places101_need_location))
+            } else if (!allowAdd) {
+                // An old SOS fix is for viewing only; never turn it into a new geofence.
+                if (rows > 0) RowDivider()
+                GroupRow(title = stringResource(R.string.places101_sos_focus), icon = SfIcons.Pin)
             } else {
                 val home = stringResource(R.string.places101_home)
                 val school = stringResource(R.string.places101_school)
@@ -267,17 +273,17 @@ private fun Places(state: FamilyState) {
                         title = stringResource(R.string.places101_save_custom),
                         icon = SfIcons.Plus,
                         showChevron = true,
-                        onClick = { adding = true }
+                        onClick = { addingAt = loc }
                     )
                 }
             }
         }
     }
 
-    if (adding && loc != null) {
-        var name by remember { mutableStateOf("") }
+    addingAt?.let { at ->
+        var name by remember(at) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { adding = false },
+            onDismissRequest = { addingAt = null },
             containerColor = SfPalette.Sheet,
             title = { Text(stringResource(R.string.places101_name_title)) },
             text = {
@@ -298,13 +304,15 @@ private fun Places(state: FamilyState) {
                 TextButton(
                     enabled = FamilyActions.cleanPlaceName(name).isNotEmpty(),
                     onClick = {
-                        FamilyActions.addPlace(name, loc.latitude, loc.longitude)
-                        adding = false
+                        // Save the exact fix captured when the dialog opened, even if a newer fix
+                        // arrived while the parent was typing the name.
+                        FamilyActions.addPlace(name, at.latitude, at.longitude)
+                        addingAt = null
                     }
                 ) { Text(stringResource(R.string.action_save), color = Sf.colors.accent) }
             },
             dismissButton = {
-                TextButton(onClick = { adding = false }) { Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary) }
+                TextButton(onClick = { addingAt = null }) { Text(stringResource(R.string.action_cancel), color = Sf.colors.secondary) }
             }
         )
     }

@@ -24,6 +24,7 @@
 
     <!-- When there is nothing to save yet -->
     <string name="places101_need_location">You can save a place once your child shows up on the map.</string>
+    <string name="places101_sos_focus">While viewing an SOS location, new places are disabled so an old point never becomes a geofence.</string>
 
     <!-- Notifications on the parent's phone -->
     <string name="places101_notif_arrived">%1$s arrived: %2$s</string>
