@@ -86,11 +86,11 @@ class WidgetLogicTest {
         assertEquals(SosWidgetPhase.COOLDOWN, r3.phase)
         assertTrue("confirm tap must send SOS once", r3.shouldSendSos)
         assertTrue(r3.shouldRedraw)
-        assertEquals(60, SosWidgetStateMachine.cooldownSecondsLeft(r3.remainingMs))
+        assertEquals(5, SosWidgetStateMachine.cooldownSecondsLeft(r3.remainingMs))
 
         // Rapid repeated taps during cooldown must NEVER send another SOS or arm.
         var ts = r3.next
-        for (offset in listOf(100L, 500L, 5_000L, 30_000L, 59_500L)) {
+        for (offset in listOf(100L, 500L, 2_000L, 4_000L, 4_900L)) {
             val spam = SosWidgetStateMachine.onTap(ts, t0 + 1_600L + offset)
             assertEquals(SosWidgetPhase.COOLDOWN, spam.phase)
             assertFalse("cooldown must block SOS pile-up at +${offset}ms", spam.shouldSendSos)
@@ -98,10 +98,10 @@ class WidgetLogicTest {
         }
 
         // Cancel during cooldown cannot bypass cooldown either.
-        val afterCancel = SosWidgetStateMachine.onCancel(ts, t0 + 20_000L)
-        assertEquals(SosWidgetPhase.COOLDOWN, SosWidgetStateMachine.resolve(afterCancel, t0 + 20_000L).phase)
+        val afterCancel = SosWidgetStateMachine.onCancel(ts, t0 + 4_000L)
+        assertEquals(SosWidgetPhase.COOLDOWN, SosWidgetStateMachine.resolve(afterCancel, t0 + 4_000L).phase)
 
-        // Once the 60s cooldown finishes, the widget returns cleanly to IDLE and requires 2 taps again.
+        // Once the 5 s cooldown finishes (60 s until 3.7.7), the widget returns cleanly to IDLE and requires 2 taps again.
         val afterCooldown = t0 + 1_600L + SosWidgetStateMachine.COOLDOWN_MS + 1L
         assertEquals(SosWidgetPhase.IDLE, SosWidgetStateMachine.resolve(ts, afterCooldown).phase)
         val fresh1 = SosWidgetStateMachine.onTap(ts, afterCooldown)
