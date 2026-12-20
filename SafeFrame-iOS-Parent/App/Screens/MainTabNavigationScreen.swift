@@ -31,15 +31,15 @@ struct RootView: View {
     }
 }
 
+/// 4.0.0: three tabs (was five). Védelem and Korlátok are pushed pages under Beállítások now
+/// (Route.protection / Route.limits); their old launch names still open them there.
 enum AppTab: Hashable, CaseIterable {
-    case today, location, protection, limits, settings
+    case today, location, settings
 
     init?(launchName: String) {
         switch launchName {
         case "today": self = .today
         case "location": self = .location
-        case "protection", "ai": self = .protection
-        case "limits": self = .limits
         case "settings": self = .settings
         default: return nil
         }
@@ -48,14 +48,31 @@ enum AppTab: Hashable, CaseIterable {
 
 /// Every page that is pushed onto a tab's navigation stack.
 enum Route: String, Hashable {
-    case signals, daySummary, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account, sosIncidents
+    case signals, daySummary, protection, limits, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account, sosIncidents
+
+    /// Launch names stay valid across the 4.0 IA change: "protection"/"ai" and "limits" open the
+    /// page under Beállítások instead of a tab of their own; "sosIncidents" (SOS 2.0) opens the
+    /// incident list on Ma. "agreement" never existed as a page.
+    init?(launchName: String) {
+        if launchName == "ai" { self = .protection }
+        else if let route = Route(rawValue: launchName) { self = route }
+        else { return nil }
+    }
 
     var tab: AppTab {
         switch self {
         case .signals, .daySummary, .sosIncidents: .today
-        case .watchedApps: .protection
-        case .allowedApps: .limits
-        case .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
+        case .protection, .limits, .allowedApps, .watchedApps, .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
+        }
+    }
+
+    /// The path a launch argument or a deep link opens: a page that lives under another page opens
+    /// through it, so Back walks down from Beállítások as the user would.
+    var launchPath: [Route] {
+        switch self {
+        case .watchedApps: [.protection, .watchedApps]
+        case .allowedApps: [.limits, .allowedApps]
+        default: [self]
         }
     }
 
@@ -63,6 +80,8 @@ enum Route: String, Hashable {
         switch self {
         case .signals: SignalsScreen()
         case .daySummary: DaySummaryScreen()
+        case .protection: ProtectionScreen()
+        case .limits: LimitsScreen()
         case .allowedApps: AllowedAppsScreen()
         case .watchedApps: WatchedAppsScreen()
         case .childPhone: ChildPhoneScreen()
@@ -77,7 +96,7 @@ enum Route: String, Hashable {
 }
 
 /// The native tab bar (Liquid Glass on iOS 26), one navigation stack per tab. The tab bar shrinks
-/// while scrolling down and comes back on the way up.
+/// while scrolling down and comes back on the way up. 4.0.0: Ma · Térkép · Beállítások.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Namespace private var zoom
@@ -98,21 +117,9 @@ struct MainTabs: View {
             }
             .badge(model.tab == .today ? 0 : unread)
 
-            Tab("Hol van?", systemImage: "location", value: AppTab.location) {
+            Tab("Térkép", systemImage: "map", value: AppTab.location) {
                 NavigationStack(path: $model.locationPath) {
                     LocationScreen().navigationDestination(for: Route.self) { $0.destination }
-                }
-            }
-
-            Tab("Védelem", systemImage: "checkmark.shield", value: AppTab.protection) {
-                NavigationStack(path: $model.protectionPath) {
-                    ProtectionScreen().navigationDestination(for: Route.self) { $0.destination }
-                }
-            }
-
-            Tab("Korlátok", systemImage: "hourglass", value: AppTab.limits) {
-                NavigationStack(path: $model.limitsPath) {
-                    LimitsScreen().navigationDestination(for: Route.self) { $0.destination }
                 }
             }
 

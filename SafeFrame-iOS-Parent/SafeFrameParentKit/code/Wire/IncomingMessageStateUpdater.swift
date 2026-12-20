@@ -177,6 +177,11 @@ public enum ParentReducer {
         // MARK: 4.0 SOS 2.0
 
         case WireMessage.sosIncident:
+            // 4.0.2 hardening: local same-role confirmation at the point of use. The pre-switch
+            // matrix already fails closed on a nil/unknown role; this re-confirms the confirmed
+            // CHILD role here so the case never applies an incident from a non-child sender even
+            // if the gate above is ever refactored. Local echo paths are untouched.
+            guard incoming.senderRole == SosRules.roleChild else { return [] }
             guard let inc = SosRules.parseIncident(id: b.string("id"), createdAt: b.int64("createdAt") ?? 0,
                                                     senderId: incoming.sender, now: now),
                   !s.sosIncidents.contains(where: { $0.incident.id == inc.id }) else { return [] }
@@ -233,6 +238,12 @@ public enum ParentReducer {
             return [.sosPrimaryClaimReceived(accepted)]
 
         case WireMessage.sosChat:
+            // 4.0.2 hardening: local direction confirmation at the point of use — chat is
+            // bidirectional, but only between the two confirmed family roles; a nil/unknown role
+            // never reaches here (the pre-switch matrix fails closed first) and is rejected here
+            // too, so the case is self-guarding.
+            guard incoming.senderRole == SosRules.roleChild || incoming.senderRole == SosRules.roleParent
+            else { return [] }
             let freeTextAllowed = s.childCaps.contains(Caps.sos2FreeText)
             guard let msg = SosRules.parseChat(id: b.string("id"), incidentId: b.string("incidentId"),
                                                 senderId: incoming.sender, alias: b.string("alias"),
@@ -251,7 +262,11 @@ public enum ParentReducer {
         case WireMessage.sosResolve:
             guard let incidentId = b.string("incidentId"), SosIncident.isValidId(incidentId),
                   let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
-                  s.sosIncidents[idx].incident.isActive
+                  s.sosIncidents[idx].incident.isActive,
+                  // 4.0.2 hardening: only the child who CREATED the incident may resolve it — the
+                  // same authenticated-sender check sos_primary_accept uses. Another child in a
+                  // legacy shared-key family cannot resolve someone else's incident.
+                  s.sosIncidents[idx].incident.createdBy == incoming.sender
             else { return [] }
             let resolvedAt = SosIncident.clampTimestamp(b.int64("resolvedAt") ?? 0, now: now)
             s.sosIncidents[idx].incident = SosRules.resolve(s.sosIncidents[idx].incident,
@@ -441,14 +456,20 @@ public enum ParentReducer {
     }
 
     /// Parent phone: sends an incident chat message (quick reply, or free text when allowed).
+    /// 4.0.2 hardening (defense in depth): the free-text gate is enforced HERE in the reducer,
+    /// not only by the app layer. The single source is `state.childCaps` — the caps the CHILD's
+    /// heartbeat announced — exactly like the receive gate in `handle`. No parent-side capability
+    /// can enable free text (parent_hello carries no caps and no parentCaps state exists); quick
+    /// replies always work and free text stays default OFF.
     public static func sosChat(incidentId: String, kind: SosChatKind, text: String, alias: String? = nil,
-                               messageId: String, now: Int64) -> Outgoing? {
+                               messageId: String, now: Int64, state s: ParentState) -> Outgoing? {
         let clean: String
         switch kind {
         case .quickReply:
             guard let q = SosQuickReply.fromWire(text) else { return nil }
             clean = q.rawValue
         case .freeText:
+            guard s.childCaps.contains(Caps.sos2FreeText) else { return nil } // childCaps only
             guard let t = SosRules.cleanFreeText(text) else { return nil }
             clean = t
         }

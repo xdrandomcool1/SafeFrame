@@ -240,25 +240,34 @@ final class Sos2FreeTextCapTests: XCTestCase {
         XCTAssertTrue(capsWith.contains(Caps.sos2FreeText))
     }
 
-    /// The ParentReducer.sosChat returns nil for free text when not cleaned properly.
+    /// The ParentReducer.sosChat cleaning and the 4.0.2 childCaps gate (defense in depth in the
+    /// reducer itself, not only the app layer).
     func testSosChatFreeTextCleaning() {
         let now: Int64 = 1_766_000_000_000
         let incidentId = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-        // Valid free text → produces an Outgoing.
+        var withCap = ParentState()
+        withCap.childCaps = [Caps.sos2FreeText]
+        let noCap = ParentState()
+        // Valid free text WITH the child cap → produces an Outgoing.
         let out = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
-                                        text: "  hello   world  ", messageId: "m1", now: now)
+                                        text: "  hello   world  ", messageId: "m1", now: now, state: withCap)
         XCTAssertNotNil(out)
-        // Blank free text → nil (cleanFreeText returns nil).
+        // 4.0.2: the same free text WITHOUT the child cap → nil (childCaps only; no parent-side
+        // capability can enable it).
+        let blocked = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
+                                            text: "hello world", messageId: "m1b", now: now, state: noCap)
+        XCTAssertNil(blocked)
+        // Blank free text → nil (cleanFreeText returns nil), cap or not.
         let blank = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
-                                          text: "   ", messageId: "m2", now: now)
+                                          text: "   ", messageId: "m2", now: now, state: withCap)
         XCTAssertNil(blank)
         // Quick reply with unknown wire name → nil.
         let badQuick = ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply,
-                                             text: "NONEXISTENT", messageId: "m3", now: now)
+                                             text: "NONEXISTENT", messageId: "m3", now: now, state: noCap)
         XCTAssertNil(badQuick)
-        // Quick reply with valid wire name → Outgoing.
+        // Quick reply with valid wire name → Outgoing, no cap needed (quick replies stay allowed).
         let goodQuick = ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply,
-                                              text: "ON_MY_WAY", messageId: "m4", now: now)
+                                              text: "ON_MY_WAY", messageId: "m4", now: now, state: noCap)
         XCTAssertNotNil(goodQuick)
     }
 }

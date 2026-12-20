@@ -19,7 +19,7 @@ struct WelcomeScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     feature(0, "clock.badge.checkmark", "Időkérések egy koppintással", "Mehet, +15 perc vagy Most nem, akár az értesítésből.")
                     feature(1, "checkmark.shield", "AI képernyővédelem", "Mely appokat nézze és milyen gyakran. Kép nem hagyja el a gyerek telefonját.")
-                    feature(2, "location", "Hol van?", "Az utolsó helye, és szólunk, ha megérkezik vagy elindul.")
+                    feature(2, "map", "Térkép", "Az utolsó helye a térképen, és szólunk, ha megérkezik vagy elindul.")
                     feature(3, "iphone.gen3", "A gyerek telefonja innen", "Korlátok, billentyűzet, engedélyek állapota.")
                     feature(4, "lock", "Végponttól végpontig titkosítva", "A szerver csak titkosított csomagokat lát.")
                 }

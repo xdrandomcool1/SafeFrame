@@ -83,7 +83,9 @@ enum Notifier {
                     continue
                 }
                 let title = s.category == .sos ? "SOS – \(name) segítséget kér" : Labels.signal(s.category)
-                let body = s.category == .sos ? "Nyisd meg a SafeFrame-et a helyzetért." : "\(name) telefonján · \(Labels.severity(s.severity))"
+                // 4.0.0: clearer text only — the SOS card and the Térkép tab show the signal's own
+                // position on a map; no new notification capability is implied.
+                let body = s.category == .sos ? "Nyisd meg az appot: a Ma fülön és a Térképen az SOS helyszíne látszik." : "\(name) telefonján · \(Labels.severity(s.severity))"
                 post(id: "signal-\(s.id)", title: title, body: body, category: nil, info: [:],
                      level: s.severity == .high ? .timeSensitive : .active)
                 if s.category == .sos { dedupe.recordLegacyAlert(s.atMillis) }

@@ -201,7 +201,7 @@ struct SosFacts: View {
     }
 }
 
-/// Térkép opens the app's "Hol van?" tab; Útvonal asks the app to open Apple Maps directions.
+/// Térkép opens the app's "Térkép" tab; Útvonal asks the app to open Apple Maps directions.
 struct SosActivityLinks: View {
     let attributes: SosActivityAttributes
     let state: SosActivityAttributes.ContentState

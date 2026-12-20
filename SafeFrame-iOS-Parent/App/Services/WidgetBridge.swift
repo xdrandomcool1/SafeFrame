@@ -127,9 +127,16 @@ enum LiveActivities {
 
 extension AppModel {
     /// `safeframe://today|location|directions?child=…` from a widget or a Live Activity.
+    /// 4.0: the links are unchanged; every one of them shows the child's newest state. The SOS
+    /// focus from the SOS card is cleared in `show` — which all three branches call first — so
+    /// no widget or Live Activity link silently keeps or shows an old SOS point, not even one
+    /// for the child already on screen.
     func openDeepLink(_ link: WidgetDeepLink) {
         guard phase == .ready else { return }
         func show(_ child: String?) {
+            // Single clearing point for all three link kinds (review fix): it runs even when the
+            // guard below returns early (same child, demo), where a per-branch clear was missed.
+            clearSosFocus()
             guard let child, !isDemo, child != selectedFamilyId, RelayService.secrets(for: child) != nil else { return }
             select(child)
         }
@@ -148,17 +155,19 @@ extension AppModel {
             tab = .location
             locationPath = []
             // The app lock guards the child's position: directions open only on an unlocked app
-            // (after unlocking, "Hol van?" has the same Útvonal button).
-            guard !locked, let url = directionsURL() else { return }
+            // (after unlocking, "Térkép" has the same Útvonal button).
+            guard !locked, let url = newestDirectionsURL() else { return }
             UIApplication.shared.open(url)
         }
     }
 
     /// Apple Maps directions to the newest known position: the SOS one when it is newer.
-    private func directionsURL() -> URL? {
+    /// Named distinctly from the global `directionsURL(_:)` (directions to one exact position,
+    /// TodayScreen.swift) so the two never shadow each other (review fix).
+    private func newestDirectionsURL() -> URL? {
         let sosLocation = state.signals.filter { $0.category == .sos }.max { $0.atMillis < $1.atMillis }?.location
         let candidates = [sosLocation, state.location].compactMap { $0 }.filter(\.isValid)
         guard let l = candidates.max(by: { $0.atMillis < $1.atMillis }) else { return nil }
-        return URL(string: "https://maps.apple.com/?daddr=\(l.latitude),\(l.longitude)")
+        return directionsURL(l)
     }
 }

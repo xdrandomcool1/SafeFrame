@@ -372,7 +372,7 @@ struct RequestRow: View {
     }
 }
 
-/// "Térkép" (the app's "Hol van?" tab) and "Útvonal" (Apple Maps, through the app, which holds the
+/// "Térkép" (the app's "Térkép" tab) and "Útvonal" (Apple Maps, through the app, which holds the
 /// coordinates: the snapshot never does).
 struct SosLinks: View {
     let childId: String

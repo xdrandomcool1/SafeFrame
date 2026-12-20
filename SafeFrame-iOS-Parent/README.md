@@ -8,7 +8,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 1.7.2, build 17 (own line; independent of the Android versions) |
+| Version | 4.0.2, build 20 (own line; independent of the Android versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
 | Relay address | built in: `https://safeframe-api.csg.technology` (1.7.1; `project.yml`, `RelayService.builtInURL`) |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |
@@ -22,31 +22,51 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   later changes travel as `pin_update`. Face ID can stand in for it. There is no "create a PIN"
   step on the iPhone.
 - **Several children** (1.5.0): up to 8, each in a family of its own (docs/PAIRING_PROTOCOL.md §3
-  "Several children"); Beállítások → Gyerekek adds and removes them, the avatar menu in the
+  "Several children"); Beállítások → Család adds and removes them, the avatar menu in the
   navigation bar switches. An iPhone paired before 1.5.0 keeps its child as the first one.
 - **Google restore** (1.5.0, optional): Beállítások → Fiók és mentés, and "Visszaállítás
   Google-fiókból" on the welcome screen. No Google SDK: PKCE with an iOS OAuth client, `openid`
   only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in").
-- **Five tabs** (1.4.0, the system tab bar, each tab its own navigation stack): Ma · Hol van? ·
-  Védelem · Korlátok · Beállítások. The agreement lives under Korlátok.
-- **Ma**: today's minutes vs. the limit (ring), online / battery / version, pause, bedtime and
-  school status, pending time request (Mehet / +15 / Most nem / custom), SOS card with a map link,
-  quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), a protection alert when it is off or
-  stopped, last 7 days chart (Swift Charts), signals.
-- **Hol van?**: MapKit map with the child's last position and accuracy, motion (walking, cycling,
-  vehicle), saved places with arrive / leave notifications (places never leave the iPhone).
-- **Korlátok**: weekday and weekend limit, bedtime (with Friday/Saturday night switch), school time
-  with paused categories, always-blocked categories → `limits_update`; age presets; the family
-  agreement.
-- **Védelem**: AI screen protection on/off, all apps or a picked set from the child's app list,
-  scan frequency, family DNS filter → `protection_update`; `app_list_request` refreshes the list.
-- **Beállítások**: child's name, notification quiet hours, PIN change (sent as `pin_update`),
-  lock, connection info, unpair.
+- **Three tabs** (4.0, the system tab bar, each tab its own navigation stack): **Ma · Térkép ·
+  Beállítások**. Védelem and Korlátok moved from their own tabs into pushed pages under
+  Beállítások → Szabályok; their old launch names (`-sfTab protection|ai|limits`, widget and Live
+  Activity links) keep working and open the page there. (1.4.0–1.7.3 had five tabs; the 1.8.0
+  SOS 2.0 branch kept them.)
+- **Ma**: attention first — ONE SOS card that merges the legacy signal and the SOS 2.0 incidents
+  (below): the signal's own position on a small in-card map (a tap opens the Térkép tab focused on
+  those same coordinates, Útvonal as the external action) plus the active incidents' response /
+  primary / chat state with an „Összes SOS esemény" link — then pending time request (Mehet / +15 /
+  Most nem / custom), protection alert, offline notice, the day's minutes vs. the limit (ring) as
+  the one hero number, quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), one compact link to
+  the day summary, and the latest signals (3 + all). Pull down to sync. The week chart and the
+  check-ins moved to the summary page; the demo controls to Beállítások.
+- **SOS 2.0** (4.0, wire types additive to the legacy SOS signal — docs/PAIRING_PROTOCOL.md §10,
+  docs/SOS2_IOS_UI.md): shared incidents on Ma and in the full list/detail (`Route.sosIncidents`,
+  opened from the SOS card or an SOS notification tap). Parents answer SEEN / CAN_GO / CANNOT_GO /
+  GOING, claim the primary responder (PENDING only — only the creating child can accept, parents
+  cannot hand off or take over), chat with fixed quick replies (free text only behind the child's
+  default-off `sos2_free_text` cap, enforced in the reducer too), and share this iPhone's position
+  once per incident (opt-in, foreground-only, expiring — never continuous tracking). Only the
+  creating child can resolve an incident; sender roles come from the authenticated relay member
+  rows and fail closed when unknown.
+- **Térkép** (was "Hol van?"): one large MapKit map with the child's last position, accuracy
+  circle and saved places; a pill with name + motion + speed; one compact card with freshness (an
+  honest stale warning), accuracy, current place and a single primary Útvonal action; saved places
+  (arrive / leave notifications, places never leave the iPhone) behind one collapsed disclosure.
+  Opened from the SOS card, it shows the SOS signal's own position, labelled with its own
+  freshness — never the current position silently in its place.
+- **Beállítások → Szabályok** (4.0): Korlátok (weekday and weekend limit, bedtime with
+  Friday/Saturday night switch, school time with paused categories, age presets → `limits_update`),
+  Védelem (AI screen protection on/off, all apps or a picked set from the child's app list, scan
+  frequency, family DNS filter → `protection_update`; `app_list_request` refreshes the list;
+  Korlátok → Mindig engedélyezett picks always-allowed apps), then Család (the child's name, A
+  gyerek telefonja, the children on this iPhone), Ez az iPhone (notifications, quiet hours, PIN
+  change, lock), Kapcsolat és fiók, and the rare/dangerous actions last.
 - **A gyerek telefonja** (1.3.0, Android 2.17.0): the switches that used to live in the child's
   parent mode — keyboard nudges, vibration, plate debug, detection log → `child_settings` — and a
   checklist of what only the child's phone can switch on (usage access, overlay, notifications,
   keyboard, location, uninstall protection, battery, screen capture, family DNS), from its heartbeat.
-  **Korlátok → Mindig engedélyezett** picks always-allowed apps from the child's own app list
+  **Szabályok → Mindig engedélyezett** picks always-allowed apps from the child's own app list
   (`allowedApps` in `limits_update`, sent only to a child that announced it can take it).
 - **Applied / pending** (1.3.0): under Korlátok, AI protection and the child's phone a status line
   says whether the child's phone applied the last change, is still waiting (with when it was last
@@ -139,8 +159,11 @@ demo mode straight away.
 
 Screenshots without a Mac: `.github/workflows/ios-parent-screens.yml` builds for the simulator on a
 GitHub macOS runner (no signing) and runs `tools/screens/capture_ios_screenshots.py`, which opens every screen
-in demo mode through launch arguments (`-sfDemo`, `-sfTab`, `-sfPage`, `-sfSheet`, `-sfLock`,
-`-sfScrollBottom`) and uploads the PNGs as the `ios-screens` artifact.
+in demo mode through launch arguments (`-sfDemo`, `-sfTab` — today, location, settings; the old
+protection/ai/limits names open their page under Beállítások —, `-sfPage`, `-sfSheet`, `-sfSos`,
+`-sfLock`, `-sfScrollBottom`) and uploads the PNGs as the `ios-screens` artifact.
+`tools/screens/check_ios_screen_routes.py` statically validates every `-sfTab`/`-sfPage` name
+against the app's Route/AppTab declarations — run it after changing routes or the script.
 
 Codemagic workflow `ios-parent` runs the package tests, generates the project, archives unsigned
 and uploads `SafeFrame-Szulo-v<version>.ipa`. It reads `SAFEFRAME_API_BASE_URL` from the
@@ -161,8 +184,8 @@ relay (1.7.1+); it no longer asks for an address.
 
 ## Demo checklist
 
-- Bemutató módhoz semmi nem kell: Üdvözlő képernyő → „Bemutató mód”. Beállítások / a Ma fül
-  „Bemutató” menüje: időkérés, SOS, újraindítás.
+- Bemutató módhoz semmi nem kell: Üdvözlő képernyő → „Bemutató mód”. Beállítások „Bemutató mód”
+  szakasza (4.0 óta csak ott): időkérés, SOS, újraindítás, kilépés.
 - Élő demóhoz: a gyerek androidos telefonján legyen nyitva a SafeFrame (10 mp-es szinkron), vagy
   legyen beállítva a Firebase a relayen (azonnali ébresztés). Az iPhone nyitott appal 5 mp-enként frissít.
 - Az AI-védelem bekapcsolását a gyerek telefonján egyszer jóvá kell hagyni (képernyőrögzítés

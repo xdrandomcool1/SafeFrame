@@ -2,13 +2,16 @@
 """Screenshots of SafeFrame Szülő (iOS) in demo mode on a simulator, for comparing with the
 Android parent screens (capture_android_screenshots.py). Usage: capture_ios_screenshots.py <App.app> <out dir>.
 
-The app (1.4.0+) reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab
-picks the tab (today, location, protection, limits, settings), -sfPage pushes a page (signals,
-watchedApps, allowedApps, agreement, childPhone, notifications, connection, pairing, changePin; on
-the welcome screen `pairing` opens the pairing flow), -sfSheet request opens the time request sheet
-when the demo child asks (20 s), -sfLock YES shows the lock screen, -sfScrollBottom YES scrolls every
-visible list or scroll view to its end after 2.5 s and again after 4 s (ScreenshotScroll, UIKit, so
-Lists move too). Demo data only.
+The app (4.0+) reads its launch arguments from UserDefaults: -sfDemo YES starts the demo, -sfTab
+picks the tab (today, location, settings; the 4.0 IA has three tabs — protection, ai and limits
+open as pages under Beállítások), -sfPage pushes a page (signals, daySummary, sosIncidents,
+protection, limits, watchedApps, allowedApps, childPhone, notifications, connection, pairing,
+changePin; on the welcome screen `pairing` opens the pairing flow), -sfSheet request opens the time request sheet
+when the demo child asks (20 s), -sfSos YES makes the demo child send an SOS with its position at
+once, -sfLock YES shows the lock screen, -sfScrollBottom YES scrolls every visible list or scroll
+view to its end after 2.5 s and again after 4 s (ScreenshotScroll, UIKit, so Lists move too).
+Demo data only. Run check_ios_screen_routes.py after changing routes or this script: it validates
+every -sfTab/-sfPage name here against the app's Route/AppTab declarations.
 """
 import json
 import subprocess
@@ -61,15 +64,16 @@ shot("12-ma-keres-lap", 25, "-sfTab", "today", "-sfSheet", "request")
 shot("13-ma-vege", 7, "-sfTab", "today", "-sfScrollBottom", "YES")
 shot("14-jelzesek", 55, "-sfPage", "signals")
 shot("15-mai-osszefoglalo", 55, "-sfPage", "daySummary")
-shot("20-hol-van", 9, "-sfTab", "location")
-shot("21-hol-van-vege", 9, "-sfTab", "location", "-sfScrollBottom", "YES")
+shot("16-ma-sos", 8, "-sfTab", "today", "-sfSos", "YES")
+shot("17-sos-esemenyek", 6, "-sfPage", "sosIncidents")
+shot("20-terkep", 9, "-sfTab", "location")
+shot("21-terkep-vege", 9, "-sfTab", "location", "-sfScrollBottom", "YES")
 shot("30-vedelem", 6, "-sfTab", "protection")
 shot("31-vedelem-vege", 6, "-sfTab", "protection", "-sfScrollBottom", "YES")
 shot("32-kivalasztott-appok", 8, "-sfPage", "watchedApps")
 shot("40-korlatok", 6, "-sfTab", "limits")
 shot("41-korlatok-vege", 6, "-sfTab", "limits", "-sfScrollBottom", "YES")
 shot("42-mindig-engedelyezett", 8, "-sfPage", "allowedApps")
-shot("43-megallapodas", 6, "-sfPage", "agreement")
 shot("50-beallitasok", 6, "-sfTab", "settings")
 shot("51-beallitasok-vege", 6, "-sfTab", "settings", "-sfScrollBottom", "YES")
 shot("52-gyerek-telefonja", 6, "-sfPage", "childPhone")
@@ -88,7 +92,7 @@ shot("73-vedelem-nagy-betu", 7, "-sfTab", "protection", *AX)
 shot("74-beallitasok-nagy-betu", 7, "-sfTab", "settings", *AX)
 shot("75-gyerek-telefonja-nagy-betu", 7, "-sfPage", "childPhone", *AX)
 shot("76-udvozlo-nagy-betu", 6, *AX, demo=False)
-shot("77-hol-van-nagy-betu", 9, "-sfTab", "location", *AX)
+shot("77-terkep-nagy-betu", 9, "-sfTab", "location", *AX)
 shot("78-korlatok-nagy-betu-vege", 8, "-sfTab", "limits", "-sfScrollBottom", "YES", *AX)
 shot("79-mai-osszefoglalo-nagy-betu", 55, "-sfPage", "daySummary", *AX)
 print("done")

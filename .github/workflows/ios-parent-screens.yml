@@ -14,6 +14,7 @@ on:
     paths:
       - "SafeFrame-iOS-Parent/**"
       - "tools/screens/capture_ios_screenshots.py"
+      - "tools/screens/check_ios_screen_routes.py"
       - ".github/workflows/ios-parent-screens.yml"
 
 concurrency:
@@ -26,6 +27,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
+      - name: Route mapping check (tabs, launch names, screenshot routes)
+        run: python3 tools/screens/check_ios_screen_routes.py
 
       - name: Xcode and simulators
         run: |

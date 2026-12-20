@@ -45,16 +45,18 @@ final class AppModel {
     var openRequestId: Int64?
 
     // Navigation (1.4.0): one tab bar, one navigation stack per tab, value-based links.
+    // 4.0.0: three tabs; protection and limits are pushed routes under Settings.
     var tab: AppTab = .today
     var todayPath: [Route] = []
     var locationPath: [Route] = []
-    var protectionPath: [Route] = []
-    var limitsPath: [Route] = []
     var settingsPath: [Route] = []
     /// 4.0 SOS 2.0: a notification was tapped; the Today tab opens that incident's detail.
     var openSosIncidentId: String?
     /// 4.0 SOS 2.0: this iPhone's position sharing for the child (opt-in, foreground-only).
     @ObservationIgnored let sosLocationSharing = SosLocationSharing()
+    /// The SOS signal whose own position the Térkép tab is focused on (nil = the child's newest
+    /// position). Set only from the SOS card, cleared on child switch, reset and widget deep links.
+    private(set) var sosFocus: SosFocus?
 
     @ObservationIgnored private var demo: DemoChild?
     /// The states of the children not on screen, by family id (loaded from their files on demand).
@@ -88,35 +90,40 @@ final class AppModel {
         widgetsChanged()
     }
 
-    /// Simulator screenshots (tools/screens/capture_ios_screenshots.py): `-sfTab limits` opens a tab,
-    /// `-sfPage allowedApps` pushes a page on it, `-sfLock YES` shows the lock screen.
+    /// Simulator screenshots (tools/screens/capture_ios_screenshots.py): `-sfTab today|location|settings`
+    /// opens a tab, `-sfTab protection|ai|limits` opens that page under Beállítások (4.0.0),
+    /// `-sfPage allowedApps` pushes a page, `-sfLock YES` shows the lock screen.
     private func applyLaunchRoute() {
         let d = UserDefaults.standard
-        if let t = d.string(forKey: "sfTab"), let tab = AppTab(launchName: t) { self.tab = tab }
-        if let page = d.string(forKey: "sfPage"), let route = Route(rawValue: page) {
-            switch route.tab {
-            case .today: todayPath = [route]
-            case .location: locationPath = [route]
-            case .protection: protectionPath = [route]
-            case .limits: limitsPath = [route]
-            case .settings: settingsPath = [route]
-            }
-            tab = route.tab
+        if let t = d.string(forKey: "sfTab") {
+            if let tab = AppTab(launchName: t) { self.tab = tab }
+            else if let route = Route(launchName: t) { open(route) }
         }
+        if let page = d.string(forKey: "sfPage"), let route = Route(launchName: page) { open(route) }
         if d.bool(forKey: "sfLock"), phase == .ready { locked = true }
     }
 
-    /// Opens a page from anywhere (a card on "Ma" that leads to another tab).
+    /// Opens a page from anywhere (a card on "Ma" that leads to another tab, a launch argument).
     func open(_ route: Route) {
         tab = route.tab
         switch route.tab {
-        case .today: todayPath = [route]
-        case .location: locationPath = [route]
-        case .protection: protectionPath = [route]
-        case .limits: limitsPath = [route]
-        case .settings: settingsPath = [route]
+        case .today: todayPath = route.launchPath
+        case .location: locationPath = route.launchPath
+        case .settings: settingsPath = route.launchPath
         }
     }
+
+    /// The SOS card's map and its "Térképen" action: the Térkép tab focused on the signal's OWN
+    /// coordinates — never silently on an unrelated current position. No-op without a valid fix.
+    func focusSos(_ signal: SafetySignal) {
+        guard let loc = SosMapRules.mapLocation(of: signal) else { return }
+        sosFocus = SosFocus(signalId: signal.id, location: loc, atMillis: signal.atMillis)
+        tab = .location
+        locationPath = []
+        Haptics.selection()
+    }
+
+    func clearSosFocus() { sosFocus = nil }
 
     var now: Int64 { Date().millis }
     var childName: String { state.childName.isEmpty ? "A gyerek" : state.childName }
@@ -155,7 +162,7 @@ final class AppModel {
         selectedFamilyId = familyId
         RelayService.selectedFamilyId = familyId
         state = others.removeValue(forKey: familyId) ?? StateFile.load(slot: slot(familyId)) ?? ParentState()
-        todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+        todayPath = []; locationPath = []; settingsPath = []; sosFocus = nil; openSosIncidentId = nil
         Haptics.selection()
     }
 
@@ -201,7 +208,7 @@ final class AppModel {
             selectedFamilyId = next
             RelayService.selectedFamilyId = next
             state = next.flatMap { others.removeValue(forKey: $0) ?? StateFile.load(slot: slot($0)) } ?? ParentState()
-            todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+            todayPath = []; locationPath = []; settingsPath = []; sosFocus = nil; openSosIncidentId = nil
         } else {
             save() // the selected child may just have become the first: its file is at its new place now
         }
@@ -579,8 +586,11 @@ final class AppModel {
         let alias = sosParentAlias
         let senderId = myDeviceId
         mutate { s in
+            // 4.0.2: the reducer re-checks the childCaps gate itself (defense in depth); the app
+            // layer check above only gives the honest toast. Local echo (the optimistic apply
+            // below) is preserved and only runs when the outgoing is non-nil.
             guard let out = ParentReducer.sosChat(incidentId: incidentId, kind: kind, text: text,
-                                                  alias: alias, messageId: messageId, now: t)
+                                                  alias: alias, messageId: messageId, now: t, state: s)
             else { return nil }
             if let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
                s.sosIncidents[idx].incident.isActive {
@@ -762,7 +772,7 @@ final class AppModel {
 
     private func resetNavigation() {
         tab = .today
-        todayPath = []; locationPath = []; protectionPath = []; limitsPath = []; settingsPath = []
+        todayPath = []; locationPath = []; settingsPath = []; sosFocus = nil; openSosIncidentId = nil
     }
 
     private func resetToWelcome() {
@@ -918,6 +928,40 @@ final class AppModel {
             queued = await relay.queued
             if queued == 0 { return }
         }
+    }
+}
+
+/// 4.0.0: the SOS signal the Térkép tab is focused on. `location` is the fix embedded in that
+/// signal — the map never substitutes the child's current position for it.
+struct SosFocus: Equatable {
+    let signalId: String
+    let location: ChildLocation
+    /// When the SOS itself was sent (the fix inside it may be older).
+    let atMillis: Int64
+}
+
+/// The SOS map selection, as pure functions so it is unit-testable without any UI (4.0.0). The rule
+/// is honesty: an SOS map shows the signal's own embedded fix, labelled with its own freshness,
+/// and never a position from somewhere else.
+enum SosMapRules {
+    /// An SOS card stays up for an hour (as on "Ma" since 1.6.0).
+    static let windowMs: Int64 = 3_600_000
+    /// A position older than this is called stale (as on the map since 1.4.0).
+    static let staleMs: Int64 = 15 * 60_000
+
+    /// The newest SOS inside the window, with or without a position (the card shows either).
+    static func newestSos(in s: ParentState, now: Int64) -> SafetySignal? {
+        s.signals.filter { $0.category == .sos && now - $0.atMillis < windowMs }.max { $0.atMillis < $1.atMillis }
+    }
+
+    /// The position an SOS map shows: the signal's own embedded fix, only when it is valid.
+    static func mapLocation(of signal: SafetySignal) -> ChildLocation? {
+        guard let l = signal.location, l.isValid else { return nil }
+        return l
+    }
+
+    static func isStale(_ location: ChildLocation, now: Int64) -> Bool {
+        now - location.atMillis > staleMs
     }
 }
 

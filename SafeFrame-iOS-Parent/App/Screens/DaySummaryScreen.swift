@@ -5,59 +5,9 @@ import SwiftUI
 // the card and the page, from `DaySummary` in SafeFrameParentKit: covers from the heartbeat, today's
 // signals and time requests, minutes left. A number the child's phone does not send says
 // "nincs adat", never 0.
-
-/// On "Ma": three figures and one line; the whole card opens the page.
-struct DaySummaryCard: View {
-    let state: ParentState
-    let now: Int64
-
-    var body: some View {
-        let day = DaySummary.of(state, now: now)
-        NavigationLink(value: Route.daySummary) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    SfHeader("Mai összefoglaló")
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.muted)
-                }
-                // 1.6.1: top-aligned, one numeral style for all three (minutes as a plain number).
-                AdaptiveStack(spacing: 10, alignment: .top) {
-                    DayFigure(value: day.covered, label: day.covered == nil ? "takarás: nincs adat" : "takarás",
-                              accent: (day.covered ?? 0) > 0 ? SfPalette.terra : nil)
-                    DayFigure(value: day.requests, label: "időkérés",
-                              accent: day.waiting > 0 ? SfPalette.attention : nil)
-                    DayFigure(value: day.minutesLeft, label: day.minutesLeft == nil ? "nincs napi keret" : "perc maradt mára",
-                              fallback: "–")
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(line(day).title).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                    if let detail = line(day).detail {
-                        Text(detail).font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .sfCard()
-            .contentShape(.rect)
-        }
-        .buttonStyle(SfPressStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("A mai nap részletei")
-    }
-
-    private func line(_ d: DaySummary) -> (title: String, detail: String?) {
-        if d.quiet {
-            return ("Nyugodt nap", d.covered == nil
-                    ? "Nem jött jelzés és időkérés. Hogy a védelem takart-e, a gyerek telefonja még nem küldi."
-                    : "Nem jött jelzés és időkérés, és a védelem sem takart el semmit.")
-        }
-        if d.signals > 0 {
-            let latest = d.latestSignal.map { "Legutóbb: \(Labels.signal($0.category)), \(Fmt.signalTime($0.atMillis))." }
-            return (severityLine(d), latest)
-        }
-        if d.waiting > 0 { return ("Egy időkérés válaszra vár.", nil) }
-        return ("Ma nem történt semmi, amiről tudnod kellene.", nil)
-    }
-}
+//
+// 4.0.0: the big summary card moved off "Ma" (one compact link opens this page instead), and the
+// week chart and the check-ins moved here from the "Ma" scroll.
 
 /// "Ma 3 jelzés: 1 magas kockázatú, 2 figyelmet érdemlő." Only the severities that occur.
 func severityLine(_ d: DaySummary) -> String {
@@ -68,43 +18,8 @@ func severityLine(_ d: DaySummary) -> String {
     return "Ma \(d.signals) jelzés: \(parts.joined(separator: ", "))."
 }
 
-/// One figure: an Anton numeral that counts up once over a small label, on the raised well. The
-/// accent bar marks a number that wants a look, always next to its label (never colour alone).
-private struct DayFigure: View {
-    let value: Int?
-    let label: String
-    var accent: Color?
-    var fallback = "–"
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Group {
-                if let value {
-                    CountUpText(value: value).sfNumeral(32, relativeTo: .title1).foregroundStyle(SfPalette.ink)
-                } else {
-                    Text(fallback).sfNumeral(32, relativeTo: .title1).foregroundStyle(SfPalette.ink2)
-                }
-            }
-            // The bar keeps its place (clear when unused), so the labels line up across the row.
-            Capsule().fill(accent ?? .clear).frame(width: 18, height: 3).accessibilityHidden(true)
-            Text(label).font(.footnote).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-            shape.fill(LinearGradient(colors: [SfPalette.ink.opacity(0.09), SfPalette.ink.opacity(0.035)], startPoint: .top, endPoint: .bottom))
-                .overlay { shape.strokeBorder(LinearGradient(colors: [SfPalette.ink.opacity(0.14), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
-                .overlay(alignment: .topTrailing) {
-                    // The figure's accent glows faintly in its corner when it carries one.
-                    if let accent { Circle().fill(accent.opacity(0.22)).frame(width: 60).blur(radius: 22).offset(x: 14, y: -14) }
-                }
-                .clipShape(shape)
-        }
-    }
-}
-
-/// The page: protection, today's signals, time requests by outcome, screen time. Read-only.
+/// The page: protection, today's signals, check-ins, time requests, screen time, the week.
+/// Read-only. 4.0.0: the week chart and the check-ins moved here from the "Ma" scroll.
 struct DaySummaryScreen: View {
     @Environment(AppModel.self) private var model
     @State private var seenBefore: Int64 = 0
@@ -115,6 +30,7 @@ struct DaySummaryScreen: View {
         let day = DaySummary.of(s, now: now)
         let midnight = DaySummary.startOfDay(now)
         let today = s.signals.filter { $0.atMillis >= midnight && $0.atMillis <= now }
+        let checkIns = CheckIns.recent(s.checkIns, now: now, windowMs: CheckInsCard.windowMs)
         List {
             Section {
                 // 1.6.1: whether the protection runs, from the parent's setting and the heartbeat.
@@ -153,6 +69,15 @@ struct DaySummaryScreen: View {
             }
             .sfRows()
 
+            // 4.0.0: the check-ins moved here from the "Ma" scroll (the card keeps its own title).
+            if !checkIns.isEmpty {
+                Section {
+                    CheckInsCard(checkIns: checkIns)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
+
             Section {
                 if day.requests == 0 {
                     ContentUnavailableView("Ma nem kért több időt", systemImage: "clock.badge.questionmark",
@@ -160,7 +85,10 @@ struct DaySummaryScreen: View {
                         .foregroundStyle(SfPalette.ink2)
                 } else {
                     if day.waiting > 0 {
-                        Button { model.todayPath.removeAll() } label: {
+                        Button {
+                            model.tab = .today
+                            model.todayPath.removeAll()
+                        } label: {
                             FactRow(title: "Válaszra vár", value: "\(day.waiting)", symbol: "clock", tint: SfPalette.attention)
                         }
                         .buttonStyle(.plain)
@@ -192,6 +120,15 @@ struct DaySummaryScreen: View {
                 if day.limitMinutes == 0 { SfFooter("Ma nincs napi keret beállítva.") }
             }
             .sfRows()
+
+            // 4.0.0: the week moved here from the "Ma" scroll (the card keeps its own header).
+            if !s.child.week.isEmpty {
+                Section {
+                    WeekCard(state: s, now: now)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
         }
         .sfPageBackground(branch: false)
         .navigationTitle("Mai összefoglaló")
@@ -208,6 +145,89 @@ struct DaySummaryScreen: View {
         case true?: return "Fut"
         case false?: return "Leállt"
         case nil: return "Még nem jelentett"
+        }
+    }
+}
+
+/// The week: total and average, seven bars, the busiest day, share as text.
+/// 4.0.0: moved here from the "Ma" scroll.
+private struct WeekCard: View {
+    let state: ParentState
+    let now: Int64
+
+    var body: some View {
+        let week = state.child.week
+        let dates = (0..<week.count).map { now - Int64(week.count - 1 - $0) * 86_400_000 }
+        let limits = dates.map { LimitPolicy.dailyLimitFor(state.limits, now: $0) }
+        let total = week.reduce(0, +)
+        let average = week.isEmpty ? 0 : total / week.count
+        let busiest = week.indices.max(by: { week[$0] < week[$1] }) ?? 0
+        let labels = Fmt.weekLabels(count: week.count, now: now)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                SfHeader("Az elmúlt 7 nap")
+                Spacer()
+                ShareLink(item: shareText(week: week, labels: labels, total: total, average: average)) {
+                    Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .tint(SfPalette.ink2)
+                .accessibilityLabel("Heti összesítő megosztása")
+            }
+            AdaptiveStack(spacing: 18, alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Fmt.minutes(total)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                    Text("összesen").font(.footnote).foregroundStyle(SfPalette.ink2)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Fmt.minutes(average)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                    Text("átlag naponta").font(.footnote).foregroundStyle(SfPalette.ink2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            WeekChart(week: week, limits: limits, labels: labels)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Napi képernyőidő: " + week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: ", "))
+            if week.indices.contains(busiest), week[busiest] > 0 {
+                Text("Legtöbb: \(Fmt.weekdayName(dates[busiest])), \(Fmt.minutes(week[busiest])). A vonás a napi keret.")
+                    .font(.footnote).foregroundStyle(SfPalette.muted)
+            }
+        }
+        .sfCard()
+    }
+
+    private func shareText(week: [Int], labels: [String], total: Int, average: Int) -> String {
+        let days = week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: " · ")
+        let head = state.childName.isEmpty ? "SafeFrame – heti összesítő" : "SafeFrame – heti összesítő: \(state.childName)"
+        return [head, days, "Összesen \(Fmt.minutes(total)), átlag \(Fmt.minutes(average)) naponta."].joined(separator: "\n")
+    }
+}
+
+/// 1.7.2: "Megérkeztem" / "Elindultam" of the last 12 hours, at most three. Nothing without one.
+/// 4.0.0: moved here from the "Ma" scroll.
+private struct CheckInsCard: View {
+    static let windowMs: Int64 = 12 * 3_600_000
+    let checkIns: [CheckIn]
+
+    var body: some View {
+        if !checkIns.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Jelentkezések").font(.headline).foregroundStyle(SfPalette.ink)
+                ForEach(checkIns.prefix(3)) { c in
+                    HStack(spacing: 10) {
+                        Image(systemName: c.kind == .arrived ? "checkmark.circle.fill" : "figure.walk")
+                            .foregroundStyle(SfPalette.sand).frame(width: 24)
+                        Text([Labels.checkIn(c.kind), c.place].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(SfPalette.ink)
+                        Spacer(minLength: 4)
+                        Text(Fmt.signalTime(c.atMillis)).font(.footnote).foregroundStyle(SfPalette.ink2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sfCard()
         }
     }
 }

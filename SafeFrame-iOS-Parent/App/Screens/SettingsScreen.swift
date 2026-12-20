@@ -1,8 +1,9 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// "Beállítások": the child (name, their phone), this iPhone (notifications, vibration, PIN, lock),
-/// the connection and pairing, the demo controls in demo mode, and erasing everything.
+/// "Beállítások": 4.0.0 — Szabályok first (Korlátok, Védelem, Mindig engedélyezett; they were tabs),
+/// then Család (the child, their phone, the children), Ez az iPhone, Kapcsolat és fiók, and the
+/// rare/dangerous actions last. The demo controls stay at the top in demo mode.
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var editingName = false
@@ -29,6 +30,45 @@ struct SettingsScreen: View {
                 .sfRows()
             }
 
+            // 4.0.0: the rules that travel to the child's phone, one clear group at the top.
+            // (Watched apps stay in the Védelem page's own flow; Korlátok and Védelem were tabs.)
+            Section {
+                NavigationLink(value: Route.limits) {
+                    LabeledContent {
+                        Text(s.limits.dailyLimitMinutes == 0 ? "Nincs keret" : Fmt.minutes(s.limits.dailyLimitMinutes))
+                            .foregroundStyle(SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "Korlátok", subtitle: "Napi keret, alvásidő, iskolaidő", symbol: "hourglass")
+                    }
+                }
+                NavigationLink(value: Route.protection) {
+                    LabeledContent {
+                        Text(s.protection.enabled ? "Be" : "Ki")
+                            .foregroundStyle(s.protection.enabled ? SfPalette.positive : SfPalette.attention)
+                    } label: {
+                        RowLabel(title: "Védelem", subtitle: "AI-képernyővédelem, figyelt appok, DNS-szűrő",
+                                 symbol: "checkmark.shield",
+                                 tint: s.protection.enabled ? SfPalette.sageLight : SfPalette.attention)
+                    }
+                }
+                NavigationLink(value: Route.allowedApps) {
+                    LabeledContent {
+                        Text(s.limits.alwaysAllowed.isEmpty ? "Nincs" : Labels.apps(s.limits.alwaysAllowed.count))
+                            .foregroundStyle(SfPalette.ink2)
+                    } label: {
+                        RowLabel(title: "Mindig engedélyezett",
+                                 subtitle: s.childTakesAllowedApps ? nil : "A gyerek appját frissíteni kell hozzá",
+                                 symbol: "checkmark.seal")
+                    }
+                }
+            } header: {
+                SfHeader("Szabályok")
+            } footer: {
+                SfFooter("Ezek a beállítások titkosítva mennek a gyerek telefonjára; a Korlátok és a Védelem oldalon látszik, hogy a telefon megkapta-e a legutóbbi változást.")
+            }
+            .sfRows()
+
+            // 4.0.0: the family — the child, their phone (one clear entrance), the children here.
             Section {
                 Button {
                     name = s.childName
@@ -47,14 +87,35 @@ struct SettingsScreen: View {
                              symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
                 }
                 .badge(todo > 0 ? Text("\(todo) teendő").foregroundStyle(SfPalette.attention) : nil)
+                if !model.isDemo {
+                    let kids = model.children
+                    if kids.count > 1 {
+                        ForEach(kids) { c in
+                            Button { model.select(c.familyId) } label: {
+                                HStack {
+                                    RowLabel(title: c.name, symbol: "person")
+                                    Spacer()
+                                    if c.familyId == model.selectedFamilyId {
+                                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(SfPalette.terra)
+                                    }
+                                }
+                            }
+                            .accessibilityAddTraits(c.familyId == model.selectedFamilyId ? .isSelected : [])
+                        }
+                    }
+                    Button { model.addingChild = true } label: {
+                        RowLabel(title: "Gyerek hozzáadása",
+                                 subtitle: model.canAddChild ? "QR-kód és családi PIN, mint az első párosításnál" : "Legfeljebb \(Household.maxChildren) gyerek lehet egy iPhone-on",
+                                 symbol: "person.badge.plus")
+                    }
+                    .disabled(!model.canAddChild)
+                }
             } header: {
-                SfHeader(model.childName)
+                SfHeader("Család")
             } footer: {
-                SfFooter("Amit eddig a gyerek telefonján, a szülői módban kellett állítani, innen megy, titkosítva.")
+                SfFooter("A gyerek telefonjának beállításai innen mennek, titkosítva. Minden gyerek külön családban van: a korlátok, a hely és a kérések csak hozzá tartoznak, a testvérek nem látják egymást. A családi PIN-kód közös.")
             }
             .sfRows()
-
-            if !model.isDemo { children }
 
             Section {
                 NavigationLink(value: Route.notifications) {
@@ -105,11 +166,17 @@ struct SettingsScreen: View {
                     }
                 }
             } header: {
-                SfHeader("Kapcsolat")
+                SfHeader("Kapcsolat és fiók")
             }
             .sfRows()
 
+            // 4.0.0: rare and dangerous actions last.
             Section {
+                if !model.isDemo, model.children.count > 1 {
+                    Button(role: .destructive) { confirmRemove = true } label: {
+                        RowLabel(title: "\(model.childName) eltávolítása", symbol: "person.badge.minus", tint: SfPalette.negative, titleColor: SfPalette.negative)
+                    }
+                }
                 Button(role: .destructive) { confirmWipe = true } label: {
                     RowLabel(title: model.isDemo ? "Kilépés a bemutatóból" : "Minden adat törlése",
                              symbol: model.isDemo ? "rectangle.portrait.and.arrow.right" : "trash", tint: SfPalette.negative, titleColor: SfPalette.negative)
@@ -143,43 +210,6 @@ struct SettingsScreen: View {
         } message: {
             Text(model.isDemo ? "A szimulált adatok eltűnnek." : "A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről. Ez nem vonható vissza.")
         }
-    }
-
-    /// 1.5.0: every child on this iPhone, adding one (its own family) and removing the selected one.
-    @ViewBuilder private var children: some View {
-        let kids = model.children
-        Section {
-            if kids.count > 1 {
-                ForEach(kids) { c in
-                    Button { model.select(c.familyId) } label: {
-                        HStack {
-                            RowLabel(title: c.name, symbol: "person")
-                            Spacer()
-                            if c.familyId == model.selectedFamilyId {
-                                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(SfPalette.terra)
-                            }
-                        }
-                    }
-                    .accessibilityAddTraits(c.familyId == model.selectedFamilyId ? .isSelected : [])
-                }
-            }
-            Button { model.addingChild = true } label: {
-                RowLabel(title: "Gyerek hozzáadása",
-                         subtitle: model.canAddChild ? "QR-kód és családi PIN, mint az első párosításnál" : "Legfeljebb \(Household.maxChildren) gyerek lehet egy iPhone-on",
-                         symbol: "person.badge.plus")
-            }
-            .disabled(!model.canAddChild)
-            if kids.count > 1 {
-                Button(role: .destructive) { confirmRemove = true } label: {
-                    RowLabel(title: "\(model.childName) eltávolítása", symbol: "person.badge.minus", tint: SfPalette.negative, titleColor: SfPalette.negative)
-                }
-            }
-        } header: {
-            SfHeader(kids.count > 1 ? "Gyerekek (\(kids.count))" : "Gyerekek")
-        } footer: {
-            SfFooter("Minden gyerek külön családban van: a korlátok, a hely és a kérések csak hozzá tartoznak, a testvérek nem látják egymást. A családi PIN-kód közös.")
-        }
-        .sfRows()
     }
 
     static var version: String {

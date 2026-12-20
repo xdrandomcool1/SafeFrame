@@ -1,8 +1,11 @@
+import MapKit
 import SafeFrameParentKit
 import SwiftUI
 
-/// "Ma": what needs the parent first (SOS, a time request, protection trouble), then the day's one
-/// number on sand paper, the quick actions, the signals and the week. Pull down to sync.
+/// "Ma": what needs the parent first (SOS, a time request, protection trouble, offline), then the
+/// day's one number on sand paper, the quick actions, one summary link, the signals. Pull down to
+/// sync. 4.0.0: the week and the check-ins moved to the day-summary page, the demo controls to
+/// Beállítások.
 struct TodayScreen: View {
     @Environment(AppModel.self) private var model
     @State private var answering: TimeRequest?
@@ -16,25 +19,20 @@ struct TodayScreen: View {
         let name = model.childName
         let openRequests = s.openRequests(now: now)
         let request = openRequests.first
-        let sos = s.signals.first { $0.category == .sos && now - $0.atMillis < 3_600_000 }
+        let sos = SosMapRules.newestSos(in: s, now: now)
+        // 4.0 SOS 2.0: active shared incidents (responses, primary claim, chat, location sharing).
+        let activeSosIncidents = s.sosIncidents.filter { $0.incident.isActive }
         // 1.6.0: cards that come and go (SOS, a request, the protection alert, offline) move only
         // when motion is allowed; with Reduce Motion or Low Power Mode they cross-fade.
         let still = reduceMotion || MotionPolicy.shared.lowPower
         let change: Animation = still ? .easeInOut(duration: 0.15) : SfEase.arrive
         ScrollView {
             VStack(spacing: Sf.gap) {
-                if model.offline && !model.isDemo {
-                    OfflineNotice(lastSyncAt: s.lastSyncAt, now: now)
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                }
-                if let sos {
-                    SosCard(signal: sos, name: name)
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                }
-                // 4.0 SOS 2.0: shared incidents with responses, chat and location sharing.
-                let activeSosIncidents = s.sosIncidents.filter { $0.incident.isActive }
-                if !activeSosIncidents.isEmpty {
-                    SosIncidentsCard(incidents: activeSosIncidents, now: now, myDeviceId: model.myDeviceId, name: name)
+                // 4.0: attention first — ONE SOS card (the signal's own map and the active
+                // SOS 2.0 incidents together, never two separate SOS cards), then requests,
+                // protection, offline.
+                if sos != nil || !activeSosIncidents.isEmpty {
+                    SosAttentionCard(signal: sos, incidents: activeSosIncidents, name: name)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 ForEach(openRequests) { req in
@@ -43,17 +41,18 @@ struct TodayScreen: View {
                                                                    removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
                 ProtectionAlert(state: s, still: still)
+                if model.offline && !model.isDemo {
+                    OfflineNotice(lastSyncAt: s.lastSyncAt, now: now)
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
                 if s.familyChildren >= 2 { SharedFamilyCard(children: s.familyChildren) }
                 DayCard(state: s, name: name, now: now).sfReveal(0)
                 QuickActions(state: s, now: now).sfReveal(1)
-                if model.isDemo { DemoBanner().sfReveal(2) }
-                DaySummaryCard(state: s, now: now).sfReveal(3)
+                DaySummaryLink(state: s, now: now).sfReveal(2)
                     .sfZoomSource(.daySummary, zoom)
                 ChildPhoneAlerts(state: s, name: name, now: now)
-                SignalsCard(state: s, seenBefore: seenBefore).sfReveal(4).sfScrollSettle()
+                SignalsCard(state: s, seenBefore: seenBefore).sfReveal(3).sfScrollSettle()
                     .sfZoomSource(.signals, zoom)
-                CheckInsCard(checkIns: CheckIns.recent(s.checkIns, now: now, windowMs: CheckInsCard.windowMs)).sfReveal(4).sfScrollSettle()
-                if !s.child.week.isEmpty { WeekCard(state: s, now: now).sfReveal(5).sfScrollSettle() }
             }
             .padding(.horizontal, Sf.gutter)
             .padding(.top, 4)
@@ -77,6 +76,9 @@ struct TodayScreen: View {
         .onAppear {
             seenBefore = s.signalsSeenAt
             model.markSignalsSeen()
+            // Simulator screenshots: `-sfSos YES` makes the demo child send an SOS (with its
+            // position) at once, so the SOS card and its map can be captured.
+            if UserDefaults.standard.bool(forKey: "sfSos"), model.isDemo { model.demoSOS() }
         }
         .onChange(of: s.signals.first?.atMillis) { _, _ in model.markSignalsSeen() }
         .onChange(of: model.openRequestId) { _, id in openFromNotification(id) }
@@ -106,96 +108,94 @@ struct TodayScreen: View {
     }
 }
 
-/// The child's initial in the navigation bar: a menu with what concerns the child's phone (and, in
-/// demo mode, the simulated child's buttons).
+/// The child's initial in the navigation bar: switching and adding a child, nothing else (4.0.0:
+/// sync is pull-to-refresh, the child's phone and the demo controls live in Beállítások). Hidden
+/// when there is nothing to switch or add (a single-child iPhone, demo mode).
 private struct ChildMenu: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Menu {
-            if model.isDemo {
-                Section("Bemutató: \(DemoChild.childName) telefonja") {
-                    Button("Időt kér", systemImage: "clock.badge.questionmark") { model.demoAskForTime() }
-                    Button("SOS-t küld", systemImage: "sos") { model.demoSOS() }
-                    Button("Bemutató újraindítása", systemImage: "arrow.counterclockwise") { model.restartDemo() }
-                    Button("Kilépés a bemutatóból", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { model.exitDemo() }
+        if model.children.count > 1 || model.canAddChild {
+            Menu {
+                if model.children.count > 1 {
+                    Section("Gyerek") { ChildPicker() }
                 }
+                if model.canAddChild {
+                    Button("Gyerek hozzáadása", systemImage: "plus") { model.addingChild = true }
+                }
+            } label: {
+                Avatar(name: model.childName, size: 32)
             }
-            if model.children.count > 1 {
-                Section("Gyerek") { ChildPicker() }
-            }
-            if model.canAddChild {
-                Button("Gyerek hozzáadása", systemImage: "plus") { model.addingChild = true }
-            }
-            Button("A gyerek telefonja", systemImage: "iphone.gen3") { model.open(.childPhone) }
-            Button("Szinkronizálás most", systemImage: "arrow.triangle.2.circlepath") { Task { await model.syncOnce() } }
-        } label: {
-            Avatar(name: model.childName, size: 32)
+            .accessibilityLabel("\(model.childName): gyerek váltása vagy hozzáadása")
         }
-        .accessibilityLabel("\(model.childName): menü")
     }
 }
 
-/// Demo mode, said once, compact: a label and the two things a presenter needs as small buttons.
-private struct DemoBanner: View {
+/// 4.0: ONE SOS attention card on "Ma" — never two separate SOS cards. It shows the legacy
+/// signal's OWN position on a small in-card map (when the signal carries a valid fix, with that
+/// fix's freshness said honestly; a tap opens the Térkép tab focused on those same coordinates,
+/// Útvonal as the secondary external action on the same point) AND the active SOS 2.0 incidents
+/// with their response/primary/chat state. The incident detail sheet (responses, primary claim,
+/// chat, location sharing) opens from the „Összes SOS esemény" link (Route.sosIncidents).
+private struct SosAttentionCard: View {
     @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { label; Spacer(minLength: 4); buttons }
-            VStack(alignment: .leading, spacing: 10) { label; HStack(spacing: 8) { buttons } }
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SfPalette.sand.opacity(0.06))
-                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SfPalette.sand.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
-        }
-    }
-
-    private var label: some View {
-        Label {
-            Text("Bemutató mód").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
-        } icon: {
-            Image(systemName: "theatermasks.fill").foregroundStyle(SfPalette.sand)
-        }
-        .accessibilityHint("\(DemoChild.childName) telefonját az app szimulálja.")
-    }
-
-    @ViewBuilder private var buttons: some View {
-        Button { model.demoAskForTime() } label: {
-            Label("Időkérés", systemImage: "clock.badge.questionmark").fontWeight(.medium).lineLimit(1)
-        }
-        .tint(SfPalette.sand)
-        .accessibilityLabel("Időkérés a gyerektől")
-        Button { model.demoSOS() } label: {
-            // 1.6.1: the "sos" symbol is the letters themselves, so the chip read "SOS SOS".
-            Label("SOS", systemImage: "hand.raised.fill").fontWeight(.medium).lineLimit(1)
-        }
-        .tint(SfPalette.negative)
-        .accessibilityLabel("SOS a gyerektől")
-    }
-}
-
-private struct SosCard: View {
-    let signal: SafetySignal
+    let signal: SafetySignal?
+    let incidents: [SosIncidentState]
     let name: String
 
     var body: some View {
+        let now = model.now
+        let loc = signal.flatMap { SosMapRules.mapLocation(of: $0) }
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "sos.circle.fill").font(.title2).foregroundStyle(SfPalette.paperSerious)
-                    .symbolEffect(.bounce, options: .nonRepeating, value: signal.atMillis)
-                Text("\(name) segítséget kért").sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: signal?.atMillis ?? incidents.first?.incident.createdAt ?? 0)
+                Text(title).sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
             }
-            Text("SOS · \(Fmt.signalTime(signal.atMillis))").font(.subheadline).foregroundStyle(SfPalette.paperSec)
-            if let l = signal.location, let url = mapsURL(l, name) {
-                Link(destination: url) {
-                    Label("Megnyitás a Térképben", systemImage: "map").fontWeight(.semibold).frame(maxWidth: .infinity)
+            if let signal {
+                Text("SOS · \(Fmt.signalTime(signal.atMillis))").font(.subheadline).foregroundStyle(SfPalette.paperSec)
+            }
+            if let loc, let signal {
+                Button { model.focusSos(signal) } label: {
+                    SosMapPreview(location: loc, name: name)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Megnyitja a Térkép fület az SOS helyszínén")
+                Text(freshness(loc, now: now))
+                    .font(.footnote)
+                    .foregroundStyle(SosMapRules.isStale(loc, now: now) ? SfPalette.paperSerious : SfPalette.paperSec)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button { model.focusSos(signal) } label: {
+                        Label("Térképen", systemImage: "map").fontWeight(.semibold).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(SfPalette.paperSerious)
+                    if let url = directionsURL(loc) {
+                        Link(destination: url) {
+                            Label("Útvonal", systemImage: "arrow.triangle.turn.up.right.diamond")
+                                .fontWeight(.medium).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(SfPalette.paperInk)
+                    }
+                }
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .padding(.top, 4)
+            }
+            if !incidents.isEmpty {
+                if loc != nil { Divider().overlay(SfPalette.paperInk.opacity(0.12)) }
+                ForEach(incidents.prefix(3), id: \.incident.id) { incident in
+                    SosIncidentSummaryLine(incident: incident, now: now, myDeviceId: model.myDeviceId)
+                    if incident.incident.id != incidents.prefix(3).last?.incident.id {
+                        Divider().overlay(SfPalette.paperInk.opacity(0.12))
+                    }
+                }
+                NavigationLink(value: Route.sosIncidents) {
+                    Label("Összes SOS esemény", systemImage: "arrow.right.circle")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
@@ -207,46 +207,16 @@ private struct SosCard: View {
         .sfPaper()
         .accessibilityElement(children: .contain)
     }
-}
 
-/// 4.0 SOS 2.0: active shared incidents on "Ma". Each row shows the latest state; a tap opens the
-/// full SOS list (Route.sosIncidents), where the detail sheet has responses, chat and location.
-private struct SosIncidentsCard: View {
-    @Environment(AppModel.self) private var model
-    let incidents: [SosIncidentState]
-    let now: Int64
-    let myDeviceId: String
-    let name: String
+    private var title: String {
+        if signal != nil { return "\(name) segítséget kért" }
+        return incidents.count == 1 ? "\(name) SOS-t küldött" : "\(name): \(incidents.count) aktív SOS"
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "sos.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(SfPalette.paperSerious)
-                    .symbolEffect(.bounce, options: .nonRepeating, value: incidents.first?.incident.createdAt ?? 0)
-                Text(incidents.count == 1 ? "\(name) SOS-t küldött" : "\(name): \(incidents.count) aktív SOS")
-                    .sfDisplay(22, relativeTo: .title2)
-                    .foregroundStyle(SfPalette.paperInk)
-            }
-            ForEach(incidents.prefix(3), id: \.incident.id) { incident in
-                SosIncidentSummaryLine(incident: incident, now: now, myDeviceId: myDeviceId)
-                if incident.incident.id != incidents.prefix(3).last?.incident.id {
-                    Divider().overlay(SfPalette.paperInk.opacity(0.12))
-                }
-            }
-            NavigationLink(value: Route.sosIncidents) {
-                Label("Összes SOS esemény", systemImage: "arrow.right.circle")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(SfPalette.paperSerious)
-            .controlSize(.large)
-        }
-        .sfPaper()
-        .accessibilityElement(children: .contain)
+    /// The freshness of the SOS fix itself — the signal may carry an older position than itself.
+    private func freshness(_ loc: ChildLocation, now: Int64) -> String {
+        let base = "A jelzés helye: \(Fmt.signalTime(loc.atMillis)) (\(Fmt.relative(loc.atMillis, now: now)))"
+        return SosMapRules.isStale(loc, now: now) ? base + " – régi adat, lehet, hogy a telefon azóta máshol van" : base
     }
 }
 
@@ -297,8 +267,47 @@ private struct SosIncidentSummaryLine: View {
     }
 }
 
-func mapsURL(_ l: ChildLocation, _ name: String) -> URL? {
-    URL(string: "https://maps.apple.com/?ll=\(l.latitude),\(l.longitude)&q=\(name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")
+/// The SOS position on a small, fixed map: the signal's own fix with its accuracy circle, on the
+/// sand card's light style. Not interactive — the whole preview is one button.
+private struct SosMapPreview: View {
+    let location: ChildLocation
+    let name: String
+
+    var body: some View {
+        let c = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
+        let region = MKCoordinateRegion(center: c, latitudinalMeters: 700, longitudinalMeters: 700)
+        Map(position: .constant(.region(region)), interactionModes: []) {
+            MapCircle(center: c, radius: max(location.accuracy, 10))
+                .foregroundStyle(SfPalette.paperSerious.opacity(0.16))
+                .stroke(SfPalette.paperSerious.opacity(0.55), lineWidth: 1.5)
+            Annotation(name, coordinate: c, anchor: .center) {
+                Avatar(name: name, size: 30)
+                    .overlay { Circle().strokeBorder(SfPalette.paperSerious, lineWidth: 3) }
+                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            }
+            .annotationTitles(.hidden)
+        }
+        .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+        .mapControls { }
+        .frame(height: 150)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(alignment: .bottomTrailing) {
+            Label("Térkép", systemImage: "hand.tap.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(SfPalette.paperInk)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(8)
+        }
+        .accessibilityLabel("Térkép: az SOS jelzés helyszíne")
+    }
+}
+
+/// Apple Maps directions to one exact position (the SOS one when that is what is shown). The
+/// coordinates leave the phone only in this explicit action.
+func directionsURL(_ l: ChildLocation) -> URL? {
+    guard l.isValid else { return nil }
+    return URL(string: "https://maps.apple.com/?daddr=\(l.latitude),\(l.longitude)")
 }
 
 /// A waiting request on sand: either extra time ("Bence több időt kér") or a protection break
@@ -669,6 +678,39 @@ private struct QuickActions: View {
     }
 }
 
+/// 4.0.0: one compact link to the day's summary. The big duplicate summary card moved off "Ma";
+/// the week chart and the check-ins live on the summary page now.
+private struct DaySummaryLink: View {
+    let state: ParentState
+    let now: Int64
+
+    var body: some View {
+        let day = DaySummary.of(state, now: now)
+        NavigationLink(value: Route.daySummary) {
+            HStack(spacing: 12) {
+                RowIcon(symbol: "list.bullet.rectangle.portrait", tint: SfPalette.sageLight)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mai összefoglaló").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                    Text(line(day)).font(.footnote).foregroundStyle(SfPalette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.muted)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(SfPressStyle())
+        .sfCard(padding: 14)
+        .accessibilityHint("A mai nap részletei, a hét és a jelentkezések")
+    }
+
+    private func line(_ d: DaySummary) -> String {
+        if d.signals > 0 { return severityLine(d) }
+        if d.waiting > 0 { return "Egy időkérés válaszra vár." }
+        return "Részletek, az elmúlt 7 nap és a jelentkezések."
+    }
+}
+
 /// The latest signals, and the way to all of them.
 private struct SignalsCard: View {
     let state: ParentState
@@ -786,60 +828,6 @@ struct SignalGuideSheet: View {
     }
 }
 
-/// The week: total and average, seven bars, the busiest day, share as text.
-private struct WeekCard: View {
-    let state: ParentState
-    let now: Int64
-
-    var body: some View {
-        let week = state.child.week
-        let dates = (0..<week.count).map { now - Int64(week.count - 1 - $0) * 86_400_000 }
-        let limits = dates.map { LimitPolicy.dailyLimitFor(state.limits, now: $0) }
-        let total = week.reduce(0, +)
-        let average = week.isEmpty ? 0 : total / week.count
-        let busiest = week.indices.max(by: { week[$0] < week[$1] }) ?? 0
-        let labels = Fmt.weekLabels(count: week.count, now: now)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                SfHeader("Az elmúlt 7 nap")
-                Spacer()
-                ShareLink(item: shareText(week: week, labels: labels, total: total, average: average)) {
-                    Image(systemName: "square.and.arrow.up").font(.subheadline.weight(.medium))
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .tint(SfPalette.ink2)
-                .accessibilityLabel("Heti összesítő megosztása")
-            }
-            AdaptiveStack(spacing: 18, alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Fmt.minutes(total)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
-                    Text("összesen").font(.footnote).foregroundStyle(SfPalette.ink2)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Fmt.minutes(average)).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
-                    Text("átlag naponta").font(.footnote).foregroundStyle(SfPalette.ink2)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            WeekChart(week: week, limits: limits, labels: labels)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Napi képernyőidő: " + week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: ", "))
-            if week.indices.contains(busiest), week[busiest] > 0 {
-                Text("Legtöbb: \(Fmt.weekdayName(dates[busiest])), \(Fmt.minutes(week[busiest])). A vonás a napi keret.")
-                    .font(.footnote).foregroundStyle(SfPalette.muted)
-            }
-        }
-        .sfCard()
-    }
-
-    private func shareText(week: [Int], labels: [String], total: Int, average: Int) -> String {
-        let days = week.indices.map { "\(labels[$0]) \(Fmt.minutes(week[$0]))" }.joined(separator: " · ")
-        let head = state.childName.isEmpty ? "SafeFrame – heti összesítő" : "SafeFrame – heti összesítő: \(state.childName)"
-        return [head, days, "Összesen \(Fmt.minutes(total)), átlag \(Fmt.minutes(average)) naponta."].joined(separator: "\n")
-    }
-}
-
 /// "Jelzések": every signal of the last 30 days, filtered by topic from the toolbar.
 struct SignalsScreen: View {
     @Environment(AppModel.self) private var model
@@ -893,33 +881,6 @@ struct SignalsScreen: View {
             Button("Jelzések törlése", role: .destructive) { model.clearSignals() }
         } message: {
             Text("Csak ezen a telefonon törlődnek; az újak ugyanúgy megérkeznek. Ez nem vonható vissza.")
-        }
-    }
-}
-
-/// 1.7.2: "Megérkeztem" / "Elindultam" of the last 12 hours, at most three. Nothing without one.
-private struct CheckInsCard: View {
-    static let windowMs: Int64 = 12 * 3_600_000
-    let checkIns: [CheckIn]
-
-    var body: some View {
-        if !checkIns.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Jelentkezések").font(.headline).foregroundStyle(SfPalette.ink)
-                ForEach(checkIns.prefix(3)) { c in
-                    HStack(spacing: 10) {
-                        Image(systemName: c.kind == .arrived ? "checkmark.circle.fill" : "figure.walk")
-                            .foregroundStyle(SfPalette.sand).frame(width: 24)
-                        Text([Labels.checkIn(c.kind), c.place].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(SfPalette.ink)
-                        Spacer(minLength: 4)
-                        Text(Fmt.signalTime(c.atMillis)).font(.footnote).foregroundStyle(SfPalette.ink2)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .sfCard()
         }
     }
 }
