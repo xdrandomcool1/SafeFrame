@@ -153,9 +153,7 @@ class MainActivity : ComponentActivity(), AppActions {
                 startScreenProtection()
             }
         }
-        UsageGuardService.startIfNeeded(this)
-        com.childsafety.engine.sync.ParentSyncService.startIfNeeded(this)
-        LocationReporter.start(this)
+        com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(this)
         // Opening the app looks for a newer SafeFrame on our relay (update/AppUpdater.kt).
         com.childsafety.engine.update.AppUpdater.inForeground = true
         com.childsafety.engine.update.AppUpdater.onAppOpened(this)
@@ -407,9 +405,15 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     override fun wipeAllData() {
+        com.childsafety.engine.service.ProtectionKeepAlive.cancelAlarms(this)
         stopScreenProtection()
-        stopService(Intent(this, UsageGuardService::class.java))
+        UsageGuardService.stop(this)
         com.childsafety.engine.sync.ParentSyncService.stop(this)
+        runCatching {
+            startService(Intent(this, com.childsafety.engine.dns.FamilyDnsService::class.java).setAction(com.childsafety.engine.dns.FamilyDnsService.ACTION_STOP))
+        }.onFailure {
+            runCatching { stopService(Intent(this, com.childsafety.engine.dns.FamilyDnsService::class.java)) }
+        }
         LocationReporter.stop(this)
         // Erasing everything also lets SafeFrame be uninstalled again.
         com.childsafety.engine.security.UninstallProtection.deactivate(this)

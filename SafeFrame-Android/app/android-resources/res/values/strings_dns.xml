@@ -15,6 +15,11 @@
     <string name="dns_consent_title">Családi szűrő</string>
     <string name="dns_consent_text">A szülőd bekapcsolta a családi szűrőt ezen a telefonon. Koppints ide, és engedélyezd egyszer.</string>
 
+    <!-- 3.7.10: Quiet ongoing notification for FamilyDnsService so it starts reliably on boot and in background. -->
+    <string name="dns_service_channel">Családi DNS-szűrő</string>
+    <string name="dns_service_title">Családi szűrő aktív</string>
+    <string name="dns_service_text">A névkeresések a családi szűrőn keresztül mennek.</string>
+
     <!-- The picker on the parent side. -->
     <string name="dns101_section_header">Családi szűrő</string>
     <string name="dns101_section_footer">A telefon névkereséseit viszi a szolgáltatóhoz, más forgalmat nem. Egyszerre csak egy VPN lehet bekapcsolva a telefonon, és a böngésző saját biztonságos névkeresése megkerülheti.</string>

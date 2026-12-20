@@ -54,6 +54,9 @@ object FamilyStore {
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
+        // 3.7.10: Direct Boot (lock screen right after reboot): credential-encrypted prefs are not
+        // available yet; leave prefs null so the real load runs once ACTION_USER_UNLOCKED fires.
+        if (!com.childsafety.engine.ChildSafetyApplication.isUserUnlocked(context)) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         slots[PRIMARY] = MutableStateFlow(load(p, PRIMARY))

@@ -278,7 +278,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         }
         if (k.kind == KeyKind.CHAR && keyPreview) popupLayer?.showPreview(slot, this, p.key)
         if (k.code == KeyCode.DELETE) postDelayed(repeat[slot], INITIAL_REPEAT_MS)
-        else if (k.popup.isNotEmpty() || k.code == KeyCode.SPACE) postDelayed(longPress[slot], longPressMs)
+        else if (k.popup.isNotEmpty()) postDelayed(longPress[slot], longPressMs)
         invalidate()
     }
 
@@ -334,7 +334,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 p.key = now
                 val nk = g.key(now)
                 if (nk.kind == KeyKind.CHAR && keyPreview) popupLayer?.showPreview(slot, this, now) else popupLayer?.hidePreview(slot)
-                if (nk.popup.isNotEmpty() || nk.code == KeyCode.SPACE) postDelayed(longPress[slot], longPressMs)
+                if (nk.popup.isNotEmpty()) postDelayed(longPress[slot], longPressMs)
                 invalidate()
             }
         }
@@ -405,11 +405,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val p = pointers[slot]
         if (p.id < 0 || p.mode != MODE_KEY || !isAttachedToWindow) return
         val k = geometry?.key(p.key) ?: return
-        if (k.code == KeyCode.SPACE) {
-            p.committed = true
-            listener.onSpaceLongPress()
-            return
-        }
+        // 3.7.10: space long-press never opens the input method picker.
+        if (k.code == KeyCode.SPACE || k.popup.isEmpty()) return
         popupLayer?.hidePreview(slot)
         val layer = popupLayer ?: return
         p.mode = MODE_LONGPRESS

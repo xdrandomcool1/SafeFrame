@@ -66,7 +66,12 @@ class KeyboardLayoutTest {
         assertEquals("@", Layouts.letters(LayoutOptions(field = FieldKind.EMAIL)).rows[3].keys[1].label)
         assertEquals("/", Layouts.letters(LayoutOptions(field = FieldKind.URL)).rows[3].keys[1].label)
         assertTrue(".hu" in Layouts.letters(LayoutOptions(field = FieldKind.URL)).rows[3].keys[4].popup)
-        assertEquals(KeyCode.GLOBE, Layouts.letters(LayoutOptions(globe = true)).rows[3].keys[2].code)
+        // 3.7.10: even if globe = true is passed, SafeFrame keyboard never shows an IME-switcher globe key.
+        assertEquals(KeyCode.EMOJI, Layouts.letters(LayoutOptions(globe = true)).rows[3].keys[2].code)
+        for (kind in LayoutKind.entries) {
+            val layout = Layouts.build(kind, LayoutOptions(globe = true))
+            assertFalse("No GLOBE key in $kind", layout.keys.any { it.code == KeyCode.GLOBE })
+        }
         val sym = Layouts.symbols(LayoutOptions())
         assertEquals("1234567890", sym.rows[0].keys.joinToString("") { it.label })
         assertEquals(KeyCode.SYMBOLS_2, sym.rows[2].keys[0].code)

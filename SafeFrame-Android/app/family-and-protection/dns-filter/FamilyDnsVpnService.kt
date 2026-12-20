@@ -1,9 +1,18 @@
 package com.childsafety.engine.dns
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.childsafety.engine.MainActivity
+import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Severity
@@ -38,29 +47,68 @@ class FamilyDnsService : VpnService() {
     private val workers = Executors.newFixedThreadPool(4) { r -> Thread(r, "SafeFrame-Dns").apply { isDaemon = true } }
     private val rxScratch = ThreadLocal.withInitial { ByteArray(MAX_ANSWER) }
     private val txScratch = ThreadLocal.withInitial { ByteArray(28 + MAX_ANSWER) }
+    @Volatile private var intentionalStop = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 3.7.10: promote to foreground right away so startForegroundService() from BootReceiver,
+        // WatchdogWorker or ServiceRestartReceiver works reliably on Android 10–16 without hitting
+        // BackgroundServiceStartNotAllowedException or ForegroundServiceDidNotStartInTimeException.
+        startInForeground()
         if (intent?.action == ACTION_STOP) {
+            intentionalStop = true
             shutdown()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         FamilyStore.init(this)
         val provider = DnsProvider.from(FamilyStore.state.value.protection.familyDns)
         if (provider == null || FamilyStore.state.value.role != DeviceRole.CHILD) {
+            intentionalStop = true
             shutdown()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        intentionalStop = false
         if (tunnelUp && provider == activeProvider) return START_STICKY
         shutdown()
         start(provider)
         // Consent was taken away while we were not looking: no tunnel, so nothing to keep alive.
         if (!tunnelUp) {
+            intentionalStop = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         return START_STICKY
+    }
+
+    private fun startInForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm?.createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.dns_service_channel), NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+            }
+        )
+        val open = PendingIntent.getActivity(
+            this, NOTIFICATION_ID, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_safeframe)
+            .setContentTitle(getString(R.string.dns_service_title))
+            .setContentText(getString(R.string.dns_service_text))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun start(provider: DnsProvider) {
@@ -140,6 +188,7 @@ class FamilyDnsService : VpnService() {
         // The consent was taken away (by the person holding the phone, or by another VPN app).
         // Clear the setting, so the screens show the filter as off instead of on-but-dead, and
         // tell the parent like a stopped protection. A newer parent setting asks for consent again.
+        intentionalStop = true
         FamilyStore.init(this)
         if (DnsProvider.from(FamilyStore.state.value.protection.familyDns) != null) {
             FamilyStore.update { it.copy(protection = it.protection.copy(familyDns = "")) }
@@ -147,18 +196,31 @@ class FamilyDnsService : VpnService() {
         }
         DnsConsent.cancel(this)
         shutdown()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         shutdown()
         workers.shutdownNow()
         try { workers.awaitTermination(1, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_STOP = "com.childsafety.engine.dns.STOP"
+        private const val CHANNEL = "safeframe_dns"
+        private const val NOTIFICATION_ID = 4215
 
         /** Whether a tunnel is up in this process (cheap check; the UI uses [runningFlow]). */
         @Volatile var isRunning = false
@@ -185,6 +247,13 @@ class FamilyDnsService : VpnService() {
             _running.value = value
         }
 
+        fun shouldRun(context: Context): Boolean {
+            val app = context.applicationContext
+            FamilyStore.init(app)
+            val s = FamilyStore.state.value
+            return s.onboarded && s.role == DeviceRole.CHILD && DnsProvider.from(s.protection.familyDns) != null
+        }
+
         /** Starts, switches or stops the filter for the current setting; asks for consent when needed. */
         fun apply(context: Context) {
             val app = context.applicationContext
@@ -192,8 +261,7 @@ class FamilyDnsService : VpnService() {
             val s = FamilyStore.state.value
             val provider = DnsProvider.from(s.protection.familyDns)
             if (s.role != DeviceRole.CHILD || !s.onboarded || provider == null) {
-                // Off (or not a child phone): close the tunnel for good. stopService works from the
-                // background too, so "off" is honoured even from the watchdog or a boot.
+                // Off (or not a child phone): close the tunnel for good.
                 runCatching { app.stopService(Intent(app, FamilyDnsService::class.java)) }
                 DnsConsent.cancel(app)
                 return
@@ -203,9 +271,11 @@ class FamilyDnsService : VpnService() {
                 DnsConsent.remind(app)
                 return
             }
-            val started = runCatching { app.startService(Intent(app, FamilyDnsService::class.java)) }.isSuccess
-            // Android 8+ refuses a service start from the background. The reminder opens the
-            // consent screen, a foreground activity, where the start is allowed.
+            // 3.7.10: start as a foreground service so boot, unlock and background watchdog starts
+            // succeed on Android 10–16 instead of throwing BackgroundServiceStartNotAllowedException.
+            val started = runCatching {
+                ContextCompat.startForegroundService(app, Intent(app, FamilyDnsService::class.java))
+            }.isSuccess
             if (!started) DnsConsent.remind(app)
         }
     }

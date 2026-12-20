@@ -194,10 +194,15 @@
         <service
             android:name=".dns.FamilyDnsService"
             android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:stopWithTask="false">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Filters DNS lookups using the family-safe DNS resolver set by a parent" />
         </service>
         <activity
             android:name=".dns.DnsConsentActivity"
@@ -370,13 +375,24 @@
         <service
             android:name=".capture.MediaProjectionService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection"
+            android:stopWithTask="false" />
 
-        <!-- Limit guard: UsageStatsManager polling only while the screen is on -->
+        <!-- 3.7.10: Translucent prompt that immediately restores MediaProjection after reboot/unlock or kill -->
+        <activity
+            android:name=".capture.ProtectionAutoStartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.childsafety.engine.captureprompt"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Limit guard: UsageStatsManager polling and persistent background backbone on child phones -->
         <service
             android:name=".limits.UsageGuardService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Enforces screen-time limits a parent set on this device" />
@@ -386,7 +402,8 @@
         <service
             android:name=".sync.ParentSyncService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Listens for urgent child SOS alerts and family requests while the parent app is closed" />
@@ -410,13 +427,15 @@
             android:taskAffinity="com.childsafety.engine.block"
             android:theme="@style/Theme.ChildSafetyEngine" />
 
-        <!-- SafeFrame keyboard (InputMethodService). The keyboard itself never touches the network;
-             it only records category + severity signals locally (FamilyStore). -->
+        <!-- SafeFrame keyboard (InputMethodService). Direct-Boot aware since 3.7.10 so it loads
+             immediately after reboot (even on the lock screen) without falling back to Gboard. -->
         <service
             android:name=".keyboard.SafeFrameKeyboardService"
+            android:directBootAware="true"
             android:exported="true"
             android:label="@string/keyboard_name"
-            android:permission="android.permission.BIND_INPUT_METHOD">
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:stopWithTask="false">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
             </intent-filter>
@@ -440,13 +459,24 @@
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- 3.7.10: Wakes SafeFrame after task swipe, unexpected OS kill, or periodic keep-alive alarm -->
+        <receiver
+            android:name=".service.ServiceRestartReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <receiver
             android:name=".service.BootReceiver"
+            android:directBootAware="true"
             android:enabled="true"
             android:exported="true">
-            <intent-filter>
+            <intent-filter android:priority="999">
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.REBOOT" />
                 <!-- After a self-update the old process is gone: restart the same things -->
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

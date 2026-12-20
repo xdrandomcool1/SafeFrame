@@ -3,27 +3,42 @@ package com.childsafety.engine.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.childsafety.engine.family.FamilyStore
-import com.childsafety.engine.limits.UsageGuardService
+import com.childsafety.engine.ChildSafetyApplication
 
 /**
- * After a reboot or an app update: restart the limit guard on a child phone. Screen protection needs the user to
- * grant screen capture again, so a reminder notification opens that dialog instead.
+ * 3.7.10: Immediately starts every SafeFrame protection service after a phone reboot, first unlock
+ * (Direct Boot transition), fast boot (OEM), or app update (`MY_PACKAGE_REPLACED`).
+ *
+ * Marked `directBootAware="true"` in the manifest so `LOCKED_BOOT_COMPLETED` and `USER_UNLOCKED`
+ * arrive without delay; credential-encrypted storage is only touched once the user has unlocked.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON" ||
-            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        ) {
-            FamilyStore.init(context)
-            val s = FamilyStore.state.value
-            com.childsafety.engine.ui.LauncherIcon.syncWidgets(context, s.onboarded && s.role == com.childsafety.engine.family.DeviceRole.PARENT)
-            UsageGuardService.startIfNeeded(context)
-            com.childsafety.engine.sync.FamilySync.init(context)
-            com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
-            com.childsafety.engine.location.LocationReporter.start(context) // updates end on reboot
-            // Screen capture needs the child's phone to allow it again after every restart.
-            com.childsafety.engine.capture.ProtectionController.remindIfNeeded(context)
+        val action = intent.action ?: return
+        if (action !in BOOT_ACTIONS) return
+        if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED && !ChildSafetyApplication.isUserUnlocked(context)) {
+            // Direct Boot before first unlock: SafeFrameKeyboardService is already directBootAware.
+            // ACTION_USER_UNLOCKED / ACTION_BOOT_COMPLETED will start all CE-backed services right
+            // after unlock.
+            return
         }
+        val fromUnlock = action == Intent.ACTION_USER_UNLOCKED
+        ProtectionKeepAlive.ensureAllRunning(
+            context = context,
+            fromBoot = true,
+            fromUserUnlock = fromUnlock
+        )
+    }
+
+    companion object {
+        private val BOOT_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_USER_UNLOCKED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_REBOOT,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON"
+        )
     }
 }

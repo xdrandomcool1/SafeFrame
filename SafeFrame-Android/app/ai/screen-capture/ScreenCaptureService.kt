@@ -424,13 +424,9 @@ class MediaProjectionService : Service() {
                     com.childsafety.engine.family.Severity.HIGH
                 )
             }
-            // 2.8.0 (idea 95): one shot was easy to miss (a notification arriving exactly while
-            // the child was unlocking, or a system that refused the post once). The first attempt
-            // is immediate; the retries follow on the main looper with the application context, so
-            // a destroyed service is not kept alive by them. ProtectionController's 10-minute limit
-            // means a successful post is never repeated - the retries only matter when the first
-            // post did not go through.
-            ProtectionController.remind(this)
+            // 2.8.0 / 3.7.10: immediately ensure the ongoing reminder is posted and, when the
+            // screen is interactive & unlocked with overlay permission, prompt to resume capture.
+            ProtectionController.ensureOrPrompt(this, autoLaunch = interactive, forceRemind = true)
             scheduleReminderRetries(applicationContext)
             // The signal and "not running" reach the parent now, not at the next 15-minute round.
             com.childsafety.engine.sync.FamilySync.syncNow()
@@ -506,7 +502,17 @@ class MediaProjectionService : Service() {
         PerformanceMonitor.setEngineRunning(false)
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 3.7.10: closing SafeFrame from recents keeps capture running. Arm a fast restart check in
+        // case an aggressive OEM task killer tears the process down right after onTaskRemoved.
+        if (!stopRequested && ProtectionController.wanted()) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        val unexpectedStop = !stopRequested && ProtectionController.wanted()
         activeOverlayManager = null
         try {
             unregisterReceiver(screenReceiver)
@@ -516,6 +522,9 @@ class MediaProjectionService : Service() {
         releaseWakeLock()
         wakeLock = null
         stopCapture()
+        if (unexpectedStop) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
         super.onDestroy()
     }
 

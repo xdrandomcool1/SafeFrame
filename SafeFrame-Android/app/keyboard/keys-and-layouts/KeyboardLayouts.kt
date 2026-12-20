@@ -9,7 +9,7 @@ data class LayoutOptions(
     val numberRow: Boolean = false,
     /** Gboard-like "dedicated accent keys": a row with every Hungarian accented letter. */
     val accentRow: Boolean = false,
-    /** Show the next-keyboard key (other keyboards are enabled and the system asks for it). */
+    /** Ignored since 3.7.10: SafeFrame keyboard never offers a switch-keyboard globe button. */
     val globe: Boolean = false,
     val field: FieldKind = FieldKind.TEXT
 )
@@ -107,7 +107,8 @@ object Layouts {
             o.field == FieldKind.URL -> charKey("/")
             else -> charKey(",", listOf(",", ";", ":", "…"))
         }
-        val third = if (o.globe) fn(KeyCode.GLOBE, "globe", 1f, KeyIcon.GLOBE) else fn(KeyCode.EMOJI, "emoji", 1f, KeyIcon.EMOJI)
+        // 3.7.10: never render a globe / next-keyboard switcher key (prevents switching back to Gboard).
+        val third = fn(KeyCode.EMOJI, "emoji", 1f, KeyIcon.EMOJI)
         val period = if (o.field == FieldKind.URL || o.field == FieldKind.EMAIL) charKey(".", URL_POPUP) else charKey(".", PERIOD_POPUP)
         return KeyRow(listOf(toggle, second, third, space(4f), period, enter()))
     }

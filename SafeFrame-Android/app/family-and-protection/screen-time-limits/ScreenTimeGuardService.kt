@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -70,7 +72,38 @@ class UsageGuardService : Service() {
     private val unprotectedUse = com.childsafety.engine.family.UnprotectedUseWatch()
     // 3.7.6: the two-step heads-up already shown today, persisted so a restart cannot repeat a step.
     private var warnLedger: WarnLedger? = null
+    private var serviceHealthCheckedAt = 0L
+    @Volatile private var intentionalStop = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // 3.7.10: wake immediately when the child unlocks the screen (including first unlock after
+    // reboot or after Android 15 QPR1+ stopped capture on lock) so censorship & limits resume right away.
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_USER_PRESENT -> {
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                    handler.post {
+                        runCatching {
+                            com.childsafety.engine.capture.ProtectionController.clearAutoPromptDeclined(this@UsageGuardService)
+                            com.childsafety.engine.capture.ProtectionController.ensureOrPrompt(
+                                this@UsageGuardService,
+                                autoLaunch = true,
+                                forceRemind = true
+                            )
+                            com.childsafety.engine.dns.FamilyDnsService.apply(this@UsageGuardService)
+                            com.childsafety.engine.location.LocationReporter.start(this@UsageGuardService)
+                        }
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                }
+            }
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -89,28 +122,69 @@ class UsageGuardService : Service() {
         ignored = repo.ignoredPackages()
         thread = HandlerThread("SafeFrame-UsageGuard", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
         handler = Handler(thread.looper)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        runCatching { registerReceiver(screenStateReceiver, filter) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
+        if (intent?.action == ACTION_STOP) {
+            intentionalStop = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        intentionalStop = false
+        if (!shouldRun(this)) {
+            intentionalStop = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         handler.removeCallbacks(tick)
         handler.post(tick)
-        // 3.3.0: a null intent is the system restarting this sticky service after the process was
-        // killed (low memory, an OEM battery manager). The screen capture died with the process
-        // and only the child can allow it again, so ask at once instead of after the 2-minute
-        // unprotected-use check or the 15-minute watchdog.
+        // 3.3.0 / 3.7.10: a null intent is the system restarting this sticky service after the
+        // process was killed (low memory, an OEM battery manager). Restore DNS, location and
+        // screen-capture recovery at once instead of waiting for the 15-minute watchdog.
         if (intent == null) {
-            handler.post { runCatching { com.childsafety.engine.capture.ProtectionController.remindIfNeeded(this) } }
+            handler.post {
+                runCatching {
+                    com.childsafety.engine.dns.FamilyDnsService.apply(this)
+                    com.childsafety.engine.location.LocationReporter.start(this)
+                    com.childsafety.engine.capture.ProtectionController.ensureOrPrompt(
+                        this,
+                        autoLaunch = true,
+                        forceRemind = true
+                    )
+                }
+            }
         }
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 3.7.10: swiping SafeFrame out of recents must never stop protection. Schedule a fast
+        // self-restart safety net in case an OEM task killer terminates the process.
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenStateReceiver) }
         // 2.10.1: the last partial minute of coverage is written before the process may go.
         cov?.let { saveCoverage(this, it) }
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
         scope.cancel()
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
         super.onDestroy()
     }
 
@@ -119,7 +193,8 @@ class UsageGuardService : Service() {
     /** Returns the delay until the next check. */
     private fun check(): Long {
         val state = FamilyStore.state.value
-        if (!state.onboarded || state.role != DeviceRole.CHILD) {
+        if (!com.childsafety.engine.service.ProtectionKeepAlive.shouldRunChildGuard(state.onboarded, state.role)) {
+            intentionalStop = true
             stopSelf()
             return POLL_MS
         }
@@ -131,12 +206,25 @@ class UsageGuardService : Service() {
             lastForeground = null
             return IDLE_MS
         }
+        val now = System.currentTimeMillis()
         // 2.10.1: the screen is on, so this tick's time goes to the coverage counter. It needs the
         // protection, not the app in front, so it is fed before the usage-access check.
-        countCoverage(state, System.currentTimeMillis())
-        if (!repo.hasAccess()) return IDLE_MS
+        countCoverage(state, now)
 
-        val now = System.currentTimeMillis()
+        // 3.7.10: sync and heal sibling services (DNS, location) even if Usage Access is not yet granted.
+        val hasOpenRequest = state.requests.any { it.isOpen(now) }
+        val syncInterval = if (hasOpenRequest) SYNC_PENDING_MS else SYNC_MS
+        if (now - syncedAt > syncInterval && FamilySync.isPaired) {
+            syncedAt = now
+            scope.launch { SyncRunner.run(this@UsageGuardService) }
+        }
+        if (now - serviceHealthCheckedAt > USAGE_REFRESH_MS) {
+            serviceHealthCheckedAt = now
+            runCatching { com.childsafety.engine.dns.FamilyDnsService.apply(this) }
+            runCatching { com.childsafety.engine.location.LocationReporter.start(this) }
+        }
+        if (!repo.hasAccess()) return POLL_MS
+
         if (now - usageCheckedAt > USAGE_REFRESH_MS) {
             usedMinutes = repo.today(now).totalMinutes
             usageCheckedAt = now
@@ -147,14 +235,6 @@ class UsageGuardService : Service() {
                 scope.launch { com.childsafety.engine.widget.SafeFrameWidget.updateAllNow(this@UsageGuardService) }
             }
             warnAhead(state, left, now)
-        }
-        // 3.7.3: poll every 4 s while waiting on an open time/pause request answer (15 s otherwise)
-        // so approved extra minutes update the child's widgets and limits within seconds without FCM.
-        val hasOpenRequest = state.requests.any { it.isOpen(now) }
-        val syncInterval = if (hasOpenRequest) SYNC_PENDING_MS else SYNC_MS
-        if (now - syncedAt > syncInterval && FamilySync.isPaired) {
-            syncedAt = now
-            scope.launch { SyncRunner.run(this@UsageGuardService) }
         }
         val pkg = repo.foregroundPackage(now)?.also { lastForeground = it }
             ?: lastForeground // 2.14.1: keep enforcing inside an app open longer than the 5-minute event window
@@ -372,6 +452,7 @@ class UsageGuardService : Service() {
     }
 
     companion object {
+        const val ACTION_STOP = "com.childsafety.engine.limits.STOP"
         private const val CHANNEL = "safeframe_guard"
         private const val CHANNEL_AHEAD = "safeframe_ahead"
         /** 3.7.6: the quiet 10-minute step ([WarnStep.EARLY]). */
@@ -429,15 +510,34 @@ class UsageGuardService : Service() {
         fun coveragePercent(context: Context, now: Long = System.currentTimeMillis()): Int? =
             coverage(context).percent(LimitPolicy.dayKey(now))
 
-        /** Starts the guard on a set-up child phone; a no-op elsewhere. */
-        fun startIfNeeded(context: Context) {
+        fun shouldRun(context: Context): Boolean {
+            FamilyStore.init(context)
             val state = FamilyStore.state.value
-            if (!state.onboarded || state.role != DeviceRole.CHILD) return
-            if (!UsageRepository(context).hasAccess()) return
+            return com.childsafety.engine.service.ProtectionKeepAlive.shouldRunChildGuard(state.onboarded, state.role)
+        }
+
+        /**
+         * 3.7.10: Starts the guard on every set-up child phone (even before Usage Access is granted)
+         * so background sync, unprotected-use monitoring, DNS healing and censorship recovery stay alive.
+         */
+        fun startIfNeeded(context: Context) {
+            if (!shouldRun(context)) return
             try {
-                ContextCompat.startForegroundService(context, Intent(context, UsageGuardService::class.java))
+                ContextCompat.startForegroundService(context.applicationContext, Intent(context.applicationContext, UsageGuardService::class.java))
             } catch (_: Exception) {
-                // Background start not allowed right now; MainActivity/BootReceiver retry later.
+                // Background start not allowed right now; BootReceiver/Watchdog/Alarm retry later.
+            }
+        }
+
+        fun stop(context: Context) {
+            runCatching {
+                context.applicationContext.startService(
+                    Intent(context.applicationContext, UsageGuardService::class.java).setAction(ACTION_STOP)
+                )
+            }.onFailure {
+                runCatching {
+                    context.applicationContext.stopService(Intent(context.applicationContext, UsageGuardService::class.java))
+                }
             }
         }
     }

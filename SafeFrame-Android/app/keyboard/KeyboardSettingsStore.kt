@@ -2,14 +2,63 @@ package com.childsafety.engine.keyboard
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.childsafety.engine.ChildSafetyApplication
 
 /**
  * The keyboard's typing preferences (Beállítások → Billentyűzet, or the gear on the keyboard). They
  * only change how typing feels; nothing here touches the safety nudges (those are the parent's,
  * `FamilyStore.keyboardNudges`). Stored on this phone only.
+ *
+ * 3.7.10: Direct-Boot safe so [SafeFrameKeyboardService] can run immediately after reboot (even on
+ * the lock screen before first unlock) without falling back to Gboard. While locked, preferences
+ * are read from device-protected storage; once unlocked, normal credential-encrypted prefs are used
+ * and typing preferences (not personal words or emoji recents) are mirrored to device-protected
+ * storage for the next reboot.
  */
 class KeyboardPrefs(context: Context) {
-    val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val app: Context = context.applicationContext
+    private val unlocked: Boolean = ChildSafetyApplication.isUserUnlocked(app)
+    private val devicePrefs: SharedPreferences? = runCatching {
+        app.createDeviceProtectedStorageContext().getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    }.getOrNull()
+
+    val prefs: SharedPreferences = if (unlocked) {
+        app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    } else {
+        devicePrefs ?: app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    }
+
+    init {
+        if (unlocked && devicePrefs != null) {
+            mirrorNonPersonalToDeviceStorage()
+        }
+    }
+
+    private fun mirrorNonPersonalToDeviceStorage() {
+        val dst = devicePrefs ?: return
+        runCatching {
+            val e = dst.edit()
+            for ((k, v) in prefs.all) {
+                if (k == KEY_WORDS || k == KEY_RECENTS) continue
+                when (v) {
+                    is Boolean -> e.putBoolean(k, v)
+                    is Int -> e.putInt(k, v)
+                    is Float -> e.putFloat(k, v)
+                    is Long -> e.putLong(k, v)
+                    is String -> e.putString(k, v)
+                }
+            }
+            e.apply()
+        }
+    }
+
+    private fun editBoth(block: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(block).apply()
+        val dst = devicePrefs
+        if (unlocked && dst != null && dst !== prefs) {
+            runCatching { dst.edit().apply(block).apply() }
+        }
+    }
 
     enum class Theme { SYSTEM, LIGHT, DARK }
     enum class OneHanded { OFF, LEFT, RIGHT }
@@ -34,28 +83,30 @@ class KeyboardPrefs(context: Context) {
 
     var theme: Theme
         get() = runCatching { Theme.valueOf(prefs.getString("theme", null) ?: "SYSTEM") }.getOrDefault(Theme.SYSTEM)
-        set(v) = prefs.edit().putString("theme", v.name).apply()
+        set(v) = editBoth { putString("theme", v.name) }
     var oneHanded: OneHanded
         get() = runCatching { OneHanded.valueOf(prefs.getString("one_handed", null) ?: "OFF") }.getOrDefault(OneHanded.OFF)
-        set(v) = prefs.edit().putString("one_handed", v.name).apply()
+        set(v) = editBoth { putString("one_handed", v.name) }
     /** Key height scale, 0.8–1.3 (Gboard's "Billentyűzet magassága"). */
     var heightScale: Float
         get() = prefs.getFloat("height", 1f).coerceIn(0.8f, 1.3f)
-        set(v) = prefs.edit().putFloat("height", v.coerceIn(0.8f, 1.3f)).apply()
+        set(v) = editBoth { putFloat("height", v.coerceIn(0.8f, 1.3f)) }
     var longPressMs: Int
         get() = prefs.getInt("long_press_ms", 300).coerceIn(150, 700)
-        set(v) = prefs.edit().putInt("long_press_ms", v.coerceIn(150, 700)).apply()
+        set(v) = editBoth { putInt("long_press_ms", v.coerceIn(150, 700)) }
 
     // --- personal words and emoji recents: on this phone only, cleared by "clearPersonal" ---
 
-    fun userWords(): Map<String, Int> =
-        prefs.getStringSet(KEY_WORDS, emptySet()).orEmpty().mapNotNull { e ->
+    fun userWords(): Map<String, Int> {
+        if (!unlocked) return emptyMap()
+        return prefs.getStringSet(KEY_WORDS, emptySet()).orEmpty().mapNotNull { e ->
             val i = e.lastIndexOf('|')
             if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toIntOrNull() ?: 1)
         }.toMap()
+    }
 
     fun learn(word: String) {
-        if (!learnWords) return
+        if (!unlocked || !learnWords) return
         val w = word.lowercase().trim()
         if (w.length < 2 || w.length > 30 || w.any { it.isDigit() }) return
         val map = userWords().toMutableMap()
@@ -65,9 +116,11 @@ class KeyboardPrefs(context: Context) {
         prefs.edit().putStringSet(KEY_WORDS, kept.map { "${it.key}|${it.value}" }.toSet()).apply()
     }
 
-    fun emojiRecents(): List<String> = prefs.getString(KEY_RECENTS, "").orEmpty().split(' ').filter { it.isNotEmpty() }
+    fun emojiRecents(): List<String> =
+        if (!unlocked) emptyList() else prefs.getString(KEY_RECENTS, "").orEmpty().split(' ').filter { it.isNotEmpty() }
 
     fun addEmojiRecent(e: String) {
+        if (!unlocked) return
         val list = (listOf(e) + emojiRecents().filter { it != e }).take(32)
         prefs.edit().putString(KEY_RECENTS, list.joinToString(" ")).apply()
     }
@@ -80,7 +133,7 @@ class KeyboardPrefs(context: Context) {
     private fun flag(key: String, default: Boolean) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, default)
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) {
-            prefs.edit().putBoolean(key, value).apply()
+            editBoth { putBoolean(key, value) }
         }
     }
 

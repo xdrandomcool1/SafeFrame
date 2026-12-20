@@ -11,6 +11,11 @@
     <string name="dns_consent_title">Family filter</string>
     <string name="dns_consent_text">Your parent turned on the family filter on this phone. Tap here and allow it once.</string>
 
+    <!-- 3.7.10: Quiet ongoing notification for FamilyDnsService so it starts reliably on boot and in background. -->
+    <string name="dns_service_channel">Family DNS filter</string>
+    <string name="dns_service_title">Family filter active</string>
+    <string name="dns_service_text">Name lookups go through the family filter.</string>
+
     <!-- The picker on the parent side. -->
     <string name="dns101_section_header">Family filter</string>
     <string name="dns101_section_footer">It sends the phone\'s name lookups to the provider and nothing else. Only one VPN can be on at a time, and a browser\'s own secure DNS can go around it.</string>

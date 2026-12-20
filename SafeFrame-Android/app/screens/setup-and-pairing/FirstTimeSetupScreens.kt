@@ -235,6 +235,7 @@ fun OnboardingFlow(actions: AppActions) {
                                 )
                             }
                             actions.refresh()
+                            com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(context)
                         },
                         onCancel = { go(Step.ROLE) }
                     )
@@ -257,6 +258,7 @@ fun OnboardingFlow(actions: AppActions) {
                             )
                         }
                         actions.refresh()
+                        com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(context)
                     }
                 )
             }

@@ -2,7 +2,7 @@
 
 **Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.9-blue.svg?style=flat)](docs/changelogs/android/v3.7.9.md)
+[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.10-blue.svg?style=flat)](docs/changelogs/android/v3.7.10.md)
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
 [![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#fő-funkciók)
@@ -22,7 +22,7 @@ A SafeFrame teljes egészében a telefonon futó mesterséges intelligenciával 
 
 ## Aktuális verziók
 
-- **Android:** `3.7.9` ([changelog](docs/changelogs/android/v3.7.9.md)) — a 3.7.4-től új aláírókulcs, korábbi verziókról újratelepítés és újrapárosítás szükséges.
+- **Android:** `3.7.10` ([changelog](docs/changelogs/android/v3.7.10.md)) — a 3.7.4-től új aláírókulcs, korábbi verziókról újratelepítés és újrapárosítás szükséges.
 - **iPhone (SafeFrame Szülő):** `1.7.2` ([changelog](docs/changelogs/ios-parent/v1.7.2.md))
 - **Vak relé szerver:** `1.18.0` · **Wear OS:** Wear OS 3+
 

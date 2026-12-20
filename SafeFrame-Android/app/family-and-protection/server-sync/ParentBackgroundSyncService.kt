@@ -36,6 +36,7 @@ class ParentSyncService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    @Volatile private var intentionalStop = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -48,15 +49,18 @@ class ParentSyncService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
-        if (!shouldRun(this)) {
+        if (intent?.action == ACTION_STOP || !shouldRun(this)) {
+            intentionalStop = true
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        intentionalStop = false
         if (pollJob?.isActive != true) {
             pollJob = scope.launch {
                 while (isActive) {
                     if (!shouldRun(this@ParentSyncService)) {
+                        intentionalStop = true
                         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                         stopSelf()
                         break
@@ -70,9 +74,19 @@ class ParentSyncService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         pollJob?.cancel()
         scope.cancel()
+        if (!intentionalStop && shouldRun(applicationContext)) {
+            com.childsafety.engine.service.ProtectionKeepAlive.scheduleImmediateRestart(applicationContext)
+        }
         super.onDestroy()
     }
 
@@ -104,6 +118,7 @@ class ParentSyncService : Service() {
     }
 
     companion object {
+        const val ACTION_STOP = "com.childsafety.engine.sync.STOP_PARENT"
         private const val CHANNEL = "safeframe_parent_sync"
         private const val NOTIFICATION_ID = 4210
 
@@ -129,7 +144,13 @@ class ParentSyncService : Service() {
 
         fun stop(context: Context) {
             runCatching {
-                context.applicationContext.stopService(Intent(context.applicationContext, ParentSyncService::class.java))
+                context.applicationContext.startService(
+                    Intent(context.applicationContext, ParentSyncService::class.java).setAction(ACTION_STOP)
+                )
+            }.onFailure {
+                runCatching {
+                    context.applicationContext.stopService(Intent(context.applicationContext, ParentSyncService::class.java))
+                }
             }
         }
     }

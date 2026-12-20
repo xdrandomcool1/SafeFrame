@@ -3,8 +3,12 @@ package com.childsafety.engine
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.UserManager
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -19,9 +23,21 @@ class ChildSafetyApplication : Application() {
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
     )
 
+    @Volatile
+    private var unlockedInitialized = false
+
     companion object {
         const val CHANNEL_ID = "child_safety_engine_channel"
         const val CHANNEL_NAME = "SafeFrame"
+
+        /**
+         * 3.7.10: True once the user has unlocked the device after reboot (credential-encrypted
+         * storage is readable). False while Direct-Boot components (`SafeFrameKeyboardService`,
+         * `BootReceiver`) run on the lock screen right after reboot.
+         */
+        fun isUserUnlocked(context: Context): Boolean = runCatching {
+            context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
+        }.getOrDefault(true)
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -40,11 +56,13 @@ class ChildSafetyApplication : Application() {
         }
 
         fun getLastCrash(context: Context): String? {
+            if (!isUserUnlocked(context)) return null
             val file = File(context.filesDir, "crash_log.txt")
             return if (file.exists()) file.readText() else null
         }
 
         fun clearLastCrash(context: Context) {
+            if (!isUserUnlocked(context)) return
             val file = File(context.filesDir, "crash_log.txt")
             if (file.exists()) file.delete()
         }
@@ -52,6 +70,32 @@ class ChildSafetyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Crash handler first and synchronously: it must cover everything that follows, including
+        // Direct Boot before unlock.
+        installCrashHandler()
+
+        if (isUserUnlocked(this)) {
+            initAfterUnlock()
+        } else {
+            // 3.7.10: Direct Boot (e.g. SafeFrameKeyboardService loaded on lock screen immediately
+            // after reboot). Never touch credential-encrypted storage until ACTION_USER_UNLOCKED.
+            runCatching {
+                registerReceiver(object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
+                            runCatching { unregisterReceiver(this) }
+                            initAfterUnlock(fromUserUnlock = true)
+                        }
+                    }
+                }, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+            }
+        }
+    }
+
+    @Synchronized
+    private fun initAfterUnlock(fromUserUnlock: Boolean = false) {
+        if (unlockedInitialized) return
+        unlockedInitialized = true
         // 3.6.1: the native crash breaker decides before anything in this process can call the
         // Rust engine (crypto in sync, the DNS filter, the keyboard, the model preload).
         com.childsafety.engine.nativebridge.NativeCrashGuard.onProcessStart(this)
@@ -59,9 +103,6 @@ class ChildSafetyApplication : Application() {
         com.childsafety.engine.sync.FamilyActions.init(this)
         com.childsafety.engine.sync.Push.init(this)
         com.childsafety.engine.sync.SyncNotifications.createChannels(this)
-        // Crash handler first and synchronously: it must cover everything that follows.
-        // Crash reports stay in filesDir/crash_log.txt; nothing is uploaded.
-        installCrashHandler()
 
         // Everything else (log file I/O, WorkManager database) is deferred
         // off the main thread so it does not delay the first frame.
@@ -73,9 +114,11 @@ class ChildSafetyApplication : Application() {
             com.childsafety.engine.logging.AppLogger.init(this)
             com.childsafety.engine.nativebridge.NativeCrashGuard.logDecisionOnce()
             com.childsafety.engine.metrics.PerformanceMonitor.init(this)
-            scheduleWatchdog()
-            // 2.18.1: the self-update also checks in the background (update/UpdateWorker.kt).
-            com.childsafety.engine.update.AppUpdater.schedule(this)
+            com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(
+                this,
+                fromBoot = fromUserUnlock,
+                fromUserUnlock = fromUserUnlock
+            )
             preloadModelIfProtectionWanted()
         }, "SafeFrame-StartupInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
@@ -86,12 +129,6 @@ class ChildSafetyApplication : Application() {
      * not stuck behind a 1-2 s model load + warm-up. Never on the main thread, never when the app
      * was not onboarded or this is a parent-only phone (nothing would use the model), and never
      * fatal: a failure here just means the service loads the model itself as before.
-     *
-     * warmUp() + close() is the only preload the cascade engine offers today (processFrame,
-     * computeRecommendedFps, warmUp, close), and the model runtime is not exposed here, so this
-     * does not invent a second entry point. The 3.2 MB asset read, the ONNX graph build and the
-     * arenas are then already in the page cache / native heap when the service warms up for real,
-     * which is where most of the 1-2 s went.
      */
     private fun preloadModelIfProtectionWanted() {
         try {
@@ -106,18 +143,6 @@ class ChildSafetyApplication : Application() {
         } catch (_: Throwable) {
             // A preload that fails must never affect the app: the service warms up on its own.
         }
-    }
-
-    private fun scheduleWatchdog() {
-        // Watchdog Worker to ensure foreground service stays alive
-        val watchdogRequest = androidx.work.PeriodicWorkRequestBuilder<com.childsafety.engine.service.WatchdogWorker>(
-            15, java.util.concurrent.TimeUnit.MINUTES
-        ).build()
-        androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "SafeFrameWatchdog",
-            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-            watchdogRequest
-        )
     }
 
     private fun installCrashHandler() {
@@ -135,7 +160,8 @@ class ChildSafetyApplication : Application() {
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
                 val crashText = "Crash on ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT}):\n${sw}"
-                File(filesDir, "crash_log.txt").writeText(crashText)
+                val dir = if (isUserUnlocked(this)) filesDir else createDeviceProtectedStorageContext().filesDir
+                File(dir, "crash_log.txt").writeText(crashText)
             } catch (e: Exception) {
                 e.printStackTrace()
             }

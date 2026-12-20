@@ -42,20 +42,35 @@ class KeyboardSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = KeyboardPrefs(this)
+        val fromKeyboard = intent?.getBooleanExtra(EXTRA_FROM_KEYBOARD, false) == true
         setContent {
             SafeFrameTheme {
                 ScreenBackground {
-                    KeyboardSettingsScreen(prefs, onEnable = {
-                        runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }, onClose = { finish() })
+                    KeyboardSettingsScreen(
+                        prefs = prefs,
+                        showSystemInputSettingsButton = !fromKeyboard,
+                        onEnable = {
+                            runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        },
+                        onClose = { finish() }
+                    )
                 }
             }
         }
     }
+
+    companion object {
+        const val EXTRA_FROM_KEYBOARD = "sf_from_keyboard"
+    }
 }
 
 @Composable
-fun KeyboardSettingsScreen(prefs: KeyboardPrefs, onEnable: () -> Unit, onClose: () -> Unit) {
+fun KeyboardSettingsScreen(
+    prefs: KeyboardPrefs,
+    showSystemInputSettingsButton: Boolean = true,
+    onEnable: () -> Unit,
+    onClose: () -> Unit
+) {
     // One counter re-reads every preference after a change (they are plain SharedPreferences).
     var version by remember { mutableIntStateOf(0) }
     var cleared by remember { mutableStateOf(false) }
@@ -126,8 +141,10 @@ fun KeyboardSettingsScreen(prefs: KeyboardPrefs, onEnable: () -> Unit, onClose: 
                 "200 ms" to 200, "300 ms" to 300, "450 ms" to 450
             ), prefs.longPressMs) { prefs.longPressMs = it; version++ }
         }
-        Spacer(Modifier.height(8.dp))
-        CapsuleButton(stringResource(R.string.kbs_enable), onClick = onEnable, modifier = Modifier.fillMaxWidth())
+        if (showSystemInputSettingsButton) {
+            Spacer(Modifier.height(8.dp))
+            CapsuleButton(stringResource(R.string.kbs_enable), onClick = onEnable, modifier = Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

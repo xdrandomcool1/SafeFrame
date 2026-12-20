@@ -199,7 +199,7 @@ object FamilySync {
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
         SyncRunner.resetHello(app) // 2.17.0: a parent tells the (new) family what it manages
-        ParentSyncService.startIfNeeded(app)
+        com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(app)
         syncNow()
     }
 

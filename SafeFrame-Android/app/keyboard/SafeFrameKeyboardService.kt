@@ -118,7 +118,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private var emojiPanel: EmojiPanel? = null
     private var clipPanel: ClipboardPanel? = null
     private var oneHandedPanel: LinearLayout? = null
-    private var voiceButton: GlyphButton? = null
+    /** 3.7.10: tracks whether credential-encrypted storage (FamilyStore + CE KeyboardPrefs) is loaded. */
+    private var unlockedInitDone = false
+    private var unlockReceiver: android.content.BroadcastReceiver? = null
 
     // --- typing state ---
     private val shift = ShiftState()
@@ -167,14 +169,55 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onCreate() {
         super.onCreate()
-        FamilyStore.init(this)
         prefs = KeyboardPrefs(this)
-        clipboard = getSystemService(ClipboardManager::class.java)
+        if (com.childsafety.engine.ChildSafetyApplication.isUserUnlocked(this)) {
+            onUserUnlocked()
+        } else {
+            val receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                    if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
+                        onUserUnlocked()
+                    }
+                }
+            }
+            unlockReceiver = receiver
+            runCatching {
+                registerReceiver(receiver, android.content.IntentFilter(Intent.ACTION_USER_UNLOCKED))
+            }
+        }
+        clipboard = runCatching { getSystemService(ClipboardManager::class.java) }.getOrNull()
         runCatching { clipboard?.addPrimaryClipChangedListener(clipListener) }
         loadDictionaries()
     }
 
+    private fun onUserUnlocked() {
+        if (unlockedInitDone) return
+        unlockedInitDone = true
+        unlockReceiver?.let { r ->
+            runCatching { unregisterReceiver(r) }
+            unlockReceiver = null
+        }
+        runCatching { FamilyStore.init(this) }
+        prefs = KeyboardPrefs(this)
+        rebuildSuggester()
+        if (::root.isInitialized) {
+            applyPrefs()
+            applyTheme()
+            setLayoutPage(page)
+        }
+        // Wake every protection service the moment the device unlocks after a reboot.
+        runCatching {
+            com.childsafety.engine.service.ProtectionKeepAlive.ensureAllRunning(
+                this,
+                fromBoot = true,
+                fromUserUnlock = true
+            )
+        }
+    }
+
     override fun onDestroy() {
+        unlockReceiver?.let { r -> runCatching { unregisterReceiver(r) } }
+        unlockReceiver = null
         runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) }
         clips.clear()
         worker.shutdownNow()
@@ -250,10 +293,10 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val emoji = GlyphButton(this, KeyIcons.Glyph.EMOJI, getString(R.string.kb_emoji)) { showEmoji() }
         val oneHand = GlyphButton(this, KeyIcons.Glyph.ONE_HANDED, getString(R.string.kb_one_handed)) { toggleOneHanded() }
         val settings = GlyphButton(this, KeyIcons.Glyph.SETTINGS, getString(R.string.kb_settings)) { openSettings() }
-        val voice = GlyphButton(this, KeyIcons.Glyph.MIC, getString(R.string.kb_voice)) { switchToVoice() }
-        voiceButton = voice
         val hide = GlyphButton(this, KeyIcons.Glyph.HIDE, getString(R.string.kb_hide)) { requestHideSelf(0) }
-        strip.setTools(listOf(clip, emoji, oneHand), listOf(settings, voice, hide))
+        // 3.7.10: no voice-IME switcher button in toolbar (handing off to Google Voice Typing lets
+        // the user switch directly back to Gboard).
+        strip.setTools(listOf(clip, emoji, oneHand), listOf(settings, hide))
     }
 
     private fun applyPrefs() {
@@ -338,6 +381,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (!unlockedInitDone && com.childsafety.engine.ChildSafetyApplication.isUserUnlocked(this)) {
+            onUserUnlocked()
+        }
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val flags = info.inputType and InputType.TYPE_MASK_FLAGS
@@ -383,7 +429,6 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             keyboard.enterIcon = enterIconFor(info)
             showKeys()
             setLayoutPage(page)
-            updateVoiceButton()
             showNudge(false)
             showStrip()
         }
@@ -510,7 +555,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             KeyCode.SYMBOLS_2 -> setLayoutPage(LayoutKind.SYMBOLS_2)
             KeyCode.LETTERS -> setLayoutPage(if (field == FieldKind.NUMBER || field == FieldKind.DECIMAL || field == FieldKind.SIGNED) LayoutKind.NUMBER else LayoutKind.LETTERS)
             KeyCode.EMOJI -> showEmoji()
-            KeyCode.GLOBE -> { commitWordAsTyped(); if (Build.VERSION.SDK_INT >= 28) switchToNextInputMethod(false) }
+            // 3.7.10: switching away from SafeFrame keyboard to another IME (e.g. Gboard) is disabled.
+            KeyCode.GLOBE -> Unit
             KeyCode.SETTINGS -> openSettings()
             KeyCode.ENTER -> { commitWordAsTyped(); sendOrNewline(force = false); updateAutoCap() }
         }
@@ -643,7 +689,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onSpaceLongPress() {
-        getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+        // 3.7.10: disabled so long-pressing space never opens the IME picker to switch back to Gboard.
     }
 
     override fun feedback(code: Int) {
@@ -743,7 +789,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         language = currentLanguage(),
         numberRow = prefs.numberRow,
         accentRow = prefs.accentRow,
-        globe = Build.VERSION.SDK_INT >= 28 && shouldOfferSwitchingToNextInputMethod(),
+        // 3.7.10: never show the globe / switch-keyboard key.
+        globe = false,
         field = field
     )
 
@@ -879,30 +926,12 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun openSettings() {
         commitWordAsTyped()
         runCatching {
-            startActivity(Intent(this, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(
+                Intent(this, KeyboardSettingsActivity::class.java)
+                    .putExtra(KeyboardSettingsActivity.EXTRA_FROM_KEYBOARD, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
-    }
-
-    // Voice typing: only by handing over to a voice keyboard that is already installed (no microphone here).
-    private fun voiceIme(): Pair<String, InputMethodSubtype>? {
-        val imm = getSystemService(InputMethodManager::class.java) ?: return null
-        for (imi in runCatching { imm.enabledInputMethodList }.getOrDefault(emptyList())) {
-            if (imi.packageName == packageName) continue
-            for (st in runCatching { imm.getEnabledInputMethodSubtypeList(imi, true) }.getOrDefault(emptyList())) {
-                if (st.mode == "voice") return imi.id to st
-            }
-        }
-        return null
-    }
-
-    private fun updateVoiceButton() {
-        voiceButton?.visibility = if (Build.VERSION.SDK_INT >= 28 && voiceIme() != null) View.VISIBLE else View.GONE
-    }
-
-    private fun switchToVoice() {
-        val (id, subtype) = voiceIme() ?: return
-        commitWordAsTyped()
-        if (Build.VERSION.SDK_INT >= 28) runCatching { switchInputMethod(id, subtype) }
     }
 
     // ================= shift and enter =================

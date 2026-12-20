@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 3.7.10: supportsSwitchingToNextInputMethod stays true so the system does not force an
+     extra switcher affordance, while SafeFrameKeyboardService renders no globe key and
+     ignores space long-press switching. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.childsafety.engine.keyboard.KeyboardSettingsActivity"
     android:supportsSwitchingToNextInputMethod="true">
