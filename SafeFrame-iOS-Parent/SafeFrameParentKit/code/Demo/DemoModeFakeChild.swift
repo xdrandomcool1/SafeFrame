@@ -78,9 +78,6 @@ public struct DemoChild: Sendable {
         s.childUsageAccess = true
         s.usedMinutes = 74
         s.usedDayKey = LimitPolicy.dayKey(now)
-        s.agreement = Agreement(rules: ["Vacsoránál nincs telefon", "Este 9 után a telefon a nappaliban alszik",
-                                        "Ha valami rossz érzést kelt, szólok"],
-                                parentConfirmedAt: now - 5 * 86_400_000, childConfirmedAt: now - 5 * 86_400_000)
         s.signals = [
             SafetySignal(category: .explicitImage, severity: .medium, atMillis: now - 3 * 3_600_000),
             SafetySignal(category: .personalData, severity: .low, atMillis: now - 26 * 3_600_000),

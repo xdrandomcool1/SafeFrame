@@ -98,7 +98,7 @@ enum class TodaySub { NONE, PAIRING, SIGNALS, DAY }
  * under reduced motion) instead of a hard cut.
  */
 @Composable
-fun TodayScreen(state: FamilyState, actions: AppActions) {
+fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit)? = null) {
     var sub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TodaySub.NONE) }
     var openSignalAt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
@@ -154,7 +154,13 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
                     androidx.activity.compose.BackHandler { close() }
                     DaySummaryScreen(state, usage.totalMinutes, seenBefore, onBack = close)
                 }
-                TodaySub.NONE -> TodayHome(state, actions, seenBefore, onOpen = { sub = it })
+                TodaySub.NONE -> TodayHome(
+                    state = state,
+                    actions = actions,
+                    seenBefore = seenBefore,
+                    onOpen = { sub = it },
+                    onAddChild = onAddChild ?: { sub = TodaySub.PAIRING }
+                )
             }
         }
     }
@@ -162,7 +168,13 @@ fun TodayScreen(state: FamilyState, actions: AppActions) {
 
 /** Parent "Ma" (Figma 10:15): protection first, the day's one number, then what happened. */
 @Composable
-private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long, onOpen: (TodaySub) -> Unit) {
+private fun TodayHome(
+    state: FamilyState,
+    actions: AppActions,
+    seenBefore: Long,
+    onOpen: (TodaySub) -> Unit,
+    onAddChild: () -> Unit
+) {
     val usage by actions.usage.collectAsStateWithLifecycle()
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     // 2.10.0: this phone's own capture state, so the protection card at the top is never a guess.
@@ -178,19 +190,10 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
     val summary = if (needsPairing) null else todaySummary(signalsSinceMidnight(state, now).size)
     var answering by remember { mutableStateOf<TimeRequest?>(null) }
     var choosingPause by remember { mutableStateOf(false) }
-    var showChildPicker by remember { mutableStateOf(false) }
     val reduce = rememberReduceMotion()
     val online = rememberOnline()
     answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state) { answering = null } }
     if (choosingPause) PauseChooser(state, onDismiss = { choosingPause = false })
-    if (showChildPicker) {
-        ChildPickerSheet(
-            state = state,
-            onAddChild = { onOpen(TodaySub.PAIRING) },
-            onSelected = { actions.refresh() },
-            onDismiss = { showChildPicker = false }
-        )
-    }
 
     Page(
         title = stringResource(R.string.tab_today),
@@ -198,9 +201,10 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
         subtitle = summary,
         trailing = when {
             state.role == DeviceRole.PARENT && !needsPairing -> ({
-                ChildAvatarButton(
-                    initial = name.take(1).uppercase(),
-                    onClick = { showChildPicker = true }
+                ParentChildAvatarCorner(
+                    state = state,
+                    onAddChild = onAddChild,
+                    onSelected = { actions.refresh() }
                 )
             })
             state.childName.isNotBlank() -> ({ Avatar(state.childName.take(1).uppercase()) })
@@ -219,8 +223,6 @@ private fun TodayHome(state: FamilyState, actions: AppActions, seenBefore: Long,
             }
             return@Page
         }
-        // 2.18.0: several children: whose day this is, and a family from before 2.18.0 with two.
-        ChildSwitcher(state)
         SharedFamilyCard(state)
 
         val left = LimitPolicy.minutesLeft(state, usage.totalMinutes, now)

@@ -1,8 +1,6 @@
 package com.childsafety.engine.ui.parent
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -49,7 +46,6 @@ import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.ParentHousehold
 import com.childsafety.engine.ui.child.GlassSheet
 import com.childsafety.engine.ui.components.Avatar
-import com.childsafety.engine.ui.components.GlassChip
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.RowDivider
@@ -184,30 +180,29 @@ private fun ChildPickerRow(name: String, selected: Boolean, onClick: () -> Unit)
 }
 
 /**
- * 2.18.0, several children (docs/PAIRING_PROTOCOL.md §3): whose data the parent tabs show. One
- * chip per child; the selected one is the sand pill. Hidden with one child, so a single-child
- * phone looks exactly as before. No motion beyond the chip's own colour change.
+ * 3.7.11: Top-right child initial avatar used across every parent tab as the single place to
+ * switch between children and add a new child (no inline chip row below page titles).
  */
 @Composable
-fun ChildSwitcher(state: FamilyState, modifier: Modifier = Modifier) {
+fun ParentChildAvatarCorner(
+    state: FamilyState,
+    onAddChild: () -> Unit,
+    onSelected: () -> Unit = {}
+) {
     if (state.role != DeviceRole.PARENT) return
-    val ids by FamilySync.familyIds.collectAsStateWithLifecycle()
-    if (ids.size < 2) return
-    val revision by FamilyStore.revision.collectAsStateWithLifecycle()
-    val children = remember(ids, revision) { ParentHousehold.children() }
-    val fallback = stringResource(R.string.child_default_name)
-    val label = stringResource(R.string.kids18_switcher)
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        children.forEachIndexed { i, c ->
-            GlassChip(
-                text = c.name.ifBlank { "$fallback ${i + 1}" },
-                selected = c.selected,
-                onClick = { if (!c.selected) ParentHousehold.select(c.familyId) }
-            )
-        }
+    val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
+    var open by remember { mutableStateOf(false) }
+    ChildAvatarButton(
+        initial = name.take(1).uppercase(),
+        onClick = { open = true }
+    )
+    if (open) {
+        ChildPickerSheet(
+            state = state,
+            onAddChild = { open = false; onAddChild() },
+            onSelected = onSelected,
+            onDismiss = { open = false }
+        )
     }
 }
 

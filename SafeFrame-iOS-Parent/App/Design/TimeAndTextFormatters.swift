@@ -155,12 +155,6 @@ enum Labels {
     }
 
     static func apps(_ n: Int) -> String { "\(n) app" }
-
-    static let agreementSuggestions = [
-        "Vacsoránál nincs telefon.", "Házi feladat előtt nincs játék.", "Lefekvés előtt egy órával leteszem a telefont.",
-        "Ha valami rossz érzést kelt az interneten, szólok.", "Idegennek nem küldök képet magamról.",
-        "Hétvégén több idő jár, ha kész a lecke."
-    ]
 }
 
 extension AgePreset {

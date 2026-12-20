@@ -117,6 +117,9 @@ private struct ChildMenu: View {
             if model.children.count > 1 {
                 Section("Gyerek") { ChildPicker() }
             }
+            if model.canAddChild {
+                Button("Gyerek hozzáadása", systemImage: "plus") { model.addingChild = true }
+            }
             Button("A gyerek telefonja", systemImage: "iphone.gen3") { model.open(.childPhone) }
             Button("Szinkronizálás most", systemImage: "arrow.triangle.2.circlepath") { Task { await model.syncOnce() } }
         } label: {

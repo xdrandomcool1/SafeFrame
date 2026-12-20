@@ -60,7 +60,12 @@ import com.childsafety.engine.ui.theme.Sf
 private enum class SettingsPage { MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY, PROOF, LEDGER, INTEGRITY }
 
 @Composable
-fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (() -> Unit)?) {
+fun SettingsScreen(
+    state: FamilyState,
+    actions: AppActions,
+    onLeaveParentMode: (() -> Unit)?,
+    onAddChild: (() -> Unit)? = null
+) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
     var restoreCode by remember { mutableStateOf("") } // never into saved state
     val back = { page = SettingsPage.MAIN }
@@ -90,8 +95,13 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
     val digestContext = androidx.compose.ui.platform.LocalContext.current
     var digest by remember { mutableStateOf(DigestStore.isEnabled(digestContext)) }
 
-    Page(title = settingsLabel) {
-        ChildSwitcher(state) // 2.18.0: the child name, phone and removal rows follow the selection
+    val openAddChild = onAddChild ?: { page = SettingsPage.PAIRING }
+    Page(
+        title = settingsLabel,
+        trailing = if (state.role == DeviceRole.PARENT) ({
+            ParentChildAvatarCorner(state, onAddChild = openAddChild, onSelected = actions::refresh)
+        }) else null
+    ) {
         InsetGroup {
             GroupRow(
                 title = stringResource(R.string.settings_child_name),
@@ -110,7 +120,7 @@ fun SettingsScreen(state: FamilyState, actions: AppActions, onLeaveParentMode: (
 
         if (state.role == DeviceRole.PARENT) {
             // 2.18.0: add another child (its own family) or remove the selected one.
-            ChildrenSection(state, onAddChild = { page = SettingsPage.PAIRING })
+            ChildrenSection(state, onAddChild = openAddChild)
         } else InsetGroup {
             GroupRow(
                 title = stringResource(R.string.pairing_row),

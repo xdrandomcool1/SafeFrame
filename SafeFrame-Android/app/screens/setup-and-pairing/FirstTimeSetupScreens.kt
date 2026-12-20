@@ -101,7 +101,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
-import com.childsafety.engine.family.Agreement
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.ui.AppActions
@@ -171,7 +170,6 @@ fun OnboardingFlow(actions: AppActions) {
     var childName by rememberSaveable { mutableStateOf(resume.getString(KEY_ONB_NAME, "").orEmpty()) }
     var recoveryCode by rememberSaveable { mutableStateOf<String?>(null) }
     val permissions by actions.permissions.collectAsStateWithLifecycle()
-    val defaultRules = stringArrayResource(R.array.default_agreement_rules).toList()
     val haptics = rememberHaptics()
 
     // Written on every step change; cleared once setup is done.
@@ -230,8 +228,7 @@ fun OnboardingFlow(actions: AppActions) {
                             FamilyStore.update {
                                 it.copy(
                                     onboarded = true,
-                                    role = DeviceRole.PARENT,
-                                    agreement = if (it.agreement.rules.isEmpty()) Agreement(defaultRules) else it.agreement
+                                    role = DeviceRole.PARENT
                                 )
                             }
                             actions.refresh()
@@ -253,8 +250,7 @@ fun OnboardingFlow(actions: AppActions) {
                             it.copy(
                                 onboarded = true,
                                 role = role ?: DeviceRole.CHILD,
-                                childName = childName.trim(),
-                                agreement = if (it.agreement.rules.isEmpty()) Agreement(defaultRules) else it.agreement
+                                childName = childName.trim()
                             )
                         }
                         actions.refresh()

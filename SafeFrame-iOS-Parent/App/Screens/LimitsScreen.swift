@@ -2,7 +2,7 @@ import SafeFrameParentKit
 import SwiftUI
 
 /// "Korlátok": the daily and weekend limit, bedtime, school time, always-allowed apps, blocked app
-/// types, the age presets and the family agreement. Every change goes out as `limits_update`
+/// types and the age presets. Every change goes out as `limits_update`
 /// (time pickers after the wheel stops) and shows whether the child's phone applied it.
 struct LimitsScreen: View {
     @Environment(AppModel.self) private var model
@@ -116,19 +116,6 @@ struct LimitsScreen: View {
                 SfFooter("Egy koppintás megmutatja, mit állít be; utána bármit átállíthatsz.")
             }
             .sfRows()
-
-            Section {
-                NavigationLink(value: Route.agreement) {
-                    LabeledContent {
-                        Text(agreementStatus(s.agreement)).foregroundStyle(s.agreement.isConfirmedByBoth ? SfPalette.positive : SfPalette.ink2)
-                    } label: {
-                        RowLabel(title: "Családi megállapodás", symbol: "doc.text")
-                    }
-                }
-            } footer: {
-                SfFooter("Közösen leírt szabályok, amelyeket mindketten elfogadtok.")
-            }
-            .sfRows()
         }
         .sfPageBackground()
         .navigationTitle("Korlátok")
@@ -136,12 +123,6 @@ struct LimitsScreen: View {
         .sheet(item: Binding(get: { preset.map(PresetBox.init) }, set: { preset = $0?.preset })) { box in
             PresetSheet(preset: box.preset)
         }
-    }
-
-    private func agreementStatus(_ a: Agreement) -> String {
-        if a.rules.isEmpty { return "Üres" }
-        if a.isConfirmedByBoth { return "Elfogadva" }
-        return "\(a.rules.count) szabály"
     }
 }
 
@@ -281,7 +262,7 @@ private struct PresetSheet: View {
                     FactRow(title: "Letiltva", value: blocked, symbol: "square.stack.3d.up.slash")
                     FactRow(title: "AI-védelem", value: "be, minden app, \(Labels.frequency(preset.frequency).title.lowercased())", symbol: "checkmark.shield")
                 } footer: {
-                    SfFooter("A mindig engedélyezett appokat és a megállapodást nem változtatja meg.")
+                    SfFooter("A mindig engedélyezett appokat nem változtatja meg.")
                 }
                 .listRowBackground(Color.white.opacity(0.06))
             }

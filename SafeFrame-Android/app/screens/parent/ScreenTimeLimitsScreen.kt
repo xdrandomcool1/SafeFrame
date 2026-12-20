@@ -67,12 +67,18 @@ import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.theme.Sf
 
 @Composable
-fun LimitsScreen(state: FamilyState, actions: AppActions) {
+fun LimitsScreen(state: FamilyState, actions: AppActions, onAddChild: () -> Unit = {}) {
     var pickingApps by rememberSaveable { mutableStateOf(false) }
     var aiOpen by rememberSaveable { mutableStateOf(false) }
     if (aiOpen && state.role == DeviceRole.PARENT) {
         BackHandler { aiOpen = false }
-        AiProtectionScreen(state, backLabel = stringResource(R.string.tab_limits), onBack = { aiOpen = false })
+        AiProtectionScreen(
+            state,
+            backLabel = stringResource(R.string.tab_limits),
+            onBack = { aiOpen = false },
+            onAddChild = onAddChild,
+            onChildSelected = actions::refresh
+        )
         return
     }
     if (pickingApps) {
@@ -83,8 +89,12 @@ fun LimitsScreen(state: FamilyState, actions: AppActions) {
     val context = LocalContext.current
     val limits = state.limits
 
-    Page(title = stringResource(R.string.tab_limits)) {
-        ChildSwitcher(state) // 2.18.0: several children
+    Page(
+        title = stringResource(R.string.tab_limits),
+        trailing = if (state.role == DeviceRole.PARENT) ({
+            ParentChildAvatarCorner(state, onAddChild = onAddChild, onSelected = actions::refresh)
+        }) else null
+    ) {
         // 2.17.0: whether the child's phone applied the last change. The permission rows that
         // used to be here live in the child phone's PIN area (ChildAdminScreen).
         ApplyStatusLine(state, RemoteArea.LIMITS)

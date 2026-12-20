@@ -33,7 +33,6 @@
     <!-- Tabs -->
     <string name="tab_today">Ma</string>
     <string name="tab_limits">Korlátok</string>
-    <string name="tab_agreement">Megállapodás</string>
     <string name="tab_settings">Beállítások</string>
     <string name="tab_transparency">Mit lát?</string>
     <string name="tab_transparency_long">Mit lát a SafeFrame?</string>
@@ -52,7 +51,7 @@
     <string name="onb_role_title">Kié ez a telefon?</string>
     <string name="onb_role_body">A beállítás ehhez igazodik. Később módosíthatod.</string>
     <string name="role_child_title">A gyerekem telefonja</string>
-    <string name="role_child_body">Itt működik az AI képernyővédelem, a korlátok, a billentyűzet és a megállapodás.</string>
+    <string name="role_child_body">Itt működik az AI képernyővédelem, a korlátok és a billentyűzet.</string>
     <string name="role_parent_title">Az én telefonom</string>
     <string name="role_parent_body">Szülői nézet. A beállítás végén beolvasod a gyerek telefonján megjelenő QR-kódot.</string>
     <string name="role_child_short">Gyerek telefonja</string>
@@ -171,29 +170,6 @@
     <string name="appcat_productivity">Munka és tanulás</string>
     <string name="appcat_maps">Térkép</string>
 
-    <!-- Agreement -->
-    <string name="agreement_subtitle_parent">Közösen írjátok meg, és mindketten elfogadjátok</string>
-    <string name="agreement_subtitle_child">Ezekben egyeztetek meg. Ha valami nem tetszik, beszéljétek meg.</string>
-    <string name="agreement_rules_header">Szabályok</string>
-    <string name="agreement_rules_footer">Ha módosítasz egy szabályt, mindkettőtöknek újra el kell fogadnia.</string>
-    <string name="agreement_add">Szabály hozzáadása</string>
-    <string name="agreement_edit">Szabály módosítása</string>
-    <string name="agreement_placeholder">Például: Vacsoránál nincs telefon</string>
-    <string name="agreement_status_header">Elfogadás</string>
-    <string name="agreement_parent">Szülő</string>
-    <string name="agreement_child">Gyerek</string>
-    <string name="agreement_confirmed_on">Elfogadta: %1$s</string>
-    <string name="agreement_not_yet">Még nem fogadta el</string>
-    <string name="agreement_confirm_parent">Elfogadom szülőként</string>
-    <string name="agreement_confirm_child">Elfogadom</string>
-    <string name="agreement_both_done">Mindketten elfogadtátok. Bármikor újra leülhettek módosítani.</string>
-    <string-array name="default_agreement_rules">
-        <item>Hétköznap legfeljebb 2 óra a telefonon.</item>
-        <item>Este 9 után a telefon a nappaliban alszik.</item>
-        <item>Ha valaki bánt vagy titkolózást kér, szólok egy felnőttnek.</item>
-        <item>Idegennek nem adom meg a címemet, a sulimat és a telefonszámomat.</item>
-    </string-array>
-
     <!-- Settings -->
     <string name="settings_child_name">A gyerek neve</string>
     <string name="settings_device">Ez a telefon</string>
@@ -211,7 +187,7 @@
     <string name="settings_version">SafeFrame %1$s (%2$d)</string>
     <string name="change_pin_title">PIN-kód módosítása</string>
     <string name="wipe_title">Minden adat törlése?</string>
-    <string name="wipe_body">Törlődik a PIN, a korlátok, a megállapodás és minden jelzés erről a telefonról. Ez nem vonható vissza.</string>
+    <string name="wipe_body">Törlődik a PIN, a korlátok és minden jelzés erről a telefonról. Ez nem vonható vissza.</string>
     <string name="wipe_confirm">Törlés</string>
     <string name="privacy_title">Adatvédelem</string>
     <string name="privacy_subtitle">Röviden, érthetően.</string>
@@ -223,7 +199,7 @@
     </string-array>
     <string-array name="privacy_bodies">
         <item>A tartalom csak ezen a telefonon. Az internetet kizárólag a titkosított családi szinkron használja: téma, időpont, percek, a képernyővédelem beállítása és az appok neve, soha szöveg vagy kép.</item>
-        <item>A beállításokat, a megállapodást, a több időre vonatkozó kéréseket és a jelzéseket (téma, időpont, súlyosság). A PIN-t titkosítva, a telefon biztonsági tárolójában.</item>
+        <item>A beállításokat, a több időre vonatkozó kéréseket és a jelzéseket (téma, időpont, súlyosság). A PIN-t titkosítva, a telefon biztonsági tárolójában.</item>
         <item>Üzeneteket, begépelt szöveget, képernyőképeket, helyadatot. A képernyővédelem a képeket csak a memóriában nézi meg, és azonnal eldobja.</item>
         <item>Beállítások › Minden adat törlése. Ha törlöd az appot, minden adata vele együtt törlődik.</item>
     </string-array>
@@ -310,7 +286,7 @@
     <string name="block_pause_title">Most szünet van</string>
     <string name="block_category_title">Ez az app most nem érhető el</string>
     <string name="block_body">Ha valami fontos, kérj több időt. A szülőd eldönti.</string>
-    <string name="block_category_body">Ezt a fajta appot a megállapodásotok szerint most nem használod.</string>
+    <string name="block_category_body">Ez a fajta app a beállított korlátok szerint most nem használható.</string>
     <string name="block_request_sent">Elküldted a kérést. A szülőd a Szülői módban látja.</string>
     <string name="block_ask">Több időt kérek (%1$s)</string>
     <string name="block_home">Vissza a kezdőképernyőre</string>
@@ -684,15 +660,6 @@
     <string name="guard_warn_limit_text">Ideje befejezni, amit csinálsz. Ha kell, kérhetsz több időt.</string>
     <string name="guard_warn_downtime_title">%1$d perc múlva pihenőidő</string>
     <string name="guard_warn_downtime_text">Utána csak a mindig engedélyezett appok és a telefonhívás működnek.</string>
-    <string name="agreement_suggestions_title">Ötletek</string>
-    <string-array name="agreement_suggestions">
-        <item>Vacsoránál nincs telefon.</item>
-        <item>Házi feladat előtt nincs játék.</item>
-        <item>Lefekvés előtt egy órával leteszem a telefont.</item>
-        <item>Ha valami rossz érzést kelt az interneten, szólok.</item>
-        <item>Idegennek nem küldök képet magamról.</item>
-        <item>Hétvégén több idő jár, ha kész a lecke.</item>
-    </string-array>
     <string name="screen_perf_warmup">Bemelegítés</string>
     <string name="screen_perf_tiles">Csempék</string>
     <string name="screen_perf_tiles_guard">Hővédelem: egy csempével elemez</string>

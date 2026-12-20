@@ -30,7 +30,6 @@
 
     <string name="tab_today">Today</string>
     <string name="tab_limits">Limits</string>
-    <string name="tab_agreement">Agreement</string>
     <string name="tab_settings">Settings</string>
     <string name="tab_transparency">What it sees</string>
     <string name="tab_transparency_long">What does SafeFrame see?</string>
@@ -48,7 +47,7 @@
     <string name="onb_role_title">Whose phone is this?</string>
     <string name="onb_role_body">Setup adapts to this. You can change it later.</string>
     <string name="role_child_title">My child\'s phone</string>
-    <string name="role_child_body">AI screen protection, limits, the keyboard and the agreement work here.</string>
+    <string name="role_child_body">AI screen protection, limits and the keyboard work here.</string>
     <string name="role_parent_title">My phone</string>
     <string name="role_parent_body">Parent view. At the end you scan the QR code shown on your child\'s phone.</string>
     <string name="role_child_short">Child\'s phone</string>
@@ -163,28 +162,6 @@
     <string name="appcat_productivity">Work and study</string>
     <string name="appcat_maps">Maps</string>
 
-    <string name="agreement_subtitle_parent">Write it together, and both of you agree to it</string>
-    <string name="agreement_subtitle_child">This is what you agreed on. If something feels wrong, talk it over.</string>
-    <string name="agreement_rules_header">Rules</string>
-    <string name="agreement_rules_footer">If you change a rule, both of you need to agree again.</string>
-    <string name="agreement_add">Add a rule</string>
-    <string name="agreement_edit">Edit rule</string>
-    <string name="agreement_placeholder">For example: No phones at dinner</string>
-    <string name="agreement_status_header">Agreed</string>
-    <string name="agreement_parent">Parent</string>
-    <string name="agreement_child">Child</string>
-    <string name="agreement_confirmed_on">Agreed on %1$s</string>
-    <string name="agreement_not_yet">Not agreed yet</string>
-    <string name="agreement_confirm_parent">I agree as a parent</string>
-    <string name="agreement_confirm_child">I agree</string>
-    <string name="agreement_both_done">You both agreed. You can sit down and change it any time.</string>
-    <string-array name="default_agreement_rules">
-        <item>On school days, at most 2 hours on the phone.</item>
-        <item>After 9 pm the phone sleeps in the living room.</item>
-        <item>If someone hurts me or asks me to keep a secret, I tell an adult.</item>
-        <item>I don\'t give strangers my address, school or phone number.</item>
-    </string-array>
-
     <string name="settings_child_name">Child\'s name</string>
     <string name="settings_device">This phone</string>
     <string name="settings_protection_header">Protection</string>
@@ -201,7 +178,7 @@
     <string name="settings_version">SafeFrame %1$s (%2$d)</string>
     <string name="change_pin_title">Change PIN</string>
     <string name="wipe_title">Delete all data?</string>
-    <string name="wipe_body">The PIN, limits, agreement and all signals are removed from this phone. This can\'t be undone.</string>
+    <string name="wipe_body">The PIN, limits and all signals are removed from this phone. This can\'t be undone.</string>
     <string name="wipe_confirm">Delete</string>
     <string name="privacy_title">Privacy</string>
     <string name="privacy_subtitle">Short and plain.</string>
@@ -213,7 +190,7 @@
     </string-array>
     <string-array name="privacy_bodies">
         <item>Content only on this phone. The internet is used solely by the encrypted family sync: topic, time, minutes, the screen protection settings and app names, never text or images.</item>
-        <item>Settings, the agreement, requests for more time and signals (topic, time, severity). The PIN is encrypted in the phone\'s secure storage.</item>
+        <item>Settings, requests for more time and signals (topic, time, severity). The PIN is encrypted in the phone\'s secure storage.</item>
         <item>Messages, typed text, screenshots, location. Screen protection looks at images in memory only and drops them right away.</item>
         <item>Settings › Delete all data. Uninstalling the app removes all of its data too.</item>
     </string-array>
@@ -296,7 +273,7 @@
     <string name="block_pause_title">It\'s a break right now</string>
     <string name="block_category_title">This app isn\'t available now</string>
     <string name="block_body">If it\'s important, ask for more time. Your parent decides.</string>
-    <string name="block_category_body">Per your agreement, this kind of app is off for now.</string>
+    <string name="block_category_body">This kind of app is off for now under the current limits.</string>
     <string name="block_request_sent">Request sent. Your parent sees it in Parent mode.</string>
     <string name="block_ask">Ask for more time (%1$s)</string>
     <string name="block_home">Back to Home screen</string>
@@ -668,15 +645,6 @@
     <string name="guard_warn_limit_text">Time to wrap up. You can ask for more time if you need it.</string>
     <string name="guard_warn_downtime_title">Downtime in %1$d minutes</string>
     <string name="guard_warn_downtime_text">After that only always-allowed apps and phone calls work.</string>
-    <string name="agreement_suggestions_title">Ideas</string>
-    <string-array name="agreement_suggestions">
-        <item>No phones at dinner.</item>
-        <item>No games before homework.</item>
-        <item>The phone goes down an hour before bed.</item>
-        <item>If something online feels wrong, I tell someone.</item>
-        <item>I never send photos of myself to strangers.</item>
-        <item>More time at the weekend when homework is done.</item>
-    </string-array>
     <string name="screen_perf_warmup">Warm-up</string>
     <string name="screen_perf_tiles">Tiles</string>
     <string name="screen_perf_tiles_guard">Thermal guard: analysing with one tile</string>

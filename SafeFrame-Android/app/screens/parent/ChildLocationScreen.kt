@@ -54,14 +54,18 @@ import java.util.Locale
  * phone's own maps app.
  */
 @Composable
-fun LocationScreen(state: FamilyState) {
+fun LocationScreen(state: FamilyState, onAddChild: () -> Unit = {}, onChildSelected: () -> Unit = {}) {
     val context = LocalContext.current
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
 
-    Page(title = stringResource(R.string.tab_location)) {
-        ChildSwitcher(state) // 2.18.0: several children
+    Page(
+        title = stringResource(R.string.tab_location),
+        trailing = if (state.role == com.childsafety.engine.family.DeviceRole.PARENT) ({
+            ParentChildAvatarCorner(state, onAddChild = onAddChild, onSelected = onChildSelected)
+        }) else null
+    ) {
         val loc = state.location
         if (loc == null) {
             SurfaceCard(padding = PaddingValues(20.dp)) {

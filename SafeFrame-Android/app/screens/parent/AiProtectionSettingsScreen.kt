@@ -50,7 +50,13 @@ import com.childsafety.engine.ui.theme.Sf
  * end-to-end encrypted (FamilyActions.updateProtection); the child's phone applies it.
  */
 @Composable
-fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit) {
+fun AiProtectionScreen(
+    state: FamilyState,
+    backLabel: String,
+    onBack: () -> Unit,
+    onAddChild: () -> Unit = {},
+    onChildSelected: () -> Unit = {}
+) {
     val p = state.protection
     fun change(transform: (ScreenProtection) -> ScreenProtection) = FamilyActions.updateProtection(transform(state.protection))
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
@@ -67,9 +73,11 @@ fun AiProtectionScreen(state: FamilyState, backLabel: String, onBack: () -> Unit
         title = stringResource(R.string.ai_title),
         subtitle = stringResource(R.string.ai_subtitle),
         backLabel = backLabel,
-        onBack = onBack
+        onBack = onBack,
+        trailing = if (state.role == com.childsafety.engine.family.DeviceRole.PARENT) ({
+            ParentChildAvatarCorner(state, onAddChild = onAddChild, onSelected = onChildSelected)
+        }) else null
     ) {
-        ChildSwitcher(state) // 2.18.0: several children
         // 2.17.0: whether the child's phone has applied the last change, never a guess.
         ApplyStatusLine(state, RemoteArea.PROTECTION)
 

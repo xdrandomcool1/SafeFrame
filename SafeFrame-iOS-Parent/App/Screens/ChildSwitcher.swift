@@ -22,20 +22,25 @@ struct ChildSwitcherMenu: View {
 
     var body: some View {
         Menu {
-            ChildPicker()
+            if model.children.count > 1 {
+                Section("Gyerekek") { ChildPicker() }
+            }
+            if model.canAddChild {
+                Button("Gyerek hozzáadása", systemImage: "plus") { model.addingChild = true }
+            }
         } label: {
             Avatar(name: model.childName, size: 32)
         }
-        .accessibilityLabel("Gyerek váltása, most: \(model.childName)")
+        .accessibilityLabel("Gyerek váltása vagy hozzáadása, most: \(model.childName)")
     }
 }
 
 extension View {
     /// The child switcher in the navigation bar of a tab's first page (not on "Ma", whose child menu
-    /// carries the picker itself).
+    /// carries the picker and add-child action itself).
     func childSwitcher(_ model: AppModel) -> some View {
         toolbar {
-            if model.children.count > 1 {
+            if !model.children.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { ChildSwitcherMenu() }
                     .sharedBackgroundVisibility(.hidden)
             }

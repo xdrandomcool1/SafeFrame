@@ -442,17 +442,6 @@ final class AppModel {
         }
     }
 
-    func updateAgreement(_ a: Agreement) {
-        let t = now
-        mutate { ParentReducer.updateAgreement(a, state: &$0, now: t) }
-    }
-
-    func confirmAgreement() {
-        var a = state.agreement
-        a.parentConfirmedAt = now
-        updateAgreement(a)
-    }
-
     func updateProtection(_ p: ScreenProtection) {
         let t = now
         mutate { ParentReducer.updateProtection(p, state: &$0, now: t) }

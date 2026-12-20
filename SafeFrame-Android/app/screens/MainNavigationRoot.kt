@@ -55,7 +55,6 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.ui.child.ChildTodayScreen
 import com.childsafety.engine.ui.child.TransparencyScreen
 import com.childsafety.engine.ui.onboarding.OnboardingFlow
-import com.childsafety.engine.ui.parent.AgreementScreen
 import com.childsafety.engine.ui.parent.ChildAdminScreen
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
@@ -68,23 +67,22 @@ import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
 
 private enum class Tab(val label: Int) {
-    TODAY(R.string.tab_today), LIMITS(R.string.tab_limits), AGREEMENT(R.string.tab_agreement),
+    TODAY(R.string.tab_today), LIMITS(R.string.tab_limits),
     SETTINGS(R.string.tab_settings), TRANSPARENCY(R.string.tab_transparency), LOCATION(R.string.tab_location);
 
-    /** Figma toolbar glyphs: sun, hourglass, doc, gear, eye. */
+    /** Figma toolbar glyphs: sun, hourglass, gear, eye, pin. */
     val icon: ImageVector
         @Composable get() = when (this) {
             TODAY -> SfIcons.Sun
             LIMITS -> SfIcons.Hourglass
-            AGREEMENT -> SfIcons.Doc
             SETTINGS -> SfIcons.Gear
             TRANSPARENCY -> SfIcons.Eye
             LOCATION -> SfIcons.Pin
         }
 }
 
-private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.AGREEMENT, Tab.SETTINGS)
-private val ChildTabs = listOf(Tab.TODAY, Tab.AGREEMENT, Tab.TRANSPARENCY)
+private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.SETTINGS)
+private val ChildTabs = listOf(Tab.TODAY, Tab.TRANSPARENCY)
 
 /**
  * 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests).
@@ -179,6 +177,7 @@ private fun TabbedApp(
     var selected by rememberSaveable(tabs) { mutableStateOf(tabs.first()) }
     if (selected !in tabs) selected = tabs.first()
     val isParent = tabs === ParentTabs
+    var addingChild by rememberSaveable { mutableStateOf(false) }
 
     val navTarget by PendingNavigation.pending.collectAsStateWithLifecycle()
     LaunchedEffect(navTarget, isParent) {
@@ -205,11 +204,16 @@ private fun TabbedApp(
             }
         }
     }
-    // 3.7.7: a pairing link tapped on a parent phone that already has a child (adding another one)
-    // used to wait unseen; "Ma" opens the pairing page, which takes the invite.
+    // 3.7.7 / 3.7.11: a pairing link tapped on a parent phone opens pairing directly.
     val linkedInvite by PendingInvite.flow.collectAsStateWithLifecycle()
     LaunchedEffect(linkedInvite, isParent) {
-        if (linkedInvite != null && isParent) selected = Tab.TODAY
+        if (linkedInvite != null && isParent) addingChild = true
+    }
+
+    if (addingChild && isParent) {
+        BackHandler { addingChild = false }
+        ParentPairingScreen(onClose = { addingChild = false })
+        return
     }
 
     ScreenBackground(fadeTop = false) {
@@ -234,13 +238,13 @@ private fun TabbedApp(
                     label = "tabs"
                 ) { tab ->
                     Box(Modifier.fillMaxSize()) {
+                        val openAddChild = { addingChild = true }
                         when (tab) {
-                            Tab.TODAY -> if (isParent) TodayScreen(state, actions) else ChildTodayScreen(state, actions, onOpenParentMode)
-                            Tab.LIMITS -> LimitsScreen(state, actions)
-                            Tab.AGREEMENT -> AgreementScreen(state, asParent = isParent)
-                            Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode)
+                            Tab.TODAY -> if (isParent) TodayScreen(state, actions, onAddChild = openAddChild) else ChildTodayScreen(state, actions, onOpenParentMode)
+                            Tab.LIMITS -> LimitsScreen(state, actions, onAddChild = openAddChild)
+                            Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode, onAddChild = openAddChild)
                             Tab.TRANSPARENCY -> TransparencyScreen(state)
-                            Tab.LOCATION -> LocationScreen(state)
+                            Tab.LOCATION -> LocationScreen(state, onAddChild = openAddChild, onChildSelected = actions::refresh)
                         }
                     }
                 }
