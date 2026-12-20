@@ -13,6 +13,7 @@ docs/test-vectors/sos2.json.
 | File | Purpose |
 |---|---|
 | `App/Services/SosLocationSharing.swift` | `CLLocationManager` wrapper: opt-in, foreground-only, one-shot fix per share |
+| `App/Services/SosAlertDedupe.swift` | Pure exact-timestamp SOS alert dedupe with pre-batch and batch-local state; repeat presses always alert |
 | `App/Screens/SosIncidentsScreen.swift` | Incident list (`SosIncidentsScreen`), detail (`SosIncidentDetailScreen`), all SOS UI components and `SosLabels` |
 | `Tests/Sos2UiTests.swift` | App-level tests: labels, notification dedup, optimistic state, free-text cap |
 
@@ -20,7 +21,7 @@ docs/test-vectors/sos2.json.
 
 | File | Change |
 |---|---|
-| `App/ParentAppState.swift` | `AppModel`: `openSosIncidentId`, `sosLocationSharing`, `sosParentAlias`, `myDeviceId`, `sosRespond`, `sosClaimPrimary`, `sosSendChat`, `sosShareLocation`, `sosStopLocationSharing`, `sosIncidentDidResolve`, `openSosIncident`; resolve effect stops sharing + clears notifications |
+| `App/ParentAppState.swift` | `AppModel`: `openSosIncidentId`, `sosLocationSharing`, `sosParentAlias`, `myDeviceId`, `sosRespond`, `sosClaimPrimary`, `sosSendChat`, `sosShareLocation`, `sosStopLocationSharing`, `sosIncidentDidResolve`, `openSosIncident`; resolve effect stops sharing + clears notifications; SOS notification dedupe captures the pre-batch state |
 | `App/Screens/MainTabNavigationScreen.swift` | `Route.sosIncidents` (Today tab); `openSosIncidentId` → opens SOS list |
 | `App/Screens/TodayScreen.swift` | `SosIncidentsCard` + `SosIncidentSummaryLine`: active SOS 2.0 incidents on "Ma" |
 | `App/Services/LocalNotificationsHelper.swift` | SOS 2.0 effects → notifications; legacy signal + `sos_incident` exact-timestamp dedup with pre-batch/batch-local baselines; no chat content in notifications; `clearSosIncident` |
@@ -111,19 +112,22 @@ docs/test-vectors/sos2.json.
 - Reduce Motion / Low Power Mode: `SfEase.arrive` replaced by a 150 ms cross-fade; symbol
   effects are `.nonRepeating`.
 
-## Tests
+## Tests actually run
 
-`Tests/Sos2UiTests.swift` — `Sos2LabelTests`, `Sos2NotificationDedupTests`,
+- `SafeFrameParentKit`: **212/212 Swift tests passed** on the rebased tree.
+- `SosAlertDedupe.swift`: a standalone Swift harness passed **21/21 checks**, covering both dual-send
+  arrival orders, pre-batch and batch-local dedupe, and genuine repeat presses.
+- Full app + widget extension: `xcodegen generate` followed by an unsigned **iOS Simulator Debug
+  build succeeded** with Xcode 27.3. This caught and fixed one app-layer integration error
+  (`SosStatusHeader` now reads `inc.createdBy`). Log: `/tmp/safeframe-4.0-ios-app-build.log`.
+- Changed app files also passed `swiftc -parse` syntax verification.
+
+`Tests/Sos2UiTests.swift` contains `Sos2LabelTests`, `Sos2NotificationDedupTests`,
 `Sos2OptimisticStateTests`, `Sos2FreeTextCapTests`, `Sos2IncidentRowModelTests`,
-`Sos2FreeTextCapabilityGateTests`, `Sos2LocationAuthorizationTests`.
-
-**No test target is feasible without disrupting the project.** `project.yml` defines only the
-`application` and `app-extension` targets; adding a `bundle.unit-test` target is a structural
-change outside the app-layer ownership scope (project.yml edits are limited to location usage
-descriptions/build settings). The test file uses `@testable import SafeFrameParent` and needs a
-test target wiring — coordinator decision. **No tests were executed in this session** (no test
-target, and concurrent Swift builds avoided per coordinator instruction). All changed files pass
-`swiftc -parse` syntax verification.
+`Sos2FreeTextCapabilityGateTests`, `Sos2LocationAuthorizationTests`, and the claim-hardening tests.
+**These app UI tests were not executed:** `project.yml` defines only `application` and
+`app-extension` targets, so the file has no unit-test target. Adding one remains a separate
+coordinator/owner decision; the successful app build is not a substitute for running them.
 
 ## Review fixes (follow-up)
 
@@ -165,9 +169,9 @@ target, and concurrent Swift builds avoided per coordinator instruction). All ch
 
 ## Blockers / notes
 
-- **No app test target exists** in `project.yml`; `Tests/Sos2UiTests.swift` needs a test target
-  wiring (coordinator decision — project.yml edits here were limited to the location usage
-  description per ownership rules). Tests were NOT executed.
+- **No app test target exists** in `project.yml`; `Tests/Sos2UiTests.swift` still needs test-target
+  wiring (coordinator/owner decision). The file was not executed; the executed evidence is the
+  ParentKit suite, the 21-check dedupe harness, syntax checks, and the successful simulator app build.
 - Demo mode (`DemoChild`) does not yet simulate SOS 2.0 incidents; the UI works with optimistic
   local state but the demo child ignores `sos_*` outgoing messages (ParentKit file, not owned).
 - Parent display alias (`sosParentAlias`) is a simple UserDefaults string; no Settings UI was

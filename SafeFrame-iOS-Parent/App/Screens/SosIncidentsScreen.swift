@@ -390,7 +390,7 @@ private struct SosStatusHeader: View {
                 }
             }
             if !inc.isActive, let resolvedBy = inc.resolvedBy {
-                Text("Lezárta: \(resolvedBy == incident.createdBy ? childName : "a család")")
+                Text("Lezárta: \(resolvedBy == inc.createdBy ? childName : "a család")")
                     .font(.footnote)
                     .foregroundStyle(SfPalette.paperMuted)
             }

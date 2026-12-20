@@ -1,9 +1,10 @@
 # SOS 2.0 — Parent Android UI, Notifications & Opt-in Location Sharing (branch 4.0)
 
-Status: implemented on branch `4.0` (base `7a87503`, subsequently rebased only when the coordinator
-confirms a new `origin/main`). Hardened per independent privacy/integration review (findings A–E).
-The integrated Kotlin/Swift checks have run; physical-device and APK installation testing remain
-separate release gates.
+Status: implemented on branch `4.0`, rebased onto `9f218e5` (`v3.7.13`, Android versionCode 106).
+The 4.0 line uses Android `4.0.0` / versionCode `107` and Wear `4.0.0` / `1107`. Hardened per
+independent privacy/integration review (findings A–E). The integrated Kotlin/Swift checks and the
+iOS simulator app build have run; physical-device and APK installation testing remain separate
+release gates.
 
 ## What this adds
 
@@ -105,8 +106,9 @@ response actions, and strictly opt-in parent→child location sharing.
 
 ## Tests
 
-`Sos2ParentRulesTest` (unit, no Android framework) — **written but NOT run** (coordinator builds
-in the centralized verification window):
+`Sos2ParentRulesTest` ran in the centralized post-rebase Gradle verification. The full run was
+**BUILD SUCCESSFUL**: core **275 tests, 0 failures/errors, 3 skipped** and app **645 tests, 0
+failures/errors/skips**. Covered here:
 
 - **Dedupe**: same-timestamp, within-window, outside-window, stale-alert, non-positive timestamps.
 - **Reorder symmetry**: incident-first and legacy-first both dedupe on the exact shared timestamp;
@@ -123,13 +125,13 @@ in the centralized verification window):
 - **Action mapping**: all four responses round-trip; unknown/null → null.
 - **Location rules**: permission matrix, TTL cap, expiresAt cap, all four mayShare gates.
 
-## Tests NOT run
+## Tests NOT run / release gates
 
-- **No Gradle build or unit test run** — per coordinator instruction, all builds wait for the
-  centralized verification window.
-- **No real-device testing** of: background location sharing reliability, notification inline
-  actions on real OEM launchers/lock screens, alarm dedupe timing under real network conditions,
-  permission dialog flow on real devices, Wear OS action rendering.
+- **No physical-device testing** of: foreground/background location sharing reliability, notification
+  inline actions on real OEM launchers/lock screens, alarm dedupe timing under real network conditions,
+  permission dialog flow on real devices, or Wear OS action rendering.
+- The host-side unit tests do not prove real-phone SOS delivery, battery use, thermals, or location
+  accuracy. These require an owner-approved canary before any release claim.
 
 ## Coordinator integration status
 
