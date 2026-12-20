@@ -20,6 +20,19 @@ import kotlin.math.abs
  * once; the ordinary detection then decides again. Boxes can follow the content on a scroll
  * ([shift]) together with the plates.
  *
+ * 4.0.1 (owner's request: a plate that was put down stays there). The model can never look under
+ * our own plate, so every release is a guess, and a wrong one shows the content until the model
+ * finds it again. Releases therefore need better evidence than a timer:
+ *  - a box that followed a *measured* scroll goes back to the ordinary still hold once the scroll
+ *    has ended, instead of being dropped [MOTION_HOLD_MS] after the model last saw it;
+ *  - the ring counts as changed only when at least [RING_CHANGE_SHARE] of it changed (a button or a
+ *    progress bar on one side is not a new picture);
+ *  - a plate whose textured surroundings survive a scene cut unchanged (keyboard, bottom sheet)
+ *    survives it too;
+ *  - a release that turns out wrong (the same spot is found again within [RELAPSE_MS]) doubles the
+ *    next hold there, up to `holdMaxMs`, so the same spot never blinks at a steady rate;
+ *  - a re-detection never shrinks or nudges a plate in place ([steadyBox]).
+ *
  * Optional confirmation ([confirmFrames] = 2, off by default): a new box of a "covered" or torso
  * class under its threshold + [CONFIRM_MARGIN] is masked only when the next analysis finds it
  * again; bare classes are always masked at once.
@@ -49,7 +62,31 @@ class PlateMemory {
          * around the covered spot), the plate stays this long after the model last saw the box,
          * instead of coming down at the first ring change and flashing the video through.
          */
-        const val VIDEO_HOLD_MS = 6_000L
+        const val VIDEO_HOLD_MS = 15_000L
+        /** 4.0.1: no measured shift for this long = the scroll is over, the still hold applies again. */
+        const val SCROLL_SETTLE_MS = 300L
+        /**
+         * 4.0.1: while scrolling, the capture shows our plate a frame or two behind its box. That
+         * long a box is kept although it is not (yet) black under its new place.
+         */
+        const val PLATE_LAG_MS = 250L
+        /**
+         * 4.0.1: share of the comparable ring samples that must differ before the surroundings count
+         * as changed. One whole side is 7 of 24 (29 %), so a change next to one side never counts.
+         */
+        const val RING_CHANGE_SHARE = 0.34f
+        /** 4.0.1: a ring this uniform (max - min luma) proves nothing across a scene cut. */
+        const val RING_MIN_TEXTURE = 24
+        /** 4.0.1: the same spot found again this soon after a release: the release was wrong. */
+        const val RELAPSE_MS = 5_000L
+        /** 4.0.1: first hold against a changed ring after one wrong release; doubles per relapse. */
+        const val RELAPSE_HOLD_MS = 4_000L
+        const val RELAPSE_IOU = 0.30f
+        const val MAX_STRIKES = 5
+        private const val MAX_RELEASED = 16
+        /** 4.0.1: [steadyBox] may cover at most this many times the newly detected box. */
+        const val STEADY_MAX_GROWTH = 1.5f
+        private const val STEADY_EPS = 0.004f
         /** Two ring readings further apart than this are not one continuous motion. */
         const val VIDEO_GAP_MS = 1_000L
         /**
@@ -96,6 +133,54 @@ class PlateMemory {
             }
             return if (n < MIN_RING_SAMPLES) -1f else sum.toFloat() / n
         }
+
+        /** 4.0.1: share of the comparable samples that differ by more than [tolerance]; -1 if too few. */
+        fun ringChangedShare(a: IntArray, b: IntArray, tolerance: Int): Float {
+            var changed = 0
+            var n = 0
+            for (i in 0 until minOf(a.size, b.size)) {
+                if (a[i] < 0 || b[i] < 0) continue
+                if (kotlin.math.abs(a[i] - b[i]) > tolerance) changed++
+                n++
+            }
+            return if (n < MIN_RING_SAMPLES) -1f else changed.toFloat() / n
+        }
+
+        /** 4.0.1: whether a ring has enough structure to be recognised again after a scene cut. */
+        fun ringTextured(a: IntArray): Boolean {
+            var lo = Int.MAX_VALUE
+            var hi = Int.MIN_VALUE
+            var n = 0
+            for (v in a) {
+                if (v < 0) continue
+                if (v < lo) lo = v
+                if (v > hi) hi = v
+                n++
+            }
+            return n >= RING_SAMPLES / 2 && hi - lo >= RING_MIN_TEXTURE
+        }
+
+        /** 4.0.1: [base] doubled once per wrong release, never over [capMs]. */
+        fun grownHold(base: Long, strikes: Int, capMs: Long): Long =
+            minOf(base shl strikes.coerceIn(0, MAX_STRIKES), capMs)
+
+        /**
+         * 4.0.1: where a plate that covers [old] belongs after the model reports [new] for the same
+         * object. Inside the old box: it does not move. Sticking out: both are covered, as long as
+         * that is at most [STEADY_MAX_GROWTH] times the new box; otherwise the object has moved on
+         * and the new box is taken as it is. Never uncovers a part of [new].
+         */
+        fun steadyBox(old: RectF, new: RectF): RectF {
+            if (new.left >= old.left - STEADY_EPS && new.top >= old.top - STEADY_EPS &&
+                new.right <= old.right + STEADY_EPS && new.bottom <= old.bottom + STEADY_EPS
+            ) return old
+            val l = minOf(old.left, new.left)
+            val t = minOf(old.top, new.top)
+            val r = maxOf(old.right, new.right)
+            val b = maxOf(old.bottom, new.bottom)
+            val newArea = (new.right - new.left) * (new.bottom - new.top)
+            return if ((r - l) * (b - t) <= STEADY_MAX_GROWTH * newArea) rect(l, t, r, b) else new
+        }
     }
 
     /**
@@ -130,6 +215,13 @@ class PlateMemory {
         var seenBlack = false
         /** 3.6.2: moved with a scroll since the model last saw it ([MOTION_HOLD_MS] applies). */
         var shifted = false
+        /** 4.0.1: moved, but how far is not known (continuous video, lost scroll): short hold only. */
+        var unsure = false
+        /** 4.0.1: moved by a measured scroll since the last merge; merge stamps [shiftedAt]. */
+        var justShifted = false
+        var shiftedAt = 0L
+        /** 4.0.1: how often the plate here was released wrongly (see [RELAPSE_MS]). */
+        var strikes = 0
         /** 3.6.4: the previous ring reading (frame-to-frame motion, see [VIDEO_HOLD_MS]). */
         val prevRing = IntArray(RING_SAMPLES)
         var prevRingValid = false
@@ -138,7 +230,28 @@ class PlateMemory {
         fun resetMotion() {
             prevRingValid = false
         }
+
+        fun loseTrack() {
+            shifted = true
+            unsure = true
+            ringValid = false
+            hasRingPlate = false
+            resetMotion()
+        }
     }
+
+    /** 4.0.1: a spot whose plate was released; the primitives are reused, nothing is allocated. */
+    private class Released {
+        var used = false
+        var at = 0L
+        var strikes = 0
+        var l = 0f
+        var t = 0f
+        var r = 0f
+        var b = 0f
+    }
+
+    private val released = Array(MAX_RELEASED) { Released() }
 
     private val entries = ArrayList<Entry>(MAX_ENTRIES)
     private val pending = ArrayList<Entry>(MAX_ENTRIES)
@@ -153,6 +266,38 @@ class PlateMemory {
     fun clear() {
         entries.clear()
         pending.clear()
+        forgetReleased()
+    }
+
+    private fun forgetReleased() {
+        for (s in released) s.used = false
+    }
+
+    /** Our plate leaves [e]'s spot on a guess; if the model finds it there again, it was wrong. */
+    private fun rememberRelease(e: Entry, now: Long) {
+        var slot = released[0]
+        for (s in released) {
+            if (!s.used) { slot = s; break }
+            if (s.at < slot.at) slot = s
+        }
+        val b = e.obj.boundingBox
+        slot.used = true
+        slot.at = now
+        slot.strikes = e.strikes
+        slot.l = b.left; slot.t = b.top; slot.r = b.right; slot.b = b.bottom
+    }
+
+    /** Strikes for a new box at [box]: one more than the plate released there a moment ago had. */
+    private fun strikesFor(box: RectF, now: Long): Int {
+        for (s in released) {
+            if (!s.used) continue
+            if (now - s.at > RELAPSE_MS) { s.used = false; continue }
+            if (DetectionMath.iou(s.l, s.t, s.r, s.b, box.left, box.top, box.right, box.bottom) >= RELAPSE_IOU) {
+                s.used = false
+                return (s.strikes + 1).coerceAtMost(MAX_STRIKES)
+            }
+        }
+        return 0
     }
 
     /**
@@ -177,8 +322,19 @@ class PlateMemory {
      */
     @Synchronized
     fun markMoved() {
-        for (e in entries) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false; e.resetMotion() }
-        for (e in pending) { e.shifted = true; e.ringValid = false; e.hasRingPlate = false; e.resetMotion() }
+        for (e in entries) e.loseTrack()
+        for (e in pending) e.loseTrack()
+    }
+
+    /**
+     * 4.0.1: a screen-wide change in the middle of a scroll that could not be measured. Boxes that
+     * were following the scroll no longer know where they are, so they fall back to the short
+     * [MOTION_HOLD_MS]; a box that never moved is still judged by its own ring.
+     */
+    @Synchronized
+    fun scrollLost() {
+        for (e in entries) if (e.shifted) e.loseTrack()
+        for (e in pending) if (e.shifted) e.loseTrack()
     }
 
     /** The content moved by [dy] (share of the frame height, positive = down). */
@@ -199,10 +355,12 @@ class PlateMemory {
                 e.ringValid = false
                 e.hasRingPlate = false
                 e.shifted = true
+                e.justShifted = true
                 e.resetMotion()
             }
             listIndex++
         }
+        for (s in released) if (s.used) { s.t += dy; s.b += dy }
     }
 
     /**
@@ -228,8 +386,14 @@ class PlateMemory {
         blackShare: (RectF) -> Float
     ): List<DetectedObject> {
         if (sceneCut) {
-            entries.clear()
+            // 4.0.1: what is provably the same spot in the new scene stays under its plate.
+            var c = entries.size - 1
+            while (c >= 0) {
+                if (!survivesCut(entries[c], ring, plateLookup, ringTolerance, blackShare)) entries.removeAt(c)
+                c--
+            }
             pending.clear()
+            forgetReleased()
         }
         // The common case on a clean screen: nothing to remember, nothing to hold.
         if (detected.isEmpty() && entries.isEmpty() && pending.isEmpty()) return detected
@@ -241,7 +405,10 @@ class PlateMemory {
             val i = best(entries, d.boundingBox)
             if (i >= 0) {
                 matched[i] = true
-                entries[i].obj = d
+                // 4.0.1: in place the plate only grows ([steadyBox]); after a scroll the fresh box
+                // is the better position.
+                val kept = if (entries[i].shifted) d else steady(entries[i].obj, d)
+                entries[i].obj = kept
                 entries[i].confirmedAt = now
                 // Seen by the model, so not (yet) under a plate: the ring is taken again on the
                 // first analysis that has to hold it.
@@ -249,8 +416,10 @@ class PlateMemory {
                 entries[i].hasRingPlate = false
                 entries[i].seenBlack = false
                 entries[i].shifted = false
+                entries[i].unsure = false
+                entries[i].justShifted = false
                 entries[i].resetMotion()
-                out.add(d)
+                out.add(kept)
                 continue
             }
             if (confirmFrames >= 2 && needsConfirmation(d)) {
@@ -264,7 +433,7 @@ class PlateMemory {
             }
             out.add(d)
             if (entries.size < MAX_ENTRIES) {
-                entries.add(Entry(d, now))
+                entries.add(Entry(d, now).also { it.strikes = strikesFor(d.boundingBox, now) })
                 matched[entries.size - 1] = true
             }
         }
@@ -282,14 +451,25 @@ class PlateMemory {
         while (k >= 0) {
             val e = entries[k]
             if (!matched[k]) {
+                if (e.justShifted) {
+                    e.justShifted = false
+                    e.shiftedAt = now
+                }
+                // 4.0.1: the measured scroll is over: an ordinary box at its new place again, with
+                // a fresh ring baseline.
+                if (e.shifted && !e.unsure && now - e.shiftedAt >= SCROLL_SETTLE_MS) e.shifted = false
                 if (e.shifted) {
                     // 3.6.2 / 3.6.3: moved boxes (scroll or continuous video motion) ignore the
-                    // changing ring around the plate, never extend confirmedAt, and hold only while
-                    // covered by our black plate up to MOTION_HOLD_MS.
-                    if (now - e.confirmedAt < MOTION_HOLD_MS && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK) {
-                        e.seenBlack = true
+                    // changing ring around the plate and never extend confirmedAt. Where the box is
+                    // not known for sure the hold is short; after a measured scroll it is.
+                    val limit = if (e.unsure) grownHold(MOTION_HOLD_MS, e.strikes, holdMaxMs) else holdMaxMs
+                    val black = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
+                    if (black) e.seenBlack = true
+                    val plateLags = !e.unsure && now - e.shiftedAt < PLATE_LAG_MS
+                    if (now - e.confirmedAt < limit && (black || plateLags)) {
                         out.add(e.obj)
                     } else {
+                        if (black) rememberRelease(e, now)
                         entries.removeAt(k)
                     }
                 } else {
@@ -302,11 +482,19 @@ class PlateMemory {
                             out.add(e.obj)
                         } else if (ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
                             out.add(e.obj)
-                        } else if (ringState == RING_MOVING && now - e.confirmedAt < minOf(VIDEO_HOLD_MS, holdMaxMs)) {
+                        } else if (ringState == RING_MOVING &&
+                            now - e.confirmedAt < grownHold(VIDEO_HOLD_MS, e.strikes, holdMaxMs)
+                        ) {
                             // 3.6.4: the content around the plate keeps moving in place (a video):
                             // hold instead of flashing it through; never extends confirmedAt.
                             out.add(e.obj)
+                        } else if (ringState == RING_CHANGED && e.strikes > 0 &&
+                            now - e.confirmedAt < grownHold(RELAPSE_HOLD_MS, e.strikes - 1, holdMaxMs)
+                        ) {
+                            // 4.0.1: letting go here was wrong a moment ago; not at once again.
+                            out.add(e.obj)
                         } else {
+                            rememberRelease(e, now)
                             entries.removeAt(k)
                         }
                     } else if (!e.seenBlack && now - e.confirmedAt in 1 until APPEAR_GRACE_MS) {
@@ -321,12 +509,37 @@ class PlateMemory {
         return out
     }
 
+    /** [d] at the steady position of [old]; no copy when nothing would change. */
+    private fun steady(old: DetectedObject, d: DetectedObject): DetectedObject {
+        val box = steadyBox(old.boundingBox, d.boundingBox)
+        if (box === d.boundingBox) return d
+        if (box === old.boundingBox && old.confidence >= d.confidence) return old
+        return d.copy(boundingBox = box)
+    }
+
+    /**
+     * 4.0.1: whether [e] is the same covered spot after a scene cut: our plate is still over it, has
+     * not moved, and the ring around it has enough structure to be recognised and is unchanged.
+     */
+    private fun survivesCut(
+        e: Entry, ring: RingSampler?, plateLookup: PlateLookup?, tolerance: Int, blackShare: (RectF) -> Float
+    ): Boolean {
+        if (ring == null || !e.ringValid || e.shifted || !ringTextured(e.ring)) return false
+        if (blackShare(shrink(e.obj.boundingBox)) < MIN_BLACK) return false
+        if (plateLookup != null && e.hasRingPlate &&
+            (!plateLookup.rectOf(e.obj.boundingBox, curPlate) || plateResizedOrMoved(e, curPlate))
+        ) return false
+        if (!ring.sample(e.obj.boundingBox, ringNow)) return false
+        return ringDistance(e.ring, ringNow) in 0f..tolerance.toFloat() &&
+            ringChangedShare(e.ring, ringNow, tolerance) in 0f..RING_CHANGE_SHARE
+    }
+
     /**
      * Checks the ring around [e]'s plate:
      * - [RING_VERIFIED_STILL]: the ring was sampled and matches the stored signature within [tolerance]
      *   (direct proof the surrounding content has not moved).
-     * - [RING_INCONCLUSIVE]: no ring sampler, first capture, plate resized/settled, no plate, or too
-     *   few readable samples (fall back to the black check bounded by `holdMaxMs`).
+     * - [RING_INCONCLUSIVE]: no ring sampler, first capture, plate resized/settled, no plate, only a
+     *   small part of the ring changed (4.0.1), or too few readable samples (fall back to the black check bounded by `holdMaxMs`).
      * - [RING_MOVING] (3.6.4, only when [videoOk]): changed against the baseline, but also against
      *   the previous reading, so it is still moving (or this is the first reading after a long gap):
      *   a video playing in place -> hold up to [VIDEO_HOLD_MS]. A ring that changed and then stopped
@@ -369,6 +582,12 @@ class PlateMemory {
         val state = when {
             d < 0f -> RING_INCONCLUSIVE
             d <= tolerance -> RING_VERIFIED_STILL
+            // 4.0.1: most of the ring is untouched, so the covered picture is the same one. Once the
+            // changed part stands still it becomes part of the baseline.
+            ringChangedShare(e.ring, ringNow, tolerance) < RING_CHANGE_SHARE -> {
+                if (step in 0f..tolerance.toFloat()) System.arraycopy(ringNow, 0, e.ring, 0, RING_SAMPLES)
+                RING_INCONCLUSIVE
+            }
             !videoOk -> RING_CHANGED
             // Still moving, or the first reading after a gap: one more look decides.
             step > tolerance || step < 0f -> RING_MOVING

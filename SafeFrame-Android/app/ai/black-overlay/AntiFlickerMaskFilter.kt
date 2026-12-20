@@ -10,7 +10,12 @@ import com.childsafety.engine.policy.ResolvedMaskRegion
 class DebounceFilter(
     private var persistenceMs: Long = 400L // 3.5.7: bridges dropouts without sticking stale plates after scroll
 ) {
-    data class ActiveMaskEntry(
+    /**
+     * Identity, not value, equality (4.0.1): entries sit in a hash set while their region is
+     * rewritten. As a data class a matched entry changed its hash, was no longer found in the set,
+     * and a second detection could take the same entry, so one of the two plates vanished.
+     */
+    class ActiveMaskEntry(
         var region: ResolvedMaskRegion,
         var lastSeenTimestamp: Long
     )
@@ -48,7 +53,7 @@ class DebounceFilter(
                 (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
             }
             if (activeEntries.isEmpty()) return emptyList()
-            return activeEntries.map { it.region }
+            return activeEntries.map { heldCopy(it.region) }
         }
 
         val unmatchedIncoming = incomingRegions.toMutableList()
@@ -129,8 +134,12 @@ class DebounceFilter(
             (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
         }
 
-        return activeEntries.map { it.region }
+        return activeEntries.map { if (it in matchedEntries) it.region else heldCopy(it.region) }
     }
+
+    /** 4.0.1: a region this filter only bridges is marked, so the overlay knows it was not seen. */
+    private fun heldCopy(region: ResolvedMaskRegion): ResolvedMaskRegion =
+        if (region.held) region else region.copy(held = true)
 
     @Synchronized
     fun clear() {

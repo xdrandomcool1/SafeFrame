@@ -21,7 +21,13 @@ data class ResolvedMaskRegion(
     /** Skin share in that detection's box (SkinTone.ratio); -1 when colour could not decide. */
     val skin: Float = -1f,
     /** The score that detection needed (class threshold + size rule); -1 unknown. */
-    val threshold: Float = -1f
+    val threshold: Float = -1f,
+    /**
+     * 4.0.1: kept only by an anti-flicker grace (the debounce filter or the policy latch), not by
+     * the last analysis. The overlay lets such a plate run out on a timer; a plate the last
+     * analysis did confirm stays up until a newer analysis says otherwise.
+     */
+    val held: Boolean = false
 )
 
 /**

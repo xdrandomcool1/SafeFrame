@@ -110,10 +110,12 @@ class ScrollAndVideoMotionTest {
         assertEquals(1, m.merge(emptyList(), 1_000, sceneCut = false, blackShare = black).size)
         m.markMoved()
         assertEquals(0, m.merge(emptyList(), PlateMemory.MOTION_HOLD_MS, sceneCut = false, blackShare = black).size)
-        // Moved, but no plate over the new place: not held.
-        m.merge(listOf(det(0.4f, 0.5f)), 5_000, sceneCut = false, blackShare = black)
+        // Moved, but no plate over the new place: held only while the plate may still be on its way
+        // there (4.0.1), then not.
+        m.merge(listOf(det(0.4f, 0.5f)), 10_000, sceneCut = false, blackShare = black)
         m.shift(-0.1f)
-        assertEquals(0, m.merge(emptyList(), 5_100, sceneCut = false, blackShare = { 0f }).size)
+        assertEquals(1, m.merge(emptyList(), 10_100, sceneCut = false, blackShare = { 0f }).size)
+        assertEquals(0, m.merge(emptyList(), 10_100 + PlateMemory.PLATE_LAG_MS, sceneCut = false, blackShare = { 0f }).size)
     }
 
     @Test

@@ -19,8 +19,9 @@ import com.childsafety.engine.telemetry.FalseMask
 import kotlin.math.abs
 
 /**
- * Solid black privacy mask overlay plate.
- * 100% opaque, zero transparency, strictly a pitch-black solid rectangle completely blocking unwanted content.
+ * Privacy mask overlay plate: 100% opaque, zero transparency, a solid rectangle completely blocking
+ * unwanted content. Since 4.0.1 it is a night sky with a sleeping moon ([PlateArt]) instead of plain
+ * black; it must stay near-black to the capture, see there.
  *
  * 2.8.0: a long press opens a small bubble on the plate itself (no extra window) with what was
  * hidden ("BREAST · 62%"), a "Mozgatás" drag handle and "Ez téves" for a wrong mask. The plate
@@ -41,9 +42,9 @@ class MaskPlateView(context: Context) : View(context) {
     var onDragEnd: (() -> Unit)? = null
 
     init {
-        // 100% solid black background at the View level: the background is the only fill,
-        // so onDraw is skipped entirely (one opaque pass per plate instead of three).
-        setBackgroundColor(Color.BLACK)
+        // 100% solid background at the View level. A plate too small for the drawing skips onDraw
+        // entirely (one opaque pass); the others draw once per size change, nothing is animated.
+        setBackgroundColor(PlateArt.NIGHT)
         setWillNotDraw(true)
         alpha = 1.0f
         OverlayDebug.register(this)
@@ -68,18 +69,9 @@ class MaskPlateView(context: Context) : View(context) {
         }.also { labelPaintValue = it }
     private var label: String? = null
 
-    // 2.7.0: a quiet "SafeFrame" in dark gray on plates big enough for it, so the child knows what
-    // covers the picture (and that it is not a broken app). Near black, so the plate stays a plate.
-    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0x2E, 0x2E, 0x33)
-        textSize = 11f * resources.displayMetrics.scaledDensity
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.CENTER
-        letterSpacing = 0.08f
-    }
-    private var markFontMetrics: Paint.FontMetrics? = null
-    private val markText = context.getString(R.string.app_name)
-    private var showMark = false
+    // 4.0.1: the sleeping moon, with "SafeFrame vigyáz rád" where it fits, so the child knows what
+    // covers the picture (and that it is not a broken app). Replaces the gray 2.7.0 "SafeFrame".
+    private val art = PlateArt(context)
 
     // 2.8.0 (idea 108): a plate that covers most of the screen carries a coral line on its top
     // edge, so the child can tell it is SafeFrame and not a broken app. Static, no animation.
@@ -178,21 +170,18 @@ class MaskPlateView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val mark = w >= MARK_MIN_WIDTH_DP * density && h >= MARK_MIN_HEIGHT_DP * density
+        art.layout(w, h)
         val metrics = resources.displayMetrics
         val screenArea = metrics.widthPixels.toLong() * metrics.heightPixels
         val large = screenArea > 0 && w.toLong() * h * 100 >= screenArea * LARGE_PLATE_PERCENT
-        if (mark != showMark || large != showCoral) {
-            showMark = mark
-            showCoral = large
-            updateWillNotDraw()
-            invalidate()
-        }
+        showCoral = large
+        updateWillNotDraw()
+        invalidate()
         if (sheetVisible && !layoutSheet()) hideSheet()
     }
 
     private fun updateWillNotDraw() {
-        setWillNotDraw(label == null && !showMark && !showCoral && !sheetVisible)
+        setWillNotDraw(label == null && art.tier == PlateArt.PLAIN && !showCoral && !sheetVisible)
     }
 
     /**
@@ -232,9 +221,8 @@ class MaskPlateView(context: Context) : View(context) {
             val text = label
             if (text != null) {
                 canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
-            } else if (showMark) {
-                val fm = markFontMetrics ?: markPaint.fontMetrics.also { markFontMetrics = it }
-                canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
+            } else {
+                art.draw(canvas)
             }
         }
         if (showCoral) {
@@ -407,9 +395,6 @@ class MaskPlateView(context: Context) : View(context) {
     }
 
     private companion object {
-        const val MARK_MIN_WIDTH_DP = 140
-        const val MARK_MIN_HEIGHT_DP = 56
-
         /** 2.8.0: a plate over this share of the screen gets the coral line (idea 108). */
         const val LARGE_PLATE_PERCENT = 40L
         const val CORAL_HEIGHT_DP = 2f

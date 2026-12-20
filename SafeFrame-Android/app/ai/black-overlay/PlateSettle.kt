@@ -36,6 +36,17 @@ object PlateSettle {
     fun expireNow(sceneCut: Boolean, nowMs: Long, lastSeenMs: Long, expiryMs: Long): Boolean =
         sceneCut || nowMs - lastSeenMs > expiryMs
 
+    /**
+     * 4.0.1: whether the expiry timer may remove a plate. The capture delivers no frame while the
+     * screen stands still, so "no update for [expiryMs]" proves nothing: until 4.0.0 that alone took
+     * the plate down about 0.4 s after the last frame, the content showed, the redraw produced a
+     * frame, the model found it again and the plate came back, over and over. A [live] plate (the
+     * last analysis confirmed its box) therefore has no timer; only a plate the last analysis no
+     * longer reported, or that is merely bridged by a grace, runs out.
+     */
+    fun timerExpires(live: Boolean, nowMs: Long, lastSeenMs: Long, expiryMs: Long): Boolean =
+        !live && nowMs - lastSeenMs > expiryMs
+
     /** Delay until the next expiry sweep, including the scheduler extra; never negative. */
     fun expiryDelayMs(nowMs: Long, lastSeenMs: Long, expiryMs: Long, scheduleExtraMs: Long): Long =
         (lastSeenMs + expiryMs + scheduleExtraMs - nowMs).coerceAtLeast(0L)

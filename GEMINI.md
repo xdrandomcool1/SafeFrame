@@ -876,7 +876,7 @@ rule, model, frame-rate or wire change.
   (`prevRing`, the 24 luma samples just outside the plate at `RING_GAP` = 1.2 % of the frame) besides
   the baseline. `checkRing` returns `RING_MOVING` when the ring differs from the baseline **and**
   from the previous reading (or the previous one is older than `VIDEO_GAP_MS`, 1 s): the plate is
-  held up to `VIDEO_HOLD_MS` (6 s, capped by `holdMaxMs`) after the model last saw the box, never
+  held up to `VIDEO_HOLD_MS` (15 s since 4.0.1, §43; 6 s before, capped by `holdMaxMs`) after the model last saw the box, never
   extending `confirmedAt`. Changed against the baseline but not against the previous reading = the
   content was replaced and stopped (carousel swap, page change) -> `RING_CHANGED`, released, one
   analysis later than before. Back at the baseline -> the ordinary still hold.
@@ -1091,3 +1091,28 @@ unchanged.
 - **iOS:** `Widgets/Extension` (WidgetKit, ActivityKit, App Intents), `Widgets/Shared`, snapshot built
   by `WidgetSnapshotBuilder` in the kit and written by `App/Services/WidgetBridge.swift` to the App
   Group. No App Group: everything but the widgets works.
+
+## 43. Plates that stay put, friendly plate (v4.0.1)
+
+Owner's request (2026-12-20). `versionCode 108` (Wear `1108`). Full list and limits:
+docs/changelogs/android/v4.0.1.md. No model, threshold, skin rule, wire or relay change.
+
+- **No timer on a confirmed plate.** A still screen delivers no capture frames, so a plate must never
+  run out just because no update came. `PlateSettle.timerExpires` applies only to plates that are not
+  `live`: the last analysis dropped them, or a grace merely bridges them (`ResolvedMaskRegion.held`).
+  An update without a successful look (`updateMasks(confirmed = false)`) does not confirm a plate.
+- **`PlateMemory`:** after a measured scroll a box returns to the still hold at its new place
+  (`SCROLL_SETTLE_MS` 300); a scroll that could not be followed calls `scrollLost()` and keeps the
+  1.5 s limit. The ring counts as changed from `RING_CHANGE_SHARE` (34 %). A textured, unchanged ring
+  survives a scene cut (`survivesCut`). Video hold 15 s; letting go wrongly (content back within
+  `RELAPSE_MS` 5 s) doubles the next hold there, up to `holdMaxMs`. In place a plate only grows, at
+  most `STEADY_MAX_GROWTH` (1.5) times the new box.
+- **`DebounceFilter` entries are plain classes**, not `data class`: they are mutable and live in a
+  hash set, so they need identity equality.
+- **`PlateArt`:** night-blue plate, sleeping moon with a nightcap from 60 dp, one star from 22 dp,
+  plain below; static. The plate must stay near-black: `PlateMemory` recognises it by at least 55 %
+  of the samples having luma <= `PLATE_LUMA` (16), in Kotlin and in Rust. Light colours only as thin
+  lines and dots, and nothing skin-coloured (no sand, yellow or terracotta), or the memory drops the
+  plate, or the model may look at our own drawing.
+- **Tests:** `SteadyPlateTest` (JVM), `PlateArtRenderTest` (device: dark share at 121 sizes, opaque,
+  5 s without updates, the real model masks nothing on the drawing).

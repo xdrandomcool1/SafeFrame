@@ -41,6 +41,8 @@ class SafetyCascadeEngine(
     private val scrollMotion = ScrollMotion()
     /** 3.6.2: when the last measured scroll happened and which way (for the incoming edge). */
     private var lastTranslationAtMs = 0L
+    /** 4.0.1: the last measured shift on a broad frame (a scroll's slow end is timed from here). */
+    private var lastBroadTranslationAtMs = 0L
     private var lastTranslationDy = 0f
     /** 3.6.2: the last analysed frame that was a scene cut without a measured scroll. */
     private var lastHardCutAtMs = 0L
@@ -140,6 +142,13 @@ class SafetyCascadeEngine(
          * vertical scroll (shorter than [SCROLL_HOLD_MS] so stillness/videos sweep all 3 big squares).
          */
         const val INCOMING_EDGE_HOLD_MS = 400L
+
+        /**
+         * 4.0.1: how long after the last broad measured shift a smaller one still counts as the end
+         * of that scroll. Not extended by the tail itself, so a small panning video that starts
+         * later never slides the boxes.
+         */
+        const val SCROLL_TAIL_MS = 400L
 
         /**
          * 3.6.3: small video movements (even below ChangeDetector.skipThreshold) that cover at
@@ -321,6 +330,7 @@ class SafetyCascadeEngine(
         motionLatch.reset()
         scrollMotion.reset()
         lastTranslationAtMs = 0L
+        lastBroadTranslationAtMs = 0L
         lastTranslationDy = 0f
         lastHardCutAtMs = 0L
         spatialDetector.incomingEdge = -1
@@ -375,7 +385,11 @@ class SafetyCascadeEngine(
             scrollMotion.reset()
         } else if (changeDetector.lastChangedShare > 0f) {
             val measured = scrollMotion.measure(frameBitmap, nowMs, plateRegions)
-            if (measured && changeDetector.lastFrameBroadScroll) {
+            val broad = changeDetector.lastFrameBroadScroll
+            if (measured && broad) lastBroadTranslationAtMs = nowMs
+            // 4.0.1: the last, slow rows of a scroll are no longer "broad", but the boxes must still
+            // follow them: the plates stay where the scroll ends (PlateMemory).
+            if (measured && (broad || nowMs - lastBroadTranslationAtMs < SCROLL_TAIL_MS)) {
                 translationDy = scrollMotion.lastDy
                 velocityPerMs = scrollMotion.velocityPerMs
                 lastTranslationAtMs = nowMs
@@ -478,6 +492,10 @@ class SafetyCascadeEngine(
         // video playing around the covered spot and holds its plate up to VIDEO_HOLD_MS.
         if (continuousCut || (motionLatch.continuousBroad && !hardCut && !translated)) {
             memory.markMoved()
+        } else if (motionOn && !translated && changeDetector.lastFrameBroadScroll) {
+            // 4.0.1: boxes following a scroll lost their position on this frame; only they fall back
+            // to the short hold. After a fully measured scroll they stay (PlateMemory class doc).
+            memory.scrollLost()
         }
         val videoOk = motionOn && !translated && !sceneCut &&
             !changeDetector.lastFrameBroadScroll && !motionLatch.continuousBroad

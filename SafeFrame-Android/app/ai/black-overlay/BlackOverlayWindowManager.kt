@@ -85,7 +85,10 @@ class SafetyOverlayManager(private val context: Context) {
     private var expiryArmed = false
     private var expiryDueAtMs = Long.MAX_VALUE
 
-    /** 3.5.7: guarantees unmatched plates expire on schedule even if VirtualDisplay stops emitting frames. */
+    /**
+     * 3.5.7: guarantees unmatched plates expire on schedule even if VirtualDisplay stops emitting
+     * frames. 4.0.1: only those; a confirmed plate on a still screen stays (PlateSettle.timerExpires).
+     */
     private val expiryCleanup = Runnable {
         expiryArmed = false
         expiryDueAtMs = Long.MAX_VALUE
@@ -107,8 +110,24 @@ class SafetyOverlayManager(private val context: Context) {
         /** Set when the child let go of a dragged plate: the next frame puts it straight back. */
         var snapNext: Boolean = false,
         /** 3.6.0: until then the plate may grow but not shrink (new plates are being added). */
-        var holdShrinkUntilMs: Long = 0L
-    )
+        var holdShrinkUntilMs: Long = 0L,
+        /** 4.0.1: the last applied analysis confirmed this box ([PlateSettle.timerExpires]). */
+        var live: Boolean = true
+    ) {
+        fun seen(mask: ResolvedMaskRegion, now: Long) {
+            lastSeenMs = now
+            live = !mask.held
+            targetBounds = mask.screenBounds
+            plate.setRegion(mask)
+        }
+
+        /** Not in this update: the expiry window starts at the first miss, not at the last frame. */
+        fun missed(now: Long) {
+            if (!live) return
+            live = false
+            lastSeenMs = now
+        }
+    }
 
     private val trackedPlates = mutableListOf<TrackedPlate>()
     private var fullScreenBlockView: FullScreenBlockView? = null
@@ -333,7 +352,9 @@ class SafetyOverlayManager(private val context: Context) {
         blockTitle: String? = null,
         blockSubtitle: String? = null,
         blockInstruction: String? = null,
-        sceneCut: Boolean = false
+        sceneCut: Boolean = false,
+        /** 4.0.1: false when [rawMasks] are only latched by the policy (nothing detected any more). */
+        confirmed: Boolean = true
     ) {
         if (!isAttached || !canDrawOverlaysCached()) return
 
@@ -351,7 +372,7 @@ class SafetyOverlayManager(private val context: Context) {
             !handoff.hasPendingOrApplying()
         ) return
 
-        offeredUpdate.masks = smoothedMasks
+        offeredUpdate.masks = if (confirmed) smoothedMasks else smoothedMasks.map { if (it.held) it else it.copy(held = true) }
         offeredUpdate.fullScreen = isFullScreenBlocked
         offeredUpdate.title = blockTitle
         offeredUpdate.subtitle = blockSubtitle
@@ -381,12 +402,17 @@ class SafetyOverlayManager(private val context: Context) {
             cancelExpiryCleanup()
             return
         }
+        // Only plates the last analysis did not confirm have a deadline (PlateSettle.timerExpires).
         var earliestLastSeenMs = Long.MAX_VALUE
         var index = 0
         while (index < trackedPlates.size) {
-            val lastSeenMs = trackedPlates[index].lastSeenMs
-            if (lastSeenMs < earliestLastSeenMs) earliestLastSeenMs = lastSeenMs
+            val tp = trackedPlates[index]
+            if (!tp.live && tp.lastSeenMs < earliestLastSeenMs) earliestLastSeenMs = tp.lastSeenMs
             index++
+        }
+        if (earliestLastSeenMs == Long.MAX_VALUE) {
+            cancelExpiryCleanup()
+            return
         }
         val dueAtMs = earliestLastSeenMs + PLATE_EXPIRY_MS + PLATE_EXPIRY_SCHEDULE_EXTRA_MS
         if (!PlateSettle.shouldArmExpiry(expiryArmed, expiryDueAtMs, dueAtMs)) return
@@ -459,6 +485,7 @@ class SafetyOverlayManager(private val context: Context) {
             val it = trackedPlates.iterator()
             while (it.hasNext()) {
                 val tp = it.next()
+                tp.missed(now)
                 if (PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
                     (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                     it.remove()
@@ -512,9 +539,7 @@ class SafetyOverlayManager(private val context: Context) {
             if (bestPlate != null && bestMaskIdx >= 0) {
                 val mask = unmatchedIncoming.removeAt(bestMaskIdx)
                 matchedPlates.add(bestPlate)
-                bestPlate.lastSeenMs = now
-                bestPlate.targetBounds = mask.screenBounds
-                bestPlate.plate.setRegion(mask)
+                bestPlate.seen(mask, now)
             } else {
                 break
             }
@@ -574,7 +599,8 @@ class SafetyOverlayManager(private val context: Context) {
                 stableWidth = initialW,
                 stableHeight = initialH,
                 stableX = initialX,
-                stableY = initialY
+                stableY = initialY,
+                live = !newMask.held
             )
             setupPlateListeners(tp)
 
@@ -593,7 +619,9 @@ class SafetyOverlayManager(private val context: Context) {
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates && PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
+            if (tp in matchedPlates) continue
+            tp.missed(now)
+            if (PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
                 (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                 it.remove()
             }
@@ -641,11 +669,7 @@ class SafetyOverlayManager(private val context: Context) {
         }
 
         for (i in masks.indices) {
-            val tp = trackedPlates[i]
-            val mask = masks[i]
-            tp.lastSeenMs = now
-            tp.targetBounds = mask.screenBounds
-            tp.plate.setRegion(mask)
+            trackedPlates[i].seen(masks[i], now)
         }
         // EMA may still be settling towards an unchanged target; layoutPlates remains authoritative.
         layoutPlates(now, screenW, screenH)
@@ -730,7 +754,7 @@ class SafetyOverlayManager(private val context: Context) {
         }
     }
 
-    /** 3.5.7: main-thread sweep that removes expired plates even on a completely still screen. */
+    /** 3.5.7: main-thread sweep that removes plates the last analysis dropped, even on a still screen. */
     private fun expireStalePlatesOnMainThread() {
         if (trackedPlates.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -738,7 +762,7 @@ class SafetyOverlayManager(private val context: Context) {
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (now - tp.lastSeenMs > PLATE_EXPIRY_MS) {
+            if (PlateSettle.timerExpires(tp.live, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
                 (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
                 it.remove()
             }

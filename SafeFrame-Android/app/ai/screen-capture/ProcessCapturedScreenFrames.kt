@@ -719,7 +719,10 @@ class ScreenFrameProcessor(
             blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle,
             // 3.6.0: a mode refinement (scroll / local motion settled) is the same scene; passing
             // it as a scene cut removed every plate missed on that one frame at once (flicker).
-            sceneCut = PlateSettle.overlaySceneCut(cascadeResult.sceneCut, cascadeResult.modeRefined)
+            sceneCut = PlateSettle.overlaySceneCut(cascadeResult.sceneCut, cascadeResult.modeRefined),
+            // 4.0.1: regions without a detection are the policy's grace latch and may run out on the
+            // overlay's timer; a failed run keeps its plates (fail closed).
+            confirmed = cascadeResult.inferenceFailed || cascadeResult.detections.isNotEmpty()
         )
         // 3.4.0 (#2): policy + overlay update on the lane, for analysed frames only.
         if (!cascadeResult.frameSkippedDueToNoChange) {
