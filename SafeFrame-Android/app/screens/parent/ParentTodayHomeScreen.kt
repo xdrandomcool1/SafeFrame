@@ -1,12 +1,12 @@
 package com.childsafety.engine.ui.parent
 
-import android.content.Intent
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.FamilyActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,11 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryStd
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material3.MaterialTheme
@@ -90,16 +87,23 @@ import java.util.Date
 
 private val CardGap = 14.dp
 
-/** 2.19.0: the pages "Ma" opens over itself. 4.0: SOS 2.0 incident list / detail. */
+/** 2.19.0: the pages "Ma" opens over itself. 4.0: + the SOS 2.0 incident list / detail. */
 enum class TodaySub { NONE, PAIRING, SIGNALS, DAY, SOS_INCIDENTS, SOS_INCIDENT }
 
 /**
  * Parent "Ma" and the pages it opens (pairing, every signal, the day summary). 2.19.0: the swap is
  * animated ([subPageTransform]: the page comes in from the side, back reverses it; a cross-fade
  * under reduced motion) instead of a hard cut.
+ *
+ * 4.0.0: [onOpenLocation] lets the SOS attention card open the map tab ("Térkép").
  */
 @Composable
-fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit)? = null) {
+fun TodayScreen(
+    state: FamilyState,
+    actions: AppActions,
+    onAddChild: (() -> Unit)? = null,
+    onOpenLocation: () -> Unit = {}
+) {
     var sub by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TodaySub.NONE) }
     var openSignalAt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     // 4.0: the SOS 2.0 incident a deep link opened.
@@ -165,7 +169,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit
                 }
                 TodaySub.DAY -> {
                     androidx.activity.compose.BackHandler { close() }
-                    DaySummaryScreen(state, usage.totalMinutes, seenBefore, onBack = close)
+                    DaySummaryScreen(state, usage, seenBefore, onBack = close)
                 }
                 // 4.0: SOS 2.0 incident list and detail.
                 TodaySub.SOS_INCIDENTS -> {
@@ -197,6 +201,7 @@ fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit
                     seenBefore = seenBefore,
                     onOpen = { sub = it },
                     onAddChild = onAddChild ?: { sub = TodaySub.PAIRING },
+                    onOpenLocation = onOpenLocation,
                     onOpenSosIncident = { id -> openSosIncidentId = id; sub = TodaySub.SOS_INCIDENT }
                 )
             }
@@ -204,7 +209,13 @@ fun TodayScreen(state: FamilyState, actions: AppActions, onAddChild: (() -> Unit
     }
 }
 
-/** Parent "Ma" (Figma 10:15): protection first, the day's one number, then what happened. */
+/**
+ * Parent "Ma", 4.0.0 simplification: attention first (active SOS, open requests, protection and
+ * offline warnings), one unified protection/status presentation, one day hero with at most two
+ * chips, the recent-signals preview (3) with the all-signals route, and one compact quick-action
+ * row. The weekly report, check-ins and top apps moved to the day-summary page; nothing else
+ * repeated the remaining time, so the duplicate summary card is gone from this scroll.
+ */
 @Composable
 private fun TodayHome(
     state: FamilyState,
@@ -212,6 +223,8 @@ private fun TodayHome(
     seenBefore: Long,
     onOpen: (TodaySub) -> Unit,
     onAddChild: () -> Unit,
+    onOpenLocation: () -> Unit,
+    /** 4.0 SOS 2.0: opens the shared-incident detail for [String] incident id. */
     onOpenSosIncident: (String) -> Unit = {}
 ) {
     val usage by actions.usage.collectAsStateWithLifecycle()
@@ -234,6 +247,16 @@ private fun TodayHome(
     answering?.let { request -> ApproveRequestSheet(request, name, usage.totalMinutes, state, actions) { answering = null } }
     if (choosingPause) PauseChooser(state, onDismiss = { choosingPause = false })
 
+    // 4.0.2: an active SOS is the first attention item. The map focus prefers the signal's own
+    // persisted fix (SafetySignal.location, parsed from the SOS signal body); the position current
+    // when the SOS was observed is only the fallback, so the map never silently swaps to a newer fix.
+    val activeSos = remember(state.signals, now) { LocationFocusLogic.activeSosSignal(state.signals, now) }
+    LaunchedEffect(activeSos?.atMillis) {
+        if (activeSos != null) SosMapFocus.captureIfNew(activeSos.atMillis, activeSos.location ?: state.location)
+    }
+    // 4.0 SOS 2.0: active shared incidents are attention items too (their own cards below).
+    val activeIncidents = remember(state.sosIncidents) { state.sosIncidents.filter { it.incident.isActive } }
+
     Page(
         title = stringResource(R.string.tab_today),
         eyebrow = todayLabel(now),
@@ -251,7 +274,7 @@ private fun TodayHome(
         }
     ) {
         if (needsPairing) {
-            SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+            SurfaceCard(padding = PaddingValues(20.dp)) {
                 IconTile(SfIcons.Phone, size = 40.dp, iconSize = 20.dp)
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.pairing_connect_title), style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
@@ -278,72 +301,12 @@ private fun TodayHome(
             } else null
         }
 
-        // 2.10.0: the protection comes first, above everything else. Running: the health row with
-        // status, battery and covers today. Off or stopped: that state is the most prominent thing
-        // on the screen, with the one action the parent has. "No answer yet" is a compact row – it
-        // is not a fault, and it is never shown as "off".
-        // 2.19.0: no internet on this phone: said once, above everything, and gone when it is back.
-        if (state.role == DeviceRole.PARENT) OfflineNotice(online)
-
         val protection = protectionStatus(state, localProtectionRunning)
-        // 2.19.0: a change (stopped -> running, off -> on) swaps in place instead of jumping.
-        androidx.compose.animation.AnimatedContent(
-            targetState = protection,
-            transitionSpec = { statusSwapTransform(reduce) },
-            label = "protection-status"
-        ) { status ->
-            Column {
-                when (status) {
-                    ProtectionStatus.OFF, ProtectionStatus.STOPPED -> ProtectionFirst(state, status, actions)
-                    ProtectionStatus.UNKNOWN -> ProtectionUnknownRow()
-                    ProtectionStatus.RUNNING -> if (state.role == DeviceRole.PARENT) ProtectionHealthRow(state) else ProtectionRunningRow()
-                }
-            }
-        }
-        if (state.role == DeviceRole.PARENT) ChildPhoneStatus(state, name, now, protectionShown = protection != ProtectionStatus.RUNNING)
-
-        // The one number that matters: today's time against the limit.
-        HeroCard(
-            name = name,
-            usedMinutes = usage.totalMinutes,
-            limitMinutes = limit,
-            detail = when {
-                // The parent phone shows the child's minutes (heartbeat); only the child phone needs usage access.
-                state.role == DeviceRole.CHILD && !permissions.usageAccess -> stringResource(R.string.today_usage_off)
-                left == null -> stringResource(R.string.today_no_limit)
-                left == 0 -> stringResource(R.string.today_limit_used)
-                else -> stringResource(R.string.today_left_short, minutesPlural(left))
-            },
-            downtime = state.limits.downtime.takeIf { it.enabled }?.let { formatClock(it.startMinute) },
-            battery = child.batteryPct.takeIf { state.role == DeviceRole.PARENT },
-            batteryLow = child.batteryLow,
-            charging = child.charging == true,
-            coveragePct = coveragePct
-        )
-        Spacer(Modifier.height(CardGap))
-
-        // Waiting requests are time-sensitive, so they stay above the digest. 3.7.0: a time request
-        // and a protection-pause ("Szünet") request are distinct and can both be open at once.
         val openRequests = state.requests.filter { it.isOpen(now) }
-        androidx.compose.animation.AnimatedContent(
-            targetState = openRequests,
-            contentKey = { list -> list.map { it.id } },
-            transitionSpec = { statusSwapTransform(reduce) },
-            label = "time-request"
-        ) { requests ->
-            if (requests.isNotEmpty()) {
-                Column {
-                    requests.forEach { request ->
-                        RequestCard(request, name, onOpen = { answering = request })
-                        Spacer(Modifier.height(CardGap))
-                    }
-                }
-            }
-        }
 
-        // 4.0 (SOS 2.0): active shared SOS incidents stay at the top, above everything else —
-        // they are the most time-critical thing on this screen. A tap opens the incident detail.
-        val activeIncidents = state.sosIncidents.filter { it.incident.isActive }
+        // --- Attention first: what needs the parent now. ---
+        // 4.0 SOS 2.0: active shared incidents stay at the very top — the most time-critical
+        // thing on this screen. A tap opens the incident detail.
         if (state.role == DeviceRole.PARENT && activeIncidents.isNotEmpty()) {
             androidx.compose.animation.AnimatedContent(
                 targetState = activeIncidents,
@@ -360,47 +323,122 @@ private fun TodayHome(
             }
         }
 
-        // 2.19.0: "Mai összefoglaló": covers, requests, minutes left, and a calm line on a quiet day.
-        DaySummaryCard(state, usage.totalMinutes, now, onOpen = { onOpen(TodaySub.DAY) })
-
-        QuickActions(state, now, onPause = { choosingPause = true })
-        Spacer(Modifier.height(CardGap))
-
-        if (state.role == DeviceRole.PARENT) RecentCheckIns(state, now)
-
-        if (state.role == DeviceRole.PARENT && child.week.isNotEmpty()) {
-            // 2.8.0 (idea 118): the last 7 days from the heartbeat; hidden when there is no week.
-            // 2.10.0: the same seven bars as plain text in the share sheet.
-            val context = LocalContext.current
-            val chooserTitle = stringResource(R.string.today10_week_share_chooser)
-            val subject = stringResource(R.string.today10_week_share_subject)
-            WeeklyReportCard(state, child.week, now, onShare = {
-                val text = weeklyReportText(state, child.week, now)
-                if (text.isNotBlank()) {
-                    // Plain text in the intent extra: nothing is written to disk, no permission.
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, subject)
-                        putExtra(Intent.EXTRA_TEXT, text)
+        // 4.0.2: the legacy SOS map attention card shows only when no active SOS 2.0 incident
+        // covers the same SOS (the child dual-sends signal + sos_incident) — never duplicated.
+        if (activeSos != null && TodayHomeModel.legacySosBannerNeeded(activeSos, activeIncidents)) {
+            SurfaceCard(
+                modifier = Modifier.clickable(role = Role.Button, onClick = onOpenLocation),
+                paper = true,
+                padding = PaddingValues(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(SfIcons.Phone, tint = Sf.colors.serious)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.sos101_notif_title, name),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Sf.colors.ink
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            stringResource(R.string.today_sos_open_map),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Sf.colors.secondary
+                        )
                     }
-                    runCatching { context.startActivity(Intent.createChooser(send, chooserTitle)) }
                 }
-            })
+            }
+            Spacer(Modifier.height(CardGap))
         }
 
-        if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
-            InsetGroup {
-                GroupRow(
-                    title = stringResource(R.string.perm_usage_title),
-                    subtitle = stringResource(R.string.perm_usage_short),
-                    icon = Icons.Outlined.QueryStats,
-                    iconTint = Sf.colors.attention,
-                    showChevron = true,
-                    onClick = actions::openUsageAccessSettings
-                )
+        // Waiting requests are time-sensitive, so they stay at the top. 3.7.0: a time request
+        // and a protection-pause ("Szünet") request are distinct and can both be open at once.
+        androidx.compose.animation.AnimatedContent(
+            targetState = openRequests,
+            contentKey = { list -> list.map { it.id } },
+            transitionSpec = { statusSwapTransform(reduce) },
+            label = "time-request"
+        ) { requests ->
+            if (requests.isNotEmpty()) {
+                Column {
+                    requests.forEach { request ->
+                        RequestCard(request, name, onOpen = { answering = request })
+                        Spacer(Modifier.height(CardGap))
+                    }
+                }
             }
         }
 
+        // 2.19.0: no internet on this phone: said once, above everything, and gone when it is back.
+        if (state.role == DeviceRole.PARENT) OfflineNotice(online)
+
+        // 2.10.0: the protection is off or stopped, so this is the most prominent card on "Ma":
+        // the status word, one plain sentence, and the one action the parent actually has.
+        // Shown here exactly once; the running/unknown status row below does not repeat it.
+        if (protection == ProtectionStatus.OFF || protection == ProtectionStatus.STOPPED) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = protection,
+                transitionSpec = { statusSwapTransform(reduce) },
+                label = "protection-status"
+            ) { status ->
+                ProtectionFirst(state, status, actions)
+            }
+        }
+
+        // 2.7.0: the child's phone as the heartbeat reports it (stale, no usage access, outdated).
+        if (state.role == DeviceRole.PARENT) {
+            ChildPhoneStatus(state, name, now, protectionShown = protection != ProtectionStatus.RUNNING)
+        }
+
+        // --- One unified protection/status presentation (running or not yet reported). ---
+        if (protection == ProtectionStatus.RUNNING || protection == ProtectionStatus.UNKNOWN) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = protection,
+                transitionSpec = { statusSwapTransform(reduce) },
+                label = "protection-status"
+            ) { status ->
+                when (status) {
+                    ProtectionStatus.RUNNING ->
+                        if (state.role == DeviceRole.PARENT) ProtectionHealthRow(state) else ProtectionRunningRow()
+                    ProtectionStatus.UNKNOWN -> ProtectionUnknownRow()
+                    else -> Unit
+                }
+            }
+            Spacer(Modifier.height(CardGap))
+        }
+
+        // --- The one number that matters: today's time against the limit (at most two chips). ---
+        HeroCard(
+            name = name,
+            usedMinutes = usage.totalMinutes,
+            limitMinutes = limit,
+            detail = when {
+                // The parent phone shows the child's minutes (heartbeat); only the child phone needs usage access.
+                state.role == DeviceRole.CHILD && !permissions.usageAccess -> stringResource(R.string.today_usage_off)
+                left == null -> stringResource(R.string.today_no_limit)
+                left == 0 -> stringResource(R.string.today_limit_used)
+                else -> stringResource(R.string.today_left_short, minutesPlural(left))
+            },
+            battery = child.batteryPct.takeIf { state.role == DeviceRole.PARENT },
+            batteryLow = child.batteryLow,
+            charging = child.charging == true,
+            coveragePct = coveragePct
+        )
+        Spacer(Modifier.height(CardGap))
+
+        // 4.0.0: the way to the day summary (covers, requests, check-ins, the week, top apps).
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.day19_title),
+                icon = Icons.Outlined.QueryStats,
+                showChevron = true,
+                onClick = { onOpen(TodaySub.DAY) }
+            )
+        }
+        Spacer(Modifier.height(CardGap))
+
+        // --- Recent signals preview (3), the full list one tap away. ---
         SectionHeader(
             stringResource(R.string.signals_title),
             large = true,
@@ -415,8 +453,8 @@ private fun TodayHome(
                 )
             }) else null
         )
-        SurfaceCard(paper = true, padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-            val recent = state.signals.take(5)
+        SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
+            val recent = TodayHomeModel.signalsPreview(state.signals)
             if (recent.isEmpty()) {
                 EmptyState(
                     icon = Icons.Outlined.NotificationsNone,
@@ -429,12 +467,20 @@ private fun TodayHome(
         }
         Spacer(Modifier.height(Sf.groupGap))
 
-        if (usage.apps.isNotEmpty()) {
-            InsetGroup(header = stringResource(R.string.top_apps_header)) {
-                usage.apps.take(5).forEachIndexed { i, app ->
-                    if (i > 0) RowDivider(inset = false)
-                    GroupRow(title = app.label, value = formatMinutes(app.minutes))
-                }
+        // --- One compact quick-action row. ---
+        QuickActions(state, now, onPause = { choosingPause = true })
+        Spacer(Modifier.height(CardGap))
+
+        if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
+            InsetGroup {
+                GroupRow(
+                    title = stringResource(R.string.perm_usage_title),
+                    subtitle = stringResource(R.string.perm_usage_short),
+                    icon = Icons.Outlined.QueryStats,
+                    iconTint = Sf.colors.attention,
+                    showChevron = true,
+                    onClick = actions::openUsageAccessSettings
+                )
             }
         }
     }
@@ -492,12 +538,7 @@ private class ProtectionCopy(
     val onAction: (() -> Unit)?
 )
 
-/**
- * 2.10.0: the protection is off or stopped, so this is the most prominent card on "Ma": the status
- * word at card-title size, one plain sentence, and the one action the parent actually has.
- * Static only, no animation.
- */
- /** True only for an upgrade-era approved pause whose pre-pause limits were never snapshotted. */
+/** True only for an upgrade-era approved pause whose pre-pause limits were never snapshotted. */
 internal fun resumeLimitsUnavailable(state: FamilyState): Boolean =
     state.protectionPauseBackup == null && !state.protection.enabled && state.limits.hasProtectionPauseShape() &&
         state.requests.any { it.isProtectionPause && it.status == RequestStatus.APPROVED }
@@ -544,7 +585,7 @@ private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, action
     // own node, so TalkBack can still reach it.
     val description = "${copy.title}. ${copy.body}"
     SectionHeader(stringResource(R.string.parent28_health_header))
-    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp)) {
+    SurfaceCard(padding = PaddingValues(20.dp)) {
         Column(
             Modifier.semantics(mergeDescendants = true) { contentDescription = description }
         ) {
@@ -576,25 +617,6 @@ private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, action
  * 2.10.0: on the child's own phone (the parent view there) the protection runs, so the top row
  * says so with the same shape as the parent phone's health row: status word, nothing invented.
  */
-/** 3.7.6: "Megérkeztem" / "Elindultam" of the last 12 hours, at most three. Nothing without one. */
-@Composable
-private fun RecentCheckIns(state: FamilyState, now: Long) {
-    val recent = com.childsafety.engine.family.CheckIns
-        .recent(state.checkIns, now, com.childsafety.engine.widget.ParentWidgetFeedBuilder.CHECKIN_WINDOW_MS)
-        .take(com.childsafety.engine.widget.ParentWidgetFeedBuilder.MAX_CHECKINS)
-    if (recent.isEmpty()) return
-    InsetGroup(header = stringResource(R.string.widget_parent_checkins)) {
-        recent.forEachIndexed { i, c ->
-            if (i > 0) RowDivider(inset = false)
-            GroupRow(
-                title = listOfNotNull(stringResource(com.childsafety.engine.sync.SyncNotifications.checkInRes(c.kind)), c.place).joinToString(" · "),
-                value = formatSignalTime(c.atMillis)
-            )
-        }
-    }
-    Spacer(Modifier.height(CardGap))
-}
-
 @Composable
 private fun ProtectionRunningRow() {
     val title = stringResource(R.string.parent28_health_row_title)
@@ -631,7 +653,7 @@ private fun ProtectionUnknownRow() {
 
 @Composable
 private fun HeroCard(
-    name: String, usedMinutes: Int, limitMinutes: Int, detail: String, downtime: String?,
+    name: String, usedMinutes: Int, limitMinutes: Int, detail: String,
     battery: Int? = null, batteryLow: Boolean = false, charging: Boolean = false,
     /** 2.10.1: today's protection coverage (0..100), null when it is not known yet. */
     coveragePct: Int? = null
@@ -639,7 +661,7 @@ private fun HeroCard(
     val used = formatMinutes(usedMinutes)
     val limitText = if (limitMinutes > 0) formatMinutes(limitMinutes) else stringResource(R.string.limits_none)
     val a11y = stringResource(R.string.ring_a11y, used, limitText)
-    SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(20.dp), sheen = true) {
+    SurfaceCard(padding = PaddingValues(20.dp), sheen = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TimeRing(
                 progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,
@@ -657,15 +679,12 @@ private fun HeroCard(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(name, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                // 4.0.0: at most two chips – the limit, plus the one contextual fact this phone has
+                // (the child's battery on the parent phone, the coverage on the child's own phone).
                 InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16)
-                // 2.10.1: only when the guard has counted at least a minute of screen-on time.
                 if (coveragePct != null) {
                     InfoChip(stringResource(R.string.extra101_coverage_chip, coveragePct), SfIcons.Eye)
                 }
-                if (downtime != null && LocalConfiguration.current.screenWidthDp >= 420) {
-                    InfoChip(stringResource(R.string.chip_downtime, downtime), Icons.Outlined.Bedtime)
-                }
-                // 2.7.0: the child's battery from the heartbeat (5 % steps).
                 if (battery != null) {
                     InfoChip(
                         stringResource(if (charging) R.string.chip_battery_charging else R.string.chip_battery, battery),
@@ -686,7 +705,7 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
     SurfaceCard(
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
         paper = true,
-        padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        padding = PaddingValues(16.dp)
     ) {
         val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
         else formatSignalTime(request.requestedAt)
@@ -744,12 +763,11 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
 }
 
 /**
- * 4.0 (SOS 2.0): an active shared SOS incident on the parent's "Ma", above everything else.
- * Shows who has responded so far and opens the incident detail on tap.
+ * 4.0 SOS 2.0: one active shared incident on "Ma" — responses so far, competing-claim warning,
+ * and the way into the incident detail. Kept verbatim from the SOS 2.0 baseline.
  */
 @Composable
 private fun Sos2ActiveIncidentCard(inc: com.childsafety.engine.family.SosIncidentState, name: String, onOpen: () -> Unit) {
-    val now = System.currentTimeMillis()
     val responses = inc.latestResponses()
     val competing = inc.competingClaims
     val a11y = stringResource(R.string.sos2_a11y_incident_card,
@@ -774,7 +792,7 @@ private fun Sos2ActiveIncidentCard(inc: com.childsafety.engine.family.SosInciden
             .clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = a11y },
         paper = true,
-        padding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        padding = PaddingValues(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(SfIcons.Phone, tint = Sf.colors.serious)

@@ -11,25 +11,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
-import com.childsafety.engine.ui.components.EaseOutExpo
-import com.childsafety.engine.ui.components.rememberReduceMotion
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material.icons.outlined.AssignmentTurnedIn
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
-import com.childsafety.engine.ui.components.TabBar
-import com.childsafety.engine.ui.components.TabItem
-import com.childsafety.engine.ui.theme.ScreenBackground
-import com.childsafety.engine.ui.theme.edgeFade
-import com.childsafety.engine.ui.theme.SfIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,14 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,47 +32,70 @@ import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.child.ChildTodayScreen
 import com.childsafety.engine.ui.child.TransparencyScreen
+import com.childsafety.engine.ui.components.EaseOutExpo
+import com.childsafety.engine.ui.components.TabBar
+import com.childsafety.engine.ui.components.TabItem
+import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.onboarding.OnboardingFlow
-import com.childsafety.engine.ui.parent.ChildAdminScreen
-import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
 import com.childsafety.engine.ui.pairing.PendingInvite
-import com.childsafety.engine.ui.parent.LimitsScreen
+import com.childsafety.engine.ui.parent.ChildAdminScreen
 import com.childsafety.engine.ui.parent.LocationScreen
 import com.childsafety.engine.ui.parent.ParentUnlockScreen
 import com.childsafety.engine.ui.parent.SettingsScreen
 import com.childsafety.engine.ui.parent.TodayScreen
+import com.childsafety.engine.ui.theme.ScreenBackground
+import com.childsafety.engine.ui.theme.SfIcons
+import com.childsafety.engine.ui.theme.edgeFade
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
-private enum class Tab(val label: Int) {
-    TODAY(R.string.tab_today), LIMITS(R.string.tab_limits),
-    SETTINGS(R.string.tab_settings), TRANSPARENCY(R.string.tab_transparency), LOCATION(R.string.tab_location);
-
-    /** Figma toolbar glyphs: sun, hourglass, gear, eye, pin. */
-    val icon: ImageVector
-        @Composable get() = when (this) {
-            TODAY -> SfIcons.Sun
-            LIMITS -> SfIcons.Hourglass
-            SETTINGS -> SfIcons.Gear
-            TRANSPARENCY -> SfIcons.Eye
-            LOCATION -> SfIcons.Pin
-        }
+/** 4.0.0: tab label and glyph for each [NavTab] (pure tab list lives in [ParentNavMapping]). */
+@Composable
+private fun NavTab.labelRes(): Int = when (this) {
+    NavTab.TODAY -> R.string.tab_today
+    NavTab.LOCATION -> R.string.tab_location
+    NavTab.SETTINGS -> R.string.tab_settings
+    NavTab.TRANSPARENCY -> R.string.tab_transparency
 }
 
-private val ParentTabs = listOf(Tab.TODAY, Tab.LOCATION, Tab.LIMITS, Tab.SETTINGS)
-private val ChildTabs = listOf(Tab.TODAY, Tab.TRANSPARENCY)
+/** Figma toolbar glyphs: sun, pin, gear, eye. */
+@Composable
+private fun NavTab.icon(): ImageVector = when (this) {
+    NavTab.TODAY -> SfIcons.Sun
+    NavTab.LOCATION -> SfIcons.Pin
+    NavTab.SETTINGS -> SfIcons.Gear
+    NavTab.TRANSPARENCY -> SfIcons.Eye
+}
 
 /**
  * 3.7.2: Deep-link target set by notifications (SOS map) and home-screen widgets (alerts/requests).
  * 3.7.6: launcher shortcuts add the child's time sheet and SOS confirmation, the digest the day summary.
- * 4.0: SOS 2.0 incident notifications open the incident detail (SOS_INCIDENT + incident id).
+ * 4.0: SOS 2.0 incident notifications open the incident detail (SOS_INCIDENT + incident id) or list.
+ * 4.0.2: values unchanged; [ParentNavMapping] keeps every one of them reachable with three parent tabs.
  */
-enum class AppDestination { TODAY, LOCATION, SIGNALS, CHILD_TIME_REQUEST, CHILD_SOS, DAY_SUMMARY, SOS_INCIDENT, SOS_INCIDENT_LIST }
+enum class AppDestination {
+    TODAY, LOCATION, SIGNALS, CHILD_TIME_REQUEST, CHILD_SOS, DAY_SUMMARY,
+    /** 4.0 SOS 2.0: one shared incident (detail when [PendingNavigation.Target.incidentId] is set). */
+    SOS_INCIDENT,
+    /** 4.0 SOS 2.0: the incident list. */
+    SOS_INCIDENT_LIST
+}
 
 object PendingNavigation {
-    data class Target(val destination: AppDestination, val signalAtMillis: Long? = null, val seq: Long, val incidentId: String? = null)
+    data class Target(
+        val destination: AppDestination,
+        val signalAtMillis: Long? = null,
+        val seq: Long,
+        /** 4.0 SOS 2.0: the incident a deep link opens (null = the list). */
+        val incidentId: String? = null
+    )
 
     private val seqGen = AtomicLong(0L)
     private val _pending = MutableStateFlow<Target?>(null)
@@ -145,7 +148,7 @@ fun AppRoot(actions: AppActions) {
             )
         }
         state.role == DeviceRole.PARENT -> TabbedApp(
-            tabs = ParentTabs,
+            tabs = ParentNavMapping.parentTabs,
             state = state,
             actions = actions,
             onLeaveParentMode = null,
@@ -158,7 +161,7 @@ fun AppRoot(actions: AppActions) {
             ChildAdminScreen(state, actions, onLeave = { parentUnlocked = false })
         }
         else -> TabbedApp(
-            tabs = ChildTabs,
+            tabs = ParentNavMapping.childTabs,
             state = state,
             actions = actions,
             onLeaveParentMode = null,
@@ -169,7 +172,7 @@ fun AppRoot(actions: AppActions) {
 
 @Composable
 private fun TabbedApp(
-    tabs: List<Tab>,
+    tabs: List<NavTab>,
     state: FamilyState,
     actions: AppActions,
     onLeaveParentMode: (() -> Unit)?,
@@ -177,38 +180,18 @@ private fun TabbedApp(
 ) {
     var selected by rememberSaveable(tabs) { mutableStateOf(tabs.first()) }
     if (selected !in tabs) selected = tabs.first()
-    val isParent = tabs === ParentTabs
+    val isParent = tabs === ParentNavMapping.parentTabs
     var addingChild by rememberSaveable { mutableStateOf(false) }
 
     val navTarget by PendingNavigation.pending.collectAsStateWithLifecycle()
+    // 4.0.0: the pure [ParentNavMapping] decides the tab and whether the root consumes the target;
+    // SIGNALS / DAY_SUMMARY stay pending for "Ma", the child's CHILD_* targets for the child's "Ma".
     LaunchedEffect(navTarget, isParent) {
         val target = navTarget ?: return@LaunchedEffect
-        when (target.destination) {
-            AppDestination.LOCATION -> {
-                if (Tab.LOCATION in tabs) selected = Tab.LOCATION
-                PendingNavigation.clear()
-            }
-            AppDestination.TODAY -> {
-                selected = Tab.TODAY
-                PendingNavigation.clear()
-            }
-            AppDestination.SIGNALS, AppDestination.DAY_SUMMARY -> {
-                if (isParent) {
-                    selected = Tab.TODAY // TodayScreen consumes SIGNALS / DAY_SUMMARY and opens the page
-                } else {
-                    PendingNavigation.clear()
-                }
-            }
-            // 3.7.6: the child's shortcuts; ChildTodayScreen opens the sheet / the SOS confirmation.
-            AppDestination.CHILD_TIME_REQUEST, AppDestination.CHILD_SOS -> {
-                if (!isParent) selected = Tab.TODAY else PendingNavigation.clear()
-            }
-            // 4.0: SOS 2.0 incident deep links open the Today tab, which routes to the incident
-            // list / detail (TodayScreen consumes SOS_INCIDENT / SOS_INCIDENT_LIST).
-            AppDestination.SOS_INCIDENT, AppDestination.SOS_INCIDENT_LIST -> {
-                if (isParent) selected = Tab.TODAY else PendingNavigation.clear()
-            }
-        }
+        val resolution = ParentNavMapping.resolve(target.destination, isParent)
+        val tab = resolution.tab
+        if (tab != null && tab in tabs) selected = tab
+        if (resolution.consumedHere) PendingNavigation.clear()
     }
     // 3.7.7 / 3.7.11: a pairing link tapped on a parent phone opens pairing directly.
     val linkedInvite by PendingInvite.flow.collectAsStateWithLifecycle()
@@ -246,20 +229,32 @@ private fun TabbedApp(
                     Box(Modifier.fillMaxSize()) {
                         val openAddChild = { addingChild = true }
                         when (tab) {
-                            Tab.TODAY -> if (isParent) TodayScreen(state, actions, onAddChild = openAddChild) else ChildTodayScreen(state, actions, onOpenParentMode)
-                            Tab.LIMITS -> LimitsScreen(state, actions, onAddChild = openAddChild)
-                            Tab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode, onAddChild = openAddChild)
-                            Tab.TRANSPARENCY -> TransparencyScreen(state)
-                            Tab.LOCATION -> LocationScreen(state, onAddChild = openAddChild, onChildSelected = actions::refresh)
+                            NavTab.TODAY -> if (isParent) TodayScreen(
+                                state = state,
+                                actions = actions,
+                                onAddChild = openAddChild,
+                                // 4.0.0: the SOS attention card on "Ma" opens the map tab.
+                                onOpenLocation = { selected = NavTab.LOCATION }
+                            ) else ChildTodayScreen(state, actions, onOpenParentMode)
+                            NavTab.SETTINGS -> SettingsScreen(state, actions, onLeaveParentMode, onAddChild = openAddChild)
+                            NavTab.TRANSPARENCY -> TransparencyScreen(state)
+                            NavTab.LOCATION -> LocationScreen(state, onAddChild = openAddChild, onChildSelected = actions::refresh)
                         }
                     }
                 }
             }
             // 2.7.0: a dot on "Ma" while there are signals the parent has not seen.
-            val unread = isParent && selected != Tab.TODAY && state.signals.any { it.atMillis > state.signalsSeenAt }
+            val unread = isParent && selected != NavTab.TODAY && state.signals.any { it.atMillis > state.signalsSeenAt }
             val unreadLabel = stringResource(R.string.signals_unread_a11y)
             TabBar(
-                items = tabs.map { TabItem(stringResource(it.label), it.icon, badge = unread && it == Tab.TODAY, badgeDescription = unreadLabel) },
+                items = tabs.map { tab ->
+                    TabItem(
+                        stringResource(tab.labelRes()),
+                        tab.icon(),
+                        badge = unread && tab == NavTab.TODAY,
+                        badgeDescription = unreadLabel
+                    )
+                },
                 selected = tabs.indexOf(selected),
                 onSelect = { selected = tabs[it] }
             )

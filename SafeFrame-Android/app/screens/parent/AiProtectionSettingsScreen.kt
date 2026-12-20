@@ -74,6 +74,7 @@ fun AiProtectionScreen(
         subtitle = stringResource(R.string.ai_subtitle),
         backLabel = backLabel,
         onBack = onBack,
+        entrance = false,
         trailing = if (state.role == com.childsafety.engine.family.DeviceRole.PARENT) ({
             ParentChildAvatarCorner(state, onAddChild = onAddChild, onSelected = onChildSelected)
         }) else null

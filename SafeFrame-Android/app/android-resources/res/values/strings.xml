@@ -173,6 +173,12 @@
     <!-- Settings -->
     <string name="settings_child_name">A gyerek neve</string>
     <string name="settings_device">Ez a telefon</string>
+    <!-- 4.0.0: the intent groups of the reorganized Settings -->
+    <string name="settings_rules_header">Szabályok</string>
+    <string name="settings_family_header">Család</string>
+    <string name="settings_account_pin_header">Fiók és PIN</string>
+    <string name="settings_advanced_header">Haladó</string>
+    <string name="settings_advanced_sub">Ritkán használt és veszélyes műveletek</string>
     <string name="settings_protection_header">Védelem</string>
     <string name="settings_keyboard">SafeFrame billentyűzet</string>
     <string name="settings_keyboard_footer">A billentyűzet a telefonon belül dolgozik, és nem kér internetet. A gyerek mindig elküldheti az üzenetet.</string>
@@ -366,7 +372,7 @@
     <string name="child_request_pending_paired">A szüleid értesítést kaptak. Ha döntöttek, itt látod.</string>
 
     <!-- 1.0: location, pairing fallbacks, tiles -->
-    <string name="tab_location">Hol van?</string>
+    <string name="tab_location">Térkép</string>
     <string name="location_empty_title">Még nincs helyadat</string>
     <string name="location_empty_body">A gyerek telefonján engedélyezd a helymeghatározást a SafeFrame-nek („Mindig”), és nyisd meg egyszer az appot. Utána itt látod, hol van és milyen gyorsan halad.</string>
     <string name="location_updated">Frissítve</string>

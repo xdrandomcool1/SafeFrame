@@ -462,11 +462,14 @@ parent surfaces never render another parent's precise fix; the child is the loca
 **Chat.** Incident-scoped, E2E-encrypted. Fixed quick replies first (`ON_MY_WAY`, `CALLING_YOU`,
 `STAY_CALM`, `HELP_COMING`, `OK_SEEN`); an unknown quick-reply wire name is rejected. Free text
 (max 280 chars, cleaned: one line, single spaces, no control chars) is accepted **only** when the
-peer announced `sos2_free_text` — default false. At most 100 messages per incident. No lockscreen
-preview. Resolve stops chat acceptance.
+**child** announced `sos2_free_text` in its heartbeat caps — a parent's announcement alone never
+enables it, on send or receive (4.0.2; default false). At most 100 messages per incident. No
+lockscreen preview. Resolve stops chat acceptance.
 
-**Resolve.** The child marks the incident `RESOLVED` (idempotent). Location and chat stop being
-accepted. Resolved incidents are pruned after 24 hours (`SosRules.resolvedRetentionMs`) — short
+**Resolve.** The child that **created** the incident marks it `RESOLVED` (idempotent): the receiver
+requires `incident.createdBy == ` the authenticated envelope sender, exactly like
+`sos_primary_accept` (4.0.2) — another child in a legacy shared-key family, or a forged resolve,
+cannot end someone's incident. Location and chat stop being accepted. Resolved incidents are pruned after 24 hours (`SosRules.resolvedRetentionMs`) — short
 post-resolution retention, never indefinite location/chat history. At most 20 incidents kept.
 
 **Display names.** The optional `alias` is a cleaned display name (trimmed, single spaces, no
@@ -478,4 +481,15 @@ id. A timestamp more than 5 minutes ahead of the receiver's clock is clamped to 
 
 **Mixed versions.** An older parent app ignores every `sos_*` type and still shows the legacy SOS
 `signal`. A newer parent with an older child sees the legacy signal only. Both new: the full
-shared-incident flow works; free text only when both announced `sos2_free_text`.
+shared-incident flow works; free text only when the **child** announced `sos2_free_text` (4.0.2).
+
+**4.0.2 receiver guards (no wire-body change).** `sos_incident` is adopted by **parent** receivers
+only — a second child in a legacy shared-key family must not adopt another child's incident; the
+creating child's own incident is applied on the send path (authenticated local echo), never via
+the receive path. A `sos_chat` whose authenticated sender role is CHILD is accepted only into the
+incident that sender created (`createdBy == sender`); parent senders are unchanged. The legacy SOS
+`signal` body has carried `lat`/`lon`/`accuracy`/`speed`/`locAt` since 2.10.1: since 4.0.2 the
+receiver parses and validates them onto the signal itself (never over the current location), so
+the SOS map can focus the signal's own persisted fix — an old SOS fix can never overwrite a newer
+current location. Out-of-order delivery, backlog, replay/dedup and process restart are covered by
+the Android tests (`Sos2ProtocolFixesTest`).

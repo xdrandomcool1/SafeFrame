@@ -341,13 +341,14 @@ object SyncNotifications {
     }
 
     /**
-     * 2.10.1 / 3.7.2: the child pressed SOS. Posts an interactive rich notification on `sos_v3`
+     * 2.10.1 / 3.7.2: the child pressed SOS. Posts an interactive rich notification on `sos_v4`
      * with:
      * - An immediate "Leállítás" button ([ACTION_STOP_SOS]) to silence the 5-second loud alarm and
      *   vibration at once without waiting for the 5 seconds to finish.
      * - When a fresh position is available: an expandable live map snapshot ([BigPictureStyle],
-     *   initially instant offline preview, then updated silently in-place with OpenStreetMap tiles),
-     *   a "Térkép" button opening the in-app live map, and an "Útvonal" button for external maps.
+     *   initially instant offline preview, then updated silently in-place with OpenStreetMap tiles)
+     *   and an "Útvonal" button for external maps. 4.0.0: the separate "Térkép" action is gone –
+     *   tapping the notification content already opens the in-app map, so the action was redundant.
      */
     private fun notifySos(
         context: Context,
@@ -425,7 +426,8 @@ object SyncNotifications {
                 .addAction(0, context.getString(R.string.sos101_action_stop), stopPending)
                 .apply {
                     if (hasLocation) {
-                        addAction(0, context.getString(R.string.sos101_action_map), openPending)
+                        // 4.0.2: content tap already opens the in-app map; only "Útvonal" stays as
+                        // an action next to "Leállítás" (the separate "Térkép" action is removed).
                         if (directionsPending != null) {
                             addAction(0, context.getString(R.string.sos101_action_directions), directionsPending)
                         }

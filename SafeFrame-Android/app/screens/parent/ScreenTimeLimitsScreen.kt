@@ -3,19 +3,13 @@ package com.childsafety.engine.ui.parent
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.sync.FamilyActions
 import android.app.TimePickerDialog
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Weekend
@@ -26,7 +20,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,25 +29,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.family.AgePreset
 import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.AppUsage
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
-import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.appCategoryLabel
 import com.childsafety.engine.ui.components.GroupRow
@@ -66,31 +53,27 @@ import com.childsafety.engine.ui.formatClock
 import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.theme.Sf
 
+/**
+ * 4.0.0: the old top-level LIMITS tab, now a Settings sub-page under "Szabályok" ([backLabel] /
+ * [onBack] set by the caller). The AI-protection row and the always-allowed row moved out to the
+ * Settings group itself, so each of the three rules areas has exactly one entrance.
+ */
 @Composable
-fun LimitsScreen(state: FamilyState, actions: AppActions, onAddChild: () -> Unit = {}) {
-    var pickingApps by rememberSaveable { mutableStateOf(false) }
-    var aiOpen by rememberSaveable { mutableStateOf(false) }
-    if (aiOpen && state.role == DeviceRole.PARENT) {
-        BackHandler { aiOpen = false }
-        AiProtectionScreen(
-            state,
-            backLabel = stringResource(R.string.tab_limits),
-            onBack = { aiOpen = false },
-            onAddChild = onAddChild,
-            onChildSelected = actions::refresh
-        )
-        return
-    }
-    if (pickingApps) {
-        BackHandler { pickingApps = false }
-        AlwaysAllowedPicker(state, actions, onDone = { pickingApps = false }, backLabel = stringResource(R.string.tab_limits))
-        return
-    }
+fun LimitsScreen(
+    state: FamilyState,
+    actions: AppActions,
+    onAddChild: () -> Unit = {},
+    backLabel: String? = null,
+    onBack: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val limits = state.limits
 
     Page(
         title = stringResource(R.string.tab_limits),
+        backLabel = backLabel,
+        onBack = onBack,
+        entrance = false,
         trailing = if (state.role == DeviceRole.PARENT) ({
             ParentChildAvatarCorner(state, onAddChild = onAddChild, onSelected = actions::refresh)
         }) else null
@@ -98,24 +81,6 @@ fun LimitsScreen(state: FamilyState, actions: AppActions, onAddChild: () -> Unit
         // 2.17.0: whether the child's phone applied the last change. The permission rows that
         // used to be here live in the child phone's PIN area (ChildAdminScreen).
         ApplyStatusLine(state, RemoteArea.LIMITS)
-
-        if (state.role == DeviceRole.PARENT) {
-            val p = state.protection
-            InsetGroup(header = stringResource(R.string.ai_limits_header), footer = stringResource(R.string.ai_limits_footer)) {
-                GroupRow(
-                    title = stringResource(R.string.ai_title),
-                    subtitle = if (!p.enabled) null else listOf(
-                        stringResource(frequencyTitle(p.frequency)),
-                        if (p.allApps) stringResource(R.string.ai_apps_all)
-                        else pluralStringResource(R.plurals.apps, p.watchedApps.size, p.watchedApps.size)
-                    ).joinToString(" · "),
-                    value = stringResource(if (p.enabled) R.string.state_on else R.string.state_off),
-                    leading = { com.childsafety.engine.ui.components.PlateMark() },
-                    showChevron = true,
-                    onClick = { aiOpen = true }
-                )
-            }
-        }
 
         if (state.role == DeviceRole.PARENT) AgePresetSection(state)
 
@@ -277,16 +242,8 @@ fun LimitsScreen(state: FamilyState, actions: AppActions, onAddChild: () -> Unit
                 }
             }
         }
-
-        InsetGroup(footer = stringResource(R.string.limits_allowed_footer)) {
-            GroupRow(
-                title = stringResource(R.string.limits_allowed_title),
-                icon = Icons.Outlined.Apps,
-                value = pluralStringResource(R.plurals.apps, limits.alwaysAllowed.size, limits.alwaysAllowed.size),
-                showChevron = true,
-                onClick = { pickingApps = true }
-            )
-        }
+        // 4.0.0: the always-allowed apps row moved to the Settings "Szabályok" group, which opens
+        // AlwaysAllowedPicker directly – one entrance, not two.
     }
 }
 
@@ -425,7 +382,8 @@ internal fun AlwaysAllowedPicker(state: FamilyState, actions: AppActions, onDone
         title = stringResource(R.string.limits_allowed_title),
         subtitle = stringResource(R.string.limits_allowed_footer),
         backLabel = backLabel,
-        onBack = onDone
+        onBack = onDone,
+        entrance = false
     ) {
         if (remote) ApplyStatusLine(state, RemoteArea.LIMITS)
         if (remote && !childTakesList) {

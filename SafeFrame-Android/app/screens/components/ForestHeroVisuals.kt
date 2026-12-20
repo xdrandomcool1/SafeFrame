@@ -498,10 +498,12 @@ fun RevealHeadline(
     textAlign: TextAlign = TextAlign.Start,
     delayMs: Int = 80,
     staggerMs: Int = 80,
-    isHeading: Boolean = true
+    isHeading: Boolean = true,
+    /** 4.0.0: false shows the plain final text at once (sub-pages skip the word-by-word reveal). */
+    animate: Boolean = true
 ) {
     val reduce = rememberReduceMotion()
-    if (reduce) {
+    if (reduce || !animate) {
         Text(text, style = style, color = color, textAlign = textAlign, modifier = modifier.clearAndSetSemantics {
             contentDescription = text
             if (isHeading) heading()

@@ -354,7 +354,19 @@ object FamilyStore {
             put("childAt", s.agreement.childConfirmedAt ?: 0L)
         })
         put("signals", JSONArray().apply {
-            s.signals.forEach { put(JSONObject().put("c", it.category.name).put("s", it.severity.name).put("t", it.atMillis)) }
+            s.signals.forEach {
+                put(
+                    JSONObject().put("c", it.category.name).put("s", it.severity.name).put("t", it.atMillis)
+                        // 4.0.2: the SOS signal's own fix survives a process restart (round-trip
+                        // tested). Same shape as the state location below; absent when null.
+                        .apply {
+                            it.location?.let { loc ->
+                                put("loc", JSONObject().put("lat", loc.latitude).put("lon", loc.longitude)
+                                    .put("acc", loc.accuracy).put("spd", loc.speed).put("t", loc.atMillis))
+                            }
+                        }
+                )
+            }
         })
         put("requests", JSONArray().apply {
             s.requests.forEach {
@@ -509,7 +521,14 @@ object FamilyStore {
                 SafetySignal(
                     enumOr(it.optString("c"), SignalCategory.BULLYING),
                     enumOr(it.optString("s"), Severity.LOW),
-                    it.optLong("t")
+                    it.optLong("t"),
+                    // 4.0.2: the signal's own persisted fix, validated on read; absent/invalid → null.
+                    it.optJSONObject("loc")?.let { l ->
+                        ChildLocation(
+                            l.optDouble("lat", Double.NaN), l.optDouble("lon", Double.NaN),
+                            l.optDouble("acc", -1.0), l.optDouble("spd", -1.0), l.optLong("t")
+                        ).takeIf { loc -> loc.isValid }
+                    }
                 )
             },
             requests = o.optJSONArray("requests").objects().map {
