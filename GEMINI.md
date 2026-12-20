@@ -1056,7 +1056,7 @@ docs/changelogs/android/v3.7.5.md. No AI model, threshold, mask rule, or wire-pr
   - Tap 1 (`IDLE` → `PRE_ARMED`, 5 s): visually identical to `IDLE` (`shouldRedraw = false`).
   - Tap 2 (`PRE_ARMED` → `CONFIRMING`, 8 s): turns red asking `"Biztos?"` with `"Igen, SOS"` /
     `"Küldés"` and `"Mégse"`.
-  - Tap 3 (confirm): sends SOS once and enters a 60 s `COOLDOWN` (`"SOS elküldve"`, `"Újra küldhető:
+  - Tap 3 (confirm): sends SOS once and enters a 5 s `COOLDOWN` (60 s until 3.7.7; `"SOS elküldve"`, `"Újra küldhető:
     X mp"`), ignoring all taps until expiry (backed by periodic ticks + `AlarmManager` /
     `ChildSosResetReceiver`).
 - **Child time-request widget (`ChildTimeRequestWidget.kt`):** commits & redraws immediately before
