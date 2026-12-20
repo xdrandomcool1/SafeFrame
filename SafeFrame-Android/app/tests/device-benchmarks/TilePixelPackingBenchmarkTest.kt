@@ -231,8 +231,8 @@ class PackBenchTest {
             "warmup $warmupSweeps + measured $measuredSweeps sweeps")
         for (region in 0 until GridRegions.COUNT) {
             val r = rects[region]
-            Log.i(tag, "%-3s %-22s %dx%d -> %dx%d: scale %.3f getPixels %.3f packLoop %.3f " +
-                "packRows %.3f ort %.3f ms (p50 of %d)".format(
+            Log.i(tag, ("%-3s %-22s %dx%d -> %dx%d: scale %.3f getPixels %.3f packLoop %.3f " +
+                "packRows %.3f ort %.3f ms (p50 of %d)").format(
                     GridRegions.name(region), r.toShortString(), r.width(), r.height(),
                     g.drawWidth, g.drawHeight,
                     p(scale[region], 50), p(get[region], 50), p(loopTimes[region], 50),
@@ -248,10 +248,10 @@ class PackBenchTest {
         // time is about max(pair), not the sum; the aggregate below is per region run.
         val pre = p(aggScale, 50) + p(aggGet, 50) + p(aggPack, 50)
         val runMs = pre + p(aggOrt, 50)
-        Log.i(tag, "AGG scale+getPixels+packRows p50 %.3f ms = %.1f %% of scale+getPixels+pack+ORT " +
-            "(%.3f ms), per region run".format(pre, 100 * pre / runMs, runMs))
-        Log.i(tag, "AGG packRows vs packLoop p50: %.3f -> %.3f ms, tensor bit-identical per region " +
-            "(asserted)".format(p(aggLoop, 50), p(aggPack, 50)))
+        Log.i(tag, ("AGG scale+getPixels+packRows p50 %.3f ms = %.1f %% of scale+getPixels+pack+ORT " +
+            "(%.3f ms), per region run").format(pre, 100 * pre / runMs, runMs))
+        Log.i(tag, ("AGG packRows vs packLoop p50: %.3f -> %.3f ms, tensor bit-identical per region " +
+            "(asserted)").format(p(aggLoop, 50), p(aggPack, 50)))
     }
 
     /**
