@@ -6,7 +6,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use safeframe_native::{
     change_detector::{black_share_rgba, ring_signature_rgba, NativeChangeDetector},
     crypto,
-    detector_post::{collect_lane, greedy_nms, mask_merge_group_indices, union_coverage, CollectedLane, NUM_ANCHORS, NUM_CHANNELS},
+    detector_post::{collect_lane, greedy_nms, mask_merge_group_indices, union_coverage, CollectedLane, MAX_CANDIDATES, NUM_ANCHORS, NUM_CHANNELS},
     dns_packet,
     keyboard_math,
     skin_edge,
@@ -254,4 +254,81 @@ fn collect_lane_and_nms_and_skin_and_change_and_dns_sanity() {
     let pm = [0u32; 26];
     assert_eq!(keyboard_math::osa_distance(b"hulye", b"hulye", &pm, 2.0), 0.0);
     assert_eq!(keyboard_math::osa_distance(b"hte", b"the", &pm, 2.0), 0.8);
+}
+
+#[test]
+fn collect_lane_dense_candidates_keep_exact_anchor_order_and_cap() {
+    let scores: Vec<f32> = (0..NUM_ANCHORS)
+        .map(|col| 0.4f32 + col as f32 * 0.0001f32)
+        .collect();
+    let mut tensor = vec![0.0f32; NUM_CHANNELS * NUM_ANCHORS];
+    for col in 0..NUM_ANCHORS {
+        tensor[col] = 40.0 + (col % 4 * 80) as f32;
+        tensor[NUM_ANCHORS + col] = 40.0 + ((col / 4) % 4 * 80) as f32;
+        tensor[2 * NUM_ANCHORS + col] = 40.0;
+        tensor[3 * NUM_ANCHORS + col] = 40.0;
+        tensor[(4 + 3) * NUM_ANCHORS + col] = scores[col];
+    }
+
+    let pixels = vec![0xFF_E0_A8_82u32; 320 * 320];
+    let mut dst = CollectedLane::new();
+    assert!(collect_lane(
+        &tensor, &pixels, 320, 320, 0, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0,
+        false, skin_edge::RULE_SKIN, &mut dst,
+    ));
+    assert_eq!(dst.cand_count, MAX_CANDIDATES);
+
+    // Independent reference for the former ascending-active-column path and its weakest-slot cap.
+    let mut expected: Vec<(usize, f32)> = Vec::with_capacity(MAX_CANDIDATES);
+    for col in 0..NUM_ANCHORS {
+        let score = scores[col];
+        if expected.len() < MAX_CANDIDATES {
+            expected.push((col, score));
+            continue;
+        }
+        let mut min_idx = 0usize;
+        for i in 1..MAX_CANDIDATES {
+            if expected[i].1 < expected[min_idx].1 {
+                min_idx = i;
+            }
+        }
+        if expected[min_idx].1 >= score {
+            continue;
+        }
+        expected[min_idx] = (col, score);
+    }
+    assert!(expected.iter().any(|(col, _)| *col >= MAX_CANDIDATES));
+
+    for (slot, (col, score)) in expected.iter().enumerate() {
+        assert_eq!(dst.score[slot].to_bits(), score.to_bits(), "score slot {slot}");
+        assert_eq!(dst.cls[slot], 3, "class slot {slot}");
+        let cx = 40.0 + (*col % 4 * 80) as f32;
+        let cy = 40.0 + ((*col / 4) % 4 * 80) as f32;
+        let inv = 1.0f32 / 320.0f32;
+        let l = (cx - 40.0 * 0.5).clamp(0.0, 320.0) * inv;
+        let t = (cy - 40.0 * 0.5).clamp(0.0, 320.0) * inv;
+        let r = (cx + 40.0 * 0.5).clamp(0.0, 320.0) * inv;
+        let b = (cy + 40.0 * 0.5).clamp(0.0, 320.0) * inv;
+        assert_eq!(dst.l[slot].to_bits(), l.to_bits(), "left slot {slot} col {col}");
+        assert_eq!(dst.t[slot].to_bits(), t.to_bits(), "top slot {slot} col {col}");
+        assert_eq!(dst.r[slot].to_bits(), r.to_bits(), "right slot {slot} col {col}");
+        assert_eq!(dst.b[slot].to_bits(), b.to_bits(), "bottom slot {slot} col {col}");
+    }
+
+    // The same destination can be reused immediately: counts and the published prefix are reset,
+    // while stale values beyond the new prefix are never copied back by the JNI bridge.
+    let mut single = vec![0.0f32; NUM_CHANNELS * NUM_ANCHORS];
+    single[7] = 160.0;
+    single[NUM_ANCHORS + 7] = 160.0;
+    single[2 * NUM_ANCHORS + 7] = 80.0;
+    single[3 * NUM_ANCHORS + 7] = 80.0;
+    single[(4 + 3) * NUM_ANCHORS + 7] = 0.9;
+    assert!(collect_lane(
+        &single, &pixels, 320, 320, 0, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0,
+        false, skin_edge::RULE_SKIN, &mut dst,
+    ));
+    assert_eq!(dst.cand_count, 1);
+    assert_eq!(dst.face_count, 0);
+    assert_eq!(dst.cls[0], 3);
+    assert_eq!(dst.score[0].to_bits(), 0.9f32.to_bits());
 }

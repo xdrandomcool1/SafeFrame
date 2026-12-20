@@ -50,6 +50,7 @@ class FullScreenBlockView(context: Context) : View(context) {
         color = Color.rgb(0x0E, 0x13, 0x10); textSize = 16 * dp; textAlign = Paint.Align.CENTER
         typeface = runCatching { Typeface.create(inter, 600, false) }.getOrNull() ?: Typeface.DEFAULT_BOLD; trySetVariation("'wght' 600")
     }
+    private val buttonFontMetrics = buttonTextPaint.fontMetrics
 
     private var titleText = context.getString(R.string.block_overlay_title)
     private var subTitleText = context.getString(R.string.block_overlay_subtitle)
@@ -68,6 +69,7 @@ class FullScreenBlockView(context: Context) : View(context) {
         color = ink; textSize = 16 * dp; textAlign = Paint.Align.CENTER
         typeface = runCatching { Typeface.create(inter, 600, false) }.getOrNull() ?: Typeface.DEFAULT_BOLD; trySetVariation("'wght' 600")
     }
+    private val helpFontMetrics = helpTextPaint.fontMetrics
 
     private val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = terra; style = Paint.Style.FILL }
 
@@ -75,6 +77,8 @@ class FullScreenBlockView(context: Context) : View(context) {
     private val markRect = RectF()
 
     fun setMessage(title: String, subtitle: String, instruction: String = "") {
+        // Blocked frames repeat the same text at the scan rate; only a real change invalidates.
+        if (titleText == title && subTitleText == subtitle && instructionText == instruction) return
         titleText = title
         subTitleText = subtitle
         instructionText = instruction
@@ -104,13 +108,13 @@ class FullScreenBlockView(context: Context) : View(context) {
         val btnTop = cy + 48 * dp
         buttonBounds.set(cx - btnW / 2f, btnTop, cx + btnW / 2f, btnTop + btnH)
         canvas.drawRoundRect(buttonBounds, btnH / 2, btnH / 2, buttonBgPaint)
-        val fm = buttonTextPaint.fontMetrics
+        val fm = buttonFontMetrics
         canvas.drawText(buttonText, cx, buttonBounds.centerY() - (fm.ascent + fm.descent) / 2, buttonTextPaint)
 
         val helpTop = buttonBounds.bottom + 12 * dp
         helpBounds.set(cx - btnW / 2f, helpTop, cx + btnW / 2f, helpTop + btnH)
         canvas.drawRoundRect(helpBounds, btnH / 2, btnH / 2, helpStrokePaint)
-        val hfm = helpTextPaint.fontMetrics
+        val hfm = helpFontMetrics
         canvas.drawText(helpText, cx, helpBounds.centerY() - (hfm.ascent + hfm.descent) / 2, helpTextPaint)
 
         val lineY = helpBounds.bottom + 30 * dp

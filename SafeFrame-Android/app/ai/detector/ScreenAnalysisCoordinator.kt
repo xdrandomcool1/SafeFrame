@@ -87,17 +87,16 @@ class SafetyCascadeEngine(
         // persistence and the 10 s box-level dedupe in the relay keep this invisible to the parent.
         private const val FORCED_RESCAN_INTERVAL_MS = 4000L
 
-        // Frame-rate policy (3.6.0): with 1 square (320x320) per slot instead of 2 parallel tiles,
-        // the per-slot cost is halved, allowing higher FPS and much faster reaction within the same
-        // CPU/thermal budget (10 FPS default = 10 runs/s, 15 FPS motion boost = 15 runs/s vs 3.4.0's
-        // 16 runs/s; still screen runs 0 inferences/s once the 3-square sweep completes).
+        // Frame-rate policy (3.5.9): two grid regions run per slot on the two lanes. The default is
+        // 10 FPS, changing screens can boost to 15 FPS, and a still screen drops to 4 FPS; unchanged
+        // regions and a completed grid sweep can skip model runs entirely.
         const val FPS_STILL = 4
         const val FPS_DEFAULT = 10
         const val FPS_MOTION_BOOST = 15
 
         /**
          * [boostAllowed] (2.7.0): false in battery saver mode or on a low battery that is not
-         * charging (PerformanceMonitor.boostAllowed); only the 8 FPS boost depends on it.
+         * charging (PerformanceMonitor.boostAllowed); only the 15 FPS boost depends on it.
          */
         fun recommendedFps(consecutiveStaticFrames: Int, boostAllowed: Boolean = true): Int = when {
             consecutiveStaticFrames > 10 -> FPS_STILL
@@ -578,8 +577,8 @@ class SafetyCascadeEngine(
     val needsFollowUp: Boolean get() = sweepPending || spatialDetector.pendingConfirmation
 
     /**
-     * Still/reading (>10 static frames): 4 FPS (0 model runs once the 3-square sweep finishes).
-     * Settling / battery saver: 10 FPS. Active motion: 15 FPS unless battery saver or low battery
+     * Still/reading (>10 static frames): 4 FPS (unchanged regions and a completed grid sweep can
+     * skip model runs). Settling / battery saver: 10 FPS. Changing screens: 15 FPS unless battery saver or low battery
      * without charging. A single changed frame resets the static counter immediately.
      */
     fun computeRecommendedFps(): Int = recommendedFps(

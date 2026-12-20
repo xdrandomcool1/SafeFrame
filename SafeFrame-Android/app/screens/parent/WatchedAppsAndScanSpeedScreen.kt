@@ -19,10 +19,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
+import com.childsafety.engine.ai.ModelRuntime
 import com.childsafety.engine.capture.ProtectionController
 import com.childsafety.engine.dns.DnsConsent
 import com.childsafety.engine.dns.DnsProvider
 import com.childsafety.engine.dns.FamilyDnsService
+import com.childsafety.engine.metrics.NativeEngineStatus
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.components.GroupRow
@@ -144,7 +147,10 @@ fun ScreenProtectionScreen(
                 RowDivider(inset = false)
                 GroupRow(title = stringResource(R.string.screen_perf_fps), value = "%.1f / %d".format(metrics.currentFps, metrics.targetFps))
                 RowDivider(inset = false)
-                GroupRow(title = stringResource(R.string.screen_perf_temp), value = "%.1f °C".format(metrics.batteryTempC))
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_temp),
+                    value = if (metrics.batteryTempAvailable) "%.1f °C".format(metrics.batteryTempC) else "—"
+                )
                 RowDivider(inset = false)
                 GroupRow(title = stringResource(R.string.screen_perf_cpu), value = "%.0f %%".format(metrics.cpuUsagePercent))
                 // 2.7.0: the model's warm-up, the tiles the thermal guard allows, Android's heat state
@@ -156,6 +162,21 @@ fun ScreenProtectionScreen(
                 )
                 RowDivider(inset = false)
                 GroupRow(
+                    title = stringResource(R.string.screen_perf_native),
+                    value = stringResource(nativeStatusLabel(NativeEngineStatus.current()))
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_threads),
+                    value = ModelRuntime.intraOpThreads.toString()
+                )
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.screen_perf_stages),
+                    subtitle = StageTimes.live.formatSegment().removePrefix("Szakasz p50/p90 ms: ")
+                )
+                RowDivider(inset = false)
+                GroupRow(
                     title = stringResource(R.string.screen_perf_tiles),
                     subtitle = if (metrics.tilesAllowed < 2) stringResource(R.string.screen_perf_tiles_guard) else null,
                     value = "${metrics.tilesUsed} / ${metrics.tilesAllowed}" + if (metrics.latencyP90Ms >= 0) " · p90 ${metrics.latencyP90Ms} ms" else ""
@@ -163,7 +184,7 @@ fun ScreenProtectionScreen(
                 RowDivider(inset = false)
                 GroupRow(
                     title = stringResource(R.string.screen_perf_thermal),
-                    value = stringResource(thermalLabel(metrics.thermalStatus)) +
+                    value = (if (metrics.thermalStatusAvailable) stringResource(thermalLabel(metrics.thermalStatus)) else "—") +
                         if (metrics.powerSave) " · " + stringResource(R.string.screen_perf_power_save) else ""
                 )
                 val covered = com.childsafety.engine.family.FamilyStore.coveredToday(family, System.currentTimeMillis())
@@ -259,6 +280,13 @@ private fun dnsProviderTitle(p: DnsProvider): Int = when (p) {
     DnsProvider.CLEANBROWSING -> R.string.dns101_cleanbrowsing_title
     DnsProvider.ADGUARD -> R.string.dns101_adguard_title
     DnsProvider.CLOUDFLARE -> R.string.dns101_cloudflare_title
+}
+
+private fun nativeStatusLabel(status: NativeEngineStatus): Int = when (status) {
+    NativeEngineStatus.ACTIVE -> R.string.screen_perf_native_active
+    NativeEngineStatus.CRASH_BREAKER -> R.string.screen_perf_native_crash
+    NativeEngineStatus.UNAVAILABLE -> R.string.screen_perf_native_unavailable
+    NativeEngineStatus.FALLBACK -> R.string.screen_perf_native_fallback
 }
 
 /** PowerManager.THERMAL_STATUS_*: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical. */

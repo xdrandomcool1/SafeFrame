@@ -46,6 +46,7 @@ class MaskPlateView(context: Context) : View(context) {
         setBackgroundColor(Color.BLACK)
         setWillNotDraw(true)
         alpha = 1.0f
+        OverlayDebug.register(this)
     }
 
     /**
@@ -57,12 +58,14 @@ class MaskPlateView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    // Debug label (OverlayDebug): category and model confidence, drawn only while switched on.
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 13f * resources.displayMetrics.scaledDensity
-        typeface = Typeface.MONOSPACE
-    }
+    // Debug label (OverlayDebug): created only on a plate that actually shows the debug text.
+    private var labelPaintValue: Paint? = null
+    private val labelPaint: Paint
+        get() = labelPaintValue ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 13f * resources.displayMetrics.scaledDensity
+            typeface = Typeface.MONOSPACE
+        }.also { labelPaintValue = it }
     private var label: String? = null
 
     // 2.7.0: a quiet "SafeFrame" in dark gray on plates big enough for it, so the child knows what
@@ -74,6 +77,7 @@ class MaskPlateView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         letterSpacing = 0.08f
     }
+    private var markFontMetrics: Paint.FontMetrics? = null
     private val markText = context.getString(R.string.app_name)
     private var showMark = false
 
@@ -85,59 +89,35 @@ class MaskPlateView(context: Context) : View(context) {
     }
     private var showCoral = false
 
-    // 2.8.0 (ideas 6/7): the long-press bubble. Drawn in this view: one window per plate, as before.
-    private val sheetBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0x16, 0x15, 0x13)
-        style = Paint.Style.FILL
-    }
-    private val sheetStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(0x3A, 0xF1, 0xED, 0xE3)
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(0x1A, 0xF1, 0xED, 0xE3)
-        style = Paint.Style.FILL
-    }
-    private val sheetTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0xF1, 0xED, 0xE3)
-        textSize = 11f * resources.displayMetrics.scaledDensity
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.CENTER
-    }
-    private val sheetLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(0xF1, 0xED, 0xE3)
-        textSize = 11f * resources.displayMetrics.scaledDensity
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.LEFT
-    }
-    private val sheetAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = CORAL
-        textSize = 11f * resources.displayMetrics.scaledDensity
-        typeface = Typeface.MONOSPACE
-        textAlign = Paint.Align.CENTER
-    }
-
-    private val dragText = context.getString(R.string.overlay_plate_drag)
-    private val okText = context.getString(R.string.overlay_plate_ok)
-    private val falseText = context.getString(R.string.overlay_plate_false)
-    private val thanksText = context.getString(R.string.overlay_plate_thanks)
-    // 3.0.0 (research plan): a second row on plates big enough for it. "Bezárom" leaves the app
-    // for the home screen, "Szólok valakinek" opens SafeFrame's "Ma" (SOS, Kék Vonal).
-    private val closeText = context.getString(R.string.overlay_plate_close)
-    private val helpText = context.getString(R.string.overlay_plate_help)
-
-    private val sheetRect = RectF()
-    private val dragRect = RectF()
-    private val okRect = RectF()
-    private val falseRect = RectF()
-    private val closeRect = RectF()
-    private val helpRect = RectF()
+    // 2.8.0 (ideas 6/7): the long-press bubble is rare. Its paints, strings and rectangles share
+    // one lazy holder, so an ordinary solid-black plate allocates none of them.
+    private var sheetResourcesValue: SheetResources? = null
+    private val sheetResources: SheetResources
+        get() = sheetResourcesValue ?: SheetResources(context).also { sheetResourcesValue = it }
+    private val sheetBgPaint get() = sheetResources.bgPaint
+    private val sheetStrokePaint get() = sheetResources.strokePaint
+    private val chipPaint get() = sheetResources.chipPaint
+    private val sheetTextPaint get() = sheetResources.textPaint
+    private val sheetLabelPaint get() = sheetResources.labelPaint
+    private val sheetAccentPaint get() = sheetResources.accentPaint
+    private val dragText get() = sheetResources.dragText
+    private val okText get() = sheetResources.okText
+    private val falseText get() = sheetResources.falseText
+    private val thanksText get() = sheetResources.thanksText
+    private val closeText get() = sheetResources.closeText
+    private val helpText get() = sheetResources.helpText
+    private val sheetRect get() = sheetResources.sheetRect
+    private val dragRect get() = sheetResources.dragRect
+    private val okRect get() = sheetResources.okRect
+    private val falseRect get() = sheetResources.falseRect
+    private val closeRect get() = sheetResources.closeRect
+    private val helpRect get() = sheetResources.helpRect
     /** The second row ("Bezárom", "Szólok valakinek") fits on this plate. */
     private var helpRow = false
     private var sheetLabel = ""
     private var sheetVisible = false
     private var thankYou = false
+    private var regionDebugRevision = -1L
 
     private val hideSheetRunnable = Runnable { hideSheet() }
     private val longPressRunnable = Runnable { openSheet() }
@@ -160,7 +140,18 @@ class MaskPlateView(context: Context) : View(context) {
     private var dragArmed = false
 
     fun setRegion(region: ResolvedMaskRegion) {
+        // Same lock as the settings writer: revision check, cached value and label update are one
+        // atomic snapshot even when a background sync toggles the setting during a frame.
+        synchronized(OverlayDebug.lock) { setRegionLocked(region) }
+    }
+
+    private fun setRegionLocked(region: ResolvedMaskRegion) {
+        val debugRevision = OverlayDebug.revision
+        // Identical metadata and debug setting need no string, layout or invalidation work. A debug
+        // toggle changes the revision and posts refreshDebugLabel(), so unchanged plates refresh too.
+        if (currentRegion == region && regionDebugRevision == debugRevision) return
         this.currentRegion = region
+        regionDebugRevision = debugRevision
         val newLabel = if (OverlayDebug.showConfidence(context)) debugLabel(region) else null
         if (newLabel != label) {
             label = newLabel
@@ -169,9 +160,20 @@ class MaskPlateView(context: Context) : View(context) {
         }
         if (sheetVisible) {
             // The plate was matched to a new detection: the bubble must not show a stale score.
-            sheetLabel = questionLabel(region)
-            if (!layoutSheet()) hideSheet() else invalidate()
+            // Identical text needs neither a measure/layout pass nor an invalidate on every frame.
+            val newSheetLabel = questionLabel(region)
+            if (newSheetLabel != sheetLabel) {
+                sheetLabel = newSheetLabel
+                if (!layoutSheet()) hideSheet() else invalidate()
+            }
         }
+    }
+
+    /** Main-thread refresh posted by OverlayDebug after a settings change; no new frame is needed. */
+    internal fun refreshDebugLabel() {
+        if (!isAttachedToWindow) return
+        val region = synchronized(OverlayDebug.lock) { currentRegion } ?: return
+        setRegion(region)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -231,7 +233,7 @@ class MaskPlateView(context: Context) : View(context) {
             if (text != null) {
                 canvas.drawText(text, 8f * density, 8f * density - labelPaint.ascent(), labelPaint)
             } else if (showMark) {
-                val fm = markPaint.fontMetrics
+                val fm = markFontMetrics ?: markPaint.fontMetrics.also { markFontMetrics = it }
                 canvas.drawText(markText, width / 2f, height / 2f - (fm.ascent + fm.descent) / 2f, markPaint)
             }
         }
@@ -244,7 +246,7 @@ class MaskPlateView(context: Context) : View(context) {
     private fun drawSheet(canvas: Canvas) {
         canvas.drawRoundRect(sheetRect, 10f * density, 10f * density, sheetBgPaint)
         canvas.drawRoundRect(sheetRect, 10f * density, 10f * density, sheetStrokePaint)
-        val fm = sheetTextPaint.fontMetrics
+        val fm = sheetResources.fontMetrics
         if (thankYou) {
             canvas.drawText(
                 thanksText,
@@ -423,7 +425,14 @@ class MaskPlateView(context: Context) : View(context) {
         const val DRAG_ARM_MS = 5_000L
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        OverlayDebug.register(this)
+        refreshDebugLabel()
+    }
+
     override fun onDetachedFromWindow() {
+        OverlayDebug.unregister(this)
         removeCallbacks(longPressRunnable)
         removeCallbacks(hideSheetRunnable)
         removeCallbacks(dragTimeoutRunnable)
@@ -481,4 +490,56 @@ class MaskPlateView(context: Context) : View(context) {
         // Absorb touch events on the sensitive masked area so unwanted content cannot be tapped
         return true
     }
+}
+
+/** Lazy, per-plate resources for the long-press bubble; absent on an ordinary black plate. */
+private class SheetResources(context: Context) {
+    private val density = context.resources.displayMetrics.density
+
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x16, 0x15, 0x13)
+        style = Paint.Style.FILL
+    }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x3A, 0xF1, 0xED, 0xE3)
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+    }
+    val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x1A, 0xF1, 0xED, 0xE3)
+        style = Paint.Style.FILL
+    }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xF1, 0xED, 0xE3)
+        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xF1, 0xED, 0xE3)
+        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.LEFT
+    }
+    val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFC96F4F.toInt()
+        textSize = 11f * context.resources.displayMetrics.scaledDensity
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+
+    val dragText = context.getString(R.string.overlay_plate_drag)
+    val okText = context.getString(R.string.overlay_plate_ok)
+    val falseText = context.getString(R.string.overlay_plate_false)
+    val thanksText = context.getString(R.string.overlay_plate_thanks)
+    val closeText = context.getString(R.string.overlay_plate_close)
+    val helpText = context.getString(R.string.overlay_plate_help)
+
+    val sheetRect = RectF()
+    val dragRect = RectF()
+    val okRect = RectF()
+    val falseRect = RectF()
+    val closeRect = RectF()
+    val helpRect = RectF()
+    val fontMetrics = textPaint.fontMetrics
 }

@@ -21,8 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.childsafety.engine.R
+import com.childsafety.engine.ai.ModelRuntime
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
+import com.childsafety.engine.metrics.NativeEngineStatus
+import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.security.ParentalSecurityManager
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.PinSync
@@ -220,7 +223,11 @@ private fun diagnosticsReport(state: FamilyState, lastSync: Long, pinAt: Long, r
             val c = state.child
             appendLine("Child app: ${c.versionName ?: "-"} · last seen: ${age(c.lastSeenAt)} · battery: ${c.batteryPct ?: "-"}% · running: ${state.childProtectionRunning} · usage access: ${state.childUsageAccess}")
         } else {
-            appendLine("Model: ${m.activeModel.ifBlank { "-" }} · latency: ${m.avgInferenceLatencyMs} ms · warm-up: ${m.warmupMs} ms · temp: ${m.batteryTempC} °C")
+            appendLine("Model: ${m.activeModel.ifBlank { "-" }} · latency: ${m.avgInferenceLatencyMs} ms · warm-up: ${m.warmupMs} ms")
+            appendLine(com.childsafety.engine.metrics.PerformanceMonitor.batterySegment(m).trim().removeSuffix("|").trimEnd())
+            appendLine(com.childsafety.engine.metrics.PerformanceMonitor.thermalSegment(m).trim().removeSuffix("|").trimEnd())
+            appendLine("Native: ${NativeEngineStatus.current().wire} · ONNX threads/lane: ${ModelRuntime.intraOpThreads}")
+            appendLine(StageTimes.live.formatSegment())
         }
         append("Signals: ${state.signals.size} · requests: ${state.requests.size}")
         // The stack trace only: class and method names, no family content.

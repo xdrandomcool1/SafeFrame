@@ -7,7 +7,7 @@ package com.childsafety.engine.capture
  * every image arriving within the frame interval of the last analysed one, and every image arriving
  * while the lane was busy. When the last change of a burst landed there and the screen then stayed
  * still, no later image came and that content was never analysed: only the 8 s fail-closed cover
- * would have caught it. Same at 2 FPS still mode and under a slower parent `ScanFrequency`.
+ * would have caught it. Same at 4 FPS still mode and under a slower parent `ScanFrequency`.
  *
  * Now the newest such frame is held and handed back when its interval ends, unless a newer frame
  * replaced it or was analysed first. Holding is chosen over an eager copy: it costs nothing per

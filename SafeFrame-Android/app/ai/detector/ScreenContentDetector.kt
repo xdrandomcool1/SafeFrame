@@ -147,12 +147,30 @@ class PreciseSpatialDetector(
         val rowR = FloatArray(INPUT_SIZE)
         val rowG = FloatArray(INPUT_SIZE)
         val rowB = FloatArray(INPUT_SIZE)
+        /** Bulk score-row reads in the Kotlin fallback ([OutputScan]); reused for faces and classes. */
+        val scanRow = FloatArray(NUM_ANCHORS)
+        val scanBest = FloatArray(NUM_ANCHORS)
+        val scanClass = IntArray(NUM_ANCHORS)
         /** 3.5.5: pre-allocated `[top, bottom, side]` scratch for [SkinTone.haloFor]. */
         val haloScratch = FloatArray(3)
         /** Scratch `[candCount, faceCount]` for `SafeFrameNative.nativeCollectLane`. */
         val countsScratch = IntArray(2)
         /** True when Rust packed this tile directly from Bitmap pixels into its native lane cache. */
         var nativePixelsReady = false
+
+        /** Creates the scaling bitmap only on the Kotlin path that actually needs to resample. */
+        fun scalableBitmap(width: Int, height: Int): Bitmap {
+            val current = contentBitmap
+            if (current != null && !current.isRecycled && current.width == width &&
+                current.height == height && contentCanvas != null
+            ) return current
+            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                contentBitmap = it
+                contentCanvas = Canvas(it)
+                contentRect.set(0, 0, width, height)
+            }
+        }
+
         /** The lane's candidates and faces (LaneMerge reads them after both tasks joined). */
         val set = CandidateSet(MAX_CANDIDATES, MAX_FACES)
         var offX = 0f
@@ -356,10 +374,10 @@ class PreciseSpatialDetector(
         val g = LetterboxGeometry(srcW, srcH, INPUT_SIZE)
         tileLanes.forEach { lane ->
             lane.contentBitmap?.let { if (!it.isRecycled) it.recycle() }
-            val bmp = Bitmap.createBitmap(g.drawWidth, g.drawHeight, Bitmap.Config.ARGB_8888)
-            lane.contentBitmap = bmp
-            lane.contentCanvas = Canvas(bmp)
-            lane.contentRect.set(0, 0, g.drawWidth, g.drawHeight)
+            // Grid squares and the native packer often never scale through a Canvas. Keep the two
+            // ARGB scratch bitmaps lazy so those phones do not pay their memory/start-up cost.
+            lane.contentBitmap = null
+            lane.contentCanvas = null
         }
         // Letterbox gray is written by each lane inside its own lock (ModelRuntime.preparePadding,
         // keyed by this geometry object), not here.
@@ -747,7 +765,8 @@ class PreciseSpatialDetector(
         }
 
         var inferenceFailed = false
-        val detections = ArrayList<DetectedObject>()
+        // Allocated after the board commit only when at least one box is actually returned.
+        var detections: ArrayList<DetectedObject>? = null
         var lanesStuck = false
         try {
             taskBitmap = srcBitmap
@@ -799,7 +818,12 @@ class PreciseSpatialDetector(
                     }
                 }
             }
-            board.collect(r0, r1, detections)
+            val kept = board.total()
+            if (kept > 0) {
+                val out = ArrayList<DetectedObject>(kept)
+                detections = out
+                board.collect(r0, r1, out)
+            }
 
             lastPostNanos = System.nanoTime() - postStart
             val timing = StageTimes.live
@@ -811,7 +835,7 @@ class PreciseSpatialDetector(
             consecutiveFailures = 0
         } catch (t: Throwable) {
             inferenceFailed = true
-            detections.clear()
+            detections?.clear()
             regionTemporal.reset()
             regionCachedAt.fill(0L)
             changes?.invalidateLanes()
@@ -826,7 +850,7 @@ class PreciseSpatialDetector(
             PerformanceMonitor.setScheduler(scheduler.mode, Integer.bitCount(scheduler.hotMask), sweep.lastSweepMs)
             if (logging) DetectionLog.latency(latencyMs, PerformanceMonitor.metrics.value.batteryTempC, GridRegions.COUNT)
         }
-        return SpatialDetectionResult(detections, latencyMs, inferenceFailed)
+        return SpatialDetectionResult(detections ?: emptyList(), latencyMs, inferenceFailed)
     }
 
     private fun prepareGridLane(
@@ -1073,7 +1097,7 @@ class PreciseSpatialDetector(
         ) {
             srcBitmap.getPixels(pixels, 0, dw, r.left, r.top, dw, dh)
         } else {
-            val bmp = lane.contentBitmap!!
+            val bmp = lane.scalableBitmap(dw, dh)
             lane.contentCanvas!!.drawBitmap(srcBitmap, r, lane.contentRect, lane.scalePaint)
             bmp.getPixels(pixels, 0, dw, 0, 0, dw, dh)
         }
@@ -1085,10 +1109,10 @@ class PreciseSpatialDetector(
 
     /**
      * Adds this lane's tile's candidates to the lane's own scratch (frame-normalized coordinates:
-     * the tile spans [offX, offX + spanX] x [offY, offY + spanY]). The raw output is read straight
-     * from the lane's direct output buffer with absolute `get(index)` calls: an absolute get
-     * neither moves the position nor copies anything, so the ~600 KB (18 x 2100 floats) heap copy
-     * of 2.7.0 is gone (2.8.0).
+     * the tile spans [offX, offX + spanX] x [offY, offY + spanY]). The raw output stays in the
+     * lane's direct buffer: score rows are reduced through [OutputScan]'s reusable scratch and box
+     * rows use absolute `get(index)` calls only for hits. There is no ~600 KB (18 x 2100 floats)
+     * per-frame heap copy and no per-anchor direct-buffer read for every class score.
      *
      * The portrait false-alarm check is deliberately NOT here: it must see the faces of BOTH
      * tiles, and the lanes run concurrently — it is applied in [LaneMerge.merge] instead. Everything
@@ -1121,12 +1145,13 @@ class PreciseSpatialDetector(
             return
         }
         val n = NUM_ANCHORS
+        OutputScan.scanFaces(out, n, 1, 12, lane.scanRow, lane.scanBest)
 
         // Pass 1: faces (for portrait false-alarm suppression), into the lane's list. The overlap
         // region shows the same face in both tiles; cross-tile duplicates are removed in
         // [LaneMerge.merge], this pass only removes the ones this tile collected twice.
         for (col in 0 until n) {
-            val faceScore = max(out.get((4 + 1) * n + col), out.get((4 + 12) * n + col))
+            val faceScore = lane.scanBest[col]
             if (faceScore >= FACE_THRESHOLD && set.faceCount < MAX_FACES) {
                 val cx = out.get(col); val cy = out.get(n + col)
                 val w = out.get(2 * n + col); val h = out.get(3 * n + col)
@@ -1143,14 +1168,15 @@ class PreciseSpatialDetector(
             }
         }
 
+        // Pass 2 reuses the same scratch: pass 1 has finished with the face scores.
+        OutputScan.scanClasses(
+            out, n, MaskRules.DETECTED_CLASSES, lane.scanRow, lane.scanBest, lane.scanClass
+        )
+
         // Pass 2: sensitive candidates (exposed + Skin-Halo-gated covered), early-rejected by per-class threshold
         for (col in 0 until n) {
-            var best = 0f
-            var cls = -1
-            for (c in MaskRules.DETECTED_CLASSES) {
-                val s = out.get((4 + c) * n + col)
-                if (s > best) { best = s; cls = c }
-            }
+            val best = lane.scanBest[col]
+            val cls = lane.scanClass[col]
             // With the detection log on, weaker candidates are kept too (logged, never masked).
             // The Proof Room (2.10.0) does the same without logging: showing the boxes the model
             // nearly masked is the whole point of that screen.
@@ -1251,7 +1277,9 @@ class PreciseSpatialDetector(
             }
         }
 
-        val result = ArrayList<DetectedObject>(kept)
+        // Most NMS survivors do not pass every mask rule. Allocate the result list only for the
+        // first box that is actually masked; clean frames keep the shared emptyList().
+        var result: ArrayList<DetectedObject>? = null
         for (k in 0 until kept) {
             val i = nmsKeep[k]
             val cls = candCls[i]
@@ -1343,14 +1371,15 @@ class PreciseSpatialDetector(
             }
             if (decision != MaskRules.MASK) continue
             val category = mapNudeNetClassToCategory(cls) ?: continue
-            result.add(
+            val out = result ?: ArrayList<DetectedObject>(kept).also { result = it }
+            out.add(
                 DetectedObject(
                     category, score, RectF(candL[i], candT[i], candR[i], candB[i]), cls,
                     skin = candSkin[i], threshold = SizeRule.threshold(th, area, tuning)
                 )
             )
         }
-        return result
+        return result ?: emptyList()
     }
 
     /**

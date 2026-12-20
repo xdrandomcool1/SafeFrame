@@ -63,12 +63,11 @@ class ScreenFrameProcessor(
 
     private val cascadeEngine = SafetyCascadeEngine(context)
 
-    // 3.6.0: capture at exact 320 px short side (never less than 320 px) with the long side scaled
-    // proportionally and rounded UP to a multiple of 8 (e.g. 320x712 on 1080x2400). Combined with
-    // real display sizing in MediaProjectionService, the screen fills the full 320 px width with no
-    // horizontal black bars, each of the 3 overlapping squares is an exact 320x320 crop (zero CPU
-    // scaling, zero double-resampling blur, zero letterbox padding), and the RGBA buffer is 21 %
-    // smaller than 360x800.
+    // 3.5.4: capture at a 640 px short side with the long side scaled proportionally and rounded
+    // UP to a multiple of 8 (e.g. 640x1424 on 1080x2400). Combined with real display sizing in
+    // MediaProjectionService, the screen fills the full 640 px content width. The default grid uses
+    // 3 big 640x640 and 8 small 384x384 true-square regions; each is scaled to the fixed 320x320
+    // model input without aspect-ratio letterbox padding (GEMINI.md §33).
     val captureWidth: Int
     val captureHeight: Int
 
@@ -152,8 +151,8 @@ class ScreenFrameProcessor(
     private var gatedOut = false
     private var appliedFrequency: ScanFrequency? = null
     // Capture thread (idea 58): the parent's settings and the last watch decision. watches() is
-    // only recomputed when the protection object or the foreground app actually changed, so a
-    // static screen at 5 FPS does not repeat the same set lookup 5 times a second.
+    // only recomputed when the protection object or the foreground app actually changed, so even
+    // a changing screen does not repeat the same set lookup for every captured frame.
     private var cachedProtection: ScreenProtection? = null
     private var cachedForeground: String? = null
     private var cachedWatched = false
@@ -857,11 +856,11 @@ class ScreenFrameProcessor(
         /**
          * 3.6.0: capture surface for a [width] x [height] screen.
          *
-         * The short side is always [TARGET_SHORT_SIDE_PX] (320 px, never less) and the long side
-         * scales proportionally, rounded UP to a multiple of [SIZE_ALIGNMENT] (capped at
+         * The short side is always [TARGET_SHORT_SIDE_PX] (640 px) and the long side scales
+         * proportionally, rounded UP to a multiple of [SIZE_ALIGNMENT] (capped at
          * [MAX_LONG_SIDE_PX]). Rounding the long side up guarantees that Android's aspect-fit
-         * mirror scales by the 320 px short side, so the screen content fills the full 320 px width
-         * (e.g. 1080x2400 -> 320x712, content 320x711 -> three exact 320x320 overlapping squares).
+         * mirror scales by the 640 px short side, so the screen content fills the full 640 px width
+         * (e.g. 1080x2400 -> 640x1424: three big 640x640 squares and eight small 384x384 squares).
          * Called once per processor, never per frame.
          */
         internal fun captureSizeFor(width: Int, height: Int): IntArray {

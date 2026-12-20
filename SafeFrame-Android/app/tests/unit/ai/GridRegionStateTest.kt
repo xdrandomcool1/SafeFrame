@@ -23,9 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 3.6.0: the 3-square live analysis path — 320 px capture sizing, three overlapping exact squares,
- * per-square board & temporal confirm (with cross-square overlap confirm and FPS-drop floor),
- * 3-square sweep, and the `scheduler` switch (default ON, 0 = legacy fallback).
+ * Current live analysis path: 640 px capture short side, 3 big + 8 small overlapping true-square
+ * regions, per-region board & temporal confirm (with cross-region overlap confirm and FPS-drop
+ * floor), full grid sweep, and the `scheduler` switch (default ON, 0 = legacy tile fallback).
  */
 class GridRegionStateTest {
 
@@ -175,9 +175,9 @@ class GridRegionStateTest {
 
     @Test
     fun twoOfLastThreeWorksEvenAcrossSlowRevisitsAndFpsDrops() {
-        // 3.5.0 known open fix: dropping from 15 FPS (66 ms) to 4 FPS (250 ms) or 2 FPS (500 ms)
-        // keeps the confirm window >= MAX_GAP_MS (4.5 s), and prev2 uses 2x the window so A, -, A
-        // still confirms even at ScanFrequency.LOW (2 s/slot).
+        // Dropping from 15 FPS (66 ms) to 4 FPS (250 ms) or a parent's slower scan floor keeps the
+        // confirm window >= MAX_GAP_MS (4.5 s), and prev2 uses 2x the window so A, -, A still
+        // confirms even at ScanFrequency.LOW (2 s/slot).
         val rt = RegionTemporal()
         rt.expect(0, revisitSlots = 4, slotMs = 2_000L) // (4+1) * 2000 = 10_000 ms
         assertEquals(10_000L, rt.maxGapMs(0))

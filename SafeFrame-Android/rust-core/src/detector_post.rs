@@ -148,6 +148,22 @@ impl CollectedLane {
     }
 }
 
+/// Reused JNI destination scratch, one per model lane. The caller holds this mutex through both
+/// `collect_lane` and the Java array copy-back, so a later call can never overwrite a prefix while
+/// an earlier call is still publishing it. Only written prefixes are read; `collect_lane` resets
+/// both counts on every invocation.
+static LANE_COLLECTED: OnceLock<[Mutex<CollectedLane>; 2]> = OnceLock::new();
+
+pub fn lane_collected(lane: usize) -> Option<&'static Mutex<CollectedLane>> {
+    let lanes = LANE_COLLECTED.get_or_init(|| {
+        [
+            Mutex::new(CollectedLane::new()),
+            Mutex::new(CollectedLane::new()),
+        ]
+    });
+    lanes.get(lane)
+}
+
 /// Decodes raw ONNX `[22][2100]` direct output memory for one tile lane using cache-sequential
 /// plane-by-plane scanning + fused skin/spread/edge/halo evaluation.
 ///
@@ -219,8 +235,9 @@ pub fn collect_lane(
 
     // Pass 2: fast floor-pruned plane-by-plane scan over all 11 DETECTED_CLASSES.
     // Every class threshold is >= 0.30 (or >= 0.25 when admit_low); initializing `best_score` to
-    // `floor_prev` rejects >99% of background anchors immediately without touching `best_cls` or
-    // collecting them into `active_cols`, while preserving exact max & tie-breaking semantics.
+    // `floor_prev` rejects >99% of background anchors immediately without touching `best_cls`,
+    // while preserving exact max & tie-breaking semantics. The final ascending anchor scan below
+    // needs no active-index array or sort and keeps the Kotlin cap-replacement order bit-identical.
     let floor_prev = if admit_low {
         f32::from_bits(LOG_MIN_SCORE.to_bits() - 1)
     } else {
@@ -228,27 +245,16 @@ pub fn collect_lane(
     };
     let mut best_score = [floor_prev; NUM_ANCHORS];
     let mut best_cls = [-1i8; NUM_ANCHORS];
-    let mut active_cols = [0u16; NUM_ANCHORS];
-    let mut active_count = 0usize;
 
     for &c in &DETECTED_CLASSES {
         let plane = &out[(4 + c as usize) * NUM_ANCHORS..(5 + c as usize) * NUM_ANCHORS];
         for col in 0..NUM_ANCHORS {
             let s = plane[col];
             if s > best_score[col] {
-                if best_cls[col] < 0 {
-                    active_cols[active_count] = col as u16;
-                    active_count += 1;
-                }
                 best_score[col] = s;
                 best_cls[col] = c;
             }
         }
-    }
-
-    // Keep exact Kotlin anchor index order (0..2100) for deterministic 256-cap replacement.
-    if active_count > 1 {
-        active_cols[..active_count].sort_unstable();
     }
 
     // Precompute per-class admission thresholds.
@@ -261,9 +267,11 @@ pub fn collect_lane(
     let inv_region_w = 1.0f32 / region_w;
     let inv_region_h = 1.0f32 / region_h;
 
-    for ai in 0..active_count {
-        let col = active_cols[ai] as usize;
+    for col in 0..NUM_ANCHORS {
         let cls = best_cls[col] as i32;
+        if cls < 0 {
+            continue;
+        }
         let best = best_score[col];
         if best < min_th[cls as usize] {
             continue;

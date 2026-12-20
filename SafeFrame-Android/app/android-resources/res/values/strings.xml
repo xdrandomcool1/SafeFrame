@@ -666,6 +666,13 @@
     <string name="screen_perf_thermal">A telefon hőállapota</string>
     <string name="screen_perf_power_save">energiatakarékos mód</string>
     <string name="screen_perf_covered">Ma eltakarva</string>
+    <string name="screen_perf_native">Natív gyorsítás</string>
+    <string name="screen_perf_native_active">Rust · aktív</string>
+    <string name="screen_perf_native_crash">Kotlin · crash breaker</string>
+    <string name="screen_perf_native_unavailable">Kotlin · nem tölthető</string>
+    <string name="screen_perf_native_fallback">Kotlin · tartalék</string>
+    <string name="screen_perf_threads">ONNX-szálak / lane</string>
+    <string name="screen_perf_stages">Szakaszidők (p50 / p90, ms)</string>
     <string name="thermal_none">Rendben</string>
     <string name="thermal_light">Langyos</string>
     <string name="thermal_moderate">Meleg</string>

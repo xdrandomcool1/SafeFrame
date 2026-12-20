@@ -46,6 +46,10 @@ class PolicyEngine(
 ) {
 
     private var lastDecision = PolicyDecision(isFullScreenBlocked = false, regionsToMask = emptyList())
+    // PolicyEngine is confined to the analysis lane, like lastDecision itself. These scratches are
+    // overwritten before every use and never escape into a detection or a returned plate.
+    private val mappedBoxScratch = RectF()
+    private val expandedBoxScratch = RectF()
     private var lastMaskTimestamp = 0L
     private var lastBlockTimestamp = 0L
     // 3.3.0: when the current run of failed analyses began (0 = the last frame was analysed).
@@ -73,6 +77,12 @@ class PolicyEngine(
             isFullScreenBlocked = true,
             regionsToMask = emptyList(),
             failClosed = true
+        )
+
+        /** Immutable and shared: a clean analysed frame must not allocate another decision. */
+        private val SAFE_DECISION = PolicyDecision(
+            isFullScreenBlocked = false,
+            regionsToMask = emptyList()
         )
 
         /**
@@ -186,16 +196,37 @@ class PolicyEngine(
         fun scrollPadX(boxWidth: Float): Float = (boxWidth * 0.32f).coerceIn(0.045f, 0.12f)
         fun scrollPadY(boxHeight: Float): Float = (boxHeight * 0.38f).coerceIn(0.055f, 0.15f)
 
+        /** Shared once, instead of a new comparator chain on every analysed frame. */
+        private val REGION_ORDER = compareBy<ResolvedMaskRegion>(
+            { it.screenBounds.top }, { it.screenBounds.left }
+        )
+
+        private fun paddingShare(classId: Int, nudity: Boolean): Float = when {
+            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> 0.14f
+            nudity -> 0.10f
+            else -> 0.08f
+        }
+
+        private fun paddingMin(classId: Int, nudity: Boolean): Float = when {
+            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> 0.006f
+            else -> 0.004f
+        }
+
+        private fun paddingMax(classId: Int, nudity: Boolean): Float = when {
+            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> 0.045f
+            nudity -> 0.035f
+            else -> 0.03f
+        }
+
         /**
          * 3.5.5: tight proportional margin around a detected box (share of its side, min, max).
          * Keeps plates dead-centre and crisp even on 1/8-screen thumbnails instead of inflating
-         * small detections by hundreds of fixed pixels.
+         * small detections by hundreds of fixed pixels. The hot loop reads the three primitives
+         * directly, so it does not allocate a Triple per detection.
          */
-        fun padding(classId: Int, nudity: Boolean): Triple<Float, Float, Float> = when {
-            com.childsafety.engine.ai.MaskRules.isExplicitExposed(classId) -> Triple(0.14f, 0.006f, 0.045f)
-            nudity -> Triple(0.10f, 0.004f, 0.035f)
-            else -> Triple(0.08f, 0.004f, 0.03f)
-        }
+        fun padding(classId: Int, nudity: Boolean): Triple<Float, Float, Float> = Triple(
+            paddingShare(classId, nudity), paddingMin(classId, nudity), paddingMax(classId, nudity)
+        )
     }
 
     fun hasActiveMasks(): Boolean = lastDecision.regionsToMask.isNotEmpty() || lastDecision.isFullScreenBlocked
@@ -233,14 +264,8 @@ class PolicyEngine(
                 if ((now - lastMaskTimestamp) < MASK_GRACE_MS) {
                     return lastDecision
                 }
-                val safeDecision = PolicyDecision(
-                    isFullScreenBlocked = false,
-                    regionsToMask = emptyList(),
-                    triggerCategory = null,
-                    highestConfidence = 0f
-                )
-                lastDecision = safeDecision
-                return safeDecision
+                lastDecision = SAFE_DECISION
+                return SAFE_DECISION
             }
             return lastDecision
         }
@@ -300,16 +325,21 @@ class PolicyEngine(
             }
         }
 
-        // 2. Filter valid spatial detections matching current policy rules
-        val activeDetections = evaluation.detections.filter { detection ->
+        // 2. Check valid spatial detections without filter()'s per-frame list. The second pass
+        // below applies the identical rule, confidence and ALLOW checks in the original order.
+        var hasActiveDetections = false
+        for (detection in evaluation.detections) {
             val rule = currentProfile.rules[detection.category]
-            rule != null && detection.confidence >= rule.threshold && rule.action != MaskAction.ALLOW
+            if (rule != null && detection.confidence >= rule.threshold && rule.action != MaskAction.ALLOW) {
+                hasActiveDetections = true
+                break
+            }
         }
 
         val now = System.currentTimeMillis()
 
         // When sensitive objects are detected, immediately calculate and latch the masks
-        if (activeDetections.isNotEmpty()) {
+        if (hasActiveDetections) {
             lastMaskTimestamp = now
 
             // 3.5.8: split detections into motionless (precise small stacked boxes, up to 28) vs
@@ -319,8 +349,9 @@ class PolicyEngine(
             var triggerCategory: SafetyCategory? = null
             var maxConfidence = 0f
 
-            for (detection in activeDetections) {
+            for (detection in evaluation.detections) {
                 val rule = currentProfile.rules[detection.category] ?: continue
+                if (detection.confidence < rule.threshold || rule.action == MaskAction.ALLOW) continue
                 if (detection.confidence > maxConfidence) {
                     maxConfidence = detection.confidence
                     triggerCategory = detection.category
@@ -339,7 +370,7 @@ class PolicyEngine(
                 }
 
                 val frameBox = detection.boundingBox
-                val box = if (mapping == null) frameBox else RectF().apply {
+                val box = if (mapping == null) frameBox else mappedBoxScratch.apply {
                     left = mapping.displayX(frameBox.left); top = mapping.displayY(frameBox.top)
                     right = mapping.displayX(frameBox.right); bottom = mapping.displayY(frameBox.bottom)
                 }
@@ -357,12 +388,14 @@ class PolicyEngine(
                     extraPx = maxOf(rule.paddingPx, SCROLL_EXTRA_PADDING_PX)
                 } else {
                     val nudity = detection.category == SafetyCategory.NUDITY || detection.category == SafetyCategory.EXPLICIT_SEXUAL
-                    val (share, minPad, maxPad) = padding(detection.classId, nudity)
+                    val share = paddingShare(detection.classId, nudity)
+                    val minPad = paddingMin(detection.classId, nudity)
+                    val maxPad = paddingMax(detection.classId, nudity)
                     padX = (boxW * share).coerceIn(minPad, maxPad)
                     padY = (boxH * share).coerceIn(minPad, maxPad)
                     extraPx = rule.paddingPx
                 }
-                val expandedBox = RectF().apply {
+                val expandedBox = expandedBoxScratch.apply {
                     left = (box.left - padX).coerceIn(0f, 1f)
                     top = (box.top - padY).coerceIn(0f, 1f)
                     right = (box.right + padX).coerceIn(0f, 1f)
@@ -395,7 +428,7 @@ class PolicyEngine(
             val stillFinal = if (stillCandidates.isEmpty()) {
                 emptyList()
             } else {
-                stillCandidates.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                stillCandidates.sortWith(REGION_ORDER)
                 val distinctStill = mutableListOf<ResolvedMaskRegion>()
                 for (region in stillCandidates) {
                     val existingIndex = distinctStill.indexOfFirst { existing ->
@@ -430,7 +463,7 @@ class PolicyEngine(
                         distinctStill.add(region)
                     }
                 }
-                distinctStill.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                distinctStill.sortWith(REGION_ORDER)
                 if (distinctStill.size > MaskMerge.MAX_REGIONS) {
                     MaskMerge.merge(
                         regions = distinctStill,
@@ -447,7 +480,7 @@ class PolicyEngine(
             val movingFinal = if (movingCandidates.isEmpty()) {
                 emptyList()
             } else {
-                movingCandidates.sortWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                movingCandidates.sortWith(REGION_ORDER)
                 MaskMerge.merge(
                     regions = movingCandidates,
                     maxRegions = SCROLL_MAX_REGIONS,
@@ -459,7 +492,7 @@ class PolicyEngine(
             val finalRegions = when {
                 movingFinal.isEmpty() -> stillFinal
                 stillFinal.isEmpty() -> movingFinal
-                else -> (stillFinal + movingFinal).sortedWith(compareBy({ it.screenBounds.top }, { it.screenBounds.left }))
+                else -> (stillFinal + movingFinal).sortedWith(REGION_ORDER)
             }
 
             // True union coverage (never double-counts stacked plates): switch to one full-screen
@@ -516,14 +549,8 @@ class PolicyEngine(
             }
         }
 
-        val safeDecision = PolicyDecision(
-            isFullScreenBlocked = false,
-            regionsToMask = emptyList(),
-            triggerCategory = null,
-            highestConfidence = 0f
-        )
-        lastDecision = safeDecision
-        return safeDecision
+        lastDecision = SAFE_DECISION
+        return SAFE_DECISION
     }
 
     private fun computeIntersectionArea(r1: Rect, r2: Rect): Long {

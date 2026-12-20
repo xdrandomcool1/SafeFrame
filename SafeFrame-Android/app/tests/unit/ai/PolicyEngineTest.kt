@@ -3,6 +3,7 @@ package com.childsafety.engine
 import android.graphics.Rect
 import android.graphics.RectF
 import com.childsafety.engine.ai.CascadeEvaluationResult
+import com.childsafety.engine.ai.CaptureMapping
 import com.childsafety.engine.ai.ChangeDetector
 import com.childsafety.engine.ai.ClassificationResult
 import com.childsafety.engine.ai.CoordinateTransformer
@@ -22,8 +23,10 @@ import com.childsafety.engine.policy.ParentalProfile
 import com.childsafety.engine.policy.PolicyEngine
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +40,16 @@ class PolicyEngineTest {
         val decision = engine.evaluate(evaluation, 1080, 2400)
         assertFalse(decision.isFullScreenBlocked)
         assertTrue(decision.regionsToMask.isEmpty())
+    }
+
+    @Test
+    fun cleanAnalysedFramesShareTheImmutableSafeDecision() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        val first = engine.evaluate(CascadeEvaluationResult(frameSkippedDueToNoChange = false), 1080, 2400)
+        val second = engine.evaluate(CascadeEvaluationResult(frameSkippedDueToNoChange = false), 1080, 2400)
+        assertFalse(first.isFullScreenBlocked)
+        assertTrue(first.regionsToMask.isEmpty())
+        assertSame(first, second)
     }
 
     @Test
@@ -325,6 +338,18 @@ class PolicyEngineTest {
     }
 
     @Test
+    fun debounceClearDropsPreDetachEntriesBeforeAFreshFrame() {
+        val filter = DebounceFilter(persistenceMs = 1_000L)
+        filter.setScreenSize(1080, 2400)
+        assertEquals(1, filter.filter(listOf(maskRegion(200, 500, 350, 620)), currentTimeMs = 1_000L).size)
+
+        // detach() clears synchronously under the manager monitor, before attach/updateMasks.
+        filter.clear()
+        assertTrue("a fresh empty frame must not resurrect pre-detach state",
+            filter.filter(emptyList(), currentTimeMs = 1_060L).isEmpty())
+    }
+
+    @Test
     fun unionCoverageDoesNotDoubleCountStackedPlates() {
         // Five identical plates stacked on the exact same 25 % quadrant -> true union is ~0.25, NOT 1.25.
         val stacked = List(5) { maskRegion(0, 0, 540, 1200) }
@@ -366,6 +391,39 @@ class PolicyEngineTest {
         )
         assertFalse(decision.isFullScreenBlocked)
         assertEquals(20, decision.regionsToMask.size)
+    }
+
+    @Test
+    fun mappedDecisionsOwnTheirRectsAcrossDetectionsAndLaterEvaluations() {
+        val engine = PolicyEngine(ParentalProfile.STRICT)
+        val mapping = CaptureMapping(640, 1424, 1080, 2400)
+        fun evaluation(leftA: Float, leftB: Float) = CascadeEvaluationResult(
+            frameSkippedDueToNoChange = false,
+            detections = listOf(
+                DetectedObject(SafetyCategory.NUDITY, 0.9f, normRect(leftA, 0.10f, leftA + 0.08f, 0.20f), 3),
+                DetectedObject(SafetyCategory.NUDITY, 0.9f, normRect(leftB, 0.55f, leftB + 0.08f, 0.65f), 3)
+            )
+        )
+
+        val first = engine.evaluate(evaluation(0.10f, 0.55f), 1080, 2400, mapping)
+        assertEquals(2, first.regionsToMask.size)
+        val firstRect = first.regionsToMask[0].screenBounds
+        val secondRect = first.regionsToMask[1].screenBounds
+        assertTrue("two detections must not share one mutable result Rect", firstRect !== secondRect)
+        val snapshot = first.regionsToMask.map {
+            intArrayOf(it.screenBounds.left, it.screenBounds.top, it.screenBounds.right, it.screenBounds.bottom)
+        }
+
+        val later = engine.evaluate(evaluation(0.25f, 0.65f), 1080, 2400, mapping)
+        assertEquals(2, later.regionsToMask.size)
+        assertTrue("a later evaluation must not reuse the earlier decision's Rect", firstRect !== later.regionsToMask[0].screenBounds)
+        first.regionsToMask.forEachIndexed { index, region ->
+            assertArrayEquals(
+                "earlier mapped decision changed at region $index",
+                snapshot[index],
+                intArrayOf(region.screenBounds.left, region.screenBounds.top, region.screenBounds.right, region.screenBounds.bottom)
+            )
+        }
     }
 
     @Test

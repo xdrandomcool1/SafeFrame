@@ -91,8 +91,8 @@ data class Limits(
 
 /**
  * How often the AI looks at the screen. [minIntervalMs] is a floor on the engine's own adaptive
- * rate (5 FPS, 8 FPS motion boost when cool, 2 FPS when still; GEMINI.md §3C): REALTIME keeps
- * that policy as it is, the others only ever look less often.
+ * rate (10 FPS default, 15 FPS motion boost when allowed, 4 FPS when still; GEMINI.md §3C):
+ * REALTIME keeps that policy as it is, the others only ever look less often.
  */
 enum class ScanFrequency(val minIntervalMs: Long) {
     REALTIME(0L),

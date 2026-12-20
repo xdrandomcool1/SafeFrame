@@ -86,17 +86,14 @@ The phone's battery temperature must stay cool (~32–35°C) and avoid 42°C the
   - Standard square input (102,400 pixels, exactly 2,100 anchors).
   - Latency is ~35–50 ms.
   - Unletterbox coordinates back to normalized $[0..1]$ screen coordinates using padding offsets (`LetterboxGeometry` in `app/ai/detector/DetectionMathAndSkinFilter.kt`), padding gray 114/255.
-- **Two tiles on a phone screen (v2.4.0):** capture is half the screen (e.g. 540x1200). Letterboxed whole, a 9:20 frame fills only ~144x320 of the input. A frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `app/ai/detector/DetectionMathAndSkinFilter.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Each tile gets ~262x320. Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/changelogs/android/v2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/changelogs/android/v2.13.1.md).
+- **Two tiles on a phone screen (v2.4.0; legacy `scheduler: 0` fallback):** live capture targets a 640 px short side (1080x2400 → 640x1424), not half the screen; the default since 3.5.9 is the 11-region grid (§33). On the tile fallback a frame with aspect >= 1.4 is analysed as two overlapping tiles along the long side (`FrameTiling` in `app/ai/detector/DetectionMathAndSkinFilter.kt`: each 55% of it, 10% overlap), both tiles share one geometry (no re-allocation), candidates from both go into one NMS. Tall tiles are stretched to 320x320 (`FrameTiling.STRETCH_TALL_TILES`). Cost: two inference runs per analysed frame — **run in parallel since 2.13.0**: `ModelRuntime` holds two `Lane`s (own session + pinned tensors + own lock each), the detector runs one pack+run+collect task per tile and merges (`LaneMerge.merge` since 2.13.1, which also applies the portrait rule with both tiles' faces). PC measurement: parallel pair 17 ms vs 31 ms sequential at phone thread settings; batch-2 gives no win; phone-side p90 unmeasured (docs/changelogs/android/v2.13.0.md). **2.13.1:** the tile tasks run on `LaneWorkers` (one reusable thread per lane, no per-frame allocation, 2 s bounded join → fail closed, stopped in `PreciseSpatialDetector.close()`); every session create/close path takes both lane locks in the fixed order lane 0 → lane 1 → `ModelRuntime` monitor; each lane tracks which layout its padding was written for (`ModelRuntime.preparePadding`), so a Proof Room photo can no longer leave pixels in the live padding (docs/changelogs/android/v2.13.1.md).
 - **Zero per-frame allocation on the hot path:** the ONNX input and output tensors wrap reusable direct buffers (output via pinned outputs), letterbox padding is written once per geometry change, decode + NMS run on primitive arrays (`DetectionMath.greedyNms`).
 - **Tile pack (3.4.0, #6):** `TilePack.pack` fills three plane rows per pixel row and writes each with one bulk `FloatBuffer.put(float[], off, len)` (scratch rows per lane, no allocation). The 3.3.0 loop did three absolute `put(index, v)` per pixel into the direct buffer: 5.2–9.1 ms per 320x320 tile on the x86_64 emulator vs 0.51–0.65 ms now, tensor bit-identical (`TilePackTest`, and on the device in androidTest `PackBenchTest`). Never go back to per-element absolute puts on a direct buffer in the hot path.
 
 ### C. Frame Rate (FPS) & CPU Sleep (`SafetyCascadeEngine.recommendedFps`)
-- **Active Motion / Scrolling:** Target **5 FPS** (`minFrameIntervalMs = 200ms`).
-  - 40ms inference + 160ms CPU idle sleep = ~20% duty cycle.
-  - Keeps battery temperature under 35°C even during prolonged use.
-  - **Motion boost:** 8 FPS while moving, gated only by battery saver / low battery (never by temperature since 2.12.0, §11).
-- **Settling (4-10 static frames):** 5 FPS.
-- **Still / Reading Mode (> 10 static frames, ~2 s):** **2 FPS** (`500ms`). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8; reuse needs < 2.5); a forced full rescan still runs every 4 s (2.8.0). From 2.18.3 our own plates do not count as a change and a weak box waiting for confirmation forces the next analysis (§27).
+- **Changing screens (0–3 consecutive static frames):** **15 FPS** (~66 ms) when `PerformanceMonitor.boostAllowed()` is true; otherwise **10 FPS** (100 ms). Battery saver or low battery without charging disables the boost; temperature never gates it (§11).
+- **Settling (4–10 static frames):** **10 FPS** (100 ms).
+- **Still / Reading Mode (> 10 static frames):** **4 FPS** (250 ms). Any changed frame resets the counter. Static frames skip inference via the temporal change detector (per-8x8-block delta, threshold 0.8; reuse needs < 2.5); a forced full rescan still runs every 4 s (2.8.0). From 2.18.3 our own plates do not count as a change and a weak box waiting for confirmation forces the next analysis (§27). Compare latency, battery and temperature only in a same-phone canary; no thermal win is implied by these targets.
 
 ### D. Parent-chosen apps & scan frequency (v2.0.0)
 - The parent phone sends `protection_update` (`ScreenProtection` in `:core` `core/family-rules/FamilySettingsAndStateModels.kt`): on/off, all apps or a package list, and a `ScanFrequency`.
@@ -134,16 +131,21 @@ To prevent false alarms on everyday benign content (crop tops, t-shirts, swimwea
   ```text
   [HH:mm:ss.SSS] [METRIC] [PerfMetrics] [<Device> (Android <version>)] CPU: X% | RAM: XMB (Free: XMB) | Akku: X.XW (XmV, XmA, X°C) | FPS: X/X | Latency: Xms | Mozgáskihagyás: X% | Csempe: used/allowed (p90 Xms[, 1 csempe])
   ```
+  `RAM` is app heap usage (Runtime total − free), never PSS. Known values keep this format; since
+  3.7.12 an unavailable battery voltage/current/power/temperature or Android thermal status uses
+  the stable token `?` (for example `Akku: ?W (3850mV, ?mA, ?°C)`, `Termál: ?`), never a fabricated
+  380 mA / watt estimate or a plausible zero. `tools/device_perf_capture.py` records these as null
+  with per-sensor availability counts.
   (`Csempe` from 2.5.0: tiles on the last frame / tiles allowed. From 2.12.0 the one-tile suffix reads "1 csempe"; the old "hővédelem" named the thermal guard, which 2.12.0 removed, §11.)
   From 3.2.0 the line ends with `| Csempe-újra: N%` (§ tile reuse); from 3.4.0 after that `| Szakasz p50/p90 ms: Másol a/b, Pakol0 a/b, Pakol1 a/b, ORT0 a/b, ORT1 a/b, Utó a/b, Overlay a/b, UI a/b` (`-` = fewer than 5 samples): per-stage frame timing from `app/ai/performance/PipelineStageTimers.kt`, no allocation per frame. Stage meanings and the measuring procedure: docs/PERFORMANCE_BENCHMARK_GUIDE.md.
 
 ---
 
 ## 6. Overlay & Screen Frame Processing
-- **Capture Resolution:** Screen resolution divided by 2 (e.g. 540x1200 on a 1080x2400 screen).
-- **Plate Margins:** `marginY = 55px` (vertical buffer for scrolling momentum), `marginX = 25px`.
-- **Plate Persistence:** 700 ms persistence, 600 ms cleanup expiry.
-- **Matching Distance:** Anisotropic `hypot(dx * 1.5, dy * 0.7)`.
+- **Capture Resolution:** 640 px short side, long side proportional and aligned up to 8 px (1080x2400 → 640x1424; long-side cap 2048). The default live path analyses 3 big + 8 small true-square grid regions (§33).
+- **Plate Margins:** `MARGIN_X = 6px`, `MARGIN_Y = 8px` around the policy-padded box, minimum plate 32 px, compositor snap 4 px; scroll/video growth is handled separately by `PolicyEngine.growAhead` and `PlateSettle`.
+- **Plate Persistence:** 400 ms debounce by default, raised to `max(400 ms, 1.5 × ScanFrequency.minIntervalMs)`; unmatched plates expire after 350 ms, immediately on a real scene cut, with a still-screen expiry callback.
+- **Matching:** `RegionMatcher` accepts IoU > 0.35, or compatible box sizes with centre distance below both 8% of the screen's short side and 65% of the smaller box's span. It is not the old anisotropic-hypot matcher.
 
 ---
 
@@ -180,7 +182,7 @@ Owner's report (log of 2026-11-23, one phone): 909 detections from only 156 dist
 - **Size rule** (`SizeRule`): a box under 1% of the screen needs class threshold + 0.20 (max 0.90); under 0.3% at least 0.80.
 - **Decision** (`MaskRules.decide`, used by `finish()`): class threshold → (bare genitalia/anus 4, 14, 6 at ≥ 0.80: always mask) → size rule → skin filter. The result (`MASK`, `BELOW`, `SKIP_SKIN`, `SKIP_SIZE`) goes to the detection log as `why`. The per-class thresholds (§4) are unchanged.
 - **Remote config** (`app/ai/safety-rules/RemoteDetectionConfig.kt`, `DetectionTuning`): `GET /app/android/config` (relay `releases/config.json`) at most hourly while the protection runs, own thread, cached in SharedPreferences. Fields `smallBoxBoost, smallBoxArea, tinyBoxArea, tinyBoxMinScore, minSkin, minSkinTorso, tiles`. `DetectionTuning.clamped()` holds them inside limits (skin ≤ 0.4, boost ≤ 0.3, tiny min score ≤ 0.9, areas ≤ 2× default, tiles 1|2, NaN → default) so a compromised relay cannot switch the protection off. Class thresholds are never remote. One snapshot (`DetectionTuning.current`) is read per frame.
-- **Thermal guard — REMOVED in 2.12.0** (owner decision for the demo build, docs/changelogs/android/v2.12.0.md): until 2.11.0 it ran one tile over 38 °C battery or a p90 over 170 ms and went back to two under 35 °C / 130 ms. Since 2.12.0 `ThermalGuard` does not exist: both tiles always run (the remote `tiles` cap can still force one), the 8 FPS boost is not temperature-gated, the guard's per-frame p90 sort is gone, `PerformanceMonitor` computes the display p90 from its own ring once per second (raw frame latency, no two-tile equivalence), and the child banner has no `DegradedHeat` state. Watch the battery temperature on real phones by hand — nothing intervenes any more.
+- **Thermal guard — REMOVED in 2.12.0** (owner decision for the demo build, docs/changelogs/android/v2.12.0.md): until 2.11.0 it ran one tile over 38 °C battery or a p90 over 170 ms and went back to two under 35 °C / 130 ms. Since 2.12.0 `ThermalGuard` does not exist: both tiles always run (the remote `tiles` cap can still force one), the 15 FPS boost is not temperature-gated, the guard's per-frame p90 sort is gone, `PerformanceMonitor` computes the display p90 from its own ring once per second (raw frame latency, no two-tile equivalence), and the child banner has no `DegradedHeat` state. Watch the battery temperature on real phones by hand — nothing intervenes any more.
 - **Canary** (`app/family-and-protection/security-and-updates/SelfUpdateDownloader.kt`, relay `src/releases/app-update-releases.ts`): paired phones ask `GET /app/android/latest` signed (`FamilySync.api`); the relay answers the `canary` block of `latest.json` to listed devices, stable to everyone else and to unsigned requests. `publishUpdate -Pcanary=true -PcanaryDevices=…` writes only the canary block. docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Canary release", "Going back".
 - **Detection log 2.5.0**: batch `device` (manufacturer + model); per event `k` (skin share), `tl` (tiles), `why` (`skin`/`size`); per minute `perf` {p50, p90, temp, tl}. The relay learnt these first (1.5.0); its summary counts the same box once per 10 s and breaks down by phone type.
 - **Tools**: `tools/eval/detection_log_replay.py` (old logs with the size rule; the skin filter cannot be replayed from 2.4.0 logs), `tools/eval/false_positive_eval.py` (false masks on generated harmless screens, 2.4.0 vs 2.5.0 rules, images only in memory), `SafeFrame-Backend/scripts/deploy-relay.sh` (backup, `--no-same-owner`, health check, automatic rollback, never chown).
@@ -197,7 +199,7 @@ Full list: docs/changelogs/android/v2.7.0.md. Class thresholds unchanged.
 - **Portrait rule** never applies to classes 4/14/6.
 - **Shape rule** (`MaskRules.SKIP_SHAPE`, log `why: "shape"`, relay 1.7.0+): box aspect in screen pixels > `MAX_ASPECT` (6) is not masked, except bare genitalia/anus ≥ 0.80. Checked after the size rule, before the skin filter.
 - **Temporal check** also confirms a box moved by a scroll (`TemporalConfirm.scrolled`: size within 30 %, ≤ 1 box height vertically, ≤ ¼ width sideways). On a foreground-app change the cascade calls `onAppChanged()` (change detector + temporal reset, on the inference lane).
-- **Thermal guard — removed in 2.12.0** (it took `PowerManager.currentThermalStatus` ≥ SEVERE to one tile). Motion boost (8 FPS) still needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
+- **Thermal guard — removed in 2.12.0** (it took `PowerManager.currentThermalStatus` ≥ SEVERE to one tile). Motion boost (15 FPS) still needs `PerformanceMonitor.boostAllowed()` (no battery saver, battery > 20 % or charging).
 - **Blank frames** (`ChangeDetector.lastFrameBlank`, luma spread ≤ 3) skip the model only where it would have run (after the static short-cut), so a static black FLAG_SECURE frame still returns cached detections as before.
 - **Model pinning**: SHA-256 of the model asset at build time; mismatch → the model is not loaded. From 2.11.0 there is one field, `BuildConfig.MODEL_SHA256`, for the one model (§3A), and a missing file fails the build. **Self-heal**: 5 failed runs in a row drop the session, the retry loader rebuilds it from the same model.
 - **Policy**: `PolicyEngine.isDense` (> 50 % of the screen, 3+ plates or explicit) → full-screen cover; 25 % padding (0.03–0.10) for 4/14/6.
@@ -492,8 +494,8 @@ sync message bodies, privacy and logging are unchanged; this is a UI release.
   `acquireLatestImage` (no copy, no inference); each changed frame still costs an ImageReader
   callback and a throttled usage-stats poll (`ForegroundAppTracker.POLL_MS` = 1.5 s). Without
   usage access `ForegroundAppTracker.current` is null and `ScreenProtection.watches(null)` is true
-  (fail closed): the app's own screens are analysed, and motion raises the capture rate (5 FPS, 8
-  FPS motion boost) while still screens fall to 2 FPS and skip inference in the change detector
+  (fail closed): the app's own screens are analysed, and changing screens can raise the capture rate
+  (10 FPS default, 15 FPS motion boost) while still screens fall to 4 FPS and skip inference in the change detector
   (§3C). Settling animations keep that cost to the first seconds of a screen.
 - Ambient clocks (`rememberSettlingClock`) advance only while the screen is RESUMED;
   `rememberReduceMotion()` (system "Remove animations" **or battery saver**) shows final states.

@@ -48,7 +48,18 @@ data class EngineMetricsSnapshot(
      */
     val framesAnalysedTotal: Long = 0L,
     /** 2.8.0: frames that ended with at least one mask after the mask rules (old `tier2DeepScansTotal`). */
-    val framesMaskedTotal: Long = 0L
+    val framesMaskedTotal: Long = 0L,
+    /**
+     * 3.7.12: sensor availability behind the battery/thermal values. When a flag is false the
+     * matching value is unknown (the collector's -1 sentinel, voltage 0) and the PerfMetrics line
+     * logs the stable unknown token `?` for it — never a fabricated number. Appended last so
+     * every existing positional construction stays valid.
+     */
+    val batteryVoltageAvailable: Boolean = false,
+    val batteryCurrentAvailable: Boolean = false,
+    val batteryPowerAvailable: Boolean = false,
+    val thermalStatusAvailable: Boolean = false,
+    val batteryTempAvailable: Boolean = false
 ) {
     /**
      * Deprecated aliases, kept so the parent view and the diagnostics report keep compiling
@@ -64,7 +75,7 @@ data class EngineMetricsSnapshot(
 
 object PerformanceMonitor {
 
-    /** Latency samples kept for the average: ~6 s at 5 FPS, the same window the old deque had. */
+    /** Latency samples kept for the average; the time span depends on the analysed-frame rate. */
     private const val LATENCY_WINDOW = 30
 
     /** 2.8.0 (idea 93): the PerfMetrics line every 10 s (was 2500 ms). */
@@ -178,14 +189,20 @@ object PerformanceMonitor {
                 latencyP90Ms = latencyP90Ms,
                 thermalStatus = hw?.thermalStatus ?: 0,
                 charging = hw?.charging ?: false,
-                powerSave = hw?.powerSave ?: false
+                powerSave = hw?.powerSave ?: false,
+                batteryVoltageAvailable = hw?.batteryVoltageAvailable ?: false,
+                batteryCurrentAvailable = hw?.batteryCurrentAvailable ?: false,
+                batteryPowerAvailable = hw?.batteryPowerAvailable ?: false,
+                thermalStatusAvailable = hw?.thermalStatusAvailable ?: false,
+                batteryTempAvailable = hw?.batteryTempAvailable ?: false
             )
             thermalStatus = snapshot.thermalStatus
 
             _metrics.value = snapshot
 
-            // 2.8.0 (idea 93): one diagnostic line per 10 s instead of per 2.5 s. The format is
-            // unchanged because the relay and tools/eval parse it (GEMINI.md §5). The very first
+            // 2.8.0 (idea 93): one diagnostic line per 10 s instead of per 2.5 s. Known values
+            // keep the legacy format; unavailable sensors use `?`, parsed by tools/device_perf_capture.py.
+            // The very first
             // window still logs at once (lastLogTimestamp = 0), so a restart shows the line fast.
             if (now - lastLogTimestamp >= LOG_INTERVAL_MS) {
                 lastLogTimestamp = now
@@ -198,10 +215,10 @@ object PerformanceMonitor {
                 AppLogger.metric(
                     "PerfMetrics",
                     "CPU: ${snapshot.cpuUsagePercent}% | RAM: ${snapshot.memoryUsageMb}MB (Free: ${snapshot.availDeviceRamMb.toInt()}MB) | " +
-                            "Akku: ${snapshot.batteryWatts}W (${snapshot.batteryVoltageMv}mV, ${snapshot.batteryCurrentMa.toInt()}mA, ${snapshot.batteryTempC}°C) | " +
+                            batterySegment(snapshot) +
                             "FPS: ${snapshot.currentFps}/${snapshot.targetFps} | Latency: ${snapshot.avgInferenceLatencyMs}ms | Mozgáskihagyás: ${snapshot.skipRatioPercent}% | " +
                             "Csempe: $tilesUsed/$tilesAllowed (p90 ${latencyP90Ms}ms${if (tilesAllowed < 2) ", 1 csempe" else ""}) | " +
-                            "Termál: ${snapshot.thermalStatus}${if (snapshot.powerSave) " | Takarékos" else ""} | " +
+                            thermalSegment(snapshot) +
                             "Csempe-újra: $reusePct%" +
                             // 3.4.0 (#2): p50/p90 per stage, appended last like the reuse share.
                             " | ${StageTimes.live.formatSegment()}" +
@@ -235,8 +252,8 @@ object PerformanceMonitor {
     const val LOW_BATTERY_PCT = 20f
 
     /**
-     * 2.7.0: whether the 8 FPS motion boost is allowed: not in battery saver mode, and not on a low
-     * battery (<= [LOW_BATTERY_PCT] %) that is not charging. The 5 FPS default is never lowered.
+     * Whether the 15 FPS motion boost is allowed: not in battery saver mode, and not on a low
+     * battery (<= [LOW_BATTERY_PCT] %) that is not charging. The 10 FPS default is never lowered.
      */
     fun boostAllowed(): Boolean {
         val m = _metrics.value
@@ -244,7 +261,7 @@ object PerformanceMonitor {
         return m.charging || m.batteryPct <= 0f || m.batteryPct > LOW_BATTERY_PCT
     }
 
-    // Tile state: tiles used on the last frame and tiles/squares allowed (3 on the 3-square path).
+    // Tile state: regions used on the last slot and regions allowed (11 on the default grid path).
     @Volatile private var tilesUsed = 0
     @Volatile private var tilesAllowed = GridRegions.COUNT
     @Volatile private var latencyP90Ms = -1L
@@ -268,7 +285,7 @@ object PerformanceMonitor {
     /** [setScheduler] mode of the legacy tile path (`"scheduler": 0`). */
     const val SCHEDULER_OFF = -1
 
-    // 3.6.0: the 3-square scheduler's state after the last analysed live frame (display only).
+    // Grid scheduler state after the last analysed live slot (display only).
     @Volatile private var schedulerMode = SCHEDULER_OFF
     @Volatile private var schedulerHot = 0
     @Volatile private var schedulerSweepMs = -1L
@@ -276,7 +293,7 @@ object PerformanceMonitor {
     /**
      * From the detector after every analysed live frame (no allocation): [mode] is
      * GridScheduler.MODE_SEARCH / MODE_TRACK, or [SCHEDULER_OFF] on the tile path;
-     * [hotCells] the number of hot squares; [sweepMs] the last full 3-square sweep (-1 none).
+     * [hotCells] the number of hot squares; [sweepMs] the last full grid sweep (-1 none).
      */
     fun setScheduler(mode: Int, hotCells: Int, sweepMs: Long) {
         schedulerMode = mode
@@ -295,6 +312,43 @@ object PerformanceMonitor {
         }
         return "Rács: $name, forró $hot, kör ${if (sweepMs >= 0L) "${sweepMs}ms" else "-"}"
     }
+
+    /**
+     * The `Akku: …` segment of the PerfMetrics line. Known values keep the exact pre-3.7.12
+     * format (`Akku: 1.23W (3850mV, 420mA, 32.5°C)`), so existing parsers keep working; a sensor
+     * the phone did not provide is the stable unknown token `?`
+     * (`Akku: ?W (3850mV, ?mA, 32.5°C)`) — never a fabricated number (the old 380 mA / estimated
+     * watts fallback is gone, 3.7.12). tools/device_perf_capture.py parses both forms.
+     */
+    internal fun batterySegment(
+        watts: Float, voltageMv: Int, currentMa: Float, tempC: Float,
+        voltageAvailable: Boolean, currentAvailable: Boolean, powerAvailable: Boolean,
+        temperatureAvailable: Boolean
+    ): String {
+        val w = if (powerAvailable) "${watts}W" else "?W"
+        val v = if (voltageAvailable) "${voltageMv}mV" else "?mV"
+        val c = if (currentAvailable) "${currentMa.toInt()}mA" else "?mA"
+        val t = if (temperatureAvailable) "${tempC}°C" else "?°C"
+        return "Akku: $w ($v, $c, $t) | "
+    }
+
+    internal fun batterySegment(s: EngineMetricsSnapshot): String =
+        batterySegment(
+            s.batteryWatts, s.batteryVoltageMv, s.batteryCurrentMa, s.batteryTempC,
+            s.batteryVoltageAvailable, s.batteryCurrentAvailable, s.batteryPowerAvailable,
+            s.batteryTempAvailable
+        )
+
+    /**
+     * The `Termál: …` segment: `Termál: 2` for a real Android thermal reading, `Termál: ?` when
+     * Android returned the THERMAL_STATUS_NONE sentinel (unknown, not a plausible-looking 0).
+     * The battery-saver suffix is unchanged.
+     */
+    internal fun thermalSegment(status: Int, available: Boolean, powerSave: Boolean): String =
+        "Termál: ${if (available) status else "?"}${if (powerSave) " | Takarékos" else ""} | "
+
+    internal fun thermalSegment(s: EngineMetricsSnapshot): String =
+        thermalSegment(s.thermalStatus, s.thermalStatusAvailable, s.powerSave)
 
     fun setEngineRunning(running: Boolean) {
         _metrics.value = _metrics.value.copy(isRunning = running)

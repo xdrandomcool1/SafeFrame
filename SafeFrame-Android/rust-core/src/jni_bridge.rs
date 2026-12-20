@@ -28,7 +28,7 @@ use crate::change_detector::{
 };
 use crate::crypto;
 use crate::detector_post::{
-    collect_lane, greedy_nms, lane_pixels, mask_merge_group_indices, union_coverage, CollectedLane,
+    collect_lane, greedy_nms, lane_collected, lane_pixels, mask_merge_group_indices, union_coverage,
     NUM_ANCHORS, NUM_CHANNELS,
 };
 use crate::dns_packet;
@@ -374,7 +374,16 @@ pub extern "system" fn Java_com_childsafety_engine_nativebridge_SafeFrameNative_
             None => return JNI_FALSE,
         };
 
-        let mut collected = CollectedLane::new();
+        if lane_index < 0 {
+            return JNI_FALSE;
+        }
+        let collected_mtx = match lane_collected(lane_index as usize) {
+            Some(m) => m,
+            None => return JNI_FALSE,
+        };
+        // Recover a poisoned scratch just like lane_pixels: collect_lane resets both counts and
+        // rewrites every published prefix, while this guard also protects the JNI copy-back below.
+        let mut collected = collected_mtx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let ok = if !pixels_or_null.is_null() {
             let elems = match unsafe { env.get_array_elements_critical(&pixels_or_null, ReleaseMode::NoCopyBack) } {
                 Ok(e) => e,

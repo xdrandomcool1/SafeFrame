@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -20,7 +21,7 @@ import com.childsafety.engine.policy.SafetyCategory
  * Manages 100% solid, zero-transparency privacy shield plates and blocking windows directly via WindowManager.
  *
  * 2.8.0: plates are matched to detections with [RegionMatcher] (the same test the debounce filter
- * uses), their layout snaps to an 8 px grid, and the dead stack-mode plumbing is gone. A long press
+ * uses), their layout snaps to a 4 px grid, and the dead stack-mode plumbing is gone. A long press
  * on a plate opens its own bubble (see [MaskPlateView]) and can start a drag; the manager only
  * leaves a dragged plate alone until the finger is lifted.
  */
@@ -38,10 +39,29 @@ class SafetyOverlayManager(private val context: Context) {
 
         private const val MIN_PLATE_PX = 32
         private const val PLATE_EXPIRY_MS = 350L
+        private const val PLATE_EXPIRY_SCHEDULE_EXTRA_MS = 40L
+
+        private const val MSG_APPLY = 1
+        private const val MSG_CLEANUP = 2
+        private const val MSG_DETACH = 3
+        private const val MSG_DISMISS_FULLSCREEN = 4
     }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val mainHandler = Handler(Looper.getMainLooper())
+    /**
+     * Looper-pooled messages carry the handoff generation in arg1/arg2. Unlike a shared Runnable,
+     * an already-dequeued old message cannot consume a newer payload; unlike a new lambda per
+     * frame, obtainMessage() reuses Android's message pool.
+     */
+    private val mainHandler = object : Handler(Looper.getMainLooper()) {
+        override fun handleMessage(message: Message) {
+            when (message.what) {
+                MSG_APPLY -> applyPostedUpdate(decodeGeneration(message))
+                MSG_CLEANUP, MSG_DETACH -> cleanupPostedOverlays(decodeGeneration(message))
+                MSG_DISMISS_FULLSCREEN -> dismissFullScreenBlockOnMainThread(decodeGeneration(message))
+            }
+        }
+    }
     private val debounceFilter = DebounceFilter(persistenceMs = 400L)
 
     /**
@@ -58,9 +78,17 @@ class SafetyOverlayManager(private val context: Context) {
         }
     }
     private val settleOut = IntArray(4)
+    /** Main-thread only: winning distance from RegionMatcher.bestMatch, avoiding a second hypot. */
+    private val matchDistanceScratch = DoubleArray(1)
+
+    // Main-thread only: one expiry callback at most, with its current wall-clock deadline.
+    private var expiryArmed = false
+    private var expiryDueAtMs = Long.MAX_VALUE
 
     /** 3.5.7: guarantees unmatched plates expire on schedule even if VirtualDisplay stops emitting frames. */
     private val expiryCleanup = Runnable {
+        expiryArmed = false
+        expiryDueAtMs = Long.MAX_VALUE
         try {
             expireStalePlatesOnMainThread()
         } catch (_: Throwable) {
@@ -84,12 +112,162 @@ class SafetyOverlayManager(private val context: Context) {
 
     private val trackedPlates = mutableListOf<TrackedPlate>()
     private var fullScreenBlockView: FullScreenBlockView? = null
-    private var isAttached = false
+    @Volatile private var isAttached = false
 
     // Main-thread overlay state mirrored for the worker thread so updateMasks can skip
     // dispatching no-op frames (empty masks, nothing on screen) without a cross-thread read.
     @Volatile private var hasActivePlates = false
     @Volatile private var hasFullScreenBlock = false
+
+    // Latest-only, generation-tagged handoff. The two payloads are reused: offeredUpdate is
+    // confined to the manager monitor, applyingUpdate to the main thread.
+    private val handoff = OverlayUpdateHandoff()
+    private val offeredUpdate = OverlayUpdate()
+    private val applyingUpdate = OverlayUpdate()
+
+    /** Guarded by the manager monitor; a weaker dismiss never supersedes a full cleanup/detach. */
+    private var barrierKind = OverlayBarrierKind.NONE
+    private var barrierGeneration = Long.MIN_VALUE
+
+    private fun decodeGeneration(message: Message): Long =
+        (message.arg1.toLong() shl 32) or (message.arg2.toLong() and 0xffffffffL)
+
+    private fun handoffMessage(what: Int, generation: Long): Message = mainHandler.obtainMessage(
+        what,
+        (generation ushr 32).toInt(),
+        generation.toInt()
+    )
+
+    /** Called with this manager's monitor held. */
+    private fun postApplyGenerationLocked(generation: Long) {
+        try {
+            if (!mainHandler.sendMessage(handoffMessage(MSG_APPLY, generation))) {
+                handoff.postFailed(generation)
+            }
+        } catch (t: Throwable) {
+            handoff.postFailed(generation)
+            throw t
+        }
+    }
+
+    /** Called with this manager's monitor held. */
+    private fun postOfferedUpdateLocked() {
+        val generation = handoff.offer(offeredUpdate) ?: return
+        postApplyGenerationLocked(generation)
+    }
+
+    private fun applyPostedUpdate(generation: Long) {
+        if (!handoff.beginApply(generation, isAttached, applyingUpdate)) return
+        // A window error on the main thread must not kill the process (and the capture).
+        try {
+            val uiStart = System.nanoTime()
+            val update = applyingUpdate
+            applyMasksOnMainThread(
+                update.masks,
+                update.fullScreen,
+                update.title,
+                update.subtitle,
+                update.instruction,
+                update.sceneCut
+            )
+            StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
+        } catch (_: Throwable) {
+        } finally {
+            handoff.finishApply(generation)
+        }
+    }
+
+    /** Manager monitor first, then handoff: the same lock order as every worker path. */
+    private fun barrierIsCurrentOnMain(generation: Long, kind: OverlayBarrierKind): Boolean {
+        synchronized(this) {
+            if (barrierGeneration != generation || barrierKind != kind) return false
+        }
+        return handoff.isCleanupCurrent(generation)
+    }
+
+    /** Clears only the barrier that actually finished; a newer barrier keeps its own state. */
+    private fun finishBarrier(generation: Long, kind: OverlayBarrierKind) {
+        synchronized(this) {
+            if (barrierGeneration == generation && barrierKind == kind) {
+                barrierGeneration = Long.MIN_VALUE
+                barrierKind = OverlayBarrierKind.NONE
+            }
+        }
+    }
+
+    /** Ordered clear/detach barrier. A stale barrier must not remove a newer generation's plates. */
+    private fun cleanupPostedOverlays(generation: Long) {
+        if (!barrierIsCurrentOnMain(generation, OverlayBarrierKind.FULL)) return
+        try {
+            removeAllPlates()
+            fullScreenBlockView?.let {
+                try { windowManager.removeView(it) } catch (_: Exception) {}
+                fullScreenBlockView = null
+            }
+        } catch (_: Throwable) {
+        } finally {
+            try { syncOverlayStateFlags() } catch (_: Throwable) {}
+            finishBarrier(generation, OverlayBarrierKind.FULL)
+        }
+    }
+
+    /** Full-screen-only barrier: ordinary plates are preserved, a newer cover is applied after it. */
+    private fun dismissFullScreenBlockOnMainThread(generation: Long) {
+        if (!barrierIsCurrentOnMain(generation, OverlayBarrierKind.FULL_SCREEN)) return
+        try {
+            fullScreenBlockView?.let {
+                try { windowManager.removeView(it) } catch (_: Exception) {}
+                fullScreenBlockView = null
+            }
+        } catch (_: Throwable) {
+        } finally {
+            try { syncOverlayStateFlags() } catch (_: Throwable) {}
+            finishBarrier(generation, OverlayBarrierKind.FULL_SCREEN)
+        }
+    }
+
+    /** Queued messages can be removed; an already-dequeued one is stopped by its generation. */
+    private fun removeHandoffMessagesLocked() {
+        mainHandler.removeMessages(MSG_APPLY)
+        mainHandler.removeMessages(MSG_CLEANUP)
+        mainHandler.removeMessages(MSG_DETACH)
+        mainHandler.removeMessages(MSG_DISMISS_FULLSCREEN)
+    }
+
+    /** Called with this manager's monitor held before a clear/detach barrier is posted. */
+    private fun invalidateHandoffLocked(): Long {
+        val generation = handoff.invalidate()
+        removeHandoffMessagesLocked()
+        return generation
+    }
+
+    /** Called with this manager's monitor held. */
+    private fun postCleanupLocked(generation: Long, detach: Boolean) {
+        barrierGeneration = generation
+        barrierKind = OverlayBarrierKind.FULL
+        try {
+            if (!mainHandler.sendMessage(handoffMessage(if (detach) MSG_DETACH else MSG_CLEANUP, generation))) {
+                finishBarrier(generation, OverlayBarrierKind.FULL)
+            }
+        } catch (t: Throwable) {
+            finishBarrier(generation, OverlayBarrierKind.FULL)
+            throw t
+        }
+    }
+
+    /** Called with this manager's monitor held. */
+    private fun postFullScreenDismissLocked(generation: Long) {
+        barrierGeneration = generation
+        barrierKind = OverlayBarrierKind.FULL_SCREEN
+        try {
+            if (!mainHandler.sendMessage(handoffMessage(MSG_DISMISS_FULLSCREEN, generation))) {
+                finishBarrier(generation, OverlayBarrierKind.FULL_SCREEN)
+            }
+        } catch (t: Throwable) {
+            finishBarrier(generation, OverlayBarrierKind.FULL_SCREEN)
+            throw t
+        }
+    }
 
     /**
      * 2.18.3: the plates on screen as normalized l, t, r, b quadruples (null = none), for the
@@ -102,7 +280,7 @@ class SafetyOverlayManager(private val context: Context) {
 
     /**
      * 3.6.0: notified on the main thread right after one or more expired plates are removed so the
-     * processor immediately forces a fresh 3-square sweep on the newly uncovered screen.
+     * processor immediately forces a fresh grid sweep on the newly uncovered screen.
      */
     @Volatile var onPlatesRemoved: (() -> Unit)? = null
 
@@ -166,25 +344,61 @@ class SafetyOverlayManager(private val context: Context) {
         if (sceneCut) debounceFilter.clear()
         val smoothedMasks = debounceFilter.filter(rawMasks)
 
-        // Nothing to show and nothing to remove: skip the main-thread dispatch entirely.
-        // This avoids waking up the UI thread at 5-8 Hz on clean static screens.
-        if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock) return
+        // Nothing to show and nothing to remove: skip the main-thread dispatch entirely on clean
+        // static screens. If an older update is posted or being applied, the clean state must
+        // replace/follow it instead of returning.
+        if (smoothedMasks.isEmpty() && !isFullScreenBlocked && !hasActivePlates && !hasFullScreenBlock &&
+            !handoff.hasPendingOrApplying()
+        ) return
 
-        mainHandler.post {
-            // 3.3.0: a window error on the main thread must not kill the process (and the capture).
-            try {
-                val uiStart = System.nanoTime()
-                applyMasksOnMainThread(smoothedMasks, isFullScreenBlocked, blockTitle, blockSubtitle, blockInstruction, sceneCut)
-                // 3.4.0 (#2): the plate layout on the main thread.
-                StageTimes.live.record(StageTimes.UI, System.nanoTime() - uiStart)
-            } catch (_: Throwable) {
-            }
-        }
+        offeredUpdate.masks = smoothedMasks
+        offeredUpdate.fullScreen = isFullScreenBlocked
+        offeredUpdate.title = blockTitle
+        offeredUpdate.subtitle = blockSubtitle
+        offeredUpdate.instruction = blockInstruction
+        offeredUpdate.sceneCut = sceneCut
+        postOfferedUpdateLocked()
     }
 
     private fun screenWidth(): Int = captureMapping?.displayWidth ?: context.resources.displayMetrics.widthPixels
 
     private fun screenHeight(): Int = captureMapping?.displayHeight ?: context.resources.displayMetrics.heightPixels
+
+    /** Main thread only. */
+    private fun cancelExpiryCleanup() {
+        mainHandler.removeCallbacks(expiryCleanup)
+        expiryArmed = false
+        expiryDueAtMs = Long.MAX_VALUE
+    }
+
+    /**
+     * Arms the first expiry, keeps an already-earlier callback, and moves a later one earlier.
+     * An early callback rearms itself for refreshed survivors, so unchanged frames need no new
+     * Handler message. Main thread only.
+     */
+    private fun scheduleExpiryCleanup(now: Long) {
+        if (trackedPlates.isEmpty()) {
+            cancelExpiryCleanup()
+            return
+        }
+        var earliestLastSeenMs = Long.MAX_VALUE
+        var index = 0
+        while (index < trackedPlates.size) {
+            val lastSeenMs = trackedPlates[index].lastSeenMs
+            if (lastSeenMs < earliestLastSeenMs) earliestLastSeenMs = lastSeenMs
+            index++
+        }
+        val dueAtMs = earliestLastSeenMs + PLATE_EXPIRY_MS + PLATE_EXPIRY_SCHEDULE_EXTRA_MS
+        if (!PlateSettle.shouldArmExpiry(expiryArmed, expiryDueAtMs, dueAtMs)) return
+        mainHandler.removeCallbacks(expiryCleanup)
+        val posted = try {
+            mainHandler.postDelayed(expiryCleanup, (dueAtMs - now).coerceAtLeast(0L))
+        } catch (_: Throwable) {
+            false
+        }
+        expiryArmed = posted
+        expiryDueAtMs = if (posted) dueAtMs else Long.MAX_VALUE
+    }
 
     private fun applyMasksOnMainThread(
         masks: List<ResolvedMaskRegion>,
@@ -259,12 +473,11 @@ class SafetyOverlayManager(private val context: Context) {
                 }
                 onPlatesRemoved?.invoke()
             }
-            if (trackedPlates.isNotEmpty()) {
-                mainHandler.removeCallbacks(expiryCleanup)
-                mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
-            }
+            scheduleExpiryCleanup(now)
             return
         }
+
+        if (refreshUnchangedPlates(masks, now, screenW, screenH, sceneCut)) return
 
         // Match incoming masks to existing plates: one matcher, one threshold table (2.8.0, idea 79).
         val maxMatchDistance = RegionMatcher.maxDistancePx(screenW, screenH)
@@ -285,9 +498,10 @@ class SafetyOverlayManager(private val context: Context) {
                     candidates = trackedPlates,
                     bounds = { it.targetBounds },
                     maxDistancePx = maxMatchDistance,
-                    skip = { it in matchedPlates }
+                    skip = { it in matchedPlates },
+                    distanceOut = matchDistanceScratch
                 ) ?: continue
-                val dist = RegionMatcher.centerDistance(bounds, candidate.targetBounds)
+                val dist = matchDistanceScratch[0]
                 if (dist < bestDist) {
                     bestDist = dist
                     bestMaskIdx = mIdx
@@ -375,17 +589,12 @@ class SafetyOverlayManager(private val context: Context) {
 
         // Expire plates that have not been seen for > PLATE_EXPIRY_MS (or immediately on a scene cut).
         var removedViews: MutableList<MaskPlateView>? = null
-        var hasUnmatchedRemaining = false
         val it = trackedPlates.iterator()
         while (it.hasNext()) {
             val tp = it.next()
-            if (tp !in matchedPlates) {
-                if (PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
-                    (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
-                    it.remove()
-                } else {
-                    hasUnmatchedRemaining = true
-                }
+            if (tp !in matchedPlates && PlateSettle.expireNow(sceneCut, now, tp.lastSeenMs, PLATE_EXPIRY_MS)) {
+                (removedViews ?: ArrayList<MaskPlateView>(trackedPlates.size).also { removedViews = it }).add(tp.plate)
+                it.remove()
             }
         }
 
@@ -399,10 +608,49 @@ class SafetyOverlayManager(private val context: Context) {
             }
             onPlatesRemoved?.invoke()
         }
-        if (hasUnmatchedRemaining) {
-            mainHandler.removeCallbacks(expiryCleanup)
-            mainHandler.postDelayed(expiryCleanup, PLATE_EXPIRY_MS + 40L)
+        // Every apply with surviving plates arms expiry, including a first all-new/all-matched pass.
+        scheduleExpiryCleanup(now)
+    }
+
+    private fun sameBounds(a: Rect, b: Rect): Boolean =
+        a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+
+    /**
+     * Main-thread fast path for an unchanged set of plates. It refreshes liveness and metadata but
+     * skips the mutable-list/set matching. setRegion() deduplicates identical regions itself and
+     * still notices an OverlayDebug revision change. Any size/order change, scene cut or matcher
+     * rejection falls back to the full make-before-break path. The common expiry scheduler arms a
+     * missing callback, keeps an already-earlier one, and rearms refreshed survivors after a callback.
+     */
+    private fun refreshUnchangedPlates(
+        masks: List<ResolvedMaskRegion>,
+        now: Long,
+        screenW: Int,
+        screenH: Int,
+        sceneCut: Boolean
+    ): Boolean {
+        if (sceneCut || masks.isEmpty() || trackedPlates.size != masks.size) return false
+        val maxMatchDistance = RegionMatcher.maxDistancePx(screenW, screenH)
+        for (i in masks.indices) {
+            val current = trackedPlates[i].targetBounds
+            val incoming = masks[i].screenBounds
+            if (!sameBounds(current, incoming) ||
+                !RegionMatcher.matches(current, incoming, maxMatchDistance)
+            ) return false
         }
+
+        for (i in masks.indices) {
+            val tp = trackedPlates[i]
+            val mask = masks[i]
+            tp.lastSeenMs = now
+            tp.targetBounds = mask.screenBounds
+            tp.plate.setRegion(mask)
+        }
+        // EMA may still be settling towards an unchanged target; layoutPlates remains authoritative.
+        layoutPlates(now, screenW, screenH)
+        syncOverlayStateFlags()
+        scheduleExpiryCleanup(now)
+        return true
     }
 
     /**
@@ -501,6 +749,8 @@ class SafetyOverlayManager(private val context: Context) {
             }
             onPlatesRemoved?.invoke()
         }
+        // Also rearms when this callback fired before a refreshed survivor's new deadline.
+        scheduleExpiryCleanup(now)
     }
 
     private fun overlayType(): Int =
@@ -599,7 +849,7 @@ class SafetyOverlayManager(private val context: Context) {
     }
 
     private fun removeAllPlates() {
-        mainHandler.removeCallbacks(expiryCleanup)
+        cancelExpiryCleanup()
         for (tp in trackedPlates) {
             try {
                 windowManager.removeView(tp.plate)
@@ -608,22 +858,21 @@ class SafetyOverlayManager(private val context: Context) {
         trackedPlates.clear()
     }
 
+    @Synchronized
     fun dismissFullScreenBlock() {
-        mainHandler.post {
-            fullScreenBlockView?.let {
-                try {
-                    windowManager.removeView(it)
-                } catch (_: Exception) {}
-                fullScreenBlockView = null
-            }
-            syncOverlayStateFlags()
-        }
+        // A full cleanup/detach (or an earlier dismiss) keeps its stronger/earlier queue position.
+        if (!fullScreenDismissAllowed(barrierKind)) return
+        // Seal the already-posted payload instead of deleting/reposting it: original APPLY keeps
+        // its position before expiry and this dismiss; newer offers post behind the dismiss.
+        val generation = handoff.sealForFullScreenDismiss()
+        postFullScreenDismissLocked(generation)
     }
 
     /**
      * Debug entry point (MediaProjectionService ACTION_TEST_STACK): three plates at fixed spots,
      * used to look at the plate styling without waiting for a detection.
      */
+    @Synchronized
     fun showTestStackedWindows() {
         val testMasks = listOf(
             ResolvedMaskRegion(
@@ -645,10 +894,10 @@ class SafetyOverlayManager(private val context: Context) {
                 confidence = 0.82f
             )
         )
-        mainHandler.post {
-            isAttached = true
-            applyMasksOnMainThread(testMasks, fullScreenBlock = false)
-        }
+        isAttached = true
+        offeredUpdate.clear()
+        offeredUpdate.masks = testMasks
+        postOfferedUpdateLocked()
     }
 
     /** How long a plate stays after its content was last seen (longer for slower scan rates). */
@@ -660,38 +909,28 @@ class SafetyOverlayManager(private val context: Context) {
      * Removes every plate and forgets tracked regions at once, e.g. when the child leaves a
      * watched app: the debounce persistence would otherwise keep plates over the next app.
      */
+    @Synchronized
     fun clearAll() {
         debounceFilter.clear()
-        if (!hasActivePlates && !hasFullScreenBlock) return
+        // Always post the barrier, even when the flags look clean: an older cleanup may be queued
+        // and a first plate's apply may already be dequeued. Generation checks make both safe.
         dismissAllOverlays()
     }
 
+    @Synchronized
     fun dismissAllOverlays() {
-        mainHandler.post {
-            removeAllPlates()
-            fullScreenBlockView?.let {
-                try {
-                    windowManager.removeView(it)
-                } catch (_: Exception) {}
-                fullScreenBlockView = null
-            }
-            syncOverlayStateFlags()
-        }
+        val generation = invalidateHandoffLocked()
+        postCleanupLocked(generation, detach = false)
     }
 
     @Synchronized
     fun detach() {
-        mainHandler.post {
-            removeAllPlates()
-            fullScreenBlockView?.let {
-                try {
-                    windowManager.removeView(it)
-                } catch (_: Exception) {}
-                fullScreenBlockView = null
-            }
-            debounceFilter.clear()
-            syncOverlayStateFlags()
-        }
         isAttached = false
+        // Clear while holding the manager monitor, before a fresh attach/update can filter a frame.
+        // Deferring this to MSG_DETACH could apply pre-detach entries after reattachment, and a
+        // superseding cleanup could make that deferred clear go missing altogether.
+        debounceFilter.clear()
+        val generation = invalidateHandoffLocked()
+        postCleanupLocked(generation, detach = true)
     }
 }

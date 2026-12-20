@@ -651,6 +651,13 @@
     <string name="screen_perf_thermal">Phone temperature state</string>
     <string name="screen_perf_power_save">battery saver</string>
     <string name="screen_perf_covered">Covered today</string>
+    <string name="screen_perf_native">Native acceleration</string>
+    <string name="screen_perf_native_active">Rust · active</string>
+    <string name="screen_perf_native_crash">Kotlin · crash breaker</string>
+    <string name="screen_perf_native_unavailable">Kotlin · unavailable</string>
+    <string name="screen_perf_native_fallback">Kotlin · fallback</string>
+    <string name="screen_perf_threads">ONNX threads / lane</string>
+    <string name="screen_perf_stages">Stage timings (p50 / p90, ms)</string>
     <string name="thermal_none">Fine</string>
     <string name="thermal_light">Warm</string>
     <string name="thermal_moderate">Hot</string>

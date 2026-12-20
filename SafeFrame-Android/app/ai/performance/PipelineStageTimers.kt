@@ -32,7 +32,7 @@ class StageTimes {
         const val UI = 7
         const val STAGES = 8
 
-        /** Samples kept per stage: ~13 s at 5 FPS, more than one 10 s log window. */
+        /** Samples kept per stage; the time span depends on the frame and grid-slot rate. */
         const val WINDOW = 64
 
         /** Fewer samples than this and a stage reports no percentile (-1). */

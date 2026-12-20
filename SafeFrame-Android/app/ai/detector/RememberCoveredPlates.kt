@@ -185,7 +185,10 @@ class PlateMemory {
     @Synchronized
     fun shift(dy: Float) {
         if (dy == 0f || (entries.isEmpty() && pending.isEmpty())) return
-        for (list in arrayOf(entries, pending)) {
+        // No arrayOf(entries, pending) on every measured scroll: this runs on the capture lane.
+        var listIndex = 0
+        while (listIndex < 2) {
+            val list = if (listIndex == 0) entries else pending
             val it = list.iterator()
             while (it.hasNext()) {
                 val e = it.next()
@@ -198,6 +201,7 @@ class PlateMemory {
                 e.shifted = true
                 e.resetMotion()
             }
+            listIndex++
         }
     }
 

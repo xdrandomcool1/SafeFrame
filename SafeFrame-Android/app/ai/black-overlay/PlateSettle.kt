@@ -32,6 +32,14 @@ object PlateSettle {
     fun expireNow(sceneCut: Boolean, nowMs: Long, lastSeenMs: Long, expiryMs: Long): Boolean =
         sceneCut || nowMs - lastSeenMs > expiryMs
 
+    /** Delay until the next expiry sweep, including the scheduler extra; never negative. */
+    fun expiryDelayMs(nowMs: Long, lastSeenMs: Long, expiryMs: Long, scheduleExtraMs: Long): Long =
+        (lastSeenMs + expiryMs + scheduleExtraMs - nowMs).coerceAtLeast(0L)
+
+    /** Arm a missing callback or move a later one earlier; keep an already-earlier callback. */
+    fun shouldArmExpiry(armed: Boolean, scheduledDueAtMs: Long, earliestDueAtMs: Long): Boolean =
+        !armed || scheduledDueAtMs > earliestDueAtMs
+
     /**
      * The extent to lay a plate out at: [desired] (x, y, w, h), or while [holding] the union of
      * [current] and [desired] so the plate only grows. Writes x, y, w, h into [out].

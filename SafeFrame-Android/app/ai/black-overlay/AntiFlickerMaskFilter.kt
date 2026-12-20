@@ -16,6 +16,7 @@ class DebounceFilter(
     )
 
     private val activeEntries = mutableListOf<ActiveMaskEntry>()
+    private val matchDistanceScratch = DoubleArray(1)
 
     // 2.8.0 (idea 80): the matching radius follows the screen, not a fixed 300 px. Until the
     // manager reports the screen size the old absolute value keeps the filter working.
@@ -40,10 +41,13 @@ class DebounceFilter(
     @Synchronized
     fun filter(incomingRegions: List<ResolvedMaskRegion>, currentTimeMs: Long = System.currentTimeMillis()): List<ResolvedMaskRegion> {
         if (incomingRegions.isEmpty()) {
+            // The clean-screen path is the most frequent one: no removeAll lambda or map result.
+            if (activeEntries.isEmpty()) return emptyList()
             // Keep recent active entries until they expire through persistenceMs
             activeEntries.removeAll { entry ->
                 (currentTimeMs - entry.lastSeenTimestamp) > persistenceMs
             }
+            if (activeEntries.isEmpty()) return emptyList()
             return activeEntries.map { it.region }
         }
 
@@ -64,9 +68,10 @@ class DebounceFilter(
                     candidates = activeEntries,
                     bounds = { it.region.screenBounds },
                     maxDistancePx = maxMatchDistancePx,
-                    skip = { it in matchedEntries }
+                    skip = { it in matchedEntries },
+                    distanceOut = matchDistanceScratch
                 ) ?: continue
-                val dist = RegionMatcher.centerDistance(bounds, candidate.region.screenBounds)
+                val dist = matchDistanceScratch[0]
                 if (dist < bestDist) {
                     bestDist = dist
                     bestIdx = i

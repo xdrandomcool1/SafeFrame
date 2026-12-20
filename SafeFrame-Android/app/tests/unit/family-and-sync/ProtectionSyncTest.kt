@@ -88,7 +88,7 @@ class ProtectionSyncTest {
     }
 
     @Test fun frequencyNeverRaisesTheEngineRate() {
-        // REALTIME keeps the engine's 5 FPS / 8 FPS boost policy; every other choice is slower.
+        // REALTIME keeps the engine's 10 FPS / 15 FPS boost policy; every other choice is slower.
         assertEquals(0L, ScanFrequency.REALTIME.minIntervalMs)
         ScanFrequency.entries.drop(1).forEach { assertTrue(it.minIntervalMs >= 500L) }
     }

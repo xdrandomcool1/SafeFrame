@@ -38,20 +38,30 @@ object RegionMatcher {
      * centres within both [maxDistancePx] and 65 % of the smaller box's span (never steals a plate
      * for a distinct nearby object or shrinks a big plate onto a smaller stacked box).
      */
-    fun matches(a: Rect, b: Rect, maxDistancePx: Int): Boolean {
-        if (iou(a, b) > IOU_THRESHOLD) return true
-        if (maxDistancePx <= 0) return false
+    fun matches(a: Rect, b: Rect, maxDistancePx: Int): Boolean =
+        !matchDistance(a, b, maxDistancePx, forRanking = false).isNaN()
+
+    /**
+     * Distance when the boxes match, NaN otherwise. Public [matches] does not need the distance for
+     * an IoU hit and keeps its old no-hypot fast path; [bestMatch] needs it once for ranking and
+     * reuses it instead of calling [matches] + [centerDistance] (two hypots) for centre matches.
+     */
+    @PublishedApi
+    internal fun matchDistance(a: Rect, b: Rect, maxDistancePx: Int, forRanking: Boolean): Double {
+        if (iou(a, b) > IOU_THRESHOLD) return if (forRanking) centerDistance(a, b) else 0.0
+        if (maxDistancePx <= 0) return Double.NaN
         val aw = (a.right - a.left).coerceAtLeast(0)
         val ah = (a.bottom - a.top).coerceAtLeast(0)
         val bw = (b.right - b.left).coerceAtLeast(0)
         val bh = (b.bottom - b.top).coerceAtLeast(0)
         if (aw > 0 && ah > 0 && bw > 0 && bh > 0) {
-            if (maxOf(aw, bw) > minOf(aw, bw) * MAX_SIZE_RATIO) return false
-            if (maxOf(ah, bh) > minOf(ah, bh) * MAX_SIZE_RATIO) return false
+            if (maxOf(aw, bw) > minOf(aw, bw) * MAX_SIZE_RATIO) return Double.NaN
+            if (maxOf(ah, bh) > minOf(ah, bh) * MAX_SIZE_RATIO) return Double.NaN
         }
         val minSpan = minOf(maxOf(aw, ah), maxOf(bw, bh))
         val limit = if (minSpan > 0) minOf(maxDistancePx.toDouble(), minSpan * MAX_BOX_RATIO) else maxDistancePx.toDouble()
-        return centerDistance(a, b) < limit
+        val distance = centerDistance(a, b)
+        return if (distance < limit) distance else Double.NaN
     }
 
     /** Centre distance in pixels (uses raw fields so pure JVM unit tests match Android). */
@@ -83,18 +93,21 @@ object RegionMatcher {
         candidates: List<T>,
         bounds: (T) -> Rect,
         maxDistancePx: Int,
-        skip: (T) -> Boolean = { false }
+        skip: (T) -> Boolean = { false },
+        /** Optional caller-owned scratch; set to the winning distance, untouched when none matches. */
+        distanceOut: DoubleArray? = null
     ): T? {
         var best: T? = null
         var bestDistance = Double.MAX_VALUE
         for (candidate in candidates) {
             if (skip(candidate)) continue
             val candidateBounds = bounds(candidate)
-            if (!matches(target, candidateBounds, maxDistancePx)) continue
-            val distance = centerDistance(target, candidateBounds)
+            val distance = matchDistance(target, candidateBounds, maxDistancePx, forRanking = true)
+            if (distance.isNaN()) continue
             if (distance < bestDistance) {
                 bestDistance = distance
                 best = candidate
+                if (distanceOut != null) distanceOut[0] = distance
             }
         }
         return best
