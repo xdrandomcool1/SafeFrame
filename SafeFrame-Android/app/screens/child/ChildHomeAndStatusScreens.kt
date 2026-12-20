@@ -272,7 +272,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 )
             }
         }
-        if (!pendingTime || !pendingPause) {
+        // 4.0.3: with the screen protection already off there is nothing to stop, so no "Leállítás".
+        val protectionWanted = state.protection.enabled || state.screenProtectionEnabled
+        val canAskPause = !pendingPause && protectionWanted
+        if (!pendingTime || canAskPause) {
             // 2.8.0 (idea 104): the pills say what they do, also to TalkBack. The description is
             // merged onto the button's own (clickable) node, so it is one stop, not two.
             val askMoreA11y = stringResource(R.string.child28_ask_more_a11y)
@@ -287,7 +290,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 )
             }
             // 3.7.0: "Szünetet kérek" asks the parent to turn AI screen protection off (distinct from extra time).
-            if (!pendingPause) {
+            if (canAskPause) {
                 if (!pendingTime) Spacer(Modifier.height(8.dp))
                 CapsuleButton(
                     text = stringResource(R.string.child28_pause_ask),
@@ -305,7 +308,6 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         val protectionRunning by actions.screenProtectionRunning.collectAsStateWithLifecycle()
         // 2.8.0 (idea 101): the strip. 2.10.0: it also runs while everything is fine, to say in
         // plain words what the protection does, not only when it is weaker than the parent set it.
-        val protectionWanted = state.protection.enabled || state.screenProtectionEnabled
         val protectionState = rememberProtectionState(protectionWanted, state.screenProtectionEnabled)
         if (protectionState != ProtectionState.Healthy) {
             ProtectionStateBanner(protectionState, onRestart = { guiding = true })

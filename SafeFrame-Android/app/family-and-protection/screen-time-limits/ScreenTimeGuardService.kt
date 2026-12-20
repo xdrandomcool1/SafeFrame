@@ -74,6 +74,8 @@ class UsageGuardService : Service() {
     private var warnLedger: WarnLedger? = null
     private var serviceHealthCheckedAt = 0L
     @Volatile private var intentionalStop = false
+    /** Screen-on wakes the guard, so the idle check can be rare; without the receiver it must poll. */
+    @Volatile private var screenEventsOn = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // 3.7.10: wake immediately when the child unlocks the screen (including first unlock after
@@ -98,6 +100,12 @@ class UsageGuardService : Service() {
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    handler.removeCallbacks(tick)
+                    handler.post(tick)
+                }
+                // 4.0.3: go idle now instead of at the next tick, so the phone can sleep at once and
+                // the time it sleeps is never counted as screen-on time.
+                Intent.ACTION_SCREEN_OFF -> {
                     handler.removeCallbacks(tick)
                     handler.post(tick)
                 }
@@ -127,7 +135,7 @@ class UsageGuardService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
-        runCatching { registerReceiver(screenStateReceiver, filter) }
+        screenEventsOn = runCatching { registerReceiver(screenStateReceiver, filter) }.isSuccess
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -190,6 +198,10 @@ class UsageGuardService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun isMetered(): Boolean = runCatching {
+        getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
+    }.getOrDefault(false)
+
     /** Returns the delay until the next check. */
     private fun check(): Long {
         val state = FamilyStore.state.value
@@ -204,7 +216,7 @@ class UsageGuardService : Service() {
             // counting the time the phone slept. The app in front when it returns may differ.
             lastTickAt = 0L
             lastForeground = null
-            return IDLE_MS
+            return GuardCadence.idleMs(screenEventsOn)
         }
         val now = System.currentTimeMillis()
         // 2.10.1: the screen is on, so this tick's time goes to the coverage counter. It needs the
@@ -213,8 +225,14 @@ class UsageGuardService : Service() {
 
         // 3.7.10: sync and heal sibling services (DNS, location) even if Usage Access is not yet granted.
         val hasOpenRequest = state.requests.any { it.isOpen(now) }
-        val syncInterval = if (hasOpenRequest) SYNC_PENDING_MS else SYNC_MS
-        if (now - syncedAt > syncInterval && FamilySync.isPaired) {
+        val sinceSync = now - syncedAt
+        val syncDue = if (hasOpenRequest) sinceSync > GuardCadence.SYNC_PENDING_MS
+        else sinceSync > GuardCadence.SYNC_MS &&
+            sinceSync > GuardCadence.syncMs(
+                metered = isMetered(),
+                freshSos = state.sosIncidents.any { it.incident.isActive && now - it.incident.createdAt < GuardCadence.SOS_FAST_WINDOW_MS }
+            )
+        if (syncDue && FamilySync.isPaired) {
             syncedAt = now
             scope.launch { SyncRunner.run(this@UsageGuardService) }
         }
@@ -465,10 +483,7 @@ class UsageGuardService : Service() {
         /** 2.10.1: how long before school time the heads-up comes. */
         const val SCHOOL_WARN_MINUTES = 10
         private const val POLL_MS = 4_000L
-        private const val IDLE_MS = 15_000L
         private const val USAGE_REFRESH_MS = 60_000L
-        private const val SYNC_MS = 15_000L
-        private const val SYNC_PENDING_MS = 4_000L
 
         /** 3.7.6: [WarnLedger], one small prefs file (day + two bit masks + the school flag). */
         private const val WARN_PREFS = "safeframe_warn_steps"

@@ -301,6 +301,16 @@ final class SosProtocolTests: XCTestCase {
         XCTAssertEqual(again.resolvedAt, now + 1000)
     }
 
+    func testClosedIncidentHidesItsLegacySosSignal() {
+        let open = SosIncidentState(incident: SosIncident(id: "aaaaaaaa-0000-0000-0000-000000000011", createdBy: childId, createdAt: now))
+        let closed = SosRules.close(open, resolvedBy: childId, now: now + 60_000)
+        XCTAssertTrue(SosRules.signalClosed(atMillis: now, incidents: [closed]))
+        XCTAssertFalse(SosRules.signalClosed(atMillis: now, incidents: [open]))
+        // No incident (an older child) or one far from the signal: the signal stays.
+        XCTAssertFalse(SosRules.signalClosed(atMillis: now, incidents: []))
+        XCTAssertFalse(SosRules.signalClosed(atMillis: now + 10 * 60_000, incidents: [closed]))
+    }
+
     func testResolvedIncidentsArePrunedAfterRetention() {
         let active = SosIncidentState(incident: SosIncident(id: "aaaaaaaa-0000-0000-0000-000000000001", createdBy: childId, createdAt: now))
         let resolvedRecent = SosIncidentState(incident: SosIncident(id: "aaaaaaaa-0000-0000-0000-000000000002", createdBy: childId,
@@ -406,11 +416,22 @@ final class SosProtocolTests: XCTestCase {
         let dup = ParentReducer.handle(incoming(WireMessage.sosIncident, incBody, sender: childId, role: "CHILD"), state: &s, now: now)
         XCTAssertTrue(dup.isEmpty)
 
-        // Resolve
+        let msg = SosChatMessage(id: "m0", incidentId: incidentId, senderId: parentA, senderAlias: nil,
+                                 kind: .quickReply, text: "STAY_CALM", atMillis: now)
+        s.sosIncidents[0].chat = [msg]
+
+        // Resolve: the conversation goes with it (4.0.3)
         let resBody: [String: Any] = ["incidentId": incidentId, "resolvedAt": now + 1000]
         let resEffects = ParentReducer.handle(incoming(WireMessage.sosResolve, resBody, sender: childId, role: "CHILD"), state: &s, now: now + 1000)
         XCTAssertEqual(resEffects.count, 1)
         XCTAssertEqual(s.sosIncidents[0].incident.status, .resolved)
+        XCTAssertTrue(s.sosIncidents[0].chat.isEmpty)
+
+        // A state saved by an older build still has the messages: gone on load.
+        var old = s
+        old.sosIncidents[0].chat = [msg]
+        let loaded = try? JSONDecoder().decode(ParentState.self, from: JSONEncoder().encode(old))
+        XCTAssertEqual(loaded?.sosIncidents.first?.chat.isEmpty, true)
 
         // Chat after resolve is rejected
         let chatBody: [String: Any] = ["id": "m1", "incidentId": incidentId, "kind": "QUICK_REPLY",

@@ -1,7 +1,6 @@
 package com.childsafety.engine.overlay
 
 import android.graphics.Rect
-import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.policy.ResolvedMaskRegion
 
 /**
@@ -139,12 +138,11 @@ class DebounceFilter(
     }
 
     /**
-     * 4.0.1 (steady flag ON only): a region this filter only bridges is marked, so the overlay knows
-     * it was not seen. OFF: legacy — regions pass through unmarked (held stays false).
-     * The data-class → class fix above is unconditional (a real hash-set bug) in both modes.
+     * A region this filter only bridges is marked, so the overlay knows it was not seen and may let
+     * it run out on its timer (unconditional since 4.0.3).
      */
     private fun heldCopy(region: ResolvedMaskRegion): ResolvedMaskRegion =
-        if (!SteadyPlateTuning.current.steadyEnabled || region.held) region else region.copy(held = true)
+        if (region.held) region else region.copy(held = true)
 
     @Synchronized
     fun clear() {

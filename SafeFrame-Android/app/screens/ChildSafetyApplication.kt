@@ -13,7 +13,16 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 
-class ChildSafetyApplication : Application() {
+class ChildSafetyApplication : Application(), androidx.work.Configuration.Provider {
+
+    /**
+     * 4.0.3: WorkManager starts on first use instead of through androidx.startup's provider (removed
+     * in the manifest). That provider is not Direct Boot aware: when the keyboard had started this
+     * process on the lock screen after a reboot, [initAfterUnlock] could reach WorkManager before
+     * the system installed the provider, and the app died with "WorkManager is not initialized".
+     */
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
 
     /**
      * Scope for work that must finish even if the screen that started it goes away (the

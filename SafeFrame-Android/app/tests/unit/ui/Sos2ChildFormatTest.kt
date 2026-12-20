@@ -75,9 +75,10 @@ class Sos2ChildFormatTest {
         assertEquals(newer.incident.id, Sos2ChildFormat.focusIncident(listOf(newer, older), now)?.incident?.id)
     }
 
-    @Test fun recentlyResolvedIncidentStaysVisibleWithinRetention() {
-        val resolved = SosIncidentState(incident(active = false, resolvedAt = now - 3_600_000L))
-        assertEquals(incidentId, Sos2ChildFormat.focusIncident(listOf(resolved), now)?.incident?.id)
+    @Test fun closedIncidentIsNotShown() {
+        // 4.0.4: with no SOS in progress the child's "Ma" shows no SOS card at all.
+        val resolved = SosIncidentState(incident(active = false, resolvedAt = now - 1_000L))
+        assertNull(Sos2ChildFormat.focusIncident(listOf(resolved), now))
     }
 
     @Test fun resolvedIncidentOlderThanRetentionIsForgotten() {

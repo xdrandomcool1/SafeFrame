@@ -165,7 +165,7 @@ class ScrollAndVideoMotionTest {
         val latch = MotionModeLatch()
         val videoBlock = 1L shl (6 * 8 + 6)
         assertTrue(!latch.update(T + 0, blank = false, broad = false, strongMask = videoBlock, continuousWindowMs = 400))
-        // The small squares keep running; the block is tracked without changing plate geometry.
+        // The small squares keep running; only the video's own block gets the moving padding.
         assertTrue(!latch.scrollMode)
         assertTrue(!latch.shieldHold)
         assertEquals(videoBlock, latch.movingBlockMask)
@@ -184,25 +184,25 @@ class ScrollAndVideoMotionTest {
     }
 
     @Test
-    fun broadScrollRefinesMotionStateAfter320msAndClearsHoldAfter2500ms() {
+    fun broadScrollBringsTheSmallSquaresBackAfter320msAndKeepsThePaddingFor2500ms() {
         assertEquals(320L, SafetyCascadeEngine.SCROLL_REFINE_MS)
         assertEquals(2_500L, SafetyCascadeEngine.SCROLL_HOLD_MS)
         val latch = MotionModeLatch()
         latch.update(T + 0, blank = false, broad = true, strongMask = -1L, continuousWindowMs = 400)
         assertTrue(latch.scrollMode && latch.shieldHold)
         assertEquals(-1L, latch.movingBlockMask)
-        // Still within the refine time: scroll mode remains active; the follow-up wakes at 320 ms.
+        // Still within the refine time: big squares only; the follow-up wakes at 320 ms.
         assertTrue(!latch.update(T + 200, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
         assertTrue(latch.scrollMode)
         assertEquals(140L, latch.refineDelayMs(T + 200))
-        // 320 ms of stillness: small squares are due again; visible boxes stay precise throughout.
+        // 320 ms of stillness: the small squares run again (precise pass), the padding stays large.
         assertTrue(latch.update(T + 320, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
         assertTrue(!latch.scrollMode)
         assertTrue(latch.smallSquaresDue)
         assertTrue(latch.shieldHold)
         assertEquals(-1L, latch.movingBlockMask)
         assertEquals(MotionModeLatch.HOLD_MS - 320 + 20, latch.refineDelayMs(T + 320))
-        // 2.5 s: the motion hold clears; no geometry change was needed because boxes stayed precise.
+        // 2.5 s: the plates may shrink to the precise boxes.
         assertTrue(latch.update(T + MotionModeLatch.HOLD_MS, blank = false, broad = false, strongMask = 0L, continuousWindowMs = 400))
         assertTrue(!latch.shieldHold)
         assertEquals(0L, latch.movingBlockMask)
@@ -341,8 +341,8 @@ class ScrollAndVideoMotionTest {
      * or a busy video changes most of the screen). A square analysed at capture time finds the
      * target when at least half of its height lies in the square and at least half of it is not
      * under one of our plates (the capture records them). Frame interval 1000/fps, processing 60
-     * ms (both squares in parallel), overlay 20 ms. Plates use the same tight proportional padding
-     * as PolicyEngine in every motion mode, plus 16 px; only measured scroll adds leading-edge lead.
+     * ms (both squares in parallel), overlay 20 ms. Plates use PolicyEngine's
+     * scroll padding (4.0.3: the big shields are back) and a measured scroll adds leading-edge lead.
      * - 3.6.1: a cut empties the board and the plate memory; pairs (0,1), (2,0), (1,2).
      * - 3.6.2 scroll: the board and the memory move by the measured shift (taken as exact here; the
      *   estimator itself is tested above), the incoming square runs every slot, plates grow ahead
@@ -429,8 +429,7 @@ class ScrollAndVideoMotionTest {
                     val blackShare = 1f - uncovered(m.first, m.second, shown) / (m.second - m.first)
                     if (blackShare >= 0.55f && tc - memoryAt < PlateMemory.MOTION_HOLD_MS) boxes.add(m) else memory = null
                 }
-                val (share, minPad, maxPad) = PolicyEngine.padding(classId = 3, nudity = true)
-                val pad = ((height / h * share).coerceIn(minPad, maxPad) * h) + 16f
+                val pad = (PolicyEngine.scrollPadY(height / h) * h) + PolicyEngine.SCROLL_EXTRA_PADDING_PX
                 val lead = if (v3_6_2 && !video) SafetyCascadeEngine.motionLead(speed / h, processingMs) * h else 0f
                 val plates = boxes.map { (a, b) ->
                     (a - pad + min(lead, 0f)) to (b + pad + max(lead, 0f))
@@ -469,19 +468,19 @@ class ScrollAndVideoMotionTest {
     }
 
     @Test
-    fun precisePaddingIsSmallerThanTheLegacyMotionShield() {
+    fun theMotionShieldIsLargerThanThePrecisePlate() {
         val height = 400f
         val screenH = 2400f
         val (share, minPad, maxPad) = PolicyEngine.padding(classId = 3, nudity = true)
         val precise = (height / screenH * share).coerceIn(minPad, maxPad) * screenH + 16f
-        val legacy = (height / screenH * 0.38f).coerceIn(0.055f, 0.15f) * screenH + 24f
+        val shield = PolicyEngine.scrollPadY(height / screenH) * screenH + PolicyEngine.SCROLL_EXTRA_PADDING_PX
         assertEquals(56f, precise, 0.001f)
-        assertEquals(176f, legacy, 0.001f)
-        assertTrue("precise $precise must be smaller than legacy $legacy", precise < legacy)
+        assertEquals(176f, shield, 0.001f)
+        assertTrue("precise $precise must be smaller than shield $shield", precise < shield)
     }
 
     @Test
-    fun simulatedScrollAndVideoBoundsCoverageWithPrecisePadding() {
+    fun simulatedScrollAndVideo() {
         val lines = ArrayList<String>()
         for (video in listOf(false, true)) {
             for (fps in listOf(10, 15)) {
@@ -501,9 +500,7 @@ class ScrollAndVideoMotionTest {
                     "$name $fps first cover regressed: ${old[0]} -> ${new[0]} ms",
                     new[0] >= 0.0 && new[0] <= oldFirstCover
                 )
-                // Precise plates may leave a narrow sliver exposed for more milliseconds, so duration
-                // alone is not a valid bound. Compare total exposed pixel-ms against the same-geometry
-                // baseline; the separate test above compares the removed legacy shield geometry.
+                assertTrue("$name $fps uncovered ms ${old[1]} -> ${new[1]}", new[1] <= old[1])
                 assertTrue(
                     "$name $fps total exposed pixel-ms regressed: ${old[4]} -> ${new[4]}",
                     new[4] <= old[4]

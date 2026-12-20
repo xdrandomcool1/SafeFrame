@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.childsafety.engine.ui.onboarding.OnboardingPlan.SetupPermission
 import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
@@ -589,24 +590,32 @@ private fun PromiseStep(onNext: () -> Unit) {
 
 private data class Perm(val icon: ImageVector?, val custom: Boolean, val title: Int, val why: Int, val granted: Boolean, val grant: () -> Unit)
 
+private fun Permissions.granted(kind: SetupPermission): Boolean = when (kind) {
+    SetupPermission.USAGE -> usageAccess
+    SetupPermission.LOCATION -> locationAlways
+    SetupPermission.NOTIFICATIONS -> notifications
+    SetupPermission.OVERLAY -> overlay
+    SetupPermission.KEYBOARD_ENABLED -> keyboardEnabled
+    SetupPermission.KEYBOARD_SELECTED -> keyboardSelected
+    SetupPermission.BATTERY -> batteryUnrestricted
+    SetupPermission.UNINSTALL_PROTECTION -> uninstallProtection
+}
+
 @Composable
 private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppActions, onNext: () -> Unit) {
     val haptics = rememberHaptics()
-    val items = buildList {
-        if (role == DeviceRole.CHILD) {
-            add(Perm(Icons.Outlined.QueryStats, false, R.string.perm_usage_title, R.string.onb2_why_usage, p.usageAccess, actions::openUsageAccessSettings))
-            add(Perm(null, true, R.string.perm_location_title, R.string.onb2_why_location, p.locationAlways, actions::requestLocation))
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            add(Perm(Icons.Outlined.Notifications, false, R.string.perm_notifications_title,
-                if (role == DeviceRole.CHILD) R.string.perm_notifications_why_child else R.string.perm_notifications_why_parent, p.notifications, actions::requestNotifications))
-        }
-        if (role == DeviceRole.CHILD) {
-            add(Perm(Icons.Outlined.Layers, false, R.string.perm_overlay_title, R.string.onb2_why_overlay, p.overlay, actions::openOverlaySettings))
-            add(Perm(Icons.Outlined.Keyboard, false, R.string.perm_keyboard_title, R.string.onb2_why_keyboard, p.keyboardEnabled, actions::openKeyboardSettings))
-            add(Perm(Icons.Outlined.CheckCircle, false, R.string.perm_keyboard_default_title, R.string.onb2_why_keyboard_default, p.keyboardSelected, actions::openKeyboardPicker))
-            add(Perm(Icons.Outlined.BatteryChargingFull, false, R.string.onb2_battery_title, R.string.onb2_why_battery, p.batteryUnrestricted, actions::requestBatteryExemption))
-            add(Perm(Icons.Outlined.Shield, false, R.string.protect_title, R.string.onb2_why_protect, p.uninstallProtection, actions::requestUninstallProtection))
+    val items = OnboardingPlan.permissions(parent = role == DeviceRole.PARENT, sdk = Build.VERSION.SDK_INT).map { kind ->
+        val on = p.granted(kind)
+        when (kind) {
+            SetupPermission.USAGE -> Perm(Icons.Outlined.QueryStats, false, R.string.perm_usage_title, R.string.onb2_why_usage, on, actions::openUsageAccessSettings)
+            SetupPermission.LOCATION -> Perm(null, true, R.string.perm_location_title, R.string.onb2_why_location, on, actions::requestLocation)
+            SetupPermission.NOTIFICATIONS -> Perm(Icons.Outlined.Notifications, false, R.string.perm_notifications_title,
+                if (role == DeviceRole.CHILD) R.string.perm_notifications_why_child else R.string.perm_notifications_why_parent, on, actions::requestNotifications)
+            SetupPermission.OVERLAY -> Perm(Icons.Outlined.Layers, false, R.string.perm_overlay_title, R.string.onb2_why_overlay, on, actions::openOverlaySettings)
+            SetupPermission.KEYBOARD_ENABLED -> Perm(Icons.Outlined.Keyboard, false, R.string.perm_keyboard_title, R.string.onb2_why_keyboard, on, actions::openKeyboardSettings)
+            SetupPermission.KEYBOARD_SELECTED -> Perm(Icons.Outlined.CheckCircle, false, R.string.perm_keyboard_default_title, R.string.onb2_why_keyboard_default, on, actions::openKeyboardPicker)
+            SetupPermission.BATTERY -> Perm(Icons.Outlined.BatteryChargingFull, false, R.string.onb2_battery_title, R.string.onb2_why_battery, on, actions::requestBatteryExemption)
+            SetupPermission.UNINSTALL_PROTECTION -> Perm(Icons.Outlined.Shield, false, R.string.protect_title, R.string.onb2_why_protect, on, actions::requestUninstallProtection)
         }
     }
     val done = items.count { it.granted }
@@ -786,9 +795,10 @@ private fun ReadyStep(role: DeviceRole, name: String, p: Permissions, reduceMoti
             Summary(stringResource(R.string.onb2_sum_role), stringResource(if (role == DeviceRole.CHILD) R.string.app_name else R.string.app_name_parent))
             RowDivider(inset = false)
             if (role == DeviceRole.CHILD) {
-                val granted = listOf(p.usageAccess, p.locationAlways, p.overlay, p.keyboardEnabled, p.batteryUnrestricted, p.uninstallProtection).count { it } +
-                    (if (Build.VERSION.SDK_INT >= 33 && p.notifications) 1 else 0)
-                val total = 6 + (if (Build.VERSION.SDK_INT >= 33) 1 else 0)
+                // The same list the permissions step shows (4.0.3).
+                val kinds = OnboardingPlan.permissions(parent = false, sdk = Build.VERSION.SDK_INT)
+                val granted = kinds.count { p.granted(it) }
+                val total = kinds.size
                 Summary(stringResource(R.string.onb2_perms_title), stringResource(R.string.onb2_perms_done, granted, total))
                 RowDivider(inset = false)
             }

@@ -169,7 +169,7 @@
     <string name="settings_family_header">Family</string>
     <string name="settings_account_pin_header">Account &amp; PIN</string>
     <string name="settings_advanced_header">Advanced</string>
-    <string name="settings_advanced_sub">Rarely used and dangerous actions</string>
+    <string name="settings_advanced_sub">Rarely used settings</string>
     <string name="settings_protection_header">Protection</string>
     <string name="settings_keyboard">SafeFrame Keyboard</string>
     <string name="settings_keyboard_footer">The keyboard works on the phone and never asks for internet. Your child can always send the message.</string>
@@ -185,6 +185,8 @@
     <string name="change_pin_title">Change PIN</string>
     <string name="wipe_title">Delete all data?</string>
     <string name="wipe_body">The PIN, limits and all signals are removed from this phone. This can\'t be undone.</string>
+    <string name="settings_wipe_sub">Pairing, PIN, settings and alerts</string>
+    <string name="wipe_body_parent">The pairing ends and all data is removed from this phone. With a connection, the server removes this phone too. Settings on the child\'s phone are not deleted. This can\'t be undone.</string>
     <string name="wipe_confirm">Delete</string>
     <string name="privacy_title">Privacy</string>
     <string name="privacy_subtitle">Short and plain.</string>

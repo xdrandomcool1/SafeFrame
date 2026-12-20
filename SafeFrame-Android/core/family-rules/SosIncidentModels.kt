@@ -12,7 +12,7 @@ package com.childsafety.engine.family
  * - `sos_location`  parent → child: one parent's position for an active incident, opt-in, expiring
  * - `sos_chat`      both directions, incident-scoped: fixed quick replies first; free text only
  *                   behind the default-false `sos2_free_text` capability, cleaned, max 280 chars
- * - `sos_resolve`   child → family: the incident is over; stops location/chat acceptance
+ * - `sos_resolve`   child → family: the incident is over; stops location/chat acceptance and erases the chat
  *
  * Mirrored by SafeFrameParentKit `SosIncidentModels.swift`; shared vectors in
  * docs/test-vectors/sos2.json; docs/PAIRING_PROTOCOL.md §10.
@@ -455,6 +455,18 @@ object SosRules {
             resolvedBy = resolvedBy
         )
     }
+
+    /**
+     * 4.0.3: the one way to end an incident. Resolves it and erases its conversation, so closing an
+     * SOS also removes the messages from this phone (owner's request); the responses and the
+     * responder stay for the short resolved summary.
+     */
+    fun close(state: SosIncidentState, resolvedBy: String, now: Long): SosIncidentState =
+        state.copy(incident = resolve(state.incident, resolvedBy, now), chat = emptyList())
+
+    /** 4.0.3: a conversation stored by an older build for an already closed incident goes too. */
+    fun withoutClosedChat(state: SosIncidentState): SosIncidentState =
+        if (state.incident.isActive || state.chat.isEmpty()) state else state.copy(chat = emptyList())
 
     /** Prune: drop resolved incidents older than [RESOLVED_RETENTION_MS]; cap the list. */
     fun pruneIncidents(incidents: List<SosIncidentState>, now: Long): List<SosIncidentState> {

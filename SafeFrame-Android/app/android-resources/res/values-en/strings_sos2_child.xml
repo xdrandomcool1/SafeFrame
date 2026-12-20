@@ -48,7 +48,6 @@
     <!-- Incident-scoped chat + quick replies -->
     <string name="sos2_child_chat_header">Messages</string>
     <string name="sos2_child_chat_empty">No messages yet.</string>
-    <string name="sos2_child_chat_resolved_note">The incident is resolved; no new messages can be sent.</string>
     <string name="sos2_child_qr_on_my_way">On my way</string>
     <string name="sos2_child_qr_calling_you">Calling you</string>
     <string name="sos2_child_qr_stay_calm">Stay calm</string>

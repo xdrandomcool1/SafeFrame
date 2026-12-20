@@ -347,7 +347,10 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             if (Build.VERSION.SDK_INT >= 29) {
                 win.isNavigationBarContrastEnforced = false
             }
-            win.decorView.findViewById<View>(android.R.id.navigationBarBackground)?.setBackgroundColor(theme.background)
+            // 4.0.3: never touch the background of android.R.id.navigationBarBackground. While a
+            // divider colour is set DecorView keeps a LayerDrawable there and casts it on its next
+            // colour change, so a plain colour killed the whole process (ClassCastException in
+            // DecorView.setColor, from hideWindow), and the child's protection with it.
             if (Build.VERSION.SDK_INT >= 30) {
                 val appearance = if (theme.dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                 win.insetsController?.setSystemBarsAppearance(

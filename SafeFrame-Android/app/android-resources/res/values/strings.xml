@@ -178,7 +178,7 @@
     <string name="settings_family_header">Család</string>
     <string name="settings_account_pin_header">Fiók és PIN</string>
     <string name="settings_advanced_header">Haladó</string>
-    <string name="settings_advanced_sub">Ritkán használt és veszélyes műveletek</string>
+    <string name="settings_advanced_sub">Ritkán használt beállítások</string>
     <string name="settings_protection_header">Védelem</string>
     <string name="settings_keyboard">SafeFrame billentyűzet</string>
     <string name="settings_keyboard_footer">A billentyűzet a telefonon belül dolgozik, és nem kér internetet. A gyerek mindig elküldheti az üzenetet.</string>
@@ -194,6 +194,8 @@
     <string name="change_pin_title">PIN-kód módosítása</string>
     <string name="wipe_title">Minden adat törlése?</string>
     <string name="wipe_body">Törlődik a PIN, a korlátok és minden jelzés erről a telefonról. Ez nem vonható vissza.</string>
+    <string name="settings_wipe_sub">Párosítás, PIN, beállítások és jelzések</string>
+    <string name="wipe_body_parent">Megszűnik a párosítás, és minden adat törlődik erről a telefonról. Ha van net, a szerver is törli ezt a telefont. A gyerek telefonján lévő beállításokat ez nem törli. Nem vonható vissza.</string>
     <string name="wipe_confirm">Törlés</string>
     <string name="privacy_title">Adatvédelem</string>
     <string name="privacy_subtitle">Röviden, érthetően.</string>

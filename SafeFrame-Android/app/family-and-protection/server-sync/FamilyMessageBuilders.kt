@@ -281,7 +281,7 @@ object FamilyActions {
         FamilyStore.update { st ->
             st.copy(sosIncidents = st.sosIncidents.map {
                 if (it.incident.id != incidentId) it
-                else it.copy(incident = SosRules.resolve(it.incident, resolvedBy = me, now = now))
+                else SosRules.close(it, resolvedBy = me, now = now)
             })
         }
         FamilySync.send(
@@ -1384,7 +1384,7 @@ object FamilyActions {
                         FamilyStore.update { st ->
                             st.copy(sosIncidents = st.sosIncidents.map {
                                 if (it.incident.id != incidentId) it
-                                else it.copy(incident = SosRules.resolve(it.incident, incoming.sender, resolvedAt))
+                                else SosRules.close(it, incoming.sender, resolvedAt)
                             })
                         }
                         effect = Effect.SosIncidentResolved(incidentId)

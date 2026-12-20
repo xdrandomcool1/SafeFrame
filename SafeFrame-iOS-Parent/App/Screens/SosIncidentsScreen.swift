@@ -931,12 +931,6 @@ private struct SosResolvedSummary: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if !incident.chat.isEmpty {
-                Divider().overlay(SfPalette.hairline)
-                Text("\(incident.chat.count) üzenet váltottatok")
-                    .font(.footnote)
-                    .foregroundStyle(SfPalette.ink2)
-            }
         }
         .sfCard()
     }

@@ -8,6 +8,7 @@ import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.family.SosChatKind
+import com.childsafety.engine.family.SosChatMessage
 import com.childsafety.engine.family.SosIncident
 import com.childsafety.engine.family.SosIncidentState
 import com.childsafety.engine.family.SosIncidentStatus
@@ -207,6 +208,24 @@ class Sos2ProtocolFixesTest {
         val inc = FamilyStore.state.value.sosIncidents.first().incident
         assertEquals(SosIncidentStatus.RESOLVED, inc.status)
         assertEquals(CHILD_A, inc.resolvedBy)
+    }
+
+    @Test fun closingAnSosErasesItsConversation() {
+        parent()
+        seedIncident(createdBy = CHILD_A)
+        val m = SosChatMessage("m1", INCIDENT, PARENT_P, null, SosChatKind.QUICK_REPLY, "STAY_CALM", T0 - 1_000L)
+        FamilyStore.update { s -> s.copy(sosIncidents = s.sosIncidents.map { it.copy(chat = listOf(m)) }) }
+        val body = JSONObject().put("incidentId", INCIDENT).put("resolvedAt", T0)
+        // A refused close keeps the messages; the creator's close removes them.
+        FamilyActions.handle(msg(WireMessage.SOS_RESOLVE, body, sender = CHILD_B, senderRole = SosRules.ROLE_CHILD), now = T0)
+        assertEquals(1, FamilyStore.state.value.sosIncidents.first().chat.size)
+        FamilyActions.handle(msg(WireMessage.SOS_RESOLVE, body, sender = CHILD_A, senderRole = SosRules.ROLE_CHILD), now = T0)
+        val closed = FamilyStore.state.value.sosIncidents.first()
+        assertEquals(SosIncidentStatus.RESOLVED, closed.incident.status)
+        assertTrue(closed.chat.isEmpty())
+        // A state file of an older build, closed but still with its messages, loses them on read.
+        val old = FamilyStore.encode(FamilyStore.state.value.copy(sosIncidents = listOf(closed.copy(chat = listOf(m)))))
+        assertTrue(FamilyStore.decode(old).sosIncidents.first().chat.isEmpty())
     }
 
     @Test fun sosResolve_parentOrUnknownRole_rejectedAtTheGate() {

@@ -19,7 +19,9 @@ struct TodayScreen: View {
         let name = model.childName
         let openRequests = s.openRequests(now: now)
         let request = openRequests.first
+        // 4.0.3: a closed SOS leaves "Ma" at once, not an hour later.
         let sos = SosMapRules.newestSos(in: s, now: now)
+            .flatMap { SosRules.signalClosed(atMillis: $0.atMillis, incidents: s.sosIncidents) ? nil : $0 }
         // 4.0 SOS 2.0: active shared incidents (responses, primary claim, chat, location sharing).
         let activeSosIncidents = s.sosIncidents.filter { $0.incident.isActive }
         // 1.6.0: cards that come and go (SOS, a request, the protection alert, offline) move only

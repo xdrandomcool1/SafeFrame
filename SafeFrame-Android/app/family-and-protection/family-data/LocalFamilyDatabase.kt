@@ -649,7 +649,7 @@ object FamilyStore {
                         else SosChatMessage(mid, id, m.optString("snd"), m.optString("al").ifBlank { null },
                             mk, m.optString("x"), m.optLong("t"))
                     }
-                )
+                ).let(SosRules::withoutClosedChat)
             }
         )
     }

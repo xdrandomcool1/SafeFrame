@@ -44,18 +44,19 @@ internal object TodayHomeModel {
      * 4.0.2: the child dual-sends every new SOS as legacy `signal` + `sos_incident` with the same
      * timestamp, so an active incident [windowMs] around the signal's time covers it — the legacy
      * SOS map banner must not duplicate the incident card. Old children (no incidents) and old
-     * signals (outside the window) still get the banner.
+     * signals (outside the window) still get the banner. 4.0.3: a closed incident covers its signal
+     * too, so closing an SOS takes the "SOS-t küldött" card off "Ma" at once instead of an hour later.
      */
     const val SOS_DUAL_SEND_WINDOW_MS = 5 * 60_000L
 
     fun legacySosBannerNeeded(
         activeSos: SafetySignal?,
-        activeIncidents: List<SosIncidentState>,
+        incidents: List<SosIncidentState>,
         windowMs: Long = SOS_DUAL_SEND_WINDOW_MS
     ): Boolean {
         if (activeSos == null) return false
-        return activeIncidents.none { inc ->
-            inc.incident.isActive && kotlin.math.abs(inc.incident.createdAt - activeSos.atMillis) <= windowMs
+        return incidents.none { inc ->
+            kotlin.math.abs(inc.incident.createdAt - activeSos.atMillis) <= windowMs
         }
     }
 }

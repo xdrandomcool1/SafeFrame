@@ -469,7 +469,8 @@ lockscreen preview. Resolve stops chat acceptance.
 **Resolve.** The child that **created** the incident marks it `RESOLVED` (idempotent): the receiver
 requires `incident.createdBy == ` the authenticated envelope sender, exactly like
 `sos_primary_accept` (4.0.2) — another child in a legacy shared-key family, or a forged resolve,
-cannot end someone's incident. Location and chat stop being accepted. Resolved incidents are pruned after 24 hours (`SosRules.resolvedRetentionMs`) — short
+cannot end someone's incident. Location and chat stop being accepted, and since 4.0.3 the receiver
+and the creator erase the incident's stored chat at once. Resolved incidents are pruned after 24 hours (`SosRules.resolvedRetentionMs`) — short
 post-resolution retention, never indefinite location/chat history. At most 20 incidents kept.
 
 **Display names.** The optional `alias` is a cleaned display name (trimmed, single spaces, no

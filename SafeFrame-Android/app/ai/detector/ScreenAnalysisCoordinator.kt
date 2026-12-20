@@ -401,9 +401,11 @@ class SafetyCascadeEngine(
             }
         }
 
-        // Broad and localized motion keep every eligible big AND small square eligible. The latch
-        // times motion refinement, but never switches visible plates from small boxes to a large
-        // shield and back. Small video movement below the strong threshold marks big squares dirty.
+        // 4.0.3 (3.6.3 behaviour back, owner's request): a broad scroll / page cut switches the grid
+        // to the 3 big squares until SCROLL_REFINE_MS of stillness, and the plates keep the large
+        // moving shields for SCROLL_HOLD_MS (2.5 s). Localized motion (a video, GIF or ad in one
+        // area) enlarges only its own blocks and never stops the small squares. Small video movement
+        // below the strong threshold gets the big squares analysed at once.
         val smallMotion = !changeDetector.lastFrameBlank &&
             changeDetector.lastChangedShare >= SMALL_MOTION_SHARE &&
             changeScore >= SMALL_MOTION_MIN_SCORE
@@ -429,7 +431,7 @@ class SafetyCascadeEngine(
             -1
         }
 
-        val activeSweepPending = spatialDetector.sweepPending
+        val activeSweepPending = sweepPending
 
         // 2.18.3: a weak box waiting for its second look gets it on the next frame, not after the
         // forced rescan (on a still screen the cached result would otherwise hide it for 4 s).
@@ -475,7 +477,7 @@ class SafetyCascadeEngine(
         val sceneCut = changeDetector.lastChangedShare >= PlateMemory.SCENE_CUT_SHARE ||
             changeDetector.lastStrongChangedShare >= SCENE_CUT_STRONG_SHARE
         // A measured scroll is not a new scene: kept boxes move with the content, and the policy
-        // and overlay do not receive a cut that would clear and re-add their precise plates.
+        // and overlay do not receive a cut that would clear and re-add their plates.
         val translated = translationDy != 0f
         val hardCut = sceneCut && !translated
         // 3.6.2 / 3.6.3: a cut right after another one is continuous video motion, not a new page.
@@ -560,7 +562,7 @@ class SafetyCascadeEngine(
         val totalLatency = (System.nanoTime() - totalStartTime) / 1_000_000
         lastInferenceLatencyMs = totalLatency
         // Only a genuine first hard cut reaches the policy/overlay as sceneCut. Measured scrolls
-        // and continuous video keep their precise plates instead of clearing and re-adding them.
+        // and continuous video keep their plates instead of clearing and re-adding them.
         val overlayCut = PlateSettle.hardOverlayCut(sceneCut, translated, continuousCut)
 
         return CascadeEvaluationResult(
@@ -578,16 +580,18 @@ class SafetyCascadeEngine(
         )
     }
 
-    /** Every due big and small square must finish sweeping, including during motion. */
+    /**
+     * During a scroll only the 3 big squares need immediate follow-ups; once it settles all 11
+     * squares (the 8 small high-resolution ones too) finish sweeping.
+     */
     val sweepPending: Boolean
-        get() = spatialDetector.sweepPending
+        get() = if (scrollModeActive) spatialDetector.bigSweepPending else spatialDetector.sweepPending
 
-    /** Scroll or video motion is latched and runs a motion-state refinement, not a geometry swap. */
+    /** Scroll or video motion is latched and must still settle into the small precise boxes. */
     val scrollRefinePending: Boolean
         get() = motionLatch.refinePending
 
     /** Milliseconds until the next motion milestone ([SCROLL_REFINE_MS] or [SCROLL_HOLD_MS]). */
-
     fun refineDelayMs(nowMs: Long = System.currentTimeMillis()): Long = motionLatch.refineDelayMs(nowMs)
 
     /** 3.6.0: either unscanned squares remain or a weak box is waiting for its second look. */

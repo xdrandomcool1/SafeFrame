@@ -5,9 +5,9 @@ package com.childsafety.engine.config
  * **Local / test only — never remote, no production setter.**
  *
  * Every flag defaults to OFF ([DEFAULT]). When every flag is off, all plate behavior is
- * **bit-for-bit the legacy 8d0900d (4.0.0) behavior**:
- *  - confirmed ("live") plates run on the old 350 ms overlay expiry timer
- *    ([PlateSettle.timerExpires] receives live = false everywhere);
+ * the legacy 8d0900d (4.0.0) behavior, with one exception: since 4.0.3 a confirmed ("live") plate has
+ * no expiry timer in either mode ([PlateSettle.timerExpires]), because that timer made plates blink on
+ * a still screen. With the flags off:
  *  - scroll-shifted boxes expire strictly at [PlateMemory.MOTION_HOLD_MS] (1.5 s) and need a
  *    black plate under them (no [PlateMemory.PLATE_LAG_MS] grace, no [PlateMemory.SCROLL_SETTLE_MS]
  *    return to the still hold, no [PlateMemory.SCROLL_TAIL_MS] slow-scroll tail);
@@ -27,7 +27,7 @@ package com.childsafety.engine.config
  */
 data class SteadyPlateTuning(
     /**
-     * All 4.0.1 steady-plate timing/geometry behavior (PlateMemory holds, overlay no-timer,
+     * All 4.0.1 steady-plate timing/geometry behavior (PlateMemory holds,
      * ring 34 % rule, scene-cut survival, grow-only plates, scroll tail/settle/lag).
      * Default OFF: the exact legacy 8d0900d behavior.
      */

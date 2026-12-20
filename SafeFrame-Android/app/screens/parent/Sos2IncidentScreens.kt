@@ -288,12 +288,9 @@ fun Sos2IncidentDetailScreen(
         Sos2SharedLocationsSection(incident, myDeviceId, now)
         Spacer(Modifier.height(Sos2CardGap))
 
-        // --- incident chat (quick replies) ---
+        // --- incident chat (quick replies); closing the incident erased it ---
         if (isActive) {
             Sos2ChatSection(incident, myDeviceId, now)
-            Spacer(Modifier.height(Sos2CardGap))
-        } else if (incident.chat.isNotEmpty()) {
-            Sos2ChatSection(incident, myDeviceId, now, readOnly = true)
             Spacer(Modifier.height(Sos2CardGap))
         }
     }
@@ -659,7 +656,7 @@ private fun Sos2LocationShareRow(share: SosLocationShare, myDeviceId: String?, n
 }
 
 @Composable
-private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now: Long, readOnly: Boolean = false) {
+private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now: Long) {
     SectionHeader(stringResource(R.string.sos2_chat_title))
     SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
         if (incident.chat.isEmpty()) {
@@ -684,39 +681,37 @@ private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now
             }
         }
     }
-    if (!readOnly) {
-        Spacer(Modifier.height(8.dp))
-        // Fixed quick replies first; free text only behind the capability (never offered here).
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CapsuleButton(
-                stringResource(R.string.sos2_chat_quick_on_my_way),
-                onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.ON_MY_WAY.wire) },
-                modifier = Modifier.weight(1f)
-            )
-            CapsuleButton(
-                stringResource(R.string.sos2_chat_quick_calling_you),
-                onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.CALLING_YOU.wire) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CapsuleButton(
-                stringResource(R.string.sos2_chat_quick_stay_calm),
-                onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.STAY_CALM.wire) },
-                modifier = Modifier.weight(1f)
-            )
-            CapsuleButton(
-                stringResource(R.string.sos2_chat_quick_help_coming),
-                onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.HELP_COMING.wire) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(8.dp))
+    // Fixed quick replies first; free text only behind the capability (never offered here).
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CapsuleButton(
-            stringResource(R.string.sos2_chat_quick_ok_seen),
-            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.OK_SEEN.wire) },
-            modifier = Modifier.fillMaxWidth()
+            stringResource(R.string.sos2_chat_quick_on_my_way),
+            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.ON_MY_WAY.wire) },
+            modifier = Modifier.weight(1f)
+        )
+        CapsuleButton(
+            stringResource(R.string.sos2_chat_quick_calling_you),
+            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.CALLING_YOU.wire) },
+            modifier = Modifier.weight(1f)
         )
     }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CapsuleButton(
+            stringResource(R.string.sos2_chat_quick_stay_calm),
+            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.STAY_CALM.wire) },
+            modifier = Modifier.weight(1f)
+        )
+        CapsuleButton(
+            stringResource(R.string.sos2_chat_quick_help_coming),
+            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.HELP_COMING.wire) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    CapsuleButton(
+        stringResource(R.string.sos2_chat_quick_ok_seen),
+        onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.OK_SEEN.wire) },
+        modifier = Modifier.fillMaxWidth()
+    )
 }

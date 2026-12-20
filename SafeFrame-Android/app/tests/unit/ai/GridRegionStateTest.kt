@@ -463,14 +463,15 @@ class GridRegionStateTest {
     }
 
     @Test
-    fun incomingScrollEdgeKeepsSmallSquaresAsPartners() {
+    fun incomingScrollEdgeAlternatesItsPartner() {
         val smallOnly = (1 shl 0) or (1 shl 5)
         assertEquals(5, PreciseSpatialDetector.incomingEdgePartner(smallOnly, edge = 0, alternate = false))
         assertEquals(5, PreciseSpatialDetector.incomingEdgePartner(smallOnly, edge = 0, alternate = true))
 
-        // With every region eligible, the alternating high partner is a small square, not a big shield.
-        assertEquals(GridRegions.COUNT - 1,
-            PreciseSpatialDetector.incomingEdgePartner(GridRegions.ALL_MASK, edge = 0, alternate = false))
+        // 4.0.3: a scroll offers only the 3 big squares, so the partner alternates between the other two.
+        assertEquals(setOf(1, 2), setOf(false, true).map {
+            PreciseSpatialDetector.incomingEdgePartner(GridRegions.BIG_MASK, edge = 0, alternate = it)
+        }.toSet())
         assertEquals(-1, PreciseSpatialDetector.incomingEdgePartner(1 shl 0, edge = 0, alternate = true))
     }
 

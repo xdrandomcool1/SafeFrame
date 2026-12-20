@@ -469,6 +469,7 @@ class MainActivity : ComponentActivity(), AppActions {
             runCatching { securityManager.await().wipe() } // the activity's deferred may be cancelled
                 .onFailure { com.childsafety.engine.security.ParentalSecurityManager(applicationContext).wipe() }
             FamilyStore.wipe()
+            withContext(Dispatchers.IO) { com.childsafety.engine.family.LocalDataWipe.run(applicationContext) }
             ChildSafetyApplication.clearLastCrash(applicationContext)
         }
     }

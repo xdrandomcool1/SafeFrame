@@ -69,7 +69,7 @@ private enum class SettingsPage {
  * 4.0.0: Settings regrouped by intent – **Szabályok** (Korlátok, AI-védelem, Mindig engedélyezett;
  * the old LIMITS tab lives here now), **Család** (name, children, pairing, one child-phone
  * entrance), **Értesítések**, **Fiók és PIN**, **Adatvédelem**, and a collapsed **Haladó** group
- * for rare/dangerous actions. Every existing action and FamilyActions call is preserved; this is
+ * for rarely used ones; "Minden adat törlése" is its own last row (4.0.3). Every existing action and FamilyActions call is preserved; this is
  * regrouping, not feature removal.
  */
 @Composable
@@ -288,7 +288,7 @@ fun SettingsScreen(
             )
         }
 
-        // --- Haladó: rare and dangerous actions, collapsed until opened. ---
+        // --- Haladó: rarely used settings, collapsed until opened. ---
         InsetGroup {
             GroupRow(
                 title = stringResource(R.string.settings_advanced_header),
@@ -320,15 +320,19 @@ fun SettingsScreen(
                         onClick = onLeaveParentMode
                     )
                 }
-                RowDivider()
-                GroupRow(
-                    title = stringResource(R.string.settings_wipe),
-                    icon = Icons.Outlined.DeleteOutline,
-                    iconTint = Sf.colors.serious,
-                    titleColor = Sf.colors.serious,
-                    onClick = { confirmWipe = true }
-                )
             }
+        }
+
+        // 4.0.3: always in sight, last on the page (it was inside the collapsed "Haladó" group).
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.settings_wipe),
+                subtitle = stringResource(R.string.settings_wipe_sub),
+                icon = Icons.Outlined.DeleteOutline,
+                iconTint = Sf.colors.serious,
+                titleColor = Sf.colors.serious,
+                onClick = { confirmWipe = true }
+            )
         }
 
         // 2.16: the site's finale: the wordmark assembles as it scrolls into view.
@@ -379,7 +383,7 @@ fun SettingsScreen(
             onDismissRequest = { confirmWipe = false },
             containerColor = SfPalette.Sheet,
             title = { Text(stringResource(R.string.wipe_title)) },
-            text = { Text(stringResource(R.string.wipe_body)) },
+            text = { Text(stringResource(if (isParent) R.string.wipe_body_parent else R.string.wipe_body)) },
             confirmButton = {
                 TextButton(onClick = { confirmWipe = false; actions.wipeAllData() }) {
                     Text(stringResource(R.string.wipe_confirm), color = Sf.colors.serious)

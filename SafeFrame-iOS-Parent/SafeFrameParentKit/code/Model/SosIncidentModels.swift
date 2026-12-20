@@ -17,7 +17,7 @@ public enum DeviceRole: String, Codable, Sendable {
 // - `sos_primary`   parent → family: claim or explicit handoff/accept of the primary responder
 // - `sos_location`  parent → child: one position for an active incident, opt-in, expiring
 // - `sos_chat`      both directions: fixed quick replies first; free text capability-gated
-// - `sos_resolve`   child → family: the incident is over; stops location/chat acceptance
+// - `sos_resolve`   child → family: the incident is over; stops location/chat acceptance and erases the chat
 
 /// What a parent answered to an SOS incident.
 public enum SosResponse: String, Codable, CaseIterable, Sendable {
@@ -493,6 +493,36 @@ public enum SosRules {
         r.resolvedAt = now
         r.resolvedBy = resolvedBy
         return r
+    }
+
+    /// 4.0.3: the one way to end an incident. Resolves it and erases its conversation, so closing
+    /// an SOS also removes the messages from this phone; the responses and the responder stay for
+    /// the short resolved summary.
+    public static func close(_ state: SosIncidentState, resolvedBy: String, now: Int64) -> SosIncidentState {
+        var next = state
+        next.incident = resolve(state.incident, resolvedBy: resolvedBy, now: now)
+        next.chat = []
+        return next
+    }
+
+    /// 4.0.3: a conversation stored by an older build for an already closed incident goes too.
+    public static func withoutClosedChat(_ state: SosIncidentState) -> SosIncidentState {
+        guard !state.incident.isActive, !state.chat.isEmpty else { return state }
+        var next = state
+        next.chat = []
+        return next
+    }
+
+    /// The child sends every SOS twice: the legacy `signal` and `sos_incident`, at the same time.
+    public static let dualSendWindowMs: Int64 = 5 * 60_000
+
+    /// 4.0.3: the legacy SOS signal belongs to an incident that is already closed, so "Ma" no
+    /// longer shows it (Android `TodayHomeModel.legacySosBannerNeeded`). An active incident still
+    /// shows its own card, and a signal no incident covers (an older child) stays as before.
+    public static func signalClosed(atMillis: Int64, incidents: [SosIncidentState],
+                                    windowMs: Int64 = dualSendWindowMs) -> Bool {
+        let covering = incidents.filter { abs($0.incident.createdAt - atMillis) <= windowMs }
+        return !covering.isEmpty && covering.allSatisfy { !$0.incident.isActive }
     }
 
     /// Prune: drop resolved incidents older than `resolvedRetentionMs`; cap the list.

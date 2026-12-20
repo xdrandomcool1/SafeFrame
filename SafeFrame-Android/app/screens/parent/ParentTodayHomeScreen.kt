@@ -323,9 +323,10 @@ private fun TodayHome(
             }
         }
 
-        // 4.0.2: the legacy SOS map attention card shows only when no active SOS 2.0 incident
-        // covers the same SOS (the child dual-sends signal + sos_incident) — never duplicated.
-        if (activeSos != null && TodayHomeModel.legacySosBannerNeeded(activeSos, activeIncidents)) {
+        // 4.0.2: the legacy SOS map attention card shows only when no SOS 2.0 incident covers the
+        // same SOS (the child dual-sends signal + sos_incident) — never duplicated; 4.0.3: a
+        // closed incident covers it too, so a closed SOS leaves "Ma".
+        if (activeSos != null && TodayHomeModel.legacySosBannerNeeded(activeSos, state.sosIncidents)) {
             SurfaceCard(
                 modifier = Modifier.clickable(role = Role.Button, onClick = onOpenLocation),
                 paper = true,

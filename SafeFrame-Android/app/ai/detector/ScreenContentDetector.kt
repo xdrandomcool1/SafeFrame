@@ -102,7 +102,7 @@ class PreciseSpatialDetector(
         /** Self-heal: how long to wait for another detector's lane before giving up for now. */
         private const val HEAL_LOCK_TIMEOUT_MS = 500L
 
-        /** Second region beside an incoming scroll edge; small squares remain valid partners. */
+        /** Second region beside an incoming scroll edge, alternating between the other eligible ones. */
         internal fun incomingEdgePartner(eligibleMask: Int, edge: Int, alternate: Boolean): Int {
             val others = eligibleMask and (1 shl edge).inv()
             return when (Integer.bitCount(others)) {
@@ -265,6 +265,8 @@ class PreciseSpatialDetector(
      */
     @Volatile var incomingEdge = -1
     private var edgeTurn = false
+    /** 4.0.3: when the kept boxes were last moved by a measured scroll ([onTranslation]). */
+    private var lastTranslatedAtMs = 0L
     /** 3.6.2: wall time of the last scene cut whose old boxes may still be kept (0 = none). */
     private var lastCutAtMs = 0L
     private val regionTemporal = RegionTemporal()
@@ -729,12 +731,18 @@ class PreciseSpatialDetector(
             }
         }
 
-        // Every eligible region stays eligible during motion, including the 8 small high-resolution
-        // squares. Precise boxes must not disappear just because a scroll started.
-        val effectiveEligible = eligibleMask
+        // While scrolling both lanes look only at the 3 big squares (4.0.3, as in 3.5.8 - 3.7.12),
+        // so the whole screen is seen in ~1.5 slots instead of 6 and new content is covered sooner.
+        // When the scroll settles, markSmallSquaresDirty() sweeps the 8 small squares again.
+        val effectiveEligible = if (scrollMode) {
+            val big = eligibleMask and GridRegions.BIG_MASK
+            if (big != 0) big else GridRegions.BIG_MASK
+        } else {
+            eligibleMask
+        }
         scheduler.nextPair(effectiveEligible, pairBox)
-        // The incoming scroll edge is analysed in every slot; the second lane alternates through
-        // every other eligible big OR small square instead of forcing the big-shield path.
+        // The incoming scroll edge is analysed in every slot; the second lane alternates between the
+        // other big squares, so none waits longer than 2 slots.
         val edge = incomingEdge
         if (scrollMode && edge in 0 until GridRegions.BIG_COUNT && (effectiveEligible and (1 shl edge)) != 0) {
             pairBox[0] = edge
@@ -800,6 +808,18 @@ class PreciseSpatialDetector(
                 val now = System.currentTimeMillis()
                 board.dropStale(regionAnalysedAt, lastCutAtMs, now, CUT_KEEP_MS)
                 if (now - lastCutAtMs > CUT_KEEP_MS) lastCutAtMs = 0L
+            }
+            // The small squares are not analysed during a scroll. What they found keeps covering
+            // while it demonstrably moves with the content (board.shift drops it after
+            // MOTION_HOLD_MS); without a fresh measured shift its position is unknown, so it goes.
+            if (scrollMode && slotAtMs - lastTranslatedAtMs > CUT_KEEP_MS) {
+                for (r in GridRegions.BIG_COUNT until GridRegions.COUNT) {
+                    if (board.count(r) > 0 &&
+                        ((eligibleMask and (1 shl r)) != 0 || slotAtMs - regionAnalysedAt[r] > CUT_KEEP_MS)
+                    ) {
+                        board.clearRegion(r)
+                    }
+                }
             }
             val kept = board.total()
             if (kept > 0) {
@@ -911,6 +931,7 @@ class PreciseSpatialDetector(
         regionCachedAt.fill(0L)
         pendingRegions = 0
         lastSlotAtMs = -1L
+        lastTranslatedAtMs = 0L
         p2Tracker.reset()
         sweepPending = gridActive && sweep.pending
         bigSweepPending = gridActive && sweep.bigPending
@@ -963,6 +984,7 @@ class PreciseSpatialDetector(
      */
     @Synchronized
     fun onTranslation(dy: Float, nowMs: Long) {
+        lastTranslatedAtMs = nowMs
         board.shift(dy, nowMs, regionAnalysedAt, PlateMemory.MOTION_HOLD_MS, moveBox)
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()

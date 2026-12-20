@@ -12,7 +12,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import com.childsafety.engine.ai.CaptureMapping
-import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
@@ -113,23 +112,21 @@ class SafetyOverlayManager(private val context: Context) {
         /** 3.6.0: until then the plate may grow but not shrink (new plates are being added). */
         var holdShrinkUntilMs: Long = 0L,
         /**
-         * 4.0.1 (steady flag ON only): the last applied analysis confirmed this box
-         * ([PlateSettle.timerExpires]). Always false when the flag is OFF, so the legacy 350 ms
-         * expiry timer applies to every plate exactly as in 8d0900d.
+         * The last applied analysis confirmed this box, so the expiry timer leaves it alone
+         * ([PlateSettle.timerExpires]). Unconditional since 4.0.3: from 3.7.12 to 4.0.2 the timer
+         * also took confirmed plates down on a still screen, and they blinked.
          */
         var live: Boolean = false
     ) {
         fun seen(mask: ResolvedMaskRegion, now: Long) {
             lastSeenMs = now
-            live = SteadyPlateTuning.current.steadyEnabled && !mask.held
+            live = !mask.held
             targetBounds = mask.screenBounds
             plate.setRegion(mask)
         }
 
         /** Not in this update: the expiry window starts at the first miss, not at the last frame. */
         fun missed(now: Long) {
-            // Legacy (8d0900d, steady OFF): no first-miss re-stamp; expireNow uses lastSeenMs.
-            if (!SteadyPlateTuning.current.steadyEnabled) return
             if (!live) return
             live = false
             lastSeenMs = now
@@ -379,9 +376,9 @@ class SafetyOverlayManager(private val context: Context) {
             !handoff.hasPendingOrApplying()
         ) return
 
-        // 4.0.1 (steady ON only): when nothing was confirmed, every offered region is merely latched
-        // and may run out on the timer. OFF: legacy — masks pass through unmarked.
-        offeredUpdate.masks = if (!SteadyPlateTuning.current.steadyEnabled || confirmed) smoothedMasks
+        // When nothing was confirmed, every offered region is merely latched and may run out on the
+        // timer.
+        offeredUpdate.masks = if (confirmed) smoothedMasks
         else smoothedMasks.map { if (it.held) it else it.copy(held = true) }
         offeredUpdate.fullScreen = isFullScreenBlocked
         offeredUpdate.title = blockTitle
@@ -610,7 +607,7 @@ class SafetyOverlayManager(private val context: Context) {
                 stableHeight = initialH,
                 stableX = initialX,
                 stableY = initialY,
-                live = SteadyPlateTuning.current.steadyEnabled && !newMask.held
+                live = !newMask.held
             )
             setupPlateListeners(tp)
 

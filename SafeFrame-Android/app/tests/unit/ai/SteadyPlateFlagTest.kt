@@ -159,13 +159,13 @@ class SteadyPlateFlagTest {
     }
 
     @Test
-    fun offDebounceFilterMarksNothingHeldOnMarksBridgedEntries() {
-        // OFF (default): legacy — regions pass through unmarked.
+    fun bridgedEntriesAreMarkedHeldUnderBothFlags() {
+        // Unconditional since 4.0.3: the mark decides which plate may run out on the expiry timer.
         val f = DebounceFilter(400L).also { it.setScreenSize(1080, 2400) }
         f.filter(listOf(region(0)), 0L)
         val bridged = f.filter(emptyList(), 100L)
         assertTrue(bridged.isNotEmpty())
-        assertTrue("OFF must not mark held", bridged.none { it.held })
+        assertTrue("OFF marks bridged entries held", bridged.all { it.held })
         // ON (explicit injection): bridged entries are marked held.
         SteadyPlateTuning.current = SteadyPlateTuning.ALL_ON
         val f2 = DebounceFilter(400L).also { it.setScreenSize(1080, 2400) }

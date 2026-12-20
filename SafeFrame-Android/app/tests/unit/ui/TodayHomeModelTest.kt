@@ -86,8 +86,8 @@ class TodayHomeModelTest {
         assertTrue(TodayHomeModel.legacySosBannerNeeded(sos, emptyList()))
         // An incident far outside the dual-send window does not cover the signal.
         assertTrue(TodayHomeModel.legacySosBannerNeeded(sos, listOf(incident(1_000_000L + 10 * 60_000L))))
-        // A resolved incident does not cover it either.
-        assertTrue(TodayHomeModel.legacySosBannerNeeded(sos, listOf(incident(1_000_000L, active = false))))
+        // 4.0.3: a closed incident covers its signal, so the closed SOS leaves "Ma".
+        assertFalse(TodayHomeModel.legacySosBannerNeeded(sos, listOf(incident(1_000_000L, active = false))))
         // No active SOS signal → no banner at all.
         assertFalse(TodayHomeModel.legacySosBannerNeeded(null, emptyList()))
     }

@@ -121,14 +121,17 @@ object ProtectionKeepAlive {
             if ((fromBoot || fromUserUnlock) && FamilySync.isPaired) {
                 runCatching { FamilySync.syncNow() }
             }
-            scheduleKeepAliveAlarm(app)
+            // 4.0.3: with the screen off there is nothing to protect, so this check never wakes a
+            // sleeping child's phone; it fires when the phone is next awake. The parent's does wake:
+            // an SOS must get through.
+            scheduleKeepAliveAlarm(app, wake = false)
         } else if (isParent) {
             runCatching { ParentSyncService.startIfNeeded(app) }
             if ((fromBoot || fromUserUnlock) && FamilySync.isPaired) {
                 runCatching { FamilySync.syncNow() }
             }
             if (FamilySync.isPaired) {
-                scheduleKeepAliveAlarm(app)
+                scheduleKeepAliveAlarm(app, wake = true)
             } else {
                 cancelAlarms(app)
             }
@@ -169,15 +172,17 @@ object ProtectionKeepAlive {
         }
     }
 
-    /** Schedules the next idle-allowed keep-alive check as a backup to WorkManager. */
-    fun scheduleKeepAliveAlarm(context: Context, delayMs: Long = KEEP_ALIVE_INTERVAL_MS) {
+    /** Schedules the next keep-alive check as a backup to WorkManager; [wake] may wake a sleeping phone. */
+    fun scheduleKeepAliveAlarm(context: Context, wake: Boolean, delayMs: Long = KEEP_ALIVE_INTERVAL_MS) {
         val app = context.applicationContext
         if (!ChildSafetyApplication.isUserUnlocked(app)) return
         runCatching {
             val am = app.getSystemService(AlarmManager::class.java) ?: return
             val pi = alarmPendingIntent(app, ACTION_KEEP_ALIVE_TICK, REQ_HEARTBEAT)
             val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(60_000L)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!wake) {
+                am.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pi)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
                 am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)

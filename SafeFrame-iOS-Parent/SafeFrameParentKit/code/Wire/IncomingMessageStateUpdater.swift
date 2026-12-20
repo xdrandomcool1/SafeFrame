@@ -269,8 +269,7 @@ public enum ParentReducer {
                   s.sosIncidents[idx].incident.createdBy == incoming.sender
             else { return [] }
             let resolvedAt = SosIncident.clampTimestamp(b.int64("resolvedAt") ?? 0, now: now)
-            s.sosIncidents[idx].incident = SosRules.resolve(s.sosIncidents[idx].incident,
-                                                             resolvedBy: incoming.sender, now: resolvedAt)
+            s.sosIncidents[idx] = SosRules.close(s.sosIncidents[idx], resolvedBy: incoming.sender, now: resolvedAt)
             return [.sosIncidentResolved(incidentId)]
 
         default:

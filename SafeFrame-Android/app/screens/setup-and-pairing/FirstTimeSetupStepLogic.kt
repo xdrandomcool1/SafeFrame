@@ -27,6 +27,23 @@ object OnboardingPlan {
         add(READY)
     }
 
+    /** One row of the permissions step, in the order it is shown. */
+    enum class SetupPermission {
+        USAGE, LOCATION, NOTIFICATIONS, OVERLAY, KEYBOARD_ENABLED, KEYBOARD_SELECTED, BATTERY, UNINSTALL_PROTECTION
+    }
+
+    /**
+     * 4.0.3: the one list behind both the permissions step and the final summary, so the two can
+     * never count differently (the step showed 8, the summary 7). Notifications need asking only
+     * from Android 13.
+     */
+    fun permissions(parent: Boolean, sdk: Int): List<SetupPermission> = SetupPermission.entries.filter {
+        when (it) {
+            SetupPermission.NOTIFICATIONS -> sdk >= 33
+            else -> !parent
+        }
+    }
+
     /**
      * The step to resume at. RECOVERY cannot come back (the recovery code is kept as a hash only),
      * so it resumes at PIN (a fresh PIN and code, nothing is lost). A parent who stopped at the PIN

@@ -19,7 +19,8 @@ import com.childsafety.engine.family.SosRules
  * capability gate) stay in the shared protocol model ([SosRules], [SosIncidentState]); this file
  * only decides *what the child's screen shows* and never invents data:
  *
- * - the focused incident is the newest active one, else the newest still-retained resolved one;
+ * - the focused incident is the newest active one; with no SOS in progress nothing is shown
+ *   (4.0.4: a closed SOS leaves the child's "Ma" at once);
  * - responses are the latest per parent (the shared model's own rule), newest first;
  * - competing PENDING primary claims are all listed — a conflict is shown, never hidden; the
  *   child may explicitly accept one only on its own active incident ([Sos2IncidentView.canAcceptClaims]);
@@ -122,16 +123,13 @@ object Sos2ChildFormat {
 
     /**
      * The incident the child's screen follows: the newest active one (the store keeps active
-     * incidents first, newest first), else the newest resolved one still inside
-     * [SosRules.RESOLVED_RETENTION_MS], else null (no incident — the surface stays hidden).
+     * incidents first, newest first), else null — the surface stays hidden. 4.0.4 (owner's
+     * request): a closed SOS is no longer shown for [SosRules.RESOLVED_RETENTION_MS]; the store
+     * still keeps it that long for dedup and the parents' summary.
      */
-    fun focusIncident(incidents: List<SosIncidentState>, now: Long): SosIncidentState? {
-        incidents.firstOrNull { it.incident.isActive }?.let { return it }
-        return incidents.firstOrNull {
-            val r = it.incident.resolvedAt
-            !it.incident.isActive && r != null && now - r < SosRules.RESOLVED_RETENTION_MS
-        }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun focusIncident(incidents: List<SosIncidentState>, now: Long): SosIncidentState? =
+        incidents.firstOrNull { it.incident.isActive }
 
     /** The cleaned alias, or null when absent/blank — the caller shows its own honest fallback. */
     fun displayName(alias: String?): String? = alias?.takeIf { it.isNotBlank() }

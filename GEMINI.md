@@ -1114,3 +1114,11 @@ re-detection replacement and solid-black plates.
 - **Tests:** `SteadyPlateFlagTest` proves the default and legacy OFF branches; `SteadyPlateTest` and
   `PlateArtRenderTest` inject ON explicitly. The pre-existing no-analysed-frame fail-closed watchdog
   gap remains open and is not claimed as fixed. See docs/changelogs/android/v4.0.2.md.
+
+## 44. Big motion shields back, no blinking, quieter background (v4.0.3)
+
+Supersedes the geometry part of §36 and one point of §43. Moving content is merged into at most
+`SCROLL_MAX_REGIONS` (6) large shields and a scroll analyses only the 3 big squares until
+`SCROLL_REFINE_MS`; still content keeps the precise plates. A confirmed (`live`) plate has no expiry
+timer in production either. Details, crash causes and what was not verified:
+docs/changelogs/android/v4.0.3.md; rules: AGENTS.md 37.

@@ -51,7 +51,6 @@
     <!-- Incident-scoped chat + quick replies -->
     <string name="sos2_child_chat_header">Üzenetek</string>
     <string name="sos2_child_chat_empty">Még nincs üzenet.</string>
-    <string name="sos2_child_chat_resolved_note">Az eset lezárult, új üzenet már nem küldhető.</string>
     <string name="sos2_child_qr_on_my_way">Úton vagyok</string>
     <string name="sos2_child_qr_calling_you">Hívlak</string>
     <string name="sos2_child_qr_stay_calm">Maradj nyugodt</string>

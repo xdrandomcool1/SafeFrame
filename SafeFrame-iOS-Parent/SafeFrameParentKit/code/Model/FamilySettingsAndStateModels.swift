@@ -403,7 +403,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         helloSentAt = v(.helloSentAt, 0)
         familyChildren = v(.familyChildren, -1)
         checkIns = v(.checkIns, [])
-        sosIncidents = v(.sosIncidents, [])
+        sosIncidents = (v(.sosIncidents, []) as [SosIncidentState]).map(SosRules.withoutClosedChat)
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

@@ -45,6 +45,9 @@ object ParentLocationMap {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val renderLock = Mutex()
 
+    /** "Minden adat törlése": no drawn map stays in memory (the files go with the cache folder). */
+    fun forgetAll() = memory.clear()
+
     private fun name(familyId: String?): String = Household.safeName(familyId ?: "p")
 
     private fun file(app: Context, familyId: String?): File = File(File(app.cacheDir, DIR), "${name(familyId)}.png")
