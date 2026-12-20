@@ -1,7 +1,7 @@
 # SafeFrame — Funkció- és frissítési napló
 
 > SafeFrame (xdrandomcool1/SafeFrame, origin/main)  
-> Osszes commit: 357 (merge-ek nelkul: 309) | 2026-09-29 - 2026-12-19
+> Osszes commit: 374 (merge-ek nelkul: 322) | 2026-09-29 - 2026-12-20
 
 ## ANDROID - AI & FELISMERO MOTOR (60)
 
@@ -156,6 +156,15 @@
 2026-12-19 17:44 | 0aa4974 | fix(keyboard,text-safety): trigger classification on every keystroke, fix URI password bug, add stem & co-occurrence rules
 2026-12-19 17:46 | 3897b9a | fix(text-safety): include 'venni' infinitive in drug and weapon co-occurrence rules
 2026-12-19 22:05 | 64b93db | feat(v3.7.7): 3332-phrase safety lexicon catalog, child-facing grooming nudge, bump versionCode 100
+2026-12-20 06:45 | f2cd285 | chore(release): 3.7.8 / versionCode 101 for the commits after the published 3.7.7
+2026-12-20 09:17 | 4458960 | chore(build): Kotlin 2.0.21 (K2) + org.jetbrains.kotlin.plugin.compose
+2026-12-20 09:19 | b7b3ce7 | chore(build): routine dependency updates (compileSdk 34 compatible set)
+2026-12-20 09:23 | 33350a8 | chore(build): AGP 8.3.2 -> 8.7.3, Gradle 8.7 -> 8.9
+2026-12-20 09:30 | 6271622 | chore(release): 3.7.9 / versionCode 102 (Wear 1102) — toolchain & dependency release
+2026-12-20 10:31 | 3c97909 | feat(android): persistent background services, boot auto-start, and remove keyboard IME switching (3.7.10)
+2026-12-20 10:54 | 07139da | feat(android): keyboard finalization step, QR preview fix, and parent avatar child menu (3.7.11)
+2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
+2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
 ```
 
 ## ANDROID - WIDGETEK, QUICK TILES & APP SHORTCUTS (17)
@@ -271,6 +280,7 @@
 2026-12-07 14:10 | 858addc | perf(model): pin the input's free dimensions in the ONNX session
 2026-12-13 20:37 | f0600c5 | refactor(android/screens): group child, parent, setup, components and theme under app/screens
 2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
+2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 ```
 
 ## ANDROID - SZULO: SZINKRON & ERTESITESEK (23)
@@ -373,7 +383,7 @@
 2026-12-18 21:18 | 2acc373 | docs: bring agent docs and READMEs up to Android 3.7.4 / iOS parent 1.7.1
 ```
 
-## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (54)
+## ANDROID - UI / DESIGN, ONFRISSITES, TELEMETRIA & ALAIRAS / BUILD (63)
 
 ```text
 2026-09-30 15:52 | 9148323 | feat: unified single-file session logging per launch with async queue and export (v0.0.5)
@@ -430,6 +440,15 @@
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
 2026-12-19 21:48 | 1e0bc2d | fix(build): default SAFEFRAME_API_BASE_URL to production relay when unset
 2026-12-19 22:05 | 64b93db | feat(v3.7.7): 3332-phrase safety lexicon catalog, child-facing grooming nudge, bump versionCode 100
+2026-12-20 06:45 | f2cd285 | chore(release): 3.7.8 / versionCode 101 for the commits after the published 3.7.7
+2026-12-20 09:17 | 4458960 | chore(build): Kotlin 2.0.21 (K2) + org.jetbrains.kotlin.plugin.compose
+2026-12-20 09:19 | b7b3ce7 | chore(build): routine dependency updates (compileSdk 34 compatible set)
+2026-12-20 09:23 | 33350a8 | chore(build): AGP 8.3.2 -> 8.7.3, Gradle 8.7 -> 8.9
+2026-12-20 09:30 | 6271622 | chore(release): 3.7.9 / versionCode 102 (Wear 1102) — toolchain & dependency release
+2026-12-20 10:31 | 3c97909 | feat(android): persistent background services, boot auto-start, and remove keyboard IME switching (3.7.10)
+2026-12-20 10:54 | 07139da | feat(android): keyboard finalization step, QR preview fix, and parent avatar child menu (3.7.11)
+2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
+2026-12-20 11:56 | bfc0a31 | fix(android): prevent mid-word text wrapping on buttons and quick tiles (3.7.11)
 ```
 
 ## WEAR OS (OKOSORA) (14)
@@ -451,7 +470,7 @@
 2026-12-19 07:44 | 62ddb17 | fix(wear): hand out the Wear release APK signed with the rotated key
 ```
 
-## IOS SZULOI APP (SafeFrame-iOS-Parent) (27)
+## IOS SZULOI APP (SafeFrame-iOS-Parent) (28)
 
 ```text
 2026-11-01 16:07 | 2128d9e | feat: new setup flow, two app icons, haptics, uninstall protection (Android 1.2.0, iOS 1.1.0)
@@ -481,6 +500,7 @@
 2026-12-19 07:31 | 36058f4 | feat(ios-parent): widgets, Live Activities and App Intents (1.7.2)
 2026-12-19 07:38 | 05dfe53 | feat: 3.7.6 / iOS parent 1.7.2: check-ins and answer notes on both platforms, watch tile and complication, docs
 2026-12-19 21:50 | 8e044fd | fix(pairing): 3.7.7 / iOS parent 1.7.3: QR pairing that scans
+2026-12-20 11:31 | 35d00af | feat(android,ios): corner-only child switcher and remove Agreement everywhere (3.7.11)
 ```
 
 ## IOS & WATCHOS - KORABBI GYEREK+SZULO APP (SafeFrame-iOS, eltavolitva) (18)
@@ -566,7 +586,7 @@
 2026-12-18 22:16 | a1113ff | fix(relay-deploy): default to node pve, stop early on the wrong node
 ```
 
-## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (101)
+## ESZKOZOK, KIERTEKELES, CI & DOKUMENTACIO (104)
 
 ```text
 2026-09-29 14:59 | 0e4c2c8 | Initial commit
@@ -670,4 +690,7 @@
 2026-12-19 07:31 | 36058f4 | feat(ios-parent): widgets, Live Activities and App Intents (1.7.2)
 2026-12-19 16:03 | cda73db | docs: add feature update log as dokumentacio.md
 2026-12-19 22:45 | e71ea38 | docs: update dokumentacio.md with all latest v3.7.7 commits
+2026-12-20 06:55 | 68d7a2f | fix(text-safety): restore the Rust lexicon parts lost in 64b93db
+2026-12-20 09:44 | 7c00e0b | chore(gitignore): never track the private safeframe skill pack (live secrets)
+2026-12-20 09:45 | 3afb5fc | chore(gitignore): ignore agent scratch dirs and root simulator screenshots
 ```

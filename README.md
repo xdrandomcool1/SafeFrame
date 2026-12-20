@@ -8,7 +8,7 @@
 [![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#fő-funkciók)
 [![Natív motor](https://img.shields.io/badge/N%C3%A1t%C3%ADv%20motor-Rust-b7410e.svg?style=flat)](#natív-rust-motor)
 
-A SafeFrame teljes egészében a telefonon futó mesterséges intelligenciával ismeri fel és fedi el valós időben a felnőtt tartalmat a gyerek képernyőjén — böngészőben, közösségi médiában és üzenetküldőkben egyaránt. Emellett képernyőidő-keretet, idő- és szünetkéréseket, tartalommentes biztonsági jelzéseket, SOS vészjelzést, közös szabályokat és opcionális helymegosztást nyújt.
+A SafeFrame teljes egészében a telefonon futó mesterséges intelligenciával ismeri fel és fedi el valós időben a felnőtt tartalmat a gyerek képernyőjén — böngészőben, közösségi médiában és üzenetküldőkben egyaránt. Emellett képernyőidő-keretet, idő- és szünetkéréseket, tartalommentes biztonsági jelzéseket, SOS vészjelzést és opcionális helymegosztást nyújt.
 
 > A képernyő tartalma, az üzenetek és a begépelt szöveg soha nem hagyják el a gyerek telefonját. A szülői és a gyerek eszköz között kizárólag végponttól végpontig titkosított (ChaCha20-Poly1305) kérések, beállítások és jelzések utaznak.
 
