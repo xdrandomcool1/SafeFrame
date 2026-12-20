@@ -1,13 +1,22 @@
-# SafeFrame 4.0 — integrációs tesztág
+# SafeFrame 4.0 — történeti integrációs jegyzetek
+
+> **Ez már nem az aktuális állapot.** A végső, publikált kiadás **SafeFrame 4.0.2** (Android 109,
+> Wear 1109, iOS 20). Az alábbi szöveg a korábbi, helyi 4.0.0-s integrációs checkpointot őrzi:
+> verziói, „nem pusholt” állításai és akkori nyitott döntései történeti kontextusban értendők.
+>
+> Aktuális dokumentáció: [README](README.md) · [4.0.2 GitHub-release](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2) ·
+> [végső release-szöveg](docs/changelogs/v4.0.2.md).
+
+## Eredeti 4.0.0 checkpoint — történeti leírás
 
 Ez a `4.0` branch önálló leírása. A branch a **`9f218e53e3e257598f459cd464154e8a91cec283`**
 (`v3.7.13`, Android versionCode 106) kiadásra van rebase-elve; a rebase checkpoint commitja
 **`54c5a96`**. A `main` ágon nem történt merge, push, publish vagy PR, és a 4.0 ág sem került
 feltöltésre.
 
-> **Állapot:** helyi integrációs tesztbuild, nem éles release. A SOS 2.0 felületek és a protokoll
-> implementálva vannak; több másik 4.0-s irány csak alapozó modell/teszt szinten készült el.
-> Fizikai telefonos és iPhone-os üzemeltetési teszt nem történt.
+> **Akkori állapot:** helyi integrációs tesztbuild, nem éles release. A SOS 2.0 felületek és a protokoll
+> implementálva voltak; több másik 4.0-s irány csak alapozó modell/teszt szinten készült el.
+> Akkor fizikai telefonos és iPhone-os üzemeltetési teszt nem történt.
 
 ## Verziók
 
@@ -116,8 +125,7 @@ location/notification/Live Activity teszt. `Tests/Sos2UiTests.swift`hez nincs un
 ## 5. Elkészült debug APK
 
 - Relatív hely a branch rootjában: `SafeFrame-v4.0.0-debug.apk`
-- Teljes hely ezen a gépen:
-  `/Users/mac/.vibe/worktrees/SafeFrame-5da4161f6def/4-0/SafeFrame-v4.0.0-debug.apk`
+- A fájl a build gép helyi, gitignored worktree-jában volt; a worktree azóta törlődött.
 - Méret: **174 251 146 byte** (kb. 166 MiB)
 - SHA-256: `18fd88fe429a05da02b2594f2c654bb4b1b1a4b29d82d58f03c923137bad90a7`
 - `aapt` szerint: package `com.childsafety.engine`, versionName `4.0.0`, versionCode `107`.
@@ -135,7 +143,7 @@ másolás macOS-en nem érhető el. Az APK-t nem telepítettük és nem publiká
 ## 6. Build parancsok
 
 ```sh
-cd /Users/mac/.vibe/worktrees/SafeFrame-5da4161f6def/4-0/SafeFrame-Android
+cd /path/to/SafeFrame-4.0-worktree/SafeFrame-Android
 export JAVA_HOME=$HOME/Library/Java/JavaVirtualMachines/jdk-17.0.21.1+2/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
 export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264

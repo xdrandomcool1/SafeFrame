@@ -1,156 +1,288 @@
 # SafeFrame
 
-**Szülői felügyelet Androidra, amely megvédi a gyereket, de nem kémkedik utána.**
+**Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Verzió](https://img.shields.io/badge/Verzi%C3%B3-3.7.13-blue.svg?style=flat)](docs/changelogs/android/v3.7.13.md)
-[![Platform](https://img.shields.io/badge/Platform-Android%2010%2B%20%7C%20Wear%20OS%20%7C%20iPhone%20(sz%C3%BCl%C5%91)-green.svg?style=flat)](#rendszerkövetelmények)
-[![Adatvédelem](https://img.shields.io/badge/Adatv%C3%A9delem-E2E%20titkos%C3%ADtva-purple.svg?style=flat)](docs/PRIVACY.md)
-[![AI](https://img.shields.io/badge/AI-a%20telefonon%20fut-orange.svg?style=flat)](#fő-funkciók)
-[![Natív motor](https://img.shields.io/badge/N%C3%A1t%C3%ADv%20motor-Rust-b7410e.svg?style=flat)](#natív-rust-motor)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.0.2-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2)
+[![Android](https://img.shields.io/badge/Android-4.0.2%20%2F%20109-3DDC84.svg?style=flat)](#aktuális-verziók-és-letöltés)
+[![iOS](https://img.shields.io/badge/iPhone%20szülő-4.0.2%20%2F%2020-007AFF.svg?style=flat)](#aktuális-verziók-és-letöltés)
+[![Ellenőrzések](https://img.shields.io/badge/Tesztek%20%2B%20route%20check-1387-brightgreen.svg?style=flat)](#ellenőrzési-mátrix)
+[![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem-és-biztonság)
+[![Natív motor](https://img.shields.io/badge/Natív%20motor-Rust-B7410E.svg?style=flat)](#natív-rust-motor-és-korábbi-mikrobenchmark)
 
-A SafeFrame teljes egészében a telefonon futó mesterséges intelligenciával ismeri fel és fedi el valós időben a felnőtt tartalmat a gyerek képernyőjén — böngészőben, közösségi médiában és üzenetküldőkben egyaránt. Emellett képernyőidő-keretet, idő- és szünetkéréseket, tartalommentes biztonsági jelzéseket, SOS vészjelzést és opcionális helymegosztást nyújt.
+A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkéréseket, tartalommentes biztonsági jelzéseket, többcsatornás Android SOS-riasztást és kifejezetten engedélyezett helymegosztást ad.
 
-> A képernyő tartalma, az üzenetek és a begépelt szöveg soha nem hagyják el a gyerek telefonját. A szülői és a gyerek eszköz között kizárólag végponttól végpontig titkosított (ChaCha20-Poly1305) kérések, beállítások és jelzések utaznak.
+A szülői felület **Androidon és iPhone-on is ugyanazt a három fület** használja: **Ma · Térkép · Beállítások**. Wear OS kísérőapp, kezdőképernyős widgetek és értesítési műveletek egészítik ki.
 
-## Fő funkciók
+> **Adatvédelmi alapelv:** a képernyő képe és a billentyűzet által elemzett begépelt szöveg helyben marad. A szülő a billentyűzetes kockázatoknál csak kategóriát, időpontot és súlyosságot kap. A családi kérések, beállítások és jelzések végponttól végpontig titkosítva utaznak; a helymegosztás külön, explicit funkció.
 
-- **On-device AI képernyővédelem:** A **SafeFrame Vision** (NudeNet 320n, ONNX Runtime) és a natív Rust képfeldolgozó motor (Kotlin tartalékkal) valós időben (10–15 FPS) fekete takarólapokkal fedi el a nem megfelelő tartalmat. A bőrszín-, méret-, alak- és időbeli szűrők megelőzik a téves takarásokat; hiba esetén biztonságos irányba zár.
-- **Időkeret, kérések és widgetek:** Napi és hétvégi keret, alvásidő, iskolai idő, tiltott alkalmazáskategóriák. A gyerek kezdőképernyős widgetről is kérhet plusz időt (`+15 / +30 / +60 p`) vagy küldhet SOS-t (2 koppintás → piros „Biztos?” megerősítés → 60 mp cooldown), a szülő pedig a saját görgethető widgetéből az app megnyitása nélkül kezelheti az összes kérést, riasztást és gyorsparancsot.
-- **Kíméletes billentyűzet és SOS:** A SafeFrame billentyűzet helyben felismeri a zaklatást, gyanús közeledést, személyes adat kiadását, önbántást és káromkodást; a szülő csak a témát, időpontot és súlyosságot kapja meg, beszélgetési útmutatóval. SOS esetén a szülő telefonja Ne zavarjanak módban is hangosan jelez és térképes értesítést mutat.
-- **Több gyerek, több platform:** Egy szülői telefonon akár 8 gyerek kezelhető külön titkosítási kulccsal. Elérhető Androidra (gyerek + szülő), iPhone-ra (`SafeFrame Szülő`, SwiftUI) és Wear OS 3+ órára is.
-- **Adatvédelem alapból:** X25519 + Ed25519 + ChaCha20-Poly1305 titkosítás, fiók nélküli működés, vak relé szerver, nincs reklám, harmadik féltől származó követés vagy analitika; az Android gyerekapp saját diagnosztikai telemetriája mindig bekapcsolt, és kizárólag metaadatokat küld. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
+## A 4.0.2 számokban
 
-## Aktuális verziók
+| Mutató | Érték |
+|---|---:|
+| Egységes szülői navigáció Androidon és iOS-en | **3 fül** |
+| Android / Wear OS / iOS build | **109 / 1109 / 20** |
+| Automatizált tesztek + statikus route-ellenőrzések | **1 387** |
+| Ebből sikeres / skip / hiba | **1 384 / 3 / 0** |
+| Android app + core tesztek | **704 + 275** |
+| SafeFrameParentKit iOS-tesztek | **231/231** |
+| Rust / Python / iOS route-ellenőrzések | **7 / 78 / 92** |
+| Nyilvános Android-csomagok | **3 APK + 1 SHA256SUMS** |
+| A `v4.0.2` tag változásai a 3.7.13-hoz (`9f218e5`) képest | **180 fájl, +26 569 / −1 074 sor** |
+| 4.0.2-ben módosított modell, detektálási küszöb vagy maszkolási szabály | **0** |
+| Alapértelmezetten bekapcsolt kísérleti Protection2 / steady plate / PlateArt funkció | **0** |
 
-- **Android:** `3.7.13` ([changelog](docs/changelogs/android/v3.7.13.md)) — a 3.7.4-től új aláírókulcs, korábbi verziókról újratelepítés és újrapárosítás szükséges.
-- **iPhone (SafeFrame Szülő):** `1.7.2` ([changelog](docs/changelogs/ios-parent/v1.7.2.md))
-- **Vak relé szerver:** `1.18.0` · **Wear OS:** Wear OS 3+
+**Mit jelent a 1 387?** A lenti mátrixban felsorolt unit-, integrációs és statikus route-ellenőrzések összege. Nem fizikai telefonos canary és nem valós SOS-kézbesítési mérés; ezeket a korlátokat külön, őszintén felsoroljuk.
 
-Letöltés és böngészős kipróbálás: [safeframe.csg.technology](https://safeframe.csg.technology) · [demó](https://safeframe.csg.technology/demo) · [GitHub Releases](https://github.com/xdrandomcool1/SafeFrame/releases)
+## Miért más a SafeFrame?
 
-## Natív Rust motor
+| Terület | SafeFrame-megközelítés | Konkrét szám / garancia |
+|---|---|---|
+| Képernyővédelem | On-device ONNX-modell és natív Rust/Kotlin feldolgozás | **320×320**, FP32, **11 régió**, **2 lane** |
+| Képkocka-ütemezés | Mozgáshoz és álló képernyőhöz igazodó analiza | **15 / 10 / 4 FPS** |
+| Adatvédelem | A képernyőkép és a gépelés elemzése helyben történik | **0 képernyőkép a relén** |
+| Családi üzenetek | Végponttól végpontig titkosított protokoll, vak relé | **X25519 · Ed25519 · ChaCha20-Poly1305** |
+| Android SOS | Többcsatornás riasztás Ne zavarjanak módban is, azonnali stop | **5 mp · 3 audio-stream** |
+| Több gyerek | Külön család és titkosítási kulcs gyerekenként | legfeljebb **8 gyerek/szülői telefon** |
+| Használhatóság | Figyelemre rendezett Ma oldal és térkép-központú SOS | **3 fül**, régi deep linkek megőrizve |
+| Platformok | Gyerek és szülő Androidon, szülő iPhone-on, kísérő Wear OS-en | **Android 10+ · iOS 26 · Wear OS 3+** |
 
-A SafeFrame sebességkritikus részei a 3.5.9-es verzió óta egy natív Rust könyvtárban (`SafeFrame-Android/rust-core`, `libsafeframe_native.so`) futnak, JNI-n át hívva, arm64-v8a, armeabi-v7a és x86_64 célra fordítva. Rustban van:
+## Aktuális verziók és letöltés
 
-- a képernyőkép csempékre bontása és a modell bemenetének csomagolása,
-- a képváltozás-érzékelés és a bőrszín- és élmérés,
-- a modell kimenetének feldolgozása: az átfedő jelöltek szűrése és a takarólapok összevonása,
-- a titkosítás alapműveletei: X25519, Ed25519 aláírás, ChaCha20-Poly1305, HKDF és PBKDF2,
-- a billentyűzet szótávolság- és húzásos gépelés számítása és a szövegkockázat-osztályozó,
-- a DNS-csomagok értelmezése.
+| Komponens | Verzió | Build / versionCode | Részletek |
+|---|---:|---:|---|
+| Android gyerek + szülő | **4.0.2** | **109** | [Changelog](docs/changelogs/android/v4.0.2.md) |
+| Wear OS | **4.0.2** | **1109** | `1000 + 109` |
+| SafeFrame Szülő iPhone | **4.0.2** | **20** | [Changelog](docs/changelogs/ios-parent/v4.0.2.md) |
+| Vak relé forráskódja | **1.19.0** | – | A telepített relay SOS2-szerepkörét valós üzenettel még ellenőrizni kell |
 
-A modell futtatása továbbra is az ONNX Runtime feladata. A natív motor mindenhol opcionális és biztonságos: ha a könyvtár nem tölthető be, vagy egy hívás hibát jelez, ugyanaz a Kotlin kód fut, mint korábban. A 3.6.0 óta minden JNI belépő `catch_unwind` alatt fut, így egy Rust-hiba nem viszi le az alkalmazást. A 3.6.1 azt az esetet is kezeli, amikor mégis natív összeomlás történik: két egymás utáni ilyen összeomlás után az alkalmazás 24 órára (vagy a következő frissítésig) a natív motor nélkül, Kotlinban fut tovább. A CI minden módosításnál lefuttatja a `cargo test`-et és a `clippy -D warnings`-ot, mindhárom Android célra lefordítja a könyvtárat, és a Kotlin és a Rust kimenetét paritástesztek vetik össze (`RustParityAndSpeedBenchmarkTest`), a kriptográfiát a BouncyCastle-lel bájtra egyezően (`NativeCryptoDifferentialTest`).
+### Nyilvános 4.0.2-csomagok
 
-### Sebesség: Kotlin és Rust
+| Fájl | Méret | Mire való |
+|---|---:|---|
+| [**SafeFrame-v4.0.2-universal.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2-universal.apk) | 101 889 006 byte · 101,89 MB · 97,17 MiB | Általános letöltés: arm64 + armv7 + x86_64 |
+| [**SafeFrame-v4.0.2.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2.apk) | 69 631 640 byte · 69,63 MB · 66,41 MiB | Arm-only csomag a telefonos önfrissítéshez |
+| [**SafeFrame-Wear-v4.0.2.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-Wear-v4.0.2.apk) | 4 002 490 byte · 4,00 MB · 3,82 MiB | Wear OS-kísérőapp |
+| [**SafeFrame-v4.0.2-SHA256SUMS.txt**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2-SHA256SUMS.txt) | 276 byte | A fenti fájlok ellenőrzőösszegei |
 
-A táblázat a két utat hasonlítja össze ugyanazon a bemeneten, a JNI-hívás költségével együtt.
+```text
+ef9cb4dc884210893415ecaac29a09ff1c389bb18a81fe6f722e81d0acfa31b5  SafeFrame-v4.0.2.apk
+88f37125164ea75591517edb615d7faae5ec9b5c5f90678bb5d7a1b9674d0739  SafeFrame-v4.0.2-universal.apk
+7fc78330aec01a448b8b9fc991153ffab88d38a159d2bae4d04837abc2b6b724  SafeFrame-Wear-v4.0.2.apk
+```
 
-| Művelet | Előtte (Kotlin) | Utána (Rust) | Gyorsulás |
-|---|---|---|---|
-| Csempe csomagolása a modell bemenetére (320×320) | 224,4 µs | 26,3 µs | 8,5× |
-| YOLOv8 kimenet feldolgozása (2100×11, bőr- és élmérés) | 157,5 µs | 44,9 µs | 3,5× |
-| Képváltozás-érzékelő (képkockánként) | 13,1 µs | 6,6 µs | 2,0× |
-| Átfedő jelöltek szűrése (120 jelölt) | 16,1 µs | 5,4 µs | 3,0× |
-| Takarólapok összevonása (40 doboz) | 18,0 µs | 4,3 µs | 4,2× |
-| Szövegkockázat-osztályozó (4 üzenet) | 168,1 µs | 24,1 µs | 7,0× |
-| Billentyűzet: szótávolság | 4,9 µs | 0,89 µs | 5,5× |
-| Billentyűzet: húzásos gépelés mintavételezése | 4,1 µs | 0,94 µs | 4,4× |
-| Családi kulcsmentés (PBKDF2, 600 000 kör) | 410 ms | 54 ms | 7,5× |
-| ChaCha20-Poly1305 titkosítás | 10,3 µs | 3,0 µs | 3,4× |
+A GitHub által a feltöltött assetekre számolt SHA-256 értékek is egyeznek a fenti értékekkel. A debug APK és a nyilvános iOS IPA szándékosan nem része a release-nek.
+
+**Frissítés és aláírás:** a 4.0.2 release/universal/Wear csomagjai ugyanazzal a **SafeFrame 2, v3 + lineage** aláírással készültek, mint a 3.7.13. A 3.7.4 óta új kulcskészlet érvényes; ennél régebbi telepítésről újratelepítés és újrapárosítás szükséges. A [safeframe.csg.technology](https://safeframe.csg.technology) weboldal és demó elérhető, de **ezt a GitHub-release-t admin-paneles weboldal-publikálás vagy relay-deploy nem kísérte**.
+
+## Mit hoz a 4.0.2?
+
+### 1. Három fül, kevesebb keresgélés
+
+- A szülői Android és iOS felület pontosan **Ma · Térkép · Beállítások** felépítésű.
+- A Korlátok, az AI-képernyővédelem és a Mindig engedélyezett alkalmazások a **Beállítások → Szabályok** alatt érhetők el.
+- A korábbi widget-, értesítési, gyorsparancs- és deep-link útvonalak továbbra is érvényesek; a SOS2-útvonalak ehhez additívan csatlakoznak.
+- Az Android Beállítások oldala **5 tematikus csoportra + 1 összecsukható Haladó csoportra** rendeződik; a meglévő műveletek megmaradtak.
+
+### 2. A Ma oldal először a fontosat mutatja
+
+1. Aktív SOS és nyitott kérések.
+2. Védelem-, offline- és gyerekoldali figyelmeztetések.
+3. Egy napi összefoglaló hős, legfeljebb **2 chip**pel.
+4. **3 legfrissebb jelzés**, egy teljes lista útvonallal.
+5. Egy kompakt gyorsművelet-sor.
+
+A heti jelentés, a check-in előzmények és a leghasználtabb alkalmazások részletei a napi összefoglaló oldalra kerültek; nem veszett el adat. A kérés-jóváhagyás, a szünet és a szülői PIN útja változatlan.
+
+### 3. Térkép-központú hely és SOS
+
+- Androidon **380 dp** magas térképes hős; név, mozgás és sebesség egy overlay pillben.
+- Egy kompakt alsó kártya: őszinte frissesség, elavult adat figyelmeztetése, pontosság és aktuális mentett hely.
+- Egy elsődleges **Útvonal** művelet; a mentett helyek egy összecsukható sor mögött.
+- SOS-nél a térkép a jelzés **saját, validált és perzisztált pozícióját** részesíti előnyben; egy régi SOS-pont nem írja felül csendben az újabb aktuális helyet.
+- **Androidon** az SOS **30 percig** marad figyelmi és map-focus elem. **iOS-en az SOS-kártya 60 percig** látszik; a már megnyitott térkép-fókusz ezután is megmarad, amíg a felhasználó vagy egy navigációs út törli.
+- SOS-fókusz alatt új geofence nem menthető. Máskor a helymentés azt a pontot rögzíti, amelyet a felhasználó a dialógus megnyitásakor látott.
+- Az Android SOS-értesítésen a felesleges külön Térkép akció megszűnt: **Leállítás + Útvonal** maradt, a tartalom érintése továbbra is a térképre visz.
+
+### 4. SOS 2.0 és protokoll-megerősítés
+
+A SOS 2.0 **7 additív wire-típust** használ: `sos_incident`, `sos_response`, `sos_primary`, `sos_location`, `sos_chat`, `sos_resolve`, `sos_primary_accept`. Közös esemény, válaszok, elsődleges segítő jelentkezése, quick reply és incidensenkénti, lejáró helymegosztás érhető el.
+
+A helymegosztási **TTL fixenkénti érvényesség, nem a teljes megosztási munkamenet hossza**: Android minden új fixet **10 perces** TTL-lel küldhet aktív incidens és fennálló opt-in mellett, iOS egy foreground fixet küld **30 perces** TTL-lel, automatikus frissítés nélkül; a protokollmaximum fixenként **1 óra**.
+
+Az Android **SOS2 flow foreground helyengedélyt kér, háttérengedélyt nem**. Háttérmegosztás csak meglévő felhasználói háttérengedéllyel működik; az app külön gyerek-helyfunkciója kérhet ilyen engedélyt. Resolve vagy opt-out után új fix nem megy ki.
+
+A 4.0.2 a meglévő legacy wire body-kat nem változtatja meg, viszont szigorítja az ellenőrzést:
+
+- a `sos_resolve` csak akkor fogadható el, ha a hitelesített feladó megegyezik az incidens létrehozójával;
+- a szabad szöveges SOS-chat **childCaps-only**, alapértelmezetten kikapcsolt; a gyorsválaszok mindig működnek;
+- engedélyezett szabad szöveg esetén a limit **280 karakter**, egy sorra tisztítva;
+- a `sos_incident` adoptionje szülői fogadóhoz kötött, a CHILD-role `sos_chat` feladója pedig csak a saját incidenséhez csatlakozhat;
+- a régi `location` + `signal` dual-send és az **5 másodperces** Android-riasztás megmarad.
+
+> **Éles SOS2 előtt:** a telepített relay member soraiban valós üzeneten ellenőrizni kell a **PARENT/CHILD** szerepköröket. Ismeretlen szerepkörnél az új típusok szándékosan fail-closed módon eldobódnak. Ezt a GitHub-release önmagában nem igazolja.
+
+### 5. Kísérleti funkciók kikapcsolva
+
+A **Protection 2.0**, a **steady plate** és a **PlateArt** lokális/teszt-only flag mögött van, alapértelmezetten **OFF**, és távolról nem kapcsolható be. Élesben a korábbi plate-viselkedés érvényes: szigorú **1,5 mp** shifted-box lejárat, **6 mp** videoOk-hoz kötött videó-hold és fekete takarólapok. A `DebounceFilter` mutable `data class` okozta hash-set hibájának javítása aktív marad.
+
+## Adatvédelem és biztonság
+
+| Adat / művelet | Hol történik? | Mit kap a szülő vagy a relé? |
+|---|---|---|
+| Képernyőkép és AI-elemzés | A gyerek telefonján | A képernyőkép nem kerül a relére |
+| Billentyűzetes kockázatelemzés | Helyben, a SafeFrame billentyűzetben | Kategória, időpont, súlyosság; a begépelt szöveg nem |
+| Családi beállítások, kérések, jelzések | Titkosított kliens–kliens üzenet | E2E-titkosított metaadat és művelet; a relé kulcsot nem kap |
+| Helyadat | Csak a helyfunkció és az explicit SOS-helymegosztás során | Titkosított, latest-only pozíció. SOS2: incidensenkénti opt-in; Android SOS2 háttérmód meglévő felhasználói háttérengedéllyel, iOS egyszeri foreground fix |
+| Android gyerek diagnosztika | Mindig bekapcsolt, metadata-only telemetria | Nincs pixel, screenshot, begépelt szöveg vagy képernyőtartalom |
+| Harmadik féltől származó reklám/követés | Nincs | Nincs hirdetési vagy harmadik féltől származó analitikai SDK |
+
+A protokoll **X25519**, **Ed25519**, **ChaCha20-Poly1305**, HKDF és PBKDF2 alapműveleteket használ. A párosítás QR- és családi PIN-alapú; a Google-fiók opcionális, szülői oldali mentési lehetőség. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
+
+## SOS- és családi limitek számokban
+
+| Funkció | Aktuális érték |
+|---|---:|
+| Android szülői SOS-riasztás | **5 mp** |
+| Egyidejű audio-streamek Androidon | **3** (`USAGE_ALARM`, `USAGE_MEDIA`, `USAGE_NOTIFICATION`) |
+| SOS widget újraküldési cooldown | **5 mp** |
+| Gyerek SOS-hez használt last-known pozíció maximális kora | **15 perc** |
+| Térkép stale jelzése Androidon és iOS-en | **15 perc** |
+| Android SOS-értesítés térképének maximális hely-kora | **30 perc** |
+| Android SOS figyelmi/map-focus ablaka | **30 perc** |
+| iOS SOS-kártya ablaka | **60 perc** |
+| iOS megnyitott SOS map focus | kézi vagy navigációs törlésig megmarad |
+| SOS2 szülői helymegosztás fixenkénti TTL | **Android 10 perc/új fix · iOS 30 perc/egyszeri foreground fix** · protokollmaximum **1 óra** |
+| Android SOS2 fixküldés | **30 mp** fixkérés · legfeljebb **1 / 20 mp** · SOS2 háttér meglévő felhasználói engedéllyel |
+| Check-in küldési gyakoriság | legfeljebb **1 / 60 mp** |
+| Megőrzött check-in elemek | **20** |
+| Válasz-megjegyzés | legfeljebb **80 karakter** |
+| SOS szabad szöveg, ha egyszer engedélyezik | legfeljebb **280 karakter**, default OFF |
+| Gyerekek szülői telefononként | legfeljebb **8**, külön kulccsal |
+
+**Platformkülönbség:** az 5 mp-es, háromstream-es, DND-átütő riasztás és az azonnali Leállítás **Android szülői** funkció. Az iPhone-os szülőapp helyi értesítést és app-beli térképes SOS-nézetet ad; nem ígér Android-szintű kritikus riasztást. Az iOS Live Activities push nélkül, foregroundból indul; a jelenlegi App Group-megoldás miatt a widgetek az app megnyitását kérhetik.
+
+## Az AI-feldolgozás számai
+
+| Elem | Aktuális beállítás |
+|---|---|
+| Modell | **SafeFrame Vision**, a NudeNet 320n változatlan, átnevezett ONNX-fájlja |
+| Modellformátum / méret | FP32 · **12 150 158 byte** (kb. 12,1 MB) |
+| Modellbemenet | fix **320×320** |
+| ONNX intra-op szálak | **2** |
+| Grid scheduler | **11 régió = 3 nagy + 8 kis** |
+| Párhuzamos feldolgozási lane | **2** |
+| Frame rate | **10 FPS** alap · **15 FPS** mozgásnál · **4 FPS** álló képernyőn |
+| Időbeli megerősítés | **2 az utolsó 3** elemzett képkockából |
+| Minimális maszkolási score | **0,45** |
+| Exposed class bőrszín-minimum | **70%** |
+| Legacy shifted-box lejárat | **1,5 mp** |
+| Legacy videó-hold | **6 mp**, videoOk-kapuzva |
+
+A 4.0.2 **nem változtat modellt, detektálási küszöböt vagy maszkolási szabályt**. Nincs új, same-phone teljesítmény-, akku- vagy hőmérsékleti győzelem állítva. A korábbi 35–50 ms/os inference-mérések nem helyettesítik a 4.0.2 fizikai canary-jét.
+
+## Ellenőrzési mátrix
+
+| Ellenőrzés | Eredmény |
+|---|---:|
+| Android app unit tesztek – végső integrációs fa, 75 XML | **704/704**, 0 hiba |
+| Android core unit tesztek – 31 XML | **275 összesen: 272 sikeres, 3 skip**, 0 hiba |
+| SafeFrameParentKit `swift test` | **231/231** |
+| Rust `cargo test` | **7/7** |
+| Protection2 Python unit tesztek | **54/54** |
+| Device-perf Python unit tesztek | **24/24** |
+| iOS statikus route- és deep-link ellenőrzések | **92/92** |
+| **Összesen** | **1 387: 1 384 sikeres, 3 skip, 0 hiba** |
+
+A 4.0.2-höz kapcsolódó kiemelt Android-suite-ok: `Sos2ProtocolFixesTest` **14**, `ParentNavMappingTest` **7**, `LocationFocusLogicTest` **9**, `TodayHomeModelTest` **6**, `SteadyPlateFlagTest` **9**, `SteadyPlateTest` **14**. Az iOS `SosHardeningTests` **19** új tesztet ad.
+
+### Build- és eszközellenőrzés
+
+- Android APK-build: **BUILD SUCCESSFUL in 3m55s**, **187 actionable task** (87 executed, 15 from cache, 85 up-to-date).
+- Release/universal/Wear: versionCode **109/109/1109**, SafeFrame 2 v3 + lineage aláírás; minden app-APK pontosan **1 ONNX-modellt** tartalmaz.
+- iOS: unsigned Simulator Debug és signed Release device build is **BUILD SUCCEEDED**.
+- Az univerzális APK települt és elindult `sf34` emulátoron, meglévő családi adatokkal; a Ma/Térkép/Beállítások, a Szabályok-oldalak és a SOS/hely deep linkek működtek.
+- A **4.0.2 (20)** iOS-app települt a tulajdonos fizikai iPhone-jára; a telepített verzió és az appfolyamat indulása ellenőrizve.
+
+### Még nem bizonyított – canary-szükséglet
+
+- Valódi SOS- és SOS2-kézbesítés, relay PARENT/CHILD szerepkörök éles üzenettel.
+- Valódi helymegosztás, Android-értesítések, iOS-értesítések és Live Activities.
+- Fizikai Android- és Wear-mérés: akkumulátor, hőmérséklet, késleltetés.
+- A target nélküli `Sos2UiTests` nem futott.
+- A korábbi, analizált képkocka hiányát nem számláló fail-closed watchdog-rés továbbra is nyitott; a 4.0.2 nem állítja, hogy javította.
+
+## Natív Rust motor és korábbi mikrobenchmark
+
+A sebességkritikus részek a `SafeFrame-Android/rust-core` könyvtárban (`libsafeframe_native.so`) futnak JNI-n át, arm64-v8a, armeabi-v7a és x86_64 célra. Rustban van a csempecsomagolás, képváltozás- és bőrszínmérés, modellkimenet-feldolgozás, takarólap-összevonás, kripto, szövegkockázat, billentyűzet- és DNS-feldolgozás. A modell futtatása továbbra is ONNX Runtime; hiba esetén Kotlin-tartalék van.
+
+Az alábbi **korábbi asztali mikrobenchmark** nem 4.0.2-es telefonos mérés. AMD Ryzen 5 5500, Windows 11, JDK 17, JNI-költséggel együtt, három futás mediánja:
+
+| Művelet | Kotlin | Rust | Gyorsulás |
+|---|---:|---:|---:|
+| Csempe csomagolása 320×320-ra | 224,4 µs | 26,3 µs | 8,5× |
+| YOLOv8 kimenet, 2100×11 | 157,5 µs | 44,9 µs | 3,5× |
+| Képváltozás-érzékelő | 13,1 µs | 6,6 µs | 2,0× |
+| 120 jelölt szűrése | 16,1 µs | 5,4 µs | 3,0× |
+| 40 doboz összevonása | 18,0 µs | 4,3 µs | 4,2× |
+| Szövegkockázat, 4 üzenet | 168,1 µs | 24,1 µs | 7,0× |
+| Szótávolság | 4,9 µs | 0,89 µs | 5,5× |
+| Húzásos gépelés mintavételezése | 4,1 µs | 0,94 µs | 4,4× |
+| PBKDF2, 600 000 kör | 410 ms | 54 ms | 7,5× |
+| ChaCha20-Poly1305 | 10,3 µs | 3,0 µs | 3,4× |
 | X25519 közös titok | 133,8 µs | 83,2 µs | 1,6× |
 | Ed25519 aláírás | 45,2 µs | 32,0 µs | 1,4× |
-| DNS-csomag felépítése és értelmezése | 0,81 µs | 0,68 µs | 1,2× |
+| DNS-csomag | 0,81 µs | 0,68 µs | 1,2× |
 
-A képernyőelemzés öt lépésének egy-egy hívása együtt (csempe, YOLOv8 kimenet, képváltozás, szűrés, összevonás) 429 µs Kotlinban és 88 µs Rustban, vagyis kb. 4,9× gyorsabb. Ez nem teljes képkocka-idő: egy képkockán több csempe fut.
-
-Így mértük: AMD Ryzen 5 5500, Windows 11, JDK 17, a Rust könyvtár a gépre fordítva, a JNI-hívás költségével együtt. Három külön futás mediánja. A kis műveleteknél a Kotlin-értékek futásonként akár a kétszeresére is ingadoztak (a képváltozás-érzékelő 5,7 és 13,9 µs, a jelölt-szűrés 9,6 és 18,5 µs között), ezért a 4× alatti sorokat nagyságrendnek tekintsd. A Rust-értékek többnyire stabilabbak voltak. Az Ed25519 ellenőrzés a 3.6.0 óta szándékosan a BouncyCastle-en fut (a két könyvtár szélsőséges kulcsoknál eltérhet), ezért nincs a táblázatban. A számok egy asztali x86_64 processzoron készültek, telefonon az arányok eltérhetnek. A telefonos mérés menete: [docs/PERFORMANCE_BENCHMARK_GUIDE.md](docs/PERFORMANCE_BENCHMARK_GUIDE.md).
+Az öt képernyőelemzési művelet együtt **429 µs Kotlin versus 88 µs Rust**, kb. **4,9×**. Ez nem teljes képkocka-idő. A gyorsulási arányok a kerekítés előtti nyers mediánokból származnak, ezért a kiírt, kerekített értékekből újraszámolva eltérés lehet – a PBKDF2 sor például **7,5×**. A kis műveletek Kotlin-oldali szórása nagy volt; a 4× alatti arányokat nagyságrendként kell kezelni. Telefonos mérési útmutató: [docs/PERFORMANCE_BENCHMARK_GUIDE.md](docs/PERFORMANCE_BENCHMARK_GUIDE.md).
 
 ## Technikai felépítés
 
-A kód funkciók szerint van csoportosítva: ami egy feladathoz tartozik (például a modell, a felismerő, a képernyőrögzítés és a fekete takarás), az egy mappában van, mély csomagútvonalak nélkül.
-
 ```text
 SafeFrame/
-├── SafeFrame-Android/                  Kotlin + Jetpack Compose + Glance + Rust JNI
+├── SafeFrame-Android/                  Kotlin + Compose + Glance + Rust JNI
 │   ├── app/
-│   │   ├── ai/                         AI képernyővédelem egy helyen
-│   │   │   ├── model/                  safeframe_vision_320.onnx (SafeFrame Vision ONNX modell)
-│   │   │   ├── detector/               ONNX futtatókörnyezet, felismerő, csempézés, bőrszín-szűrő, takarás-memória
-│   │   │   ├── screen-capture/         MediaProjection rögzítés, képkocka-puffer és ütemezés
-│   │   │   ├── black-overlay/          fekete takarólapok, teljes képernyős fedés, villogásgátló
-│   │   │   ├── safety-rules/           takarási döntési motor, kategóriák, távoli konfiguráció
-│   │   │   └── performance/            FPS/akku mérés, szakaszidők, metrika naplózó, észlelési napló
-│   │   ├── keyboard/                   SafeFrame billentyűzet és offline szótárak
-│   │   │   ├── dictionaries/           hu.txt, en.txt
-│   │   │   ├── emoji/                  emoji lista
-│   │   │   ├── keys-and-layouts/       billentyűmodellek, találati mezők, HU/EN kiosztás
-│   │   │   ├── swipe-typing/           húzásos gépelés dekóder
-│   │   │   ├── typing-rules/           nagybetű, vágólap-előzmény, automatikus szóköz
-│   │   │   ├── word-suggestions/       offline szóajánló és szótár-értelmező
-│   │   │   └── ui/                     billentyűzet rajzolás, színek, ikonok, felugrók
-│   │   ├── screens/                    Android alkalmazás képernyői és mélylink-navigáció
-│   │   │   ├── child/                  gyerek „Ma” képernyő, állapotsáv, időkérés ablakok
-│   │   │   ├── parent/                 szülő „Ma”, időkeretek, térkép, jelzések, döntés-főkönyv, beállítások
-│   │   │   ├── setup-and-pairing/      első indítás és QR/PIN párosítás
-│   │   │   ├── components/             közös UI gombok, PIN-billentyűzet, animációk
-│   │   │   └── theme/                  erdős színpaletta, betűtípusok, ikonok, háttérképek
-│   │   ├── widgets/                    kezdőképernyős Glance widgetek (saját mappa)
-│   │   │   ├── WidgetStateAndFeed.kt   reaktív frissítés, SOS állapotgép és szülői widget-lista
-│   │   │   ├── SafeFrameWidget.kt      fő 2×2 / 4×1 / 4×2 áttekintő widget és közös frissítő
-│   │   │   ├── ChildSosWidget.kt       gyerek: SafeFrame – SOS (2 koppintás → „Biztos?” → 60 mp cooldown)
-│   │   │   ├── ChildTimeRequestWidget.kt  gyerek: SafeFrame – Időkérés (+15 / +30 / +60 p)
-│   │   │   └── ParentAlertsWidget.kt   szülő: SafeFrame Szülő – Kérések és riasztások (teljes inline kezelés)
-│   │   ├── family-and-protection/      családi logika, védelem, szinkron, SOS és értesítések
-│   │   │   ├── sos/                    SOS küldő, 5 mp többcsatornás lejátszó, FGS, OSM térkép-előnézet rajzoló
-│   │   │   ├── notifications/          interaktív értesítések (sos_v3, kérések, jelzések), FCM push fogadó
-│   │   │   ├── server-sync/            titkosított szinkron, Keystore tároló, Google mentés, szülői háttérfigyelő
-│   │   │   ├── family-data/            helyi családi adatbázis, aktív gyerek választó, alkalmazáshasználat
-│   │   │   ├── screen-time-limits/     időkeret-őr szolgáltatás és „Mára ennyi volt” képernyő
-│   │   │   ├── dns-filter/             helyi DNS-alapú családi VPN szűrő
-│   │   │   ├── location/               opcionális gyerek helyzetjelentő
-│   │   │   ├── security-and-updates/   szülői PIN, eltávolításvédelem, boot/watchdog, önfrissítő
-│   │   │   ├── quick-tiles/            Android gyorsbeállítási csempék (Szünet, Alvásidő, +15, SOS)
-│   │   │   └── watch/                  Wear OS telefon–óra adatkapcsolati híd
-│   │   ├── android-resources/          erőforrások és manifest
-│   │   │   ├── AndroidManifest.xml     engedélyek, szolgáltatások, widget- és broadcast-fogadók
-│   │   │   ├── assets/                 licencek (MODEL-NOTICE.txt, AGPL-3.0.txt)
-│   │   │   ├── baseline-profile/       gyorsabb hidegindítási profil
-│   │   │   ├── debug-res/              fejlesztői erőforrások
-│   │   │   └── res/                    drawable/, drawable-nodpi/, font/, mipmap-anydpi-v26/,
-│   │   │                               raw/ (sf_sos_alert.wav), values/, values-en/, xml/ (widget definíciók)
-│   │   └── tests/                      egységtesztek (unit/: ai, family-and-sync, keyboard, ui) és device-benchmarks/
-│   ├── core/                           közös, tiszta Kotlin modul: ai-grid/, crypto-and-sync/, family-rules/,
-│   │                                   native-bridge/, text-safety/, watch-contract/, tests/
-│   ├── rust-core/                      natív Rust motor (src/, tests/, examples/): képfeldolgozás, kripto,
-│   │                                   szövegkockázat, billentyűzet, DNS, JNI híd
-│   ├── wear/                           Wear OS kísérő alkalmazás (code/, android-resources/)
-│   ├── gradle/                         Gradle wrapper, kulcsforgatásos aláírás (rotate-signing.gradle) és Rust build
-│   └── tools/                          helyi fejlesztői eszközök (scroll teszt, SVG→Vector konvertáló)
-├── SafeFrame-Backend/                  vak relé: TypeScript, Fastify, PostgreSQL, Docker + Cloudflare Tunnel
-│   ├── src/                            api/, database/, releases/, telemetry/, notifications/
-│   ├── web/                            weboldal, interaktív demó, admin kiadásfeltöltő és telemetria oldal
-│   ├── drizzle/                        SQL adatbázis-migrációk
-│   ├── scripts/                        szerver telepítő, deploy és tesztvektor szkriptek
-│   └── test/                           backend Vitest tesztek
-├── SafeFrame-iOS-Parent/               szülői iPhone alkalmazás (SwiftUI)
-│   ├── App/                            Design/, Screens/, Services/
-│   ├── Resources/                      betűtípusok, képek, alkalmazásikon
-│   ├── SafeFrameParentKit/             közös Swift protokoll-könyvtár (code/, tests/)
-│   └── xtool/                          Linux/WSL build wrapper
-├── tools/                              offline AI értékelő szkriptek (eval/) és képernyőkép-eszközök (screens/)
-├── docs/                               útmutatók, changelogs/ (android, backend, ios-parent), design/,
-│                                       screenshots/, test-vectors/, archive/
-└── .github/                            CI munkafolyamatok (workflows/) és emulátor füstteszt (scripts/)
+│   │   ├── ai/                         Modell, detector, capture, overlay, safety rules, PerfMetrics
+│   │   ├── keyboard/                   Offline billentyűzet és szövegkockázat
+│   │   ├── screens/                    Gyerek/szülő UI, 3 füles navigáció, deep linkek
+│   │   ├── widgets/                    SOS, időkérés, check-in és szülői feed widgetek
+│   │   ├── family-and-protection/      Család, sync, SOS, értesítések, limitek, hely, PIN
+│   │   ├── android-resources/          Manifest, erőforrások, SOS WAV, licencek
+│   │   └── tests/                      App unit- és device-tesztek
+│   ├── core/                           Közös Kotlin: AI-grid, crypto/sync, family rules, text safety
+│   ├── rust-core/                      Natív Rust motor és paritástesztek
+│   ├── wear/                           Wear OS-kísérőapp
+│   └── gradle/                         Build és kulcsforgatásos aláírás
+├── SafeFrame-Backend/                  Vak relé: Fastify + PostgreSQL + web/admin
+├── SafeFrame-iOS-Parent/               SwiftUI szülőapp + SafeFrameParentKit + WidgetKit
+├── tools/                              Offline eval és screenshot-eszközök
+├── docs/                               Architektúra, protokollok, changelogok, test-vectorok
+└── .github/                            CI workflow-k
 ```
 
-Minden mappáról bővebben: [PROJECT_MAP.md](PROJECT_MAP.md), [SafeFrame-Android/README.md](SafeFrame-Android/README.md), [SafeFrame-Backend/README.md](SafeFrame-Backend/README.md), [SafeFrame-iOS-Parent/README.md](SafeFrame-iOS-Parent/README.md), [tools/README.md](tools/README.md) és [docs/README.md](docs/README.md). Részletes leírás: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), üzemeltetés és kiadás: [docs/OPERATIONS_AND_DEPLOY_GUIDE.md](docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
+További térképek: [PROJECT_MAP.md](PROJECT_MAP.md), [SafeFrame-Android/README.md](SafeFrame-Android/README.md), [SafeFrame-Backend/README.md](SafeFrame-Backend/README.md), [SafeFrame-iOS-Parent/README.md](SafeFrame-iOS-Parent/README.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Rendszerkövetelmények
 
-- **Android:** Android 10 vagy újabb. Az AI képernyővédelemhez **legalább 8 GB RAM** és **minimum 4 magos** korszerű ARM64 processzor szükséges.
-- **Wear OS:** Wear OS 3 vagy újabb, telefonnal párosítva.
-- **iPhone (szülői app):** iOS 26.
+- **Android:** Android 10 vagy újabb; az AI-képernyővédelemhez legalább **8 GB RAM** és **4 magos** korszerű ARM64 processzor szükséges.
+- **Wear OS:** Wear OS 3 vagy újabb, párosított telefonnal.
+- **iPhone szülőapp:** **iOS 26**.
 
-## Licencek
+## Verseny-bemutató rövid forgatókönyve
 
-A SafeFrame Vision modell a [NudeNet](https://github.com/notAI-tech/NudeNet) 320n modell változatlan, átnevezett példánya (**AGPL-3.0**). Az Inter, az Anton és a JetBrains Mono betűtípusok **SIL Open Font License** alatt állnak.
+Demó adatokkal és tesztcsaláddal, éles SOS-riasztás nélkül:
+
+1. **Ma:** mutasd meg, hogy a figyelmet igénylő elemek kerülnek előre, utána jön egyetlen napi hős.
+2. **Térkép:** egy nézetben a frissesség, pontosság, mentett hely és Útvonal; SOS-nél a jelzés saját pontja.
+3. **Beállítások → Szabályok:** három fül alatt is megmarad minden korábbi beállítás és deep link.
+4. **Adatvédelem:** a képernyőkép és a gépelés helyben marad; a családi üzenetek E2E-titkosítottak.
+5. **Zárás számokkal:** **3 platform · 3 fül · 11 AI-régió · 5 mp Android SOS · 1 387 automatizált ellenőrzés · 0 ismert teszthiba**.
+
+A valós SOS-t csak előre egyeztetett fizikai canary-vel szabad bemutatni; a relay szerepkör-ellenőrzése előfeltétel.
+
+## Dokumentáció és licencek
+
+- [4.0.2 release](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2) · [Részletes release-szöveg](docs/changelogs/v4.0.2.md)
+- [Adatvédelem](docs/PRIVACY.md) · [Párosítási protokoll](docs/PAIRING_PROTOCOL.md) · [Üzemeltetés és kiadás](docs/OPERATIONS_AND_DEPLOY_GUIDE.md)
+- [AI/Protection2 értékelés](docs/PROTECTION_2_EVAL.md) · [Teljesítménymérés](docs/PERFORMANCE_BENCHMARK_GUIDE.md)
+
+A SafeFrame Vision modell a [NudeNet](https://github.com/notAI-tech/NudeNet) 320n változatlan, átnevezett példánya, **AGPL-3.0** alatt; a modellhez tartozó notice az alkalmazásban és az `assets/licenses/MODEL-NOTICE.txt` fájlban megmarad. Az Inter, Anton és JetBrains Mono betűtípusok **SIL Open Font License** alatt állnak.
