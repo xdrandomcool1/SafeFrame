@@ -660,7 +660,7 @@ private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) 
                 stringResource(if (request.isProtectionPause) R.string.pause_request_approve_short else R.string.request_approve),
                 onClick = {
                     // 3.7.11: approving "Leállítás" requires PIN verification inside ApproveRequestSheet.
-                    if (request.isProtectionPause) onTap()
+                    if (request.isProtectionPause) onOpen()
                     else FamilyActions.answer(request.id, approve = true)
                 },
                 modifier = Modifier.weight(1f),
