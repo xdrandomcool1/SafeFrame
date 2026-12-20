@@ -1,6 +1,6 @@
 # SafeFrame
 
-**Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
+**Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utáána.**
 
 [![Aktuális kiadás](https://img.shields.io/badge/Release-4.0.2-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2)
 [![Android](https://img.shields.io/badge/Android-4.0.2%20%2F%20109-3DDC84.svg?style=flat)](#aktuális-verziók-és-letöltés)
