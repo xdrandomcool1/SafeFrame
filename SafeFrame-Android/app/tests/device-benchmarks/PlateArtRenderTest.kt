@@ -11,23 +11,52 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.childsafety.engine.ai.PlateMemory
 import com.childsafety.engine.ai.SafetyCascadeEngine
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.overlay.MaskPlateView
 import com.childsafety.engine.overlay.SafetyOverlayManager
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 4.0.1 device checks of the drawn plate (emulator; harmless pixels only):
+ * 4.0.1 device checks of the drawn plate (emulator; harmless pixels only). The friendly artwork is
+ * steady-flag-gated (default OFF): these tests inject [SteadyPlateTuning.ALL_ON] explicitly.
  *
  *   ./gradlew :app:connectedDebugAndroidTest \
  *     -Pandroid.testInstrumentationRunnerArguments.class=com.childsafety.engine.PlateArtRenderTest
  */
 @RunWith(AndroidJUnit4::class)
 class PlateArtRenderTest {
+
+    @Before
+    fun injectFriendlyArtOn() {
+        SteadyPlateTuning.current = SteadyPlateTuning.ALL_ON
+    }
+
+    @After
+    fun resetSteadyFlag() {
+        SteadyPlateTuning.current = SteadyPlateTuning.DEFAULT
+    }
+
+    /** Default OFF: the exact legacy 8d0900d rendering — a solid black plate, no artwork. */
+    @Test
+    fun legacyBlackPlateWhenFriendlyArtIsOff() {
+        SteadyPlateTuning.current = SteadyPlateTuning.DEFAULT
+        try {
+            val bmp = render(400, 300)
+            assertEquals("legacy background is pure black", Color.BLACK, bmp.getPixel(1, 1))
+            assertEquals("legacy background is pure black", Color.BLACK, bmp.getPixel(398, 298))
+            assertEquals("legacy background is pure black", Color.BLACK, bmp.getPixel(1, 298))
+        } finally {
+            SteadyPlateTuning.current = SteadyPlateTuning.DEFAULT
+        }
+    }
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 

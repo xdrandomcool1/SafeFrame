@@ -3,6 +3,7 @@ package com.childsafety.engine.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.metrics.PerformanceMonitor
 import com.childsafety.engine.metrics.StageTimes
 import com.childsafety.engine.nativebridge.SafeFrameNative
@@ -379,6 +380,9 @@ class SafetyCascadeEngine(
         // kept boxes when the frame moved as a broad scroll (a localized panning video must never
         // slide boxes off-target across the screen).
         val motionOn = DetectionTuning.current.motionOn
+        // 4.0.1 steady/friendly-plate flags: local/test-only, default OFF = legacy 8d0900d behavior.
+        val steadyTuning = SteadyPlateTuning.current
+        val steadyOn = steadyTuning.steadyEnabled
         var translationDy = 0f
         var velocityPerMs = 0f
         if (!motionOn || changeDetector.lastFrameBlank) {
@@ -387,9 +391,9 @@ class SafetyCascadeEngine(
             val measured = scrollMotion.measure(frameBitmap, nowMs, plateRegions)
             val broad = changeDetector.lastFrameBroadScroll
             if (measured && broad) lastBroadTranslationAtMs = nowMs
-            // 4.0.1: the last, slow rows of a scroll are no longer "broad", but the boxes must still
-            // follow them: the plates stay where the scroll ends (PlateMemory).
-            if (measured && (broad || nowMs - lastBroadTranslationAtMs < SCROLL_TAIL_MS)) {
+            // 4.0.1 (steady ON only): the last, slow rows of a scroll are no longer "broad", but the
+            // boxes must still follow them. OFF: legacy — only a broad scroll translates.
+            if (measured && (broad || (steadyOn && nowMs - lastBroadTranslationAtMs < SCROLL_TAIL_MS))) {
                 translationDy = scrollMotion.lastDy
                 velocityPerMs = scrollMotion.velocityPerMs
                 lastTranslationAtMs = nowMs
@@ -481,7 +485,7 @@ class SafetyCascadeEngine(
         if (hardCut) lastHardCutAtMs = nowMs
         if (translated) {
             spatialDetector.onTranslation(translationDy, nowMs)
-            memory.shift(translationDy)
+            memory.shift(translationDy, steadyTuning)
         } else if (sceneCut) {
             spatialDetector.onSceneCut(keepBriefly = continuousCut)
         }
@@ -492,9 +496,9 @@ class SafetyCascadeEngine(
         // video playing around the covered spot and holds its plate up to VIDEO_HOLD_MS.
         if (continuousCut || (motionLatch.continuousBroad && !hardCut && !translated)) {
             memory.markMoved()
-        } else if (motionOn && !translated && changeDetector.lastFrameBroadScroll) {
-            // 4.0.1: boxes following a scroll lost their position on this frame; only they fall back
-            // to the short hold. After a fully measured scroll they stay (PlateMemory class doc).
+        } else if (steadyOn && motionOn && !translated && changeDetector.lastFrameBroadScroll) {
+            // 4.0.1 (steady ON only): boxes following a scroll lost their position on this frame;
+            // only they fall back to the short hold. OFF: legacy — no scrollLost branch.
             memory.scrollLost()
         }
         val videoOk = motionOn && !translated && !sceneCut &&
@@ -518,6 +522,7 @@ class SafetyCascadeEngine(
                         spatialResult.detections, System.currentTimeMillis(), hardCut && !continuousCut,
                         holdMaxMs = tuning.holdMaxMs, ringTolerance = tuning.ringTolerance,
                         ring = ringSampler, plateLookup = plateLookup, videoOk = videoOk,
+                        steadyTuning = steadyTuning,
                         blackShare = blackSampler
                     )
                 } finally {

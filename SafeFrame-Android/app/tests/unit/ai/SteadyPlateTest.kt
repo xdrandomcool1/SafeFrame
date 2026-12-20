@@ -6,20 +6,33 @@ import com.childsafety.engine.ai.DetectedObject
 import com.childsafety.engine.ai.PlateMemory
 import com.childsafety.engine.ai.SafetyCascadeEngine
 import com.childsafety.engine.ai.SkinTone
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.overlay.DebounceFilter
 import com.childsafety.engine.overlay.PlateArt
 import com.childsafety.engine.overlay.PlateSettle
 import com.childsafety.engine.policy.MaskAction
 import com.childsafety.engine.policy.ResolvedMaskRegion
 import com.childsafety.engine.policy.SafetyCategory
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
-/** 4.0.1: a plate that was put down stays there (GEMINI.md §43). */
+/** 4.0.1 steady behavior (GEMINI.md §43): reachable only by explicit test injection of the flag. */
 class SteadyPlateTest {
+
+    @Before
+    fun injectSteadyOn() {
+        SteadyPlateTuning.current = SteadyPlateTuning.ALL_ON
+    }
+
+    @After
+    fun resetSteadyFlag() {
+        SteadyPlateTuning.current = SteadyPlateTuning.DEFAULT
+    }
 
     private val black = { _: RectF -> 1f }
     private val open = { _: RectF -> 0f }

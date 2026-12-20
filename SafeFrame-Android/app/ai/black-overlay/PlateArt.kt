@@ -19,7 +19,9 @@ import com.childsafety.engine.ai.SafetyCascadeEngine
  *    while at least 55 % of the samples under it are darker than [SafetyCascadeEngine.PLATE_LUMA].
  *    [NIGHT] and [NIGHT_SOFT] are the only filled areas and stay under that with a margin; light
  *    colours are lines and dots only. A light or bright plate would be taken for content, released,
- *    and flicker. `PlateArtTest` and `PlateArtRenderTest` check this for many sizes.
+ *    and flicker. `SteadyPlateTest` (palette vs. the skin rules) and `PlateArtRenderTest` (device)
+ *    check this for many sizes. Drawn only when [SteadyPlateTuning.friendlyArtEnabled] is on
+ *    (local/test injection; default OFF = the legacy solid black plate).
  *  - No colour may count as skin (`SkinTone`), so no yellow, sand or terracotta here: a plate must
  *    never look like something to mask.
  *  - The plate is a full opaque rectangle to its edge. The rounded line is drawn inside it; cutting

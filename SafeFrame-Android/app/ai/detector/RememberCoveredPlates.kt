@@ -1,6 +1,7 @@
 package com.childsafety.engine.ai
 
 import android.graphics.RectF
+import com.childsafety.engine.config.SteadyPlateTuning
 import com.childsafety.engine.policy.SafetyCategory
 import kotlin.math.abs
 
@@ -20,7 +21,14 @@ import kotlin.math.abs
  * once; the ordinary detection then decides again. Boxes can follow the content on a scroll
  * ([shift]) together with the plates.
  *
- * 4.0.1 (owner's request: a plate that was put down stays there). The model can never look under
+ * All 4.0.1 behavior below is gated by [SteadyPlateTuning.steadyEnabled] (default OFF, local/test
+ * only): when the flag is off, every path is bit-for-bit the legacy 8d0900d behavior — shifted
+ * boxes expire strictly at [MOTION_HOLD_MS] and need a black plate, the video hold is
+ * [VIDEO_HOLD_MS] (6 s) gated on videoOk, a scene cut clears every entry, a re-detection replaces
+ * the remembered box, and the ring counts as changed at the mean-distance tolerance.
+ *
+ * 4.0.1 (steady flag ON; claimed owner's request 2026-12-20, not confirmed): a plate that was put
+ * down stays there. The model can never look under
  * our own plate, so every release is a guess, and a wrong one shows the content until the model
  * finds it again. Releases therefore need better evidence than a timer:
  *  - a box that followed a *measured* scroll goes back to the ordinary still hold once the scroll
@@ -62,7 +70,9 @@ class PlateMemory {
          * around the covered spot), the plate stays this long after the model last saw the box,
          * instead of coming down at the first ring change and flashing the video through.
          */
-        const val VIDEO_HOLD_MS = 15_000L
+        const val VIDEO_HOLD_MS = 6_000L
+        /** 4.0.1 (steady flag ON only): the longer video hold; [VIDEO_HOLD_MS] stays the legacy 6 s. */
+        const val STEADY_VIDEO_HOLD_MS = 15_000L
         /** 4.0.1: no measured shift for this long = the scroll is over, the still hold applies again. */
         const val SCROLL_SETTLE_MS = 300L
         /**
@@ -339,8 +349,9 @@ class PlateMemory {
 
     /** The content moved by [dy] (share of the frame height, positive = down). */
     @Synchronized
-    fun shift(dy: Float) {
+    fun shift(dy: Float, steadyTuning: SteadyPlateTuning = SteadyPlateTuning.current) {
         if (dy == 0f || (entries.isEmpty() && pending.isEmpty())) return
+        val steadyOn = steadyTuning.steadyEnabled
         // No arrayOf(entries, pending) on every measured scroll: this runs on the capture lane.
         var listIndex = 0
         while (listIndex < 2) {
@@ -355,12 +366,12 @@ class PlateMemory {
                 e.ringValid = false
                 e.hasRingPlate = false
                 e.shifted = true
-                e.justShifted = true
+                if (steadyOn) e.justShifted = true
                 e.resetMotion()
             }
             listIndex++
         }
-        for (s in released) if (s.used) { s.t += dy; s.b += dy }
+        if (steadyOn) for (s in released) if (s.used) { s.t += dy; s.b += dy }
     }
 
     /**
@@ -370,7 +381,10 @@ class PlateMemory {
      * = no ring rule, as in 2.6.0) samples the content around the box's plate. [videoOk] (3.6.4)
      * says this frame can be a video playing in place: no scroll was measured, the change is not
      * screen-wide and no scene cut happened. Only then may a ring that keeps moving hold its
-     * plate for [VIDEO_HOLD_MS]; on any other frame a changed ring releases it as before.
+     * plate for [VIDEO_HOLD_MS] (legacy) or [STEADY_VIDEO_HOLD_MS] (steady flag ON); on any other
+     * frame a changed ring releases it as before. [steadyTuning] is local/test-only: the default
+     * reads [SteadyPlateTuning.current] (OFF in production = legacy 8d0900d behavior); tests inject
+     * it explicitly.
      */
     @Synchronized
     fun merge(
@@ -383,17 +397,25 @@ class PlateMemory {
         ring: RingSampler? = null,
         plateLookup: PlateLookup? = null,
         videoOk: Boolean = false,
+        steadyTuning: SteadyPlateTuning = SteadyPlateTuning.current,
         blackShare: (RectF) -> Float
     ): List<DetectedObject> {
+        val steadyOn = steadyTuning.steadyEnabled
         if (sceneCut) {
-            // 4.0.1: what is provably the same spot in the new scene stays under its plate.
-            var c = entries.size - 1
-            while (c >= 0) {
-                if (!survivesCut(entries[c], ring, plateLookup, ringTolerance, blackShare)) entries.removeAt(c)
-                c--
+            if (steadyOn) {
+                // 4.0.1 (steady ON): what is provably the same spot in the new scene stays under its plate.
+                var c = entries.size - 1
+                while (c >= 0) {
+                    if (!survivesCut(entries[c], ring, plateLookup, ringTolerance, blackShare)) entries.removeAt(c)
+                    c--
+                }
+                pending.clear()
+                forgetReleased()
+            } else {
+                // Legacy (8d0900d, steady OFF): a scene cut forgets every remembered box.
+                entries.clear()
+                pending.clear()
             }
-            pending.clear()
-            forgetReleased()
         }
         // The common case on a clean screen: nothing to remember, nothing to hold.
         if (detected.isEmpty() && entries.isEmpty() && pending.isEmpty()) return detected
@@ -405,9 +427,9 @@ class PlateMemory {
             val i = best(entries, d.boundingBox)
             if (i >= 0) {
                 matched[i] = true
-                // 4.0.1: in place the plate only grows ([steadyBox]); after a scroll the fresh box
-                // is the better position.
-                val kept = if (entries[i].shifted) d else steady(entries[i].obj, d)
+                // 4.0.1 (steady ON): in place the plate only grows ([steadyBox]); after a scroll the
+                // fresh box is the better position. OFF: legacy — the fresh detection replaces it.
+                val kept = if (steadyOn && !entries[i].shifted) steady(entries[i].obj, d) else d
                 entries[i].obj = kept
                 entries[i].confirmedAt = now
                 // Seen by the model, so not (yet) under a plate: the ring is taken again on the
@@ -433,7 +455,7 @@ class PlateMemory {
             }
             out.add(d)
             if (entries.size < MAX_ENTRIES) {
-                entries.add(Entry(d, now).also { it.strikes = strikesFor(d.boundingBox, now) })
+                entries.add(Entry(d, now).also { if (steadyOn) it.strikes = strikesFor(d.boundingBox, now) })
                 matched[entries.size - 1] = true
             }
         }
@@ -451,50 +473,66 @@ class PlateMemory {
         while (k >= 0) {
             val e = entries[k]
             if (!matched[k]) {
-                if (e.justShifted) {
+                if (steadyOn && e.justShifted) {
                     e.justShifted = false
                     e.shiftedAt = now
                 }
-                // 4.0.1: the measured scroll is over: an ordinary box at its new place again, with
-                // a fresh ring baseline.
-                if (e.shifted && !e.unsure && now - e.shiftedAt >= SCROLL_SETTLE_MS) e.shifted = false
+                // 4.0.1 (steady ON): the measured scroll is over: an ordinary box at its new place
+                // again, with a fresh ring baseline.
+                if (steadyOn && e.shifted && !e.unsure && now - e.shiftedAt >= SCROLL_SETTLE_MS) e.shifted = false
                 if (e.shifted) {
-                    // 3.6.2 / 3.6.3: moved boxes (scroll or continuous video motion) ignore the
-                    // changing ring around the plate and never extend confirmedAt. Where the box is
-                    // not known for sure the hold is short; after a measured scroll it is.
-                    val limit = if (e.unsure) grownHold(MOTION_HOLD_MS, e.strikes, holdMaxMs) else holdMaxMs
-                    val black = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
-                    if (black) e.seenBlack = true
-                    val plateLags = !e.unsure && now - e.shiftedAt < PLATE_LAG_MS
-                    if (now - e.confirmedAt < limit && (black || plateLags)) {
-                        out.add(e.obj)
+                    if (steadyOn) {
+                        // 4.0.1: moved boxes ignore the changing ring around the plate and never
+                        // extend confirmedAt. Where the box is not known for sure the hold is short;
+                        // after a measured scroll it is holdMaxMs, with a short plate-lag grace.
+                        val limit = if (e.unsure) grownHold(MOTION_HOLD_MS, e.strikes, holdMaxMs) else holdMaxMs
+                        val black = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
+                        if (black) e.seenBlack = true
+                        val plateLags = !e.unsure && now - e.shiftedAt < PLATE_LAG_MS
+                        if (now - e.confirmedAt < limit && (black || plateLags)) {
+                            out.add(e.obj)
+                        } else {
+                            if (black) rememberRelease(e, now)
+                            entries.removeAt(k)
+                        }
                     } else {
-                        if (black) rememberRelease(e, now)
-                        entries.removeAt(k)
+                        // Legacy (8d0900d, steady OFF): strict MOTION_HOLD_MS, black plate required,
+                        // no plate-lag grace, no return to the still hold.
+                        if (now - e.confirmedAt < MOTION_HOLD_MS && blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK) {
+                            e.seenBlack = true
+                            out.add(e.obj)
+                        } else {
+                            entries.removeAt(k)
+                        }
                     }
                 } else {
                     val blackOk = blackShare(shrink(e.obj.boundingBox)) >= MIN_BLACK
                     if (blackOk) {
                         e.seenBlack = true
-                        val ringState = checkRing(e, ring, plateLookup, ringTolerance, now, videoOk)
+                        val ringState = checkRing(e, ring, plateLookup, ringTolerance, now, videoOk, steadyOn)
                         if (ringState == RING_VERIFIED_STILL) {
                             e.confirmedAt = now
                             out.add(e.obj)
                         } else if (ringState == RING_INCONCLUSIVE && now - e.confirmedAt < holdMaxMs) {
                             out.add(e.obj)
-                        } else if (ringState == RING_MOVING &&
-                            now - e.confirmedAt < grownHold(VIDEO_HOLD_MS, e.strikes, holdMaxMs)
+                        } else if (steadyOn && ringState == RING_MOVING &&
+                            now - e.confirmedAt < grownHold(STEADY_VIDEO_HOLD_MS, e.strikes, holdMaxMs)
                         ) {
-                            // 3.6.4: the content around the plate keeps moving in place (a video):
-                            // hold instead of flashing it through; never extends confirmedAt.
+                            // 4.0.1 (steady ON): 15 s video hold, doubled per wrong release, capped by
+                            // holdMaxMs; never extends confirmedAt.
                             out.add(e.obj)
-                        } else if (ringState == RING_CHANGED && e.strikes > 0 &&
+                        } else if (!steadyOn && ringState == RING_MOVING &&
+                            now - e.confirmedAt < minOf(VIDEO_HOLD_MS, holdMaxMs)
+                        ) {
+                            // Legacy (8d0900d, steady OFF): 3.6.4 video hold, 6 s, videoOk-gated.
+                            out.add(e.obj)
+                        } else if (steadyOn && ringState == RING_CHANGED && e.strikes > 0 &&
                             now - e.confirmedAt < grownHold(RELAPSE_HOLD_MS, e.strikes - 1, holdMaxMs)
                         ) {
-                            // 4.0.1: letting go here was wrong a moment ago; not at once again.
+                            // 4.0.1 (steady ON): letting go here was wrong a moment ago; not at once again.
                             out.add(e.obj)
                         } else {
-                            rememberRelease(e, now)
+                            if (steadyOn) rememberRelease(e, now)
                             entries.removeAt(k)
                         }
                     } else if (!e.seenBlack && now - e.confirmedAt in 1 until APPEAR_GRACE_MS) {
@@ -552,7 +590,8 @@ class PlateMemory {
         plateLookup: PlateLookup?,
         tolerance: Int,
         now: Long,
-        videoOk: Boolean
+        videoOk: Boolean,
+        steadyOn: Boolean
     ): Int {
         if (ring == null) return RING_INCONCLUSIVE
         val hasCurPlate = plateLookup != null && plateLookup.rectOf(e.obj.boundingBox, curPlate)
@@ -582,9 +621,9 @@ class PlateMemory {
         val state = when {
             d < 0f -> RING_INCONCLUSIVE
             d <= tolerance -> RING_VERIFIED_STILL
-            // 4.0.1: most of the ring is untouched, so the covered picture is the same one. Once the
-            // changed part stands still it becomes part of the baseline.
-            ringChangedShare(e.ring, ringNow, tolerance) < RING_CHANGE_SHARE -> {
+            // 4.0.1 (steady ON): most of the ring is untouched, so the covered picture is the same
+            // one. Once the changed part stands still it becomes part of the baseline.
+            steadyOn && ringChangedShare(e.ring, ringNow, tolerance) < RING_CHANGE_SHARE -> {
                 if (step in 0f..tolerance.toFloat()) System.arraycopy(ringNow, 0, e.ring, 0, RING_SAMPLES)
                 RING_INCONCLUSIVE
             }
