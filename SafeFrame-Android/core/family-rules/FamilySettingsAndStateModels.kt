@@ -43,7 +43,15 @@ enum class Severity {
 data class SafetySignal(
     val category: SignalCategory,
     val severity: Severity,
-    val atMillis: Long
+    val atMillis: Long,
+    /**
+     * 4.0.2: the fix the SOS signal itself carried (the child has repeated lat/lon/accuracy/speed/
+     * locAt on the SOS `signal` body since 2.10.1). Null for every non-SOS signal and for SOS
+     * signals that arrived without a valid fix (older children). Local state only — never a new
+     * wire field; the parent UI prefers this over the current location for the SOS map focus, so
+     * an old SOS fix can never overwrite a newer current location ([FamilyState.location]).
+     */
+    val location: ChildLocation? = null
 )
 
 /** Minutes after midnight; a schedule may wrap past midnight (21:00 -> 07:00). */

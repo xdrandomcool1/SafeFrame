@@ -2,7 +2,7 @@
 <!-- 2.10.1: saved places on the parent's phone (arrive / leave notices).
      Hungarian (default). Tone: calm, plain, "te" form, no jargon. Keys prefixed places101_. -->
 <resources>
-    <!-- The list on the "Hol van?" screen -->
+    <!-- The list on the "Térkép" screen -->
     <string name="places101_header">Helyek</string>
     <string name="places101_footer">Szólunk, ha megérkezik vagy elmegy. A helyek csak a te telefonodon vannak, a gyerek telefonja nem látja őket.</string>
     <string name="places101_inside">Itt van</string>

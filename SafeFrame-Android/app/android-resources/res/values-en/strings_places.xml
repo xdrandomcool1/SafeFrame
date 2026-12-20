@@ -2,7 +2,7 @@
 <!-- 2.10.1: saved places on the parent's phone (arrive / leave notices).
      English. Same keys, same order as values/strings_places101.xml. -->
 <resources>
-    <!-- The list on the "Where?" screen -->
+    <!-- The list on the "Map" screen -->
     <string name="places101_header">Places</string>
     <string name="places101_footer">We\'ll tell you when your child arrives or leaves. The places stay on your phone only; your child\'s phone does not see them.</string>
     <string name="places101_inside">Here now</string>

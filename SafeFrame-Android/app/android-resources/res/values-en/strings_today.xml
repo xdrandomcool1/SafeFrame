@@ -46,4 +46,7 @@
     <string name="today10_week_share">Share</string>
     <string name="today10_week_share_chooser">Share the weekly report</string>
     <string name="today10_week_share_subject">SafeFrame weekly report</string>
+
+    <!-- 4.0.0: the active-SOS attention card on "Ma" -->
+    <string name="today_sos_open_map">Open the map</string>
 </resources>

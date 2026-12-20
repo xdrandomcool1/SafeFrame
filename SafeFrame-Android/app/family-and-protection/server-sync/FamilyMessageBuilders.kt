@@ -439,7 +439,9 @@ object FamilyActions {
         val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
         if (cur == null || !cur.incident.isActive) return false
         val me = localDeviceId() ?: return false
-        val freeTextAllowed = Caps.SOS2_FREE_TEXT in s.parentCaps || Caps.SOS2_FREE_TEXT in s.childCaps
+        // 4.0.2: free text is gated on the CHILD's announced cap only (childCaps) — a parent's
+        // announcement (parentCaps) alone never enables it. Quick replies always work; default off.
+        val freeTextAllowed = sosFreeTextAllowed(s)
         if (kind == SosChatKind.FREE_TEXT && !freeTextAllowed) return false
         val msgId = java.util.UUID.randomUUID().toString()
         val clean = when (kind) {
@@ -955,6 +957,40 @@ object FamilyActions {
         data object None : Effect
     }
 
+    /**
+     * 4.0.2: the SOS chat free-text gate, in one place for send and receive. Free text requires the
+     * CHILD's announced `sos2_free_text` cap ([FamilyState.childCaps]) — a parent's announcement
+     * ([FamilyState.parentCaps]) alone never enables it. Quick replies never consult this gate;
+     * the cap is default OFF ([Caps.ALL] does not contain it). Pure and internal for the wire tests.
+     */
+    internal fun sosFreeTextAllowed(s: FamilyState): Boolean = Caps.SOS2_FREE_TEXT in s.childCaps
+
+    /**
+     * 4.0.2: the fix an SOS `signal` body carries (the child has repeated `lat`/`lon`/`accuracy`/
+     * `speed`/`locAt` on the SOS signal since 2.10.1, "for a parent build that reads it from
+     * here"). Validated: finite coordinates in range, accuracy >= 0, speed may be negative
+     * (unknown); `locAt` is clamped like every SOS 2.0 timestamp and falls back to the signal's
+     * own `atMillis` when absent. Returns null when the body carries no usable fix — the caller
+     * then treats the signal as an old one (current location is only a UI fallback).
+     *
+     * Pure and internal so the wire tests can exercise it directly. Never writes
+     * [FamilyState.location]: the fix lives on the signal, so an old SOS fix can never overwrite
+     * a newer current location.
+     */
+    internal fun parseSignalLocation(b: JSONObject, signalAtMillis: Long, now: Long): ChildLocation? {
+        if (!b.has("lat") || !b.has("lon")) return null
+        val lat = b.optDouble("lat", Double.NaN)
+        val lon = b.optDouble("lon", Double.NaN)
+        val accuracy = b.optDouble("accuracy", -1.0)
+        if (!lat.isFinite() || !lon.isFinite() || !accuracy.isFinite()) return null
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0 || accuracy < 0.0) return null
+        val speed = b.optDouble("speed", -1.0).let { if (it.isFinite()) it else -1.0 }
+        val rawAt = b.optLong("locAt").takeIf { it > 0L } ?: signalAtMillis
+        val at = SosIncident.clampTimestamp(rawAt, now)
+        val loc = ChildLocation(lat, lon, accuracy, speed, at)
+        return if (loc.isValid) loc else null
+    }
+
     /** Applies one decrypted message. Idempotent: ids and grants are applied once. */
     fun handle(incoming: Incoming, now: Long = System.currentTimeMillis(), usage: (Int, List<Int>) -> Unit = { _, _ -> }): Effect {
         val b = incoming.message.body
@@ -1054,7 +1090,10 @@ object FamilyActions {
                 val sev = Severity.entries.firstOrNull { it.name == b.optString("severity") }
                 val at = b.optLong("atMillis")
                 if (c != null && sev != null && FamilyStore.state.value.signals.none { it.category == c && it.atMillis == at }) {
-                    val signal = SafetySignal(c, sev, at)
+                    // 4.0.2: the SOS signal carries its own fix (lat/lon/accuracy/speed/locAt, sent
+                    // since 2.10.1). Parsed and validated onto the signal itself — never written
+                    // over FamilyState.location, so an old SOS fix cannot overwrite a newer one.
+                    val signal = SafetySignal(c, sev, at, parseSignalLocation(b, at, now))
                     FamilyStore.update { it.copy(signals = (listOf(signal) + it.signals).take(200)) }
                     effect = Effect.NewSignal(signal)
                 }
@@ -1167,7 +1206,12 @@ object FamilyActions {
                 effect = Effect.AppListRequested
             }
             // --- SOS 2.0 (4.0): shared incidents ---
-            WireMessage.SOS_INCIDENT -> {
+            // 4.0.2 direction guard: sos_incident is child → family; only a PARENT receiver adopts
+            // it. A second child in a legacy shared-key family must not adopt another child's
+            // incident. The creating child's own incident is applied on the send path
+            // (sosCreateIncident local echo), never via this receive path — the relay excludes the
+            // sender — so the guard preserves the authenticated local echo.
+            WireMessage.SOS_INCIDENT -> if (role == DeviceRole.PARENT) {
                 val inc = SosRules.parseIncident(
                     b.optString("id").ifBlank { null },
                     b.optLong("createdAt"),
@@ -1292,7 +1336,9 @@ object FamilyActions {
             }
             WireMessage.SOS_CHAT -> {
                 val s = FamilyStore.state.value
-                val freeTextAllowed = Caps.SOS2_FREE_TEXT in s.parentCaps || Caps.SOS2_FREE_TEXT in s.childCaps
+                // 4.0.2: free text is gated on the CHILD's announced cap only (childCaps) —
+                // parentCaps alone never enables it, on send or receive. Quick replies always work.
+                val freeTextAllowed = sosFreeTextAllowed(s)
                 val msg = SosRules.parseChat(
                     b.optString("id").ifBlank { null },
                     b.optString("incidentId").ifBlank { null },
@@ -1306,7 +1352,14 @@ object FamilyActions {
                 )
                 if (msg != null) {
                     val cur = s.sosIncidents.firstOrNull { it.incident.id == msg.incidentId }
-                    if (cur != null) {
+                    // 4.0.2 same-role guard: a CHILD sender may chat only into the incident it
+                    // created (cur.incident.createdBy == authenticated sender) — a second child in
+                    // a legacy shared-key family cannot inject chat into another child's incident.
+                    // Parent senders are unchanged (parents coordinate); the role matrix and the
+                    // send-path local echo are preserved.
+                    if (cur != null &&
+                        (incoming.senderRole != SosRules.ROLE_CHILD || cur.incident.createdBy == incoming.sender)
+                    ) {
                         val next = SosRules.applyChat(cur.chat, msg, cur.incident.isActive)
                         if (next != null) {
                             FamilyStore.update { st ->
@@ -1323,7 +1376,10 @@ object FamilyActions {
                 val incidentId = b.optString("incidentId").ifBlank { null }
                 if (incidentId != null && SosIncident.isValidId(incidentId)) {
                     val cur = FamilyStore.state.value.sosIncidents.firstOrNull { it.incident.id == incidentId }
-                    if (cur != null && cur.incident.isActive) {
+                    // 4.0.2: like sos_primary_accept — only the child that created the incident may
+                    // resolve it (cur.incident.createdBy == authenticated sender). Another child in
+                    // a legacy shared-key family, or a forged resolve, cannot end someone's incident.
+                    if (cur != null && cur.incident.isActive && cur.incident.createdBy == incoming.sender) {
                         val resolvedAt = SosIncident.clampTimestamp(b.optLong("resolvedAt"), now)
                         FamilyStore.update { st ->
                             st.copy(sosIncidents = st.sosIncidents.map {

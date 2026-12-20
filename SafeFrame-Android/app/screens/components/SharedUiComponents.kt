@@ -148,18 +148,24 @@ fun Page(
     /** Sub-pages show a back pill ("‹ Beállítások") above the title. */
     backLabel: String? = null,
     onBack: (() -> Unit)? = null,
+    /**
+     * 4.0.0: sub-pages pass false to skip the entrance choreography (headline reveal and the
+     * staggered block rise) and show every final state at once, like reduced motion does.
+     * Tab roots keep the default true.
+     */
+    entrance: Boolean = true,
     bottomPadding: PaddingValues = PaddingValues(bottom = FloatingBarClearance),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scroll = rememberScrollState()
     val backdrop = LocalBackdrop.current
     LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { backdrop.scroll = it.toFloat() } }
-    val entrance = rememberEntranceClock(title)
+    val entranceClock = rememberEntranceClock(title)
     var headerBottom by remember { mutableFloatStateOf(0f) }
     val back = rememberPredictiveBack(onBack)
 
     Box(modifier.fillMaxSize().then(back.modifier)) {
-        CompositionLocalProvider(LocalEntrance provides entrance) {
+        CompositionLocalProvider(LocalEntrance provides if (entrance) entranceClock else EntranceClock.Still) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -198,7 +204,8 @@ fun Page(
                                 RevealHeadline(
                                     title,
                                     style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.06f).sp),
-                                    color = Sf.colors.ink
+                                    color = Sf.colors.ink,
+                                    animate = entrance
                                 )
                             }
                             if (trailing != null) {

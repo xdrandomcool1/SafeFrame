@@ -164,6 +164,12 @@
 
     <string name="settings_child_name">Child\'s name</string>
     <string name="settings_device">This phone</string>
+    <!-- 4.0.0: the intent groups of the reorganized Settings -->
+    <string name="settings_rules_header">Rules</string>
+    <string name="settings_family_header">Family</string>
+    <string name="settings_account_pin_header">Account &amp; PIN</string>
+    <string name="settings_advanced_header">Advanced</string>
+    <string name="settings_advanced_sub">Rarely used and dangerous actions</string>
     <string name="settings_protection_header">Protection</string>
     <string name="settings_keyboard">SafeFrame Keyboard</string>
     <string name="settings_keyboard_footer">The keyboard works on the phone and never asks for internet. Your child can always send the message.</string>
@@ -351,7 +357,7 @@
     <string name="child_request_pending_paired">Your parents were notified. You\'ll see their decision here.</string>
 
     <!-- 1.0: location, pairing fallbacks, tiles -->
-    <string name="tab_location">Where?</string>
+    <string name="tab_location">Map</string>
     <string name="location_empty_title">No location yet</string>
     <string name="location_empty_body">On your child\'s phone, allow location for SafeFrame (\"Allow all the time\") and open the app once. Then you see here where they are and how fast they are moving.</string>
     <string name="location_updated">Updated</string>

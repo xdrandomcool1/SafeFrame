@@ -111,12 +111,14 @@ object Sos2ChildFormat {
     val CHILD_QUICK_REPLIES: List<SosQuickReply> = listOf(SosQuickReply.OK_SEEN, SosQuickReply.CALLING_YOU)
 
     /**
-     * Free text is default-false: only an explicit `sos2_free_text` announcement (either direction,
-     * exactly as [FamilyActions.sosChat] checks it) turns the composer on. [Caps.ALL] — what this
-     * build announces itself — deliberately does not contain it.
+     * Free text is default-false: only the CHILD's announced `sos2_free_text` cap (childCaps) turns
+     * the composer on — 4.0.2: a parent's announcement (parentCaps) alone never enables free text,
+     * on send or receive, exactly as [FamilyActions.sosChat] and the wire receive path check it.
+     * [parentCaps] stays in the signature for call-site compatibility but never enables free text.
+     * [Caps.ALL] — what this build announces itself — deliberately does not contain the cap.
      */
     fun freeTextAllowed(parentCaps: Set<String>, childCaps: Set<String>): Boolean =
-        Caps.SOS2_FREE_TEXT in parentCaps || Caps.SOS2_FREE_TEXT in childCaps
+        Caps.SOS2_FREE_TEXT in childCaps
 
     /**
      * The incident the child's screen follows: the newest active one (the store keeps active

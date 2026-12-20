@@ -99,10 +99,12 @@ class Sos2ChildFormatTest {
         assertFalse(Caps.SOS2_FREE_TEXT in Caps.ALL)
     }
 
-    @Test fun freeTextOnlyWithTheExplicitCapability() {
-        assertTrue(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), emptySet()))
+    @Test fun freeTextOnlyWithTheChildCapability() {
+        // 4.0.2: childCaps only — a parent's announcement alone never enables free text.
+        assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), emptySet()))
         assertTrue(Sos2ChildFormat.freeTextAllowed(emptySet(), setOf(Caps.SOS2_FREE_TEXT)))
         assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.CHECKIN, Caps.ANSWER_NOTE), emptySet()))
+        assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), setOf(Caps.SOS2)))
     }
 
     // --- accuracy formatting ---
@@ -298,13 +300,16 @@ class Sos2ChildFormatTest {
                 SosChatMessage("m2", incidentId, parentB, null, SosChatKind.FREE_TEXT, "Hívlak", now - 5_000L)
             )
         )
-        val view = Sos2ChildFormat.view(state, now, setOf(Caps.SOS2_FREE_TEXT), emptySet())
+        // 4.0.2: the child's own cap (childCaps) enables the composer; a parent's alone never does.
+        val view = Sos2ChildFormat.view(state, now, emptySet(), setOf(Caps.SOS2_FREE_TEXT))
         assertEquals(2, view.chat.size)
         assertEquals(SosChatKind.QUICK_REPLY, view.chat[0].kind)
         assertEquals("STAY_CALM", view.chat[0].text) // wire name kept; the UI localises it
         assertEquals(SosChatKind.FREE_TEXT, view.chat[1].kind)
         assertNull(view.chat[1].displayName)
         assertTrue(view.freeTextAllowed)
+        // parentCaps alone must never enable free text (4.0.2)
+        assertFalse(Sos2ChildFormat.view(state, now, setOf(Caps.SOS2_FREE_TEXT), emptySet()).freeTextAllowed)
     }
 
     @Test fun locationShareNameComesOnlyFromRealAliases() {

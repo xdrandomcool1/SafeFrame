@@ -8,15 +8,15 @@ import com.childsafety.engine.ui.theme.SfPalette
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NotificationImportant
 import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
@@ -36,13 +36,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.BuildConfig
 import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
@@ -53,12 +53,25 @@ import com.childsafety.engine.ui.child.TransparencyScreen
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
+import com.childsafety.engine.ui.components.PlateMark
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.ToggleRow
+import com.childsafety.engine.ui.formatMinutes
 import com.childsafety.engine.ui.theme.Sf
 
-private enum class SettingsPage { MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY }
+private enum class SettingsPage {
+    MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY,
+    /** 4.0.0: the old top-level LIMITS tab and its two pickers, now under "Szabályok". */
+    LIMITS, AI_PROTECTION, ALLOWED_APPS
+}
 
+/**
+ * 4.0.0: Settings regrouped by intent – **Szabályok** (Korlátok, AI-védelem, Mindig engedélyezett;
+ * the old LIMITS tab lives here now), **Család** (name, children, pairing, one child-phone
+ * entrance), **Értesítések**, **Fiók és PIN**, **Adatvédelem**, and a collapsed **Haladó** group
+ * for rare/dangerous actions. Every existing action and FamilyActions call is preserved; this is
+ * regrouping, not feature removal.
+ */
 @Composable
 fun SettingsScreen(
     state: FamilyState,
@@ -70,6 +83,7 @@ fun SettingsScreen(
     var restoreCode by remember { mutableStateOf("") } // never into saved state
     val back = { page = SettingsPage.MAIN }
     val settingsLabel = stringResource(R.string.tab_settings)
+    val openAddChild = onAddChild ?: { page = SettingsPage.PAIRING }
     if (page != SettingsPage.MAIN) BackHandler(onBack = back)
     when (page) {
         SettingsPage.CHILD_PHONE -> { ChildPhoneScreen(state, onBack = back); return }
@@ -82,23 +96,74 @@ fun SettingsScreen(
         }
         SettingsPage.CODE -> { BackupCodeScreen(restoreCode, onDone = { restoreCode = ""; back() }); return }
         SettingsPage.RELAY -> { RelayTransparencyScreen(onBack = back); return }
+        SettingsPage.LIMITS -> {
+            LimitsScreen(state, actions, onAddChild = openAddChild, backLabel = settingsLabel, onBack = back)
+            return
+        }
+        SettingsPage.AI_PROTECTION -> {
+            AiProtectionScreen(
+                state,
+                backLabel = settingsLabel,
+                onBack = back,
+                onAddChild = openAddChild,
+                onChildSelected = actions::refresh
+            )
+            return
+        }
+        SettingsPage.ALLOWED_APPS -> {
+            AlwaysAllowedPicker(state, actions, onDone = back, backLabel = settingsLabel)
+            return
+        }
         SettingsPage.MAIN -> Unit
     }
 
     var editName by rememberSaveable { mutableStateOf(false) }
     var confirmWipe by rememberSaveable { mutableStateOf(false) }
+    var advancedOpen by rememberSaveable { mutableStateOf(false) }
     // 2.8.0 (idea 116): the daily digest choice, stored on this phone ("sf_daily_digest").
     val digestContext = androidx.compose.ui.platform.LocalContext.current
     var digest by remember { mutableStateOf(DigestStore.isEnabled(digestContext)) }
+    val isParent = state.role == DeviceRole.PARENT
 
-    val openAddChild = onAddChild ?: { page = SettingsPage.PAIRING }
     Page(
         title = settingsLabel,
-        trailing = if (state.role == DeviceRole.PARENT) ({
+        trailing = if (isParent) ({
             ParentChildAvatarCorner(state, onAddChild = openAddChild, onSelected = actions::refresh)
         }) else null
     ) {
-        InsetGroup {
+        // --- Szabályok: limits, AI protection and always-allowed apps (parent phone). ---
+        if (isParent) {
+            InsetGroup(header = stringResource(R.string.settings_rules_header)) {
+                GroupRow(
+                    title = stringResource(R.string.tab_limits),
+                    icon = Icons.Outlined.Timer,
+                    value = if (state.limits.dailyLimitMinutes == 0) stringResource(R.string.limits_none)
+                    else formatMinutes(state.limits.dailyLimitMinutes),
+                    showChevron = true,
+                    onClick = { page = SettingsPage.LIMITS }
+                )
+                RowDivider()
+                val p = state.protection
+                GroupRow(
+                    title = stringResource(R.string.ai_title),
+                    value = stringResource(if (p.enabled) R.string.state_on else R.string.state_off),
+                    leading = { PlateMark() },
+                    showChevron = true,
+                    onClick = { page = SettingsPage.AI_PROTECTION }
+                )
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.limits_allowed_title),
+                    icon = Icons.Outlined.Apps,
+                    value = pluralStringResource(R.plurals.apps, state.limits.alwaysAllowed.size, state.limits.alwaysAllowed.size),
+                    showChevron = true,
+                    onClick = { page = SettingsPage.ALLOWED_APPS }
+                )
+            }
+        }
+
+        // --- Család: the child's name, the children, pairing, one child-phone entrance. ---
+        InsetGroup(header = stringResource(R.string.settings_family_header)) {
             GroupRow(
                 title = stringResource(R.string.settings_child_name),
                 value = state.childName.ifBlank { "—" },
@@ -106,30 +171,22 @@ fun SettingsScreen(
                 showChevron = true,
                 onClick = { editName = true }
             )
-            RowDivider()
-            GroupRow(
-                title = stringResource(R.string.settings_device),
-                value = stringResource(if (state.role == DeviceRole.CHILD) R.string.role_child_short else R.string.role_parent_short),
-                icon = Icons.Outlined.TipsAndUpdates
-            )
+            if (!isParent) {
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.pairing_row),
+                    subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),
+                    icon = SfIcons.Phone,
+                    showChevron = true,
+                    onClick = { page = SettingsPage.PAIRING }
+                )
+            }
         }
+        // 2.18.0: add another child (its own family) or remove the selected one.
+        if (isParent) ChildrenSection(state, onAddChild = openAddChild)
 
-        if (state.role == DeviceRole.PARENT) {
-            // 2.18.0: add another child (its own family) or remove the selected one.
-            ChildrenSection(state, onAddChild = openAddChild)
-        } else InsetGroup {
-            GroupRow(
-                title = stringResource(R.string.pairing_row),
-                subtitle = stringResource(if (FamilySync.isPaired) R.string.pairing_row_on else R.string.pairing_row_off),
-                icon = SfIcons.Phone,
-                showChevron = true,
-                onClick = { page = SettingsPage.PAIRING }
-            )
-        }
-
-        // 2.17.0: everything the child's parent mode used to switch, now from here. What only the
-        // child's phone can do (Android permissions) shows as a checklist on that page.
-        if (state.role == DeviceRole.PARENT) {
+        // 2.17.0: the one clear entrance to the child's phone (permissions checklist, switches).
+        if (isParent) {
             InsetGroup(footer = stringResource(R.string.rc17_child_phone_footer)) {
                 val todo = state.childDevice.needsAttention(state.protection.enabled, state.protection.familyDns.isNotBlank())
                 GroupRow(
@@ -144,8 +201,8 @@ fun SettingsScreen(
             }
         }
 
-        // 2.7.0: when signals may ring on the parent's phone. High-risk ones always do.
-        if (state.role == DeviceRole.PARENT) {
+        // --- Értesítések: when signals may ring on the parent's phone. High-risk ones always do. ---
+        if (isParent) {
             val quietContext = androidx.compose.ui.platform.LocalContext.current
             // 2.8.0 (idea 117): the local "sf_quiet_hours" pref is the source of truth. On the first
             // run it adopts the 2.7.0 preference instead of overwriting it; afterwards it wins.
@@ -195,19 +252,9 @@ fun SettingsScreen(
             }
         }
 
-        InsetGroup {
-            ToggleRow(
-                title = stringResource(R.string.settings_haptics),
-                subtitle = stringResource(R.string.settings_haptics_sub),
-                icon = Icons.Outlined.Vibration,
-                checked = state.haptics,
-                onCheckedChange = { v -> FamilyStore.update { it.copy(haptics = v) } }
-            )
-        }
-
-        if (state.role == DeviceRole.PARENT) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
-
-        InsetGroup(header = stringResource(R.string.settings_access_header), footer = stringResource(R.string.settings_access_footer)) {
+        // --- Fiók és PIN: the Google restore account and the family PIN. ---
+        if (isParent) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
+        InsetGroup(header = stringResource(R.string.settings_account_pin_header), footer = stringResource(R.string.settings_access_footer)) {
             GroupRow(
                 title = stringResource(R.string.change_pin_title),
                 icon = Icons.Outlined.Lock,
@@ -216,6 +263,7 @@ fun SettingsScreen(
             )
         }
 
+        // --- Adatvédelem: what SafeFrame sees, what the relay keeps, the privacy text. ---
         InsetGroup(header = stringResource(R.string.settings_privacy_header)) {
             GroupRow(
                 title = stringResource(R.string.tab_transparency_long),
@@ -238,22 +286,47 @@ fun SettingsScreen(
                 showChevron = true,
                 onClick = { page = SettingsPage.PRIVACY }
             )
-            RowDivider()
-            GroupRow(
-                title = stringResource(R.string.settings_wipe),
-                icon = Icons.Outlined.DeleteOutline,
-                iconTint = Sf.colors.serious,
-                titleColor = Sf.colors.serious,
-                onClick = { confirmWipe = true }
-            )
         }
 
-        if (onLeaveParentMode != null) {
-            InsetGroup {
+        // --- Haladó: rare and dangerous actions, collapsed until opened. ---
+        InsetGroup {
+            GroupRow(
+                title = stringResource(R.string.settings_advanced_header),
+                subtitle = stringResource(R.string.settings_advanced_sub),
+                icon = Icons.Outlined.Science,
+                showChevron = true,
+                onClick = { advancedOpen = !advancedOpen }
+            )
+            if (advancedOpen) {
+                RowDivider()
                 GroupRow(
-                    title = stringResource(R.string.settings_leave_parent),
-                    icon = Icons.AutoMirrored.Outlined.Logout,
-                    onClick = onLeaveParentMode
+                    title = stringResource(R.string.settings_device),
+                    value = stringResource(if (state.role == DeviceRole.CHILD) R.string.role_child_short else R.string.role_parent_short),
+                    icon = Icons.Outlined.TipsAndUpdates
+                )
+                RowDivider()
+                ToggleRow(
+                    title = stringResource(R.string.settings_haptics),
+                    subtitle = stringResource(R.string.settings_haptics_sub),
+                    icon = Icons.Outlined.Vibration,
+                    checked = state.haptics,
+                    onCheckedChange = { v -> FamilyStore.update { it.copy(haptics = v) } }
+                )
+                if (onLeaveParentMode != null) {
+                    RowDivider()
+                    GroupRow(
+                        title = stringResource(R.string.settings_leave_parent),
+                        icon = Icons.AutoMirrored.Outlined.Logout,
+                        onClick = onLeaveParentMode
+                    )
+                }
+                RowDivider()
+                GroupRow(
+                    title = stringResource(R.string.settings_wipe),
+                    icon = Icons.Outlined.DeleteOutline,
+                    iconTint = Sf.colors.serious,
+                    titleColor = Sf.colors.serious,
+                    onClick = { confirmWipe = true }
                 )
             }
         }
@@ -325,7 +398,8 @@ fun PrivacyScreen(onBack: () -> Unit) {
         title = stringResource(R.string.privacy_title),
         subtitle = stringResource(R.string.privacy_subtitle),
         backLabel = stringResource(R.string.tab_settings),
-        onBack = onBack
+        onBack = onBack,
+        entrance = false
     ) {
         val titles = androidx.compose.ui.res.stringArrayResource(R.array.privacy_titles)
         val bodies = androidx.compose.ui.res.stringArrayResource(R.array.privacy_bodies)
@@ -353,7 +427,8 @@ fun RelayTransparencyScreen(onBack: () -> Unit) {
         title = stringResource(R.string.parent28_relay_title),
         subtitle = stringResource(R.string.parent28_relay_subtitle),
         backLabel = stringResource(R.string.tab_settings),
-        onBack = onBack
+        onBack = onBack,
+        entrance = false
     ) {
         InsetGroup(header = stringResource(R.string.parent28_relay_env_header), footer = stringResource(R.string.parent28_relay_env_sub)) {
             GroupRow(

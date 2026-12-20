@@ -47,4 +47,7 @@
     <string name="today10_week_share">Megosztás</string>
     <string name="today10_week_share_chooser">Heti jelentés megosztása</string>
     <string name="today10_week_share_subject">SafeFrame heti jelentés</string>
+
+    <!-- 4.0.0: the active-SOS attention card on "Ma" -->
+    <string name="today_sos_open_map">Térkép megnyitása</string>
 </resources>
