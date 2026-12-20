@@ -287,22 +287,6 @@ fun LimitsScreen(state: FamilyState, actions: AppActions, onAddChild: () -> Unit
                 onClick = { pickingApps = true }
             )
         }
-
-        InsetGroup(header = stringResource(R.string.limits_categories_header), footer = stringResource(R.string.limits_categories_footer)) {
-            AppCategory.entries.forEachIndexed { i, category ->
-                if (i > 0) RowDivider(inset = false)
-                ToggleRow(
-                    title = appCategoryLabel(category),
-                    checked = category in limits.blockedCategories,
-                    onCheckedChange = { on ->
-                        FamilyActions.edit {
-                            val set = if (on) it.limits.blockedCategories + category else it.limits.blockedCategories - category
-                            it.copy(limits = it.limits.copy(blockedCategories = set))
-                        }
-                    }
-                )
-            }
-        }
     }
 }
 

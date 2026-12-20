@@ -89,13 +89,10 @@ struct LimitsScreen: View {
                                  symbol: "checkmark.seal")
                     }
                 }
-                CategoryPicker(title: "Letiltott apptípusok", selected: l.blockedCategories) { c, on in
-                    edit { if on { $0.blockedCategories.insert(c) } else { $0.blockedCategories.remove(c) } }
-                }
             } header: {
                 SfHeader("Appok")
             } footer: {
-                SfFooter("A mindig engedélyezett appok a keret, az alvásidő és a szünet alatt is megnyílnak. A típusokat az Android az app saját besorolásából veszi, ezért nem teljes lista.")
+                SfFooter("A mindig engedélyezett appok a keret, az alvásidő és a szünet alatt is megnyílnak.")
             }
             .sfRows()
 

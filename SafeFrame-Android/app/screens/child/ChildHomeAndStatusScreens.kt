@@ -345,19 +345,6 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         // the same frame and row as everything else, one calm sentence under the title.
         if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
             SosBlock(openConfirm = sosConfirmRequested, onOpenConsumed = { sosConfirmRequested = false })
-            Spacer(Modifier.height(10.dp))
-        }
-
-        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
-            GroupRow(
-                title = stringResource(R.string.help_line_title),
-                subtitle = stringResource(R.string.help_line_sub_short),
-                icon = SfIcons.Phone,
-                showChevron = true,
-                onClick = {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:116111")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            )
         }
         Spacer(Modifier.height(18.dp))
 
