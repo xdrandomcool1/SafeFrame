@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeFrame Diszpécser — SIMULÁCIÓ / DEMÓ</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<!-- Leaflet 1.9.4 (CDN, a feladat kiírása szerint; SRI a leafletjs.com hivatalos hash-eivel) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/static/dispatcher.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- The app's shield, as on the landing page (index.html #sf-logo) and admin.html. -->
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- ============ LOGIN ============ -->
+<div id="login-view" class="login-view">
+  <div class="login-card">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <b class="brand__word">SafeFrame</b>
+    </div>
+    <span class="sim-badge">SIMULÁCIÓ – DEMÓ</span>
+    <h1>Diszpécser&nbsp;központ</h1>
+    <p class="lede">
+      Élő térkép a SOS incidensekkel, a kórházakkal, rendőrőrsökkel és a mozgó egységekkel.
+      Jelentkezz be a diszpécser tokennel.
+    </p>
+    <form id="login-form" novalidate>
+      <div class="field">
+        <label for="token">Diszpécser token</label>
+        <input id="token" type="password" autocomplete="current-password" spellcheck="false"
+               placeholder="a szerver .env fájljában beállított token">
+      </div>
+      <button class="btn" id="login-btn" type="submit">Belépés</button>
+      <div class="msg" id="login-msg" role="alert"></div>
+    </form>
+    <p class="fineprint">
+      Verseny-demó: <b>nem valódi rendőrségi vagy mentő bekötés</b>. Az egységek és az
+      incidensek szimuláltak, a térképen valós magyarországi POI-k szerepelnek.
+    </p>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="app hidden">
+
+  <header class="topbar">
+    <div class="brand brand--small">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <b class="brand__word">SafeFrame</b>
+      <span class="topbar__title">Diszpécser</span>
+    </div>
+    <span class="sim-badge sim-badge--small" title="Nem valós riasztási rendszer">SIMULÁCIÓ – DEMÓ</span>
+    <div class="topbar__status" title="A backend kapcsolat állapota">
+      <span id="conn-dot" class="dot dot--wait" aria-hidden="true"></span>
+      <span id="conn-text">Kapcsolódás…</span>
+    </div>
+    <div class="topbar__actions">
+      <button id="demo-btn" class="btn small" type="button">＋ Demo incidens</button>
+      <button id="logout-btn" class="btn small ghost" type="button">Kijelentkezés</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="map-wrap" aria-label="Térkép">
+      <div id="map"></div>
+
+      <div class="legend" id="legend">
+        <p class="legend__title">Rétegek</p>
+        <label><input type="checkbox" data-layer="hospital" checked> <span class="swatch swatch--hospital"></span>Kórházak</label>
+        <label><input type="checkbox" data-layer="police" checked> <span class="swatch swatch--police"></span>Rendőrőrsök</label>
+        <label><input type="checkbox" data-layer="ambulance" checked> <span class="swatch swatch--ambulance"></span>Mentőállomások</label>
+        <label><input type="checkbox" data-layer="units" checked> <span class="swatch swatch--units"></span>Egységek</label>
+      </div>
+
+      <div class="sim-watermark" aria-hidden="true">SIMULÁCIÓ – DEMÓ · nem valós riasztás</div>
+    </section>
+
+    <aside class="sidebar" id="sidebar" aria-label="Incidensek">
+      <button class="sheet-handle" id="sheet-handle" type="button" aria-label="Panel méretének váltása">
+        <span></span>
+      </button>
+
+      <!-- Incidens lista -->
+      <section id="list-view" class="list-view">
+        <header class="sidebar__head">
+          <h2>Aktív incidensek</h2>
+          <span id="incident-count" class="count">0</span>
+        </header>
+        <ul id="incident-list" class="incident-list"></ul>
+        <div id="list-empty" class="empty hidden">
+          <p>Jelenleg nincs aktív incidens.</p>
+          <p class="empty__hint">A zsűri számára hozhatsz létre egy szimulált SOS-t:</p>
+          <button id="demo-btn-2" class="btn" type="button">Demo incidens létrehozása</button>
+        </div>
+      </section>
+
+      <!-- Incidens részletező -->
+      <section id="detail-view" class="detail-view hidden">
+        <button id="back-btn" class="btn ghost small back-btn" type="button">← Összes incidens</button>
+
+        <header class="detail__head">
+          <h2 id="d-alias">—</h2>
+          <span id="d-status" class="chip">—</span>
+        </header>
+        <dl class="detail__meta">
+          <div><dt>Hely</dt><dd id="d-place">—</dd></div>
+          <div><dt>Beérkezett</dt><dd id="d-time">—</dd></div>
+          <div><dt>Típus</dt><dd id="d-type">—</dd></div>
+        </dl>
+        <p id="d-message" class="detail__message hidden"></p>
+
+        <section class="panel">
+          <h3>Egység küldése</h3>
+          <div class="dispatch-row">
+            <span class="dispatch-row__label">🚓 Rendőr</span>
+            <button class="btn small dispatch-btn" data-unit="police" data-count="1" type="button">1 egység</button>
+            <button class="btn small dispatch-btn" data-unit="police" data-count="2" type="button">2</button>
+            <button class="btn small dispatch-btn" data-unit="police" data-count="3" type="button">3</button>
+          </div>
+          <div class="dispatch-row">
+            <span class="dispatch-row__label">🚑 Mentő</span>
+            <button class="btn small dispatch-btn" data-unit="ambulance" data-count="1" type="button">1 egység</button>
+            <button class="btn small dispatch-btn" data-unit="ambulance" data-count="2" type="button">2</button>
+          </div>
+          <div class="msg" id="dispatch-msg" role="status"></div>
+          <ul id="d-units" class="unit-list"></ul>
+        </section>
+
+        <section class="panel">
+          <h3>Szemtanú jelentések</h3>
+          <ul id="d-witness" class="witness-list"></ul>
+          <p id="d-witness-empty" class="empty-small">Még nincs szemtanú jelentés.</p>
+        </section>
+
+        <section class="panel panel--chat">
+          <h3>Chat <span class="panel__hint">a családdal / szemtanúval</span></h3>
+          <ul id="d-chat" class="chat-list" aria-live="polite"></ul>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="500" autocomplete="off"
+                   placeholder="Üzenet küldése…">
+            <button class="btn small" type="submit">Küldés</button>
+          </form>
+        </section>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<!-- Fotó nagyító -->
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-label="Szemtanú fotó">
+  <figure>
+    <img id="lightbox-img" alt="Szemtanú által beküldött fotó">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/dispatcher.js"></script>
+</body>
+</html>

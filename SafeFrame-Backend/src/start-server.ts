@@ -3,6 +3,7 @@ import { loadConfig } from './server-config.js';
 import { googleVerifier } from './api/google-signin-verify.js';
 import { createPushSender } from './notifications/push-notifications.js';
 import { releasesFrom } from './releases/app-update-releases.js';
+import { startSimulatedUnitsEngine } from './dispatcher/simulated-units.js';
 import { remoteConfigFrom } from './releases/remote-config.js';
 import { detectionLogIn } from './telemetry/detection-log-storage.js';
 import { limiterDeploymentWarning } from './telemetry/telemetry-dashboard-api.js';
@@ -94,5 +95,8 @@ async function shutdown() {
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+
+// Dispatcher demo: start the simulated units movement engine (2 s tick, lazy on first dispatch).
+startSimulatedUnitsEngine();
 
 await app.listen({ port: cfg.port, host: cfg.host });
