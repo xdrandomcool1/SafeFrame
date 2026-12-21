@@ -216,6 +216,14 @@ export const DEFAULT_RETENTION_DAYS = 30;
 const GZIP_AFTER_DAYS = 2;
 const fileFor = (ms: number) => `detections-${new Date(ms).toISOString().slice(0, 10)}.ndjson`;
 
+/**
+ * Resource-exhaustion fix (docs/BACKEND_UPLOAD_STREAMING.md §2): summary() used to re-read and
+ * JSON.parse up to 30 days of NDJSON on every request. Results are now cached for this long and
+ * the cache is cleared on every append, so repeated polls are served from memory and fresh data
+ * is never hidden.
+ */
+export const SUMMARY_CACHE_TTL_MS = 60_000;
+
 const gunzipAsync = promisify(gunzip);
 
 export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): DetectionLog {
@@ -229,6 +237,16 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
    */
   const dailyBytes = new Map<string, { day: string; bytes: number }>();
   const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+  /** Summary results keyed by `${days}|${app ?? ''}`, with their expiry. Cleared on append. */
+  const summaryCache = new Map<string, { result: Summary; expiresAt: number }>();
+  /** Parsed lines per day file, keyed by file name; validated against mtime+size on read. */
+  const lineCache = new Map<string, { lines: Line[]; mtimeMs: number; size: number }>();
+
+  function invalidateCaches() {
+    summaryCache.clear();
+    lineCache.clear();
+  }
 
   async function gzipFile(name: string) {
     const from = join(dir, name);
@@ -267,9 +285,14 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
 
   /** One run at a time: the startup call and the daily timer must not gzip the same file twice. */
   function maintain(now: number): Promise<void> {
-    maintenance ??= runMaintenance(now).finally(() => {
-      maintenance = null;
-    });
+    maintenance ??= runMaintenance(now)
+      .finally(() => {
+        maintenance = null;
+      })
+      .then(() => {
+        // Maintenance gzips and deletes files: any cached lines or summaries may be stale.
+        invalidateCaches();
+      });
     return maintenance;
   }
 
@@ -284,6 +307,38 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
     if (!gz) return '';
     // A corrupt .gz costs one day of the summary, not the whole summary.
     return await gunzipAsync(gz).then((b) => b.toString('utf8'), () => '');
+  }
+
+  /**
+   * A day's parsed lines, cached by file name and validated against the file's mtime and size.
+   * A day that did not change since it was last read costs one `stat`, not a re-read and
+   * re-parse of every line (docs/BACKEND_UPLOAD_STREAMING.md §2).
+   */
+  async function readDayLines(name: string): Promise<Line[]> {
+    const path = join(dir, name);
+    const st = await stat(path).catch(() => null);
+    const gzPath = `${path}.gz`;
+    const gzSt = st ? null : await stat(gzPath).catch(() => null);
+    const effective = st ?? gzSt;
+    if (!effective) return [];
+
+    const cached = lineCache.get(name);
+    if (cached && cached.mtimeMs === effective.mtimeMs && cached.size === effective.size) {
+      return cached.lines;
+    }
+
+    const text = await readDay(name);
+    const lines: Line[] = [];
+    for (const raw of text.split('\n')) {
+      if (!raw) continue;
+      try {
+        lines.push(JSON.parse(raw) as Line);
+      } catch {
+        continue;
+      }
+    }
+    lineCache.set(name, { lines, mtimeMs: effective.mtimeMs, size: effective.size });
+    return lines;
   }
 
   return {
@@ -310,9 +365,16 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
       }
       dailyBytes.set(deviceId, { day, bytes: soFar + bytes });
       await appendFile(join(dir, fileFor(now)), text);
+      // New data invalidates every cached summary and every cached day line.
+      invalidateCaches();
     },
 
     async summary(days, app, now) {
+      // Serve a fresh-enough cached result without touching disk (docs/BACKEND_UPLOAD_STREAMING.md §2).
+      const cacheKey = `${days}|${app ?? ''}`;
+      const cached = summaryCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) return cached.result;
+
       const files = new Set<string>();
       for (let i = 0; i < days; i++) files.add(fileFor(now - i * DAY_MS));
       const since = now - days * DAY_MS;
@@ -337,16 +399,9 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
 
       const lines: Line[] = [];
       for (const f of [...files].sort()) {
-        const text = await readDay(f);
-        for (const raw of text.split('\n')) {
-          if (!raw) continue;
-          try {
-            const l = JSON.parse(raw) as Line;
-            if (l.dev) typeOf.set(l.d, l.dev);
-            lines.push(l);
-          } catch {
-            continue;
-          }
+        for (const l of await readDayLines(f)) {
+          if (l.dev) typeOf.set(l.d, l.dev);
+          lines.push(l);
         }
       }
       // Phone time order per phone, so the repeat window works across batches.
@@ -484,7 +539,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
         }))
         .sort((x, y) => y.detections - x.detections || x.device.localeCompare(y.device));
 
-      return {
+      const result: Summary = {
         days,
         devices: devices.size,
         frames,
@@ -505,6 +560,8 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
         appsSeen: [...appsSeen].sort(),
         lastSeenByType: Object.fromEntries([...lastSeenByType.entries()].sort(([x], [y]) => x.localeCompare(y))),
       };
+      summaryCache.set(cacheKey, { result, expiresAt: now + SUMMARY_CACHE_TTL_MS });
+      return result;
     },
 
     async lastWrite() {

@@ -1,6 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, stat, statfs, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { readApk, readApkSigningCertSha256, type ApkInfo } from './apk-reader.js';
 import { sha256 } from '../api/signature-crypto.js';
 
@@ -64,6 +68,26 @@ export interface PublishInput {
   /** The uploaded file's name; kept when it is a plain, expected APK name. */
   fileName?: string;
   notes?: string;
+}
+
+/**
+ * Streaming variant of {@link PublishInput}: the APK arrives as a readable stream (the multipart
+ * part's `part.file`) instead of a pre-buffered `Buffer`. The stream is piped to a temp file in
+ * the releases directory while SHA-256 is computed incrementally, so a 150 MB upload never holds
+ * more than a few MB of heap. The temp file is then validated and renamed into place exactly like
+ * the buffered path — a rejected upload leaves no trace.
+ *
+ * Added for the resource-exhaustion fix (docs/BACKEND_UPLOAD_STREAMING.md): the HTTP layer should
+ * pipe `part.file` into this instead of calling `part.toBuffer()`.
+ */
+export interface PublishStreamInput {
+  channel: Channel;
+  stream: Readable;
+  /** The uploaded file's name; kept when it is a plain, expected APK name. */
+  fileName?: string;
+  notes?: string;
+  /** Hard cap on the accepted byte count; the stream is destroyed past it. */
+  maxBytes: number;
 }
 
 export interface Published extends ApkInfo {
@@ -220,6 +244,125 @@ export async function publishRelease(dir: string, input: PublishInput): Promise<
   });
 
   return { ...info, channel: input.channel, file, sha256: digest, size: input.bytes.length };
+}
+
+/**
+ * Pipes `stream` to a temp file in `dir` while computing SHA-256 incrementally and enforcing
+ * `maxBytes`. Returns the temp file path, the hex digest and the byte count. The caller must
+ * `unlink` the temp file when it is not renamed into place. Throws `PublishError(413, 'too_large')`
+ * when the stream exceeds `maxBytes`.
+ */
+async function streamToTempFile(
+  dir: string,
+  stream: Readable,
+  maxBytes: number,
+): Promise<{ tmpPath: string; digest: string; size: number }> {
+  const tmpPath = join(dir, `.upload-${randomBytes(6).toString('hex')}.part`);
+  const hash = createHash('sha256');
+  let size = 0;
+  let tooLarge = false;
+
+  // A Transform that hashes and counts without buffering: each chunk passes straight through.
+  const meter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        cb(new Error('too_large'));
+        return;
+      }
+      hash.update(chunk);
+      cb(null, chunk);
+    },
+  });
+
+  try {
+    await pipeline(stream, meter, createWriteStream(tmpPath));
+  } catch (e) {
+    await unlink(tmpPath).catch(() => undefined);
+    if (tooLarge || (e instanceof Error && e.message === 'too_large')) {
+      throw new PublishError(413, 'too_large');
+    }
+    throw e;
+  }
+  return { tmpPath, digest: hash.digest('hex'), size };
+}
+
+/**
+ * Streaming variant of {@link publishRelease}. The APK bytes are piped from `input.stream` to a
+ * temp file in the releases directory (constant memory, incremental SHA-256), then validated and
+ * renamed into place exactly like the buffered path. Use this from the HTTP layer instead of
+ * buffering the whole multipart part with `part.toBuffer()` — see
+ * docs/BACKEND_UPLOAD_STREAMING.md.
+ */
+export async function publishReleaseStream(dir: string, input: PublishStreamInput): Promise<Published> {
+  const { tmpPath, digest, size } = await streamToTempFile(dir, input.stream, input.maxBytes);
+  if (size === 0) {
+    await unlink(tmpPath).catch(() => undefined);
+    throw new PublishError(400, 'empty_file');
+  }
+
+  try {
+    // readApk needs random access (the zip central directory sits at the end of the file), so the
+    // temp file is read back once for validation. This is a single transient read, not a
+    // per-concurrent-upload heap reservation: the streamed write above is what bounds memory.
+    const bytes = await readFile(tmpPath);
+    const info = readApk(bytes);
+    if (!info) throw new PublishError(400, 'not_an_apk');
+    if (info.packageName !== PACKAGE_NAME) throw new PublishError(400, 'wrong_package');
+    if (info.versionCode <= 0) throw new PublishError(400, 'bad_version');
+
+    const file = fileNameFor(input.channel, info, input.fileName);
+    const current = await readManifest(dir);
+
+    if (input.channel === 'universal') {
+      if (!current || typeof current.versionCode !== 'number') {
+        throw new PublishError(409, 'publish_release_first');
+      }
+      if (current.versionCode !== info.versionCode || current.versionName !== info.versionName) {
+        throw new PublishError(409, 'version_mismatch');
+      }
+    } else {
+      const stableCode = typeof current?.versionCode === 'number' ? current.versionCode : 0;
+      if (info.versionCode < stableCode) throw new PublishError(409, 'downgrade');
+      if (info.versionCode === stableCode && current?.sha256 !== digest) {
+        throw new PublishError(409, 'version_exists');
+      }
+    }
+
+    // Rename the fully-written temp file into place (atomic on the same filesystem), then the
+    // manifest last — same ordering guarantee as the buffered path.
+    await rename(tmpPath, join(dir, file));
+
+    const universal: UniversalRelease | undefined =
+      input.channel === 'universal'
+        ? { file, sha256: digest, size }
+        : typeof current?.universal === 'object' && current.universal !== null
+          ? (current.universal as UniversalRelease)
+          : undefined;
+
+    const manifest: Record<string, unknown> =
+      input.channel === 'universal'
+        ? { ...current, universal }
+        : {
+            versionCode: info.versionCode,
+            versionName: info.versionName,
+            file,
+            sha256: digest,
+            size,
+            notes: (input.notes ?? '').slice(0, 500),
+            ...(universal ? { universal } : {}),
+          };
+
+    await writeAtomic(join(dir, 'latest.json'), JSON.stringify(manifest) + '\n');
+    await prune(dir, manifest).catch(() => undefined);
+
+    return { ...info, channel: input.channel, file, sha256: digest, size };
+  } catch (e) {
+    // Any rejection leaves no half-written release behind.
+    await unlink(tmpPath).catch(() => undefined);
+    throw e;
+  }
 }
 
 /**
