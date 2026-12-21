@@ -1,4 +1,17 @@
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
+import type {
+  BackupRow,
+  DeviceRow,
+  DispatchedUnitRow,
+  DispatcherChatRow,
+  DispatcherIncidentRow,
+  DispatcherIncidentStatus,
+  MemberRow,
+  MessageRow,
+  PairingRow,
+  PinLockRow,
+  Store,
+  WitnessReportRow,
+} from './store-interface.js';
 
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {
@@ -13,6 +26,11 @@ export class MemoryStore implements Store {
   private accounts = new Set<string>();
   private accountOfDevice = new Map<string, string>();
   private backupRows: BackupRow[] = [];
+  // Dispatcher system (demo)
+  private dispatcherIncidents = new Map<string, DispatcherIncidentRow>();
+  private witnessReports = new Map<string, WitnessReportRow>();
+  private dispatcherChatRows: DispatcherChatRow[] = [];
+  private dispatchedUnits = new Map<string, DispatchedUnitRow>();
 
   async getDevice(id: string) {
     return this.devices.get(id) ?? null;
@@ -164,4 +182,68 @@ export class MemoryStore implements Store {
 
   async ping() {}
   async close() {}
+
+  // --- Dispatcher system (demo) ---
+
+  async insertDispatcherIncident(row: DispatcherIncidentRow) {
+    this.dispatcherIncidents.set(row.id, { ...row });
+  }
+  async getDispatcherIncident(id: string) {
+    const r = this.dispatcherIncidents.get(id);
+    return r ? { ...r } : null;
+  }
+  async listDispatcherIncidents(status?: DispatcherIncidentStatus) {
+    const all = [...this.dispatcherIncidents.values()].map((r) => ({ ...r }));
+    if (status) return all.filter((r) => r.status === status);
+    return all;
+  }
+  async updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>) {
+    const r = this.dispatcherIncidents.get(id);
+    if (r) Object.assign(r, patch);
+  }
+
+  async insertWitnessReport(row: WitnessReportRow) {
+    this.witnessReports.set(row.id, { ...row });
+  }
+  async getWitnessReport(id: string) {
+    const r = this.witnessReports.get(id);
+    return r ? { ...r } : null;
+  }
+  async listWitnessReports(incidentId?: string) {
+    const all = [...this.witnessReports.values()].map((r) => ({ ...r }));
+    if (incidentId) return all.filter((r) => r.incidentId === incidentId);
+    return all;
+  }
+
+  async insertDispatcherChat(row: DispatcherChatRow) {
+    this.dispatcherChatRows.push({ ...row });
+  }
+  async listDispatcherChat(incidentId: string) {
+    return this.dispatcherChatRows.filter((r) => r.incidentId === incidentId).map((r) => ({ ...r }));
+  }
+  async listWitnessChat(reportId: string) {
+    return this.dispatcherChatRows.filter((r) => r.reportId === reportId).map((r) => ({ ...r }));
+  }
+
+  async insertDispatchedUnit(row: DispatchedUnitRow) {
+    this.dispatchedUnits.set(row.id, { ...row });
+  }
+  async getDispatchedUnit(id: string) {
+    const r = this.dispatchedUnits.get(id);
+    return r ? { ...r } : null;
+  }
+  async listDispatchedUnits(incidentId?: string) {
+    const all = [...this.dispatchedUnits.values()].map((r) => ({ ...r }));
+    if (incidentId) return all.filter((r) => r.incidentId === incidentId);
+    return all;
+  }
+  async listActiveDispatchedUnits() {
+    return [...this.dispatchedUnits.values()]
+      .filter((r) => r.status !== 'returned')
+      .map((r) => ({ ...r }));
+  }
+  async updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>) {
+    const r = this.dispatchedUnits.get(id);
+    if (r) Object.assign(r, patch);
+  }
 }

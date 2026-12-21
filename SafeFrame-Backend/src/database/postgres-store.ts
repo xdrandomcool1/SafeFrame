@@ -2,7 +2,20 @@ import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
+import type {
+  BackupRow,
+  DeviceRow,
+  DispatchedUnitRow,
+  DispatcherChatRow,
+  DispatcherIncidentRow,
+  DispatcherIncidentStatus,
+  MemberRow,
+  MessageRow,
+  PairingRow,
+  PinLockRow,
+  Store,
+  WitnessReportRow,
+} from './store-interface.js';
 
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
@@ -171,6 +184,78 @@ export class PgStore implements Store {
   }
   async close() {
     await this.client.end({ timeout: 5 });
+  }
+
+  // --- Dispatcher system (demo) ---
+
+  async insertDispatcherIncident(row: DispatcherIncidentRow) {
+    await this.db.insert(s.dispatcherIncidents).values(row).onConflictDoNothing();
+  }
+  async getDispatcherIncident(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherIncidents).where(eq(s.dispatcherIncidents.id, id));
+    return (row as DispatcherIncidentRow | undefined) ?? null;
+  }
+  async listDispatcherIncidents(status?: DispatcherIncidentStatus) {
+    const q = this.db.select().from(s.dispatcherIncidents).orderBy(asc(s.dispatcherIncidents.createdAt));
+    if (status) return (await q.where(eq(s.dispatcherIncidents.status, status))) as DispatcherIncidentRow[];
+    return (await q) as DispatcherIncidentRow[];
+  }
+  async updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>) {
+    await this.db.update(s.dispatcherIncidents).set(patch).where(eq(s.dispatcherIncidents.id, id));
+  }
+
+  async insertWitnessReport(row: WitnessReportRow) {
+    await this.db.insert(s.witnessReports).values(row).onConflictDoNothing();
+  }
+  async getWitnessReport(id: string) {
+    const [row] = await this.db.select().from(s.witnessReports).where(eq(s.witnessReports.id, id));
+    return (row as WitnessReportRow | undefined) ?? null;
+  }
+  async listWitnessReports(incidentId?: string) {
+    const q = this.db.select().from(s.witnessReports).orderBy(asc(s.witnessReports.createdAt));
+    if (incidentId) return (await q.where(eq(s.witnessReports.incidentId, incidentId))) as WitnessReportRow[];
+    return (await q) as WitnessReportRow[];
+  }
+
+  async insertDispatcherChat(row: DispatcherChatRow) {
+    await this.db.insert(s.dispatcherChat).values(row).onConflictDoNothing();
+  }
+  async listDispatcherChat(incidentId: string) {
+    return (await this.db
+      .select()
+      .from(s.dispatcherChat)
+      .where(eq(s.dispatcherChat.incidentId, incidentId))
+      .orderBy(asc(s.dispatcherChat.createdAt))) as DispatcherChatRow[];
+  }
+  async listWitnessChat(reportId: string) {
+    return (await this.db
+      .select()
+      .from(s.dispatcherChat)
+      .where(eq(s.dispatcherChat.reportId, reportId))
+      .orderBy(asc(s.dispatcherChat.createdAt))) as DispatcherChatRow[];
+  }
+
+  async insertDispatchedUnit(row: DispatchedUnitRow) {
+    await this.db.insert(s.dispatchedUnits).values(row).onConflictDoNothing();
+  }
+  async getDispatchedUnit(id: string) {
+    const [row] = await this.db.select().from(s.dispatchedUnits).where(eq(s.dispatchedUnits.id, id));
+    return (row as DispatchedUnitRow | undefined) ?? null;
+  }
+  async listDispatchedUnits(incidentId?: string) {
+    const q = this.db.select().from(s.dispatchedUnits).orderBy(asc(s.dispatchedUnits.createdAt));
+    if (incidentId) return (await q.where(eq(s.dispatchedUnits.incidentId, incidentId))) as DispatchedUnitRow[];
+    return (await q) as DispatchedUnitRow[];
+  }
+  async listActiveDispatchedUnits() {
+    return (await this.db
+      .select()
+      .from(s.dispatchedUnits)
+      .where(ne(s.dispatchedUnits.status, 'returned'))
+      .orderBy(asc(s.dispatchedUnits.createdAt))) as DispatchedUnitRow[];
+  }
+  async updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>) {
+    await this.db.update(s.dispatchedUnits).set(patch).where(eq(s.dispatchedUnits.id, id));
   }
 }
 

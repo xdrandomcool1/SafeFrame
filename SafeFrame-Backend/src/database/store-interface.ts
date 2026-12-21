@@ -85,6 +85,63 @@ export interface BackupRow {
   updatedAt: number;
 }
 
+// --- Dispatcher system (demo competition: SOS map, witness reports, chat, simulated units) ---
+// These tables are separate from the E2E wire protocol. The relay never sees plaintext family
+// messages; dispatcher incidents are reported through their own endpoint for the demo.
+
+export type DispatcherIncidentStatus = 'active' | 'resolved';
+
+export interface DispatcherIncidentRow {
+  id: string;
+  familyId: string;
+  childName: string;
+  lat: number;
+  lon: number;
+  accuracy: number | null;
+  severity: string;
+  status: DispatcherIncidentStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WitnessReportRow {
+  id: string;
+  incidentId: string | null;
+  lat: number;
+  lon: number;
+  description: string | null;
+  photoPath: string;
+  photoMime: string;
+  createdAt: number;
+}
+
+export type ChatSenderType = 'dispatcher' | 'witness';
+
+export interface DispatcherChatRow {
+  id: string;
+  incidentId: string | null;
+  reportId: string | null;
+  senderType: ChatSenderType;
+  senderName: string;
+  message: string;
+  createdAt: number;
+}
+
+export type DispatchedUnitType = 'police' | 'ambulance';
+export type DispatchedUnitStatus = 'dispatched' | 'on_scene' | 'returned';
+
+export interface DispatchedUnitRow {
+  id: string;
+  incidentId: string;
+  unitType: DispatchedUnitType;
+  unitCount: number;
+  status: DispatchedUnitStatus;
+  lat: number | null;
+  lon: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Store {
   getDevice(id: string): Promise<DeviceRow | null>;
   insertDevice(row: DeviceRow): Promise<void>;
@@ -138,4 +195,25 @@ export interface Store {
   /** Relay 1.7.0 (`GET /ready`): throws when the database cannot be reached. */
   ping(): Promise<void>;
   close(): Promise<void>;
+
+  // --- Dispatcher system (demo) ---
+
+  insertDispatcherIncident(row: DispatcherIncidentRow): Promise<void>;
+  getDispatcherIncident(id: string): Promise<DispatcherIncidentRow | null>;
+  listDispatcherIncidents(status?: DispatcherIncidentStatus): Promise<DispatcherIncidentRow[]>;
+  updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>): Promise<void>;
+
+  insertWitnessReport(row: WitnessReportRow): Promise<void>;
+  getWitnessReport(id: string): Promise<WitnessReportRow | null>;
+  listWitnessReports(incidentId?: string): Promise<WitnessReportRow[]>;
+
+  insertDispatcherChat(row: DispatcherChatRow): Promise<void>;
+  listDispatcherChat(incidentId: string): Promise<DispatcherChatRow[]>;
+  listWitnessChat(reportId: string): Promise<DispatcherChatRow[]>;
+
+  insertDispatchedUnit(row: DispatchedUnitRow): Promise<void>;
+  getDispatchedUnit(id: string): Promise<DispatchedUnitRow | null>;
+  listDispatchedUnits(incidentId?: string): Promise<DispatchedUnitRow[]>;
+  listActiveDispatchedUnits(): Promise<DispatchedUnitRow[]>;
+  updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>): Promise<void>;
 }
