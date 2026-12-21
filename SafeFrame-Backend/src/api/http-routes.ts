@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-s
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
 import type { DeviceRow, Role, Store } from '../database/store-interface.js';
 
-export const VERSION = '1.19.1';
+export const VERSION = '1.19.2';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -56,6 +56,14 @@ export const LIMITS = {
   pinLockoutMaxMs: 24 * 3600_000,
   /** 1.14.0: families (= children) one parent device may be in (docs/PAIRING_PROTOCOL.md §3). */
   familiesPerParent: 8,
+  /** 1.19.2: anonymous device registrations per IP per minute (a keypair is free, an IP is not). */
+  deviceRegistrationsPerMinute: 10,
+  /**
+   * 1.19.2: the pre-auth per-IP safety net per minute. It runs before authentication, so it can
+   * only key by IP; it sits far above one device's quota so phones sharing one router or carrier
+   * IP (CGNAT) never merge their budgets. The per-device quota is enforced after auth in auth().
+   */
+  ipFloodPerMinute: 5000,
 };
 
 /** 1.11.0: how long the n-th exhausted session (1-based) locks the child device out. */
@@ -107,6 +115,18 @@ export function requestIdFrom(header: unknown): string {
 }
 
 /**
+ * 1.19.2: the Content-Security-Policy of the /admin pages (the telemetry and demo pages have had
+ * one since 1.12.0/1.17.0). The inline script of web/admin.html is pinned by its SHA-256 —
+ * test/relay-1.19.2.test.ts recomputes the hash from the file, so editing the script fails the
+ * test until the hash here is updated. Style attributes need 'unsafe-inline' (hashes do not cover
+ * them); scripts get no 'unsafe-inline' at all. connect-src 'self' is the fetch/XHR upload.
+ */
+const ADMIN_CSP =
+  "default-src 'none'; script-src 'sha256-C67F39zecyG005JQ0BTB/y0yUiag2s9KCXKtt7S+jas='; " +
+  "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
+  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
  * `/admin` on a relay without SAFEFRAME_ADMIN_TOKEN. A page, not a JSON error: whoever followed the
  * link is a person, and the reason is a configuration choice, not a fault.
  */
@@ -133,9 +153,17 @@ export interface AppDeps {
   push: PushSender;
   now?: () => number;
   logger?: boolean;
+  /**
+   * 1.19.2: trusted proxies for the client IP. Default `false`: X-Forwarded-For is never followed,
+   * so `req.ip` is the socket address. Never `true` — that takes the leftmost X-Forwarded-For
+   * entry, which the client forges (refused in server-config too). The pre-auth limiters key by
+   * cf-connecting-ip else req.ip (clientKey), so the tunnel deployment needs no proxy trust.
+   */
   trustProxy?: boolean;
-  /** Per-device/IP requests per minute. */
+  /** Per-device requests per minute, counted only after authentication (1.19.2). */
   rateLimitPerMinute?: number;
+  /** 1.19.2: `POST /devices` per client per minute (LIMITS.deviceRegistrationsPerMinute when unset). */
+  deviceRegistrationsPerMinute?: number;
   /** 1.8.0: `POST /debug/detections` per device per minute (its own budget, 12 when unset). */
   detectionsRatePerMinute?: number;
   /** Verifies Google ID tokens; absent = sign-in is off (`/accounts/*` answer 404). */
@@ -223,7 +251,11 @@ const envelopeSchema = z
     sender: z.string().length(22),
     ts: z.number().int().nonnegative(),
     nonce: z.string().regex(/^[A-Za-z0-9_-]{16}$/, '12-byte nonce'),
-    ct: z.string().regex(/^[A-Za-z0-9_-]+$/),
+    // 1.19.2: an explicit length bound on the ciphertext, at the envelope cap. It cannot reject a
+    // body the raw-byte cap below already accepts (ct is part of that body, minus the JSON
+    // overhead); it is schema-level defense in depth, and the raw check runs first so an over-cap
+    // body always gets the 413 + limit answer, never a 400 from here.
+    ct: z.string().regex(/^[A-Za-z0-9_-]+$/).max(LIMITS.envelopeBytes),
   })
   .strict();
 
@@ -258,7 +290,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const startedAt = now();
   const app = Fastify({
     bodyLimit: LIMITS.bodyBytes,
-    trustProxy: deps.trustProxy ?? true,
+    // 1.19.2: never `true` — with it Fastify takes the leftmost X-Forwarded-For entry, the one the
+    // client forges. The default false ignores X-Forwarded-For entirely (req.ip = socket address);
+    // the limiters key by cf-connecting-ip else req.ip (clientKey).
+    trustProxy: deps.trustProxy ?? false,
     // 1.7.0: one id per request, echoed back, so a phone's error can be found in the log.
     genReqId: (req) => requestIdFrom(req.headers['x-request-id']),
     // Structured logs without bodies, headers or push tokens.
@@ -372,13 +407,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
+  /**
+   * Who a request belongs to for the pre-auth limiters and the failed-login counters: the address
+   * Cloudflare saw (`cf-connecting-ip`, which the tunnel overwrites on every proxied request, so
+   * a visitor cannot set it through Cloudflare), else `req.ip`. With the default `trustProxy:
+   * false` that is the socket address; `req.ip` only follows X-Forwarded-For when the operator
+   * configured trusted proxies — never with `trustProxy: true`, which takes the leftmost,
+   * client-forged entry (the 1.19.1 bypass). Route-level rate limits inherit this keyGenerator.
+   */
+  const clientKey = (req: FastifyRequest) => {
+    const cf = req.headers['cf-connecting-ip'];
+    return typeof cf === 'string' && cf ? `cf:${cf}` : `ip:${req.ip}`;
+  };
+
+  // 1.19.2: the global limiter is a per-client flood net only. It runs before authentication, so
+  // its key can never be the device — the old keyGenerator trusted the x-sf-device header, and
+  // anyone could rotate random 22-character ids for a fresh quota. The key is the address
+  // Cloudflare saw, else the socket's (clientKey below); the per-device quota is enforced after
+  // the signature verifies, in auth(), keyed by the authenticated device row.
   await app.register(rateLimit, {
-    max: deps.rateLimitPerMinute ?? 240,
+    max: Math.max(deps.rateLimitPerMinute ?? 240, LIMITS.ipFloodPerMinute),
     timeWindow: '1 minute',
-    keyGenerator: (req) => {
-      const device = req.headers['x-sf-device'];
-      return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
-    },
+    keyGenerator: (req) => clientKey(req),
   });
 
   // The website (relay 1.9.0): a static download page and the operator's upload page. Served from
@@ -427,11 +477,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!telemetryHosts.has(hostOf(req.headers.host))) return 'not_found';
     return visitorScheme(req.headers) === 'https' ? 'ok' : 'https_required';
   }
-  /** Who a failed login belongs to: the address Cloudflare saw, else the socket's (never X-Forwarded-For). */
-  const clientKey = (req: FastifyRequest) => {
-    const cf = req.headers['cf-connecting-ip'];
-    return typeof cf === 'string' && cf ? `cf:${cf}` : `ip:${req.socket.remoteAddress ?? 'unknown'}`;
-  };
   function telemetryHeaders(req: FastifyRequest, reply: FastifyReply) {
     reply.header('cache-control', 'no-store');
     reply.header('x-robots-tag', 'noindex, nofollow');
@@ -478,6 +523,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.sendFile('demo.html');
   });
   app.get('/admin', async (req, reply) => {
+    // 1.19.2: the admin pages carry a CSP like the telemetry and demo pages (ADMIN_CSP above).
+    reply.header('content-security-policy', ADMIN_CSP);
     // A relay without a token has no upload page: saying so is friendlier than a broken form.
     if (!deps.adminToken) return reply.code(404).type('text/html; charset=utf-8').send(adminDisabledPage());
     return reply.sendFile('admin.html');
@@ -504,8 +551,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         deviceId = (await auth(req)).id;
       } catch (e) {
         // A phone whose clock is off re-signs with the server time (RelayApi); anything else
-        // (unknown device, bad signature) is simply treated as unsigned.
-        if (e instanceof HttpError && e.code === 'stale') throw e;
+        // (unknown device, bad signature) is simply treated as unsigned. A 429 is a 429, though:
+        // it must reach the phone, not be swallowed into "unsigned".
+        if (e instanceof HttpError && (e.code === 'stale' || e.code === 'rate_limited')) throw e;
       }
     }
     const [release, version] = await Promise.all([deps.releases?.releaseFor(deviceId), deps.releases?.version()]);
@@ -752,7 +800,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   );
 
-  app.get('/admin/releases', async (req) => {
+  app.get('/admin/releases', async (req, reply) => {
+    reply.header('content-security-policy', ADMIN_CSP);
     await requireAdmin(req);
     const dir = deps.releases?.dir;
     return { admin: true, current: dir ? await describeReleases(dir) : null };
@@ -766,6 +815,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       config: { rateLimit: { max: 6, timeWindow: '1 minute', groupId: 'admin' } },
     },
     async (req, reply) => {
+      reply.header('content-security-policy', ADMIN_CSP);
       await requireAdmin(req);
       const dir = deps.releases?.dir;
       if (!dir) throw new HttpError(404, 'no_release');
@@ -840,11 +890,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return deviceId;
   }
 
+  /**
+   * 1.19.2: the per-device request quota, counted only after the signature verified. The key is
+   * the authenticated device row's id — never the x-sf-device header, which is read before auth
+   * and can be rotated for a fresh bucket (the bypass this fixes). A fixed one-minute window per
+   * device; the map is swept when it grows, so a flood of device ids cannot grow it without bound.
+   */
+  const deviceWindows = new Map<string, { start: number; count: number }>();
+  function checkDeviceQuota(deviceId: string) {
+    const max = deps.rateLimitPerMinute ?? 240;
+    const t = now();
+    let w = deviceWindows.get(deviceId);
+    if (!w || t - w.start >= 60_000) {
+      w = { start: t, count: 0 };
+      deviceWindows.set(deviceId, w);
+    }
+    w.count += 1;
+    if (w.count > max) throw new HttpError(429, 'rate_limited');
+    if (deviceWindows.size > 10_000) {
+      for (const [id, e] of deviceWindows) if (t - e.start >= 60_000) deviceWindows.delete(id);
+    }
+  }
+
   async function auth(req: FastifyRequest): Promise<DeviceRow> {
     const id = req.headers['x-sf-device'];
     const device = typeof id === 'string' ? await store.getDevice(id) : null;
     if (!device) throw new HttpError(401, 'unknown_device');
     await checkSignature(req, device.ed25519Public);
+    checkDeviceQuota(device.id);
     return device;
   }
 
@@ -945,13 +1018,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         rateLimit: {
           max: deps.detectionsRatePerMinute ?? LIMITS.detectionsPerMinute,
           timeWindow: '1 minute',
-          // Keyed like the global limiter but in its own bucket (groupId), so the two counters
-          // cannot consume each other.
+          // Its own bucket (groupId), so the two counters cannot consume each other. Keyed by
+          // clientKey like the global net (1.19.2: the x-sf-device header is client-forged); the
+          // device itself is metered after auth in auth().
           groupId: 'detections',
-          keyGenerator: (req: FastifyRequest) => {
-            const device = req.headers['x-sf-device'];
-            return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
-          },
         },
       },
     },
@@ -991,35 +1061,44 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   // --- devices ---
-  app.post('/devices', async (req, reply) => {
-    const body = parse(
-      z.object({
-        ed25519Public: b64uKey,
-        x25519Public: b64uKey,
-        platform: z.enum(['ios', 'android']),
-        pushToken: z.string().max(512).optional(),
-      }),
-      req.body,
-    );
-    const id = deviceIdFor(b64u.decode(body.ed25519Public));
-    if (req.headers['x-sf-device'] !== id) throw new HttpError(400, 'device_id_mismatch');
-    await checkSignature(req, body.ed25519Public); // proof of possession
-    const existing = await store.getDevice(id);
-    if (existing) {
-      if (existing.x25519Public !== body.x25519Public) throw new HttpError(409, 'key_mismatch');
-      if (body.pushToken !== undefined) await store.setPushToken(id, body.pushToken);
-      return reply.status(200).send({ deviceId: id });
-    }
-    await store.insertDevice({
-      id,
-      ed25519Public: body.ed25519Public,
-      x25519Public: body.x25519Public,
-      platform: body.platform,
-      pushToken: body.pushToken ?? null,
-      createdAt: now(),
-    });
-    return reply.status(201).send({ deviceId: id });
-  });
+  // 1.19.2: registration is open by design (proof of possession only), so the anonymous-DoS guard
+  // is a strict per-client limit: keypairs are free, addresses are not. The key is clientKey
+  // (inherited), never the x-sf-device header.
+  app.post(
+    '/devices',
+    { config: { rateLimit: { max: deps.deviceRegistrationsPerMinute ?? LIMITS.deviceRegistrationsPerMinute, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const body = parse(
+        z.object({
+          ed25519Public: b64uKey,
+          x25519Public: b64uKey,
+          platform: z.enum(['ios', 'android']),
+          pushToken: z.string().max(512).optional(),
+        }),
+        req.body,
+      );
+      const id = deviceIdFor(b64u.decode(body.ed25519Public));
+      if (req.headers['x-sf-device'] !== id) throw new HttpError(400, 'device_id_mismatch');
+      await checkSignature(req, body.ed25519Public); // proof of possession
+      // The signature verified, so the id is authenticated now: the per-device quota applies too.
+      checkDeviceQuota(id);
+      const existing = await store.getDevice(id);
+      if (existing) {
+        if (existing.x25519Public !== body.x25519Public) throw new HttpError(409, 'key_mismatch');
+        if (body.pushToken !== undefined) await store.setPushToken(id, body.pushToken);
+        return reply.status(200).send({ deviceId: id });
+      }
+      await store.insertDevice({
+        id,
+        ed25519Public: body.ed25519Public,
+        x25519Public: body.x25519Public,
+        platform: body.platform,
+        pushToken: body.pushToken ?? null,
+        createdAt: now(),
+      });
+      return reply.status(201).send({ deviceId: id });
+    },
+  );
 
   app.put<{ Params: { id: string } }>('/devices/:id/push-token', async (req, reply) => {
     const device = await auth(req);
@@ -1229,15 +1308,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     if (createFamily) {
       await store.createFamily(familyId, now());
+      // A brand-new family has no messages, so its newest cursor is 0 (1.19.2 join rule).
       await store.addMember({ familyId, deviceId: parent.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
     }
-    await store.updatePairing(p.sid, {
+    // 1.19.2: the claim is atomic — the status='open' guard lives in the UPDATE itself, so two
+    // parallel claims cannot both succeed (the check-then-act race this fixes). The loser gets
+    // 409 and, if it had created a family for this claim, that membership is undone again.
+    const claimed = await store.claimPairing(p.sid, {
       status: 'claimed',
       parentDeviceId: parent.id,
       familyId,
       wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
       pinConfirm: pinChecked ? body.pinConfirm! : null,
     });
+    if (!claimed) {
+      if (createFamily) await store.removeMember(familyId, parent.id);
+      throw new HttpError(409, 'already_claimed');
+    }
     if (pinChecked) await store.clearPinLock(p.childDeviceId);
     const child = await store.getDevice(p.childDeviceId);
     pairings.inc({ step: 'claim', result: 'ok' });
@@ -1280,8 +1367,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const childSupplies = p.wrappedKeyFromParent == null;
     if (childSupplies && !body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
     const t = now();
-    await store.addMember({ familyId: p.familyId, deviceId: child.id, role: 'CHILD', ackCursor: 0, joinedAt: t });
-    await store.addMember({ familyId: p.familyId, deviceId: p.parentDeviceId, role: 'PARENT', ackCursor: 0, joinedAt: t });
+    // 1.19.2: a joining member starts at the family's newest cursor, not 0 — the mailbox's
+    // history from before it joined is not its to download (the fetch clamps to this cursor).
+    const joinedAtCursor = await store.maxCursor(p.familyId);
+    await store.addMember({ familyId: p.familyId, deviceId: child.id, role: 'CHILD', ackCursor: joinedAtCursor, joinedAt: t });
+    await store.addMember({ familyId: p.familyId, deviceId: p.parentDeviceId, role: 'PARENT', ackCursor: joinedAtCursor, joinedAt: t });
     // Single use: once confirmed it can never be claimed or confirmed again; the row only
     // lingers (until its 10-minute TTL) so the parent can fetch a child-supplied key.
     await store.updatePairing(p.sid, { status: 'confirmed', wrappedKeyFromChild: body.wrappedFamilyKey ?? null });
@@ -1315,17 +1405,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/families/:id/messages', async (req, reply) => {
     const device = await auth(req);
     const { members } = await requireMember(req.params.id, device.id);
+    // 1.19.2: the cap is measured on the raw request body in bytes, not on the re-serialized
+    // JSON — stringify normalizes (whitespace, escapes, key order), so an over-cap body could
+    // shrink under the limit. Checked before the schema parse so an over-cap body always gets
+    // this 413 + limit answer. The JSON parser keeps the raw bytes (the signature covers them);
+    // if they are somehow absent, Fastify's bodyLimit still bounds the request.
+    const rawBytes = req.rawBody?.length ?? 0;
+    if (rawBytes > LIMITS.envelopeBytes) {
+      // The size only (the body is encrypted), and the limit in the answer so a client can shrink
+      // what it sends instead of losing it.
+      req.log.info({ bytes: rawBytes, limit: LIMITS.envelopeBytes }, 'envelope too large');
+      throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
+    }
     const env = parse(envelopeSchema, req.body);
     if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
     // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
     if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
     const envelopeJson = JSON.stringify(env);
-    if (envelopeJson.length > LIMITS.envelopeBytes) {
-      // 1.19.1: the size only (the body is encrypted), and the limit in the answer so a client can
-      // shrink what it sends instead of losing it.
-      req.log.info({ bytes: envelopeJson.length, limit: LIMITS.envelopeBytes }, 'envelope too large');
-      throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
-    }
 
     const cursor = await store.insertMessage({
       id: env.id,
@@ -1356,7 +1452,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/families/:id/messages',
     async (req) => {
       const device = await auth(req);
-      await requireMember(req.params.id, device.id);
+      const { me } = await requireMember(req.params.id, device.id);
       const q = parse(
         z.object({
           since: z.coerce.number().int().nonnegative().default(0),
@@ -1364,10 +1460,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }),
         req.query,
       );
-      const rows = await store.messagesSince(req.params.id, device.id, q.since, q.limit);
+      // 1.19.2: never fetch below the member's own ack cursor. A phone that joined late starts at
+      // the family's cursor at join time (see confirm/restore), so the mailbox's history before
+      // it joined stays out of reach even for a client that asks since=0; and what it already
+      // acked is gone anyway (the purge deletes it once every recipient acked).
+      const since = Math.max(q.since, me.ackCursor);
+      const rows = await store.messagesSince(req.params.id, device.id, since, q.limit);
       return {
         messages: rows.map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
-        next: rows.at(-1)?.cursor ?? q.since,
+        next: rows.at(-1)?.cursor ?? since,
         // 1.7.0: a full page means there may be more; older apps ignore the field.
         more: rows.length === q.limit,
       };
@@ -1378,7 +1479,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const device = await auth(req);
     await requireMember(req.params.id, device.id);
     const body = parse(z.object({ cursor: z.number().int().nonnegative() }), req.body);
-    await store.setAckCursor(req.params.id, device.id, body.cursor);
+    // 1.19.2: clamp to the family's newest cursor. Acking beyond it would mark messages the
+    // client never saw as read, and the purge would then delete them unread for everyone.
+    const max = await store.maxCursor(req.params.id);
+    await store.setAckCursor(req.params.id, device.id, Math.min(body.cursor, max));
     return reply.status(204).send();
   });
 
@@ -1469,7 +1573,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     for (const m of members) {
       if (m.deviceId !== device.id && m.role === 'PARENT' && mine.has(m.deviceId)) await store.removeMember(body.familyId, m.deviceId);
     }
-    await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
+    // 1.19.2: the restored phone joins at the family's newest cursor, not 0 (same join rule as
+    // pairing confirm): the mailbox's earlier history is not downloaded onto the new phone.
+    const joinedAtCursor = await store.maxCursor(body.familyId);
+    await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: joinedAtCursor, joinedAt: now() });
     return reply.send({ familyId: body.familyId });
   });
 

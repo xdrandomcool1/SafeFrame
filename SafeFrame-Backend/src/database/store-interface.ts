@@ -107,10 +107,17 @@ export interface Store {
   /** Removes the member; deletes the family (and its mailbox) if it becomes empty. */
   removeMember(familyId: string, deviceId: string): Promise<void>;
   setAckCursor(familyId: string, deviceId: string, cursor: number): Promise<void>;
+  /** 1.19.2: the newest cursor in the family's mailbox (0 when empty); the ack and join clamps. */
+  maxCursor(familyId: string): Promise<number>;
 
   insertPairing(row: PairingRow): Promise<void>;
   getPairing(sid: string): Promise<PairingRow | null>;
   updatePairing(sid: string, patch: Partial<PairingRow>): Promise<void>;
+  /**
+   * 1.19.2: claims a session atomically — the patch applies only while the status is still
+   * 'open'. Returns false when another claim won the race (the route answers 409 already_claimed).
+   */
+  claimPairing(sid: string, patch: Partial<PairingRow>): Promise<boolean>;
   deletePairing(sid: string): Promise<void>;
 
   /** 1.11.0: the child device's wrong-PIN lockout, or null. */

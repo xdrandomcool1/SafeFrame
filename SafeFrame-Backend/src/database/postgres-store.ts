@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
@@ -73,6 +73,11 @@ export class PgStore implements Store {
       .set({ ackCursor: sql`GREATEST(${s.members.ackCursor}, ${cursor})` })
       .where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
   }
+  async maxCursor(familyId: string) {
+    // max() maps through the column's own decoder (bigint mode number), so this is a number.
+    const [row] = await this.db.select({ m: max(s.messages.cursor) }).from(s.messages).where(eq(s.messages.familyId, familyId));
+    return row?.m ?? 0;
+  }
 
   async insertPairing(row: PairingRow) {
     await this.db.insert(s.pairings).values(row);
@@ -83,6 +88,15 @@ export class PgStore implements Store {
   }
   async updatePairing(sid: string, patch: Partial<PairingRow>) {
     await this.db.update(s.pairings).set(patch).where(eq(s.pairings.sid, sid));
+  }
+  async claimPairing(sid: string, patch: Partial<PairingRow>) {
+    // The status guard lives in the UPDATE itself: two parallel claims cannot both match.
+    const rows = await this.db
+      .update(s.pairings)
+      .set(patch)
+      .where(and(eq(s.pairings.sid, sid), eq(s.pairings.status, 'open')))
+      .returning({ sid: s.pairings.sid });
+    return rows.length === 1;
   }
   async deletePairing(sid: string) {
     await this.db.delete(s.pairings).where(eq(s.pairings.sid, sid));

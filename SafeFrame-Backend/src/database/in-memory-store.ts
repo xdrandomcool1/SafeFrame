@@ -72,6 +72,11 @@ export class MemoryStore implements Store {
     const m = this.memberRows.find((r) => r.familyId === familyId && r.deviceId === deviceId);
     if (m) m.ackCursor = Math.max(m.ackCursor, cursor);
   }
+  async maxCursor(familyId: string) {
+    let max = 0;
+    for (const m of this.messages) if (m.familyId === familyId && m.cursor > max) max = m.cursor;
+    return max;
+  }
 
   async insertPairing(row: PairingRow) {
     this.pairings.set(row.sid, { ...row });
@@ -83,6 +88,12 @@ export class MemoryStore implements Store {
   async updatePairing(sid: string, patch: Partial<PairingRow>) {
     const p = this.pairings.get(sid);
     if (p) Object.assign(p, patch);
+  }
+  async claimPairing(sid: string, patch: Partial<PairingRow>) {
+    const p = this.pairings.get(sid);
+    if (!p || p.status !== 'open') return false;
+    Object.assign(p, patch);
+    return true;
   }
   async deletePairing(sid: string) {
     this.pairings.delete(sid);
