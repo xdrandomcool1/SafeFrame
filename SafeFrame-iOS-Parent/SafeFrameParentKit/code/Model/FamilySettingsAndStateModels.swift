@@ -360,6 +360,9 @@ public struct ParentState: Codable, Hashable, Sendable {
     public var dispatcherStatuses: [String: DispatcherStatusUpdate] = [:]
     /// 4.1.0 dispatcher demo: witness report alerts, newest first.
     public var witnessReports: [WitnessReportAlert] = []
+    /// 4.1.0 dispatcher demo (§11a): the dispatcher this iPhone invited into this family, if any.
+    /// Local only; erased with the family's state (local wipe, child removal).
+    public var dispatcherLink: DispatcherLink?
 
     public init() {}
 
@@ -377,7 +380,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         case protection, protectionPauseActive, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
         case childSettings, sent, childApplied, childCaps, sosFreeTextChildIds, sosFreeTextHeartbeatAt, childDevice, helloSentAt, familyChildren, checkIns
-        case sosIncidents, dispatcherChat, dispatcherStatuses, witnessReports
+        case sosIncidents, dispatcherChat, dispatcherStatuses, witnessReports, dispatcherLink
     }
 
     /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
@@ -422,6 +425,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         dispatcherChat = v(.dispatcherChat, [])
         dispatcherStatuses = v(.dispatcherStatuses, [:])
         witnessReports = v(.witnessReports, [])
+        dispatcherLink = (try? c.decodeIfPresent(DispatcherLink.self, forKey: .dispatcherLink)) ?? nil
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

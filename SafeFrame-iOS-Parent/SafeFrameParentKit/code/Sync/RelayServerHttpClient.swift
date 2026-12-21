@@ -166,6 +166,17 @@ public struct RelayClient: Sendable {
         try await call("DELETE", "/families/\(familyId)/members/\(deviceId)")
     }
 
+    // MARK: Dispatcher demo (relay 1.20.0, docs/PAIRING_PROTOCOL.md §11a; DEMO ONLY)
+    /// Adds the simulated dispatcher's device as the family's `DISPATCHER` member (one per family;
+    /// `409 dispatcher_exists` when there is one).
+    public func addDispatcher(familyId: String, deviceId: String) async throws {
+        try await call("POST", "/families/\(familyId)/dispatcher", body: ["deviceId": deviceId])
+    }
+    /// Removes the family's dispatcher member.
+    public func removeDispatcher(familyId: String) async throws {
+        try await call("DELETE", "/families/\(familyId)/dispatcher")
+    }
+
     // MARK: Parent account (optional Google sign-in, docs/PAIRING_PROTOCOL.md "Restore with Google")
     /// Links this device to the Google account behind `idToken`; answers `{accountId, backups:[{familyId, updatedAt}]}`.
     public func signInWithGoogle(idToken: String) async throws -> JSONBody {
