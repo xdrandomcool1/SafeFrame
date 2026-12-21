@@ -40,10 +40,12 @@ export const LIMITS = {
   envelopeFutureMs: 24 * 3600_000,
   /**
    * 1.19.2: an envelope stamped further in the past than this is refused too (a clock stuck in
-   * 1970, an ancient replay). The bound must tolerate the phones' outbox: an envelope is sealed
-   * when it is queued, so a phone that was offline sends an old ts on purpose.
+   * 1970, an ancient replay). Aligned with messageTtlMs on purpose (owner decision): the relay
+   * keeps a message exactly this long, so anything younger than its own retention must be
+   * accepted — and the bound must tolerate the phones' outbox, where an envelope is sealed when
+   * it is queued and a phone that was offline for days sends an old ts on purpose.
    */
-  envelopePastMs: 24 * 3600_000,
+  envelopePastMs: 7 * 24 * 3600_000,
   /** 1.7.0: per device per minute on the pairing endpoints (code guessing is also capped per session). */
   pairingPerMinute: 20,
   /** 1.8.0: the detection upload has its own budget, so one broken phone cannot starve the rest. */
@@ -1378,8 +1380,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
     if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
     // 1.19.2: too far in the past is refused too (a clock stuck in 1970, an ancient replay). The
-    // bound must tolerate the phones' outbox: an envelope is sealed when it is queued, so a phone
-    // that was offline for a long time sends an old ts on purpose.
+    // bound equals messageTtlMs: an envelope is sealed when the phone queues it, so one that was
+    // offline sends an old ts on purpose — anything younger than the relay's own mailbox
+    // retention must still be accepted.
     if (env.ts < now() - LIMITS.envelopePastMs) throw new HttpError(400, 'envelope_too_old');
     const envelopeJson = JSON.stringify(env);
     // 1.19.2: bytes, not characters — the cap is a byte budget (the body limit counts bytes too).

@@ -215,6 +215,10 @@ describe('envelope validation (relay 1.19.2)', () => {
   });
 
   it('rejects an envelope stamped too far in the past, like one from the future', async () => {
+    // Owner decision: the past bound equals the relay's own mailbox retention, so anything
+    // younger than messageTtlMs is still accepted (a phone offline for days sends an old ts
+    // on purpose — its outbox seals the envelope when it is queued).
+    expect(LIMITS.envelopePastMs).toBe(LIMITS.messageTtlMs);
     const env = envelopeFor(familyId, child.id);
     const old = await post({ ...env, id: randomUUID(), ts: Date.now() - LIMITS.envelopePastMs - 60_000 });
     expect(old.status).toBe(400);
@@ -222,9 +226,11 @@ describe('envelope validation (relay 1.19.2)', () => {
     const future = await post({ ...env, id: randomUUID(), ts: Date.now() + LIMITS.envelopeFutureMs + 60_000 });
     expect(future.status).toBe(400);
     expect(future.json.error).toBe('envelope_from_future');
-    // Just inside both bounds is accepted.
+    // Just inside both bounds is accepted — including a ts almost a week old (a weekend offline).
     const inside = await post({ ...env, id: randomUUID(), ts: Date.now() - LIMITS.envelopePastMs + 60_000 });
     expect(inside.status).toBe(201);
+    const weekend = await post({ ...env, id: randomUUID(), ts: Date.now() - 60 * 3600_000 });
+    expect(weekend.status).toBe(201);
   });
 
   it('caps the envelope size in bytes and answers with the limit', async () => {
