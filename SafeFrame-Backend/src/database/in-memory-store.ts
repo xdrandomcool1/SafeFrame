@@ -18,7 +18,9 @@ export class MemoryStore implements Store {
     return this.devices.get(id) ?? null;
   }
   async insertDevice(row: DeviceRow) {
-    this.devices.set(row.id, { ...row });
+    // PgStore uses onConflictDoNothing(): the first row wins, a re-insert is a no-op.
+    // MemoryStore must match — overwriting here diverged from the Postgres behaviour.
+    if (!this.devices.has(row.id)) this.devices.set(row.id, { ...row });
   }
   async setPushToken(id: string, token: string | null) {
     const d = this.devices.get(id);
@@ -74,6 +76,11 @@ export class MemoryStore implements Store {
   }
 
   async insertPairing(row: PairingRow) {
+    // PgStore does a plain INSERT: a duplicate sid violates the primary key and throws.
+    // MemoryStore must match — silently overwriting here diverged from the Postgres behaviour.
+    if (this.pairings.has(row.sid)) {
+      throw new Error(`duplicate key value violates unique constraint "pairings_pkey" (sid=${row.sid})`);
+    }
     this.pairings.set(row.sid, { ...row });
   }
   async getPairing(sid: string) {
