@@ -22,6 +22,8 @@ export interface FamilySosInput {
   lon: number;
   accuracy?: number | null;
   atMillis: number;
+  /** 'request' = the child's quiet dispatcher_request (§11b), not an emergency. Default 'sos'. */
+  kind?: 'sos' | 'request';
 }
 
 export interface FamilyChatInput {

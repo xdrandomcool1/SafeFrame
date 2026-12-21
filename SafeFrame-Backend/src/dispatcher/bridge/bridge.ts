@@ -41,6 +41,7 @@ import {
   decodePlaintext,
   outgoingFor,
   parseEnvelope,
+  parseDispatcherRequest,
   parseFamilyChat,
   parseLegacySos,
   parseLocation,
@@ -71,7 +72,7 @@ export const DEFAULTS = {
 } as const;
 
 /** The only plaintext types the bridge acts on (§11a "What the bridge reads"). */
-const HANDLED = new Set(['signal', 'location', 'sos_incident', 'sos_resolve', 'dispatcher_chat']);
+const HANDLED = new Set(['signal', 'location', 'sos_incident', 'sos_resolve', 'dispatcher_chat', 'dispatcher_request']);
 const FUTURE_SKEW_MS = 5 * 60_000;
 
 export interface BridgeLogger {
@@ -97,7 +98,8 @@ export interface DispatcherBridgeDeps {
 
 interface Tracked {
   id: string;
-  source: 'sos2' | 'legacy';
+  /** 'request' = a child's quiet dispatcher_request (§11b), never linked to a legacy SOS. */
+  source: 'sos2' | 'legacy' | 'request';
   createdBy: string | null;
   createdAt: number;
   legacyLinked: boolean;
@@ -518,6 +520,14 @@ export class DispatcherBridge {
         if (r) await this.onSosResolve(rt, env.sender, r.incidentId, clamp(r.resolvedAt));
         return;
       }
+      case 'dispatcher_request': {
+        if (role !== 'CHILD') return;
+        const r = parseDispatcherRequest(pt.body);
+        if (!r) return;
+        if (r.active) await this.onDispatcherRequest(rt, env.sender, r.id, clamp(r.at), r.fix ? { ...r.fix, at: clamp(r.fix.at) } : null);
+        else await this.onSosResolve(rt, env.sender, r.id, clamp(r.at));
+        return;
+      }
       case 'dispatcher_chat': {
         if (role !== 'PARENT' && role !== 'CHILD') return;
         const c = parseFamilyChat(pt.body);
@@ -594,6 +604,21 @@ export class DispatcherBridge {
     if (fix) await this.ingest(rt, inc, fix);
   }
 
+  /** A child's quiet request (§11b): its own incident, never correlated with a legacy SOS. */
+  private async onDispatcherRequest(rt: FamilyRuntime, sender: string, id: string, at: number, fix: Fix | null): Promise<void> {
+    const known = rt.incidents.get(id);
+    if (known) {
+      // A repeat (the child's outbox resent it): only a newer position matters.
+      if (known.createdBy === sender && !known.resolved && fix) await this.onLocation(rt, fix);
+      return;
+    }
+    const inc: Tracked = { id, source: 'request', createdBy: sender, createdAt: at, legacyLinked: true, ingested: false, resolved: false, resolvedAt: null, fixAt: 0 };
+    this.track(rt, inc);
+    if (fix && (!rt.lastFix || fix.at >= rt.lastFix.at)) rt.lastFix = fix;
+    const f = fix ?? this.freshFix(rt, at);
+    if (f) await this.ingest(rt, inc, f);
+  }
+
   private async onSosResolve(rt: FamilyRuntime, sender: string, incidentId: string, resolvedAt: number): Promise<void> {
     const inc = rt.incidents.get(incidentId);
     if (inc) {
@@ -653,6 +678,7 @@ export class DispatcherBridge {
       lon: fix.lon,
       accuracy: fix.accuracy,
       atMillis: inc.createdAt,
+      kind: inc.source === 'request' ? 'request' : 'sos',
     });
   }
 

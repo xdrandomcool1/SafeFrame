@@ -49,6 +49,23 @@ data class DispatcherStatusUpdate(
     val atMillis: Long
 )
 
+/**
+ * §11b: the child's quiet "show me on the dispatcher's map" request. Not an SOS: no alarm on the
+ * parents' phones. Its [id] is the dispatcher incident id (uuid), so `dispatcher_status` and
+ * `dispatcher_chat` for it attach here. Only [createdBy] (the child device) can close it.
+ */
+data class DispatcherRequest(
+    val id: String,
+    val createdBy: String,
+    val createdAt: Long,
+    val closedAt: Long? = null,
+    /** The position sent with the request, when there was one. */
+    val lat: Double? = null,
+    val lon: Double? = null
+) {
+    val isActive: Boolean get() = closedAt == null
+}
+
 /** One witness report alert: a witness submitted a report near the incident. */
 data class WitnessReportAlert(
     val incidentId: String,
@@ -83,6 +100,10 @@ object DispatcherRules {
     /** Witness report alerts kept (retention limit). */
     const val MAX_WITNESS_REPORTS = 50
 
+    /** §11b: requests kept; closed ones are dropped after [REQUEST_RETENTION_MS]. */
+    const val MAX_REQUESTS = 20
+    const val REQUEST_RETENTION_MS = 24 * 3600_000L
+
     /** Wire role string as the relay returns it in member rows. */
     const val ROLE_DISPATCHER = "DISPATCHER"
 
@@ -108,13 +129,15 @@ object DispatcherRules {
     /**
      * May a sender with [senderRole] send this dispatcher wire type? Null/unknown role → false
      * (fail closed). `dispatcher_chat` accepts DISPATCHER, PARENT and CHILD (the family replies);
-     * `dispatcher_status` and `witness_report_alert` are dispatcher-only.
+     * `dispatcher_status` and `witness_report_alert` are dispatcher-only; `dispatcher_request`
+     * (§11b) is child-only.
      */
     fun senderRoleAllowed(wireType: String, senderRole: String?): Boolean {
         if (senderRole == null) return false // fail closed for dispatcher types
         return when (wireType) {
             "dispatcher_chat" -> senderRole == ROLE_DISPATCHER || senderRole == SosRules.ROLE_PARENT || senderRole == SosRules.ROLE_CHILD
             "dispatcher_status", "witness_report_alert" -> senderRole == ROLE_DISPATCHER
+            "dispatcher_request" -> senderRole == SosRules.ROLE_CHILD
             else -> false
         }
     }
@@ -183,6 +206,57 @@ object DispatcherRules {
             SosIncident.clampTimestamp(atMillis, now)
         )
     }
+
+    /**
+     * §11b `dispatcher_request` body → (open request, or null for a close), or null when unusable.
+     * [senderId] is the authenticated envelope sender. Coordinates are optional.
+     */
+    fun parseRequest(
+        id: String?, active: Boolean?, at: Long, lat: Double, lon: Double, senderId: String, now: Long
+    ): Pair<String, DispatcherRequest?>? {
+        if (!SosIncident.isValidId(id) || active == null || at <= 0L || senderId.isBlank()) return null
+        if (!active) return id!! to null
+        val okLat = lat.isFinite() && lat in -90.0..90.0
+        val okLon = lon.isFinite() && lon in -180.0..180.0
+        val pos = okLat && okLon
+        return id!! to DispatcherRequest(
+            id, senderId, SosIncident.clampTimestamp(at, now),
+            lat = if (pos) lat else null, lon = if (pos) lon else null
+        )
+    }
+
+    /** A new open request is added once (same id = no change). Null when nothing changed. */
+    fun applyRequestOpen(existing: List<DispatcherRequest>, req: DispatcherRequest, now: Long): List<DispatcherRequest>? {
+        if (existing.any { it.id == req.id }) return null
+        return pruneRequests(listOf(req) + existing, now)
+    }
+
+    /**
+     * Closes the request [id], only when [senderId] created it and it is still open. Null when
+     * nothing changed (unknown id, already closed, someone else's request).
+     */
+    fun applyRequestClose(existing: List<DispatcherRequest>, id: String, senderId: String, at: Long): List<DispatcherRequest>? {
+        val cur = existing.firstOrNull { it.id == id } ?: return null
+        if (!cur.isActive || cur.createdBy != senderId) return null
+        return existing.map { if (it.id == id) it.copy(closedAt = at) else it }
+    }
+
+    /** At most [MAX_REQUESTS], newest first; closed ones older than [REQUEST_RETENTION_MS] dropped. */
+    fun pruneRequests(list: List<DispatcherRequest>, now: Long): List<DispatcherRequest> =
+        list.filter { it.isActive || now - (it.closedAt ?: now) < REQUEST_RETENTION_MS }
+            .sortedByDescending { it.createdAt }
+            .take(MAX_REQUESTS)
+
+    /** The newest open request created by [deviceId] (the child's own), or null. */
+    fun activeRequestOf(list: List<DispatcherRequest>, deviceId: String?): DispatcherRequest? =
+        if (deviceId == null) null else list.firstOrNull { it.isActive && it.createdBy == deviceId }
+
+    /**
+     * Status steps the apps show since the dashboard sends no units (owner's decision
+     * 2026-12-21): received → resolved. Older `units_dispatched` / `on_scene` values still parse
+     * and count as "received" (the dispatcher handles it).
+     */
+    fun isClosedStatus(s: DispatcherStatus?): Boolean = s == DispatcherStatus.RESOLVED
 
     // --- dedup / idempotency ---
 

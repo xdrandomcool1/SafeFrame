@@ -2,12 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/api/http-routes.js';
 import { MemoryStore } from '../src/database/in-memory-store.js';
 import type { DispatcherEvent } from '../src/dispatcher/dispatcher-port.js';
 import { loadDemoSeed } from '../src/dispatcher/demo-seed-loader.js';
-import { SimulatedUnitsEngine, type BaseStation } from '../src/dispatcher/simulated-units.js';
 import { StoreDispatcherPort } from '../src/dispatcher/store-port.js';
 import { RecordingPushSender } from '../src/notifications/push-notifications.js';
 
@@ -18,11 +17,6 @@ const OTHER = 'fam_bbbbbbbbbbbbbbbbbbbbbb';
 const INCIDENT = '7c1a4c52-8e7b-4d4e-9a52-0d3f3c1b2a10';
 const T0 = 1_797_000_000_000;
 
-const BASES: BaseStation[] = [
-  { name: 'Teszt kapitányság', type: 'police', lat: 47.5, lon: 19.0 },
-  { name: 'Teszt mentőállomás', type: 'ambulance', lat: 47.5, lon: 19.0 },
-];
-
 function sos(overrides: Partial<Parameters<StoreDispatcherPort['ingestFamilySos']>[0]> = {}) {
   return { familyId: FAMILY, incidentId: INCIDENT, childName: 'Bence', lat: 47.51, lon: 19.01, accuracy: 15, atMillis: T0, ...overrides };
 }
@@ -30,32 +24,21 @@ function sos(overrides: Partial<Parameters<StoreDispatcherPort['ingestFamilySos'
 describe('StoreDispatcherPort', () => {
   let store: MemoryStore;
   let clock: number;
-  let engine: SimulatedUnitsEngine;
   let port: StoreDispatcherPort;
   let events: DispatcherEvent[];
 
   beforeEach(() => {
-    // The engine asks OSRM for a road route; tests stay offline and keep the straight-line route.
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     store = new MemoryStore();
     clock = T0 + 1000;
-    engine = new SimulatedUnitsEngine({ now: () => clock, random: () => 0.5, bases: BASES, autoStart: false, logger: () => {} });
-    port = new StoreDispatcherPort({ store, engine, now: () => clock, etaRefreshMs: 0 });
+    port = new StoreDispatcherPort({ store, now: () => clock });
     events = [];
     port.onEvent((e) => events.push(e));
-    port.start();
-  });
-
-  afterEach(() => {
-    port.stop();
-    engine.reset();
-    vi.unstubAllGlobals();
   });
 
   it('creates the incident from a family SOS once and emits "received"', async () => {
     expect(await port.ingestFamilySos(sos())).toEqual({ incidentId: INCIDENT, created: true });
     const row = await store.getDispatcherIncident(INCIDENT);
-    expect(row).toMatchObject({ familyId: FAMILY, childName: 'Bence', lat: 47.51, lon: 19.01, status: 'active', createdAt: T0 });
+    expect(row).toMatchObject({ familyId: FAMILY, childName: 'Bence', lat: 47.51, lon: 19.01, status: 'active', severity: 'HIGH', createdAt: T0 });
     expect(events).toEqual([expect.objectContaining({ kind: 'status', familyId: FAMILY, incidentId: INCIDENT, status: 'received' })]);
 
     // The same id again: no second "received", a newer fix moves the incident.
@@ -102,55 +85,24 @@ describe('StoreDispatcherPort', () => {
     expect(events).toEqual([]);
   });
 
+  it('stores a quiet request as severity REQUEST with its own "received" text', async () => {
+    await port.ingestFamilySos(sos({ kind: 'request' }));
+    expect((await store.getDispatcherIncident(INCIDENT))?.severity).toBe('REQUEST');
+    expect(events).toEqual([expect.objectContaining({ kind: 'status', status: 'received', message: expect.stringContaining('térképen') })]);
+  });
+
   it('turns dashboard actions into events for the incident family', async () => {
     await port.ingestFamilySos(sos());
     const incident = (await store.getDispatcherIncident(INCIDENT))!;
     events.length = 0;
-    port.dispatcherChat(incident, { id: 'd-1', senderName: 'Diszpécser', message: 'Jönnek.', atMillis: clock });
-    const units = engine.dispatchUnits(INCIDENT, incident.lat, incident.lon, 'police', 2);
-    port.unitsDispatched(incident, units);
+    port.dispatcherChat(incident, { id: 'd-1', senderName: 'Diszpécser', message: 'Látlak.', atMillis: clock });
     port.witnessReport(incident, { id: 'w-1', hasPhoto: true, description: 'Látom', lat: 47.5, lon: 19.0, atMillis: clock });
     port.resolvedByDispatcher(incident);
     expect(events.map((e) => [e.kind, e.familyId, e.kind === 'status' ? e.status : null])).toEqual([
       ['chat', FAMILY, null],
-      ['status', FAMILY, 'units_dispatched'],
       ['witness', FAMILY, null],
       ['status', FAMILY, 'resolved'],
     ]);
-    const dispatched = events[1] as Extract<DispatcherEvent, { kind: 'status' }>;
-    expect(dispatched.message).toContain('2 rendőrautó');
-    expect(dispatched.estimatedArrivalMin).toBeGreaterThanOrEqual(0);
-    expect(dispatched.estimatedArrivalMin).toBeLessThanOrEqual(180);
-  });
-
-  it('emits "on_scene" when a unit arrives and updates its row', async () => {
-    await port.ingestFamilySos(sos());
-    const incident = (await store.getDispatcherIncident(INCIDENT))!;
-    const [unit] = engine.dispatchUnits(INCIDENT, incident.lat, incident.lon, 'ambulance', 1);
-    await store.insertDispatchedUnit({ id: unit!.id, incidentId: INCIDENT, unitType: 'ambulance', unitCount: 1, status: 'dispatched', lat: unit!.lat, lon: unit!.lon, createdAt: clock, updatedAt: clock });
-    events.length = 0;
-    // ~1.5 km at ≥ 60 km/h: well within 10 minutes of 2 s ticks.
-    for (let i = 0; i < 300 && engine.getUnitStatus(unit!.id)?.status === 'en_route'; i++) {
-      clock += 2000;
-      engine.tick();
-    }
-    await vi.waitFor(() => expect(events.some((e) => e.kind === 'status' && e.status === 'on_scene')).toBe(true));
-    const onScene = events.find((e) => e.kind === 'status' && e.status === 'on_scene') as Extract<DispatcherEvent, { kind: 'status' }>;
-    expect(onScene).toMatchObject({ familyId: FAMILY, incidentId: INCIDENT, estimatedArrivalMin: 0 });
-    await vi.waitFor(async () => expect((await store.getDispatchedUnit(unit!.id))?.status).toBe('on_scene'));
-  });
-
-  it('refreshes the ETA only for incidents whose units are all on the way', async () => {
-    await port.ingestFamilySos(sos());
-    const incident = (await store.getDispatcherIncident(INCIDENT))!;
-    engine.dispatchUnits(INCIDENT, incident.lat, incident.lon, 'police', 1);
-    events.length = 0;
-    await port.refreshEtas();
-    expect(events).toEqual([expect.objectContaining({ kind: 'status', status: 'units_dispatched', familyId: FAMILY })]);
-    await store.updateDispatcherIncident(INCIDENT, { status: 'resolved' });
-    events.length = 0;
-    await port.refreshEtas();
-    expect(events).toEqual([]);
   });
 });
 
@@ -161,7 +113,6 @@ describe('dashboard routes → dispatcher hooks', () => {
   let calls: string[];
 
   beforeEach(async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     store = new MemoryStore();
     calls = [];
     app = await buildApp({
@@ -171,7 +122,6 @@ describe('dashboard routes → dispatcher hooks', () => {
       dispatcherToken: TOKEN,
       dispatcherHooks: {
         dispatcherChat: (i, c) => calls.push(`chat:${i.familyId}:${c.message}`),
-        unitsDispatched: (i, u) => calls.push(`units:${i.familyId}:${u.length}`),
         resolvedByDispatcher: (i) => calls.push(`resolved:${i.familyId}`),
         witnessReport: (i) => calls.push(`witness:${i.familyId}`),
       },
@@ -181,20 +131,21 @@ describe('dashboard routes → dispatcher hooks', () => {
 
   afterEach(async () => {
     await app.close();
-    vi.unstubAllGlobals();
   });
 
-  it('calls the hooks for chat, dispatch and resolve; bridge routes answer bridge_disabled', async () => {
+  it('calls the hooks for chat and resolve; no dispatch route; bridge routes answer bridge_disabled', async () => {
     await store.insertDispatcherIncident({ id: INCIDENT, familyId: FAMILY, childName: 'Bence', lat: 47.5, lon: 19, accuracy: null, severity: 'HIGH', status: 'active', createdAt: T0, updatedAt: T0 });
     const login = await app.inject({ method: 'POST', url: '/api/dispatcher/login', payload: { token: TOKEN } });
     const cookie = String(login.headers['set-cookie']).split(';')[0]!;
     const h = { cookie };
     expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/chat`, headers: h, payload: { message: 'Szia' } })).statusCode).toBe(201);
-    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/dispatch`, headers: h, payload: { unitType: 'police', unitCount: 1 } })).statusCode).toBe(201);
+    // Unit dispatch was removed (owner's decision 2026-12-21).
+    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/dispatch`, headers: h, payload: { unitType: 'police', unitCount: 1 } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/dispatcher/units', headers: h })).statusCode).toBe(404);
     expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h })).statusCode).toBe(200);
     // A second resolve of an already resolved incident tells nobody.
     expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h })).statusCode).toBe(200);
-    expect(calls).toEqual([`chat:${FAMILY}:Szia`, `units:${FAMILY}:1`, `resolved:${FAMILY}`]);
+    expect(calls).toEqual([`chat:${FAMILY}:Szia`, `resolved:${FAMILY}`]);
 
     const invite = await app.inject({ method: 'POST', url: '/api/dispatcher/bridge/invite', headers: h });
     expect(invite.statusCode).toBe(404);
@@ -236,7 +187,7 @@ describe('loadDemoSeed', () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'sf-seed-')); });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('loads incidents, witnesses, chat and dispatches en_route units, idempotently', async () => {
+  it('loads incidents, witnesses and chat, ignores units, idempotently', async () => {
     const file = join(dir, 'demo-seed.json');
     writeFileSync(file, JSON.stringify({
       incidents: [
@@ -254,21 +205,15 @@ describe('loadDemoSeed', () => {
       ],
     }));
     const store = new MemoryStore();
-    const dispatched: string[] = [];
-    const dispatch = ((id: string, _lat: number, _lon: number, type: string) => {
-      dispatched.push(`${id}:${type}`);
-      return [{}] as never;
-    }) as never;
 
-    expect(await loadDemoSeed(store, file, { now: () => T0, dispatch })).toEqual({ incidents: 2, witnessReports: 1, chatMessages: 2, units: 1 });
+    expect(await loadDemoSeed(store, file, { now: () => T0 })).toEqual({ incidents: 2, witnessReports: 1, chatMessages: 2 });
     expect(await store.getDispatcherIncident('demo-inc-1')).toMatchObject({ familyId: 'f_demo_pecs', status: 'active', severity: 'HIGH' });
     expect((await store.getDispatcherIncident('demo-inc-2'))?.status).toBe('resolved');
     expect((await store.getWitnessReport('w1'))?.photoPath).toBe(join(dir, 'witness-photos/demo-1.jpg'));
     const chat = await store.listDispatcherChat('demo-inc-1');
     expect(chat.map((c) => [c.senderType, c.reportId])).toEqual([['dispatcher', null], ['witness', 'w1']]);
-    expect(dispatched).toEqual(['demo-inc-1:police']);
 
     // Second run: nothing new.
-    expect(await loadDemoSeed(store, file, { now: () => T0, dispatch })).toEqual({ incidents: 0, witnessReports: 0, chatMessages: 0, units: 0 });
+    expect(await loadDemoSeed(store, file, { now: () => T0 })).toEqual({ incidents: 0, witnessReports: 0, chatMessages: 0 });
   });
 });

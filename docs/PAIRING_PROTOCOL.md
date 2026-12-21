@@ -546,8 +546,13 @@ replies); `dispatcher_status` and `witness_report_alert` are `DISPATCHER`-only. 
 **State.** Both platforms keep the dispatcher data in their family state: `dispatcherChat`
 (message list, deduplicated by id, capped at 100), `dispatcherStatuses` (latest status per
 incident id, newest wins), `witnessReports` (deduplicated by reportId, newest first, capped at
-50). No UI is included in this change — only the wire parser, state and tests; the dashboard and
-app UI are separate work.
+50). Since 4.1.0 (Android) / iOS parent 4.1.0 the apps show it: the parent's band on the SOS card
+and "Ma", the child's dispatcher card, and the chat composer on both.
+
+**No units (owner's decision 2026-12-21).** The dashboard no longer sends or simulates police or
+ambulance units, so a dispatcher sends only `received` and `resolved`. `units_dispatched` and
+`on_scene` stay valid on the wire (older relays) and the apps show them as "received"; the apps
+show two steps, Beérkezett → Lezárva (`docs/test-vectors/dispatcher.json` `statusDisplay`).
 
 **Family reply.** `FamilyActions.dispatcherChatReply` (Android) / `ParentReducer.dispatcherChatReply`
 (iOS) lets the family answer the dispatcher through the ordinary send path — the relay delivers
@@ -601,7 +606,9 @@ the key could still read old ciphertext it already fetched — it cannot fetch n
 `location`, `sos_incident`, `sos_resolve`) and `dispatcher_chat` replies; everything else is ignored
 and never stored. It sends `dispatcher_status` (on every status change, plus an ETA update at most
 every 30 s when the ETA moved by at least 1 minute), `dispatcher_chat` and `witness_report_alert`
-(§11). The incident id in those messages is the SOS 2.0 incident id when there is one.
+(§11). The incident id in those messages is the SOS 2.0 incident id when there is one, or the
+§11b request id. Since 2026-12-21 it also reads the child's `dispatcher_request` (§11b) and sends no
+ETA updates (no units).
 
 **Implementation notes (bridge, docs/DISPATCHER_BRIDGE.md).** Join errors: `400 invalid_request`,
 `403 invalid_invite` (unknown id or wrong secret, deliberately the same), `409 invite_used`,
@@ -614,4 +621,29 @@ and acks the mailbox history from before the invite (the relay adds the dispatch
 window, 10 s hold for a legacy SOS awaiting its `sos_incident`) is in docs/DISPATCHER_BRIDGE.md.
 
 Vectors: `docs/test-vectors/dispatcher-invite.json` (link, shared secret, `dispatcherKey`,
-`wrappedFamilyKey`, join body).
+`wrappedFamilyKey`, join body). Android parent implements §11a since 4.1.0
+(`core/crypto-and-sync/DispatcherInviteProtocol.kt`, checked against the same vectors).
+
+## 11b. The child appears on the dispatcher's map (4.1.0, relay 1.20.0)
+
+**DEMO ONLY.** A quiet request, **not an SOS**: no alarm on the parents' phones, no `signal`.
+The child's app offers "Megjelenés a diszpécser térképén" only when the family has a `DISPATCHER`
+member (the relay member list of the last sync), i.e. a parent invited the dispatcher (§11a).
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `dispatcher_request` | child → family + dispatcher | `{"id": uuid, "active": true, "at": ms, "lat"?: number, "lon"?: number, "accuracy"?: number, "locAt"?: ms}` opens; `{"id": uuid, "active": false, "at": ms}` ends it |
+
+- **Sender role:** `CHILD` only (relay member row, fail closed). Only the device that opened the
+  request may end it (the bridge and both apps compare the authenticated envelope sender).
+- **Position:** the freshest fix is embedded and also sent first as an ordinary `location`; the
+  dispatcher follows the child's later `location` messages for every open request. An invalid
+  position is dropped, never the request.
+- **Incident id:** `id` is the dispatcher incident id, so `dispatcher_status` and `dispatcher_chat`
+  for it attach to the request on every phone. The bridge never correlates a request with a
+  legacy SOS (§11a window); the dashboard stores it with severity `REQUEST`.
+- **Retention:** at most 20 requests per family; ended ones are dropped after 24 h.
+- **Contract:** `dispatcher_request` is `CHILD_TO_PARENT` in the wire contract
+  (`docs/test-vectors/migration4.json`); a child receiver ignores it.
+
+Vectors: `docs/test-vectors/dispatcher.json` (`senderRoleEnforcement`, `dispatcherRequest`).

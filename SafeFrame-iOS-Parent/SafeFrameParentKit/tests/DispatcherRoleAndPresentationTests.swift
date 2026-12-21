@@ -71,7 +71,8 @@ final class DispatcherRoleAndPresentationTests: XCTestCase {
                             DispatcherChatMessage(id: "c2", incidentId: otherIncident, senderId: "d", senderName: "Diszpécser",
                                                   senderRole: .dispatcher, message: "Más", atMillis: now)]
         let band = try? XCTUnwrap(DispatcherPresentation.band(for: incidentId, in: s))
-        XCTAssertEqual(band?.stepIndex, 1)
+        // Two steps since 2026-12-21 (no units): an old units_dispatched shows as "Beérkezett".
+        XCTAssertEqual(band?.stepIndex, 0)
         XCTAssertEqual(band?.etaText, "kb. 6 perc")
         XCTAssertEqual(band?.witnessLine, "Szemtanú jelzett, fotóval")
         XCTAssertEqual(band?.chat.map(\.id), ["c1"])
@@ -85,7 +86,8 @@ final class DispatcherRoleAndPresentationTests: XCTestCase {
         s.dispatcherStatuses[incidentId] = status(incidentId, .onScene, eta: 0, at: now)
         XCTAssertNil(DispatcherPresentation.band(for: incidentId, in: s)?.etaText)
         s.dispatcherStatuses[incidentId] = status(incidentId, .resolved, at: now + 1)
-        XCTAssertEqual(DispatcherPresentation.band(for: incidentId, in: s)?.stepIndex, 3)
+        XCTAssertEqual(DispatcherPresentation.band(for: incidentId, in: s)?.stepIndex, 1)
+        XCTAssertEqual(DispatcherPresentation.steps, ["Beérkezett", "Lezárva"])
         XCTAssertEqual(DispatcherPresentation.band(for: incidentId, in: s)?.canReply, false)
     }
 
@@ -107,7 +109,7 @@ final class DispatcherRoleAndPresentationTests: XCTestCase {
         let b = status(incidentId, .unitsDispatched, eta: 5, at: now + 1)
         XCTAssertNil(DispatcherPresentation.notification(previous: a, next: b, childName: "Anna"))
         let n = DispatcherPresentation.notification(previous: nil, next: a, childName: "Anna")
-        XCTAssertEqual(n?.title, "Diszpécser (DEMÓ): Egység úton")
+        XCTAssertEqual(n?.title, "Diszpécser (DEMÓ): Beérkezett")
         XCTAssertTrue(n?.body.contains("kb. 8 perc") ?? false)
         XCTAssertTrue(n?.body.contains("DEMÓ") ?? false)
         XCTAssertNotNil(DispatcherPresentation.notification(previous: a, next: status(incidentId, .onScene, at: now + 2), childName: "Anna"))

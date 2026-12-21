@@ -44,9 +44,17 @@ struct DispatcherBandView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "light.beacon.max.fill").foregroundStyle(accent)
-                Text("Diszpécser").font(.subheadline.weight(.bold)).foregroundStyle(ink)
+                Text(band.isRequest ? "Diszpécser · \(model.childName) jelentkezett" : "Diszpécser")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(ink)
                 Spacer(minLength: 4)
                 DispatcherDemoPill(onPaper: onPaper)
+            }
+            if band.isRequest {
+                Text("Nem SOS: \(model.childName) kérte, hogy megjelenjen a diszpécser térképén. Itt írhatsz a diszpécsernek.")
+                    .font(.footnote).foregroundStyle(sec).fixedSize(horizontal: false, vertical: true)
+            }
+            if band.status == nil && band.isRequest {
+                Text("A diszpécser még nem jelzett vissza.").font(.footnote.weight(.medium)).foregroundStyle(ink)
             }
             if let status = band.status {
                 DispatcherSteps(current: DispatcherPresentation.stepIndex(status.status), ink: ink, sec: sec, accent: accent)
@@ -145,7 +153,7 @@ struct DispatcherBandView: View {
     }
 }
 
-/// Beérkezett → Egység úton → Helyszínen → Lezárva.
+/// Beérkezett → Lezárva (no units since 2026-12-21).
 struct DispatcherSteps: View {
     let current: Int
     let ink: Color
@@ -169,7 +177,7 @@ struct DispatcherSteps: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Állapot: \(DispatcherPresentation.steps[min(max(current, 0), 3)]), \(current + 1). lépés a 4-ből")
+        .accessibilityLabel("Állapot: \(DispatcherPresentation.steps[min(max(current, 0), DispatcherPresentation.steps.count - 1)]), \(current + 1). lépés a \(DispatcherPresentation.steps.count)-ből")
     }
 }
 

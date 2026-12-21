@@ -55,7 +55,8 @@ class PlatformContractTest {
             WireMessage.SOS_INCIDENT, WireMessage.SOS_RESPONSE, WireMessage.SOS_PRIMARY,
             WireMessage.SOS_PRIMARY_ACCEPT,
             WireMessage.SOS_LOCATION, WireMessage.SOS_CHAT, WireMessage.SOS_RESOLVE,
-            WireMessage.DISPATCHER_CHAT, WireMessage.DISPATCHER_STATUS, WireMessage.WITNESS_REPORT_ALERT
+            WireMessage.DISPATCHER_CHAT, WireMessage.DISPATCHER_STATUS, WireMessage.WITNESS_REPORT_ALERT,
+            WireMessage.DISPATCHER_REQUEST
         )
         assertTrue(
             "registered types must exist in WireMessage: ${PlatformWireContract.KNOWN_TYPES.keys - wireTypes}",

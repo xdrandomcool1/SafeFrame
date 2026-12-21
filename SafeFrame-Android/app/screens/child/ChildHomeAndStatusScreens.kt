@@ -361,6 +361,9 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             // state, each parent's latest response, primary claims, latest location shares and the
             // incident chat. Hidden when there is no incident.
             Sos2ChildIncidentSection(state)
+            // 4.1.0 dispatcher demo (§11b): "Megjelenés a diszpécser térképén" + its chat, only
+            // when a parent invited the dispatcher. Not an SOS.
+            DispatcherChildSection(state)
         }
         Spacer(Modifier.height(18.dp))
 

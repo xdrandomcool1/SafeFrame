@@ -199,7 +199,7 @@ describe('dispatcher API (demo)', () => {
       expect(resolved.json().incidents).toHaveLength(1);
     });
 
-    it('gets incident details with chat, reports and units', async () => {
+    it('gets incident details with chat and reports (no units since 2026-12-21)', async () => {
       const cookie = await dispatcherCookie();
       const id = await reportIncident();
 
@@ -212,7 +212,7 @@ describe('dispatcher API (demo)', () => {
       expect(res.json().incident.id).toBe(id);
       expect(res.json().chat).toEqual([]);
       expect(res.json().witnessReports).toEqual([]);
-      expect(res.json().units).toEqual([]);
+      expect(res.json().units).toBeUndefined();
     });
 
     it('answers 404 for an unknown incident', async () => {
@@ -251,7 +251,6 @@ describe('dispatcher API (demo)', () => {
 
     function multipartBody(fields: Record<string, string>, photo?: Buffer, photoMime = 'image/jpeg') {
       const boundary = '----testboundary1234';
-      const encoder = new TextEncoder();
       const chunks: Buffer[] = [];
       for (const [name, value] of Object.entries(fields)) {
         chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n`, 'utf8'));
@@ -504,156 +503,27 @@ describe('dispatcher API (demo)', () => {
 
   // --- Unit dispatch ---
 
-  describe('unit dispatch', () => {
-    it('dispatches a police unit to an incident', async () => {
+  // --- Unit dispatch was removed (owner's decision 2026-12-21) ---
+
+  describe('unit dispatch removed', () => {
+    it('has no dispatch or units routes', async () => {
       const cookie = await dispatcherCookie();
       const id = await reportIncident();
       const res = await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 2 },
-      });
-      expect(res.statusCode).toBe(201);
-      expect(res.json().ok).toBe(true);
-      expect(res.json().unitId).toBeTruthy();
-
-      const unit = await store.getDispatchedUnit(res.json().unitId);
-      expect(unit).not.toBeNull();
-      expect(unit!.unitType).toBe('police');
-      expect(unit!.unitCount).toBe(2);
-      expect(unit!.status).toBe('dispatched');
-      expect(unit!.incidentId).toBe(id);
-    });
-
-    it('dispatches an ambulance unit', async () => {
-      const cookie = await dispatcherCookie();
-      const id = await reportIncident();
-      const res = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'ambulance', unitCount: 1 },
-      });
-      expect(res.statusCode).toBe(201);
-      const unit = await store.getDispatchedUnit(res.json().unitId);
-      expect(unit!.unitType).toBe('ambulance');
-    });
-
-    it('rejects an invalid unit type', async () => {
-      const cookie = await dispatcherCookie();
-      const id = await reportIncident();
-      const res = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'firetruck', unitCount: 1 },
-      });
-      expect(res.statusCode).toBe(400);
-    });
-
-    it('lists all active units', async () => {
-      const cookie = await dispatcherCookie();
-      const id = await reportIncident();
-      await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 1 },
-      });
-      await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'ambulance', unitCount: 1 },
-      });
-
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/dispatcher/units',
-        headers: { cookie },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json().units).toHaveLength(2);
-    });
-
-    it('updates a unit position (simulator)', async () => {
-      const cookie = await dispatcherCookie();
-      const id = await reportIncident();
-      const dispatch = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 1 },
-      });
-      const unitId = dispatch.json().unitId;
-
-      const res = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/units/${unitId}/position`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { lat: 47.5, lon: 19.05, status: 'on_scene' },
-      });
-      expect(res.statusCode).toBe(200);
-
-      const unit = await store.getDispatchedUnit(unitId);
-      expect(unit!.lat).toBeCloseTo(47.5);
-      expect(unit!.lon).toBeCloseTo(19.05);
-      expect(unit!.status).toBe('on_scene');
-    });
-
-    it('returned units are not listed as active', async () => {
-      const cookie = await dispatcherCookie();
-      const id = await reportIncident();
-      const dispatch = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 1 },
-      });
-      const unitId = dispatch.json().unitId;
-      await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/units/${unitId}/position`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { status: 'returned' },
-      });
-
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/dispatcher/units',
-        headers: { cookie },
-      });
-      expect(res.json().units).toHaveLength(0);
-    });
-
-    it('dispatch to unknown incident answers 404', async () => {
-      const cookie = await dispatcherCookie();
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/dispatcher/incidents/nonexistent/dispatch',
         headers: { cookie, 'content-type': 'application/json' },
         payload: { unitType: 'police', unitCount: 1 },
       });
       expect(res.statusCode).toBe(404);
-    });
-
-    it('dispatch without auth answers 401', async () => {
-      const id = await reportIncident();
-      const res = await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 1 },
-      });
-      expect(res.statusCode).toBe(401);
+      for (const url of ['/api/dispatcher/units', '/api/dispatcher/units/police-1', `/api/dispatcher/incidents/${id}/units`]) {
+        expect((await app.inject({ method: 'GET', url, headers: { cookie } })).statusCode).toBe(404);
+      }
     });
   });
 
-  // --- Incident detail includes witness reports and units ---
-
   describe('incident detail aggregation', () => {
-    it('includes witness reports and units in the incident detail', async () => {
+    it('includes witness reports and chat in the incident detail', async () => {
       const cookie = await dispatcherCookie();
       const id = await reportIncident();
 
@@ -676,20 +546,12 @@ describe('dispatcher API (demo)', () => {
         payload: mpBody,
       });
 
-      // Dispatch a unit
-      await app.inject({
-        method: 'POST',
-        url: `/api/dispatcher/incidents/${id}/dispatch`,
-        headers: { cookie, 'content-type': 'application/json' },
-        payload: { unitType: 'police', unitCount: 2 },
-      });
-
       // Send a chat message
       await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/chat`,
         headers: { cookie, 'content-type': 'application/json' },
-        payload: { message: 'Egységek a helyszínen' },
+        payload: { message: 'Látom a helyzetet' },
       });
 
       const detail = await app.inject({
@@ -699,10 +561,7 @@ describe('dispatcher API (demo)', () => {
       });
       expect(detail.statusCode).toBe(200);
       expect(detail.json().witnessReports).toHaveLength(1);
-      expect(detail.json().units).toHaveLength(1);
       expect(detail.json().chat).toHaveLength(1);
-      expect(detail.json().units[0].unitType).toBe('police');
-      expect(detail.json().units[0].unitCount).toBe(2);
     });
   });
 });

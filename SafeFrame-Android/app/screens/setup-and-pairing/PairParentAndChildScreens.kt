@@ -742,7 +742,7 @@ internal fun qrBitmap(text: String): Bitmap {
  * directly into the Compose layer and respects rounded clipping everywhere.
  */
 @Composable
-private fun QrScanner(modifier: Modifier, onCode: (String) -> Unit) {
+internal fun QrScanner(modifier: Modifier, onCode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }

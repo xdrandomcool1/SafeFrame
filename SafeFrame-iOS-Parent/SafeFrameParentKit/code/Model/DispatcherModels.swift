@@ -63,6 +63,24 @@ public struct DispatcherStatusUpdate: Codable, Hashable, Sendable {
     }
 }
 
+/// §11b: the child's quiet "show me on the dispatcher's map" request. Not an SOS: no alarm. Its
+/// `id` is the dispatcher incident id, so `dispatcher_status` / `dispatcher_chat` attach to it.
+/// Only `createdBy` (the child device) can close it. Mirrors Android `DispatcherRequest`.
+public struct DispatcherRequest: Codable, Hashable, Sendable {
+    public var id: String
+    public var createdBy: String
+    public var createdAt: Int64
+    public var closedAt: Int64?
+    public var lat: Double?
+    public var lon: Double?
+    public var isActive: Bool { closedAt == nil }
+
+    public init(id: String, createdBy: String, createdAt: Int64, closedAt: Int64? = nil, lat: Double? = nil, lon: Double? = nil) {
+        self.id = id; self.createdBy = createdBy; self.createdAt = createdAt
+        self.closedAt = closedAt; self.lat = lat; self.lon = lon
+    }
+}
+
 /// One witness report alert: a witness submitted a report near the incident.
 public struct WitnessReportAlert: Codable, Hashable, Sendable {
     public var incidentId: String
@@ -128,7 +146,8 @@ public enum DispatcherRules {
 
     /// May a sender with `senderRole` send this dispatcher wire type? Nil/unknown role → false
     /// (fail closed). `dispatcher_chat` accepts DISPATCHER, PARENT and CHILD (the family replies);
-    /// `dispatcher_status` and `witness_report_alert` are dispatcher-only.
+    /// `dispatcher_status` and `witness_report_alert` are dispatcher-only; `dispatcher_request`
+    /// (§11b) is child-only.
     public static func senderRoleAllowed(_ wireType: String, senderRole: String?) -> Bool {
         guard let senderRole else { return false } // fail closed for dispatcher types
         switch wireType {
@@ -136,6 +155,8 @@ public enum DispatcherRules {
             return senderRole == roleDispatcher || senderRole == SosRules.roleParent || senderRole == SosRules.roleChild
         case "dispatcher_status", "witness_report_alert":
             return senderRole == roleDispatcher
+        case "dispatcher_request":
+            return senderRole == SosRules.roleChild
         default:
             return false
         }
@@ -178,6 +199,47 @@ public enum DispatcherRules {
                                       estimatedArrivalMin: eta,
                                       atMillis: SosIncident.clampTimestamp(atMillis, now: now))
     }
+
+    // --- §11b dispatcher_request ---
+
+    /// Requests kept; closed ones leave after `requestRetentionMs`.
+    public static let maxRequests = 20
+    public static let requestRetentionMs: Int64 = 24 * 3600_000
+
+    /// `(id, open request)` — the request is nil for a close (`active: false`); nil when unusable.
+    /// `senderId` is the authenticated envelope sender. An invalid position is dropped, not the request.
+    public static func parseRequest(id: String?, active: Bool?, at: Int64, lat: Double?, lon: Double?,
+                                    senderId: String, now: Int64) -> (id: String, open: DispatcherRequest?)? {
+        guard let id, SosIncident.isValidId(id), let active, at > 0, !senderId.isEmpty else { return nil }
+        guard active else { return (id, nil) }
+        var pLat: Double?, pLon: Double?
+        if let lat, let lon, lat.isFinite, lon.isFinite, (-90...90).contains(lat), (-180...180).contains(lon) {
+            pLat = lat; pLon = lon
+        }
+        return (id, DispatcherRequest(id: id, createdBy: senderId, createdAt: SosIncident.clampTimestamp(at, now: now),
+                                      lat: pLat, lon: pLon))
+    }
+
+    /// A new open request is added once; nil when nothing changed.
+    public static func applyRequestOpen(_ existing: [DispatcherRequest], _ req: DispatcherRequest, now: Int64) -> [DispatcherRequest]? {
+        guard !existing.contains(where: { $0.id == req.id }) else { return nil }
+        return pruneRequests([req] + existing, now: now)
+    }
+
+    /// Closes `id` only for its creator while open; nil when nothing changed.
+    public static func applyRequestClose(_ existing: [DispatcherRequest], id: String, senderId: String, at: Int64) -> [DispatcherRequest]? {
+        guard let cur = existing.first(where: { $0.id == id }), cur.isActive, cur.createdBy == senderId else { return nil }
+        return existing.map { r in var r = r; if r.id == id { r.closedAt = at }; return r }
+    }
+
+    public static func pruneRequests(_ list: [DispatcherRequest], now: Int64) -> [DispatcherRequest] {
+        Array(list.filter { $0.isActive || now - ($0.closedAt ?? now) < requestRetentionMs }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(maxRequests))
+    }
+
+    /// Since 2026-12-21 the dashboard sends no units: the apps show received → resolved only.
+    public static func isClosedStatus(_ s: DispatcherStatus?) -> Bool { s == .resolved }
 
     /// A decoded witness report alert body, or nil when unusable.
     public static func parseWitnessReport(incidentId: String?, reportId: String?, hasPhoto: Bool,

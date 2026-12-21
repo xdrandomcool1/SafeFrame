@@ -1,9 +1,10 @@
 /* SafeFrame Diszpécser dashboard (web/dispatcher.html -> /dispatcher).
    Vanilla JS, no build step. Talks to the dispatcher backend API (see
    docs/DISPATCHER_API_CONTRACT.md): session-cookie login, POI layers, SOS
-   incidents (5 s poll), simulated units (2 s poll, CSS-smoothed movement),
-   incident detail with dispatch + witness reports, chat (3 s poll) and a
-   demo-incident generator for the jury.
+   incidents and children's quiet requests (5 s poll), incident detail with
+   resolve + witness reports, chat (3 s poll), the family invite panel and a
+   demo-incident generator for the jury. No units are dispatched (owner's
+   decision 2026-12-21: no police / ambulance sending in the dashboard).
    Every string that comes from the backend is placed with textContent, never
    innerHTML, so a malicious payload cannot inject markup. */
 (function () {
@@ -104,31 +105,19 @@
   var state = {
     session: false,
     incidents: [],
-    units: [],
     selectedId: null,
-    detail: null,          // { incident, witnessReports, assignedUnits }
+    detail: null,          // { incident, witnessReports }
     detailJson: '',        // last rendered detail, to avoid pointless re-renders
     chatJson: '',
     pois: { hospital: [], police: [], ambulance: [] }
   };
 
-  var UNIT_STATUS_HU = {
-    en_route: 'Úton',
-    on_scene: 'Helyszínen',
-    returning: 'Visszatér',
-    available: 'Elérhető',
-    busy: 'Foglalt',
-    offline: 'Kikapcsolva'
-  };
-
   var INCIDENT_STATUS_HU = {
     active: 'Aktív',
-    dispatched: 'Egység úton',
     resolved: 'Lezárt',
     closed: 'Lezárt'
   };
 
-  function unitStatusHu(s) { return UNIT_STATUS_HU[s] || s || '—'; }
   function incidentStatusHu(s) { return INCIDENT_STATUS_HU[s] || s || '—'; }
   function incidentStatusClass(s) {
     if (s === 'active') return 'chip--active';
@@ -157,7 +146,6 @@
     police: L.layerGroup().addTo(map),
     ambulance: L.layerGroup().addTo(map),
     incidents: L.layerGroup().addTo(map),
-    units: L.layerGroup().addTo(map),
     witnesses: L.layerGroup().addTo(map)
   };
 
@@ -194,10 +182,6 @@
       [26, 26], [13, 13]);
   }
 
-  function unitIcon(type) {
-    var emoji = type === 'ambulance' ? '🚑' : '🚓';
-    return divIcon('<div class="unit-marker unit-marker--' + (type === 'ambulance' ? 'ambulance' : 'police') + '">' + emoji + '</div>', [30, 30], [15, 15]);
-  }
 
   var POI_ICONS = { hospital: ICON_HOSPITAL, police: ICON_POLICE, ambulance: ICON_AMBULANCE };
 
@@ -289,8 +273,7 @@
       top.appendChild(el('span', 'incident-item__time', relTime(inc.timestamp || inc.createdAt)));
       item.appendChild(top);
       item.appendChild(el('div', 'incident-item__place', inc.address || inc.place || (Number(inc.lat).toFixed(4) + ', ' + Number(inc.lon).toFixed(4))));
-      var unitCount = (inc.assignedUnits && inc.assignedUnits.length) || inc.unitCount || 0;
-      if (unitCount > 0) item.appendChild(el('div', 'incident-item__units', '🚓🚑 ' + unitCount + ' egység rendelve'));
+      if (isRequest(inc)) item.appendChild(el('div', 'incident-item__units', '📍 Jelentkezés – nem SOS'));
       item.addEventListener('click', function () { selectIncident(inc.id); });
       list.appendChild(item);
     });
@@ -325,90 +308,6 @@
         incidentMarkers.delete(id);
       }
     });
-  }
-
-  /* ---------------- units (2 s poll, smooth movement) ---------------- */
-
-  var unitMarkers = new Map();       // id -> L.Marker
-
-  function pollUnits() {
-    return api('/api/dispatcher/units').then(function (data) {
-      state.units = listFrom(data, 'units');
-      renderUnits();
-    }).catch(function (err) {
-      if (err.status !== 401) console.warn('Egység frissítés sikertelen:', err.message);
-    });
-  }
-
-  function unitTooltip(u) {
-    var tip = el('div');
-    tip.appendChild(el('b', null, (u.type === 'ambulance' ? '🚑 Mentő ' : '🚓 Rendőr ') + (u.label || u.id)));
-    tip.appendChild(el('div', null, 'Státusz: ' + unitStatusHu(u.status)));
-    if (u.baseName) tip.appendChild(el('div', null, 'Bázis: ' + u.baseName));
-    if (u.speedKmh) tip.appendChild(el('div', null, 'Sebesség: ' + Math.round(u.speedKmh) + ' km/h'));
-    if (u.remainingKm !== undefined && u.remainingKm !== null) {
-      tip.appendChild(el('div', null, 'Hátralévő: ' + u.remainingKm + ' km'));
-    }
-    if (u.etaMin !== undefined && u.etaMin !== null) {
-      var etaEl = el('div', 'unit-eta', '⏱️ ETA: ' + u.etaMin + ' perc');
-      etaEl.style.fontWeight = 'bold';
-      etaEl.style.color = u.etaMin <= 3 ? '#d64545' : '#2e7d4f';
-      tip.appendChild(etaEl);
-    }
-    if (u.incidentId) tip.appendChild(el('div', null, 'Incidens: ' + u.incidentId));
-    return tip;
-  }
-
-  var unitRoutes = new Map();  // id -> L.Polyline
-
-  function renderUnits() {
-    var seen = new Set();
-    state.units.forEach(function (u) {
-      var lat = Number(u.lat), lng = Number(u.lon);
-      if (!isFinite(lat) || !isFinite(lng)) return;
-      seen.add(u.id);
-      var marker = unitMarkers.get(u.id);
-      if (!marker) {
-        marker = L.marker([lat, lng], { icon: unitIcon(u.type), zIndexOffset: 500, keyboard: false });
-        marker.bindTooltip(unitTooltip(u), { direction: 'top', offset: [0, -14] });
-        marker.addTo(layers.units);
-        unitMarkers.set(u.id, marker);
-      } else {
-        marker.setLatLng([lat, lng]);
-        marker.setTooltipContent(unitTooltip(u));
-      }
-      // Draw the planned route as a dashed polyline
-      if (u.route && Array.isArray(u.route) && u.route.length > 1) {
-        var routeLatLngs = u.route.map(function (wp) {
-          return [Number(wp.lat), Number(wp.lon !== undefined ? wp.lon : wp.lng)];
-        }).filter(function (ll) { return isFinite(ll[0]) && isFinite(ll[1]); });
-        if (routeLatLngs.length > 1) {
-          var existing = unitRoutes.get(u.id);
-          if (existing) {
-            existing.setLatLngs(routeLatLngs);
-          } else {
-            var color = u.type === 'ambulance' ? '#2e7d4f' : '#3b82c4';
-            var poly = L.polyline(routeLatLngs, {
-              color: color,
-              weight: 3,
-              opacity: 0.6,
-              dashArray: '8, 6',
-              lineCap: 'round'
-            }).addTo(layers.units);
-            unitRoutes.set(u.id, poly);
-          }
-        }
-      }
-    });
-    unitMarkers.forEach(function (marker, id) {
-      if (!seen.has(id)) {
-        layers.units.removeLayer(marker);
-        unitMarkers.delete(id);
-        var route = unitRoutes.get(id);
-        if (route) { layers.units.removeLayer(route); unitRoutes.delete(id); }
-      }
-    });
-    renderDetailUnits();
   }
 
   /* ---------------- incident detail ---------------- */
@@ -448,9 +347,7 @@
       var witnesses = listFrom(data, 'witnessReports');
       if (!witnesses.length && data) witnesses = listFrom(data, 'witnesses');
       if (!witnesses.length && inc) witnesses = listFrom(inc, 'witnessReports');
-      var assigned = listFrom(data, 'assignedUnits');
-      if (!assigned.length && data) assigned = listFrom(data, 'units');
-      state.detail = { incident: inc, witnessReports: witnesses, assignedUnits: assigned };
+      state.detail = { incident: inc, witnessReports: witnesses };
       renderDetail(quiet);
       renderWitnessMarkers();
     }).catch(function (err) {
@@ -465,7 +362,7 @@
 
     /* Re-render only when something actually changed, so the panel does not
        flicker on every 5 s poll while the dispatcher is reading it. */
-    var json = JSON.stringify([inc, d.assignedUnits, d.witnessReports]);
+    var json = JSON.stringify([inc, d.witnessReports]);
     if (quiet && json === state.detailJson) return;
     state.detailJson = json;
 
@@ -477,36 +374,14 @@
       (isFinite(Number(inc.lat)) ? Number(inc.lat).toFixed(5) + ', ' + Number(inc.lon).toFixed(5) : '—');
     $('d-time').textContent = fmtTime(inc.timestamp || inc.createdAt) +
       ((inc.timestamp || inc.createdAt) ? ' (' + relTime(inc.timestamp || inc.createdAt) + ')' : '');
-    $('d-type').textContent = inc.signalType === 'witness' ? 'Szemtanú jelzés' :
-      (inc.type === 'demo' || inc.demo ? 'Demo SOS (szimulált)' : 'SOS riasztás');
+    $('d-type').textContent = isRequest(inc) ? 'Jelentkezés (a gyerek kérte, nem SOS)' :
+      (inc.signalType === 'witness' ? 'Szemtanú jelzés' :
+      (inc.type === 'demo' || inc.demo ? 'Demo SOS (szimulált)' : 'SOS riasztás'));
     show($('d-message'), !!inc.message);
     if (inc.message) $('d-message').textContent = inc.message;
 
-    renderDetailUnits();
+    $('resolve-btn').disabled = inc.status === 'resolved' || inc.status === 'closed';
     renderWitnessList();
-  }
-
-  function renderDetailUnits() {
-    var list = $('d-units');
-    if (!list) return;
-    var d = state.detail;
-    var mine = [];
-    if (d) {
-      var id = state.selectedId;
-      /* assigned units from the detail answer, plus live units pointing at this incident */
-      mine = d.assignedUnits.slice();
-      state.units.forEach(function (u) {
-        if (u.incidentId === id && !mine.some(function (m) { return m.id === u.id; })) mine.push(u);
-      });
-    }
-    clear(list);
-    mine.forEach(function (u) {
-      var row = el('li', 'unit-row');
-      row.appendChild(el('span', null, (u.type === 'ambulance' ? '🚑' : '🚓') + ' ' + (u.label || u.id)));
-      var st = el('span', 'unit-row__status unit-row__status--' + (u.status || ''), unitStatusHu(u.status));
-      row.appendChild(st);
-      list.appendChild(row);
-    });
   }
 
   /* ---------------- witness reports ---------------- */
@@ -545,6 +420,11 @@
     return w.lon !== undefined ? w.lon : w.lng;
   }
 
+  /** A child's quiet "show me on the map" request (§11b): severity REQUEST, not an SOS. */
+  function isRequest(inc) {
+    return String(inc.severity || '').toUpperCase() === 'REQUEST';
+  }
+
   function renderWitnessMarkers() {
     layers.witnesses.clearLayers();
     var d = state.detail;
@@ -576,32 +456,26 @@
     }
   }
 
-  /* ---------------- dispatch ---------------- */
+  /* ---------------- resolve ---------------- */
 
-  function dispatch(unitType, count, btn) {
+  function resolveSelected(btn) {
     var id = state.selectedId;
     if (!id) return;
-    var msg = $('dispatch-msg');
-    msg.className = 'msg';
-    msg.textContent = '';
+    if (!window.confirm('Lezárod az esetet? A család értesítést kap róla.')) return;
     btn.disabled = true;
-    api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/dispatch', {
-      method: 'POST',
-      body: { unitType: unitType, count: count }
-    }).then(function () {
-      msg.className = 'msg ok';
-      msg.textContent = count + ' × ' + (unitType === 'police' ? 'rendőr' : 'mentő') + ' egység riasztva.';
+    setMsg('resolve-msg', '', '');
+    api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/resolve', { method: 'POST', body: {} }).then(function () {
+      setMsg('resolve-msg', 'ok', 'Az eset lezárva.');
+      state.detailJson = '';
       loadDetail(id, true);
-      pollUnits();
       pollIncidents();
     }).catch(function (err) {
-      if (err.status === 401) return;
-      msg.className = 'msg err';
-      msg.textContent = 'A küldés nem sikerült: ' + err.message;
+      if (err.status !== 401) setMsg('resolve-msg', 'err', 'A lezárás nem sikerült: ' + err.message);
     }).finally(function () {
       btn.disabled = false;
     });
   }
+
 
   /* ---------------- chat (3 s poll while a detail is open) ---------------- */
 
@@ -696,9 +570,7 @@
   function startPolling() {
     stopPolling();
     pollers.push(setInterval(function () { if (!document.hidden) pollIncidents(); }, 5000));
-    pollers.push(setInterval(function () { if (!document.hidden) pollUnits(); }, 2000));
     pollIncidents();
-    pollUnits();
   }
 
   function stopPolling() {
@@ -874,12 +746,8 @@
     /* detail navigation */
     $('back-btn').addEventListener('click', deselectIncident);
 
-    /* dispatch buttons */
-    Array.prototype.forEach.call(document.querySelectorAll('.dispatch-btn'), function (btn) {
-      btn.addEventListener('click', function () {
-        dispatch(btn.getAttribute('data-unit'), Number(btn.getAttribute('data-count')), btn);
-      });
-    });
+    /* resolve */
+    $('resolve-btn').addEventListener('click', function () { resolveSelected(this); });
 
     /* chat */
     $('chat-form').addEventListener('submit', function (e) {

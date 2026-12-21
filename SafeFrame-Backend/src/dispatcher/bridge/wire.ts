@@ -173,6 +173,15 @@ export function parseSosResolve(b: Record<string, unknown>): { incidentId: strin
   return { incidentId: b.incidentId, resolvedAt: b.resolvedAt };
 }
 
+/**
+ * `dispatcher_request` (§11b, child → dispatcher): `{id, active, at, lat?, lon?, accuracy?, locAt?}`.
+ * A quiet "show me on the dispatcher's map" request, not an SOS: `active: false` closes it.
+ */
+export function parseDispatcherRequest(b: Record<string, unknown>): { id: string; active: boolean; at: number; fix: Fix | null } | null {
+  if (!isIncidentId(b.id) || typeof b.active !== 'boolean' || typeof b.at !== 'number' || !(b.at > 0)) return null;
+  return { id: b.id, active: b.active, at: b.at, fix: b.active ? fixFrom(b.lat, b.lon, b.accuracy, b.locAt, b.at) : null };
+}
+
 /** A family reply; `senderRole` in the body is ignored (the relay's member row decides). */
 export function parseFamilyChat(b: Record<string, unknown>): { id: string; incidentId: string; senderName: string; message: string; atMillis: number } | null {
   if (typeof b.id !== 'string' || !b.id.trim() || b.id.length > 64 || !isIncidentId(b.incidentId)) return null;

@@ -158,9 +158,10 @@ object FamilyStore {
         val checkIns = s.checkIns.filter { now - it.atMillis < RETENTION_MS }
         // 4.0: SOS incidents have their own (shorter post-resolution) retention.
         val sosIncidents = SosRules.pruneIncidents(s.sosIncidents, now)
+        val dispatcherRequests = com.childsafety.engine.family.DispatcherRules.pruneRequests(s.dispatcherRequests, now)
         return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size
-            && sosIncidents.size == s.sosIncidents.size) s
-        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents)
+            && sosIncidents.size == s.sosIncidents.size && dispatcherRequests.size == s.dispatcherRequests.size) s
+        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents, dispatcherRequests = dispatcherRequests)
     }
 
     /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
@@ -501,6 +502,30 @@ object FamilyStore {
                 put(JSONObject().put("id", it.id).put("k", it.kind.name).put("t", it.atMillis).apply { it.place?.let { p -> put("p", p) } })
             }
         })
+        // 4.1.0 dispatcher demo: the chat (last 200) and the newest status per incident.
+        put("dispatcherChat", JSONArray().apply {
+            s.dispatcherChat.takeLast(200).forEach { m ->
+                put(JSONObject().put("id", m.id).put("inc", m.incidentId).put("snd", m.senderId).put("n", m.senderName)
+                    .put("r", m.senderRole.name).put("m", m.message).put("t", m.atMillis))
+            }
+        })
+        put("dispatcherStatuses", JSONArray().apply {
+            s.dispatcherStatuses.values.sortedByDescending { it.atMillis }.take(50).forEach { u ->
+                put(JSONObject().put("inc", u.incidentId).put("s", u.status.name).put("t", u.atMillis).apply {
+                    u.message?.let { put("m", it) }
+                    u.estimatedArrivalMin?.let { put("eta", it) }
+                })
+            }
+        })
+        // §11b: the child's quiet dispatcher requests (id, device, times, an optional position).
+        put("dispatcherRequests", JSONArray().apply {
+            s.dispatcherRequests.forEach { r ->
+                put(JSONObject().put("id", r.id).put("by", r.createdBy).put("at", r.createdAt).apply {
+                    r.closedAt?.let { put("closed", it) }
+                    if (r.lat != null && r.lon != null) { put("lat", r.lat); put("lon", r.lon) }
+                })
+            }
+        })
         // 4.0: SOS 2.0 shared incidents.
         put("sosIncidents", JSONArray().apply {
             s.sosIncidents.forEach { st ->
@@ -672,6 +697,35 @@ object FamilyStore {
                 ProtectionPauseBackup(
                     com.childsafety.engine.sync.FamilyActions.parseLimits(limits),
                     if (backup.has("limitsRevision")) backup.optLong("limitsRevision") else null
+                )
+            },
+            dispatcherChat = o.optJSONArray("dispatcherChat").objects().mapNotNull { m ->
+                val role = com.childsafety.engine.family.DispatcherSenderRole.entries.firstOrNull { it.name == m.optString("r") }
+                val id = m.optString("id")
+                val inc = m.optString("inc")
+                if (role == null || id.isBlank() || !SosIncident.isValidId(inc)) return@mapNotNull null
+                com.childsafety.engine.family.DispatcherChatMessage(
+                    id, inc, m.optString("snd"), m.optString("n"), role, m.optString("m"), m.optLong("t")
+                )
+            },
+            dispatcherStatuses = o.optJSONArray("dispatcherStatuses").objects().mapNotNull { u ->
+                val st = com.childsafety.engine.family.DispatcherStatus.entries.firstOrNull { it.name == u.optString("s") }
+                val inc = u.optString("inc")
+                if (st == null || !SosIncident.isValidId(inc)) return@mapNotNull null
+                inc to com.childsafety.engine.family.DispatcherStatusUpdate(
+                    inc, st, u.optString("m").ifBlank { null },
+                    if (u.has("eta")) u.optInt("eta") else null, u.optLong("t")
+                )
+            }.toMap(),
+            dispatcherRequests = o.optJSONArray("dispatcherRequests").objects().mapNotNull { r ->
+                val id = r.optString("id")
+                if (!SosIncident.isValidId(id) || r.optString("by").isBlank()) return@mapNotNull null
+                val lat = r.optDouble("lat", Double.NaN)
+                val lon = r.optDouble("lon", Double.NaN)
+                com.childsafety.engine.family.DispatcherRequest(
+                    id, r.optString("by"), r.optLong("at"),
+                    closedAt = r.optLong("closed").takeIf { it > 0 },
+                    lat = lat.takeIf { it.isFinite() }, lon = lon.takeIf { it.isFinite() }
                 )
             },
             // 4.0: a file from an older build has no SOS incidents, which is what it meant.

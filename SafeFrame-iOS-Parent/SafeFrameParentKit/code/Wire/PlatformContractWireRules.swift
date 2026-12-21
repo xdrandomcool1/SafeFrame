@@ -110,6 +110,8 @@ public enum PlatformWireContract {
         add(WireMessage.dispatcherStatus, .both)
         // Dispatcher → family: every receiver role sees the witness report alert.
         add(WireMessage.witnessReportAlert, .both)
+        // §11b child → family + dispatcher: the child's quiet request; parents apply it.
+        add(WireMessage.dispatcherRequest, .childToParent)
         return m
     }()
 
@@ -285,6 +287,11 @@ public enum PlatformWireContract {
             FieldRule(name: "reportId", kind: .string),
             FieldRule(name: "hasPhoto", kind: .boolean),
             FieldRule(name: "atMillis", kind: .number)
+        ],
+        WireMessage.dispatcherRequest: [
+            FieldRule(name: "id", kind: .string),
+            FieldRule(name: "active", kind: .boolean),
+            FieldRule(name: "at", kind: .number)
         ]
     ]
 

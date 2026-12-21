@@ -208,6 +208,12 @@ iOS: `cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test` → 261 passed
 
 ## Ismert problémák / következő lépések
 
+**2026-12-21 késő este (4.1.0 / 115, iOS 4.1.0 build 25, relay 1.20.0):** a tulajdonos kérésére
+kikerült a rendőr- és mentőküldés (route-ok, UI, szimulált egységek a dashboardon), a gyerek kapott
+egy „Megjelenés a diszpécser térképén” gombot (§11b `dispatcher_request`, nem SOS), az Android
+szülő app meghívja/eltávolítja a diszpécsert és mindkét platform chatel vele. Changelogok:
+`docs/changelogs/android/v4.1.0.md`, `ios-parent/v4.1.0.md`, `backend/v1.20.0.md`.
+
 **2026-12-21 este (Claude Code) kész:** a híd be van kötve a szerverbe (`StoreDispatcherPort`,
 `src/dispatcher/store-port.ts`; `SF_DISPATCHER_DEMO=true` a `.env.demo.example`-ben), a dashboardon
 „Család meghívása” panel van, `SF_DEMO_MODE=true` mellett induláskor betöltődik a

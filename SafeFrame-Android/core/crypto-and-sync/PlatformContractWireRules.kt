@@ -103,7 +103,9 @@ object PlatformWireContract {
         /** Dispatcher → family: every receiver role applies the status (shared incident state). */
         WireMessage.DISPATCHER_STATUS to TypeRule(WireMessage.DISPATCHER_STATUS, Direction.BOTH),
         /** Dispatcher → family: every receiver role sees the witness report alert. */
-        WireMessage.WITNESS_REPORT_ALERT to TypeRule(WireMessage.WITNESS_REPORT_ALERT, Direction.BOTH)
+        WireMessage.WITNESS_REPORT_ALERT to TypeRule(WireMessage.WITNESS_REPORT_ALERT, Direction.BOTH),
+        /** §11b child → family + dispatcher: the child's quiet request; parents apply it. */
+        WireMessage.DISPATCHER_REQUEST to TypeRule(WireMessage.DISPATCHER_REQUEST, Direction.CHILD_TO_PARENT)
     )
 
     enum class TypeClass {
@@ -266,6 +268,11 @@ object PlatformWireContract {
             FieldRule("reportId", FieldKind.STRING),
             FieldRule("hasPhoto", FieldKind.BOOLEAN),
             FieldRule("atMillis", FieldKind.NUMBER)
+        ),
+        WireMessage.DISPATCHER_REQUEST to listOf(
+            FieldRule("id", FieldKind.STRING),
+            FieldRule("active", FieldKind.BOOLEAN),
+            FieldRule("at", FieldKind.NUMBER)
         )
     )
 

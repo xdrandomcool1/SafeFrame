@@ -12,9 +12,11 @@ public struct DispatcherBand: Equatable, Sendable, Identifiable {
     public let witnesses: [WitnessReportAlert]
     /// Oldest first.
     public let chat: [DispatcherChatMessage]
+    /// §11b: the child's quiet "show me on the map" request, not an SOS.
+    public var isRequest: Bool = false
     public var id: String { incidentId }
 
-    /// 0 = Beérkezett … 3 = Lezárva; nil without a status.
+    /// 0 = Beérkezett, 1 = Lezárva; nil without a status.
     public var stepIndex: Int? { status.map { DispatcherPresentation.stepIndex($0.status) } }
     public var isResolved: Bool { status?.status == .resolved }
     /// "kb. N perc" only while a unit is on the way.
@@ -33,20 +35,21 @@ public struct DispatcherBand: Equatable, Sendable, Identifiable {
 
     public static func == (a: DispatcherBand, b: DispatcherBand) -> Bool {
         a.incidentId == b.incidentId && a.status == b.status && a.witnesses == b.witnesses && a.chat == b.chat
+            && a.isRequest == b.isRequest
     }
 }
 
 public enum DispatcherPresentation {
     /// Every dispatcher surface carries this label.
     public static let demoLabel = "SIMULÁCIÓ – DEMÓ"
-    public static let steps = ["Beérkezett", "Egység úton", "Helyszínen", "Lezárva"]
+    /// Since 2026-12-21 the dashboard sends no units (owner's decision): two steps. Older
+    /// `units_dispatched` / `on_scene` values still parse and show as "Beérkezett".
+    public static let steps = ["Beérkezett", "Lezárva"]
 
     public static func stepIndex(_ s: DispatcherStatus) -> Int {
         switch s {
-        case .received: return 0
-        case .unitsDispatched: return 1
-        case .onScene: return 2
-        case .resolved: return 3
+        case .received, .unitsDispatched, .onScene: return 0
+        case .resolved: return 1
         }
     }
 
@@ -67,8 +70,9 @@ public enum DispatcherPresentation {
         let status = s.dispatcherStatuses[incidentId]
         let chat = s.dispatcherChat.filter { $0.incidentId == incidentId }
         let witnesses = s.witnessReports.filter { $0.incidentId == incidentId }
-        guard status != nil || !chat.isEmpty || !witnesses.isEmpty else { return nil }
-        return DispatcherBand(incidentId: incidentId, status: status, witnesses: witnesses, chat: chat)
+        let request = s.dispatcherRequests.contains { $0.id == incidentId }
+        guard status != nil || !chat.isEmpty || !witnesses.isEmpty || request else { return nil }
+        return DispatcherBand(incidentId: incidentId, status: status, witnesses: witnesses, chat: chat, isRequest: request)
     }
 
     /// Dispatcher incidents with no ACTIVE SOS 2.0 incident on this phone (none at all, or the
@@ -77,21 +81,37 @@ public enum DispatcherPresentation {
     /// resolved ones leave "Ma".
     public static func standalone(in s: ParentState) -> [DispatcherBand] {
         let known = Set(s.sosIncidents.filter { $0.incident.isActive }.map(\.incident.id))
-        return s.dispatcherStatuses.values
+        let fromStatus = s.dispatcherStatuses.values
             .filter { !known.contains($0.incidentId) && $0.status != .resolved }
-            .sorted { $0.atMillis > $1.atMillis }
-            .compactMap { band(for: $0.incidentId, in: s) }
+            .map { (id: $0.incidentId, at: $0.atMillis) }
+        // §11b: an open child request shows at once, before the dispatcher answers; it leaves
+        // when the child ends it or the dispatcher resolves it.
+        let fromRequests = s.dispatcherRequests
+            .filter { r in r.isActive && s.dispatcherStatuses[r.id]?.status != .resolved && !fromStatus.contains { $0.id == r.id } }
+            .map { (id: $0.id, at: $0.createdAt) }
+        let closedRequests = Set(s.dispatcherRequests.filter { !$0.isActive }.map(\.id))
+        return (fromStatus + fromRequests)
+            .filter { !closedRequests.contains($0.id) }
+            .sorted { $0.at > $1.at }
+            .compactMap { band(for: $0.id, in: s) }
+    }
+
+    /// §11b: the parent's notification when the child appears on the dispatcher's map.
+    public static func requestNotification(childName: String) -> (title: String, body: String) {
+        ("\(childName) megjelent a diszpécser térképén",
+         "Nem SOS – a gyerek kérte. A diszpécserrel a Ma oldalon írhatsz. (\(demoLabel))")
     }
 
     /// A local notification for a status change (never for an ETA-only update): title and body,
     /// status and ETA only — no location, no chat text.
     public static func notification(previous: DispatcherStatusUpdate?, next: DispatcherStatusUpdate,
-                                    childName: String) -> (title: String, body: String)? {
+                                    childName: String, isRequest: Bool = false) -> (title: String, body: String)? {
         guard previous?.status != next.status else { return nil }
         let title = "Diszpécser (DEMÓ): \(stepName(next.status))"
         var body: String
         switch next.status {
-        case .received: body = "A szimulált diszpécser fogadta \(childName) SOS jelzését."
+        case .received: body = isRequest ? "A szimulált diszpécser látja \(childName) helyzetét a térképen."
+                                         : "A szimulált diszpécser fogadta \(childName) SOS jelzését."
         case .unitsDispatched: body = "Szimulált egység úton \(childName) felé."
         case .onScene: body = "A szimulált egység a helyszínen van."
         case .resolved: body = "A szimulált diszpécser lezárta az esetet."

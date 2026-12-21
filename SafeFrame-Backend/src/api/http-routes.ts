@@ -21,24 +21,16 @@ import { countByType, createPoiLoader, filterPois, parseBbox, parsePoiType } fro
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
 import type {
   DeviceRow,
-  DispatchedUnitType,
   DispatcherIncidentStatus,
   Role,
   Store,
 } from '../database/store-interface.js';
-import {
-  dispatchUnits,
-  getActiveUnits,
-  getUnitStatus,
-  getUnitsForIncident,
-  createDemoIncident,
-  unitEta,
-} from '../dispatcher/simulated-units.js';
+import { createDemoIncident } from '../dispatcher/simulated-units.js';
 import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 
-export const VERSION = '1.19.2';
+export const VERSION = '1.20.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -1931,10 +1923,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await requireDispatcher(req);
     const incident = await store.getDispatcherIncident(req.params.id);
     if (!incident) throw new HttpError(404, 'incident_not_found');
-    const [chat, reports, units] = await Promise.all([
+    const [chat, reports] = await Promise.all([
       store.listDispatcherChat(incident.id),
       store.listWitnessReports(incident.id),
-      store.listDispatchedUnits(incident.id),
     ]);
     return {
       incident: {
@@ -1963,15 +1954,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         // Under /api/dispatcher: the session cookie's Path, so an <img> sends it.
         photoUrl: `/api/dispatcher/witness/photo/${r.id}`,
         createdAt: r.createdAt,
-      })),
-      units: units.map((u) => ({
-        id: u.id,
-        unitType: u.unitType,
-        unitCount: u.unitCount,
-        status: u.status,
-        lat: u.lat,
-        lon: u.lon,
-        createdAt: u.createdAt,
       })),
     };
   });
@@ -2195,130 +2177,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   );
 
-  // --- Unit dispatch (simulated, moving on the map) ---
-
-  app.post<{ Params: { id: string }; Body: { unitType?: unknown; unitCount?: unknown } }>(
-    '/api/dispatcher/incidents/:id/dispatch',
-    async (req, reply) => {
-      await requireDispatcher(req);
-      const incident = await store.getDispatcherIncident(req.params.id);
-      if (!incident) throw new HttpError(404, 'incident_not_found');
-      const body = parse(
-        z.object({
-          unitType: z.enum(['police', 'ambulance']),
-          unitCount: z.number().int().min(1).max(10).default(1),
-        }),
-        req.body,
-      );
-      // The simulated-units engine is the movement authority: it spawns one unit per vehicle,
-      // each with its own route, speed and position, moving every 2 s.
-      const units = dispatchUnits(incident.id, incident.lat, incident.lon, body.unitType, body.unitCount);
-      // Also persist a dispatch row for audit/history (the engine is in-memory).
-      const t = now();
-      for (const u of units) {
-        await store.insertDispatchedUnit({
-          id: u.id,
-          incidentId: incident.id,
-          unitType: body.unitType as DispatchedUnitType,
-          unitCount: 1,
-          status: 'dispatched',
-          lat: u.lat,
-          lon: u.lon,
-          createdAt: t,
-          updatedAt: t,
-        });
-      }
-      if (incident.status === 'active') notifyFamily((h) => h.unitsDispatched(incident, units));
-      return reply.status(201).send({
-        ok: true,
-        units: units.map((u) => ({
-          id: u.id,
-          type: u.type,
-          status: u.status,
-          lat: u.lat,
-          lon: u.lon,
-          speedKmh: u.speedKmh,
-          heading: u.heading,
-          baseName: u.baseName,
-          route: u.route,
-          ...unitEta(u, incident),
-        })),
-      });
-    },
-  );
-
-  // --- List all active (simulated) units with live position, route and ETA ---
-
-  app.get('/api/dispatcher/units', async (req) => {
-    await requireDispatcher(req);
-    const active = getActiveUnits();
-    // Resolve incident targets for ETA calculation.
-    const incidentCache = new Map<string, { lat: number; lon: number } | null>();
-    const units = await Promise.all(active.map(async (u) => {
-      let incident: { lat: number; lon: number } | null = null;
-      if (u.targetIncidentId) {
-        if (!incidentCache.has(u.targetIncidentId)) {
-          const inc = await store.getDispatcherIncident(u.targetIncidentId);
-          incidentCache.set(u.targetIncidentId, inc ? { lat: inc.lat, lon: inc.lon } : null);
-        }
-        incident = incidentCache.get(u.targetIncidentId) ?? null;
-      }
-      const eta = unitEta(u, incident);
-      return {
-        id: u.id,
-        type: u.type,
-        status: u.status,
-        incidentId: u.targetIncidentId,
-        lat: u.lat,
-        lon: u.lon,
-        speedKmh: u.speedKmh,
-        heading: u.heading,
-        baseName: u.baseName,
-        baseLat: u.baseLat,
-        baseLon: u.baseLon,
-        route: u.route,
-        dispatchedAt: u.dispatchedAt,
-        remainingKm: eta.remainingKm,
-        etaMin: eta.etaMin,
-      };
-    }));
-    return { units, serverTime: now() };
-  });
-
-  // --- Single unit status ---
-
-  app.get<{ Params: { unitId: string } }>('/api/dispatcher/units/:unitId', async (req) => {
-    await requireDispatcher(req);
-    const u = getUnitStatus(req.params.unitId);
-    if (!u) throw new HttpError(404, 'unit_not_found');
-    let incident: { lat: number; lon: number } | null = null;
-    if (u.targetIncidentId) {
-      const inc = await store.getDispatcherIncident(u.targetIncidentId);
-      if (inc) incident = { lat: inc.lat, lon: inc.lon };
-    }
-    const eta = unitEta(u, incident);
-    return {
-      id: u.id, type: u.type, status: u.status, incidentId: u.targetIncidentId,
-      lat: u.lat, lon: u.lon, speedKmh: u.speedKmh, heading: u.heading,
-      baseName: u.baseName, route: u.route,
-      remainingKm: eta.remainingKm, etaMin: eta.etaMin,
-    };
-  });
-
-  // --- Units for a specific incident ---
-
-  app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/units', async (req) => {
-    await requireDispatcher(req);
-    const incident = await store.getDispatcherIncident(req.params.id);
-    if (!incident) throw new HttpError(404, 'incident_not_found');
-    const units = getUnitsForIncident(req.params.id).map((u) => ({
-      id: u.id, type: u.type, status: u.status,
-      lat: u.lat, lon: u.lon, speedKmh: u.speedKmh, heading: u.heading,
-      baseName: u.baseName, route: u.route,
-      ...unitEta(u, incident),
-    }));
-    return { units };
-  });
+  // Unit dispatch (police / ambulance) was removed on the owner's decision (2026-12-21): the
+  // dashboard is a map + chat for families; it never sends or simulates units.
 
   // --- Demo incident generator ---
 

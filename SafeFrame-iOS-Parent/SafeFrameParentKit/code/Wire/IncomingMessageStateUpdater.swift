@@ -28,6 +28,8 @@ public enum ParentEffect: Equatable, Sendable {
     case dispatcherStatusReceived(DispatcherStatusUpdate)
     /// 4.1.0 dispatcher demo: a witness report alert arrived.
     case witnessReportReceived(WitnessReportAlert)
+    /// §11b: the child asked to be shown on the dispatcher's map (not an SOS).
+    case dispatcherRequestOpened(DispatcherRequest)
 }
 
 /// An outgoing message: type and body, sealed and queued by the sync layer.
@@ -62,7 +64,8 @@ public enum ParentReducer {
             wireType == WireMessage.sosChat || wireType == WireMessage.sosResolve
         // 4.1.0 dispatcher demo: same fail-closed pattern, own role matrix (DispatcherRules).
         let isDispatcherType = wireType == WireMessage.dispatcherChat ||
-            wireType == WireMessage.dispatcherStatus || wireType == WireMessage.witnessReportAlert
+            wireType == WireMessage.dispatcherStatus || wireType == WireMessage.witnessReportAlert ||
+            wireType == WireMessage.dispatcherRequest
         if isSosType {
             guard SosRules.senderRoleAllowedForSosType(wireType, senderRole: incoming.senderRole) else { return [] }
         } else if isDispatcherType {
@@ -350,6 +353,23 @@ public enum ParentReducer {
             guard let next = DispatcherRules.applyWitnessReport(s.witnessReports, alert) else { return [] }
             s.witnessReports = next
             return [.witnessReportReceived(alert)]
+
+        // §11b: the child's quiet request (never an alarm).
+        case WireMessage.dispatcherRequest:
+            guard let parsed = DispatcherRules.parseRequest(id: b.string("id"), active: b.bool("active"),
+                                                            at: b.int64("at") ?? 0, lat: b.double("lat"),
+                                                            lon: b.double("lon"), senderId: incoming.sender, now: now)
+            else { return [] }
+            if let open = parsed.open {
+                guard let next = DispatcherRules.applyRequestOpen(s.dispatcherRequests, open, now: now) else { return [] }
+                s.dispatcherRequests = next
+                return [.dispatcherRequestOpened(open)]
+            }
+            let at = SosIncident.clampTimestamp(b.int64("at") ?? now, now: now)
+            if let next = DispatcherRules.applyRequestClose(s.dispatcherRequests, id: parsed.id, senderId: incoming.sender, at: at) {
+                s.dispatcherRequests = next
+            }
+            return []
 
         default:
             return []

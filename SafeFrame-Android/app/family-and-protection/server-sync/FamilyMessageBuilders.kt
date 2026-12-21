@@ -16,6 +16,7 @@ import com.childsafety.engine.family.ChildApp
 import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.DispatcherChatMessage
+import com.childsafety.engine.family.DispatcherRequest
 import com.childsafety.engine.family.DispatcherRules
 import com.childsafety.engine.family.DispatcherSenderRole
 import com.childsafety.engine.family.DispatcherStatus
@@ -585,6 +586,51 @@ object FamilyActions {
     }
 
     /**
+     * §11b child phone: "Megjelenés a diszpécser térképén" — a quiet request, NOT an SOS (no
+     * alarm on the parents' phones). Needs the family's dispatcher member (invited by a parent).
+     * The freshest position goes out first as an ordinary `location` (the dispatcher follows the
+     * child's later `location` messages too), then the request with the same fix embedded.
+     * Returns the request, or null (not a child, no dispatcher, identity not ready, one open).
+     */
+    fun dispatcherRequestOpen(location: ChildLocation?, now: Long = System.currentTimeMillis()): DispatcherRequest? {
+        val s = FamilyStore.state.value
+        if (s.role != DeviceRole.CHILD || s.dispatcherMemberId == null) return null
+        val me = localDeviceId() ?: return null
+        DispatcherRules.activeRequestOf(s.dispatcherRequests, me)?.let { return it }
+        val fix = location?.takeIf { it.isValid }
+        val req = DispatcherRequest(
+            java.util.UUID.randomUUID().toString(), me, now,
+            lat = fix?.latitude, lon = fix?.longitude
+        )
+        FamilyStore.update { st ->
+            DispatcherRules.applyRequestOpen(st.dispatcherRequests, req, now)?.let { st.copy(dispatcherRequests = it) } ?: st
+        }
+        if (fix != null) shareLocation(fix)
+        FamilySync.send(WireMessage.DISPATCHER_REQUEST, dispatcherRequestJson(req.id, true, now, fix))
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return req
+    }
+
+    /** §11b child phone: ends its own open request (the dispatcher closes the case too). */
+    fun dispatcherRequestClose(id: String, now: Long = System.currentTimeMillis()): Boolean {
+        val s = FamilyStore.state.value
+        if (s.role != DeviceRole.CHILD) return false
+        val me = localDeviceId() ?: return false
+        val next = DispatcherRules.applyRequestClose(s.dispatcherRequests, id, me, now) ?: return false
+        FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+        FamilySync.send(WireMessage.DISPATCHER_REQUEST, dispatcherRequestJson(id, false, now, null))
+        return true
+    }
+
+    /** §11b `dispatcher_request` body (shared with SafeFrameParentKit and the relay's bridge). */
+    fun dispatcherRequestJson(id: String, active: Boolean, at: Long, fix: ChildLocation?): JSONObject =
+        JSONObject().put("id", id).put("active", active).put("at", at).apply {
+            if (active && fix != null) {
+                put("lat", fix.latitude); put("lon", fix.longitude); put("accuracy", fix.accuracy); put("locAt", fix.atMillis)
+            }
+        }
+
+    /**
      * Child phone: the launcher apps for the parent's protection picker (package + name only).
      * Sent when the list changed or the parent asked for it; returns the new fingerprint, or null
      * when nothing was sent.
@@ -1069,6 +1115,8 @@ object FamilyActions {
         data class DispatcherChatReceived(val message: DispatcherChatMessage) : Effect
         /** 4.1.0 dispatcher demo: a dispatcher status update arrived. */
         data class DispatcherStatusReceived(val update: DispatcherStatusUpdate) : Effect
+        /** §11b: the child asked to be shown on the dispatcher's map (parent phone). */
+        data class DispatcherRequestOpened(val request: DispatcherRequest) : Effect
         /** 4.1.0 dispatcher demo: a witness report alert arrived. */
         data class WitnessReportReceived(val alert: WitnessReportAlert) : Effect
         data object None : Effect
@@ -1135,7 +1183,8 @@ object FamilyActions {
             wireType == WireMessage.SOS_CHAT || wireType == WireMessage.SOS_RESOLVE
         // 4.1.0 dispatcher demo: same fail-closed pattern, own role matrix (DispatcherRules).
         val isDispatcherType = wireType == WireMessage.DISPATCHER_CHAT ||
-            wireType == WireMessage.DISPATCHER_STATUS || wireType == WireMessage.WITNESS_REPORT_ALERT
+            wireType == WireMessage.DISPATCHER_STATUS || wireType == WireMessage.WITNESS_REPORT_ALERT ||
+            wireType == WireMessage.DISPATCHER_REQUEST
         if (isSosType) {
             if (!SosRules.senderRoleAllowedForSosType(wireType, incoming.senderRole)) return Effect.None
         } else if (isDispatcherType) {
@@ -1571,6 +1620,30 @@ object FamilyActions {
                             st.copy(dispatcherStatuses = st.dispatcherStatuses + (update.incidentId to next))
                         }
                         effect = Effect.DispatcherStatusReceived(next)
+                    }
+                }
+            }
+            // §11b: the child's quiet request (parents see it; never an alarm).
+            WireMessage.DISPATCHER_REQUEST -> if (role == DeviceRole.PARENT) {
+                val parsed = DispatcherRules.parseRequest(
+                    b.optString("id").ifBlank { null },
+                    if (b.has("active") && !b.isNull("active")) b.optBoolean("active") else null,
+                    b.optLong("at"),
+                    b.optDouble("lat", Double.NaN), b.optDouble("lon", Double.NaN),
+                    incoming.sender, now
+                )
+                if (parsed != null) {
+                    val (id, open) = parsed
+                    val cur = FamilyStore.state.value.dispatcherRequests
+                    if (open != null) {
+                        DispatcherRules.applyRequestOpen(cur, open, now)?.let { next ->
+                            FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+                            effect = Effect.DispatcherRequestOpened(open)
+                        }
+                    } else {
+                        DispatcherRules.applyRequestClose(cur, id, incoming.sender, SosIncident.clampTimestamp(b.optLong("at"), now))?.let { next ->
+                            FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+                        }
                     }
                 }
             }

@@ -183,7 +183,7 @@ describe('dispatcher bridge (demo, §11a)', () => {
     await post(parent, 'sos_incident', { id: randomUUID(), createdAt: now });
     await bridge.tick();
 
-    expect(port.sos).toEqual([{ familyId, incidentId, childName: 'Anna', lat: 47.5, lon: 19.05, accuracy: 8, atMillis: now }]);
+    expect(port.sos).toEqual([{ familyId, incidentId, childName: 'Anna', lat: 47.5, lon: 19.05, accuracy: 8, atMillis: now, kind: 'sos' }]);
 
     // dispatcher → family
     port.emit({ kind: 'status', familyId, incidentId, status: 'units_dispatched', message: '2 egység úton', estimatedArrivalMin: 8.4, atMillis: now });
@@ -243,6 +243,32 @@ describe('dispatcher bridge (demo, §11a)', () => {
     expect(port.sos).toHaveLength(1);
     expect(port.sos[0]).toEqual(expect.objectContaining({ familyId, lat: 47.1, lon: 19.1, atMillis: now }));
     expect(port.sos[0]!.incidentId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('§11b: a quiet dispatcher_request from the child opens, follows the location and closes', async () => {
+    await inviteAndJoin();
+    const id = randomUUID();
+    const now = Date.now();
+    await post(child, 'dispatcher_request', { id, active: true, at: now, lat: 47.3, lon: 19.3, accuracy: 9, locAt: now - 100 });
+    // A parent cannot open one, and a repeat of the same id is not a second incident.
+    await post(parent, 'dispatcher_request', { id: randomUUID(), active: true, at: now, lat: 1, lon: 1 });
+    await post(child, 'dispatcher_request', { id, active: true, at: now, lat: 47.3, lon: 19.3 });
+    // A legacy SOS right after it is never linked to the request.
+    await post(child, 'signal', { category: 'SOS', severity: 'HIGH', atMillis: now + 1000, lat: 47.31, lon: 19.31, accuracy: 5, speed: 0, locAt: now + 1000 });
+    await bridge.tick();
+    expect(port.sos).toEqual([{ familyId, incidentId: id, childName: 'Anna', lat: 47.3, lon: 19.3, accuracy: 9, atMillis: now, kind: 'request' }]);
+
+    await post(child, 'location', { lat: 47.35, lon: 19.35, accuracy: 4, speed: 0, at: now + 2000 });
+    await bridge.tick();
+    expect(port.locations).toContainEqual({ familyId, incidentId: id, lat: 47.35, lon: 19.35 });
+
+    // Only the creator closes it; the parent's close is ignored.
+    await post(parent, 'dispatcher_request', { id, active: false, at: now + 3000 });
+    await bridge.tick();
+    expect(port.resolved).toEqual([]);
+    await post(child, 'dispatcher_request', { id, active: false, at: now + 4000 });
+    await bridge.tick();
+    expect(port.resolved).toEqual([{ familyId, incidentId: id }]);
   });
 
   it('an sos_incident without any fix waits for the next location', async () => {

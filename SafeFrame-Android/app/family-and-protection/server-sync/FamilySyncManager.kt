@@ -313,6 +313,36 @@ object FamilySync {
         if (deliverNow) syncNow()
     }
 
+    /**
+     * 4.1.0 dispatcher demo (§11a): invites the dispatcher into the selected child's family.
+     * Blocking (relay + dashboard calls): run off the main thread. Returns the dispatcher's name;
+     * throws [com.childsafety.engine.core.sync.DispatcherInviteError].
+     */
+    fun inviteDispatcher(invite: com.childsafety.engine.core.sync.DispatcherInvite, childName: String?): String {
+        ensureReady()
+        val f = family ?: throw com.childsafety.engine.core.sync.DispatcherInviteError.Relay("not_paired")
+        val relay = _api ?: throw com.childsafety.engine.core.sync.DispatcherInviteError.Relay("offline")
+        val name = com.childsafety.engine.core.sync.DispatcherInviteFlow.run(
+            invite, f.familyId, f.familyKey, childName, checkNotNull(_identity), relay,
+            com.childsafety.engine.core.sync.OkHttpTransport()
+        )
+        FamilyStore.update { it.copy(dispatcherMemberId = invite.dispatcherDeviceId) }
+        syncNow()
+        return name
+    }
+
+    /** 4.1.0 dispatcher demo: removes the dispatcher from the selected child's family. Blocking. */
+    fun removeDispatcher(): Boolean {
+        ensureReady()
+        val f = family ?: return false
+        val relay = _api ?: return false
+        val ok = runCatching { relay.removeDispatcher(f.familyId) }
+            .recoverCatching { e -> if (e is com.childsafety.engine.core.sync.RelayException && e.status == 404) JSONObject() else throw e }
+            .isSuccess
+        if (ok) FamilyStore.update { it.copy(dispatcherMemberId = null) }
+        return ok
+    }
+
     /** 2.18.0: the same message to every child's family (the household's one family PIN). */
     fun sendToAll(type: String, body: JSONObject, deliverNow: Boolean = true) {
         ensureReady()
@@ -337,6 +367,11 @@ object FamilySync {
             if (kids >= 0 && FamilyStore.state.value.role == com.childsafety.engine.family.DeviceRole.PARENT &&
                 FamilyStore.state.value.familyChildren != kids
             ) FamilyStore.update { it.copy(familyChildren = kids) }
+            // 4.1.0 dispatcher demo: whether this family invited the dispatcher (relay member list).
+            // Only after a successful pull, so a failed round never hides the child's button.
+            if (kids >= 0 && FamilyStore.state.value.dispatcherMemberId != e.dispatcherMemberId) {
+                FamilyStore.update { it.copy(dispatcherMemberId = e.dispatcherMemberId) }
+            }
         }
         return ok
     }

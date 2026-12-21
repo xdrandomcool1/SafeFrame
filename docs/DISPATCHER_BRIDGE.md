@@ -67,6 +67,7 @@ lastSeenAt, state).
 | `sos_incident` | CHILD | SOS 2.0 incident (its id becomes the dispatcher incident id) |
 | `sos_resolve` | CHILD, the incident's creator device | `resolveFromFamily` |
 | `dispatcher_chat` | PARENT or CHILD | `ingestFamilyChat` (the body's `senderRole` is ignored) |
+| `dispatcher_request` (§11b) | CHILD; `active: false` only from the creating device | `ingestFamilySos({kind: 'request'})` (severity `REQUEST`), later `location`s follow it; never correlated with a legacy SOS; close → `resolveFromFamily` |
 
 **Correlation.** A legacy SOS and an `sos_incident` within 5 min (`SOS_DUAL_SEND_WINDOW_MS`) are
 one incident with the `sos_incident` id. A legacy SOS without its `sos_incident` is held up to
@@ -80,6 +81,10 @@ must only resolve an incident that belongs to that `familyId`, and `ingestFamily
 the same.
 
 ## What it sends
+
+Since 2026-12-21 (owner's decision) the dashboard sends no units: the port emits only `received`
+(when an incident is created), `resolved` (the dashboard's "Eset lezárása"), the dispatcher's chat
+and witness alerts. The ETA rules below still apply if a status ever carries an ETA.
 
 For `port.onEvent` events whose `familyId` is an active bridged family (null/other families are
 ignored): `dispatcher_status`, `dispatcher_chat` (`senderRole: "DISPATCHER"`, sender name

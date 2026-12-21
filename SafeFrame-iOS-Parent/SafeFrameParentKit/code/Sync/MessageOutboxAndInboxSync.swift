@@ -33,6 +33,9 @@ public struct WireMessage: Sendable {
     public static let dispatcherStatus = "dispatcher_status"
     /// 4.1.0 dispatcher demo, dispatcher → family: a witness report arrived nearby.
     public static let witnessReportAlert = "witness_report_alert"
+    /// §11b, child → family + dispatcher: the child's quiet "show me on the dispatcher's map"
+    /// request (`active: true`) or its end (`active: false`). Not an SOS.
+    public static let dispatcherRequest = "dispatcher_request"
 
     public let type: String
     /// JSON object bytes.

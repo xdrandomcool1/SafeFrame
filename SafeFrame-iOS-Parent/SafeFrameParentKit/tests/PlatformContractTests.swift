@@ -50,7 +50,8 @@ final class PlatformContractTests: XCTestCase {
             WireMessage.sosIncident, WireMessage.sosResponse, WireMessage.sosPrimary,
             WireMessage.sosPrimaryAccept,
             WireMessage.sosLocation, WireMessage.sosChat, WireMessage.sosResolve,
-            WireMessage.dispatcherChat, WireMessage.dispatcherStatus, WireMessage.witnessReportAlert
+            WireMessage.dispatcherChat, WireMessage.dispatcherStatus, WireMessage.witnessReportAlert,
+            WireMessage.dispatcherRequest
         ]
         XCTAssertTrue(wire.isSuperset(of: Set(PlatformWireContract.knownTypes.keys)),
                       "registered types must exist in WireMessage: \(Set(PlatformWireContract.knownTypes.keys).subtracting(wire))")

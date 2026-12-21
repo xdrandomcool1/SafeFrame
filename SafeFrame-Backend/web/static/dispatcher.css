@@ -682,3 +682,5 @@ input:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color
   .unit-marker { transition: none; }
   .btn, .incident-item { transition: none; }
 }
+
+.panel__hint { color: var(--text-2); font-size: 13px; line-height: 1.45; margin: 0 0 10px; }

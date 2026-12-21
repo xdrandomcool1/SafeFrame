@@ -325,6 +325,9 @@ private fun TodayHome(
                 }
             }
         }
+        // 4.1.0 dispatcher demo: the child's quiet requests and the SOS the dispatcher answered,
+        // each with the dispatcher's status and chat (not an alarm).
+        DispatcherParentBands(state, name)
 
         // 4.0.2: the legacy SOS map attention card shows only when no SOS 2.0 incident covers the
         // same SOS (the child dual-sends signal + sos_incident) — never duplicated; 4.0.3: a

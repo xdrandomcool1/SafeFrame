@@ -3,13 +3,12 @@
  * with SF_DEMO_MODE=true. DEMO ONLY: fictional incidents, witnesses and chat for the dashboard.
  *
  * Idempotent: an incident (and everything attached to it) that is already in the store is left
- * alone, so a Postgres-backed demo can restart without duplicates. Seed units are not static rows:
- * an `en_route` seed unit is dispatched in the simulated units engine, so it really drives there.
+ * alone, so a Postgres-backed demo can restart without duplicates. Seed units are ignored: the
+ * dashboard sends no units (owner's decision 2026-12-21).
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ChatSenderType, DispatcherIncidentRow, Store } from '../database/store-interface.js';
-import { dispatchUnits, type UnitType } from './simulated-units.js';
 
 interface SeedIncident {
   id: string;
@@ -20,12 +19,6 @@ interface SeedIncident {
   status: string;
   severity: string;
   createdAt: number;
-}
-interface SeedUnit {
-  id: string;
-  incidentId: string;
-  type: string;
-  status: string;
 }
 interface SeedWitness {
   id: string;
@@ -45,7 +38,6 @@ interface SeedChat {
 }
 interface DemoSeedFile {
   incidents?: SeedIncident[];
-  units?: SeedUnit[];
   witnessReports?: SeedWitness[];
   chatMessages?: SeedChat[];
 }
@@ -54,7 +46,6 @@ export interface DemoSeedResult {
   incidents: number;
   witnessReports: number;
   chatMessages: number;
-  units: number;
 }
 
 const SENDER_NAME: Record<ChatSenderType, string> = { dispatcher: 'Diszpécser', witness: 'Szemtanú', family: 'Család' };
@@ -67,20 +58,12 @@ function cityKey(city: string): string {
     .replace(/[^a-z0-9]+/g, '_');
 }
 
-/**
- * Reads the seed file and inserts what is missing. `dispatch` is injectable for tests (default:
- * the shared units engine). Throws when the file is missing or not JSON.
- */
-export async function loadDemoSeed(
-  store: Store,
-  file: string,
-  opts: { now?: () => number; dispatch?: typeof dispatchUnits } = {},
-): Promise<DemoSeedResult> {
+/** Reads the seed file and inserts what is missing. Throws when the file is missing or not JSON. */
+export async function loadDemoSeed(store: Store, file: string, opts: { now?: () => number } = {}): Promise<DemoSeedResult> {
   const now = opts.now ?? Date.now;
-  const dispatch = opts.dispatch ?? dispatchUnits;
   const seed = JSON.parse(readFileSync(file, 'utf8')) as DemoSeedFile;
   const dataDir = dirname(file);
-  const result: DemoSeedResult = { incidents: 0, witnessReports: 0, chatMessages: 0, units: 0 };
+  const result: DemoSeedResult = { incidents: 0, witnessReports: 0, chatMessages: 0 };
   const fresh = new Map<string, DispatcherIncidentRow>();
 
   for (const inc of seed.incidents ?? []) {
@@ -137,11 +120,5 @@ export async function loadDemoSeed(
     result.chatMessages++;
   }
 
-  for (const u of seed.units ?? []) {
-    const inc = fresh.get(u.incidentId);
-    if (!inc || inc.status !== 'active' || u.status !== 'en_route') continue;
-    if (u.type !== 'police' && u.type !== 'ambulance') continue;
-    result.units += dispatch(inc.id, inc.lat, inc.lon, u.type as UnitType, 1).length;
-  }
   return result;
 }

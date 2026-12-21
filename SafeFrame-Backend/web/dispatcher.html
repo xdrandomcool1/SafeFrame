@@ -84,7 +84,6 @@
         <label><input type="checkbox" data-layer="hospital" checked> <span class="swatch swatch--hospital"></span>Kórházak</label>
         <label><input type="checkbox" data-layer="police" checked> <span class="swatch swatch--police"></span>Rendőrőrsök</label>
         <label><input type="checkbox" data-layer="ambulance" checked> <span class="swatch swatch--ambulance"></span>Mentőállomások</label>
-        <label><input type="checkbox" data-layer="units" checked> <span class="swatch swatch--units"></span>Egységek</label>
       </div>
 
       <div class="sim-watermark" aria-hidden="true">SIMULÁCIÓ – DEMÓ · nem valós riasztás</div>
@@ -125,20 +124,10 @@
         <p id="d-message" class="detail__message hidden"></p>
 
         <section class="panel">
-          <h3>Egység küldése</h3>
-          <div class="dispatch-row">
-            <span class="dispatch-row__label">🚓 Rendőr</span>
-            <button class="btn small dispatch-btn" data-unit="police" data-count="1" type="button">1 egység</button>
-            <button class="btn small dispatch-btn" data-unit="police" data-count="2" type="button">2</button>
-            <button class="btn small dispatch-btn" data-unit="police" data-count="3" type="button">3</button>
-          </div>
-          <div class="dispatch-row">
-            <span class="dispatch-row__label">🚑 Mentő</span>
-            <button class="btn small dispatch-btn" data-unit="ambulance" data-count="1" type="button">1 egység</button>
-            <button class="btn small dispatch-btn" data-unit="ambulance" data-count="2" type="button">2</button>
-          </div>
-          <div class="msg" id="dispatch-msg" role="status"></div>
-          <ul id="d-units" class="unit-list"></ul>
+          <h3>Eset</h3>
+          <p class="panel__hint">A család (szülő és gyerek) látja, ha lezárod. Egységet a rendszer nem küld.</p>
+          <button id="resolve-btn" class="btn small" type="button">Eset lezárása</button>
+          <div class="msg" id="resolve-msg" role="status"></div>
         </section>
 
         <section class="panel">

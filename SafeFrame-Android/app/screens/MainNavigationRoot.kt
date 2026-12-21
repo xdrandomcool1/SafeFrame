@@ -168,13 +168,17 @@ fun AppRoot(actions: AppActions) {
                 onCancel = { unlocking = false }
             )
         }
-        state.role == DeviceRole.PARENT -> TabbedApp(
-            tabs = ParentNavMapping.parentTabs,
-            state = state,
-            actions = actions,
-            onLeaveParentMode = null,
-            onOpenParentMode = {}
-        )
+        state.role == DeviceRole.PARENT -> {
+            TabbedApp(
+                tabs = ParentNavMapping.parentTabs,
+                state = state,
+                actions = actions,
+                onLeaveParentMode = null,
+                onOpenParentMode = {}
+            )
+            // 4.1.0 dispatcher demo: a tapped safeframe://dispatcher link asks for confirmation.
+            com.childsafety.engine.ui.parent.DispatcherInviteHost(state)
+        }
         // 2.17.0: the child's phone no longer has the parent tabs. The rules are set on the parent's
         // phone; behind the PIN only what is bound to this phone stays (ChildAdminScreen).
         parentUnlocked -> ScreenBackground {

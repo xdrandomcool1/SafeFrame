@@ -214,6 +214,11 @@ class MainActivity : ComponentActivity(), AppActions {
 
     private fun takeInvite(intent: Intent?) {
         val uri = intent?.data?.toString() ?: return
+        // 4.1.0 dispatcher demo: the dashboard's invite opens the parent's dispatcher sheet.
+        if (com.childsafety.engine.core.sync.DispatcherInvite.looksLikeInvite(uri)) {
+            com.childsafety.engine.ui.parent.PendingDispatcherInvite.value = uri
+            return
+        }
         com.childsafety.engine.core.sync.PairingInvite.parse(uri)?.let { com.childsafety.engine.ui.pairing.PendingInvite.value = it }
     }
 

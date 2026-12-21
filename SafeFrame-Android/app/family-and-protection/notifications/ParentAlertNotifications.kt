@@ -299,6 +299,48 @@ object SyncNotifications {
                 nm.notify(7001 + idBase, n)
             }
             is FamilyActions.Effect.NewCheckIn -> notifyCheckIn(context, nm, name, effect.checkIn, open, idBase, many)
+            // 4.1.0 dispatcher demo: calm notices on the signals channel, never the SOS alarm.
+            // IDs 7201–7203 + idBase (outside every other band in this file).
+            is FamilyActions.Effect.DispatcherRequestOpened -> {
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(context.getString(R.string.dispatcher_parent_request, name))
+                    .setContentText(context.getString(R.string.dispatcher_notif_request_body))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .apply { if (many) setSubText(name) }
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7201 + idBase, n)
+            }
+            is FamilyActions.Effect.DispatcherChatReceived -> {
+                val m = effect.message
+                if (m.senderRole != com.childsafety.engine.family.DispatcherSenderRole.DISPATCHER) return
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.sf_ic_chat)
+                    .setContentTitle(context.getString(R.string.dispatcher_notif_chat_title, m.senderName))
+                    .setContentText(m.message)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(m.message))
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .apply { if (many) setSubText(name) }
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7202 + idBase, n)
+            }
+            is FamilyActions.Effect.DispatcherStatusReceived -> {
+                if (effect.update.status != com.childsafety.engine.family.DispatcherStatus.RESOLVED) return
+                val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
+                    .setSmallIcon(R.drawable.sf_ic_check)
+                    .setContentTitle(context.getString(R.string.dispatcher_title))
+                    .setContentText(effect.update.message ?: context.getString(R.string.dispatcher_notif_resolved))
+                    .apply { if (many) setSubText(name) }
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7203 + idBase, n)
+            }
             else -> Unit
         }
     }

@@ -168,6 +168,11 @@ class RelayApi(
     // --- families ---
     fun family(familyId: String) = call("GET", "/families/$familyId")
     fun removeMember(familyId: String, deviceId: String) = call("DELETE", "/families/$familyId/members/$deviceId")
+    /** §11a (relay 1.20.0): a PARENT adds the dispatcher device as the family's DISPATCHER member. */
+    fun addDispatcher(familyId: String, deviceId: String) =
+        call("POST", "/families/$familyId/dispatcher", JSONObject().put("deviceId", deviceId))
+    /** §11a: a PARENT removes the family's dispatcher. */
+    fun removeDispatcher(familyId: String) = call("DELETE", "/families/$familyId/dispatcher")
     fun postEnvelope(envelope: WireCrypto.Envelope) = call("POST", "/families/${envelope.familyId}/messages", envelope.toJson())
     fun fetch(familyId: String, since: Long, limit: Int = 100) = call("GET", "/families/$familyId/messages?since=$since&limit=$limit")
     fun ack(familyId: String, cursor: Long) = call("POST", "/families/$familyId/messages/ack", JSONObject().put("cursor", cursor))

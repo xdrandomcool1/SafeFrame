@@ -61,6 +61,11 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val DISPATCHER_STATUS = "dispatcher_status"
         /** 4.1.0 dispatcher demo, dispatcher → family: a witness report arrived nearby. */
         const val WITNESS_REPORT_ALERT = "witness_report_alert"
+        /**
+         * 4.1.0 dispatcher demo (§11b), child → family + dispatcher: a quiet "show me on the
+         * dispatcher's map" request (`active: true`) or its end (`active: false`). Not an SOS.
+         */
+        const val DISPATCHER_REQUEST = "dispatcher_request"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
@@ -372,6 +377,13 @@ class SyncEngine(
     @Volatile var childMembers: Int = -1
         private set
 
+    /**
+     * 4.1.0 dispatcher demo: the device id of the family's DISPATCHER member at the last [pull]
+     * (null = none, or not known yet). The child shows "Megjelenés a diszpécsernél" only then.
+     */
+    @Volatile var dispatcherMemberId: String? = null
+        private set
+
     /** Pulls everything since the stored cursor; [handle] runs once per new message. */
     @Synchronized
     fun pull(handle: (Incoming) -> Unit): Int {
@@ -395,6 +407,7 @@ class SyncEngine(
             if (role != null) roles[m.getString("deviceId")] = role
         }
         childMembers = roles.values.count { it == "CHILD" }
+        dispatcherMemberId = roles.entries.firstOrNull { it.value == "DISPATCHER" }?.key
         var cursor = state.cursor()
         val seen = LinkedHashSet(state.seenIds())
         var delivered = 0

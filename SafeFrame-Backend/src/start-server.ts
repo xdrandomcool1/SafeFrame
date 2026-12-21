@@ -6,7 +6,6 @@ import { releasesFrom } from './releases/app-update-releases.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startSimulatedUnitsEngine, stopSimulatedUnitsEngine } from './dispatcher/simulated-units.js';
 import { StoreDispatcherPort } from './dispatcher/store-port.js';
 import { createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
 import type { BridgeLogger } from './dispatcher/bridge/bridge.js';
@@ -113,8 +112,6 @@ async function shutdown() {
   clearInterval(purge);
   if (maintenance) clearInterval(maintenance);
   await dispatcherBridge?.stop();
-  dispatcherPort?.stop();
-  stopSimulatedUnitsEngine();
   await app.close();
   push.close();
   await store.close();
@@ -122,10 +119,6 @@ async function shutdown() {
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
-
-// Dispatcher demo: start the simulated units movement engine (2 s tick, lazy on first dispatch).
-startSimulatedUnitsEngine();
-dispatcherPort?.start();
 
 // SF_DEMO_MODE=true: the dashboard starts with the incidents of data/demo-seed.json
 // (scripts/demo-seed.ts writes it). Idempotent, so a restart adds nothing twice.

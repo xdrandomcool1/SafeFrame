@@ -62,7 +62,9 @@ import com.childsafety.engine.ui.theme.Sf
 private enum class SettingsPage {
     MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY,
     /** 4.0.0: the old top-level LIMITS tab and its two pickers, now under "Szabályok". */
-    LIMITS, AI_PROTECTION, ALLOWED_APPS
+    LIMITS, AI_PROTECTION, ALLOWED_APPS,
+    /** 4.1.0 dispatcher demo: invite / remove the (simulated) dispatcher for the selected child. */
+    DISPATCHER
 }
 
 /**
@@ -112,6 +114,13 @@ fun SettingsScreen(
         }
         SettingsPage.ALLOWED_APPS -> {
             AlwaysAllowedPicker(state, actions, onDone = back, backLabel = settingsLabel)
+            return
+        }
+        SettingsPage.DISPATCHER -> {
+            DispatcherSettingsScreen(
+                state, state.childName.ifBlank { stringResource(R.string.child_default_name) },
+                backLabel = settingsLabel, onBack = back
+            )
             return
         }
         SettingsPage.MAIN -> Unit
@@ -179,6 +188,18 @@ fun SettingsScreen(
                     icon = SfIcons.Phone,
                     showChevron = true,
                     onClick = { page = SettingsPage.PAIRING }
+                )
+            }
+        }
+        // 4.1.0 dispatcher demo: the selected child's dispatcher (invite / remove).
+        if (isParent && FamilySync.isPaired) {
+            InsetGroup {
+                GroupRow(
+                    title = stringResource(R.string.dispatcher_settings_row),
+                    icon = SfIcons.Pin,
+                    value = stringResource(if (state.dispatcherMemberId != null) R.string.state_on else R.string.state_off),
+                    showChevron = true,
+                    onClick = { page = SettingsPage.DISPATCHER }
                 )
             }
         }
