@@ -130,7 +130,7 @@ export function requestIdFrom(header: unknown): string {
  * them); scripts get no 'unsafe-inline' at all. connect-src 'self' is the fetch/XHR upload.
  */
 const ADMIN_CSP =
-  "default-src 'none'; script-src 'sha256-C67F39zecyG005JQ0BTB/y0yUiag2s9KCXKtt7S+jas='; " +
+  "default-src 'none'; script-src 'sha256-p79bBInS7+gWvx1FVqTyDLvRAIXgYMOHitREXqbH4QM='; " +
   "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
