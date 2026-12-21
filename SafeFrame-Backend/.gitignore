@@ -7,3 +7,8 @@ backups/
 /releases/
 detections/
 .bak_*.tgz
+
+# Demo: a seed kimenete generált (időbélyegekkel), a demo-start.sh minden indításkor
+# újraírja — nem commitoljuk. A data/witness-photos/ placeholder fotók VISZONT commitolva
+# vannak (determinisztikusan generálható a scripts/make-demo-photos.ts-sel).
+data/demo-seed.json
