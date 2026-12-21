@@ -42,6 +42,13 @@
     <string name="child28_covered_zero">Nothing covered yet today</string>
     <string name="child28_covered_sub">Just the number. Nobody sees what was under the cover.</string>
 
+    <!-- 4.0.8: "What was covered today?" — one-tap demo of what the protection does -->
+    <string name="child28_covered_demo_title">What was covered today?</string>
+    <string name="child28_covered_demo_body">Today we covered %1$d items on your screen. Here is how it works:</string>
+    <string name="child28_covered_demo_body_zero">Nothing needed covering today. Here is how it works when it does:</string>
+    <string name="child28_covered_demo_hint">Tap the picture to replay.</string>
+    <string name="child28_covered_demo_a11y">What was covered today: open the demo</string>
+
     <!-- 109 (updated 3.7.0) -->
     <string name="child28_pause_ask">Stop protection</string>
     <string name="child28_pause_a11y">Stop protection: ask my parent to turn off all protection</string>

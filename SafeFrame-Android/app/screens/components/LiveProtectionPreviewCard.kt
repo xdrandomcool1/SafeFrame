@@ -6,7 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,8 +38,10 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -354,4 +359,54 @@ private fun DrawScope.photo(rect: Rect, img: ImageBitmap?, px: Float, py: Float)
 @Composable
 fun PreviewCaption(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Sf.colors.muted, modifier = modifier)
+}
+
+/**
+ * 4.0.8: "Mit takart ma?" — the one-tap demo sheet behind the coveredToday counter on both
+ * the child's and the parent's "Ma" screen. Shows the [ProtectionPreview] plate-sweep animation
+ * (one-shot, ~3.4 s, tap to replay; final state under reduced motion) with a plain explanation.
+ *
+ * The animation follows the design-system motion rule (AGENTS.md rule 8): nothing loops, the
+ * sweep settles within a few seconds, and "Remove animations" / battery saver shows the final
+ * state at once (handled inside [ProtectionPreview] via [rememberReduceMotion]).
+ *
+ * No-shame tone: it says what the protection did (covered N items), never what was under the
+ * plate and never that the child did anything wrong.
+ */
+@Composable
+fun CoveredTodayDemoSheet(coveredCount: Int, onDismiss: () -> Unit) {
+    com.childsafety.engine.ui.child.GlassSheet(onDismiss) {
+        Text(
+            stringResource(com.childsafety.engine.R.string.child28_covered_demo_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = Sf.colors.ink,
+            modifier = Modifier.semantics { heading() }
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (coveredCount > 0) {
+                stringResource(com.childsafety.engine.R.string.child28_covered_demo_body, coveredCount)
+            } else {
+                stringResource(com.childsafety.engine.R.string.child28_covered_demo_body_zero)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = Sf.colors.secondary,
+            softWrap = true
+        )
+        Spacer(Modifier.height(20.dp))
+        // The preview centres itself; a tap replays the one-shot sweep.
+        ProtectionPreview(
+            label = stringResource(com.childsafety.engine.R.string.child28_covered_demo_title),
+            description = stringResource(com.childsafety.engine.R.string.child28_covered_demo_a11y),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            width = 220.dp
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(com.childsafety.engine.R.string.child28_covered_demo_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = Sf.colors.muted,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+    }
 }

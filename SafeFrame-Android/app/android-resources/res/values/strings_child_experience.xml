@@ -44,6 +44,13 @@
     <string name="child28_covered_zero">Ma még nem takart semmit</string>
     <string name="child28_covered_sub">Csak a szám. Azt nem látja senki, mi volt a takarás alatt.</string>
 
+    <!-- 4.0.8: "Mit takart ma?" — one-tap demo of what the protection does, from the covered count -->
+    <string name="child28_covered_demo_title">Mit takart ma?</string>
+    <string name="child28_covered_demo_body">Ma %1$d tartalmat takartunk el a képernyődről. Így működik:</string>
+    <string name="child28_covered_demo_body_zero">Ma még nem kellett takarnunk. Így működik, amikor igen:</string>
+    <string name="child28_covered_demo_hint">Koppints a képre a lejátszáshoz.</string>
+    <string name="child28_covered_demo_a11y">Mit takart ma: bemutató megnyitása</string>
+
     <!-- 109 (updated 3.7.0): the pause request asks the parent to turn AI screen protection off. -->
     <string name="child28_pause_ask">Leállítás</string>
     <string name="child28_pause_a11y">Leállítás: minden védelem kikapcsolásának kérése a szülőmtől</string>
