@@ -2,9 +2,6 @@ import { and, asc, eq, gt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
-import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-import * as s from './database-tables.js';
 import {
   anonymizedSenderFor,
   isValidFamilyId,
