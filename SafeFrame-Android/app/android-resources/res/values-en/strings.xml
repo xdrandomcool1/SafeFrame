@@ -357,6 +357,8 @@
     <string name="close">Close</string>
     <string name="done">Done</string>
     <string name="child_request_pending_paired">Your parents were notified. You\'ll see their decision here.</string>
+    <!-- 4.0.8: shown instead of _paired while the request is still in the outbox or access is lost -->
+    <string name="child_request_pending_sending">Your request is on its way… You will see here once your parents\' phone got it.</string>
 
     <!-- 1.0: location, pairing fallbacks, tiles -->
     <string name="tab_location">Map</string>
@@ -704,6 +706,8 @@
     <!-- 3.7.0: protection pause request ("I would like a break" — turns off AI screen protection) -->
     <string name="child_pause_request_pending">Stop request sent</string>
     <string name="child_pause_request_pending_paired">Your parents were notified. If approved, all protection will turn off.</string>
+    <!-- 4.0.8: shown instead of _paired while the request is still in the outbox or access is lost -->
+    <string name="child_pause_request_pending_sending">Your request is on its way… You will see here once your parents\' phone got it.</string>
     <string name="child_pause_request_pending_sub">Your parent can stop protection in Parent mode.</string>
     <string name="child_pause_request_approved">Stop approved – protection is off</string>
     <string name="child_pause_request_denied">Your parent declined stopping protection</string>

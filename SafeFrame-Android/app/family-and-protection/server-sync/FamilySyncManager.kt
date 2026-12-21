@@ -194,6 +194,34 @@ object FamilySync {
     /** In-memory: safe to read from composition and per-minute loops. */
     val isPaired: Boolean get() = _paired.value
 
+    /**
+     * 4.0.8: read-only pending outbox count across all families, for honest delivery UI states
+     * ("Úton van…" vs "Kézbesítve"). Reads the outbox JSON files directly from disk — no
+     * Keystore, no network, no engine creation — so it is safe from the main thread.
+     * Returns 0 when FamilySync is not initialised yet.
+     */
+    fun pendingOutboxCount(): Int {
+        if (!::app.isInitialized) return 0
+        val dir = app.noBackupFilesDir
+        var total = runCatching { FileSyncStore(File(dir, "sync")).load().size }.getOrDefault(0)
+        dir.listFiles()?.filter { it.isDirectory && it.name.startsWith("sync@") }?.forEach {
+            total += runCatching { FileSyncStore(it).load().size }.getOrDefault(0)
+        }
+        return total
+    }
+
+    /**
+     * 4.0.8: true when the relay refused this phone (unknown_device / not_member) and sync is
+     * paused for a family. Only already-created engines carry the state; read-only, main-thread
+     * safe. Returns false when FamilySync is not initialised yet.
+     */
+    fun isAccessLost(): Boolean {
+        if (!::app.isInitialized) return false
+        synchronized(engines) {
+            return engines.values.any { it.accessLost != null }
+        }
+    }
+
     fun savePairing(secrets: FamilySecrets) {
         vault.put(FAMILY, encodeSecrets(secrets).toString().toByteArray())
         familyCache = secrets

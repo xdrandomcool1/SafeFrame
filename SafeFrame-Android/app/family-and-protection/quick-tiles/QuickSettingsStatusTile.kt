@@ -105,8 +105,10 @@ class SosTile : TileService() {
         val now = System.currentTimeMillis()
         if (armedAt != 0L && now - armedAt < ARM_MS) {
             armedAt = 0L
-            // Off the main thread: the first send opens the Keystore. The tile says "Elküldve" at
-            // once, because the queueing does not depend on the relay being reachable.
+            // Off the main thread: the first send opens the Keystore. The tile says "Úton van…"
+            // (not "Elküldve"): the envelope is queued in the outbox and a tile cannot know
+            // whether the relay has acked it yet — claiming delivery here would be dishonest
+            // when the phone is offline (4.0.8).
             val app = applicationContext
             Thread({ com.childsafety.engine.sync.SosSender.send(app) }, "SafeFrame-Sos").start()
             render(sent = true)
@@ -133,7 +135,7 @@ class SosTile : TileService() {
         }
         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = when {
             !usable() -> getString(R.string.tile_unpaired)
-            sent -> getString(R.string.sos101_sent)
+            sent -> getString(R.string.sos101_tile_queued)
             armed -> getString(R.string.sos101_tile_armed)
             else -> null
         }

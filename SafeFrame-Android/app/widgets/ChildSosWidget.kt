@@ -153,9 +153,11 @@ class ChildSosWidget : GlanceAppWidget() {
 
         when (d.sos.phase) {
             SosWidgetPhase.CONFIRMING -> {
+                // 4.0.8: the outer Column is NOT clickable. A pocket tap anywhere on the red
+                // "Biztos?" surface must never send an SOS — only the explicit "Igen, SOS" button
+                // (ChildSosTapCallback) and the "Mégse" button (ChildSosCancelCallback) are.
                 Column(
-                    GlanceModifier.fillMaxSize().background(UrgentBg).cornerRadius(22.dp).padding(12.dp)
-                        .clickable(actionRunCallback<ChildSosTapCallback>()),
+                    GlanceModifier.fillMaxSize().background(UrgentBg).cornerRadius(22.dp).padding(12.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
                     horizontalAlignment = Alignment.Horizontal.CenterHorizontally
                 ) {

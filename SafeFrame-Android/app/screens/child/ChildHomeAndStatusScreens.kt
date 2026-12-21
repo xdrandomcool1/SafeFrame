@@ -77,6 +77,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     var asking by rememberSaveable { mutableStateOf(false) }
     // 3.7.6: the launcher shortcuts "Időt kérek" / "SOS" open the sheet / the SOS confirmation here.
     var sosConfirmRequested by rememberSaveable { mutableStateOf(false) }
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the coveredToday counter.
+    var showCoveredDemo by rememberSaveable { mutableStateOf(false) }
     val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
     LaunchedEffect(navTarget) {
         when (navTarget?.destination) {
@@ -224,9 +226,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     subtitle = when {
                         expiredPause -> stringResource(R.string.child_request_expired_sub)
-                        pendingPause -> stringResource(
-                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_pause_request_pending_paired
-                            else R.string.child_pause_request_pending_sub
+                        pendingPause -> pendingRequestSubtitle(
+                            pairedString = R.string.child_pause_request_pending_paired,
+                            sendingString = R.string.child_pause_request_pending_sending,
+                            unpairedString = R.string.child_pause_request_pending_sub
                         )
                         // 3.7.6: the parent's short note with the answer.
                         else -> latestPause.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
@@ -255,9 +258,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     subtitle = when {
                         expiredTime -> stringResource(R.string.child_request_expired_sub)
-                        pendingTime -> stringResource(
-                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
-                            else R.string.child_request_pending_sub
+                        pendingTime -> pendingRequestSubtitle(
+                            pairedString = R.string.child_request_pending_paired,
+                            sendingString = R.string.child_request_pending_sending,
+                            unpairedString = R.string.child_request_pending_sub
                         )
                         else -> latestTime.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
@@ -337,7 +341,13 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                         subtitle = if (covered > 0) pluralStringResource(R.plurals.child28_covered_count, covered, covered)
                         else stringResource(R.string.child28_covered_zero),
                         leading = { com.childsafety.engine.ui.components.PlateMark() },
-                        trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
+                        trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) },
+                        // 4.0.8: a tap on the count opens the "Mit takart ma?" demo sheet.
+                        showChevron = true,
+                        onClick = { showCoveredDemo = true },
+                        modifier = Modifier.semantics {
+                            contentDescription = context.getString(R.string.child28_covered_demo_a11y)
+                        }
                     )
                 }
             }
@@ -368,6 +378,13 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             onDismiss = { guiding = false }
         )
     }
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the coveredToday counter.
+    if (showCoveredDemo) {
+        com.childsafety.engine.ui.components.CoveredTodayDemoSheet(
+            coveredCount = FamilyStore.coveredToday(state, now),
+            onDismiss = { showCoveredDemo = false }
+        )
+    }
 }
 
 /** 2.7.0: "Jó reggelt, Bence" by the time of day; the name alone when it is not set. */
@@ -385,6 +402,22 @@ fun greeting(name: String, now: Long): String? {
 }
 
 /**
+ * 4.0.8: which "pending request" subtitle is honest right now. "A szüleid értesítést kaptak"
+ * only when the outbox is empty (the relay acked the request) and access is not lost;
+ * while envelopes are still queued or the relay refused this phone, "A kérés úton van…".
+ */
+@Composable
+private fun pendingRequestSubtitle(pairedString: Int, sendingString: Int, unpairedString: Int): String {
+    val sync = com.childsafety.engine.sync.FamilySync
+    if (!sync.isPaired) return stringResource(unpairedString)
+    val stillQueued = sync.pendingOutboxCount() > 0 || sync.isAccessLost()
+    return stringResource(if (stillQueued) sendingString else pairedString)
+}
+
+/** 4.0.8: honest SOS delivery states — the row never claims delivery before the relay acked. */
+private enum class SosSendState { IDLE, SENDING, QUEUED, DELIVERED }
+
+/**
  * 2.10.1: the SOS row on the child's "Ma" screen. Calm on purpose: the same glass frame and row as
  * every other card, a phone glyph in the ordinary secondary tint, no red and nothing moving. It is
  * still one tap away at any time, above the help line, so it is found by looking for it.
@@ -397,14 +430,17 @@ fun greeting(name: String, now: Long): String? {
  * waiting for a fix) and starts a sync right away; since 4.0 that send is the SOS 2.0 dual-send
  * ([FamilyActions.sosCreateIncident]): the legacy location + SOS signal go out first, exactly as
  * before, then the shared `sos_incident` that [Sos2ChildIncidentSection] follows below this row.
- * The row then says "Elküldve" for a few seconds and is a normal row again, so a second SOS is
- * still one tap.
+ *
+ * 4.0.8: the row then walks through three honest states — "Küldés…" while [SosSender.send] runs,
+ * "Úton van…" while the envelope sits in the outbox (offline: "Úton van… (offline)"), and
+ * "Kézbesítve" only once the outbox is empty, meaning the relay accepted it. The state clears
+ * itself after a few seconds so a second SOS is still one tap.
  */
 @Composable
 private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf(false) }
-    var sent by rememberSaveable { mutableStateOf(false) }
+    var sendState by rememberSaveable { mutableStateOf(SosSendState.IDLE) }
     // 3.7.6: the "SOS" launcher shortcut lands here and only opens the same confirmation.
     LaunchedEffect(openConfirm) {
         if (openConfirm) {
@@ -412,21 +448,56 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
             onOpenConsumed()
         }
     }
-    // "Elküldve" is a moment, not a state: it clears itself instead of staying on the screen.
-    LaunchedEffect(sent) {
-        if (sent) {
-            kotlinx.coroutines.delay(SOS_SENT_MS)
-            sent = false
+    // 4.0.8: while the SOS is queued in the outbox, poll until the relay acks it (outbox empty)
+    // or the state times out. "Delivered" then shows for a few seconds and clears itself.
+    LaunchedEffect(sendState) {
+        when (sendState) {
+            SosSendState.QUEUED -> {
+                val deadline = System.currentTimeMillis() + SOS_SENT_MS
+                while (System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(SOS_POLL_MS)
+                    val sync = com.childsafety.engine.sync.FamilySync
+                    if (sync.pendingOutboxCount() == 0 && !sync.isAccessLost()) {
+                        sendState = SosSendState.DELIVERED
+                        break
+                    }
+                }
+                if (sendState == SosSendState.QUEUED) sendState = SosSendState.IDLE
+            }
+            SosSendState.DELIVERED -> {
+                kotlinx.coroutines.delay(SOS_SENT_MS)
+                sendState = SosSendState.IDLE
+            }
+            else -> Unit
         }
+    }
+    val sync = com.childsafety.engine.sync.FamilySync
+    val subtitle = when (sendState) {
+        SosSendState.IDLE -> stringResource(R.string.sos101_sub)
+        SosSendState.SENDING -> stringResource(R.string.sos101_sending_sub)
+        SosSendState.QUEUED -> stringResource(
+            if (sync.isAccessLost()) R.string.sos101_queued_offline_sub else R.string.sos101_queued_sub
+        )
+        SosSendState.DELIVERED -> stringResource(R.string.sos101_delivered_sub)
+    }
+    val icon = when (sendState) {
+        SosSendState.DELIVERED -> Icons.Outlined.CheckCircle
+        SosSendState.SENDING, SosSendState.QUEUED -> Icons.Outlined.Schedule
+        SosSendState.IDLE -> SfIcons.Phone
+    }
+    val iconTint = when (sendState) {
+        SosSendState.DELIVERED -> Sf.colors.ok
+        SosSendState.SENDING, SosSendState.QUEUED -> Sf.colors.secondary
+        SosSendState.IDLE -> Sf.colors.secondary
     }
     SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
         GroupRow(
             title = stringResource(R.string.sos101_title),
-            subtitle = stringResource(if (sent) R.string.sos101_sent_sub else R.string.sos101_sub),
-            icon = if (sent) Icons.Outlined.CheckCircle else SfIcons.Phone,
-            iconTint = if (sent) Sf.colors.ok else Sf.colors.secondary,
-            showChevron = !sent,
-            onClick = { confirming = true },
+            subtitle = subtitle,
+            icon = icon,
+            iconTint = iconTint,
+            showChevron = sendState == SosSendState.IDLE,
+            onClick = { if (sendState == SosSendState.IDLE) confirming = true },
             modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
         )
     }
@@ -439,11 +510,17 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
-                    sent = true
+                    sendState = SosSendState.SENDING
                     // A plain thread, not a coroutine: the first send opens the Keystore and talks
                     // to the relay, and leaving this screen must never cancel an SOS halfway.
                     val app = context.applicationContext
-                    Thread({ SosSender.send(app) }, "SafeFrame-Sos").start()
+                    Thread({
+                        SosSender.send(app)
+                        // 4.0.8: after send() returns, flushOnly() has already run — an empty
+                        // outbox means the relay accepted the envelope; otherwise it is queued.
+                        val delivered = com.childsafety.engine.sync.FamilySync.pendingOutboxCount() == 0
+                        sendState = if (delivered) SosSendState.DELIVERED else SosSendState.QUEUED
+                    }, "SafeFrame-Sos").start()
                 }) { Text(stringResource(R.string.sos101_send), color = Sf.colors.ink) }
             },
             dismissButton = {
@@ -455,8 +532,10 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
     }
 }
 
-/** How long "Elküldve" stays on the SOS row. */
+/** How long "Kézbesítve" / "Úton van…" stays on the SOS row before it clears itself. */
 private const val SOS_SENT_MS = 8_000L
+/** 4.0.8: how often the queued SOS state polls the outbox for the relay ack. */
+private const val SOS_POLL_MS = 2_000L
 
 /**
  * 2.8.0 (idea 99): the last mask as numbers only, for the transparency screen. Nothing fills

@@ -8,6 +8,12 @@
     <string name="sos101_sub">If you are in trouble, you can reach your parent here. We ask once more before sending.</string>
     <string name="sos101_sent_sub">Sent. Your parent has been notified.</string>
 
+    <!-- 4.0.8: honest delivery states — the row never claims delivery before the relay acked -->
+    <string name="sos101_sending_sub">Sending…</string>
+    <string name="sos101_queued_sub">On its way… You will see here once your parent\'s phone got it.</string>
+    <string name="sos101_queued_offline_sub">On its way… (offline) We will send it as soon as there is internet.</string>
+    <string name="sos101_delivered_sub">Delivered. Your parents have been notified.</string>
+
     <!-- The confirmation dialog (an accidental SOS is worse than one tap of delay) -->
     <string name="sos101_confirm_title">Send the SOS?</string>
     <string name="sos101_confirm_body">Your parent\'s phone rings loudly and shows where you are. Nothing leaves your phone until you tap Send.</string>
@@ -18,6 +24,7 @@
     <string name="sos101_tile">SOS</string>
     <string name="sos101_tile_armed">Tap again to send</string>
     <string name="sos101_sent">Sent</string>
+    <string name="sos101_tile_queued">On its way…</string>
 
     <!-- The parent's notification: its own channel, never silent -->
     <string name="sos101_channel">SOS</string>

@@ -372,6 +372,8 @@
     <string name="close">Bezárás</string>
     <string name="done">Kész</string>
     <string name="child_request_pending_paired">A szüleid értesítést kaptak. Ha döntöttek, itt látod.</string>
+    <!-- 4.0.8: shown instead of _paired while the request is still in the outbox or access is lost -->
+    <string name="child_request_pending_sending">A kérés úton van… Amint a szüleid telefonja megkapta, itt látod.</string>
 
     <!-- 1.0: location, pairing fallbacks, tiles -->
     <string name="tab_location">Térkép</string>
@@ -725,6 +727,8 @@
     <!-- 3.7.0: protection pause request ("Szünetet kérek" — turns off AI screen protection, distinct from extra time) -->
     <string name="child_pause_request_pending">Leállítási kérelem elküldve</string>
     <string name="child_pause_request_pending_paired">A szüleid értesítést kaptak. Ha jóváhagyják, minden védelem kikapcsol.</string>
+    <!-- 4.0.8: shown instead of _paired while the request is still in the outbox or access is lost -->
+    <string name="child_pause_request_pending_sending">A kérés úton van… Amint a szüleid telefonja megkapta, itt látod.</string>
     <string name="child_pause_request_pending_sub">A szülőd a Szülői módban állíthatja le a védelmet.</string>
     <string name="child_pause_request_approved">Leállítás jóváhagyva – a védelem kikapcsolt</string>
     <string name="child_pause_request_denied">A szülőd elutasította a leállítást</string>
