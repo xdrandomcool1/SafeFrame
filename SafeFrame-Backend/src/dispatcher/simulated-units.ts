@@ -161,6 +161,85 @@ const P_SLOW = 0.12;
 /** Units spread over every base within this radius of the nearest one (km). */
 const NEARBY_BASE_RADIUS_KM = 15;
 
+// ── OSRM real-road routing ──────────────────────────────────────────────────────────────────
+
+/**
+ * OSRM public demo server — real road routing on OpenStreetMap data.
+ * Free, no API key. Rate-limited, so we cache aggressively and fall back to the
+ * noisy straight-line route when unavailable.
+ */
+const OSRM_BASE_URL = 'https://router.project-osrm.org';
+/** Cache OSRM routes so we never ask twice for the same origin→destination pair. */
+const osrmRouteCache = new Map<string, LatLon[]>();
+/** In-flight OSRM requests, deduplicated by cache key. */
+const osrmInFlight = new Map<string, Promise<LatLon[] | null>>();
+
+function osrmCacheKey(origin: LatLon, destination: LatLon): string {
+  // Round to ~100 m so nearby requests share a cache entry.
+  const r = (v: number) => v.toFixed(3);
+  return `${r(origin.lon)},${r(origin.lat)};${r(destination.lon)},${r(destination.lat)}`;
+}
+
+/**
+ * Fetch a real road route from OSRM. Returns the geometry as LatLon[] (following actual
+ * roads), or null when the service is unreachable / rate-limited / returns no route.
+ * Never throws — callers fall back to the noisy straight-line route.
+ */
+async function fetchOsrmRoute(origin: LatLon, destination: LatLon): Promise<LatLon[] | null> {
+  const key = osrmCacheKey(origin, destination);
+  const cached = osrmRouteCache.get(key);
+  if (cached) return cached;
+  const inflight = osrmInFlight.get(key);
+  if (inflight) return inflight;
+
+  const promise = (async (): Promise<LatLon[] | null> => {
+    try {
+      const url =
+        `${OSRM_BASE_URL}/route/v1/driving/` +
+        `${origin.lon},${origin.lat};${destination.lon},${destination.lat}` +
+        `?overview=full&geometries=geojson`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) return null;
+        const data = await res.json() as {
+          code?: string;
+          routes?: Array<{ geometry?: { coordinates?: number[][] } }>;
+        };
+        if (data.code !== 'Ok' || !data.routes?.[0]?.geometry?.coordinates) return null;
+        const coords = data.routes[0].geometry.coordinates;
+        const path: LatLon[] = coords
+          .filter((c): c is number[] => Array.isArray(c) && c.length >= 2)
+          .map((c) => ({ lat: c[1]!, lon: c[0]! }));
+        if (path.length < 2) return null;
+        // Simplify: OSRM full geometry can have thousands of points. Keep every Nth
+        // so the frontend polyline stays light, always keeping the last point.
+        const MAX_POINTS = 200;
+        if (path.length > MAX_POINTS) {
+          const step = Math.ceil(path.length / MAX_POINTS);
+          const simplified: LatLon[] = [];
+          for (let i = 0; i < path.length; i += step) simplified.push(path[i]!);
+          simplified.push(path[path.length - 1]!);
+          osrmRouteCache.set(key, simplified);
+          return simplified;
+        }
+        osrmRouteCache.set(key, path);
+        return path;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch {
+      return null; // network error, abort, DNS failure — fall back silently
+    } finally {
+      osrmInFlight.delete(key);
+    }
+  })();
+
+  osrmInFlight.set(key, promise);
+  return promise;
+}
+
 // ── geo helpers ──────────────────────────────────────────────────────────────────────────────
 
 /** Great-circle distance in km. */
@@ -468,6 +547,28 @@ export class SimulatedUnitsEngine {
       `${unit.id} (${type}) elindult: ${base.name} → ${incidentId} ` +
         `(${haversineKm(origin, incident).toFixed(1)} km, ${speedKmh.toFixed(0)} km/h)`,
     );
+    // Asynchronously fetch the real road route from OSRM. When it arrives, snap the
+    // unit onto actual roads (if it is still en_route). Until then it follows the
+    // noisy straight-line fallback, so movement starts immediately.
+    void fetchOsrmRoute(origin, incident).then((osrmPath) => {
+      if (!osrmPath || osrmPath.length < 2) return;
+      const current = this.units.get(unit.id);
+      if (!current || current.status !== 'en_route') return;
+      // Find the closest point on the OSRM path to the unit's current position,
+      // so the unit does not teleport backwards when the road route arrives.
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < osrmPath.length; i++) {
+        const d = haversineKm(current, osrmPath[i]!);
+        if (d < bestDist) { bestDist = d; bestIdx = i; }
+      }
+      current.path = osrmPath;
+      current.pathIndex = Math.min(bestIdx + 1, osrmPath.length - 1);
+      this.logger(
+        `${unit.id} OSRM útvonal ráállítva (${osrmPath.length} pont, ` +
+          `legközelebbi index ${bestIdx}, ${bestDist.toFixed(2)} km eltérés)`,
+      );
+    });
     return unit;
   }
 
@@ -637,11 +738,26 @@ export class SimulatedUnitsEngine {
   /** on_scene → returning: fresh noisy route back to the unit's base. */
   private sendHome(unit: InternalUnit, now: number): void {
     const home: LatLon = { lat: unit.base.lat, lon: unit.base.lon };
-    unit.path = this.buildRoute({ lat: unit.lat, lon: unit.lon }, home);
+    const origin: LatLon = { lat: unit.lat, lon: unit.lon };
+    unit.path = this.buildRoute(origin, home);
     unit.pathIndex = 1;
     unit.stopTicks = 0;
     unit.slowTicks = 0;
     this.transition(unit, 'returning', now);
+    // Also try to snap the return trip onto real roads via OSRM.
+    void fetchOsrmRoute(origin, home).then((osrmPath) => {
+      if (!osrmPath || osrmPath.length < 2) return;
+      const current = this.units.get(unit.id);
+      if (!current || current.status !== 'returning') return;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < osrmPath.length; i++) {
+        const d = haversineKm(current, osrmPath[i]!);
+        if (d < bestDist) { bestDist = d; bestIdx = i; }
+      }
+      current.path = osrmPath;
+      current.pathIndex = Math.min(bestIdx + 1, osrmPath.length - 1);
+    });
   }
 }
 
