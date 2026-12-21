@@ -13,7 +13,18 @@ const schema = z.object({
   host: z.string().default('0.0.0.0'),
   databaseUrl: z.string().optional(),
   publicBaseUrl: z.string().url().optional(),
-  trustProxy: z.coerce.boolean().default(true),
+  /**
+   * 1.19.2: X-Forwarded-For is never followed (`false`: req.ip is the socket address). `true` is
+   * refused — it made Fastify take the leftmost XFF entry, which the client forges. The pre-auth
+   * limiters key by cf-connecting-ip else req.ip (clientKey in http-routes.ts), so the Cloudflare
+   * Tunnel deployment needs no proxy trust at all.
+   */
+  trustProxy: z
+    .boolean()
+    .default(false)
+    .refine((v) => v === false, {
+      message: 'TRUST_PROXY=true is refused since relay 1.19.2 (client-forged X-Forwarded-For); leave it unset',
+    }),
   apns: z
     .object({
       teamId: z.string(),
@@ -31,9 +42,10 @@ const schema = z.object({
   /** Directory for the detection log (threshold tuning); unset = off. */
   detectionsDir: z.string().optional(),
   /**
-   * 1.7.0: requests per device (or IP) per minute. 1.19.1: 240 when unset (was 120): right after
-   * pairing a phone sends its settings, app list and report and syncs after each, which reached 121
-   * in one minute on 2026-12-20 and got 429s.
+   * 1.19.2: requests per authenticated device per minute, counted after the signature verifies.
+   * 1.19.1: 240 when unset (was 120): right after pairing a phone sends its settings, app list
+   * and report and syncs after each, which reached 121 in one minute on 2026-12-20 and got 429s.
+   * Before auth, a per-client flood net applies instead (LIMITS.ipFloodPerMinute in http-routes.ts).
    */
   rateLimitPerMinute: z.coerce.number().int().min(10).max(10_000).default(240),
   /** 1.8.0: the detection upload's own budget per device per minute; 12 when unset. */
@@ -83,7 +95,7 @@ export function loadConfig(env = process.env): Config {
     host: env.HOST,
     databaseUrl: secret('DATABASE_URL'),
     publicBaseUrl: env.SAFEFRAME_API_BASE_URL,
-    trustProxy: env.TRUST_PROXY,
+    trustProxy: env.TRUST_PROXY === 'true' ? true : env.TRUST_PROXY === 'false' ? false : undefined,
     apns:
       apnsKey && env.APNS_TEAM_ID && env.APNS_KEY_ID
         ? {

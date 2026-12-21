@@ -31,6 +31,8 @@ describe('Android self-update', () => {
       releases: releasesFrom(dir),
       remoteConfig: remoteConfigFrom(dir),
       rateLimitPerMinute: 10_000,
+      // The rollout tests register up to 80 synthetic devices from one address per test.
+      deviceRegistrationsPerMinute: 10_000,
     });
   });
   afterEach(async () => {

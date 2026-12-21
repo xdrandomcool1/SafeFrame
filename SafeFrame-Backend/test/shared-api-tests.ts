@@ -24,7 +24,9 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
         if (!t.startsWith('google-token:')) throw new Error('bad');
         return { sub: t.slice('google-token:'.length) };
       };
-      app = await buildApp({ store, push, google, now: () => clock, rateLimitPerMinute: 10_000 });
+      // One test registers ten devices from the same address; the per-client registration limit
+      // (10/min by default) would sit exactly at the edge, so the suite raises it.
+      app = await buildApp({ store, push, google, now: () => clock, rateLimitPerMinute: 10_000, deviceRegistrationsPerMinute: 10_000 });
       call = client(app);
     });
     afterEach(async () => {
