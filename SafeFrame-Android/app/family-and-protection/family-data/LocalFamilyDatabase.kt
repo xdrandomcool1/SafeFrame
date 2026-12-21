@@ -25,12 +25,17 @@ object FamilyStore {
     private const val KEY_STATE = "state"
     private const val KEY_ACTIVE = "active_slot"
     private const val MAX_SIGNALS = 200
-    private const val SIGNAL_DEDUP_MS = 10 * 60_000L
     /** 2.7.0: signals and answered requests older than this are forgotten (privacy, smaller state). */
     const val RETENTION_MS = 30L * 24 * 3_600_000L
     private const val PRIMARY = com.childsafety.engine.core.sync.Household.PRIMARY_SLOT
 
     private var prefs: SharedPreferences? = null
+    /**
+     * 4.0.8: process-local dedup keys per signal category (the keyboard's text hashes). Never
+     * persisted, never synced; empty after a process restart, which only costs one merged repeat.
+     * Guarded by the same monitor as [update] (only ever touched inside recordSignal's transform).
+     */
+    private val signalKeys = HashMap<SignalCategory, Int>()
     /** What the screens show: always the selected child's document. */
     private val _state = MutableStateFlow(FamilyState())
     private val view: StateFlow<FamilyState> = _state.asStateFlow() // one stable object for collectAsState
@@ -209,15 +214,35 @@ object FamilyStore {
         _revision.value = _revision.value + 1
     }
 
-    /** Called by the keyboard and the limit guard. Repeats within 10 minutes are merged. */
-    fun recordSignal(category: SignalCategory, severity: Severity, now: Long = System.currentTimeMillis()) = update { s ->
-        val recent = s.signals.firstOrNull { it.category == category && now - it.atMillis < SIGNAL_DEDUP_MS }
-        val signals = if (recent != null) {
+    /**
+     * Called by the keyboard and the limit guard. Repeats within 10 minutes are merged
+     * ([SignalDedup]).
+     *
+     * 4.0.8: [dedupKey] is a content-derived key (the keyboard passes the classified text's
+     * hash): a keyed signal merges only into a recent same-category signal with the SAME key, so
+     * a different risky text is a new signal while the same text re-submitted still merges. The
+     * key lives only in the process-local [signalKeys] map — never in [SafetySignal], never
+     * persisted, never synced; the parent still sees category + time + severity only.
+     */
+    fun recordSignal(
+        category: SignalCategory,
+        severity: Severity,
+        now: Long = System.currentTimeMillis(),
+        dedupKey: Int = 0
+    ) = update { s ->
+        val recent = s.signals.firstOrNull {
+            it.category == category && now - it.atMillis < SignalDedup.DEDUP_MS
+        }
+        val merge = recent != null && SignalDedup.merges(
+            recent.atMillis, now, signalKeys[category] ?: 0, dedupKey
+        )
+        val signals = if (merge) {
             if (severity > recent.severity) s.signals.map { if (it === recent) it.copy(severity = severity) else it }
             else s.signals
         } else {
             (listOf(SafetySignal(category, severity, now)) + s.signals).take(MAX_SIGNALS)
         }
+        if (!merge) signalKeys[category] = dedupKey
         s.copy(signals = signals)
     }
 

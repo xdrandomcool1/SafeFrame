@@ -337,6 +337,9 @@ class MediaProjectionService : Service() {
         )
         imageReader = reader
         reader.setOnImageAvailableListener(processor, handler)
+        // 4.0.8: the fail-closed watchdog reads the reader surface's validity as positive
+        // evidence of a dead capture pipeline.
+        processor.surfaceValidProvider = { runCatching { reader.surface.isValid }.getOrDefault(false) }
 
         virtualDisplay = projection.createVirtualDisplay(
             "ChildSafetyVirtualDisplay",

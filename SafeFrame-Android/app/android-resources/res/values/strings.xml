@@ -307,6 +307,8 @@
     <string name="nudge_ok">OK</string>
     <!-- 3.6.2: plain swearing, one warning with a single OK; never a parent signal -->
     <string name="nudge_profanity">Ez csúnya szó. Biztos így akarod írni?</string>
+    <!-- 4.0.8: the Enter gate on multi-line / no-action fields blocks the newline itself -->
+    <string name="nudge_newline_risky">Biztosan újsor? Az üzeneted veszélyes tartalmat tartalmazhat.</string>
     <string name="kb_space">szóköz</string>
     <string name="kb_shift">Nagybetű</string>
     <string name="kb_delete">Törlés</string>

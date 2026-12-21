@@ -4,6 +4,8 @@ import com.childsafety.engine.ai.DetectionTuning
 import com.childsafety.engine.config.RemoteConfig
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteConfigTest {
@@ -29,7 +31,7 @@ class RemoteConfigTest {
         assertEquals(0.30f, t.smallBoxBoost, 0f)
         assertEquals(0.02f, t.smallBoxArea, 0f)
         assertEquals(0.006f, t.tinyBoxArea, 0f)
-        assertEquals(0.90f, t.tinyBoxMinScore, 0f)
+        assertEquals(0.80f, t.tinyBoxMinScore, 0f)
         assertEquals(0.70f, t.minSkin, 0f)
         assertEquals(0.70f, t.minSkinTorso, 0f)
         assertEquals(2, t.tiles)
@@ -39,5 +41,23 @@ class RemoteConfigTest {
     fun nonNumbersKeepTheDefaults() {
         val t = RemoteConfig.parse(JSONObject("""{"minSkin":"off","tinyBoxMinScore":null,"tiles":"two","classThreshold":0.99}"""))
         assertEquals(DetectionTuning.DEFAULT, t)
+    }
+
+    @Test
+    fun onlyHttpsRelayUrlsAreTalkedTo() {
+        // 4.0.8: cleartext http config fetches are refused; the built-in defaults stay.
+        assertTrue(RemoteConfig.isSecureBaseUrl("https://safeframe-api.csg.technology"))
+        assertTrue(RemoteConfig.isSecureBaseUrl("  https://relay.example.com/"))
+        assertFalse(RemoteConfig.isSecureBaseUrl("http://safeframe-api.csg.technology"))
+        assertFalse(RemoteConfig.isSecureBaseUrl("http://192.168.1.10:8080"))
+        assertFalse(RemoteConfig.isSecureBaseUrl(""))
+        assertFalse(RemoteConfig.isSecureBaseUrl("ftp://relay.example.com"))
+    }
+
+    @Test
+    fun hostileMaxAreaIsClampedToTheQuarterScreenFloor() {
+        // 4.0.8: maxArea may not go below 0.25 (was 0.10 — large detections unmaskable).
+        val t = RemoteConfig.parse(JSONObject("""{"maxArea":0.05}"""))
+        assertEquals(0.25f, t.maxArea, 0f)
     }
 }
