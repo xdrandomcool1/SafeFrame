@@ -71,10 +71,12 @@ public enum DispatcherPresentation {
         return DispatcherBand(incidentId: incidentId, status: status, witnesses: witnesses, chat: chat)
     }
 
-    /// Dispatcher incidents with no SOS 2.0 incident on this phone, not resolved, newest first:
-    /// they get their own "Diszpécser" card on "Ma"; resolved ones leave "Ma".
+    /// Dispatcher incidents with no ACTIVE SOS 2.0 incident on this phone (none at all, or the
+    /// child already closed it), not resolved by the dispatcher, newest first: they get their own
+    /// "Diszpécser" card on "Ma" (an active incident shows the band in its SOS card instead);
+    /// resolved ones leave "Ma".
     public static func standalone(in s: ParentState) -> [DispatcherBand] {
-        let known = Set(s.sosIncidents.map(\.incident.id))
+        let known = Set(s.sosIncidents.filter { $0.incident.isActive }.map(\.incident.id))
         return s.dispatcherStatuses.values
             .filter { !known.contains($0.incidentId) && $0.status != .resolved }
             .sorted { $0.atMillis > $1.atMillis }

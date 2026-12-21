@@ -97,6 +97,9 @@ final class DispatcherRoleAndPresentationTests: XCTestCase {
         s.dispatcherStatuses[otherIncident] = status(otherIncident, .unitsDispatched, at: now + 5)
         s.dispatcherStatuses[third] = status(third, .resolved, at: now + 9)                 // resolved → leaves "Ma"
         XCTAssertEqual(DispatcherPresentation.standalone(in: s).map(\.incidentId), [otherIncident])
+        // The child closed the SOS but the dispatcher has not: the card stays on "Ma" on its own.
+        s.sosIncidents[0].incident.status = .resolved
+        XCTAssertEqual(DispatcherPresentation.standalone(in: s).map(\.incidentId), [otherIncident, incidentId])
     }
 
     func testNotificationOnlyOnStatusChangeAndNeverWithLocation() {
