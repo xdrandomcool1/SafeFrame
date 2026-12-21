@@ -2,7 +2,22 @@ import { and, asc, eq, gt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
+import {
+  anonymizedSenderFor,
+  isValidFamilyId,
+  type BackupRow,
+  type DeviceRow,
+  type FamilyDataExport,
+  type MemberRow,
+  type MessageRow,
+  type PairingRow,
+  type PinLockRow,
+  type Store,
+} from './store-interface.js';
+
+function assertValidFamilyId(familyId: string): void {
+  if (!isValidFamilyId(familyId)) throw new Error('invalid familyId');
+}
 
 /** 1.19.2: device rows with no family membership are purged after this much time (90 days). */
 export const DEVICE_PURGE_AFTER_MS = 90 * 24 * 3600_000;
@@ -35,6 +50,32 @@ export class PgStore implements Store {
     });
   }
 
+  async anonymizeDeviceMessages(deviceId: string) {
+    const rows = await this.db
+      .update(s.messages)
+      .set({ sender: anonymizedSenderFor(deviceId), envelope: '' })
+      .where(eq(s.messages.sender, deviceId))
+      .returning({ cursor: s.messages.cursor });
+    return rows.length;
+  }
+
+  async exportFamilyData(familyId: string): Promise<FamilyDataExport | null> {
+    if (!isValidFamilyId(familyId)) return null;
+    const [family] = await this.db.select().from(s.families).where(eq(s.families.id, familyId));
+    const members = (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
+    const messages = (await this.db
+      .select()
+      .from(s.messages)
+      .where(eq(s.messages.familyId, familyId))
+      .orderBy(asc(s.messages.cursor))) as MessageRow[];
+    const backups = (await this.db
+      .select()
+      .from(s.accountBackups)
+      .where(eq(s.accountBackups.familyId, familyId))) as BackupRow[];
+    if (!family && members.length === 0 && messages.length === 0 && backups.length === 0) return null;
+    return { family: family ?? null, members, messages, backups };
+  }
+
   async useNonce(deviceId: string, nonce: string, expiresAt: number) {
     const rows = await this.db
       .insert(s.nonces)
@@ -45,6 +86,7 @@ export class PgStore implements Store {
   }
 
   async createFamily(id: string, now: number) {
+    assertValidFamilyId(id);
     await this.db.insert(s.families).values({ id, createdAt: now });
   }
   async familyOf(deviceId: string) {
@@ -66,18 +108,23 @@ export class PgStore implements Store {
       .orderBy(asc(s.members.joinedAt));
   }
   async members(familyId: string) {
+    if (!isValidFamilyId(familyId)) return [];
     return (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
   }
   async addMember(row: MemberRow) {
+    assertValidFamilyId(row.familyId);
     await this.db.insert(s.members).values(row).onConflictDoNothing();
   }
   async removeMember(familyId: string, deviceId: string) {
+    // An id that cannot exist has nothing to remove: an idempotent no-op, never an error.
+    if (!isValidFamilyId(familyId)) return;
     await this.db.transaction(async (tx) => {
       await tx.delete(s.members).where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
       await deleteFamilyIfEmpty(tx, familyId);
     });
   }
   async setAckCursor(familyId: string, deviceId: string, cursor: number) {
+    assertValidFamilyId(familyId);
     await this.db
       .update(s.members)
       .set({ ackCursor: sql`GREATEST(${s.members.ackCursor}, ${cursor})` })
@@ -127,10 +174,12 @@ export class PgStore implements Store {
   }
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {
+    assertValidFamilyId(row.familyId);
     const rows = await this.db.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
     return rows[0]?.cursor ?? null;
   }
   async messagesSince(familyId: string, excludeSender: string, since: number, limit: number) {
+    if (!isValidFamilyId(familyId)) return [];
     return (await this.db
       .select()
       .from(s.messages)
@@ -157,6 +206,7 @@ export class PgStore implements Store {
     return rows.map((r) => r.deviceId);
   }
   async putBackup(row: BackupRow) {
+    assertValidFamilyId(row.familyId);
     await this.db
       .insert(s.accountBackups)
       .values(row)
@@ -169,6 +219,8 @@ export class PgStore implements Store {
     return (await this.db.select().from(s.accountBackups).where(eq(s.accountBackups.accountId, accountId))) as BackupRow[];
   }
   async deleteBackup(accountId: string, familyId: string) {
+    // Unguarded route input (DELETE /accounts/backups/:familyId): a malformed id deletes nothing.
+    if (!isValidFamilyId(familyId)) return;
     await this.db
       .delete(s.accountBackups)
       .where(and(eq(s.accountBackups.accountId, accountId), eq(s.accountBackups.familyId, familyId)));

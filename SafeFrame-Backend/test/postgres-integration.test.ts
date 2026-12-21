@@ -6,6 +6,7 @@ import { runMigrations } from '../src/database/run-db-migrations.js';
 import { PgStore } from '../src/database/postgres-store.js';
 import { apiSuite } from './shared-api-tests.js';
 import { pinSuite } from './shared-pin-tests.js';
+import { gdprStoreSuite } from './shared-gdpr-store-tests.js';
 
 const url = process.env.DATABASE_URL;
 
@@ -24,4 +25,5 @@ if (!url) {
   };
   apiSuite('relay API (PgStore)', fresh);
   pinSuite('family PIN at pairing (PgStore)', fresh);
+  gdprStoreSuite('GDPR store methods (PgStore)', fresh);
 }
