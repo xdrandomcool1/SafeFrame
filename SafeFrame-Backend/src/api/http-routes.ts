@@ -760,6 +760,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     deps.poiDataFile ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'hu-pois.geojson'),
   );
   app.get<{ Querystring: { type?: string; bbox?: string } }>('/api/pois', async (req, reply) => {
+    // 1.20.0: part of the dispatcher demo; a relay without a dispatcher token has no map.
+    if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
     const type = parsePoiType(req.query.type);
     if (type === null) throw new HttpError(400, 'invalid_type');
     const bbox = parseBbox(req.query.bbox);
@@ -1869,6 +1871,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req, reply) => {
+      // 1.20.0: never public. Family SOS reaches the dashboard through the encrypted bridge; this
+      // manual ingestion is for the logged-in dispatcher only.
+      await requireDispatcher(req);
       const body = parse(
         z.object({
           familyId: z.string().min(1).max(64),
@@ -1981,6 +1986,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req, reply) => {
+      // 1.20.0: the public witness page exists only while the dispatcher demo is on.
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
       if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
 
       let photoBytes: Buffer | null = null;
@@ -2129,6 +2136,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req, reply) => {
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
       const report = await store.getWitnessReport(req.params.reportId);
       if (!report) throw new HttpError(404, 'report_not_found');
       const body = parse(
@@ -2162,6 +2170,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req) => {
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
       const report = await store.getWitnessReport(req.params.reportId);
       if (!report) throw new HttpError(404, 'report_not_found');
       const rows = await store.listWitnessChat(report.id);

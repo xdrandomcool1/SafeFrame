@@ -178,6 +178,7 @@ describe('GET /api/pois', () => {
       store: new MemoryStore(),
       push: new RecordingPushSender(),
       rateLimitPerMinute: 10_000,
+      dispatcherToken: 'test-dispatcher-token-0123456789abcdef',
       ...(poiDataFile ? { poiDataFile } : {}),
     });
     app = a;

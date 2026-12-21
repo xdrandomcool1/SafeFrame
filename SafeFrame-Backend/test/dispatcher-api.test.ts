@@ -50,12 +50,13 @@ describe('dispatcher API (demo)', () => {
     return cookieOf(res);
   }
 
-  /** Report a demo SOS incident, returns the incident id. */
+  /** Report a demo SOS incident (dispatcher session since 1.20.0), returns the incident id. */
   async function reportIncident(overrides: Record<string, unknown> = {}): Promise<string> {
+    const cookie = await dispatcherCookie();
     const res = await app.inject({
       method: 'POST',
       url: '/api/dispatcher/incidents/report',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie },
       payload: {
         familyId: 'f_test123',
         childName: 'Teszt Gyerek',
@@ -136,6 +137,30 @@ describe('dispatcher API (demo)', () => {
   });
 
   // --- Incident reporting + listing ---
+
+  describe('public surface (1.20.0)', () => {
+    it('refuses incident reports without a dispatcher session', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/dispatcher/incidents/report',
+        headers: { 'content-type': 'application/json' },
+        payload: { familyId: 'f_x', childName: 'X', lat: 47.5, lon: 19 },
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('has no witness or POI endpoints while the dispatcher is off', async () => {
+      await build(null);
+      expect((await app.inject({ method: 'GET', url: '/api/pois' })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: '/api/witness/chat/r1' })).statusCode).toBe(404);
+      expect((await app.inject({
+        method: 'POST', url: '/api/witness/chat/r1', headers: { 'content-type': 'application/json' }, payload: { message: 'hi' },
+      })).statusCode).toBe(404);
+      expect((await app.inject({
+        method: 'POST', url: '/api/witness/report', headers: { 'content-type': 'multipart/form-data; boundary=x' }, payload: '--x--\r\n',
+      })).statusCode).toBeOneOf([404, 415]); // 415: no multipart parser without the dispatcher
+    });
+  });
 
   describe('incidents', () => {
     it('reports a new SOS incident', async () => {

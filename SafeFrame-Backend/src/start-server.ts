@@ -77,6 +77,8 @@ const app = await buildApp({
   // Dispatcher demo: the token that unlocks /api/dispatcher/*.
   dispatcherToken: cfg.dispatcherToken,
   dispatcherHooks: dispatcherPort,
+  // 1.20.0: a writable volume on the server (docker-compose.yml); default data/witness-photos.
+  witnessPhotosDir: process.env.SF_WITNESS_PHOTOS_DIR || undefined,
   dispatcherBridge,
 });
 logSink.log = app.log;

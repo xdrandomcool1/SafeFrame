@@ -30,6 +30,9 @@ services:
       SAFEFRAME_RELEASES_DIR: /releases
       # Detection log for threshold tuning (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Detection log"); owner 1000:1000.
       SAFEFRAME_DETECTIONS_DIR: /detections
+      # 1.20.0 dispatcher demo: witness photos (owner 1000:1000, like detections/). The image's
+      # data/ is read-only for the node user.
+      SF_WITNESS_PHOTOS_DIR: /witness-photos
     secrets: [database_url, apns_key, fcm_service_account]
     volumes:
       # 1.9.0: writable, because the website publishes a release into it (docs/OPERATIONS_AND_DEPLOY_GUIDE.md
@@ -37,6 +40,7 @@ services:
       # once on the server, or an upload fails with EACCES.
       - ./releases:/releases
       - ./detections:/detections
+      - ./witness-photos:/witness-photos
     ports: ["127.0.0.1:8080:8080"]
 
   backup:
