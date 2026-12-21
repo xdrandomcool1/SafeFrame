@@ -187,6 +187,40 @@ export interface DispatchedUnitRow {
   updatedAt: number;
 }
 
+// --- Dispatcher bridge (demo, docs/DISPATCHER_BRIDGE.md, PAIRING_PROTOCOL.md §11a) ---
+// ADD-ONLY block owned by the encrypted family bridge (src/dispatcher/bridge/). Kept separate
+// from the dispatcher simulation's rows above so the two can be merged independently.
+
+/** The bridge's own device identity (x25519 + ed25519 private keys), sealed with SF_DISPATCHER_BRIDGE_SECRET. */
+export interface DispatcherBridgeIdentityRow {
+  id: string;
+  sealed: string;
+  createdAt: number;
+}
+
+/** A single-use dashboard invite (15 min). Only a SHA-256 of the 16-byte secret is kept. */
+export interface DispatcherBridgeInviteRow {
+  id: string;
+  secretHash: string;
+  expiresAt: number;
+  usedAt: number | null;
+  createdAt: number;
+}
+
+export type DispatcherBridgeFamilyState = 'active' | 'removed';
+
+/** A family that invited the dispatcher. `sealedFamilyKey` is null once removed (key deleted). */
+export interface DispatcherBridgeFamilyRow {
+  familyId: string;
+  childName: string;
+  parentDeviceId: string;
+  sealedFamilyKey: string | null;
+  cursor: number;
+  joinedAt: number;
+  lastSeenAt: number | null;
+  state: DispatcherBridgeFamilyState;
+}
+
 export interface Store {
   getDevice(id: string): Promise<DeviceRow | null>;
   insertDevice(row: DeviceRow): Promise<void>;
@@ -282,4 +316,23 @@ export interface Store {
   listDispatchedUnits(incidentId?: string): Promise<DispatchedUnitRow[]>;
   listActiveDispatchedUnits(): Promise<DispatchedUnitRow[]>;
   updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>): Promise<void>;
+
+  // --- Dispatcher bridge (demo) — ADD-ONLY block, see DispatcherBridge*Row above ---
+
+  /** The stored identity, or null. */
+  getDispatcherBridgeIdentity(id: string): Promise<DispatcherBridgeIdentityRow | null>;
+  /** Inserts the identity unless one exists (first write wins); returns the stored row. */
+  initDispatcherBridgeIdentity(row: DispatcherBridgeIdentityRow): Promise<DispatcherBridgeIdentityRow>;
+  insertDispatcherBridgeInvite(row: DispatcherBridgeInviteRow): Promise<void>;
+  getDispatcherBridgeInvite(id: string): Promise<DispatcherBridgeInviteRow | null>;
+  /** Atomically marks the invite used while it is unused and unexpired; false = someone else won / expired. */
+  useDispatcherBridgeInvite(id: string, now: number): Promise<boolean>;
+  /** Drops invites that expired before [before]; returns how many. */
+  deleteExpiredDispatcherBridgeInvites(before: number): Promise<number>;
+  /** Inserts or replaces the family's row (a re-invite after removal replaces it). */
+  upsertDispatcherBridgeFamily(row: DispatcherBridgeFamilyRow): Promise<void>;
+  getDispatcherBridgeFamily(familyId: string): Promise<DispatcherBridgeFamilyRow | null>;
+  /** Every bridged family, oldest join first. */
+  listDispatcherBridgeFamilies(): Promise<DispatcherBridgeFamilyRow[]>;
+  updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>): Promise<void>;
 }
