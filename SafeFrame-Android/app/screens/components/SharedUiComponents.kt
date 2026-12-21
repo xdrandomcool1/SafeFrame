@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.R
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.LocalBackdrop
@@ -271,8 +273,10 @@ private fun BoxScope.CompactBar(title: String, scroll: ScrollState, headerBottom
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBack != null) {
+                    val backDesc = stringResource(R.string.a11y_back_button)
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack),
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                            .semantics { contentDescription = backDesc },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Sf.colors.ink)
@@ -940,6 +944,7 @@ fun QuickTile(
     val reduceHop = rememberReduceMotion()
     val hop = remember { Animatable(0f) }
     var taps by remember { mutableIntStateOf(0) }
+    val activeDesc = stringResource(R.string.state_active)
     LaunchedEffect(taps) {
         if (taps == 0 || reduceHop) return@LaunchedEffect
         hop.snapTo(0f)
@@ -951,7 +956,7 @@ fun QuickTile(
             .pressScale(interaction, 0.94f)
             .surface(Sf.tileShape)
             .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.confirm(); taps++; onClick() }
-            .semantics { if (active) stateDescription = "●" }
+            .semantics { if (active) stateDescription = activeDesc }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)

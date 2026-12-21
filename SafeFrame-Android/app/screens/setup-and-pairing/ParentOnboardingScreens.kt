@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -70,6 +69,7 @@ import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RevealHeadline
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.SandDust
+import com.childsafety.engine.ui.components.SettlingDots
 import com.childsafety.engine.ui.components.ShieldMark
 import com.childsafety.engine.ui.components.ToggleRow
 import com.childsafety.engine.ui.formatClock
@@ -166,7 +166,7 @@ fun ParentGoogleSignInCard(
                 }
             }
         )
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) SettlingDots(Modifier.align(Alignment.CenterHorizontally))
         if (status.signedIn) {
             Text(
                 stringResource(R.string.parent_google_success),
