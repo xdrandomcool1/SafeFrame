@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.ui.components.rememberNowTick
 import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.components.statusSwapTransform
 import com.childsafety.engine.ui.components.subPageTransform
@@ -234,7 +235,9 @@ private fun TodayHome(
     // 2.10.1: the guard's coverage prefs are read through this context (the child's own phone only).
     val coverageContext = LocalContext.current
     LaunchedEffect(Unit) { actions.refresh() }
-    val now = System.currentTimeMillis()
+    // 4.0.8: a per-minute wall-clock tick (RESUMED-gated, rememberNowTick) so the "most" labels,
+    // the expired requests and the stale-heartbeat row stay fresh without any other state change.
+    val now by rememberNowTick()
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     val needsPairing = state.role == DeviceRole.PARENT && !FamilySync.isPaired && !com.childsafety.engine.ui.DemoMode.active
     // 2.10.0: one calm sentence above everything: what today actually brought. Not on a phone that
@@ -364,7 +367,7 @@ private fun TodayHome(
             if (requests.isNotEmpty()) {
                 Column {
                     requests.forEach { request ->
-                        RequestCard(request, name, onOpen = { answering = request })
+                        RequestCard(request, name, now, onOpen = { answering = request })
                         Spacer(Modifier.height(CardGap))
                     }
                 }
@@ -702,13 +705,15 @@ private fun HeroCard(
 }
 
 @Composable
-private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) {
+private fun RequestCard(request: TimeRequest, name: String, now: Long, onOpen: () -> Unit) {
     SurfaceCard(
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
         paper = true,
         padding = PaddingValues(16.dp)
     ) {
-        val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
+        // 4.0.8: the caller's ticking "now" (rememberNowTick), so "most" flips to the clock time
+        // after two minutes even when nothing else on the page changes.
+        val time = if (now - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
         else formatSignalTime(request.requestedAt)
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(

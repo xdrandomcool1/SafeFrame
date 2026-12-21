@@ -36,6 +36,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /*
@@ -136,6 +138,28 @@ fun rememberResumed(): State<Boolean> {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return resumed
+}
+
+/**
+ * A wall-clock "now" that re-reads every [intervalMs] while the screen is RESUMED and stops when
+ * it leaves (4.0.8: the "most" labels and the expired requests on "Ma" stayed stale until some
+ * other state change happened to recompose the page). Gated on [rememberResumed], so the ticker
+ * never runs in the background — the same "nothing loops" rule as every ambient effect here.
+ * Reading the returned state in composition recomposes once per tick, not per frame.
+ */
+@Composable
+fun rememberNowTick(intervalMs: Long = 60_000L): State<Long> {
+    val resumed by rememberResumed()
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(resumed, intervalMs) {
+        if (!resumed) return@LaunchedEffect
+        now.longValue = System.currentTimeMillis()
+        while (true) {
+            delay(intervalMs)
+            now.longValue = System.currentTimeMillis()
+        }
+    }
+    return now
 }
 
 /**

@@ -764,4 +764,18 @@
     <string name="widget_parent_more_requests">+%1$d more requests</string>
     <string name="rc17_admin_keyboard_header">Keyboard</string>
     <string name="rc17_admin_privacy_row">Privacy notice</string>
+
+    <!-- Demo scenario selector (4.0.8, debug builds only, sf_demo) -->
+    <string name="demo_fab_a11y">Demo scenario picker, current: %1$s</string>
+    <string name="demo_sheet_title">Demo scenarios</string>
+    <string name="demo_sheet_subtitle">One tap, instant switch. In memory only, nothing is saved.</string>
+    <string name="demo_scenario_calm">Calm day</string>
+    <string name="demo_scenario_calm_desc">Everything fine, protection active, no open request</string>
+    <string name="demo_scenario_sos">Active SOS</string>
+    <string name="demo_scenario_sos_desc">SOS 2.0 incident, map in SOS focus</string>
+    <string name="demo_scenario_request">Pending request</string>
+    <string name="demo_scenario_request_desc">Time and pause requests await the parent\'s answer</string>
+    <string name="demo_scenario_offline">Offline</string>
+    <string name="demo_scenario_offline_desc">Relay unreachable, pending states shown honestly</string>
+    <string name="demo_turn_off">Turn off demo</string>
 </resources>
