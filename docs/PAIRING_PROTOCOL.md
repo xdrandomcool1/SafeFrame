@@ -601,5 +601,15 @@ and never stored. It sends `dispatcher_status` (on every status change, plus an 
 every 30 s when the ETA moved by at least 1 minute), `dispatcher_chat` and `witness_report_alert`
 (§11). The incident id in those messages is the SOS 2.0 incident id when there is one.
 
+**Implementation notes (bridge, docs/DISPATCHER_BRIDGE.md).** Join errors: `400 invalid_request`,
+`403 invalid_invite` (unknown id or wrong secret, deliberately the same), `409 invite_used`,
+`410 invite_expired`, `403 dispatcher_not_member`, `403 parent_not_member`, `403 parent_key_mismatch`,
+`400 bad_wrapped_key` (header not `familyId="dispatcher"`, `id=inviteId`, `sender=parentDeviceId`, or
+not 32 bytes), `502 relay_unavailable`, `404 bridge_disabled`. On a successful join the bridge skips
+and acks the mailbox history from before the invite (the relay adds the dispatcher with
+`ackCursor 0`). The dashboard can also remove the dispatcher: the bridge leaves the family itself
+(`DELETE /families/:id/members/<its deviceId>`) and deletes the key. The SOS correlation rule (5-min
+window, 10 s hold for a legacy SOS awaiting its `sos_incident`) is in docs/DISPATCHER_BRIDGE.md.
+
 Vectors: `docs/test-vectors/dispatcher-invite.json` (link, shared secret, `dispatcherKey`,
 `wrappedFamilyKey`, join body).
