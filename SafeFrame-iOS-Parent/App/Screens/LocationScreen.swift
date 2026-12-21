@@ -31,6 +31,12 @@ struct LocationScreen: View {
                 if let loc = shown {
                     mapHero(loc, name: name, focus: focus, now: now)
                     summaryCard(loc, state: s, name: name, focus: focus, now: now)
+                    // 4.1.0 dispatcher demo: the simulated dispatcher's status beside the SOS map.
+                    if focus != nil {
+                        ForEach(dispatcherBands(s)) { band in
+                            DispatcherBandView(band: band, compact: true).sfCard()
+                        }
+                    }
                 } else {
                     ContentUnavailableView {
                         Label("Még nincs helyadat", systemImage: "location.slash")
@@ -71,10 +77,21 @@ struct LocationScreen: View {
         }
     }
 
+    /// Dispatcher bands of the active SOS 2.0 incidents (SIMULÁCIÓ – DEMÓ). Witness positions are
+    /// shown only here, on the in-app SOS map — never in notifications, widgets or Live Activities.
+    private func dispatcherBands(_ s: ParentState) -> [DispatcherBand] {
+        s.sosIncidents.filter { $0.incident.isActive }.compactMap {
+            DispatcherPresentation.band(for: $0.incident.id, in: s)
+        }.filter { $0.status != nil }
+    }
+
     /// The large map with the name/motion/speed pill over it, and — when focused — the SOS banner.
     @ViewBuilder private func mapHero(_ loc: ChildLocation, name: String, focus: SosFocus?, now: Int64) -> some View {
         ZStack(alignment: .topLeading) {
-            ChildMap(location: loc, places: model.state.places, name: name, height: 400)
+            ChildMap(location: loc, places: model.state.places, name: name, height: 400,
+                     witnesses: focus != nil ? dispatcherBands(model.state).flatMap { band in
+                         band.witnessFixes.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                     } : [])
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: motionSymbol(loc.motion))
@@ -263,6 +280,8 @@ private struct ChildMap: View {
     let places: [Place]
     let name: String
     var height: CGFloat = 330
+    /// 4.1.0 dispatcher demo: witness positions, only while the map shows an SOS.
+    var witnesses: [CLLocationCoordinate2D] = []
     @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
@@ -276,6 +295,15 @@ private struct ChildMap: View {
             MapCircle(center: c, radius: max(location.accuracy, 10))
                 .foregroundStyle(SfPalette.terra.opacity(0.16))
                 .stroke(SfPalette.terra.opacity(0.55), lineWidth: 1.5)
+            ForEach(Array(witnesses.enumerated()), id: \.offset) { _, w in
+                Annotation("Szemtanú", coordinate: w, anchor: .bottom) {
+                    Image(systemName: "camera.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(SfPalette.cream, SfPalette.paperAttention)
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                        .accessibilityLabel("Szemtanú jelzése (szimuláció)")
+                }
+            }
             Annotation(name, coordinate: c, anchor: .center) {
                 Avatar(name: name, size: 36)
                     .overlay { Circle().strokeBorder(SfPalette.terra, lineWidth: 3) }

@@ -53,6 +53,17 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   once per incident (opt-in, foreground-only, expiring — never continuous tracking). Only the
   creating child can resolve an incident; sender roles come from the authenticated relay member
   rows and fail closed when unknown.
+- **Diszpécser (DEMÓ)** (4.1.0, relay 1.20.0, docs/PAIRING_PROTOCOL.md §11/§11a): a SIMULATED
+  dispatcher for the competition demo — never a real emergency service; every surface says
+  "SIMULÁCIÓ – DEMÓ". Beállítások → Család → Diszpécser (DEMÓ) invites it per child by scanning the
+  dashboard's QR (the pairing scanner) or opening its `safeframe://dispatcher` link (with several
+  children the app asks which one), after a confirmation sheet; `POST /families/:id/dispatcher`, then
+  the dashboard's `/api/dispatcher/bridge/join`, rolled back with `DELETE` when the join fails
+  (`DispatcherInviteFlow`). On "Ma" the SOS card shows a dispatcher band for the matching SOS 2.0
+  incident (steps, "kb. N perc", witness line, chat + reply ≤ 280); an unmatched unresolved status
+  gets its own card; witness positions only on the in-app SOS map; a plain local notification on a
+  status change. Widgets and Live Activities show nothing of it. The invited state lives in the
+  child's `ParentState` (`dispatcherLink`) and goes with it.
 - **Térkép** (was "Hol van?"): one large MapKit map with the child's last position, accuracy
   circle and saved places; a pill with name + motion + speed; one compact card with freshness (an
   honest stale warning), accuracy, current place and a single primary Útvonal action; saved places

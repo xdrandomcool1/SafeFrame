@@ -43,6 +43,9 @@ final class AppModel {
     var pendingInvite: PairingInvite?
     /// A time request notification was tapped: the Today tab opens its sheet.
     var openRequestId: Int64?
+    /// 4.1.0 dispatcher demo (SIMULÁCIÓ – DEMÓ): a `safeframe://dispatcher` link opened from the
+    /// camera app or a scan, waiting for the child pick and the confirmation sheet.
+    var pendingDispatcherInvite: DispatcherInvite?
 
     // Navigation (1.4.0): one tab bar, one navigation stack per tab, value-based links.
     // 4.0.0: three tabs; protection and limits are pushed routes under Settings.
@@ -177,6 +180,10 @@ final class AppModel {
             let rows = (try await api.family(familyId)).array("members") as? [[String: Any]] ?? []
             let otherParent = rows.contains { ($0["role"] as? String) == "PARENT" && ($0["deviceId"] as? String) != me }
             if !otherParent {
+                // 4.1.0: the simulated dispatcher never outlives the family's last parent here.
+                if rows.contains(where: { ($0["role"] as? String) == DispatcherRules.roleDispatcher }) {
+                    try? await api.removeDispatcher(familyId: familyId)
+                }
                 for r in rows where (r["role"] as? String) == "CHILD" {
                     if let id = r["deviceId"] as? String { try await api.removeMember(familyId: familyId, deviceId: id) }
                 }
@@ -792,6 +799,7 @@ final class AppModel {
             exitDemo()
             return
         }
+        await removeInvitedDispatchersIfLastParent()
         await relay.eraseEverywhere()
         PinVault.wipe()
         ParentAccount.shared.forgetLocally()
@@ -815,6 +823,129 @@ final class AppModel {
         phase = .welcome
         locked = false
         widgetsChanged()
+    }
+
+    // MARK: Dispatcher demo (4.1.0, docs/PAIRING_PROTOCOL.md §11a — SIMULÁCIÓ – DEMÓ)
+
+    /// Local http dashboards (localhost, 127.0.0.1, 10.0.2.2) only in debug builds.
+    static var allowLocalDispatcherHttp: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    func parseDispatcherLink(_ text: String) -> Result<DispatcherInvite, DispatcherInvite.ParseError> {
+        DispatcherInvite.parse(text, now: now, allowLocalHttp: Self.allowLocalDispatcherHttp)
+    }
+
+    static func dispatcherLinkMessage(_ e: DispatcherInvite.ParseError) -> String {
+        switch e {
+        case .notDispatcherLink: return "Ez nem diszpécser-meghívó."
+        case .expired: return "A diszpécser-meghívó lejárt. Kérj újat a diszpécser felületén."
+        case .insecureBaseUrl: return "A meghívó nem biztonságos (https) címre mutat, ezért nem használható."
+        case .badField: return "A diszpécser-meghívó hiányos vagy sérült."
+        }
+    }
+
+    /// The app's URL handling and the Beállítások scanner both end here.
+    func openDispatcherLink(_ text: String) {
+        guard phase == .ready, !isDemo, !RelayService.families.isEmpty else {
+            toast = isDemo ? "Bemutató módban a diszpécser nem hívható meg." : "Előbb párosítsd a gyerek telefonját."
+            return
+        }
+        switch parseDispatcherLink(text) {
+        case .success(let invite): pendingDispatcherInvite = invite
+        case .failure(let e): toast = Self.dispatcherLinkMessage(e); Haptics.warn()
+        }
+    }
+
+    /// The dispatcher this iPhone invited into a child's family, if any.
+    func dispatcherLink(for familyId: String?) -> DispatcherLink? {
+        guard let familyId else { return isDemo ? nil : state.dispatcherLink }
+        return stateOf(familyId).dispatcherLink
+    }
+
+    func childDisplayName(_ familyId: String) -> String {
+        displayName(stateOf(familyId), index: RelayService.families.firstIndex { $0.familyId == familyId } ?? 0)
+    }
+
+    enum DispatcherInviteOutcome: Equatable {
+        case invited(String)
+        case dispatcherExists
+        case failed(String)
+    }
+
+    /// §11a steps 3–6: relay member first, then the dashboard join; a failed join removes the
+    /// member again (DispatcherInviteFlow).
+    func inviteDispatcher(_ invite: DispatcherInvite, familyId: String) async -> DispatcherInviteOutcome {
+        guard !isDemo, let api = relay.api, let secrets = RelayService.secrets(for: familyId) else {
+            return .failed("Nincs beállítva a SafeFrame szerver, vagy ez a gyerek már nincs ezen az iPhone-on.")
+        }
+        do {
+            let link = try await DispatcherInviteFlow.run(invite: invite, family: secrets, childName: stateOf(familyId).childName,
+                                                          api: api, bridge: DispatcherBridgeClient(), now: now)
+            update(familyId) { $0.dispatcherLink = link }
+            Haptics.notify()
+            return .invited(link.dispatcherName)
+        } catch let e as DispatcherInviteError {
+            Haptics.warn()
+            switch e {
+            case .dispatcherExists: return .dispatcherExists
+            case .expired: return .failed(Self.dispatcherLinkMessage(.expired))
+            case .relay(let code):
+                switch code {
+                case "not_found": return .failed("A SafeFrame szerver még nem ismeri a diszpécser funkciót (relay 1.20.0 kell).")
+                case "unknown_device": return .failed("A diszpécser eszköze nincs regisztrálva a SafeFrame szerveren.")
+                default: return .failed("A SafeFrame szerver nem engedte a meghívást (\(code)).")
+                }
+            case .join(let code):
+                return .failed("A diszpécser felülete nem fogadta a meghívást (\(code)). A diszpécsert eltávolítottuk a családból; kérj új meghívót.")
+            }
+        } catch {
+            Haptics.warn()
+            return .failed("Nem sikerült a meghívás. Ellenőrizd az internetet, és próbáld újra.")
+        }
+    }
+
+    /// Settings → the child → "Diszpécser eltávolítása", or before a new invite after `409`.
+    @discardableResult
+    func removeDispatcher(familyId: String, announce: Bool = true) async -> Bool {
+        guard !isDemo, let api = relay.api else { return false }
+        do {
+            try await api.removeDispatcher(familyId: familyId)
+        } catch let e as RelayError where e.status == 404 {
+            // Already gone on the relay: forget it here too.
+        } catch {
+            toast = "Nem sikerült eltávolítani a diszpécsert. Ellenőrizd az internetet, és próbáld újra."
+            return false
+        }
+        update(familyId) { $0.dispatcherLink = nil }
+        if announce { toast = "Diszpécser eltávolítva" }
+        return true
+    }
+
+    /// Unpair: a dispatcher this iPhone invited leaves the families where no other parent stays.
+    private func removeInvitedDispatchersIfLastParent() async {
+        guard let api = relay.api else { return }
+        let me = relay.identity.deviceId
+        for f in RelayService.families where stateOf(f.familyId).dispatcherLink != nil {
+            guard let rows = try? (await api.family(f.familyId)).array("members") as? [[String: Any]] else { continue }
+            let otherParent = rows.contains { ($0["role"] as? String) == "PARENT" && ($0["deviceId"] as? String) != me }
+            if !otherParent { try? await api.removeDispatcher(familyId: f.familyId) }
+        }
+    }
+
+    /// Answers the simulated dispatcher in an incident's dispatcher chat (≤ 280 characters).
+    func dispatcherReply(incidentId: String, text: String) {
+        let t = now
+        let messageId = UUID().uuidString.lowercased()
+        let name = sosParentAlias ?? "Szülő"
+        mutate { s in
+            ParentReducer.dispatcherChatReply(incidentId: incidentId, message: text, senderName: name,
+                                              messageId: messageId, now: t, state: &s)
+        }
     }
 
     // MARK: Demo mode

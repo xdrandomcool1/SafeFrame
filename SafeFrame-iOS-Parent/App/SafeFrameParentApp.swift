@@ -24,6 +24,9 @@ struct SafeFrameParentApp: App {
                     // The iPhone camera app opens safeframe://pair links from the child's QR code.
                     if let invite = PairingInvite.parse(url.absoluteString) {
                         AppDelegate.model.pendingInvite = invite
+                    } else if DispatcherInvite.looksLikeInvite(url.absoluteString) {
+                        // 4.1.0 dispatcher demo: safeframe://dispatcher?… from the dashboard's QR code.
+                        AppDelegate.model.openDispatcherLink(url.absoluteString)
                     } else if let link = WidgetDeepLink.parse(url) {
                         // Widgets and Live Activities: safeframe://today|location|directions?child=…
                         AppDelegate.model.openDeepLink(link)

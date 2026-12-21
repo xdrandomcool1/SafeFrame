@@ -139,7 +139,20 @@ enum Notifier {
                      category: nil,
                      info: [sosIncidentIdKey: incidentId],
                      level: .active)
-            case .locationUpdated, .pinUpdate, .appListUpdated:
+            // MARK: 4.1.0 dispatcher demo (SIMULÁCIÓ – DEMÓ)
+            // A plain notification (never the SOS critical sound): status and ETA only — no
+            // location, no chat text, no witness details on the lock screen.
+            case .dispatcherStatusReceived(let update):
+                guard let n = DispatcherPresentation.notification(previous: stateBeforeBatch.dispatcherStatuses[update.incidentId],
+                                                                  next: update, childName: name) else { continue }
+                post(id: "dispatcher-status-\(update.incidentId)-\(update.status.rawValue)", title: n.title, body: n.body,
+                     category: nil, info: [:], level: .active)
+            case .dispatcherChatReceived(let msg):
+                guard msg.senderRole == .dispatcher else { continue }
+                post(id: "dispatcher-chat-\(msg.id)", title: "Diszpécser üzenet (DEMÓ)",
+                     body: "Új üzenet a szimulált diszpécsertől \(name) SOS eseményéhez. Nyisd meg az appot.",
+                     category: nil, info: [:], level: .active)
+            case .witnessReportReceived, .locationUpdated, .pinUpdate, .appListUpdated:
                 break
             }
         }

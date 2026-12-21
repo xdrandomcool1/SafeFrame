@@ -330,6 +330,9 @@ private struct EmojiRow: View {
 /// false until the user has granted camera access, and nothing asked for it, so a fresh install only
 /// ever showed "A kamera nem érhető el" and the app never appeared under Settings → Camera.
 struct QRScanner: View {
+    /// 4.1.0: which codes the scanner takes (the child's pairing QR by default; the dispatcher
+    /// screen passes its own check).
+    var accepts: (String) -> Bool = { PairingInvite.parse($0) != nil }
     let onCode: (String) -> Void
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
     @Environment(\.scenePhase) private var scenePhase
@@ -351,7 +354,7 @@ struct QRScanner: View {
         switch access {
         case .authorized:
             if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                DataScannerRepresentable(onCode: onCode)
+                DataScannerRepresentable(accepts: accepts, onCode: onCode)
             } else {
                 unavailable("A kamera nem érhető el",
                             "Ezen az eszközön nem indul a beolvasó. Másold be a párosító linket, vagy olvasd be a QR-kódot az iPhone Kamera appjával.")
@@ -385,6 +388,7 @@ struct QRScanner: View {
 }
 
 private struct DataScannerRepresentable: UIViewControllerRepresentable {
+    let accepts: (String) -> Bool
     let onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -407,18 +411,19 @@ private struct DataScannerRepresentable: UIViewControllerRepresentable {
         vc.stopScanning()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+    func makeCoordinator() -> Coordinator { Coordinator(accepts: accepts, onCode: onCode) }
 
     @MainActor
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let accepts: (String) -> Bool
         let onCode: (String) -> Void
         private(set) var done = false
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+        init(accepts: @escaping (String) -> Bool, onCode: @escaping (String) -> Void) { self.accepts = accepts; self.onCode = onCode }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             guard !done else { return }
             for item in addedItems {
-                if case .barcode(let code) = item, let text = code.payloadStringValue, PairingInvite.parse(text) != nil {
+                if case .barcode(let code) = item, let text = code.payloadStringValue, accepts(text) {
                     done = true
                     dataScanner.stopScanning()
                     onCode(text)

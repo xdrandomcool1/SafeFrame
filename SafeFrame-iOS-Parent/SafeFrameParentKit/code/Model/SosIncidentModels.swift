@@ -286,6 +286,10 @@ public enum SosRules {
     /// sender forging a parent-direction type is rejected.
     public static func senderRoleAllowedForLegacyType(_ wireType: String, senderRole: String?) -> Bool {
         guard let senderRole else { return true } // older relay: keep legacy behavior
+        // 4.1.0: a known role that is neither PARENT nor CHILD (the simulated `DISPATCHER`
+        // member, or anything newer) may send no legacy type at all — not even the bidirectional
+        // `pin_update` / `parent_hello`. Its own types go through `DispatcherRules`.
+        guard senderRole == roleParent || senderRole == roleChild else { return false }
         switch wireType {
         // Child → parent/family: only a CHILD role may send these.
         case "signal", "location", "heartbeat", "checkin", "time_request", "pause_request", "app_list":

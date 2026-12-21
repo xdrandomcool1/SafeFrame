@@ -37,6 +37,12 @@ struct TodayScreen: View {
                     SosAttentionCard(signal: sos, incidents: activeSosIncidents, name: name)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
+                // 4.1.0 dispatcher demo: a dispatcher incident with no SOS 2.0 incident here gets
+                // its own card; resolved ones leave "Ma".
+                ForEach(dispatcherCards) { band in
+                    DispatcherStandaloneCard(band: band)
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
                 ForEach(openRequests) { req in
                     RequestCard(request: req, name: name) { answering = req }
                         .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
@@ -64,6 +70,7 @@ struct TodayScreen: View {
             .animation(change, value: s.sosIncidents.filter { $0.incident.isActive }.map { $0.incident.id })
             .animation(change, value: model.offline)
             .animation(change, value: protectionStatus(s))
+            .animation(change, value: dispatcherCards.map(\.incidentId))
         }
         .scrollIndicators(.hidden)
         .refreshable { await model.syncOnce() }
@@ -91,6 +98,8 @@ struct TodayScreen: View {
         .onAppear { openFromNotification(model.openRequestId) }
         .sheet(item: $answering) { r in ApproveRequestSheet(request: r) }
     }
+
+    private var dispatcherCards: [DispatcherBand] { DispatcherPresentation.standalone(in: model.state) }
 
     private func openFromNotification(_ id: Int64?) {
         guard let id else { return }
@@ -190,6 +199,13 @@ private struct SosAttentionCard: View {
                 if loc != nil { Divider().overlay(SfPalette.paperInk.opacity(0.12)) }
                 ForEach(incidents.prefix(3), id: \.incident.id) { incident in
                     SosIncidentSummaryLine(incident: incident, now: now, myDeviceId: model.myDeviceId)
+                    // 4.1.0 dispatcher demo: the dispatcher band of this incident (status, ETA,
+                    // witness line, chat + reply), only when the dispatcher sent a status for it.
+                    if let band = DispatcherPresentation.band(for: incident.incident.id, in: model.state), band.status != nil {
+                        DispatcherBandView(band: band, onPaper: true)
+                            .padding(12)
+                            .background(SfPalette.paperInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
                     if incident.incident.id != incidents.prefix(3).last?.incident.id {
                         Divider().overlay(SfPalette.paperInk.opacity(0.12))
                     }
