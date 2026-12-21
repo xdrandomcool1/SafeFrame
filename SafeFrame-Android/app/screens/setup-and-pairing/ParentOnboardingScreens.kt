@@ -49,7 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
@@ -57,6 +57,7 @@ import com.childsafety.engine.core.sync.RelayException
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Limits
 import com.childsafety.engine.sync.FamilyActions
+import com.childsafety.engine.sync.GoogleSignInErrors
 import com.childsafety.engine.sync.ParentAccount
 import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.AppActions
@@ -99,8 +100,11 @@ fun ParentGoogleSignInCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val status by ParentAccount.status.collectAsStateWithLifecycle()
-    var busy by rememberSaveable { mutableStateOf(false) }
+    // Not saved: the running sign-in does not survive a recreated activity, so a saved `true` would
+    // leave the button disabled for good.
+    var busy by remember { mutableStateOf(false) }
     var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var errorDetail by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier.fillMaxWidth(),
@@ -142,16 +146,20 @@ fun ParentGoogleSignInCard(
                     } else {
                         busy = true
                         errorRes = null
+                        errorDetail = null
                         scope.launch {
                             try {
                                 val token = ParentAccount.googleIdToken(activity)
                                 ParentAccount.signIn(context, token)
                                 onSignedIn()
                             } catch (e: Throwable) {
-                                errorRes = when (e) {
-                                    is GetCredentialCancellationException -> null
-                                    is NoCredentialException -> R.string.google_err_no_account
-                                    is RelayException -> when (e.code) {
+                                val closed = GoogleSignInErrors.closedByUser(e)
+                                errorDetail = if (closed) null else GoogleSignInErrors.detail(e)
+                                errorRes = when {
+                                    closed -> null
+                                    e is NoCredentialException -> R.string.google_err_no_account
+                                    e is GetCredentialException -> R.string.google_err_failed
+                                    e is RelayException -> when (e.code) {
                                         "accounts_disabled" -> R.string.google_err_disabled
                                         "bad_id_token" -> R.string.google_err_failed
                                         "rate_limited" -> R.string.pairing_err_rate
@@ -182,6 +190,14 @@ fun ParentGoogleSignInCard(
                 color = Sf.colors.attention,
                 textAlign = TextAlign.Center
             )
+            errorDetail?.let { detail ->
+                Text(
+                    stringResource(R.string.google_err_detail, detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Sf.colors.muted,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

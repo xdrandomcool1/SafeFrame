@@ -31,6 +31,7 @@
     <string name="google_err_no_account">No Google account on this phone. Add one in the phone\'s Settings first.</string>
     <string name="google_err_code_wrong">This code doesn\'t open the backup. Check the characters and try again.</string>
     <string name="google_err_disabled">Google sign-in is not turned on on the SafeFrame server.</string>
+    <string name="google_err_detail">Error code: %1$s</string>
     <string name="google_err_failed">Google sign-in didn\'t work. Try again.</string>
 
     <!-- Onboarding: restore entry point -->

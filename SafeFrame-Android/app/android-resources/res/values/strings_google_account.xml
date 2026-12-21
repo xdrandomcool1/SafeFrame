@@ -31,6 +31,7 @@
     <string name="google_err_no_account">Nincs Google-fiók ezen a telefonon. Először adj hozzá egyet a telefon Beállításaiban.</string>
     <string name="google_err_code_wrong">Ez a kód nem nyitja a mentést. Ellenőrizd a karaktereket, és próbáld újra.</string>
     <string name="google_err_disabled">A Google-belépés nincs bekapcsolva a SafeFrame szerveren.</string>
+    <string name="google_err_detail">Hibakód: %1$s</string>
     <string name="google_err_failed">A Google-belépés nem sikerült. Próbáld újra.</string>
 
     <!-- Onboarding: restore entry point -->

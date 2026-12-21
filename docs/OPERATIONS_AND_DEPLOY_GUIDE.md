@@ -75,17 +75,19 @@ these ids the parent gate shows an honest configuration error and stays closed; 
 2. **Clients → Create client**, twice:
    - **Web application** "SafeFrame relay" → its client id is `GOOGLE_WEB_CLIENT_ID`.
    - **Android**, package `com.childsafety.engine`, SHA-1 of the **current** release signer
-     `CF:EF:7B:0E:16:14:C9:B6:FD:E8:27:A8:43:DF:BB:C7:88:B5:70:E9`
-     (`apksigner verify --print-certs SafeFrame-v*.apk`, checked on 2.18.2). Nothing to copy from
-     it. The APKs are signed with a key lineage (2.6.0+, "Signing key"); `90:9E:02:5F:…:94:05` is
-     the first key of the lineage and does **not** work here. Without this client the account
+     `10:1B:12:E7:F4:D2:25:CA:8D:1D:52:F2:C7:22:B9:A1:60:4C:D1:40`
+     (`apksigner verify --print-certs SafeFrame-v*.apk`, checked on 4.0.7 and 4.1.0; the key set changed in 3.7.4). Nothing to copy from
+     it. The APKs are signed with a key lineage (2.6.0+, "Signing key"); `DE:BE:80:A0:…:71:72:83` is
+     the first key of the lineage (debug APKs are signed with it); register it as a **second** Android
+     client, because Android reports the oldest certificate to callers of the old signature API. Without this client the account
      picker fails on Android with a developer error even though the web id is right.
    - **iOS** (SafeFrame Szülő 1.5.0+), bundle id `com.childsafety.parent`, no App Store id or team
      needed. Its client id (`<number>-<…>.apps.googleusercontent.com`) is `GOOGLE_IOS_CLIENT_ID`.
      The iPhone signs in without the Google SDK (PKCE, `openid` only, no client secret) and is
      redirected to `com.googleusercontent.apps.<number>-<…>:/oauth2redirect`; nothing else to set.
 3. Android: `GOOGLE_WEB_CLIENT_ID=…` in `SafeFrame-Android/local.properties`, rebuild.
-   iOS: `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
+   iOS: on the build Mac `GOOGLE_IOS_CLIENT_ID = …` in `SafeFrame-iOS-Parent/Config/Local.xcconfig`
+   (gitignored; a Release build stops without it); `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
    and in the Codemagic `safeframe_ios` group, or in the environment of `xtool/build.sh`. Empty =
    the real parent gate stays closed with a configuration error (demo/wipe remain explicit).
    A client id is not a secret, but keep it out of tracked files like the other build settings.
