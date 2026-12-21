@@ -9,7 +9,9 @@
 # What it checks, and what it prints:
 #   1. GET /health         200, and the relay version (--expect-version fails on a different one);
 #   2. GET /health/deep    the store, the releases disk and the detections directory; 200 only when
-#                          every check passed (503 fails, with the failing check named);
+#                          every check passed (503 fails, with the failing check named).
+#                          Relay 1.19.2+ requires the operator token here: put SF_OPERATOR_TOKEN
+#                          in the environment and it is sent as a Bearer credential.
 #   3. GET /app/android/config  200 or 404 (404 = no config.json, which is fine); prints the fields;
 #   4. GET /app/android/latest  unsigned, so it must be the stable release: prints the versionCode
 #                          and versionName, and fails when the answer is not self-consistent (the
@@ -43,9 +45,14 @@ BASE="${BASE%/}"
 
 # curl wrapper: the HTTP code on the first line, the body after it. Never exits non-zero on an HTTP
 # error status; a transport failure (DNS, refused connection) is a failed check, not a crash.
+# The optional second argument is a Bearer credential (the operator token, for /health/deep).
 fetch() {
-  local url="$1" out
-  out="$(curl -sS -m 15 -w '\n%{http_code}' "$url" 2>/dev/null)" || fail "cannot reach $url"
+  local url="$1" token="${2:-}" out
+  if [ -n "$token" ]; then
+    out="$(curl -sS -m 15 -H "Authorization: Bearer $token" -w '\n%{http_code}' "$url" 2>/dev/null)" || fail "cannot reach $url"
+  else
+    out="$(curl -sS -m 15 -w '\n%{http_code}' "$url" 2>/dev/null)" || fail "cannot reach $url"
+  fi
   printf '%s\n%s\n' "${out##*$'\n'}" "${out%$'\n'*}"
 }
 
@@ -72,7 +79,8 @@ fi
 log "  ok  /health 200, relay $VERSION"
 
 # --- 2. /health/deep ---
-OUT="$(fetch "$BASE/health/deep")"
+# Relay 1.19.2+ answers this only with the operator token (SF_OPERATOR_TOKEN in the environment).
+OUT="$(fetch "$BASE/health/deep" "${SF_OPERATOR_TOKEN:-}")"
 CODE="$(printf '%s' "$OUT" | head -1)"
 BODY="$(printf '%s' "$OUT" | tail -n +2)"
 case "$CODE" in
@@ -85,7 +93,8 @@ case "$CODE" in
       log "  ok  /health/deep 200, detections $DETECTIONS"
     fi
     ;;
-  404) log "  --  /health/deep 404: the relay predates 1.8.0, or this call went through the tunnel (it answers on the host only)" ;;
+  404) log "  --  /health/deep 404: the relay predates 1.8.0, this call went through the tunnel, or no SF_OPERATOR_TOKEN is set on the relay" ;;
+  401) fail "/health/deep 401: the SF_OPERATOR_TOKEN sent here is not the relay's operator token" ;;
   503) fail "/health/deep 503, a check failed: $BODY" ;;
   *)   fail "/health/deep answered $CODE: $BODY" ;;
 esac

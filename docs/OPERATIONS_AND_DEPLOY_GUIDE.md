@@ -39,7 +39,9 @@ it later, put the real files into `secrets/`, set `APNS_*` in `.env`, `docker co
 3. Set the same URL as `SAFEFRAME_API_BASE_URL` in the Codemagic environment group
    `safeframe_ios` (historic name; read by the Android workflow) and rebuild the app.
 
-Do **not** expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`,
+Do **not** expose `/metrics` publicly: since relay 1.19.2 it requires the operator token
+(`SF_OPERATOR_TOKEN`, sent as `Authorization: Bearer …`) and a request through Cloudflare still
+gets 404 — keep it that way, and add a Cloudflare Access policy or route only `/health`,
 `/devices*`, `/pairing*`, `/families*`.
 
 ## Enable Android push (FCM, optional)
@@ -58,7 +60,8 @@ background). With it the relay sends a data-only wake-up and the phone syncs at 
 3. Project settings → Service accounts → Generate new private key. Copy the JSON to the relay:
    `secrets/fcm_service_account.json` (owner `1000:1000`), then `docker compose up -d api`.
 4. Check: after a time request, `safeframe_push_total{platform="android",result="sent"}` grows on
-   `/metrics` (from inside the LAN).
+   `/metrics` (from inside the LAN, with the operator token: `curl -H "Authorization: Bearer
+   $SF_OPERATOR_TOKEN" http://127.0.0.1:8080/metrics`).
 
 ## Enable Google sign-in (mandatory parent app, optional family restore)
 
@@ -143,7 +146,8 @@ phone actually uses and exits non-zero with a readable message on the first mism
 
 - `/health` — 200 and the expected version (`--expect-version`, otherwise only reachable).
 - `/health/deep` — 200 only when the store, the releases disk and the detections directory all
-  pass; a 503 names the failing check.
+  pass; a 503 names the failing check. Relay 1.19.2+ requires the operator token here: run the
+  script with `SF_OPERATOR_TOKEN` in the environment when checking on the host.
 - `/app/android/config` — 200 with the parsed fields, or 404 when no config is published.
 - `/app/android/latest` — an unsigned request must still return the stable version.
 
@@ -154,7 +158,8 @@ Run it after `deploy-relay.sh` and before publishing an app release. No `jq` nee
 The relay gzips day files older than 2 days (`detections-YYYY-MM-DD.ndjson.gz`) and deletes anything
 older than `SAFEFRAME_DETECTIONS_RETENTION_DAYS` (default 30, allowed 2–365). Rotation runs once at
 startup and then daily on an unref'd timer, never on a request path. The summary endpoint reads both
-plain and gzipped files. Watch the disk with `/health/deep` (it reports the free bytes).
+plain and gzipped files. Watch the disk with `/health/deep` (it reports the free bytes; the
+operator token is required since relay 1.19.2).
 
 ## Signing keys (app 2.6.0+)
 
@@ -507,10 +512,11 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
 2. Use the phone normally (TikTok etc.). Every detection scored 0.25 or more is logged, masked or
    not, and uploaded every 30 seconds (the settings row shows the count and time sent). Diagnostic
    numbers and package names only, never screenshots or text (docs/PRIVACY.md "Detection telemetry").
-3. On the server (the summary never answers through Cloudflare):
+3. On the server (the summary never answers through Cloudflare, and since relay 1.19.2 it needs
+   the operator token):
    ```bash
-   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
-   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
+   curl -s -H "Authorization: Bearer $SF_OPERATOR_TOKEN" 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
+   curl -s -H "Authorization: Bearer $SF_OPERATOR_TOKEN" 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
    ```
    The table shows, per NudeNet class, the median and max score, how many the phone masked, and how
    many detections each threshold (0.30 … 0.95) would have masked. Relay 1.5.0 counts the same box
@@ -640,7 +646,9 @@ docker compose start api
 - `/metrics` – Prometheus: `safeframe_http_requests_total{route,status}`,
   `safeframe_push_total{platform,result}`, `safeframe_messages_total`, Node defaults; from 1.7.0
   also `safeframe_http_request_duration_seconds{route}`, `safeframe_pairing_total{step,result}`
-  and `safeframe_purged_total{kind}`.
+  and `safeframe_purged_total{kind}`. Since 1.19.2 it requires the operator token
+  (`SF_OPERATOR_TOKEN`): give the scraper `authorization: credentials: <token>` (Bearer), and keep
+  the endpoint off Cloudflare (a request through it gets 404).
 - Logs are JSON (pino) with method, route, status and the request id only – no bodies, headers
   or tokens. Every response carries `x-request-id` (1.7.0); a phone's failing call can be found by it.
 - Rate limit: `RATE_LIMIT_PER_MINUTE` (default 240 per device/IP since relay 1.19.1, 120 before); pairing has its own 20/min, and
@@ -648,7 +656,9 @@ docker compose start api
   default 12 per device), so one misbehaving phone cannot spend the global budget.
 - `/health/deep` (1.8.0) – 200 only when the store, the releases disk and the detections directory
   all pass, otherwise 503 naming the failing check. Host-only (a request through Cloudflare gets
-  404). Use it in a monitor that should page you; keep Uptime Kuma on `/ready`.
+  404) and since 1.19.2 it requires the operator token (`SF_OPERATOR_TOKEN`, Bearer) — the missing
+  cf-connecting-ip header alone was never authentication. Use it in a monitor that should page
+  you; keep Uptime Kuma on `/ready`.
 
 ### Relay 1.8.0 / app 2.8.0 order
 

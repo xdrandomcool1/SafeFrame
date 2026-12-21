@@ -37,6 +37,9 @@ const app = await buildApp({
   detectionsRatePerMinute: cfg.detectionsRatePerMinute,
   // Relay 1.9.0: set, the website can publish a release; unset, it has no admin page at all.
   adminToken: cfg.adminToken,
+  // Relay 1.19.2: the host-only ops endpoints (/health/deep, /metrics, /debug/detections/summary)
+  // need this Bearer token; unset, they answer 404 (fail closed).
+  operatorToken: cfg.operatorToken,
   // Relay 1.11.0: refuse pairing without the family PIN check once every phone runs 2.15.0.
   requirePinPairing: cfg.requirePinPairing,
   // Relay 1.12.0: the hostnames that show the telemetry page, and the password it asks for.

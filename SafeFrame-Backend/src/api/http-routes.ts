@@ -38,6 +38,12 @@ export const LIMITS = {
   fetchLimit: 200,
   /** 1.7.0: an envelope stamped further ahead than this is refused (a phone's clock gone wild). */
   envelopeFutureMs: 24 * 3600_000,
+  /**
+   * 1.19.2: an envelope stamped further in the past than this is refused too (a clock stuck in
+   * 1970, an ancient replay). The bound must tolerate the phones' outbox: an envelope is sealed
+   * when it is queued, so a phone that was offline sends an old ts on purpose.
+   */
+  envelopePastMs: 24 * 3600_000,
   /** 1.7.0: per device per minute on the pairing endpoints (code guessing is also capped per session). */
   pairingPerMinute: 20,
   /** 1.8.0: the detection upload has its own budget, so one broken phone cannot starve the rest. */
@@ -151,6 +157,14 @@ export interface AppDeps {
    * upload endpoints answer 404 and the site has no admin page.
    */
   adminToken?: string;
+  /**
+   * 1.19.2: the operator token for the host-only ops endpoints (`/health/deep`, `/metrics`,
+   * `/debug/detections/summary`). They used to check only the absence of a cf-connecting-ip
+   * header, which is not authentication: with the origin reachable directly they were public.
+   * Sent as `Authorization: Bearer …` (SF_OPERATOR_TOKEN). Absent = the endpoints answer 404
+   * (fail closed).
+   */
+  operatorToken?: string;
   /** 1.9.0: an explicit directory for the site's static files (tests); default `web/`. */
   webDir?: string;
   /**
@@ -219,7 +233,7 @@ const envelopeSchema = z
   .object({
     v: z.literal(1),
     id: z.string().uuid(),
-    familyId: z.string().min(1).max(64),
+    familyId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'family id: 1-64 URL-safe characters'),
     sender: z.string().length(22),
     ts: z.number().int().nonnegative(),
     nonce: z.string().regex(/^[A-Za-z0-9_-]{16}$/, '12-byte nonce'),
@@ -418,12 +432,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return undefined;
   }
   /**
+   * The socket peer is the host itself (curl on the relay, an SSH tunnel). The socket address is
+   * used, never `req.ip`: with trustProxy on, `req.ip` comes from X-Forwarded-For, which a direct
+   * caller chooses for itself. The IPv4-mapped form (`::ffff:127.0.0.1`) counts too.
+   */
+  function isLocalRequest(req: FastifyRequest): boolean {
+    const addr = req.socket.remoteAddress ?? '';
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  }
+  /**
    * Where the page and its data may answer. Through Cloudflare: only on a telemetry hostname, and
    * only over HTTPS (the password must never cross the internet in clear text). On the host itself:
    * always, for checks with curl or an SSH tunnel.
+   * 1.19.2: fail closed. A request with no cf-connecting-ip header that does NOT come from the
+   * host itself is refused — before, omitting the header skipped the host allowlist and the HTTPS
+   * rule entirely, so a direct hit on the origin (Cloudflare bypassed, a wide firewall) could
+   * reach the password login over plain HTTP.
    */
   function telemetryGate(req: FastifyRequest): 'ok' | 'not_found' | 'https_required' {
-    if (!req.headers['cf-connecting-ip']) return 'ok';
+    if (!req.headers['cf-connecting-ip']) return isLocalRequest(req) ? 'ok' : 'not_found';
     if (!telemetryHosts.has(hostOf(req.headers.host))) return 'not_found';
     return visitorScheme(req.headers) === 'https' ? 'ok' : 'https_required';
   }
@@ -658,6 +685,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   /**
+   * 1.19.2: the host-only ops endpoints (/health/deep, /metrics, /debug/detections/summary) used
+   * to trust only the absence of a cf-connecting-ip header — no authentication at all, so anyone
+   * who reached the origin directly (Cloudflare bypassed, a wide firewall) could read file paths,
+   * free disk space and the per-phone detection summary. They now need the operator token
+   * (SF_OPERATOR_TOKEN) as a Bearer credential, compared in constant time like the admin token;
+   * wrong tokens count against the same failed-login limiter. Unset = 404 (fail closed).
+   */
+  async function requireOperator(req: FastifyRequest) {
+    if (!deps.operatorToken) throw new HttpError(404, 'operator_disabled');
+    const key = clientKey(req);
+    const wait = failedLogins.blockedFor(key, now());
+    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+    const header = req.headers.authorization;
+    const given = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    // Constant-time even on a length mismatch: compare digests, never the raw strings.
+    const ok = timingSafeEqual(sha256(given), sha256(deps.operatorToken));
+    if (!ok) {
+      failedLogins.fail(key, now());
+      throw new HttpError(401, 'unauthorized');
+    }
+    failedLogins.succeed(key);
+  }
+
+  /**
    * 1.12.0: the telemetry page's login. POST { password }; on success the relay sets the signed
    * session cookie and answers { ok: true }. Wrong passwords are counted per client by the same
    * limiter as the admin token, so a guessing script is stopped after ten tries.
@@ -871,10 +922,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
    * (the app, Docker's HEALTHCHECK and deploy-relay.sh parse its version string, so that route must
    * keep its exact shape). 200 only when every check passes; 503 with the failing ones listed.
    * Answers only on the host, like /metrics: the free space and the file paths are not for the
-   * internet.
+   * internet. 1.19.2: and only with the operator token — the missing cf-connecting-ip header was
+   * never authentication.
    */
   app.get('/health/deep', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    await requireOperator(req);
     const checks = {
       store: false,
       releases: false,
@@ -929,8 +982,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.code(ok ? 200 : 503).send({ ok, version: VERSION, checks, ...detail });
   });
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
+  // 1.19.2: and only with the operator token — a Prometheus scraper sends it as a Bearer
+  // credential (authorization in the scrape config).
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    await requireOperator(req);
     return reply.type(registry.contentType).send(await registry.metrics());
   });
 
@@ -964,11 +1020,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   );
 
-  // Read on the server only (like /metrics): nothing that came through Cloudflare.
+  // Read on the server only (like /metrics): nothing that came through Cloudflare, and 1.19.2
+  // only with the operator token — the per-phone rows are not for the internet either.
   app.get<{ Querystring: { days?: string; app?: string; format?: string } }>(
     '/debug/detections/summary',
     async (req, reply) => {
       if (!deps.detections || req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+      await requireOperator(req);
       const q = parse(
         z.object({
           days: z.coerce.number().int().min(1).max(30).default(7),
@@ -1319,11 +1377,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
     // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
     if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
+    // 1.19.2: too far in the past is refused too (a clock stuck in 1970, an ancient replay). The
+    // bound must tolerate the phones' outbox: an envelope is sealed when it is queued, so a phone
+    // that was offline for a long time sends an old ts on purpose.
+    if (env.ts < now() - LIMITS.envelopePastMs) throw new HttpError(400, 'envelope_too_old');
     const envelopeJson = JSON.stringify(env);
-    if (envelopeJson.length > LIMITS.envelopeBytes) {
+    // 1.19.2: bytes, not characters — the cap is a byte budget (the body limit counts bytes too).
+    const envelopeJsonBytes = Buffer.byteLength(envelopeJson, 'utf8');
+    if (envelopeJsonBytes > LIMITS.envelopeBytes) {
       // 1.19.1: the size only (the body is encrypted), and the limit in the answer so a client can
       // shrink what it sends instead of losing it.
-      req.log.info({ bytes: envelopeJson.length, limit: LIMITS.envelopeBytes }, 'envelope too large');
+      req.log.info({ bytes: envelopeJsonBytes, limit: LIMITS.envelopeBytes }, 'envelope too large');
       throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
     }
 
