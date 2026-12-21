@@ -163,8 +163,19 @@ public actor SyncEngine {
             if item.nextAttemptAt > now { remaining.append(item); continue }
             do {
                 try await api.post(item.envelope) // 201, or 200 {duplicate} after a lost reply
-            } catch let e as RelayError where (400..<500).contains(e.status) && e.status != 401 && e.status != 429 {
-                continue // can never succeed (left the family, malformed): drop
+            } catch let e as RelayError where e.status == 401 || e.status == 429 {
+                // Auth/rate-limit: keep and retry with backoff (mirrors Android isAccessLoss).
+                item.attempts += 1
+                item.nextAttemptAt = now + Self.backoffMs(item.attempts)
+                remaining.append(item)
+            } catch let e as RelayError where (400..<500).contains(e.status) {
+                // 4.0.7 audit fix: other 4xx are NOT dropped on iOS — a transient relay error
+                // (or a relay-side rejection another session is handling with a dead-letter
+                // mechanism on Android) must not silently lose queued messages. Keep and retry
+                // with backoff; the item stays visible in `queued`.
+                item.attempts += 1
+                item.nextAttemptAt = now + Self.backoffMs(item.attempts)
+                remaining.append(item)
             } catch {
                 item.attempts += 1
                 item.nextAttemptAt = now + Self.backoffMs(item.attempts)
@@ -207,8 +218,9 @@ public actor SyncEngine {
         var delivered = 0
         while true {
             let rows = (try await api.fetch(familyId: s.familyId, since: cursor, limit: Self.page)).array("messages") as? [[String: Any]] ?? []
+            var advanced = false
             for row in rows {
-                if let c = JSONBody(row).int64("cursor") { cursor = max(cursor, c) }
+                if let c = JSONBody(row).int64("cursor") { cursor = max(cursor, c); advanced = true }
                 guard let raw = row["envelope"],
                       let data = try? JSONSerialization.data(withJSONObject: raw),
                       let env = try? JSONDecoder().decode(WireCrypto.Envelope.self, from: data),
@@ -223,6 +235,9 @@ public actor SyncEngine {
                 delivered += 1
             }
             if rows.count < Self.page { break }
+            // Mirrors Android MessageOutboxAndInboxSync (~293): a full page whose rows carried no
+            // usable cursor would refetch the same page forever — stop instead of looping.
+            if !advanced { break }
         }
         state = store.load()
         state.seenIds = Array(seen.suffix(Self.maxSeen))

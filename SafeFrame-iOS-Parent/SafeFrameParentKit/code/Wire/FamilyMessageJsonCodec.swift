@@ -139,8 +139,10 @@ public enum WireCodec {
     }
 
     /// `parent_hello`: platform, version and the features this app manages.
-    public static func hello(versionName: String, at: Int64) -> [String: Any] {
-        ["platform": "ios", "versionCode": 0, "versionName": versionName, "caps": Caps.all.sorted(), "at": at]
+    /// `versionCode` is the real iOS build number (`CFBundleVersion`), passed in by the app
+    /// layer — the package cannot read `Bundle.main` (and must stay testable on Linux).
+    public static func hello(versionName: String, versionCode: Int, at: Int64) -> [String: Any] {
+        ["platform": "ios", "versionCode": versionCode, "versionName": versionName, "caps": Caps.all.sorted(), "at": at]
     }
 
     public static func protection(_ p: ScreenProtection) -> [String: Any] {

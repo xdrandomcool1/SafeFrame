@@ -206,8 +206,9 @@ final class RemoteControlTests: XCTestCase {
     func testHelloBodyAndSchedule() {
         var s = ParentState()
         XCTAssertTrue(ParentReducer.helloDue(s, now: now))
-        let b = roundTrip(ParentReducer.hello(versionName: "1.3.0", state: &s, now: now).body)
+        let b = roundTrip(ParentReducer.hello(versionName: "1.3.0", versionCode: 24, state: &s, now: now).body)
         XCTAssertEqual(b.string("platform"), "ios")
+        XCTAssertEqual(b.int("versionCode"), 24)
         XCTAssertTrue(Caps.parentManagesChild(Set(JSONBody.strings(b.raw["caps"]))))
         XCTAssertFalse(ParentReducer.helloDue(s, now: now + 3_600_000))
         XCTAssertTrue(ParentReducer.helloDue(s, now: now + 86_400_000))

@@ -481,9 +481,10 @@ final class AppModel {
     private func helloIfDue(_ familyId: String) {
         guard !isDemo, ParentReducer.helloDue(stateOf(familyId), now: now) else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
         let t = now
         var out: Outgoing?
-        update(familyId) { out = ParentReducer.hello(versionName: version, state: &$0, now: t) }
+        update(familyId) { out = ParentReducer.hello(versionName: version, versionCode: build, state: &$0, now: t) }
         guard let out else { return }
         Task { await relay.send(out, to: familyId) }
     }
@@ -624,20 +625,32 @@ final class AppModel {
     /// Shares this iPhone's position with the child's phone for one active incident.
     /// Called by `SosLocationSharing` after the parent opted in and a fix arrived.
     /// Expiring (30 min default, never more than `SosLocationShare.maxTtlMs`), latest-only.
+    /// Fail closed (mirrors Android `FamilyMessageBuilders.sosShareLocation`): an unknown or
+    /// inactive incident sends nothing and applies nothing locally.
     func sosShareLocation(incidentId: String, latitude: Double, longitude: Double, accuracy: Double) {
         let t = now
         let shareId = UUID().uuidString.lowercased()
         let senderId = myDeviceId
         let ttl = min(SosLocationShare.maxTtlMs, 30 * 60_000)
         let expiresAt = t + ttl
+        // Fail closed before mutating: unknown or inactive incident → nothing sent, nothing applied.
+        guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive })
+        else {
+            toast = "Ez az SOS esemény már nem aktív."
+            return
+        }
+        var sent = false
         mutate { s in
+            // Re-check inside the mutation (defense in depth).
             guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
                   s.sosIncidents[idx].incident.isActive
-            else {
-                return ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
-                                                      longitude: longitude, accuracy: accuracy,
-                                                      atMillis: t, expiresAt: expiresAt, shareId: shareId)
-            }
+            else { return nil }
+            // The reducer validates coordinates and expiry itself; nil means fail closed.
+            guard let out = ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
+                                                           longitude: longitude, accuracy: accuracy,
+                                                           atMillis: t, expiresAt: expiresAt, shareId: shareId,
+                                                           now: t, state: s)
+            else { return nil }
             let share = SosLocationShare(id: shareId, incidentId: incidentId, senderId: senderId,
                                          latitude: latitude, longitude: longitude, accuracy: accuracy,
                                          atMillis: t, expiresAt: expiresAt)
@@ -645,11 +658,14 @@ final class AppModel {
                                                       now: t, incidentActive: true) {
                 s.sosIncidents[idx].locationShares = next
             }
-            return ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
-                                                  longitude: longitude, accuracy: accuracy,
-                                                  atMillis: t, expiresAt: expiresAt, shareId: shareId)
+            sent = true
+            return out
         }
-        toast = "Egyszeri helyzeted megosztva \(childName) telefonjával · 30 percig érvényes, nem frissül magától"
+        if sent {
+            toast = "Egyszeri helyzeted megosztva \(childName) telefonjával · 30 percig érvényes, nem frissül magától"
+        } else {
+            toast = "A helyzet megosztása megtagadva: érvénytelen adat vagy már nem aktív esemény."
+        }
     }
 
     /// Opts out of location sharing for the current incident. The child keeps the last share until
