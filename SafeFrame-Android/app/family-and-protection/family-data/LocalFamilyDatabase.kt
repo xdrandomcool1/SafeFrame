@@ -177,6 +177,38 @@ object FamilyStore {
         persist(slot, next)
     }
 
+    /**
+     * Demo mode only (debug builds, `sf_demo`): changes the in-memory state exactly like
+     * [update], so every screen recomposes at once, but never writes the SharedPreferences
+     * document. A process restart therefore returns to the real family state, and a real
+     * sync round that persists for another reason cannot be silently overwritten by a demo
+     * tap either — the next real [update] still starts from whatever is on disk then.
+     * The revision still advances so revision-collecting surfaces (widgets) redraw.
+     */
+    @Synchronized
+    fun updateMemoryOnly(transform: (FamilyState) -> FamilyState) {
+        val slot = HouseholdScope.get()?.slot ?: activeSlot
+        val flow = slotFlow(slot)
+        val next = transform(flow.value)
+        flow.value = next
+        if (slot == activeSlot) _state.value = next
+        _revision.value = _revision.value + 1
+    }
+
+    /**
+     * Demo mode only: drops every in-memory document and re-reads the real ones from disk,
+     * reversing [updateMemoryOnly] without a process restart. Slot flows reload lazily from the
+     * same SharedPreferences on next use, so nothing real is lost. No-op before [init].
+     */
+    @Synchronized
+    fun reloadFromDisk() {
+        val p = prefs ?: return
+        slots.clear()
+        activeSlot = p.getString(KEY_ACTIVE, PRIMARY)?.takeIf { it == PRIMARY || p.contains(keyOf(it)) } ?: PRIMARY
+        _state.value = slotFlow(activeSlot).value
+        _revision.value = _revision.value + 1
+    }
+
     /** Called by the keyboard and the limit guard. Repeats within 10 minutes are merged. */
     fun recordSignal(category: SignalCategory, severity: Severity, now: Long = System.currentTimeMillis()) = update { s ->
         val recent = s.signals.firstOrNull { it.category == category && now - it.atMillis < SIGNAL_DEDUP_MS }

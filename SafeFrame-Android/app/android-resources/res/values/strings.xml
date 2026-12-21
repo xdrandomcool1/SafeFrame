@@ -789,4 +789,18 @@
     <string name="widget_parent_more_requests">+%1$d további kérés</string>
     <string name="rc17_admin_keyboard_header">Billentyűzet</string>
     <string name="rc17_admin_privacy_row">Adatvédelmi tájékoztató</string>
+
+    <!-- Demo scenario selector (4.0.8, debug builds only, sf_demo) -->
+    <string name="demo_fab_a11y">Demo állapot választó, most: %1$s</string>
+    <string name="demo_sheet_title">Demo állapotok</string>
+    <string name="demo_sheet_subtitle">Egy koppintás, azonnali váltás. Csak a memóriában, semmi sem mentődik.</string>
+    <string name="demo_scenario_calm">Nyugodt nap</string>
+    <string name="demo_scenario_calm_desc">Minden rendben, a védelem aktív, nincs nyitott kérés</string>
+    <string name="demo_scenario_sos">Aktív SOS</string>
+    <string name="demo_scenario_sos_desc">SOS 2.0 incidens, a térkép SOS fókuszban</string>
+    <string name="demo_scenario_request">Függő kérés</string>
+    <string name="demo_scenario_request_desc">Idő- és szünetkérés vár a szülő válaszára</string>
+    <string name="demo_scenario_offline">Offline</string>
+    <string name="demo_scenario_offline_desc">A relay nem elérhető, a függő állapotok őszintén látszanak</string>
+    <string name="demo_turn_off">Demo kikapcsolása</string>
 </resources>

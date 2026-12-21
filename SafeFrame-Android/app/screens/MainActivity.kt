@@ -28,11 +28,6 @@ import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.ParentUsage
 import com.childsafety.engine.sync.SyncRunner
 import com.childsafety.engine.family.FamilyStore
-import com.childsafety.engine.family.RequestReason
-import com.childsafety.engine.family.SafetySignal
-import com.childsafety.engine.family.Severity
-import com.childsafety.engine.family.SignalCategory
-import com.childsafety.engine.family.TimeRequest
 import com.childsafety.engine.family.TodayUsage
 import com.childsafety.engine.family.UsageRepository
 import com.childsafety.engine.limits.UsageGuardService
@@ -118,19 +113,25 @@ class MainActivity : ComponentActivity(), AppActions {
         )
         super.onCreate(savedInstanceState)
         FamilyStore.init(this)
+        // Trigger the debug demo seed now (before the sync loop's first round) so DemoMode.active
+        // is already true when the loop below first checks it.
+        demoSeeded
         takeChild(intent)
         // A pairing link tapped in a message ("Link küldése" on the child's phone) opens pairing.
         takeInvite(intent)
         takeProtectionStart(intent)
         takeDestination(intent)
         // While the app is open, sync every few seconds so requests and answers arrive at once
-        // (the background WorkManager round runs at most every 15 minutes).
+        // (the background WorkManager round runs at most every 15 minutes). Demo mode skips the
+        // network entirely: the scenario switches are pure in-memory state mutations.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
-                    SyncRunner.run(this@MainActivity)
-                    if (FamilyStore.state.value.role == DeviceRole.PARENT && !com.childsafety.engine.ui.DemoMode.active) {
-                        usage.value = TodayUsage(ParentUsage.load(this@MainActivity), emptyList())
+                    if (!com.childsafety.engine.ui.DemoMode.active) {
+                        SyncRunner.run(this@MainActivity)
+                        if (FamilyStore.state.value.role == DeviceRole.PARENT) {
+                            usage.value = TodayUsage(ParentUsage.load(this@MainActivity), emptyList())
+                        }
                     }
                     delay(if (FamilyStore.state.value.role == DeviceRole.PARENT) 5_000L else 10_000L)
                 }
@@ -140,6 +141,8 @@ class MainActivity : ComponentActivity(), AppActions {
             SafeFrameTheme {
                 AppRoot(this)
                 com.childsafety.engine.ui.UpdatePrompt()
+                // 4.0.8: the demo scenario selector (debug, sf_demo); no-op when demo is off.
+                com.childsafety.engine.ui.DemoScenarioOverlay()
             }
         }
     }
@@ -255,8 +258,9 @@ class MainActivity : ComponentActivity(), AppActions {
             locationAlways = LocationReporter.hasBackground(this),
             uninstallProtection = com.childsafety.engine.security.UninstallProtection.isActive(this)
         )
-        demoUsage?.let {
-            usage.value = it
+        // Demo mode (debug, sf_demo): the scenario's sample minutes, never the real usage feed.
+        if (demoSeeded && com.childsafety.engine.ui.DemoMode.active) {
+            usage.value = TodayUsage(com.childsafety.engine.ui.DemoMode.demoUsageMinutes, emptyList())
             return
         }
         // The parent's own phone use means nothing here: show the child's minutes (heartbeat).
@@ -271,52 +275,18 @@ class MainActivity : ComponentActivity(), AppActions {
 
     /**
      * Debug builds only: `adb shell am start -n com.childsafety.engine/.MainActivity --ez sf_demo true`
-     * shows the Figma sample state (Bence, 1 ó 24 p used, two signals, a +25 request) so the
-     * screens can be compared with docs/design/figma-export side by side.
+     * seeds the demo family (Bence) and shows the scenario-selector overlay ([DemoScenarioOverlay]).
+     * 4.0.8: the seed and every scenario switch are in-memory only ([FamilyStore.updateMemoryOnly]),
+     * so nothing reaches SharedPreferences and a restart returns to the real family state.
+     * `--es sf_role child` demos the child role instead of the parent one.
      */
-    private val demoUsage: TodayUsage? by lazy {
-        if (!BuildConfig.DEBUG || !intent.getBooleanExtra("sf_demo", false)) return@lazy null
-        val now = System.currentTimeMillis()
+    private val demoSeeded: Boolean by lazy {
+        if (!BuildConfig.DEBUG || !intent.getBooleanExtra("sf_demo", false)) return@lazy false
+        com.childsafety.engine.ui.DemoMode.demoRole =
+            if (intent.getStringExtra("sf_role") == "child") DeviceRole.CHILD else DeviceRole.PARENT
         com.childsafety.engine.ui.DemoMode.active = true
-        FamilyStore.update {
-            it.copy(
-                onboarded = true,
-                role = if (intent.getStringExtra("sf_role") == "child") DeviceRole.CHILD else DeviceRole.PARENT,
-                childName = "Bence",
-                signals = listOf(
-                    SafetySignal(SignalCategory.BULLYING, Severity.HIGH, now - 30 * 60_000L),
-                    SafetySignal(SignalCategory.EXPLICIT_IMAGE, Severity.MEDIUM, now - 95 * 60_000L),
-                    SafetySignal(SignalCategory.PERSONAL_DATA, Severity.MEDIUM, now - 4 * 3_600_000L),
-                    SafetySignal(SignalCategory.LIMIT_REACHED, Severity.LOW, now - 26 * 3_600_000L),
-                    SafetySignal(SignalCategory.GROOMING, Severity.HIGH, now - 50 * 3_600_000L),
-                    SafetySignal(SignalCategory.EXPLICIT_IMAGE, Severity.MEDIUM, now - 75 * 3_600_000L)
-                ),
-                // 2.7.0 sample: what the child's heartbeat reports, and one signal not seen yet.
-                signalsSeenAt = now - 60 * 60_000L,
-                child = com.childsafety.engine.family.ChildStatus(
-                    lastSeenAt = now - 3 * 60_000L, batteryPct = 55, charging = false,
-                    versionCode = BuildConfig.VERSION_CODE, versionName = BuildConfig.VERSION_NAME,
-                    week = listOf(95, 70, 130, 60, 110, 150, 84), coveredToday = 3
-                ),
-                childUsageAccess = true,
-                limits = it.limits.copy(weekendLimitMinutes = 180),
-                requests = listOf(TimeRequest(now, 25, now, reason = RequestReason.FINISH_GAME)),
-                protection = com.childsafety.engine.family.ScreenProtection(
-                    enabled = true,
-                    allApps = false,
-                    watchedApps = setOf("com.zhiliaoapp.musically", "com.google.android.youtube", "com.instagram.android"),
-                    frequency = com.childsafety.engine.family.ScanFrequency.BALANCED
-                ),
-                childApps = listOf(
-                    "com.android.chrome" to "Chrome", "com.discord" to "Discord", "com.duolingo" to "Duolingo",
-                    "com.instagram.android" to "Instagram", "com.mojang.minecraftpe" to "Minecraft",
-                    "com.roblox.client" to "Roblox", "com.snapchat.android" to "Snapchat", "com.spotify.music" to "Spotify",
-                    "com.zhiliaoapp.musically" to "TikTok", "com.whatsapp" to "WhatsApp", "com.google.android.youtube" to "YouTube"
-                ).map { (p, l) -> com.childsafety.engine.family.ChildApp(p, l) },
-                childProtectionRunning = true
-            )
-        }
-        TodayUsage(84, emptyList())
+        com.childsafety.engine.ui.DemoMode.applyScenario(com.childsafety.engine.ui.DemoMode.Scenario.CALM)
+        true
     }
 
     // --- PIN vault ---
