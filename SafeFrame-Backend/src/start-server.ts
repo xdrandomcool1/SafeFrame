@@ -5,6 +5,7 @@ import { createPushSender } from './notifications/push-notifications.js';
 import { releasesFrom } from './releases/app-update-releases.js';
 import { remoteConfigFrom } from './releases/remote-config.js';
 import { detectionLogIn } from './telemetry/detection-log-storage.js';
+import { limiterDeploymentWarning } from './telemetry/telemetry-dashboard-api.js';
 import { MemoryStore } from './database/in-memory-store.js';
 import { PgStore } from './database/postgres-store.js';
 
@@ -19,6 +20,10 @@ const DETECTIONS_MAINTAIN_MS = 24 * 3600_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const cfg = loadConfig();
+// 2026-12-21 security audit: the failed-login limiter's counters are per-process memory unless
+// Redis is wired in (api/http-routes.ts, owned by another session). Say so at startup, once.
+const limiterWarning = limiterDeploymentWarning();
+if (limiterWarning) console.warn(limiterWarning);
 if (!cfg.databaseUrl && process.env.NODE_ENV === 'production') {
   throw new Error('DATABASE_URL is required in production');
 }

@@ -568,12 +568,21 @@ The same numbers in a browser, on its own hostname, behind a password. It is the
 follow a measurement while tuning; the `curl` summary above stays for scripts and for the host.
 
 **Live:** <https://telemetria.csg.technology/> (or `/telemetria`). Log in with the password set in
-`SAFEFRAME_TELEMETRY_PASSWORD`; the browser keeps only a signed, HttpOnly cookie (12 h).
+`SAFEFRAME_TELEMETRY_PASSWORD`; the browser keeps only a signed, HttpOnly cookie (4 h since the
+2026-12-21 hardening).
 
-1. **Server.** Set `SAFEFRAME_TELEMETRY_PASSWORD` (at least 8 chars; the owner's choice is short,
-   so the failed-login lock-out is what protects it) in
+1. **Server.** Set `SAFEFRAME_TELEMETRY_PASSWORD` (at least 12 chars since the 2026-12-21 security
+   audit; shorter is refused at startup) in
    `SafeFrame-Backend/.env` on the server, then restart the api service. Without it the page and its
-   data answer 404 — there is no token fallback.
+   data answer 404 — there is no token fallback. The session cookie's signing key is derived from
+   the password with PBKDF2-HMAC-SHA256 (100 000 iterations) over a random salt, so a stolen cookie
+   does not allow fast offline password guessing. The salt resolves from `SAFEFRAME_TELEMETRY_SESSION_SALT`
+   (or `..._SALT_FILE`, Docker-secrets style), else a generated random salt persisted at
+   `SAFEFRAME_TELEMETRY_SALT_FILE` (default `~/.safeframe/telemetry-session-salt`, mode 0600) so
+   sessions survive a restart. Rotating the password (edit the env var, restart) changes the derived
+   key and invalidates every outstanding session — there is no change-password endpoint.
+   **Deploying the hardening logs every operator out once** (the key label versioned to v2); that is
+   expected on an operator tool.
 2. **Hostname.** `SAFEFRAME_TELEMETRY_HOSTS` (default `telemetria.csg.technology`) lists the
    hostnames that serve the page through Cloudflare; any other public host serves 404 there. The
    page answers on the host itself without that setting, for `curl`/an SSH tunnel.
@@ -582,7 +591,15 @@ follow a measurement while tuning; the `curl` summary above stays for scripts an
    `http://api:8080`. Both live in the Cloudflare dashboard (Zero Trust → Networks → Tunnels → the
    relay's tunnel → Public Hostnames).
 4. **Log in.** Open `https://telemetria.csg.technology/`, type the password. Ten wrong passwords from
-   one address lock it for 15 min.
+   one address lock it for 15 min. The lock-out counters are per-process memory: fine on the intended
+   single-replica deployment, but do not run several replicas (each would count on its own). Startup
+   logs `WARNING: FailedLoginLimiter is per-process, do not run multiple replicas` as a reminder; a
+   Redis-backed shared limiter exists (`RedisFailedLoginLimiter` / `openSharedFailedLoginLimiter()` in
+   `src/telemetry/telemetry-dashboard-api.ts`, env `SF_REDIS_URL`) and only needs the one-line wiring
+   in `api/http-routes.ts` (owned by that file's session). The cookie itself is `HttpOnly;
+   SameSite=Strict; Path=/telemetria`, plus `Secure` whenever the visitor's scheme is HTTPS — the
+   flags are set on the login route in `api/http-routes.ts`, and the page refuses plain HTTP through
+   Cloudflare anyway.
 5. **What it shows.** Time range (1–30 days) and app filter; frames and detections per day; per class
    the count, masked, median/max score, the score histogram and what each threshold would mask; why
    detections were not masked (all nine reasons); latency p50/p90 and battery temperature per phone
