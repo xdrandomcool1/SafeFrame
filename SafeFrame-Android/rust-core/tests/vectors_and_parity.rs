@@ -285,8 +285,7 @@ fn collect_lane_dense_candidates_keep_exact_anchor_order_and_cap() {
 
     // Independent reference for the former ascending-active-column path and its weakest-slot cap.
     let mut expected: Vec<(usize, f32)> = Vec::with_capacity(MAX_CANDIDATES);
-    for col in 0..NUM_ANCHORS {
-        let score = scores[col];
+    for (col, &score) in scores.iter().enumerate().take(NUM_ANCHORS) {
         if expected.len() < MAX_CANDIDATES {
             expected.push((col, score));
             continue;
