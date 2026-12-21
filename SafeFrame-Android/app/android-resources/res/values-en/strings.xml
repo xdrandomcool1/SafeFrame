@@ -215,7 +215,7 @@
     <string name="pin_dots_a11y">%1$d of %2$d digits entered</string>
     <string name="recovery_title">Recovery</string>
     <string name="recovery_body">Enter the recovery code you wrote down during setup. Then you can set a new PIN.</string>
-    <string name="recovery_label">Recovery code (XXXX-XXXX)</string>
+    <string name="recovery_label">Recovery code (XXXX-XXXX-XXXX)</string>
     <string name="recovery_wrong">That code isn\'t right</string>
 
     <string name="child_greeting">%1$s</string>

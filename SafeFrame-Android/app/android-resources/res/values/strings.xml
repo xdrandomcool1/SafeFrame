@@ -225,7 +225,7 @@
     <string name="pin_dots_a11y">%1$d / %2$d számjegy megadva</string>
     <string name="recovery_title">Helyreállítás</string>
     <string name="recovery_body">Írd be a helyreállító kódot, amelyet a beállításkor felírtál. Utána új PIN-t adhatsz meg.</string>
-    <string name="recovery_label">Helyreállító kód (XXXX-XXXX)</string>
+    <string name="recovery_label">Helyreállító kód (XXXX-XXXX-XXXX)</string>
     <string name="recovery_wrong">Ez a kód nem jó</string>
 
     <!-- Child -->
