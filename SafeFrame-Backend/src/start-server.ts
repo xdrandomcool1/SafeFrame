@@ -53,6 +53,8 @@ const app = await buildApp({
   // Relay 1.12.0: the hostnames that show the telemetry page, and the password it asks for.
   telemetryHosts: cfg.telemetryHosts,
   telemetryPassword: cfg.telemetryPassword,
+  // Dispatcher demo: the token that unlocks /api/dispatcher/*.
+  dispatcherToken: cfg.dispatcherToken,
 });
 
 const purge = setInterval(() => {

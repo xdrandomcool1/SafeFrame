@@ -18,7 +18,13 @@ import type { RemoteConfigSource } from '../releases/remote-config.js';
 import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from '../telemetry/telemetry-dashboard-api.js';
 import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-status.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
-import type { DeviceRow, Role, Store } from '../database/store-interface.js';
+import type {
+  DeviceRow,
+  DispatchedUnitType,
+  DispatcherIncidentStatus,
+  Role,
+  Store,
+} from '../database/store-interface.js';
 
 export const VERSION = '1.19.2';
 
@@ -215,6 +221,14 @@ export interface AppDeps {
    * on every request. Unset (and no admin token) = the page is disabled.
    */
   telemetryPassword?: string;
+  /**
+   * Dispatcher demo: the token that unlocks /api/dispatcher/*. The dispatcher logs in with it once;
+   * the relay answers with a signed, HttpOnly session cookie (8 h). Unset = the dispatcher API
+   * answers 404.
+   */
+  dispatcherToken?: string;
+  /** Dispatcher demo: directory for witness report photos; default `data/witness-photos/`. */
+  witnessPhotosDir?: string;
 }
 
 /**
@@ -417,9 +431,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // 1.9.0: release uploads (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website"). Attached only when the
   // operator token is configured, so nothing changes on a relay that does not publish this way.
-  if (deps.adminToken) {
+  // Dispatcher demo: also attached when the dispatcher token is set, for witness photo uploads.
+  if (deps.adminToken || deps.dispatcherToken) {
     await app.register(multipart, {
-      limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 4, parts: 6 },
+      limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 8, parts: 10 },
     });
   }
 
@@ -1661,6 +1676,486 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (accountId) await store.deleteAccount(accountId);
     return reply.status(204).send();
   });
+
+  // =========================================================================================
+  // DISPATCHER SYSTEM (demo competition) — separate block, do not mix with other agents' routes
+  // =========================================================================================
+  // The dispatcher sees SOS incidents on a map, receives witness reports with photos, chats, and
+  // dispatches simulated units (police, ambulance). NOT a real police integration — demo only.
+  // These endpoints are separate from the E2E wire protocol: the relay never sees plaintext
+  // family messages. Dispatcher incidents are reported through POST /api/dispatcher/incidents/report.
+
+  const DISPATCHER_SESSION_COOKIE = 'sf_disp';
+  const DISPATCHER_SESSION_TTL_MS = 8 * 3600_000; // 8 hours
+  const WITNESS_PHOTO_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+  const WITNESS_DESCRIPTION_MAX = 500;
+  const CHAT_MESSAGE_MAX = 500;
+
+  // Dispatcher session signer: same pattern as the telemetry page but with its own key label,
+  // so a dispatcher cookie never collides with a telemetry one.
+  const dispatcherSessions = deps.dispatcherToken
+    ? new SessionSigner(`dispatcher:${deps.dispatcherToken}`, DISPATCHER_SESSION_TTL_MS)
+    : null;
+
+  function dispatcherSessionCookie(req: FastifyRequest): string | undefined {
+    const raw = req.headers.cookie;
+    if (typeof raw !== 'string') return undefined;
+    for (const part of raw.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === DISPATCHER_SESSION_COOKIE) return part.slice(eq + 1).trim();
+    }
+    return undefined;
+  }
+
+  /** Throws 404 when the dispatcher API is disabled, 401 when the session is missing or expired. */
+  async function requireDispatcher(req: FastifyRequest) {
+    if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
+    const key = clientKey(req);
+    const wait = failedLogins.blockedFor(key, now());
+    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+    if (!dispatcherSessions.verify(dispatcherSessionCookie(req), now())) {
+      failedLogins.fail(key, now());
+      throw new HttpError(401, 'unauthorized');
+    }
+    failedLogins.succeed(key);
+  }
+
+  const witnessPhotosDir =
+    deps.witnessPhotosDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'witness-photos');
+
+  // --- Dispatcher auth ---
+
+  app.post<{ Body: { token?: unknown } }>(
+    '/api/dispatcher/login',
+    {
+      config: {
+        rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'dispatcher-login', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
+      const key = clientKey(req);
+      const wait = failedLogins.blockedFor(key, now());
+      if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+      const given = typeof req.body?.token === 'string' ? req.body.token : '';
+      const ok = timingSafeEqual(sha256(given), sha256(deps.dispatcherToken));
+      if (!ok) {
+        failedLogins.fail(key, now());
+        throw new HttpError(401, 'unauthorized');
+      }
+      failedLogins.succeed(key);
+      reply.header(
+        'set-cookie',
+        `${DISPATCHER_SESSION_COOKIE}=${dispatcherSessions.issue(now())}; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=${DISPATCHER_SESSION_TTL_MS / 1000}` +
+          (visitorScheme(req.headers) === 'https' ? '; Secure' : ''),
+      );
+      return { ok: true };
+    },
+  );
+
+  app.post('/api/dispatcher/logout', async (req, reply) => {
+    reply.header('set-cookie', `${DISPATCHER_SESSION_COOKIE}=; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=0`);
+    return { ok: true };
+  });
+
+  // --- SOS incident reporting (demo ingestion: the simulator or child app reports metadata here) ---
+
+  app.post(
+    '/api/dispatcher/incidents/report',
+    {
+      config: {
+        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'dispatcher-report', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+      },
+    },
+    async (req, reply) => {
+      const body = parse(
+        z.object({
+          familyId: z.string().min(1).max(64),
+          childName: z.string().min(1).max(128),
+          lat: z.number().min(-90).max(90),
+          lon: z.number().min(-180).max(180),
+          accuracy: z.number().nonnegative().optional(),
+          severity: z.string().min(1).max(32).default('HIGH'),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      const t = now();
+      await store.insertDispatcherIncident({
+        id,
+        familyId: body.familyId,
+        childName: body.childName,
+        lat: body.lat,
+        lon: body.lon,
+        accuracy: body.accuracy ?? null,
+        severity: body.severity,
+        status: 'active',
+        createdAt: t,
+        updatedAt: t,
+      });
+      return reply.status(201).send({ ok: true, incidentId: id });
+    },
+  );
+
+  // --- Dispatcher: list incidents ---
+
+  app.get<{ Querystring: { status?: string } }>('/api/dispatcher/incidents', async (req) => {
+    await requireDispatcher(req);
+    const q = parse(z.object({ status: z.enum(['active', 'resolved']).optional() }), req.query);
+    const rows = await store.listDispatcherIncidents(q.status as DispatcherIncidentStatus | undefined);
+    return {
+      incidents: rows.map((r) => ({
+        id: r.id,
+        familyId: r.familyId,
+        childName: r.childName,
+        lat: r.lat,
+        lon: r.lon,
+        accuracy: r.accuracy,
+        timestamp: r.createdAt,
+        status: r.status,
+        severity: r.severity,
+      })),
+    };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id', async (req) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const [chat, reports, units] = await Promise.all([
+      store.listDispatcherChat(incident.id),
+      store.listWitnessReports(incident.id),
+      store.listDispatchedUnits(incident.id),
+    ]);
+    return {
+      incident: {
+        id: incident.id,
+        familyId: incident.familyId,
+        childName: incident.childName,
+        lat: incident.lat,
+        lon: incident.lon,
+        accuracy: incident.accuracy,
+        timestamp: incident.createdAt,
+        status: incident.status,
+        severity: incident.severity,
+      },
+      chat: chat.map((c) => ({
+        id: c.id,
+        senderType: c.senderType,
+        senderName: c.senderName,
+        message: c.message,
+        createdAt: c.createdAt,
+      })),
+      witnessReports: reports.map((r) => ({
+        id: r.id,
+        lat: r.lat,
+        lon: r.lon,
+        description: r.description,
+        photoUrl: `/api/witness/photo/${r.id}`,
+        createdAt: r.createdAt,
+      })),
+      units: units.map((u) => ({
+        id: u.id,
+        unitType: u.unitType,
+        unitCount: u.unitCount,
+        status: u.status,
+        lat: u.lat,
+        lon: u.lon,
+        createdAt: u.createdAt,
+      })),
+    };
+  });
+
+  // --- Dispatcher: resolve incident ---
+
+  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req, reply) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    await store.updateDispatcherIncident(incident.id, { status: 'resolved', updatedAt: now() });
+    return reply.send({ ok: true });
+  });
+
+  // --- Witness report (public, rate-limited) ---
+
+  app.post(
+    '/api/witness/report',
+    {
+      bodyLimit: WITNESS_PHOTO_MAX_BYTES + 64 * 1024, // photo + form fields
+      config: {
+        rateLimit: { max: 5, timeWindow: '1 minute', groupId: 'witness-report', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+      },
+    },
+    async (req, reply) => {
+      if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
+
+      let photoBytes: Buffer | null = null;
+      let photoMime = '';
+      let lat: number | null = null;
+      let lon: number | null = null;
+      let description: string | null = null;
+      let incidentId: string | null = null;
+
+      for await (const part of req.parts()) {
+        if (part.type === 'file') {
+          if (part.fieldname !== 'photo') {
+            part.file.resume();
+            continue;
+          }
+          photoMime = part.mimetype;
+          if (photoMime !== 'image/jpeg' && photoMime !== 'image/png') {
+            throw new HttpError(400, 'invalid_photo_type');
+          }
+          photoBytes = await part.toBuffer();
+        } else if (part.fieldname === 'lat') {
+          lat = Number(part.value);
+        } else if (part.fieldname === 'lon') {
+          lon = Number(part.value);
+        } else if (part.fieldname === 'description') {
+          description = typeof part.value === 'string' ? part.value.slice(0, WITNESS_DESCRIPTION_MAX) : null;
+        } else if (part.fieldname === 'incidentId') {
+          incidentId = typeof part.value === 'string' && part.value ? part.value : null;
+        }
+      }
+
+      if (!photoBytes || photoBytes.length === 0) throw new HttpError(400, 'photo_required');
+      if (photoBytes.length > WITNESS_PHOTO_MAX_BYTES) throw new HttpError(413, 'photo_too_large');
+      if (lat === null || isNaN(lat) || lat < -90 || lat > 90) throw new HttpError(400, 'invalid_lat');
+      if (lon === null || isNaN(lon) || lon < -180 || lon > 180) throw new HttpError(400, 'invalid_lon');
+
+      // If incidentId is given, verify it exists.
+      if (incidentId) {
+        const inc = await store.getDispatcherIncident(incidentId);
+        if (!inc) throw new HttpError(404, 'incident_not_found');
+      }
+
+      const reportId = randomUUID();
+      const ext = photoMime === 'image/png' ? 'png' : 'jpg';
+      const photoPath = join(witnessPhotosDir, `${reportId}.${ext}`);
+      await mkdir(witnessPhotosDir, { recursive: true });
+      await writeFile(photoPath, photoBytes);
+
+      await store.insertWitnessReport({
+        id: reportId,
+        incidentId,
+        lat,
+        lon,
+        description,
+        photoPath,
+        photoMime,
+        createdAt: now(),
+      });
+
+      return reply.status(201).send({ ok: true, reportId });
+    },
+  );
+
+  // --- Witness photo serving (dispatcher session only) ---
+
+  app.get<{ Params: { reportId: string } }>('/api/witness/photo/:reportId', async (req, reply) => {
+    await requireDispatcher(req);
+    const report = await store.getWitnessReport(req.params.reportId);
+    if (!report) throw new HttpError(404, 'report_not_found');
+    const { createReadStream } = await import('node:fs');
+    const { stat } = await import('node:fs/promises');
+    try {
+      const st = await stat(report.photoPath);
+      return reply
+        .header('content-type', report.photoMime)
+        .header('content-length', st.size)
+        .header('cache-control', 'private, no-store')
+        .send(createReadStream(report.photoPath));
+    } catch {
+      throw new HttpError(404, 'photo_not_found');
+    }
+  });
+
+  // --- Chat: dispatcher sends to incident thread ---
+
+  app.post<{ Params: { id: string }; Body: { message?: unknown; senderName?: unknown } }>(
+    '/api/dispatcher/incidents/:id/chat',
+    async (req, reply) => {
+      await requireDispatcher(req);
+      const incident = await store.getDispatcherIncident(req.params.id);
+      if (!incident) throw new HttpError(404, 'incident_not_found');
+      const body = parse(
+        z.object({
+          message: z.string().min(1).max(CHAT_MESSAGE_MAX),
+          senderName: z.string().min(1).max(64).default('Diszpécser'),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      await store.insertDispatcherChat({
+        id,
+        incidentId: incident.id,
+        reportId: null,
+        senderType: 'dispatcher',
+        senderName: body.senderName,
+        message: body.message,
+        createdAt: now(),
+      });
+      return reply.status(201).send({ ok: true, messageId: id });
+    },
+  );
+
+  // --- Chat: dispatcher lists incident thread ---
+
+  app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/chat', async (req) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const rows = await store.listDispatcherChat(incident.id);
+    return {
+      messages: rows.map((c) => ({
+        id: c.id,
+        senderType: c.senderType,
+        senderName: c.senderName,
+        message: c.message,
+        createdAt: c.createdAt,
+      })),
+    };
+  });
+
+  // --- Chat: witness sends to their report thread (public, rate-limited) ---
+
+  app.post<{ Params: { reportId: string }; Body: { message?: unknown; senderName?: unknown } }>(
+    '/api/witness/chat/:reportId',
+    {
+      config: {
+        rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'witness-chat', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+      },
+    },
+    async (req, reply) => {
+      const report = await store.getWitnessReport(req.params.reportId);
+      if (!report) throw new HttpError(404, 'report_not_found');
+      const body = parse(
+        z.object({
+          message: z.string().min(1).max(CHAT_MESSAGE_MAX),
+          senderName: z.string().min(1).max(64).default('Szemtanú'),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      await store.insertDispatcherChat({
+        id,
+        incidentId: report.incidentId,
+        reportId: report.id,
+        senderType: 'witness',
+        senderName: body.senderName,
+        message: body.message,
+        createdAt: now(),
+      });
+      return reply.status(201).send({ ok: true, messageId: id });
+    },
+  );
+
+  // --- Chat: witness reads their own report thread (public, rate-limited) ---
+
+  app.get<{ Params: { reportId: string } }>(
+    '/api/witness/chat/:reportId',
+    {
+      config: {
+        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'witness-chat-read', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+      },
+    },
+    async (req) => {
+      const report = await store.getWitnessReport(req.params.reportId);
+      if (!report) throw new HttpError(404, 'report_not_found');
+      const rows = await store.listWitnessChat(report.id);
+      return {
+        messages: rows.map((c) => ({
+          id: c.id,
+          senderType: c.senderType,
+          senderName: c.senderName,
+          message: c.message,
+          createdAt: c.createdAt,
+        })),
+      };
+    },
+  );
+
+  // --- Unit dispatch (simulated) ---
+
+  app.post<{ Params: { id: string }; Body: { unitType?: unknown; unitCount?: unknown } }>(
+    '/api/dispatcher/incidents/:id/dispatch',
+    async (req, reply) => {
+      await requireDispatcher(req);
+      const incident = await store.getDispatcherIncident(req.params.id);
+      if (!incident) throw new HttpError(404, 'incident_not_found');
+      const body = parse(
+        z.object({
+          unitType: z.enum(['police', 'ambulance']),
+          unitCount: z.number().int().min(1).max(10).default(1),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      const t = now();
+      await store.insertDispatchedUnit({
+        id,
+        incidentId: incident.id,
+        unitType: body.unitType as DispatchedUnitType,
+        unitCount: body.unitCount,
+        status: 'dispatched',
+        lat: incident.lat, // starts at the incident location; the simulator moves it
+        lon: incident.lon,
+        createdAt: t,
+        updatedAt: t,
+      });
+      return reply.status(201).send({ ok: true, unitId: id });
+    },
+  );
+
+  // --- List all active (simulated) units ---
+
+  app.get('/api/dispatcher/units', async (req) => {
+    await requireDispatcher(req);
+    const rows = await store.listActiveDispatchedUnits();
+    return {
+      units: rows.map((u) => ({
+        id: u.id,
+        incidentId: u.incidentId,
+        unitType: u.unitType,
+        unitCount: u.unitCount,
+        status: u.status,
+        lat: u.lat,
+        lon: u.lon,
+        createdAt: u.createdAt,
+        updatedAt: u.updatedAt,
+      })),
+    };
+  });
+
+  // --- Update unit position (for the simulator agent) ---
+
+  app.post<{ Params: { unitId: string }; Body: { lat?: unknown; lon?: unknown; status?: unknown } }>(
+    '/api/dispatcher/units/:unitId/position',
+    async (req, reply) => {
+      await requireDispatcher(req);
+      const unit = await store.getDispatchedUnit(req.params.unitId);
+      if (!unit) throw new HttpError(404, 'unit_not_found');
+      const body = parse(
+        z.object({
+          lat: z.number().min(-90).max(90).optional(),
+          lon: z.number().min(-180).max(180).optional(),
+          status: z.enum(['dispatched', 'on_scene', 'returned']).optional(),
+        }),
+        req.body,
+      );
+      await store.updateDispatchedUnit(unit.id, {
+        ...(body.lat !== undefined ? { lat: body.lat } : {}),
+        ...(body.lon !== undefined ? { lon: body.lon } : {}),
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        updatedAt: now(),
+      });
+      return reply.send({ ok: true });
+    },
+  );
+
+  // =========================================================================================
+  // END DISPATCHER SYSTEM BLOCK
+  // =========================================================================================
 
   return app;
 }

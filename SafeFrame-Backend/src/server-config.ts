@@ -92,6 +92,12 @@ const schema = z.object({
    * guessing but does not make a short password strong. Anything weaker than 12 is refused.
    */
   telemetryPassword: z.string().min(12).optional(),
+  /**
+   * Dispatcher demo: the token that unlocks the dispatcher API (/api/dispatcher/*). The dispatcher
+   * logs in with it once; the relay hands back a signed, HttpOnly session cookie (8 h). Unset = the
+   * dispatcher API is disabled (404). Generate with `openssl rand -base64 32`.
+   */
+  dispatcherToken: z.string().min(16).optional(),
 });
 
 /** The public telemetry hostname when SAFEFRAME_TELEMETRY_HOSTS is unset. */
@@ -134,5 +140,6 @@ export function loadConfig(env = process.env): Config {
       .map((s) => s.trim())
       .filter((s) => s && s !== 'none'),
     telemetryPassword: secret('SAFEFRAME_TELEMETRY_PASSWORD'),
+    dispatcherToken: secret('SF_DISPATCHER_TOKEN'),
   });
 }

@@ -1,4 +1,4 @@
-import { bigint, bigserial, integer, pgTable, primaryKey, text, index } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, doublePrecision, integer, pgTable, primaryKey, text, index } from 'drizzle-orm/pg-core';
 
 const ms = (name: string) => bigint(name, { mode: 'number' });
 
@@ -106,4 +106,70 @@ export const messages = pgTable(
     expiresAt: ms('expires_at').notNull(),
   },
   (t) => [index('messages_family_cursor').on(t.familyId, t.cursor), index('messages_expires').on(t.expiresAt)],
+);
+
+// --- Dispatcher system (demo competition) ---
+// Separate from the E2E wire protocol: the relay never sees plaintext family messages.
+// Dispatcher incidents are reported through their own endpoint for the demo.
+
+export const dispatcherIncidents = pgTable(
+  'dispatcher_incidents',
+  {
+    id: text('id').primaryKey(),
+    familyId: text('family_id').notNull(),
+    childName: text('child_name').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lon: doublePrecision('lon').notNull(),
+    accuracy: doublePrecision('accuracy'),
+    severity: text('severity').notNull().default('HIGH'),
+    status: text('status', { enum: ['active', 'resolved'] }).notNull().default('active'),
+    createdAt: ms('created_at').notNull(),
+    updatedAt: ms('updated_at').notNull(),
+  },
+  (t) => [index('dispatcher_incidents_status').on(t.status), index('dispatcher_incidents_family').on(t.familyId)],
+);
+
+export const witnessReports = pgTable(
+  'witness_reports',
+  {
+    id: text('id').primaryKey(),
+    incidentId: text('incident_id').references(() => dispatcherIncidents.id, { onDelete: 'set null' }),
+    lat: doublePrecision('lat').notNull(),
+    lon: doublePrecision('lon').notNull(),
+    description: text('description'),
+    photoPath: text('photo_path').notNull(),
+    photoMime: text('photo_mime').notNull(),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('witness_reports_incident').on(t.incidentId)],
+);
+
+export const dispatcherChat = pgTable(
+  'dispatcher_chat',
+  {
+    id: text('id').primaryKey(),
+    incidentId: text('incident_id').references(() => dispatcherIncidents.id, { onDelete: 'cascade' }),
+    reportId: text('report_id').references(() => witnessReports.id, { onDelete: 'cascade' }),
+    senderType: text('sender_type', { enum: ['dispatcher', 'witness'] }).notNull(),
+    senderName: text('sender_name').notNull(),
+    message: text('message').notNull(),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('dispatcher_chat_incident').on(t.incidentId), index('dispatcher_chat_report').on(t.reportId)],
+);
+
+export const dispatchedUnits = pgTable(
+  'dispatched_units',
+  {
+    id: text('id').primaryKey(),
+    incidentId: text('incident_id').notNull().references(() => dispatcherIncidents.id, { onDelete: 'cascade' }),
+    unitType: text('unit_type', { enum: ['police', 'ambulance'] }).notNull(),
+    unitCount: integer('unit_count').notNull().default(1),
+    status: text('status', { enum: ['dispatched', 'on_scene', 'returned'] }).notNull().default('dispatched'),
+    lat: doublePrecision('lat'),
+    lon: doublePrecision('lon'),
+    createdAt: ms('created_at').notNull(),
+    updatedAt: ms('updated_at').notNull(),
+  },
+  (t) => [index('dispatched_units_incident').on(t.incidentId), index('dispatched_units_status').on(t.status)],
 );
