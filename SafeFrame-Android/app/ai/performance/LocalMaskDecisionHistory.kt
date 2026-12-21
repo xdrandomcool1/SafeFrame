@@ -71,6 +71,12 @@ object DecisionLedger {
     /** Decisions today that carried a known token. */
     private var decisions = 0
 
+    /** 4.0.8: fail-closed watchdog covers today (the independent pipeline-death watchdog). */
+    private var failClosedCovers = 0
+
+    /** 4.0.8: when the watchdog last covered the screen; 0 = never. */
+    private var lastFailClosedCoverAtMs = 0L
+
     /** The local calendar day (epoch day) the counters belong to; [Long.MIN_VALUE] before the first. */
     private var day = Long.MIN_VALUE
 
@@ -131,6 +137,27 @@ object DecisionLedger {
         }
     }
 
+    /**
+     * 4.0.8: the independent fail-closed watchdog covered the whole screen (pipeline dead while
+     * it should have been capturing). Local only like everything in this ledger; must not allocate.
+     */
+    fun noteFailClosedCover(now: Long = System.currentTimeMillis()) {
+        synchronized(lock) {
+            rolloverLocked(now)
+            if (failClosedCovers < Int.MAX_VALUE) failClosedCovers++
+            lastFailClosedCoverAtMs = now
+        }
+    }
+
+    /** 4.0.8: watchdog covers since the local day started (parent-facing diagnostics). */
+    fun failClosedCoversToday(): Int {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            rolloverLocked(now)
+            return failClosedCovers
+        }
+    }
+
     /** True when at least one box was recorded today. */
     fun hasData(): Boolean {
         val now = System.currentTimeMillis()
@@ -188,6 +215,8 @@ object DecisionLedger {
             counts.fill(0)
             frames = 0
             decisions = 0
+            failClosedCovers = 0
+            lastFailClosedCoverAtMs = 0L
             head = 0
             size = 0
             // Force the next call to re-derive the day instead of trusting today's window.
@@ -214,6 +243,8 @@ object DecisionLedger {
         counts.fill(0)
         frames = 0
         decisions = 0
+        failClosedCovers = 0
+        lastFailClosedCoverAtMs = 0L
         head = 0
         size = 0
     }

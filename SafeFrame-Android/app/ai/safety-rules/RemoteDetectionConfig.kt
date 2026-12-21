@@ -34,15 +34,27 @@ object RemoteConfig {
 
     private val baseUrl get() = BuildConfig.SAFEFRAME_API_BASE_URL.trimEnd('/')
 
+    /**
+     * 4.0.8: only https:// relay URLs are talked to at all. An http:// base URL (a misconfigured
+     * build or a tampered property) means the config travels in cleartext, where anyone on the
+     * path can rewrite the tuning — so the fetch is skipped and the built-in defaults stay.
+     * Pure, unit-tested. No certificate pinning exists elsewhere in the project to follow.
+     */
+    fun isSecureBaseUrl(url: String): Boolean = url.trim().startsWith("https://")
+
     /** Loads the cached config (disk: call off the main thread, e.g. on the inference lane). */
     @Synchronized
     fun init(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.getString(KEY_JSON, null)?.let { cached -> runCatching { DetectionTuning.current = parse(JSONObject(cached)) } }
-        val enabled = baseUrl.startsWith("https://") || baseUrl.startsWith("http://")
-        nextFetchAt = if (enabled) prefs.getLong(KEY_FETCHED_AT, 0L) + INTERVAL_MS else Long.MAX_VALUE
+        val secure = isSecureBaseUrl(baseUrl)
+        // 4.0.8: over an insecure base URL even the cached JSON is distrusted (it may have been
+        // fetched over cleartext http): the built-in defaults stay.
+        if (secure) {
+            prefs.getString(KEY_JSON, null)?.let { cached -> runCatching { DetectionTuning.current = parse(JSONObject(cached)) } }
+        }
+        nextFetchAt = if (secure) prefs.getLong(KEY_FETCHED_AT, 0L) + INTERVAL_MS else Long.MAX_VALUE
     }
 
     /** Per analysed frame: one volatile compare; the fetch runs on its own thread when due. */
@@ -56,6 +68,11 @@ object RemoteConfig {
     }
 
     private fun fetch() {
+        // 4.0.8: defense in depth — never fetch over cleartext http, whatever init decided.
+        if (!isSecureBaseUrl(baseUrl)) {
+            nextFetchAt = Long.MAX_VALUE
+            return
+        }
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // 2.7.0: the relay answers 304 when nothing changed (relay 1.7.0+), so the hourly look is a few bytes.
         val etag = prefs.getString(KEY_ETAG, null)?.takeIf { prefs.contains(KEY_JSON) }

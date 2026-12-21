@@ -921,7 +921,17 @@ data class DetectionTuning(
         /** 3.2.0: 0.70, the built-in skin minimum; the relay may lower it, never raise it. */
         const val MAX_MIN_SKIN = 0.70f
         const val MAX_SMALL_BOX_BOOST = 0.30f
-        const val MAX_TINY_BOX_MIN_SCORE = 0.90f
+        /**
+         * 4.0.8: lowered from 0.90 to 0.80. At 0.90 a compromised relay could require a near-
+         * perfect score from every box under [MAX_TINY_BOX_AREA] of the screen — in practice
+         * unmaskable, i.e. the protection off for small detections inside the clamp limits. 0.80
+         * is still strict for specks and equals [MaskRules.EXPLICIT_ALWAYS], the score real
+         * detections reach. Reviewed and kept: [MAX_SMALL_BOX_BOOST] 0.30 (with the 0.45 score
+         * floor a small box needs at most 0.75 — strict but reachable) and [MAX_SMALL_BOX_AREA] /
+         * [MAX_TINY_BOX_AREA] (the owner's list; they only widen which boxes the size rule
+         * applies to, and the boost cap above bounds the damage).
+         */
+        const val MAX_TINY_BOX_MIN_SCORE = 0.80f
         // Not in the owner's list, but needed for the same guarantee: "every box is tiny" with
         // a 0.9 minimum would switch the protection off just as well. Twice the defaults.
         const val MAX_SMALL_BOX_AREA = 0.02f
@@ -930,8 +940,14 @@ data class DetectionTuning(
         const val MAX_APP_BOOST = 0.30f
         /** 2.8.0 huge-box limit: loosest a remote config may set it (60% of the screen). */
         const val MAX_HUGE_AREA = 0.60f
-        /** Floor for the same field: a smaller value would skip every box, i.e. switch masking off. */
-        const val MIN_HUGE_AREA = 0.10f
+        /**
+         * Floor for the same field. 4.0.8: raised from 0.10 to 0.25 — at 0.10 a compromised relay
+         * could declare every box over 10% of the screen "huge" ([MaskRules.SKIP_HUGE]) and switch
+         * off masking for exactly the large, high-score detections, inside the clamp limits. At
+         * 0.25 the relay can only skip boxes over a quarter of the screen, which no real body
+         * part reaches; the default stays [SizeRule.MAX_AREA] (0.35).
+         */
+        const val MIN_HUGE_AREA = 0.25f
         /** 2.18.3 plate memory: longest hold a remote config may set (2 minutes). */
         const val MAX_HOLD_MS = 120_000L
         const val MIN_RING_TOLERANCE = 2
