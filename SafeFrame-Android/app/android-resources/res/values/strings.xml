@@ -402,6 +402,12 @@
     <string name="pairing_err_expired">A kód lejárt vagy már nem érvényes. Kérj új kódot a gyerek telefonján.</string>
     <string name="pairing_err_claimed">Ezt a kódot már beolvasta egy másik telefon. Kérj új kódot.</string>
     <string name="pairing_err_self">Ez a telefon nem párosítható önmagával. A kódot a másik telefonnal olvasd be.</string>
+    <string name="pairing_camera_settings">Beállítások megnyitása</string>
+    <string name="pairing_camera_denied_hint">A kamera engedély nélkül nem tudod beolvasni a QR-kódot. Engedélyezd a telefon Beállításaiban, vagy illeszd be a linket.</string>
+    <string name="pairing_emoji_connect_error">Nem sikerült csatlakozni. Ellenőrizd az internetkapcsolatot.</string>
+    <string name="action_retry">Újra</string>
+    <string name="a11y_back_button">Vissza</string>
+    <string name="state_active">Aktív</string>
     <string name="tile_pause">Szünet most</string>
     <string name="tile_bedtime">Alvásidő</string>
     <string name="tile_plus15">+15 perc</string>

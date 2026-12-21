@@ -250,12 +250,15 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
                     // 3.7.7: bigger, plain code (no logo over the middle) so it scans from a distance
                     // and at an angle; the quiet zone is the white padding. The 6-digit code is no
                     // longer shown: no parent app has a place to type it, it is inside the QR code.
-                    Box(Modifier.align(Alignment.CenterHorizontally).size(260.dp), contentAlignment = Alignment.Center) {
+                    // 4.0.8: quiet zone >= 4 modules (ZXing spec). 41 modules in 224 dp = 5.46 dp/module;
+                    // 28 dp padding = 5.1 modules of white on every side. No rounded clip: the corners
+                    // must stay white too, or angled/out-of-focus scans fail.
+                    Box(Modifier.align(Alignment.CenterHorizontally).size(280.dp), contentAlignment = Alignment.Center) {
                         if (qr != null) {
                             Image(
                                 qr.asImageBitmap(), contentDescription = stringResource(R.string.pairing_qr_a11y),
                                 filterQuality = FilterQuality.None,
-                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(18.dp)
+                                modifier = Modifier.fillMaxSize().background(Color.White).padding(28.dp)
                             )
                         } else if (!failed) {
                             SettlingDots(color = SfPalette.Sage)
@@ -329,7 +332,13 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     var hasCamera by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCamera = it }
+    // 4.0.8: once the system dialog was shown and denied, offer the app-settings deeplink (the
+    // iOS parent does the same, AGENTS.md rule 29) – "don't ask again" leaves no other way back.
+    var cameraAsked by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasCamera = it
+        if (!it) cameraAsked = true
+    }
     remember {
         ParentAccount.load(context)
         ParentProfile.load(context)
@@ -353,6 +362,10 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     // code is not tried again (that flood used to hit the relay's rate limit).
     var rejected by remember { mutableStateOf(setOf<String>()) }
     var pasteHint by remember { mutableStateOf(false) }
+    // 4.0.8: emoji-wait network resilience – exponential backoff, then an honest error with retry
+    // instead of an infinite silent 2 s poll.
+    var emojiPollError by remember { mutableStateOf(false) }
+    var emojiPollRetry by remember { mutableIntStateOf(0) }
     val notFamilyPin = stringResource(R.string.pairing_pin_not_family)
     val childDiffers = stringResource(R.string.pairing_pin_child_differs)
     val wrongLeftFormat = stringResource(R.string.pairing_pin_wrong_left)
@@ -404,19 +417,36 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         step = ParentStep.PIN
     }
     // Paired: wait for the child's phone to confirm the emoji.
-    LaunchedEffect(step) {
+    LaunchedEffect(step, emojiPollRetry) {
         if (step != ParentStep.EMOJI) return@LaunchedEffect
         if (!accountStatus.signedIn) {
             step = ParentStep.GOOGLE
             return@LaunchedEffect
         }
         val p = session ?: return@LaunchedEffect
+        emojiPollError = false
+        // 4.0.8: exponential backoff on network errors (2 s → 4 s → 8 s → … → max 30 s); after
+        // 10 consecutive failures show an honest error with a retry button instead of polling
+        // silently forever.
+        var consecutiveFailures = 0
+        var backoffMs = 2_000L
         while (true) {
-            delay(2000)
+            delay(backoffMs)
             val r = withContext(Dispatchers.IO) { runCatching { p.finish() } }
             val err = r.exceptionOrNull()
             if (err is RelayException && (err.status == 404 || err.status == 410)) { fail(err); return@LaunchedEffect }
-            val secrets: FamilySecrets = r.getOrNull() ?: continue
+            val secrets: FamilySecrets? = r.getOrNull()
+            if (secrets == null) {
+                consecutiveFailures++
+                if (consecutiveFailures >= 10) {
+                    emojiPollError = true
+                    return@LaunchedEffect
+                }
+                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                continue
+            }
+            consecutiveFailures = 0
+            backoffMs = 2_000L
             // Once finish() returns a family, every local/wire finalization step must complete even
             // when addChild() flips FamilySync.paired and AppRoot removes this composable. Changing
             // step first (or using a cancellable IO block here) used to cancel PinSync/limits midway.
@@ -508,8 +538,13 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             ParentStep.EMOJI -> {
                 Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
-                Body(stringResource(R.string.pairing_parent_wait))
-                SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+                if (emojiPollError) {
+                    Body(stringResource(R.string.pairing_emoji_connect_error), color = Sf.colors.attention)
+                    PrimaryButton(stringResource(R.string.action_retry), onClick = { emojiPollRetry++ })
+                } else {
+                    Body(stringResource(R.string.pairing_parent_wait))
+                    SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+                }
             }
             ParentStep.PIN, ParentStep.CLAIMING -> {
                 Body(stringResource(R.string.pairing_pin_parent_body))
@@ -539,6 +574,16 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                     // 2.16: without the camera the scanner's place stays a quiet viewfinder (decoration
                     // only) instead of an empty page; pasting the link below still works.
                     ScanPlaceholder(Modifier.fillMaxWidth().height(260.dp))
+                    // 4.0.8: after a denial (especially "don't ask again") offer the way back through
+                    // the system settings, like the iOS parent's "Beállítások megnyitása".
+                    if (cameraAsked) {
+                        Body(stringResource(R.string.pairing_camera_denied_hint), small = true)
+                        CapsuleButton(stringResource(R.string.pairing_camera_settings), onClick = {
+                            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", context.packageName, null))
+                            runCatching { context.startActivity(intent) }
+                        }, modifier = Modifier.fillMaxWidth(), icon = SfIcons.Gear)
+                    }
                 }
                 CapsuleButton(stringResource(R.string.pairing_paste_link), onClick = {
                     val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip

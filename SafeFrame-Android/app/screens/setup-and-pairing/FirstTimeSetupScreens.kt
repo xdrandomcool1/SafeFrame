@@ -169,7 +169,8 @@ fun OnboardingFlow(actions: AppActions) {
             resume.getString(KEY_ONB_ROLE, null)?.let { n -> DeviceRole.entries.firstOrNull { it.name == n } }
         )
     }
-    var recoveryCode by rememberSaveable { mutableStateOf<String?>(null) }
+    // 4.0.8: the recovery code is sensitive – plain remember, never saved state.
+    var recoveryCode by remember { mutableStateOf<String?>(null) }
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
@@ -284,7 +285,9 @@ private fun TopProgress(index: Int, count: Int, onBack: (() -> Unit)?) {
         Box(
             Modifier.size(48.dp).clip(CircleShape)
                 .then(if (onBack != null) Modifier.clickable(role = Role.Button, onClick = onBack) else Modifier)
-                .semantics { contentDescription = backLabel }
+                // 4.0.8: semantics only when visible – an alpha(0) box with a contentDescription
+                // used to let TalkBack focus an invisible "Vissza" button.
+                .then(if (onBack != null) Modifier.semantics { contentDescription = backLabel } else Modifier)
                 .alpha(if (onBack != null) 1f else 0f),
             contentAlignment = Alignment.Center
         ) {
@@ -654,8 +657,9 @@ private fun PermissionRow(item: Perm) {
 
 @Composable
 private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) -> Unit) {
-    var first by rememberSaveable { mutableStateOf<String?>(null) }
-    var entered by rememberSaveable { mutableStateOf("") }
+    // 4.0.8: PIN digits stay in plain remember, never in saved state (plaintext in the Bundle).
+    var first by remember { mutableStateOf<String?>(null) }
+    var entered by remember { mutableStateOf("") }
     var mismatch by rememberSaveable { mutableStateOf(false) }
     var mismatches by rememberSaveable { mutableIntStateOf(0) }
     var saving by rememberSaveable { mutableStateOf(false) }

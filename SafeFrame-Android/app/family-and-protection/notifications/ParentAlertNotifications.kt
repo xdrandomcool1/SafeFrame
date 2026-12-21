@@ -181,6 +181,11 @@ object SyncNotifications {
         when (effect) {
             is FamilyActions.Effect.NewRequest -> {
                 val r = effect.request
+                // 4.0.8: collision-safe notification ID. Band 1000–2999 per child (idBase separates
+                // children by 10 000); never collides with the fixed 7001/7002/7101/7103/7376 IDs,
+                // the signal band (3000–5999) or the SOS 2.0 slot band (8600+). The raw r.id.toInt()
+                // used to overflow Long→Int and could land on a fixed ID.
+                val notifId = 1000 + (r.id % 2000).toInt() + idBase
                 val n = if (r.isProtectionPause) {
                     val body = context.getString(R.string.notif_pause_request_body)
                     NotificationCompat.Builder(context, CHANNEL_REQUESTS)
@@ -194,7 +199,7 @@ object SyncNotifications {
                         .setAutoCancel(true)
                         // 3.7.11: "Leállítás" opens the app so the parent verifies their PIN before turning off all protections.
                         .addAction(0, context.getString(R.string.pause_request_approve_short), open)
-                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
+                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId, notifId))
                         .extend(NotificationCompat.WearableExtender())
                         .build()
                 } else {
@@ -208,13 +213,13 @@ object SyncNotifications {
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setContentIntent(open)
                         .setAutoCancel(true)
-                        .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes, familyId))
-                        .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15, familyId))
-                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId))
+                        .addAction(0, context.getString(R.string.request_approve), action(context, r.id, ACTION_APPROVE, r.minutes, familyId, notifId))
+                        .addAction(0, context.getString(R.string.notif_plus15), action(context, r.id, ACTION_APPROVE, 15, familyId, notifId))
+                        .addAction(0, context.getString(R.string.request_deny), action(context, r.id, ACTION_DENY, 0, familyId, notifId))
                         .extend(NotificationCompat.WearableExtender()) // the actions show on the watch too
                         .build()
                 }
-                nm.notify(r.id.toInt(), n)
+                nm.notify(notifId, n)
             }
             is FamilyActions.Effect.NewSignal -> {
                 val s = effect.signal
@@ -239,7 +244,9 @@ object SyncNotifications {
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
-                nm.notify((s.atMillis % Int.MAX_VALUE).toInt(), n)
+                // 4.0.8: band 3000–5999 per child – the old (atMillis % Int.MAX_VALUE) could land on
+                // any fixed ID (7001/7002/7101/7103/7376) and replace another child's notification.
+                nm.notify(3000 + (s.atMillis % 3000).toInt() + idBase, n)
             }
             is FamilyActions.Effect.ChildBatteryLow -> {
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)
@@ -287,7 +294,9 @@ object SyncNotifications {
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
-                nm.notify(7001, n)
+                // 4.0.8: idBase added – the fixed 7001 used to let one child's "answered" overwrite
+                // another child's notification when several children are paired.
+                nm.notify(7001 + idBase, n)
             }
             is FamilyActions.Effect.NewCheckIn -> notifyCheckIn(context, nm, name, effect.checkIn, open, idBase, many)
             else -> Unit
@@ -646,9 +655,10 @@ object SyncNotifications {
         SosResponse.GOING -> R.string.sos2_response_going
     }
 
-    private fun action(context: Context, id: Long, action: String, minutes: Int, familyId: String?): PendingIntent {
+    private fun action(context: Context, id: Long, action: String, minutes: Int, familyId: String?, notifId: Int): PendingIntent {
         val intent = Intent(context, RequestActionReceiver::class.java)
             .setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_MINUTES, minutes)
+            .putExtra(EXTRA_NOTIF_ID, notifId)
             .apply { if (familyId != null) putExtra(EXTRA_FAMILY, familyId) }
         return PendingIntent.getBroadcast(context, (id + minutes + action.hashCode()).toInt(), intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -689,6 +699,8 @@ object SyncNotifications {
     const val ACTION_STOP_SOS = "com.childsafety.engine.STOP_SOS"
     const val EXTRA_ID = "id"
     const val EXTRA_MINUTES = "minutes"
+    /** 4.0.8: the notification ID to cancel when an action is tapped (collision-safe band). */
+    const val EXTRA_NOTIF_ID = "sf_notif_id"
     /** 2.18.0: whose family a notification belongs to (several children). */
     const val EXTRA_FAMILY = "sf_family"
     /** 3.7.2: deep-link tab / sub-page when opening MainActivity from notifications or widgets. */
@@ -717,7 +729,10 @@ class RequestActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(SyncNotifications.EXTRA_ID, 0L)
         if (id == 0L) return
-        NotificationManagerCompat.from(context).cancel(id.toInt())
+        // 4.0.8: cancel the exact notification that carried the action (collision-safe band ID),
+        // falling back to the old id.toInt() for intents without the extra.
+        val notifId = intent.getIntExtra(SyncNotifications.EXTRA_NOTIF_ID, id.toInt())
+        NotificationManagerCompat.from(context).cancel(notifId)
         val work = OneTimeWorkRequestBuilder<AnswerWorker>()
             .setInputData(workDataOf(
                 "id" to id,
