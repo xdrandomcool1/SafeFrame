@@ -6,6 +6,27 @@
 
 ---
 
+## ⚠️ KRITIKUS: dispatcher-frontend agent commit-ja NEM merge-elhető!
+
+A `dispatcher-frontend` agent elkészítette a munkáját és commit-olta `11c4cd0` néven a `vibe/dispatcher-web-dashboard` branch-re. **EZ A COMMIT HIBÁS — NE MERGE-ELD!**
+
+**Miért hibás:**
+- Az agent a saját API-kontraktusa alapján dolgozott (`docs/DISPATCHER_API_CONTRACT.md`), ami ELTÉR a tényleges backend-től
+- Az agent verziója `lat/lng` mezőket vár, a backend `lat/lon`-t ad → **11 db hibás `.lng` hivatkozás**
+- Az agent verziójában **NINCS GeoJSON parsing** → a POI-k nem jelennének meg (a backend GeoJSON-t ad, nem `{pois:[...]}`-t)
+- Az agent `childAlias`/`createdAt` mezőket vár, a backend `childName`/`timestamp`-et ad
+
+**A helyes verzió** a `feature/dispatcher-system` branch-en van commit-olva (`b7c863d`), ami tartalmazza:
+- GeoJSON POI parsing (`features[].geometry.coordinates`)
+- `lon` (nem `lng`) minden koordinátánál
+- `childName`/`timestamp` mezőnevek
+- Route polyline megjelenítés
+- ETA tooltip-ek
+
+**Teendő:** Ha az agent branch-ét merge-elni akarod, először cherry-pick-eld csak a HTML/CSS fájlokat (azok rendben vannak), de a `dispatcher.js`-t TARTSD MEG a `feature/dispatcher-system` verzióját.
+
+---
+
 ## Mi ez?
 
 A SafeFrame szülői felügyeleti apphoz készült **diszpécser web rendszer** verseny/demo célra. Egy webes felület ahol egy diszpécser:
