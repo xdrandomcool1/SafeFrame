@@ -52,11 +52,11 @@ object Caps {
     const val ANSWER_NOTE = "answerNote"
     /** 4.0: understands the SOS 2.0 shared-incident wire types (`sos_incident` … `sos_resolve`). */
     const val SOS2 = "sos2"
-    /** 4.0: accepts free-text SOS chat (default false; quick replies always work with `sos2`). */
+    /** 4.0: accepts free-text SOS chat; announced by default since 4.0.6 (quick replies always work). */
     const val SOS2_FREE_TEXT = "sos2_free_text"
 
     /** What this build announces, in both roles. */
-    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE, SOS2)
+    val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE, SOS2, SOS2_FREE_TEXT)
 
     /** 3.7.6: features a parent app adds; once any parent announced one, the child keeps it. */
     val PARENT_FEATURES: Set<String> = setOf(CHECKIN, ANSWER_NOTE, SOS2)

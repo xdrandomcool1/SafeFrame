@@ -229,10 +229,11 @@ final class Sos2OptimisticStateTests: XCTestCase {
 
 final class Sos2FreeTextCapTests: XCTestCase {
 
-    /// Free text is disabled unless the child announced the `sos2_free_text` cap.
+    /// Free text is blocked unless the child announced the `sos2_free_text` cap — new builds
+    /// announce it (it is in `Caps.all`); an older child without it stays blocked.
     func testFreeTextRequiresCap() {
         XCTAssertEqual(Caps.sos2FreeText, "sos2_free_text")
-        // Default: cap not present → free text not allowed.
+        // Older child: cap not announced → free text not allowed.
         let capsWithout: Set<String> = [Caps.sos2]
         XCTAssertFalse(capsWithout.contains(Caps.sos2FreeText))
         // With the cap → free text allowed.
@@ -240,20 +241,24 @@ final class Sos2FreeTextCapTests: XCTestCase {
         XCTAssertTrue(capsWith.contains(Caps.sos2FreeText))
     }
 
-    /// The ParentReducer.sosChat cleaning and the 4.0.2 childCaps gate (defense in depth in the
-    /// reducer itself, not only the app layer).
+    /// The ParentReducer.sosChat cleaning and the authenticated incident-creator cap gate
+    /// (defense in depth in the reducer itself, not only the app layer).
     func testSosChatFreeTextCleaning() {
         let now: Int64 = 1_766_000_000_000
         let incidentId = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        let childId = "child-device-0001"
         var withCap = ParentState()
+        withCap.sosIncidents = [SosIncidentState(incident: SosIncident(id: incidentId, createdBy: childId, createdAt: now))]
         withCap.childCaps = [Caps.sos2FreeText]
+        withCap.sosFreeTextChildIds = [childId]
+        withCap.sosFreeTextHeartbeatAt = [childId: now]
         let noCap = ParentState()
-        // Valid free text WITH the child cap → produces an Outgoing.
+        // Valid free text WITH the incident creator's cap → produces an Outgoing.
         let out = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
                                         text: "  hello   world  ", messageId: "m1", now: now, state: withCap)
         XCTAssertNotNil(out)
-        // 4.0.2: the same free text WITHOUT the child cap → nil (childCaps only; no parent-side
-        // capability can enable it).
+        // The same free text WITHOUT the incident creator's cap → nil; no parent-side or
+        // another child's capability can enable it.
         let blocked = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
                                             text: "hello world", messageId: "m1b", now: now, state: noCap)
         XCTAssertNil(blocked)
@@ -328,31 +333,41 @@ final class Sos2IncidentRowModelTests: XCTestCase {
 
 // MARK: Review fixes (4.0 follow-up)
 
-/// The free-text gate in `AppModel.sosSendChat`: free text is blocked unless the child announced
-/// `Caps.sos2FreeText`. This tests the gate condition itself — the same condition the AppModel
-/// checks before calling `ParentReducer.sosChat`. A hidden button is not a security boundary;
-/// the send path must enforce the cap.
+/// The free-text gate in `AppModel.sosSendChat`: free text is blocked unless the authenticated
+/// incident creator announced `Caps.sos2FreeText` in its latest heartbeat. A hidden button is not
+/// a security boundary; the send path must enforce the per-creator cap.
 final class Sos2FreeTextCapabilityGateTests: XCTestCase {
 
-    /// The exact condition `AppModel.sosSendChat` uses to block free text.
-    private func isBlocked(kind: SosChatKind, childCaps: Set<String>) -> Bool {
-        kind == .freeText && !childCaps.contains(Caps.sos2FreeText)
+    private let childId = "child-device-0001"
+    private let otherChildId = "child-device-0002"
+
+    /// The same active, per-creator condition `AppModel.sosSendChat` uses to block free text.
+    private func isBlocked(kind: SosChatKind, creator: String?, capableIds: Set<String>,
+                           active: Bool = true, heartbeatAt: Int64 = 1, now: Int64 = 100) -> Bool {
+        kind == .freeText && (!active || heartbeatAt <= 0 || heartbeatAt > now ||
+                              creator == nil || !capableIds.contains(creator!))
     }
 
     func testFreeTextBlockedWithoutCap() {
-        XCTAssertTrue(isBlocked(kind: .freeText, childCaps: []))
-        XCTAssertTrue(isBlocked(kind: .freeText, childCaps: [Caps.sos2]))
-        XCTAssertTrue(isBlocked(kind: .freeText, childCaps: [Caps.checkin, Caps.answerNote]))
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: childId, capableIds: []))
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: nil, capableIds: [childId]))
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: childId, capableIds: [childId], heartbeatAt: 0),
+                      "a timestamp-less grant is not proven")
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: childId, capableIds: [childId], heartbeatAt: 101),
+                      "a future-dated grant is not proven")
     }
 
-    func testFreeTextAllowedWithCap() {
-        XCTAssertFalse(isBlocked(kind: .freeText, childCaps: [Caps.sos2FreeText]))
-        XCTAssertFalse(isBlocked(kind: .freeText, childCaps: [Caps.sos2, Caps.sos2FreeText]))
+    func testFreeTextAllowedOnlyWithIncidentCreatorsCap() {
+        XCTAssertFalse(isBlocked(kind: .freeText, creator: childId, capableIds: [childId]))
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: childId, capableIds: [otherChildId]),
+                      "another child's cap never authorizes this incident")
+        XCTAssertTrue(isBlocked(kind: .freeText, creator: childId, capableIds: [childId], active: false),
+                      "a resolved incident stays closed even with the creator cap")
     }
 
     func testQuickReplyNeverBlocked() {
-        XCTAssertFalse(isBlocked(kind: .quickReply, childCaps: []))
-        XCTAssertFalse(isBlocked(kind: .quickReply, childCaps: [Caps.sos2]))
+        XCTAssertFalse(isBlocked(kind: .quickReply, creator: nil, capableIds: []))
+        XCTAssertFalse(isBlocked(kind: .quickReply, creator: childId, capableIds: []))
     }
 
     func testCapabilityStringIsStable() {

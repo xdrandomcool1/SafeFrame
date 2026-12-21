@@ -1,6 +1,7 @@
 package com.childsafety.engine.ui.child
 
 import com.childsafety.engine.family.Caps
+import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.SosChatKind
 import com.childsafety.engine.family.SosChatMessage
 import com.childsafety.engine.family.SosIncident
@@ -22,13 +23,14 @@ import org.junit.Test
 /**
  * 4.0 SOS 2.0 child surface: the pure mapping [Sos2ChildFormat] pins what the child's screen
  * shows — focused incident, latest-per-parent responses, competing claims never hidden, latest
- * unexpired location shares with no history, honest unknown aliases, the default-false free-text
+ * unexpired location shares with no history, honest unknown aliases, the child-capability free-text
  * gate. Pure JVM test, no Android.
  */
 class Sos2ChildFormatTest {
 
     private val now = 1_766_000_000_000L
     private val incidentId = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    private val childId = "child-device-0001"
     private val parentA = "parent-device-aaaa"
     private val parentB = "parent-device-bbbb"
 
@@ -38,7 +40,7 @@ class Sos2ChildFormatTest {
         createdAt: Long = now - 60_000L,
         resolvedAt: Long? = null
     ) = SosIncident(
-        id, createdBy = "child-device-0001", createdAt = createdAt,
+        id, createdBy = childId, createdAt = createdAt,
         status = if (active) SosIncidentStatus.ACTIVE else SosIncidentStatus.RESOLVED,
         resolvedAt = resolvedAt
     )
@@ -91,21 +93,43 @@ class Sos2ChildFormatTest {
         assertNull(Sos2ChildFormat.focusIncident(listOf(broken), now))
     }
 
-    // --- the default-false free-text gate ---
+    // --- the child-capability free-text gate ---
 
-    @Test fun freeTextIsOffByDefault() {
+    @Test fun freeTextIsAnnouncedButStillRequiresTheChildCapability() {
         assertFalse(Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet()))
         assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2), setOf(Caps.SOS2)))
-        // What this build announces itself never includes the free-text capability.
-        assertFalse(Caps.SOS2_FREE_TEXT in Caps.ALL)
+        // New builds announce the cap; an older child that does not announce it stays blocked.
+        assertTrue(Caps.SOS2_FREE_TEXT in Caps.ALL)
+        assertTrue("the production child role uses its own Caps.ALL for its own incident",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.CHILD, childId, emptySet(), childId))
+        assertFalse("a child cannot use its own cap for another child's incident",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.CHILD, childId, emptySet(), "child-device-0002"))
+        assertFalse("unknown local identity fails closed",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.CHILD, childId, emptySet(), null))
+        assertFalse("family childCaps alone is not parent authority",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), Caps.ALL, DeviceRole.PARENT, childId, emptySet()))
+        assertTrue("the authenticated incident creator's own cap enables it",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.PARENT, childId, setOf(childId),
+                sosFreeTextHeartbeatAt = mapOf(childId to 100L)))
     }
 
-    @Test fun freeTextOnlyWithTheChildCapability() {
-        // 4.0.2: childCaps only — a parent's announcement alone never enables free text.
-        assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), emptySet()))
-        assertTrue(Sos2ChildFormat.freeTextAllowed(emptySet(), setOf(Caps.SOS2_FREE_TEXT)))
-        assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.CHECKIN, Caps.ANSWER_NOTE), emptySet()))
-        assertFalse(Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), setOf(Caps.SOS2)))
+    @Test fun freeTextOnlyWithTheIncidentCreatorsOwnCapability() {
+        assertFalse("a parent's announcement alone never enables free text",
+            Sos2ChildFormat.freeTextAllowed(setOf(Caps.SOS2_FREE_TEXT), emptySet(), DeviceRole.PARENT, childId, emptySet()))
+        assertFalse("family-wide childCaps alone never enables free text",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), setOf(Caps.SOS2_FREE_TEXT), DeviceRole.PARENT, childId, emptySet()))
+        assertFalse("a blank creator never enables this incident",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.PARENT, "  ", setOf("  ")))
+        assertFalse("another child's cap never enables this incident",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.PARENT, "child-device-0002", setOf(childId),
+                sosFreeTextHeartbeatAt = mapOf(childId to 100L)))
+        assertFalse("a future-dated proof is denied at the gate",
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.PARENT, childId, setOf(childId),
+                sosFreeTextHeartbeatAt = mapOf(childId to 200L), receivedAt = 100L))
+        assertTrue(
+            Sos2ChildFormat.freeTextAllowed(emptySet(), emptySet(), DeviceRole.PARENT, childId, setOf(childId),
+                sosFreeTextHeartbeatAt = mapOf(childId to 100L), receivedAt = 100L)
+        )
     }
 
     // --- accuracy formatting ---
@@ -301,8 +325,11 @@ class Sos2ChildFormatTest {
                 SosChatMessage("m2", incidentId, parentB, null, SosChatKind.FREE_TEXT, "Hívlak", now - 5_000L)
             )
         )
-        // 4.0.2: the child's own cap (childCaps) enables the composer; a parent's alone never does.
-        val view = Sos2ChildFormat.view(state, now, emptySet(), setOf(Caps.SOS2_FREE_TEXT))
+        // The incident creator's authenticated cap enables the composer; family/parent caps alone do not.
+        val view = Sos2ChildFormat.view(
+            state, now, emptySet(), setOf(Caps.SOS2_FREE_TEXT), sosFreeTextChildIds = setOf(childId),
+            sosFreeTextHeartbeatAt = mapOf(childId to 100L)
+        )
         assertEquals(2, view.chat.size)
         assertEquals(SosChatKind.QUICK_REPLY, view.chat[0].kind)
         assertEquals("STAY_CALM", view.chat[0].text) // wire name kept; the UI localises it

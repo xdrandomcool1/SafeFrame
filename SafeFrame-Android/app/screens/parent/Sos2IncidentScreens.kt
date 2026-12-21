@@ -17,12 +17,14 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
@@ -42,6 +45,7 @@ import com.childsafety.engine.family.SosLocationShare
 import com.childsafety.engine.family.SosPrimaryClaimStatus
 import com.childsafety.engine.family.SosQuickReply
 import com.childsafety.engine.family.SosResponse
+import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.Sos2ParentLocationSharing
 import com.childsafety.engine.sync.Sos2LocationShareRules
@@ -657,6 +661,9 @@ private fun Sos2LocationShareRow(share: SosLocationShare, myDeviceId: String?, n
 
 @Composable
 private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now: Long) {
+    val family by FamilyStore.state.collectAsStateWithLifecycle()
+    val freeTextAllowed = FamilyActions.sosFreeTextAllowed(family, incident.incident.createdBy, receivedAt = now)
+    var freeText by rememberSaveable(incident.incident.id) { mutableStateOf("") }
     SectionHeader(stringResource(R.string.sos2_chat_title))
     SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
         if (incident.chat.isEmpty()) {
@@ -682,7 +689,7 @@ private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now
         }
     }
     Spacer(Modifier.height(8.dp))
-    // Fixed quick replies first; free text only behind the capability (never offered here).
+    // Fixed quick replies always work; free text requires the remote child's capability.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CapsuleButton(
             stringResource(R.string.sos2_chat_quick_on_my_way),
@@ -714,4 +721,25 @@ private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now
         onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.OK_SEEN.wire) },
         modifier = Modifier.fillMaxWidth()
     )
+    if (freeTextAllowed) {
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = freeText,
+            onValueChange = { if (it.length <= SosRules.MAX_FREE_TEXT_CHARS) freeText = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.sos2_child_free_text_hint)) }
+        )
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton(
+            stringResource(R.string.sos2_child_free_text_send),
+            enabled = freeText.isNotBlank(),
+            onClick = {
+                if (FamilyActions.sosChat(incident.incident.id, SosChatKind.FREE_TEXT, freeText)) {
+                    freeText = ""
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

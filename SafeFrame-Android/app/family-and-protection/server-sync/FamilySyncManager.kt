@@ -67,6 +67,9 @@ object FamilySync {
         if (::app.isInitialized) return
         app = context.applicationContext
         vault = SecureVault(app)
+        // Cold notification/SOS workers call init() without composing any profile screen. Load the
+        // local parent name here so their existing SOS alias fallback is not empty in a new process.
+        ParentProfile.load(app)
         // Whether a family is stored is known without decrypting it.
         _paired.value = vault.contains(FAMILY)
         Thread({

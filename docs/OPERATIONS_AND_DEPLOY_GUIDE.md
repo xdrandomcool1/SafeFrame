@@ -60,10 +60,11 @@ background). With it the relay sends a data-only wake-up and the phone syncs at 
 4. Check: after a time request, `safeframe_push_total{platform="android",result="sent"}` grows on
    `/metrics` (from inside the LAN).
 
-## Enable Google sign-in (family restore, optional)
+## Enable Google sign-in (mandatory parent app, optional family restore)
 
-Parents can sign in with Google so a new phone gets the family back with a 12-character restore
-code, without pairing again. Without these ids the button is simply not shown.
+Android 4.0.6 and iOS parent 4.0.5 require Google sign-in for the real parent app; the child never
+signs in. Family backup/restore with a 12-character code remains a separate optional choice. Without
+these ids the parent gate shows an honest configuration error and stays closed; child setup still works.
 
 1. <https://console.cloud.google.com> → the project (the Firebase one is fine) → **Google Auth
    Platform / OAuth consent screen**: External, app name "SafeFrame", your e-mail; no extra
@@ -83,8 +84,8 @@ code, without pairing again. Without these ids the button is simply not shown.
 3. Android: `GOOGLE_WEB_CLIENT_ID=…` in `SafeFrame-Android/local.properties`, rebuild.
    iOS: `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
    and in the Codemagic `safeframe_ios` group, or in the environment of `xtool/build.sh`. Empty =
-   no "Belépés Google-lel" button on the iPhone. A client id is not a secret, but keep it out of
-   tracked files like the other build settings.
+   the real parent gate stays closed with a configuration error (demo/wipe remain explicit).
+   A client id is not a secret, but keep it out of tracked files like the other build settings.
 4. Relay: `GOOGLE_CLIENT_IDS=<web id>,<ios id>` in `.env` (comma-separated: the ID token's `aud` is
    the web id on Android and the iOS id on the iPhone), then `docker compose up -d api`.
    `POST /accounts/google` answers 404 `accounts_disabled` until this is set, and 401
@@ -642,7 +643,7 @@ docker compose start api
   and `safeframe_purged_total{kind}`.
 - Logs are JSON (pino) with method, route, status and the request id only – no bodies, headers
   or tokens. Every response carries `x-request-id` (1.7.0); a phone's failing call can be found by it.
-- Rate limit: `RATE_LIMIT_PER_MINUTE` (default 120 per device/IP); pairing has its own 20/min, and
+- Rate limit: `RATE_LIMIT_PER_MINUTE` (default 240 per device/IP since relay 1.19.1, 120 before); pairing has its own 20/min, and
   from 1.8.0 the detection upload has its own too (`SAFEFRAME_DETECTIONS_RATE_PER_MINUTE`,
   default 12 per device), so one misbehaving phone cannot spend the global budget.
 - `/health/deep` (1.8.0) – 200 only when the store, the releases disk and the detections directory

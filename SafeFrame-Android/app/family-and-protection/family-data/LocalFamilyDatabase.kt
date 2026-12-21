@@ -429,6 +429,10 @@ object FamilyStore {
         put("sent", JSONObject().put("l", s.sent.limits).put("p", s.sent.protection).put("s", s.sent.settings))
         s.childApplied?.let { put("applied", JSONObject().put("l", it.limits).put("p", it.protection).put("s", it.settings)) }
         put("childCaps", JSONArray(s.childCaps.sorted()))
+        put("sosFreeTextChildIds", JSONArray(s.sosFreeTextChildIds.sorted()))
+        put("sosFreeTextHeartbeatAt", JSONObject().apply {
+            s.sosFreeTextHeartbeatAt.forEach { (deviceId, atMillis) -> put(deviceId, atMillis) }
+        })
         put("childDevice", com.childsafety.engine.sync.FamilyActions.deviceJson(s.childDevice))
         put("appliedLimitsRev", s.appliedLimitsRev)
         put("parentCaps", JSONArray(s.parentCaps.sorted()))
@@ -589,6 +593,12 @@ object FamilyStore {
             sent = o.optJSONObject("sent")?.let { SentRevisions(it.optLong("l"), it.optLong("p"), it.optLong("s")) } ?: SentRevisions(),
             childApplied = o.optJSONObject("applied")?.let { AppliedRevisions(it.optLong("l"), it.optLong("p"), it.optLong("s")) },
             childCaps = o.optJSONArray("childCaps").strings().toSet(),
+            sosFreeTextChildIds = o.optJSONArray("sosFreeTextChildIds").strings().toSet(),
+            sosFreeTextHeartbeatAt = o.optJSONObject("sosFreeTextHeartbeatAt")?.let { reports ->
+                reports.keys().asSequence().mapNotNull { deviceId ->
+                    reports.optLong(deviceId).takeIf { it > 0L }?.let { atMillis -> deviceId to atMillis }
+                }.toMap()
+            } ?: emptyMap(),
             childDevice = o.optJSONObject("childDevice")?.let { com.childsafety.engine.sync.FamilyActions.parseDevice(it) } ?: ChildDeviceStatus(),
             appliedLimitsRev = o.optLong("appliedLimitsRev"),
             parentCaps = o.optJSONArray("parentCaps").strings().toSet(),

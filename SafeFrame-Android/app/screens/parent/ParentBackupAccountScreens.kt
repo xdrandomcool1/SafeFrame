@@ -205,25 +205,33 @@ fun AccountSection(onShowCode: (String) -> Unit) {
                         run {
                             val activity = requireNotNull(context.activity())
                             ParentAccount.signIn(context, ParentAccount.googleIdToken(activity))
-                            onShowCode(ParentAccount.enableBackup(context))
                         }
                     }),
                     trailing = { if (busy) com.childsafety.engine.ui.components.SettlingDots(Modifier.padding(start = 8.dp)) }
                 )
             } else {
                 GroupRow(
-                    title = stringResource(R.string.google_backup_on),
-                    subtitle = if (status.backupAt > 0) DateUtils.getRelativeTimeSpanString(status.backupAt).toString() else null,
-                    icon = Icons.Outlined.CloudDone
+                    title = stringResource(if (status.backupAt == 0L) R.string.google_backup_enable else R.string.google_backup_on),
+                    subtitle = when {
+                        status.backupAt == 0L -> stringResource(R.string.google_backup_off_sub)
+                        else -> DateUtils.getRelativeTimeSpanString(status.backupAt).toString()
+                    },
+                    leading = { GoogleLogo(Modifier.size(24.dp)) },
+                    showChevron = status.backupAt == 0L && !busy,
+                    onClick = if (status.backupAt == 0L && !busy) ({
+                        run { onShowCode(ParentAccount.enableBackup(context)) }
+                    }) else null
                 )
-                RowDivider()
-                GroupRow(
-                    title = stringResource(R.string.google_new_code), icon = Icons.Outlined.Key, showChevron = true,
-                    // 2.18.0: a child added after a 2.17 backup could not be sealed without the code.
-                    subtitle = if (status.needsNewCode) stringResource(R.string.kids18_backup_needs_code) else null,
-                    iconTint = if (status.needsNewCode) Sf.colors.attention else null,
-                    onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
-                )
+                if (status.backupAt > 0L) {
+                    RowDivider()
+                    GroupRow(
+                        title = stringResource(R.string.google_new_code), icon = Icons.Outlined.Key, showChevron = true,
+                        // 2.18.0: a child added after a 2.17 backup could not be sealed without the code.
+                        subtitle = if (status.needsNewCode) stringResource(R.string.kids18_backup_needs_code) else null,
+                        iconTint = if (status.needsNewCode) Sf.colors.attention else null,
+                        onClick = if (busy) null else ({ run { onShowCode(ParentAccount.enableBackup(context)) } })
+                    )
+                }
                 RowDivider()
                 GroupRow(
                     title = stringResource(R.string.google_sign_out), icon = Icons.Outlined.Logout, iconTint = Sf.colors.serious,

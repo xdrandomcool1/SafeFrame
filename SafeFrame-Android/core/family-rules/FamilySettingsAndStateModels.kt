@@ -334,7 +334,15 @@ data class FamilyState(
      * 4.0 (SOS 2.0): shared SOS incidents, newest first. Both roles keep the incidents of their
      * family; resolved ones are pruned after [SosRules.RESOLVED_RETENTION_MS].
      */
-    val sosIncidents: List<SosIncidentState> = emptyList()
+    val sosIncidents: List<SosIncidentState> = emptyList(),
+    /**
+     * 4.0.6, parent phone: authenticated child device ids whose newest heartbeat announced
+     * `sos2_free_text`. Free text is authorized per incident creator, never by another child's cap.
+     * Trailing local-only properties preserve the original positional constructor prefix.
+     */
+    val sosFreeTextChildIds: Set<String> = emptySet(),
+    /** Newest processed heartbeat timestamp per authenticated child, for stale-report rejection. */
+    val sosFreeTextHeartbeatAt: Map<String, Long> = emptyMap()
 ) {
     /** Newest local, sent or child-confirmed limits revision; recorded when a pause snapshot is captured. */
     val limitsRevision: Long

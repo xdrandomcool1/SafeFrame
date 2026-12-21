@@ -1122,3 +1122,28 @@ Supersedes the geometry part of §36 and one point of §43. Moving content is me
 `SCROLL_REFINE_MS`; still content keeps the precise plates. A confirmed (`live`) plate has no expiry
 timer in production either. Details, crash causes and what was not verified:
 docs/changelogs/android/v4.0.3.md; rules: AGENTS.md 37.
+
+## 45. Parent onboarding and free-text SOS chat (Android 4.0.6 / 113, iOS parent 4.0.5 / 23)
+
+Owner requests, 2026-12-21; supersedes the Google-optional part of §26 and the free-text-default-OFF
+part of the SOS 2.0 sections. **No detector, model, threshold, skin/mask, grid/scheduler or plate
+change.** New parent flow: child setup/PIN/QR → mandatory parent Google → QR/PIN → the parent's OWN
+name → one-shot animated personalized welcome → existing Limits daily/downtime/school review → app.
+The child has no Google or initial name step. Existing real parents are gated too but never pair
+again; explicit demo mode may bypass. This is app-level UX policy, not relay enforcement, and
+background SOS/sync is not silently stopped. Missing Google client IDs block honestly; real OAuth
+still needs IDs and device verification. `ParentProfile` stores the local parent name/completion and
+uses the existing SOS `alias`; Android adds its preference file to `LocalDataWipe`, iOS migrates
+`sos_parent_alias`. Sign-in and optional backup are separate.
+
+Free text works on both sides (E2E, max 280, quick replies retained). New builds announce
+`sos2_free_text`; the child reads its own `Caps.ALL` and must own the incident. Parents authorize only
+the incident creator's authenticated device from the local per-child `sosFreeTextChildIds` set plus a
+positive, non-future `sosFreeTextHeartbeatAt` high-water timestamp. Raw nonpositive timestamps never
+become `now`; future-dated reports never grant or advance high-water and future proofs are denied at
+the gate. Stale reports cannot resurrect a grant, equal timestamps revoke fail-closed, and absent/capless
+newer heartbeats remove that sender. ParentCaps, family-wide childCaps and another child's cap never authorize
+free text. Android parent also gained a composer. No wire body changed; the derived set and timestamps
+are persisted and mirrored in SafeFrameParentKit. `docs/test-vectors/sos2.json` and
+`remote-control.json` were updated. Rules: AGENTS.md 39; details:
+docs/changelogs/android/v4.0.6.md and docs/changelogs/ios-parent/v4.0.5.md.

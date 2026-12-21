@@ -20,7 +20,7 @@ import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-s
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
 import type { DeviceRow, Role, Store } from '../database/store-interface.js';
 
-export const VERSION = '1.19.0';
+export const VERSION = '1.19.1';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -29,7 +29,12 @@ export const LIMITS = {
   pairingMaxAttempts: 5,
   messageTtlMs: 7 * 24 * 3600_000,
   bodyBytes: 64 * 1024,
-  envelopeBytes: 16 * 1024,
+  /**
+   * 1.19.1: raised from 16 KiB. A child's app list (up to 400 launcher apps, package + name) is
+   * ~30 KiB once encrypted, and the 16 KiB cap dropped it without a trace (5 × 413 on 2026-12-20).
+   * The envelope is the whole request body, so it stays a little under `bodyBytes`.
+   */
+  envelopeBytes: 60 * 1024,
   fetchLimit: 200,
   /** 1.7.0: an envelope stamped further ahead than this is refused (a phone's clock gone wild). */
   envelopeFutureMs: 24 * 3600_000,
@@ -233,6 +238,11 @@ class HttpError extends Error {
   }
 }
 
+/** 1.19.1: a request path for the log: no query, at most 120 characters, only URL-safe characters. */
+export function logPath(url: string): string {
+  return (url.split('?')[0] ?? '').slice(0, 120).replace(/[^A-Za-z0-9/._~%-]/g, '?');
+}
+
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
   if (!r.success) throw new HttpError(400, 'invalid_request');
@@ -336,7 +346,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return payload;
   });
 
-  app.setNotFoundHandler((req, reply) => reply.code(404).send({ error: 'not_found' }));
+  app.setNotFoundHandler((req, reply) => {
+    // 1.19.1: the path without its query (no tokens or ids from a query string), so a broken link
+    // or a scanner can be told apart in the log. Unknown routes only; real routes log their pattern.
+    req.log.info({ method: req.method, path: logPath(req.url) }, 'not found');
+    return reply.code(404).send({ error: 'not_found' });
+  });
 
   // Keep the raw bytes: the signature covers the body hash.
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body: Buffer, done) => {
@@ -358,7 +373,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   await app.register(rateLimit, {
-    max: deps.rateLimitPerMinute ?? 120,
+    max: deps.rateLimitPerMinute ?? 240,
     timeWindow: '1 minute',
     keyGenerator: (req) => {
       const device = req.headers['x-sf-device'];
@@ -1305,7 +1320,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
     if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
     const envelopeJson = JSON.stringify(env);
-    if (envelopeJson.length > LIMITS.envelopeBytes) throw new HttpError(413, 'too_large');
+    if (envelopeJson.length > LIMITS.envelopeBytes) {
+      // 1.19.1: the size only (the body is encrypted), and the limit in the answer so a client can
+      // shrink what it sends instead of losing it.
+      req.log.info({ bytes: envelopeJson.length, limit: LIMITS.envelopeBytes }, 'envelope too large');
+      throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
+    }
 
     const cursor = await store.insertMessage({
       id: env.id,

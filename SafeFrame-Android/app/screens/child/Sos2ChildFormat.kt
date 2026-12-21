@@ -1,6 +1,7 @@
 package com.childsafety.engine.ui.child
 
 import com.childsafety.engine.family.Caps
+import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.SosChatKind
 import com.childsafety.engine.family.SosIncidentState
 import com.childsafety.engine.family.SosLocationShare
@@ -28,8 +29,8 @@ import com.childsafety.engine.family.SosRules
  *   history; a resolved incident shows none (resolve stops location);
  * - a parent with no cleaned alias is honestly "unknown" (null here; the UI shows its own
  *   "no name" string) — a name is never fabricated from a device id;
- * - free text stays unavailable unless the default-false `sos2_free_text` capability was
- *   explicitly announced, mirroring [FamilyActions.sosChat]'s own check.
+ * - free text follows the child capability, mirroring [FamilyActions.sosChat]'s own check;
+ *   new builds announce it, while an older child without it stays blocked.
  */
 
 /** One parent's latest response, as the child's screen lists it. */
@@ -98,7 +99,7 @@ data class Sos2IncidentView(
      * (the API re-checks role, own incident, active state and PENDING status and fail-closes).
      */
     val canAcceptClaims: Boolean,
-    /** Free-text composer only when the default-false capability was explicitly announced. */
+    /** Free-text composer only when the child capability allows it. */
     val freeTextAllowed: Boolean
 )
 
@@ -112,14 +113,30 @@ object Sos2ChildFormat {
     val CHILD_QUICK_REPLIES: List<SosQuickReply> = listOf(SosQuickReply.OK_SEEN, SosQuickReply.CALLING_YOU)
 
     /**
-     * Free text is default-false: only the CHILD's announced `sos2_free_text` cap (childCaps) turns
-     * the composer on — 4.0.2: a parent's announcement (parentCaps) alone never enables free text,
-     * on send or receive, exactly as [FamilyActions.sosChat] and the wire receive path check it.
-     * [parentCaps] stays in the signature for call-site compatibility but never enables free text.
-     * [Caps.ALL] — what this build announces itself — deliberately does not contain the cap.
+     * A child uses its own [Caps.ALL] and must own the incident: [authenticatedLocalId] has to equal
+     * the non-blank [childDeviceId] creator. A parent uses only that creator's authenticated id in
+     * [sosFreeTextChildIds]. [parentCaps], family-wide [childCaps] and another child's cap never
+     * enable free text. The first two sets remain for existing pure-view call sites, not authority.
      */
-    fun freeTextAllowed(parentCaps: Set<String>, childCaps: Set<String>): Boolean =
-        Caps.SOS2_FREE_TEXT in childCaps
+    @Suppress("UNUSED_PARAMETER")
+    fun freeTextAllowed(
+        parentCaps: Set<String>,
+        childCaps: Set<String>,
+        role: DeviceRole = DeviceRole.PARENT,
+        childDeviceId: String? = null,
+        sosFreeTextChildIds: Set<String> = emptySet(),
+        authenticatedLocalId: String? = null,
+        sosFreeTextHeartbeatAt: Map<String, Long> = emptyMap(),
+        receivedAt: Long = System.currentTimeMillis()
+    ): Boolean {
+        val creator = childDeviceId?.takeIf { it.isNotBlank() } ?: return false
+        val proofAt = sosFreeTextHeartbeatAt[creator] ?: 0L
+        return if (role == DeviceRole.CHILD) {
+            Caps.SOS2_FREE_TEXT in Caps.ALL && creator == authenticatedLocalId
+        } else {
+            creator in sosFreeTextChildIds && proofAt > 0L && proofAt <= receivedAt
+        }
+    }
 
     /**
      * The incident the child's screen follows: the newest active one (the store keeps active
@@ -164,9 +181,9 @@ object Sos2ChildFormat {
     }
 
     /**
-     * Maps one incident's shared state to what the child's screen renders. [parentCaps] /
-     * [childCaps] are the announced capability sets the free-text gate reads (same check as the
-     * send API). [ownDeviceId] is this phone's authenticated device id (null when unknown): it
+     * Maps one incident's shared state to what the child's screen renders. [role] selects the
+     * same free-text gate as the send API: own [Caps.ALL] plus incident ownership on the child,
+     * or the creator's per-child cap on a parent; global caps never authorize it. [ownDeviceId] is this phone's authenticated device id (null when unknown): it
      * decides [Sos2IncidentView.canAcceptClaims] — the child may accept a pending primary claim
      * only on an active incident this phone created, exactly the check
      * `FamilyActions.sosAcceptPrimary` fail-closes on. Location shares carry no alias of their own
@@ -178,7 +195,10 @@ object Sos2ChildFormat {
         now: Long,
         parentCaps: Set<String>,
         childCaps: Set<String>,
-        ownDeviceId: String? = null
+        ownDeviceId: String? = null,
+        role: DeviceRole = DeviceRole.PARENT,
+        sosFreeTextChildIds: Set<String> = emptySet(),
+        sosFreeTextHeartbeatAt: Map<String, Long> = emptyMap()
     ): Sos2IncidentView {
         val active = state.incident.isActive
         // senderId -> cleaned alias, learned only from real events on this incident.
@@ -221,7 +241,10 @@ object Sos2ChildFormat {
             canChat = active,
             canResolve = active,
             canAcceptClaims = active && ownDeviceId != null && state.incident.createdBy == ownDeviceId,
-            freeTextAllowed = freeTextAllowed(parentCaps, childCaps)
+            freeTextAllowed = freeTextAllowed(
+                parentCaps, childCaps, role, state.incident.createdBy, sosFreeTextChildIds, ownDeviceId,
+                sosFreeTextHeartbeatAt, now
+            )
         )
     }
 }

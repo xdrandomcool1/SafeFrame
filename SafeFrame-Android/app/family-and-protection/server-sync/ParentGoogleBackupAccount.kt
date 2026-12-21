@@ -19,10 +19,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
- * Optional parent account: "Belépés Google-lel" so a new phone can restore the family.
+ * Parent-only Google sign-in (mandatory for the real parent app since 4.0.6) and optional
+ * code-locked backup so a new phone can restore the family. The child role never uses this account.
  * The relay keeps a hash of the Google subject and the family key sealed under a 12-character
- * restore code that only the parent knows (core FamilyBackup). Off unless the build has a
- * Google Web client id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in").
+ * restore code that only the parent knows (core FamilyBackup). Sign-in requires a Google Web client
+ * id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in"); backup remains a separate choice.
  *
  * 2.18.0, several children: one backup per child's family, all under one code. The code-derived
  * key stays in this phone's secure store ([SEALING_KEY]), so a child added later is backed up
@@ -47,6 +48,7 @@ object ParentAccount {
 
     /** Shows Google's account picker; returns the ID token. Throws if cancelled. */
     suspend fun googleIdToken(activity: Activity): String {
+        require(isConfigured) { "Google client id is not configured" }
         val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
         val result = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
         val credential = result.credential

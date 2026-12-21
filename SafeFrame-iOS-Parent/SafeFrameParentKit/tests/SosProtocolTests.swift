@@ -345,6 +345,7 @@ final class SosProtocolTests: XCTestCase {
         XCTAssertEqual(Caps.sos2, "sos2")
         XCTAssertEqual(Caps.sos2FreeText, "sos2_free_text")
         XCTAssertTrue(Caps.all.contains(Caps.sos2))
+        XCTAssertTrue(Caps.all.contains(Caps.sos2FreeText))
     }
 
     // --- incident state aggregation ---

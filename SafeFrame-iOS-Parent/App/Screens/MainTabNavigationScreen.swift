@@ -3,21 +3,41 @@ import SwiftUI
 
 /// Welcome → (lock) → the tabs. The forest is drawn by each page itself, behind its own navigation
 /// bar, so the system's Liquid Glass bars always have the forest to refract.
+///
+/// Parent onboarding gates (app-level UX policy, not relay enforcement): a non-demo user who is not
+/// signed in with Google sees ParentGoogleRequiredView first; once signed in, QR/PIN pairing
+/// (phase .welcome) comes BEFORE the name/profile onboarding, and a paired parent whose profile is
+/// not completed sees ParentProfileOnboardingView instead of MainTabs — existing parents do NOT
+/// pair again. Explicit demo mode bypasses both gates and stays local.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
+        let account = ParentAccount.shared
+        let profile = ParentProfile.shared
         ZStack {
             // The lock replaces the app instead of covering it: as an overlay the system tab bar
             // stayed visible and tappable above it (1.4.0 screenshot 60). The tab paths live in
             // AppModel, so unlocking returns to the same page.
             if model.locked {
                 UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04)))
-            } else {
+            } else if model.isDemo {
                 switch model.phase {
                 case .welcome: WelcomeScreen().transition(.opacity)
                 case .ready: MainTabs().transition(.opacity)
+                }
+            } else if !account.signedIn {
+                ParentGoogleRequiredView().transition(.opacity)
+            } else {
+                switch model.phase {
+                case .welcome: WelcomeScreen().transition(.opacity)
+                case .ready:
+                    if profile.completed {
+                        MainTabs().transition(.opacity)
+                    } else {
+                        ParentProfileOnboardingView(initialLimits: model.state.limits).transition(.opacity)
+                    }
                 }
             }
         }
@@ -25,6 +45,8 @@ struct RootView: View {
         .overlay(alignment: .top) { Toast(text: $model.toast) }
         .animation(.smooth(duration: 0.35), value: model.phase)
         .animation(.smooth(duration: 0.3), value: model.locked)
+        .animation(.smooth(duration: 0.35), value: account.signedIn)
+        .animation(.smooth(duration: 0.35), value: profile.completed)
         .tint(SfPalette.terra)
         .preferredColorScheme(.dark)
         .task { await ScreenshotScroll.run() }

@@ -24,9 +24,10 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 - **Several children** (1.5.0): up to 8, each in a family of its own (docs/PAIRING_PROTOCOL.md §3
   "Several children"); Beállítások → Család adds and removes them, the avatar menu in the
   navigation bar switches. An iPhone paired before 1.5.0 keeps its child as the first one.
-- **Google restore** (1.5.0, optional): Beállítások → Fiók és mentés, and "Visszaállítás
-  Google-fiókból" on the welcome screen. No Google SDK: PKCE with an iOS OAuth client, `openid`
-  only; needs `GOOGLE_IOS_CLIENT_ID` at build time (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in").
+- **Google sign-in and restore** (sign-in mandatory for the real parent app since 4.0.5; backup /
+  restore optional): Beállítások → Fiók és mentés, and "Visszaállítás Google-fiókból" on the welcome
+  screen. No Google SDK: PKCE with an iOS OAuth client, `openid` only; needs `GOOGLE_IOS_CLIENT_ID`
+  at build time (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Enable Google sign-in"). The child never signs in.
 - **Three tabs** (4.0, the system tab bar, each tab its own navigation stack): **Ma · Térkép ·
   Beállítások**. Védelem and Korlátok moved from their own tabs into pushed pages under
   Beállítások → Szabályok; their old launch names (`-sfTab protection|ai|limits`, widget and Live
@@ -44,8 +45,11 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   docs/SOS2_IOS_UI.md): shared incidents on Ma and in the full list/detail (`Route.sosIncidents`,
   opened from the SOS card or an SOS notification tap). Parents answer SEEN / CAN_GO / CANNOT_GO /
   GOING, claim the primary responder (PENDING only — only the creating child can accept, parents
-  cannot hand off or take over), chat with fixed quick replies (free text only behind the child's
-  default-off `sos2_free_text` cap, enforced in the reducer too), and share this iPhone's position
+  cannot hand off or take over), chat with fixed quick replies and free text behind the incident
+  creator's authenticated `sos2_free_text` newest-heartbeat cap (local `sosFreeTextChildIds` plus
+  positive, non-future `sosFreeTextHeartbeatAt` proof, enforced in the reducer too; family-wide caps,
+  stale, timestamp-less or future grants, another child's cap and older/unknown children stay blocked),
+  and share this iPhone's position
   once per incident (opt-in, foreground-only, expiring — never continuous tracking). Only the
   creating child can resolve an incident; sender roles come from the authenticated relay member
   rows and fail closed when unknown.

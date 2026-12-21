@@ -347,6 +347,7 @@ class SosProtocolTest {
         assertEquals("sos2", com.childsafety.engine.family.Caps.SOS2)
         assertEquals("sos2_free_text", com.childsafety.engine.family.Caps.SOS2_FREE_TEXT)
         assertTrue(com.childsafety.engine.family.Caps.ALL.contains(com.childsafety.engine.family.Caps.SOS2))
+        assertTrue(com.childsafety.engine.family.Caps.ALL.contains(com.childsafety.engine.family.Caps.SOS2_FREE_TEXT))
     }
 
     // --- incident state aggregation ---

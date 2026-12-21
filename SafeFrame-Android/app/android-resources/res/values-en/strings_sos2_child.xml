@@ -56,7 +56,7 @@
     <string name="sos2_child_qr_sent">Sent</string>
     <string name="sos2_child_qr_a11y">Send quick reply: %1$s</string>
 
-    <!-- Free text: only behind the default-false sos2_free_text capability -->
+    <!-- Free text: behind sos2_free_text; new builds announce it, older children stay blocked -->
     <string name="sos2_child_free_text_hint">Message (up to 280 characters)</string>
     <string name="sos2_child_free_text_send">Send</string>
 

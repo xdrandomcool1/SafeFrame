@@ -2,6 +2,7 @@ package com.childsafety.engine.family
 
 import android.content.Context
 import com.childsafety.engine.sync.ParentAccount
+import com.childsafety.engine.sync.ParentProfile
 import java.io.File
 
 /**
@@ -16,7 +17,7 @@ import java.io.File
 object LocalDataWipe {
 
     val PREFERENCE_FILES: List<String> = listOf(
-        "safeframe_account", "safeframe_sync_meta", "safeframe_warn_steps", "safeframe_coverage",
+        "safeframe_account", ParentProfile.PREFS_FILE, "safeframe_sync_meta", "safeframe_warn_steps", "safeframe_coverage",
         "safeframe_location_throttle", "safeframe_parent_widgets",
         "sf_quiet_held", "sf_quiet_hours", "sf_daily_digest", "sf_weekly_summary", "sf_tuning_parent",
         "sf_sos_widget_state", "sf_false_mask", "sf_dns_remind", "sf_remind_throttle",
@@ -41,5 +42,6 @@ object LocalDataWipe {
         for (name in CACHE_FOLDERS) runCatching { File(app.cacheDir, name).deleteRecursively() }
         runCatching { com.childsafety.engine.widget.ParentLocationMap.forgetAll() }
         runCatching { ParentAccount.load(app) } // the cleared state, so no "Belépve" is left on screen
+        runCatching { ParentProfile.load(app) } // the cleared name/completion state must leave the gate too
     }
 }

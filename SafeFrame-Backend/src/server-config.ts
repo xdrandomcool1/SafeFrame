@@ -30,8 +30,12 @@ const schema = z.object({
   releasesDir: z.string().optional(),
   /** Directory for the detection log (threshold tuning); unset = off. */
   detectionsDir: z.string().optional(),
-  /** 1.7.0: requests per device (or IP) per minute; 120 when unset. */
-  rateLimitPerMinute: z.coerce.number().int().min(10).max(10_000).default(120),
+  /**
+   * 1.7.0: requests per device (or IP) per minute. 1.19.1: 240 when unset (was 120): right after
+   * pairing a phone sends its settings, app list and report and syncs after each, which reached 121
+   * in one minute on 2026-12-20 and got 429s.
+   */
+  rateLimitPerMinute: z.coerce.number().int().min(10).max(10_000).default(240),
   /** 1.8.0: the detection upload's own budget per device per minute; 12 when unset. */
   detectionsRatePerMinute: z.coerce.number().int().min(1).max(600).default(12),
   /**

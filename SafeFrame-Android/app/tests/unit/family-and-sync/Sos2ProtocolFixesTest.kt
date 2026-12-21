@@ -14,6 +14,7 @@ import com.childsafety.engine.family.SosIncidentState
 import com.childsafety.engine.family.SosIncidentStatus
 import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.sync.FamilyActions
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,8 +29,9 @@ import org.junit.Test
  * 1. the SOS `signal` carries its own validated fix (lat/lon/accuracy/speed/locAt) onto
  *    [SafetySignal.location], persisted across restarts; it never overwrites the current location;
  * 2. `sos_resolve` requires incident.createdBy == authenticated sender (like sos_primary_accept);
- * 3. SOS chat free text is gated on the CHILD's announced cap (childCaps) only — parentCaps alone
- *    never enables it, on send or receive; quick replies always work, cap default OFF;
+ * 3. SOS chat free text is gated on the authenticated incident creator's latest announced cap —
+ *    parentCaps, family-wide childCaps and another child's cap never enable it, on send or receive;
+ *    quick replies always work, and old children without the capability stay blocked;
  * 4. receiver guards: `sos_incident` is adopted by PARENT receivers only; a CHILD `sos_chat`
  *    sender must be the incident's creator. Authenticated local echo and the role matrix stay.
  */
@@ -42,8 +44,13 @@ class Sos2ProtocolFixesTest {
     private val PARENT_P = "parent-p-device"
     private var n = 0
 
-    private fun msg(type: String, body: JSONObject, sender: String = CHILD_A, senderRole: String? = SosRules.ROLE_CHILD) =
-        Incoming("m${n++}", sender, WireMessage(type, body, 0), senderRole)
+    private fun msg(
+        type: String,
+        body: JSONObject,
+        sender: String = CHILD_A,
+        senderRole: String? = SosRules.ROLE_CHILD,
+        sentAt: Long = 0L
+    ) = Incoming("m${n++}", sender, WireMessage(type, body, sentAt), senderRole)
 
     @Before fun reset() = FamilyStore.wipe()
 
@@ -70,6 +77,15 @@ class Sos2ProtocolFixesTest {
 
     private fun chatBody(id: String, kind: String, text: String, atMillis: Long = T0) =
         JSONObject().put("id", id).put("incidentId", INCIDENT).put("kind", kind).put("text", text).put("atMillis", atMillis)
+
+    private fun heartbeat(sender: String, caps: List<String>? = null, sentAt: Long = 0L) =
+        msg(
+            WireMessage.HEARTBEAT,
+            JSONObject().apply { if (caps != null) put("caps", JSONArray(caps)) },
+            sender,
+            SosRules.ROLE_CHILD,
+            sentAt
+        )
 
     // --- fix 1: the signal's own fix ---
 
@@ -240,37 +256,212 @@ class Sos2ProtocolFixesTest {
         assertTrue(FamilyStore.state.value.sosIncidents.first().incident.isActive)
     }
 
-    // --- fix 3: free text is childCaps-only ---
+    // --- fix 3: free text belongs to the authenticated incident creator ---
 
-    @Test fun freeTextCap_helperIsChildCapsOnlyAndDefaultOff() {
-        FamilyStore.update { it.copy(parentCaps = setOf(Caps.SOS2_FREE_TEXT), childCaps = emptySet()) }
-        assertFalse("parentCaps alone never enables free text", FamilyActions.sosFreeTextAllowed(FamilyStore.state.value))
-        FamilyStore.update { it.copy(parentCaps = emptySet(), childCaps = setOf(Caps.SOS2_FREE_TEXT)) }
-        assertTrue(FamilyActions.sosFreeTextAllowed(FamilyStore.state.value))
-        FamilyStore.update { it.copy(parentCaps = setOf(Caps.SOS2_FREE_TEXT), childCaps = setOf(Caps.SOS2_FREE_TEXT)) }
-        assertTrue(FamilyActions.sosFreeTextAllowed(FamilyStore.state.value))
-        FamilyStore.update { it.copy(parentCaps = emptySet(), childCaps = emptySet()) }
-        assertFalse(FamilyActions.sosFreeTextAllowed(FamilyStore.state.value))
-        assertFalse("the cap is default OFF", Caps.SOS2_FREE_TEXT in Caps.ALL)
+    @Test fun freeTextCap_helperUsesCreatorDeviceOnParentAndOwnCapsOnChild() {
+        parent()
+        FamilyStore.update {
+            it.copy(
+                parentCaps = setOf(Caps.SOS2_FREE_TEXT),
+                childCaps = setOf(Caps.SOS2_FREE_TEXT),
+                sosFreeTextChildIds = emptySet()
+            )
+        }
+        assertFalse("parentCaps/family childCaps alone never enables free text",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_A))
+        assertFalse("an unknown creator fails closed", FamilyActions.sosFreeTextAllowed(FamilyStore.state.value))
+        assertFalse("a blank creator fails closed", FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, "  "))
+        FamilyStore.update {
+            it.copy(sosFreeTextChildIds = setOf(CHILD_A), sosFreeTextHeartbeatAt = mapOf(CHILD_A to 100L))
+        }
+        assertTrue(FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_A))
+        assertFalse("a set entry without a positive high-water timestamp is not proven",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value.copy(sosFreeTextHeartbeatAt = emptyMap()), CHILD_A))
+        assertFalse("another child's cap never authorizes this creator",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_B))
+
+        child()
+        FamilyStore.update { it.copy(parentCaps = emptySet(), childCaps = emptySet(), sosFreeTextChildIds = emptySet()) }
+        assertTrue("the new child uses its own Caps.ALL only for its own incident",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_A, CHILD_A))
+        assertFalse("a legacy child receiver cannot accept another child's incident",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_B, CHILD_A))
+        assertFalse("unknown local identity fails closed",
+            FamilyActions.sosFreeTextAllowed(FamilyStore.state.value, CHILD_A, null))
+        assertTrue(Caps.SOS2_FREE_TEXT in Caps.ALL)
     }
 
-    @Test fun freeTextCap_receive_parentCapsAloneNeverEnables() {
+    @Test fun freeTextCap_heartbeatTracksEachSenderAndFailsClosedWhenCapsDisappear() {
         parent()
-        seedIncident()
-        FamilyStore.update { it.copy(parentCaps = setOf(Caps.SOS2_FREE_TEXT), childCaps = emptySet()) }
-        // FREE_TEXT from the creator child: ignored while only the parent announced the cap.
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 100L), now = T0)
+        FamilyActions.handle(heartbeat(CHILD_B, listOf(Caps.SOS2_FREE_TEXT), sentAt = 200L), now = T0 + 1)
+        assertEquals(setOf(CHILD_A, CHILD_B), FamilyStore.state.value.sosFreeTextChildIds)
+
+        // An old/downgraded heartbeat has no caps array: only that sender loses free text.
+        FamilyActions.handle(heartbeat(CHILD_A, null, sentAt = 300L), now = T0 + 2)
+        assertEquals(setOf(CHILD_B), FamilyStore.state.value.sosFreeTextChildIds)
+        // A present but capless report also removes only its own sender.
+        FamilyActions.handle(heartbeat(CHILD_B, emptyList(), sentAt = 400L), now = T0 + 3)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 500L), now = T0 + 4)
+        FamilyActions.handle(heartbeat(CHILD_B, listOf(Caps.SOS2_FREE_TEXT), sentAt = 500L), now = T0 + 5)
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2), sentAt = 600L), now = T0 + 6)
+        assertEquals(setOf(CHILD_B), FamilyStore.state.value.sosFreeTextChildIds)
+    }
+
+    @Test fun freeTextCap_delayedEqualAndBlankHeartbeatsFailClosed() {
+        parent()
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 100L), now = T0)
+        assertEquals(setOf(CHILD_A), FamilyStore.state.value.sosFreeTextChildIds)
+        FamilyActions.handle(heartbeat(CHILD_A, null, sentAt = 300L), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertEquals(300L, FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+
+        // A delayed cap-present report must not resurrect the revoked grant.
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 200L), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertEquals(300L, FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+        // Raw zero must not be replaced by now and resurrect the grant; high-water survives.
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 0L), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertEquals(300L, FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 200L), now = T0)
+        assertTrue("old reports stay stale after a zero timestamp", FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        // Equal timestamps are ambiguous and revoke; only a strictly newer report may grant again.
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 300L), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 400L), now = T0)
+        assertEquals(setOf(CHILD_A), FamilyStore.state.value.sosFreeTextChildIds)
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 400L), now = T0)
+        assertTrue("an equal duplicate is not allowed to preserve an unproven grant",
+            FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+
+        FamilyActions.handle(heartbeat(CHILD_B, listOf(Caps.SOS2_FREE_TEXT), sentAt = 400L), now = T0)
+        FamilyActions.handle(heartbeat("  ", listOf(Caps.SOS2_FREE_TEXT), sentAt = 500L), now = T0)
+        assertTrue("blank authenticated identity clears earlier grants",
+            FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertTrue(FamilyStore.state.value.sosFreeTextHeartbeatAt.isEmpty())
+    }
+
+    @Test fun freeTextCap_futureHeartbeatNeverGrantsOrPinsHighWater() {
+        parent()
+        val future = T0 + 60_000L
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = future), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertNull(FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = 100L), now = T0)
+        assertEquals(setOf(CHILD_A), FamilyStore.state.value.sosFreeTextChildIds)
+        FamilyActions.handle(heartbeat(CHILD_A, listOf(Caps.SOS2_FREE_TEXT), sentAt = future), now = T0)
+        assertTrue("a future report revokes without advancing high-water",
+            FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertEquals(100L, FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+        FamilyActions.handle(heartbeat(CHILD_A, null, sentAt = 200L), now = T0)
+        assertTrue(FamilyStore.state.value.sosFreeTextChildIds.isEmpty())
+        assertEquals(200L, FamilyStore.state.value.sosFreeTextHeartbeatAt[CHILD_A])
+
+        val forged = FamilyStore.state.value.copy(
+            sosFreeTextChildIds = setOf(CHILD_A),
+            sosFreeTextHeartbeatAt = mapOf(CHILD_A to future)
+        )
+        assertFalse("even a persisted future proof is denied at the gate",
+            FamilyActions.sosFreeTextAllowed(forged, CHILD_A, receivedAt = T0))
+    }
+
+    @Test fun freeTextCap_receive_requiresTheIncidentCreatorsOwnCap() {
+        parent()
+        seedIncident(createdBy = CHILD_A)
+        FamilyStore.update {
+            it.copy(
+                parentCaps = setOf(Caps.SOS2_FREE_TEXT),
+                childCaps = setOf(Caps.SOS2_FREE_TEXT),
+                sosFreeTextChildIds = emptySet()
+            )
+        }
         val e1 = FamilyActions.handle(
             msg(WireMessage.SOS_CHAT, chatBody("c1", "FREE_TEXT", "hello there"), sender = CHILD_A, senderRole = SosRules.ROLE_CHILD), now = T0)
         assertEquals(FamilyActions.Effect.None, e1)
-        assertTrue(FamilyStore.state.value.sosIncidents.first().chat.isEmpty())
-        // The child announces the cap: the same kind of message is now accepted.
-        FamilyStore.update { it.copy(childCaps = setOf(Caps.SOS2_FREE_TEXT)) }
+        FamilyStore.update {
+            it.copy(sosFreeTextChildIds = setOf(CHILD_B), sosFreeTextHeartbeatAt = mapOf(CHILD_B to 100L))
+        }
         val e2 = FamilyActions.handle(
             msg(WireMessage.SOS_CHAT, chatBody("c2", "FREE_TEXT", "hello there"), sender = CHILD_A, senderRole = SosRules.ROLE_CHILD), now = T0)
-        assertTrue(e2 is FamilyActions.Effect.SosChatReceived)
+        assertEquals(FamilyActions.Effect.None, e2)
+        assertTrue(FamilyStore.state.value.sosIncidents.first().chat.isEmpty())
+        FamilyStore.update {
+            it.copy(sosFreeTextChildIds = setOf(CHILD_A), sosFreeTextHeartbeatAt = mapOf(CHILD_A to 100L))
+        }
+        val e3 = FamilyActions.handle(
+            msg(WireMessage.SOS_CHAT, chatBody("c3", "FREE_TEXT", "hello there"), sender = CHILD_A, senderRole = SosRules.ROLE_CHILD), now = T0)
+        assertTrue(e3 is FamilyActions.Effect.SosChatReceived)
         val chat = FamilyStore.state.value.sosIncidents.first().chat
         assertEquals(1, chat.size)
         assertEquals(SosChatKind.FREE_TEXT, chat.first().kind)
+    }
+
+    @Test fun freeTextCap_actualSendRejectsBeforeLocalEchoOrOutbox() {
+        parent()
+        seedIncident(createdBy = CHILD_A)
+        FamilyStore.update {
+            it.copy(
+                parentCaps = setOf(Caps.SOS2_FREE_TEXT),
+                childCaps = setOf(Caps.SOS2_FREE_TEXT),
+                sosFreeTextChildIds = setOf(CHILD_B),
+                sosFreeTextHeartbeatAt = mapOf(CHILD_B to 100L)
+            )
+        }
+        val before = FamilyStore.state.value
+        assertFalse(FamilyActions.sosChat(INCIDENT, SosChatKind.FREE_TEXT, "must not send", now = T0))
+        assertEquals("no local echo and no state/outbox mutation", before, FamilyStore.state.value)
+        assertTrue(FamilyStore.state.value.sosIncidents.first().chat.isEmpty())
+    }
+
+    @Test fun freeTextCap_childRejectsAnotherChildsPersistedIncident() {
+        child()
+        seedIncident(createdBy = CHILD_A)
+        val before = FamilyStore.state.value
+        // JVM has no Android Keystore identity, so this also pins the unknown-local-id fail-closed path.
+        assertFalse(FamilyActions.sosChat(INCIDENT, SosChatKind.FREE_TEXT, "must not echo", now = T0))
+        assertEquals(before, FamilyStore.state.value)
+        val incoming = FamilyActions.handle(
+            msg(WireMessage.SOS_CHAT, chatBody("child-x1", "FREE_TEXT", "must not arrive"),
+                sender = PARENT_P, senderRole = SosRules.ROLE_PARENT),
+            now = T0
+        )
+        assertEquals(FamilyActions.Effect.None, incoming)
+        assertTrue(FamilyStore.state.value.sosIncidents.first().chat.isEmpty())
+        // Quick replies keep their existing behavior on the same persisted incident.
+        val quick = FamilyActions.handle(
+            msg(WireMessage.SOS_CHAT, chatBody("child-q1", "QUICK_REPLY", "ON_MY_WAY"),
+                sender = PARENT_P, senderRole = SosRules.ROLE_PARENT),
+            now = T0
+        )
+        assertTrue(quick is FamilyActions.Effect.SosChatReceived)
+    }
+
+    @Test fun freeTextCap_processRestartRoundTripAndLegacyDefault() {
+        parent()
+        FamilyStore.update {
+            it.copy(
+                sosFreeTextChildIds = setOf(CHILD_A, CHILD_B),
+                sosFreeTextHeartbeatAt = mapOf(CHILD_A to 100L, CHILD_B to 200L)
+            )
+        }
+        val encoded = FamilyStore.encode(FamilyStore.state.value)
+        val restored = FamilyStore.decode(encoded)
+        assertEquals(setOf(CHILD_A, CHILD_B), restored.sosFreeTextChildIds)
+        assertEquals(mapOf(CHILD_A to 100L, CHILD_B to 200L), restored.sosFreeTextHeartbeatAt)
+        assertTrue(FamilyActions.sosFreeTextAllowed(restored, CHILD_A))
+        encoded.remove("sosFreeTextHeartbeatAt")
+        val setOnly = FamilyStore.decode(encoded)
+        assertTrue(setOnly.sosFreeTextChildIds.isNotEmpty())
+        assertFalse("a persisted set without its high-water proof is not authority",
+            FamilyActions.sosFreeTextAllowed(setOnly, CHILD_A))
+        encoded.remove("sosFreeTextChildIds")
+        val legacy = FamilyStore.decode(encoded)
+        assertTrue("a pre-capability state file starts fail closed", legacy.sosFreeTextChildIds.isEmpty())
+        assertTrue(legacy.sosFreeTextHeartbeatAt.isEmpty())
+        assertFalse(FamilyActions.sosFreeTextAllowed(legacy, CHILD_A))
     }
 
     @Test fun freeTextCap_quickRepliesAlwaysAllowed() {

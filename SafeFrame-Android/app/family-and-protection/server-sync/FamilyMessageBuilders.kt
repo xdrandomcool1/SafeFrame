@@ -305,6 +305,7 @@ object FamilyActions {
         val me = localDeviceId() ?: return false
         val eventId = java.util.UUID.randomUUID().toString()
         val cleanAlias = SosRules.cleanAlias(alias)
+            ?: if (s.role == DeviceRole.PARENT) ParentProfile.state.value.name.ifBlank { null } else null
         // Local echo first: same event id and sender id as the wire copy.
         val event = SosResponseEvent(eventId, incidentId, me, cleanAlias, response, now)
         val next = SosRules.applyResponse(cur.responses, event)
@@ -344,6 +345,7 @@ object FamilyActions {
         val me = localDeviceId() ?: return false
         val claimId = java.util.UUID.randomUUID().toString()
         val cleanAlias = SosRules.cleanAlias(alias)
+            ?: if (s.role == DeviceRole.PARENT) ParentProfile.state.value.name.ifBlank { null } else null
         // Local echo first: same claim id and claimant id as the wire copy. Always PENDING.
         val claim = SosPrimaryClaim(claimId, incidentId, me, cleanAlias, now)
         val next = SosRules.applyPrimaryClaim(cur.primaryClaims, claim)
@@ -438,17 +440,21 @@ object FamilyActions {
         // Fail closed: unknown or inactive incident → send nothing.
         val cur = s.sosIncidents.firstOrNull { it.incident.id == incidentId }
         if (cur == null || !cur.incident.isActive) return false
-        val me = localDeviceId() ?: return false
-        // 4.0.2: free text is gated on the CHILD's announced cap only (childCaps) — a parent's
-        // announcement (parentCaps) alone never enables it. Quick replies always work; default off.
-        val freeTextAllowed = sosFreeTextAllowed(s)
+        // Free text is gated on the authenticated capability of THIS incident's creator — a
+        // parent's announcement or another child's cap never enables it. A child must also own the
+        // incident. Parent rejection happens before identity/local echo/outbox work; child free text
+        // needs the local authenticated id for the creator comparison. Quick replies are unchanged.
+        val localId = if (s.role == DeviceRole.CHILD && kind == SosChatKind.FREE_TEXT) localDeviceId() else null
+        val freeTextAllowed = sosFreeTextAllowed(s, cur.incident.createdBy, localId, now)
         if (kind == SosChatKind.FREE_TEXT && !freeTextAllowed) return false
+        val me = localId ?: localDeviceId() ?: return false
         val msgId = java.util.UUID.randomUUID().toString()
         val clean = when (kind) {
             SosChatKind.QUICK_REPLY -> SosQuickReply.fromWire(text)?.wire ?: return false
             SosChatKind.FREE_TEXT -> SosRules.cleanFreeText(text) ?: return false
         }
         val cleanAlias = SosRules.cleanAlias(alias)
+            ?: if (s.role == DeviceRole.PARENT) ParentProfile.state.value.name.ifBlank { null } else null
         // Local echo first: same message id and sender id as the wire copy.
         val msg = SosChatMessage(msgId, incidentId, me, cleanAlias, kind, clean, now)
         val next = SosRules.applyChat(cur.chat, msg, true)
@@ -508,15 +514,42 @@ object FamilyActions {
     fun sendAppList(apps: List<ChildApp>, lastFingerprint: String?): String? {
         if (FamilyStore.state.value.role != DeviceRole.CHILD) return null
         val sorted = apps.distinctBy { it.packageName }.sortedBy { it.packageName }.take(MAX_APPS)
-        val fingerprint = sorted.joinToString("|") { it.packageName + "=" + it.label }
+        // 4.0.7: "v2|" makes every phone send once more: before 4.0.7 a list over the relay's 16 KiB
+        // envelope cap was refused (413) and dropped, while its fingerprint was already stored.
+        val fingerprint = APP_LIST_FP_VERSION + sorted.joinToString("|") { it.packageName + "=" + it.label }
         if (fingerprint == lastFingerprint) return null
-        val list = JSONArray()
-        sorted.forEach { list.put(JSONObject().put("p", it.packageName).put("l", it.label.take(60))) }
-        FamilySync.send(WireMessage.APP_LIST, JSONObject().put("apps", list).put("at", System.currentTimeMillis()), deliverNow = false)
+        FamilySync.send(WireMessage.APP_LIST, JSONObject().put("apps", appListJson(sorted)).put("at", System.currentTimeMillis()), deliverNow = false)
         return fingerprint
     }
 
+    /**
+     * 4.0.7: the app list as sent, kept under [MAX_APP_LIST_BYTES] of JSON so the encrypted
+     * envelope always fits the relay (60 KiB since relay 1.19.1). Names are shortened first
+     * (60 → 32 → 16 characters); only if that is not enough are apps left out from the end.
+     * [sorted] is already distinct, sorted and capped at [MAX_APPS].
+     */
+    internal fun appListJson(sorted: List<ChildApp>, maxBytes: Int = MAX_APP_LIST_BYTES): JSONArray {
+        fun build(labelMax: Int, count: Int) = JSONArray().also { a ->
+            for (app in sorted.take(count)) a.put(JSONObject().put("p", app.packageName).put("l", app.label.take(labelMax)))
+        }
+        fun size(a: JSONArray) = a.toString().toByteArray(Charsets.UTF_8).size
+        for (labelMax in intArrayOf(60, 32, 16)) {
+            val a = build(labelMax, sorted.size)
+            if (size(a) <= maxBytes) return a
+        }
+        var count = sorted.size
+        var a = build(16, count)
+        while (count > 0 && size(a) > maxBytes) {
+            count = (count * 9 / 10).coerceAtMost(count - 1)
+            a = build(16, count)
+        }
+        return a
+    }
+
     private const val MAX_APPS = 400
+    /** 4.0.7: JSON budget of the app list; base64 and the envelope header keep it under 60 KiB. */
+    internal const val MAX_APP_LIST_BYTES = 40 * 1024
+    private const val APP_LIST_FP_VERSION = "v2|"
 
     // --- parent (or the local parent mode on the child's phone) ---
 
@@ -958,12 +991,26 @@ object FamilyActions {
     }
 
     /**
-     * 4.0.2: the SOS chat free-text gate, in one place for send and receive. Free text requires the
-     * CHILD's announced `sos2_free_text` cap ([FamilyState.childCaps]) — a parent's announcement
-     * ([FamilyState.parentCaps]) alone never enables it. Quick replies never consult this gate;
-     * the cap is default OFF ([Caps.ALL] does not contain it). Pure and internal for the wire tests.
+     * The SOS chat free-text gate, in one place for send and receive. [childDeviceId] is the
+     * incident creator and must be non-blank. A child additionally needs its own [Caps.ALL] cap and
+     * [authenticatedLocalId] must equal that creator, so a legacy shared-family receiver cannot
+     * accept/echo another child's incident. A parent requires the creator in the per-child
+     * [FamilyState.sosFreeTextChildIds] set. Unknown ids and all global/other-child caps fail closed.
      */
-    internal fun sosFreeTextAllowed(s: FamilyState): Boolean = Caps.SOS2_FREE_TEXT in s.childCaps
+    internal fun sosFreeTextAllowed(
+        s: FamilyState,
+        childDeviceId: String? = null,
+        authenticatedLocalId: String? = null,
+        receivedAt: Long = System.currentTimeMillis()
+    ): Boolean {
+        val creator = childDeviceId?.takeIf { it.isNotBlank() } ?: return false
+        val proofAt = s.sosFreeTextHeartbeatAt[creator] ?: 0L
+        return if (s.role == DeviceRole.CHILD) {
+            Caps.SOS2_FREE_TEXT in Caps.ALL && creator == authenticatedLocalId
+        } else {
+            creator in s.sosFreeTextChildIds && proofAt > 0L && proofAt <= receivedAt
+        }
+    }
 
     /**
      * 4.0.2: the fix an SOS `signal` body carries (the child has repeated `lat`/`lon`/`accuracy`/
@@ -1336,9 +1383,15 @@ object FamilyActions {
             }
             WireMessage.SOS_CHAT -> {
                 val s = FamilyStore.state.value
-                // 4.0.2: free text is gated on the CHILD's announced cap only (childCaps) —
-                // parentCaps alone never enables it, on send or receive. Quick replies always work.
-                val freeTextAllowed = sosFreeTextAllowed(s)
+                val cur = s.sosIncidents.firstOrNull { it.incident.id == b.optString("incidentId") }
+                // The capability belongs to the incident creator, not to whichever child heartbeat
+                // happened to arrive last. A child receiver must also own the incident for free text.
+                val localId = if (s.role == DeviceRole.CHILD && b.optString("kind") == SosChatKind.FREE_TEXT.name) {
+                    localDeviceId()
+                } else {
+                    null
+                }
+                val freeTextAllowed = sosFreeTextAllowed(s, cur?.incident?.createdBy, localId, now)
                 val msg = SosRules.parseChat(
                     b.optString("id").ifBlank { null },
                     b.optString("incidentId").ifBlank { null },
@@ -1351,13 +1404,13 @@ object FamilyActions {
                     freeTextAllowed
                 )
                 if (msg != null) {
-                    val cur = s.sosIncidents.firstOrNull { it.incident.id == msg.incidentId }
                     // 4.0.2 same-role guard: a CHILD sender may chat only into the incident it
                     // created (cur.incident.createdBy == authenticated sender) — a second child in
                     // a legacy shared-key family cannot inject chat into another child's incident.
                     // Parent senders are unchanged (parents coordinate); the role matrix and the
                     // send-path local echo are preserved.
                     if (cur != null &&
+                        (msg.kind != SosChatKind.FREE_TEXT || s.role != DeviceRole.CHILD || cur.incident.createdBy == localId) &&
                         (incoming.senderRole != SosRules.ROLE_CHILD || cur.incident.createdBy == incoming.sender)
                     ) {
                         val next = SosRules.applyChat(cur.chat, msg, cur.incident.isActive)
@@ -1412,7 +1465,9 @@ object FamilyActions {
                     // 2.17.0: what the child applied and runs. While this phone's own edit is still
                     // pending, its values stay on screen; afterwards the child's report wins, so a
                     // value set on the child before 2.17 (or by another parent) shows as it really is.
-                    val s = applyChildReport(s0, b)
+                    // Telemetry uses clamped sentAt above; authorization must see the RAW timestamp
+                    // so a missing/zero value can never be turned into a fresh grant.
+                    val s = applyChildReport(s0, b, incoming.sender, incoming.message.sentAt, now)
                     val limitsPending = s.childApplied?.let { it.limits < s.sent.limits } == true
                     val limitsPauseActive = s.protectionPauseBackup != null
                     s.copy(
@@ -1455,12 +1510,49 @@ object FamilyActions {
 
     /**
      * 2.17.0, parent phone: the heartbeat's report (caps, applied revisions, running values,
-     * device status). A heartbeat without it (child older than 2.17.0) leaves everything as it was
-     * and [FamilyState.childApplied] null, so the parent says "cannot be confirmed", never "applied".
+     * device status). Free-text authorization uses the authenticated sender and its high-water
+     * [reportedAt] and [receivedAt]: future reports never grant or advance high-water, stale reports
+     * cannot resurrect a grant, equal timestamps revoke fail-closed, and absent/capless newer reports
+     * remove only that sender. Other telemetry keeps its existing optional-field semantics. Blank
+     * identity/timestamp never preserves an earlier grant.
      */
-    fun applyChildReport(s: FamilyState, b: JSONObject): FamilyState {
-        val capsArr = b.optJSONArray("caps") ?: return s
-        val caps = (0 until capsArr.length()).map { capsArr.optString(it) }.filter { it.isNotBlank() }.take(32).toSet()
+    fun applyChildReport(
+        s: FamilyState,
+        b: JSONObject,
+        senderId: String,
+        reportedAt: Long,
+        receivedAt: Long
+    ): FamilyState {
+        val capsArr = b.optJSONArray("caps")
+        val caps = capsArr?.let { arr ->
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.take(32).toSet()
+        }
+        val previousAt = s.sosFreeTextHeartbeatAt[senderId]
+        val capabilityState = when {
+            senderId.isBlank() -> s.copy(sosFreeTextChildIds = emptySet(), sosFreeTextHeartbeatAt = emptyMap())
+            reportedAt <= 0L -> s.copy(
+                // Revoke only the grant; keep high-water so an older delayed report cannot become new.
+                sosFreeTextChildIds = s.sosFreeTextChildIds - senderId
+            )
+            reportedAt > receivedAt -> s.copy(
+                // Future-dated authorization is invalid: revoke without advancing high-water.
+                sosFreeTextChildIds = s.sosFreeTextChildIds - senderId
+            )
+            previousAt != null && reportedAt < previousAt -> s // delayed report: no authorization change
+            previousAt == reportedAt -> s.copy( // equal/conflicting report: fail closed
+                sosFreeTextChildIds = s.sosFreeTextChildIds - senderId,
+                sosFreeTextHeartbeatAt = s.sosFreeTextHeartbeatAt + (senderId to reportedAt)
+            )
+            else -> s.copy(
+                sosFreeTextChildIds = if (caps?.contains(Caps.SOS2_FREE_TEXT) == true) {
+                    s.sosFreeTextChildIds + senderId
+                } else {
+                    s.sosFreeTextChildIds - senderId
+                },
+                sosFreeTextHeartbeatAt = s.sosFreeTextHeartbeatAt + (senderId to reportedAt)
+            )
+        }
+        if (caps == null) return capabilityState
         val a = b.optJSONObject("applied")
         val applied = if (a == null) s.childApplied else AppliedRevisions(
             limits = a.optLong("limits").coerceAtLeast(0), protection = a.optLong("protection").coerceAtLeast(0),
@@ -1473,7 +1565,7 @@ object FamilyActions {
         val resumeConfirmed = applied != null && s.protectionPauseBackup != null &&
             reportedProtection?.enabled == true && reportedSettings?.keyboardNudges == true &&
             applied.protection >= s.protection.revision && applied.settings >= s.childSettings.revision
-        var next = s.copy(
+        var next = capabilityState.copy(
             childCaps = caps, childApplied = applied,
             childDevice = b.optJSONObject("device")?.let { parseDevice(it) } ?: s.childDevice,
             protectionPauseBackup = if (resumeConfirmed) null else s.protectionPauseBackup

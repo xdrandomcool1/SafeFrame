@@ -43,9 +43,9 @@ public enum Caps {
     public static let answerNote = "answerNote"
     /// 4.0: understands the SOS 2.0 shared-incident wire types (`sos_incident` … `sos_resolve`).
     public static let sos2 = "sos2"
-    /// 4.0: accepts free-text SOS chat (default false; quick replies always work with `sos2`).
+    /// 4.0: accepts free-text SOS chat; announced by default since 4.0.5 (quick replies always work).
     public static let sos2FreeText = "sos2_free_text"
-    public static let all: Set<String> = [childSettings, allowedApps, appliedReport, checkin, answerNote, sos2]
+    public static let all: Set<String> = [childSettings, allowedApps, appliedReport, checkin, answerNote, sos2, sos2FreeText]
 
     /// A parent app that manages the moved settings: the child can drop its local fallback.
     public static func parentManagesChild(_ caps: Set<String>) -> Bool { caps.contains(childSettings) && caps.contains(allowedApps) }

@@ -336,6 +336,13 @@ public struct ParentState: Codable, Hashable, Sendable {
     public var childApplied: AppliedRevisions?
     /// Features the child's app announced in its heartbeat.
     public var childCaps: Set<String> = []
+    /// Authenticated child device ids whose LATEST heartbeat announced `sos2_free_text`.
+    /// A capless/absent-caps heartbeat removes only that sender. Free text is authorized per
+    /// incident creator, never by another child's cap in a legacy shared family. Local derived
+    /// state only; no wire body changes.
+    public var sosFreeTextChildIds: Set<String> = []
+    /// Newest processed heartbeat timestamp per authenticated child, for stale-report rejection.
+    public var sosFreeTextHeartbeatAt: [String: Int64] = [:]
     public var childDevice = ChildDeviceStatus()
     /// When this phone last told the family what it manages (`parent_hello`).
     public var helloSentAt: Int64 = 0
@@ -363,7 +370,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         case childName, limits, agreement, signals, requests, bonusMinutes, bonusDay, pauseUntil, bedtimeFrom
         case protection, protectionPauseActive, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
-        case childSettings, sent, childApplied, childCaps, childDevice, helloSentAt, familyChildren, checkIns
+        case childSettings, sent, childApplied, childCaps, sosFreeTextChildIds, sosFreeTextHeartbeatAt, childDevice, helloSentAt, familyChildren, checkIns
         case sosIncidents
     }
 
@@ -399,6 +406,8 @@ public struct ParentState: Codable, Hashable, Sendable {
         sent = v(.sent, SentRevisions())
         childApplied = (try? c.decodeIfPresent(AppliedRevisions.self, forKey: .childApplied)) ?? nil
         childCaps = v(.childCaps, [])
+        sosFreeTextChildIds = v(.sosFreeTextChildIds, [])
+        sosFreeTextHeartbeatAt = v(.sosFreeTextHeartbeatAt, [:])
         childDevice = v(.childDevice, ChildDeviceStatus())
         helloSentAt = v(.helloSentAt, 0)
         familyChildren = v(.familyChildren, -1)

@@ -503,9 +503,11 @@ final class AppModel {
 
     /// The display alias this parent sends with SOS responses, claims and chat messages.
     /// Optional; cleaned by `SosRules.cleanAlias` (max 30 chars, no control characters).
+    /// Since the parent onboarding this is the parent's own name, kept in `ParentProfile`
+    /// (which migrates the old `sos_parent_alias` value on first load).
     var sosParentAlias: String? {
-        get { UserDefaults.standard.string(forKey: "sos_parent_alias").flatMap { SosRules.cleanAlias($0) } }
-        set { UserDefaults.standard.set(newValue ?? "", forKey: "sos_parent_alias") }
+        get { let name = ParentProfile.shared.name; return name.isEmpty ? nil : name }
+        set { ParentProfile.shared.saveName(newValue ?? "") }
     }
 
     /// This iPhone's device id as the family sees it (the `senderId` of my own SOS events).
@@ -572,22 +574,31 @@ final class AppModel {
         Haptics.notify()
     }
 
-    /// Sends an incident chat message. Quick replies always work; free text only when the child
-    /// announced the `sos2_free_text` cap (default false). The capability is checked here, not
-    /// just by hiding the button — a hidden button is not a security boundary.
+    /// Sends an incident chat message. Quick replies always work; free text only when THIS
+    /// incident creator's authenticated latest heartbeat announced `sos2_free_text`. Another
+    /// child's cap never authorizes it. The capability is checked here, not just by hiding the
+    /// button — a hidden button is not a security boundary.
     func sosSendChat(incidentId: String, kind: SosChatKind, text: String) {
-        // Free text requires the child's explicit capability announcement.
-        if kind == .freeText && !state.childCaps.contains(Caps.sos2FreeText) {
-            toast = "A szabad szöveges üzenet nincs engedélyezve \(childName) telefonján."
-            return
+        if kind == .freeText {
+            let allowed = state.sosIncidents.first(where: { $0.incident.id == incidentId }).map {
+                $0.incident.isActive &&
+                !$0.incident.createdBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                state.sosFreeTextChildIds.contains($0.incident.createdBy) &&
+                (state.sosFreeTextHeartbeatAt[$0.incident.createdBy] ?? 0) > 0 &&
+                (state.sosFreeTextHeartbeatAt[$0.incident.createdBy] ?? 0) <= now
+            } ?? false
+            if !allowed {
+                toast = "A szabad szöveges üzenet nincs engedélyezve \(childName) telefonján."
+                return
+            }
         }
         let t = now
         let messageId = UUID().uuidString.lowercased()
         let alias = sosParentAlias
         let senderId = myDeviceId
         mutate { s in
-            // 4.0.2: the reducer re-checks the childCaps gate itself (defense in depth); the app
-            // layer check above only gives the honest toast. Local echo (the optimistic apply
+            // The reducer re-checks the incident creator's capability itself (defense in depth);
+            // the app layer check above only gives the honest toast. Local echo (the optimistic apply
             // below) is preserved and only runs when the outgoing is non-nil.
             guard let out = ParentReducer.sosChat(incidentId: incidentId, kind: kind, text: text,
                                                   alias: alias, messageId: messageId, now: t, state: s)
@@ -761,12 +772,14 @@ final class AppModel {
     func unpair() async {
         stopLoop()
         if isDemo {
+            // Merely leaving the demo: the profile (and any real pairing) stays untouched.
             exitDemo()
             return
         }
         await relay.eraseEverywhere()
         PinVault.wipe()
         ParentAccount.shared.forgetLocally()
+        ParentProfile.shared.reset()
         resetToWelcome()
     }
 

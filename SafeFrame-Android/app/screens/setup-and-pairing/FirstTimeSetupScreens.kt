@@ -42,8 +42,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -59,8 +57,6 @@ import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,7 +74,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,8 +88,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -104,7 +97,10 @@ import com.childsafety.engine.ui.onboarding.OnboardingPlan.SetupPermission
 import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
+import com.childsafety.engine.sync.ParentAccount
+import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.AppActions
+import com.childsafety.engine.ui.pairing.ParentGoogleSignInCard
 import com.childsafety.engine.ui.Permissions
 import com.childsafety.engine.ui.components.BottomActions
 import com.childsafety.engine.ui.components.IconTile
@@ -139,11 +135,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.launch
 
 /**
- * First-run setup: welcome → role → name (child) → promise → permissions (one checklist) → PIN →
- * recovery code (child's phone only, 2.15.0) → ready. A progress bar and a back button sit on top of every step; the app icon
- * switches to the chosen role's icon at the end, and the pairing screen follows.
+ * First-run setup: welcome → role → Google (parent only) → promise → permissions → PIN →
+ * recovery code (child only) → ready → pairing. The parent's OWN name is asked after QR/PIN
+ * pairing; the child setup has no Google or name step.
  */
-private enum class Step { WELCOME, ROLE, NAME, PROMISE, PERMISSIONS, PIN, RECOVERY, READY, RESTORE }
+private enum class Step { WELCOME, ROLE, GOOGLE, PROMISE, PERMISSIONS, PIN, RECOVERY, READY, RESTORE }
 
 // 2.8.0 (idea 102): where a half-finished setup was left. Own prefs file and keys, so the
 // FamilyState schema (owned elsewhere) is not touched.
@@ -162,23 +158,26 @@ private fun resumedStep(prefs: SharedPreferences): Step {
 fun OnboardingFlow(actions: AppActions) {
     val context = LocalContext.current
     val resume = remember { context.getSharedPreferences(ONB_PREFS, Context.MODE_PRIVATE) }
+    remember {
+        ParentAccount.load(context)
+        ParentProfile.load(context)
+    }
+    val accountStatus by ParentAccount.status.collectAsStateWithLifecycle()
     var step by rememberSaveable { mutableStateOf(resumedStep(resume)) }
     var role by rememberSaveable {
         mutableStateOf(
             resume.getString(KEY_ONB_ROLE, null)?.let { n -> DeviceRole.entries.firstOrNull { it.name == n } }
         )
     }
-    var childName by rememberSaveable { mutableStateOf(resume.getString(KEY_ONB_NAME, "").orEmpty()) }
     var recoveryCode by rememberSaveable { mutableStateOf<String?>(null) }
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
     // Written on every step change; cleared once setup is done.
-    LaunchedEffect(step, role, childName) {
+    LaunchedEffect(step, role) {
         resume.edit()
             .putString(KEY_ONB_STEP, step.name)
             .putString(KEY_ONB_ROLE, role?.name ?: "")
-            .putString(KEY_ONB_NAME, childName)
             .apply()
     }
     fun clearResume() {
@@ -195,6 +194,15 @@ fun OnboardingFlow(actions: AppActions) {
     val canGoBack = step != Step.WELCOME && step != Step.RECOVERY && step != Step.READY && step != Step.RESTORE
     BackHandler(enabled = canGoBack) { back() }
     BackHandler(enabled = step == Step.RESTORE) { go(Step.ROLE) }
+
+    // A restored PERMISSIONS/READY/etc. keeps its destination while Google is pending. Showing the
+    // gate here (rather than rewriting step to GOOGLE) means sign-in returns to that exact step.
+    if (OnboardingPlan.googleRequired(role == DeviceRole.PARENT, accountStatus.signedIn, step.name)) {
+        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            ParentGoogleSignInCard(onSignedIn = {})
+        }
+        return
+    }
 
     val reduceMotion = rememberReduceMotion()
     Column(Modifier.fillMaxSize()) {
@@ -238,20 +246,21 @@ fun OnboardingFlow(actions: AppActions) {
                         onCancel = { go(Step.ROLE) }
                     )
                 }
-                Step.NAME -> NameStep(role ?: DeviceRole.CHILD, childName, onChange = { childName = it.take(30) }, onNext = ::next)
+                Step.GOOGLE -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                    ParentGoogleSignInCard(onSignedIn = ::next)
+                }
                 Step.PROMISE -> PromiseStep(onNext = ::next)
                 Step.PERMISSIONS -> PermissionsStep(role ?: DeviceRole.CHILD, permissions, actions, onNext = ::next)
                 Step.PIN -> SetPinStep(role ?: DeviceRole.CHILD, actions, onSaved = { code -> recoveryCode = code; haptics.confirm(); next() })
                 Step.RECOVERY -> RecoveryStep(recoveryCode, onNext = ::next)
                 Step.READY -> ReadyStep(
-                    role ?: DeviceRole.CHILD, childName.trim(), permissions, reduceMotion,
+                    role ?: DeviceRole.CHILD, "", permissions, reduceMotion,
                     onFinish = {
                         clearResume()
                         FamilyStore.update {
                             it.copy(
                                 onboarded = true,
-                                role = role ?: DeviceRole.CHILD,
-                                childName = childName.trim()
+                                role = role ?: DeviceRole.CHILD
                             )
                         }
                         actions.refresh()
@@ -521,47 +530,6 @@ private fun RoleCard(role: DeviceRole, title: Int, body: Int, appName: Int, sele
             }
         }
     }
-    }
-}
-
-@Composable
-private fun NameStep(role: DeviceRole, name: String, onChange: (String) -> Unit, onNext: () -> Unit) {
-    StepPage(
-        title = stringResource(R.string.onb2_name_title),
-        body = stringResource(if (role == DeviceRole.PARENT) R.string.onb2_name_body_parent else R.string.onb2_name_body),
-        primary = stringResource(R.string.action_continue),
-        primaryEnabled = name.isNotBlank(),
-        onPrimary = onNext
-    ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.entrance().size(104.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(SfPalette.Sand2, SfPalette.Sand)))
-                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(name.trim().take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp, lineHeight = 48.sp), color = SfPalette.PaperInk)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            modifier = Modifier.fillMaxWidth().entrance(),
-            value = name,
-            onValueChange = onChange,
-            placeholder = { Text(stringResource(R.string.onb2_name_hint), color = Sf.colors.secondary) },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, color = Sf.colors.ink, textAlign = TextAlign.Start),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onNext() }),
-            shape = Sf.buttonShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SfPalette.Primary,
-                unfocusedBorderColor = SfPalette.Ink.copy(alpha = 0.16f),
-                focusedContainerColor = SfPalette.Raised,
-                unfocusedContainerColor = SfPalette.Card,
-                cursorColor = SfPalette.Primary
-            )
-        )
     }
 }
 

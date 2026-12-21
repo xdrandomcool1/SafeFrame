@@ -209,7 +209,8 @@ public struct SosIncidentState: Codable, Hashable, Sendable {
 public enum SosRules {
     /// A cleaned display alias: trimmed, single spaces, no control chars, at most 30 chars; blank → nil.
     public static let maxAliasChars = 30
-    /// Free-text chat message limit (capability-gated, default off).
+    /// Free-text chat message limit (capability-gated: new builds announce `sos2_free_text`;
+    /// older children without it stay blocked).
     public static let maxFreeTextChars = 280
     /// Incidents kept after resolution before they are forgotten (short, never indefinite).
     public static let resolvedRetentionMs: Int64 = 24 * 3_600_000

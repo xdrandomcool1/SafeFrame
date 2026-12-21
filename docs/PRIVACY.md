@@ -64,11 +64,11 @@ The relay ([SafeFrame-Backend](../SafeFrame-Backend)) is a blind mailbox:
   recipient has fetched them, and at the latest after 7 days.
 
 It stores no names, no minutes, no categories, no text and no IP addresses in its database. Logs
-contain method, route and status only. There are no user accounts or passwords for using the
-apps, no ads and no third-party trackers or third-party analytics. The first-party, always-on
-diagnostic telemetry is documented below; the only account is the optional Google
-sign-in on a parent phone, which exists solely to restore the family keys on a new phone (see
-"Optional parent account" below).
+contain method, route and status only. There is no SafeFrame password account, no ads and no
+third-party trackers or third-party analytics. The first-party, always-on diagnostic telemetry is
+documented below; the only external account link is the parent-only Google sign-in, required by the
+real parent app since Android 4.0.6 / iOS 4.0.5. Family backup remains optional (see "Parent Google
+sign-in and optional backup" below).
 
 ## Detection telemetry (always on)
 
@@ -123,15 +123,19 @@ From 3.7.6 the parent's "Hol van?" home-screen widget does the same in its wide 
 the app is closed: at most once per 10 minutes per child and only after a move of at least 80 m. The
 small (2×2) size loads no map.
 
-## Optional parent account (Google sign-in)
+## Parent Google sign-in and optional backup
 
-Off unless the parent turns it on in Settings → Fiók és mentés (parent phone only; children never
-sign in). It exists for one thing: getting the family back on a new parent phone.
+Required for the real parent app since Android 4.0.6 / iOS 4.0.5; children never sign in. Family
+backup is a separate optional choice in Settings → Fiók és mentés and exists for getting the family
+back on a new parent phone. The gate is app-level UX policy, not relay enforcement; SOS/background
+sync is not silently stopped.
 
 - The relay stores a hash of the Google account's subject id, the link to the device, and one
   backup per family: the family key sealed with ChaCha20-Poly1305 under a key derived (PBKDF2,
   600 000 rounds) from a 12-character restore code. The code is shown once on the phone and never
-  leaves it; the relay cannot open the backup. No e-mail, name or photo is stored.
+  leaves it; the relay cannot open the backup. No e-mail, name or photo is stored by this account
+  link. The onboarding parent name stays in the local parent profile and travels only as the
+  existing E2E-encrypted SOS `alias`, never as relay plaintext.
 - Restoring needs both the Google account and the code: the phone proves it opened the backup
   (a key derived from the family key), and only then does the relay admit it, replacing the
   account's old phone in the family.

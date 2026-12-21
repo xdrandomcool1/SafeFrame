@@ -8,6 +8,7 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
     var messages: [(cursor: Int64, envelope: [String: Any])] = []
     var members: [String] = []
     var acked: [String: Int64] = [:]
+    var ackCalls = 0
     var staleOnce = false
     var serverTime: Int64 = 0
     var seenTimestamps: [Int64] = []
@@ -49,7 +50,7 @@ final class FakeRelay: HTTPTransport, @unchecked Sendable {
             let since = Int64(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "since" }?.value ?? "0") ?? 0
             return json(200, ["messages": messages.filter { $0.cursor > since }.map { ["cursor": $0.cursor, "envelope": $0.envelope] }])
         }
-        if method == "POST", path.hasSuffix("/ack") { acked[headers["x-sf-device"]!] = JSONBody(bodyObj).int64("cursor"); return json(200, [:]) }
+        if method == "POST", path.hasSuffix("/ack") { ackCalls += 1; acked[headers["x-sf-device"]!] = JSONBody(bodyObj).int64("cursor"); return json(200, [:]) }
         if method == "GET", path.hasPrefix("/families/") {
             return json(200, ["members": members.map { id -> [String: Any] in roles[id].map { ["deviceId": id, "role": $0] } ?? ["deviceId": id] }])
         }
@@ -110,6 +111,32 @@ final class SyncAndPairingTests: XCTestCase {
         XCTAssertEqual(again, 0)
         let own = try await pe.pull { _ in XCTFail("own message delivered") }
         XCTAssertEqual(own, 0)
+    }
+
+    /// 4.0.6: an empty poll does not ack the same cursor again (a third of the relay's sync calls).
+    func testEmptyPollsDoNotAckAgain() async throws {
+        let relay = FakeRelay()
+        let parent = DeviceIdentity.generate(), child = DeviceIdentity.generate()
+        relay.members = [parent.deviceId, child.deviceId]
+        let secrets = FamilySecrets(familyId: "f_test", familyKey: WireCrypto.randomBytes(32))
+        let ce = SyncEngine(api: RelayClient(baseURL: base, identity: child, transport: relay), secrets: { secrets }, store: MemorySyncStore())
+        let pe = SyncEngine(api: RelayClient(baseURL: base, identity: parent, transport: relay), secrets: { secrets }, store: MemorySyncStore())
+
+        _ = try await pe.pull { _ in }
+        XCTAssertEqual(relay.ackCalls, 0) // nothing ever arrived: nothing to ack
+
+        try await ce.send(type: "heartbeat", body: [:])
+        await ce.flush()
+        _ = try await pe.pull { _ in }
+        XCTAssertEqual(relay.ackCalls, 1)
+        for _ in 0..<5 { _ = try await pe.pull { _ in } }
+        XCTAssertEqual(relay.ackCalls, 1)
+
+        try await ce.send(type: "heartbeat", body: [:])
+        await ce.flush()
+        _ = try await pe.pull { _ in }
+        XCTAssertEqual(relay.ackCalls, 2)
+        XCTAssertEqual(relay.acked[parent.deviceId], 2)
     }
 
     func testEnvelopeFromStrangerIsDropped() async throws {
