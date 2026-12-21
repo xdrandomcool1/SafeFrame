@@ -1,5 +1,8 @@
 import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
 
+/** 1.19.2: same inactivity window as PgStore (90 days). */
+const DEVICE_PURGE_AFTER_MS = 90 * 24 * 3600_000;
+
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {
   private devices = new Map<string, DeviceRow>();
@@ -40,11 +43,14 @@ export class MemoryStore implements Store {
     return true;
   }
 
-  async createFamily(id: string) {
+  async createFamily(id: string, now?: number) {
+    void now; // the PgStore persists createdAt; the memory store only needs the id.
     this.families.add(id);
   }
   async familyOf(deviceId: string) {
-    return this.memberRows.find((m) => m.deviceId === deviceId)?.familyId ?? null;
+    // Same rule as PgStore (1.19.2): the oldest membership by joinedAt, deterministically.
+    const rows = this.memberRows.filter((m) => m.deviceId === deviceId).sort((a, b) => a.joinedAt - b.joinedAt);
+    return rows[0]?.familyId ?? null;
   }
   async familiesOf(deviceId: string) {
     return this.memberRows
@@ -159,7 +165,17 @@ export class MemoryStore implements Store {
       const recipients = this.memberRows.filter((r) => r.familyId === m.familyId && r.deviceId !== m.sender);
       return recipients.some((r) => r.ackCursor < m.cursor);
     });
-    return { pairings, nonces, messages: before - this.messages.length };
+    // 1.19.2: same device rule as PgStore — no family membership and older than the window.
+    let devices = 0;
+    for (const [id, d] of this.devices) {
+      if (d.createdAt <= now - DEVICE_PURGE_AFTER_MS && !this.memberRows.some((m) => m.deviceId === id)) {
+        this.devices.delete(id);
+        this.accountOfDevice.delete(id);
+        this.pinLocks.delete(id);
+        devices++;
+      }
+    }
+    return { pairings, nonces, messages: before - this.messages.length, devices };
   }
 
   async ping() {}

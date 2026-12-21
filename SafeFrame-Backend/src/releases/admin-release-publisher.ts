@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, stat, statfs, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readApk, type ApkInfo } from './apk-reader.js';
+import { readApk, readApkSigningCertSha256, type ApkInfo } from './apk-reader.js';
 import { sha256 } from '../api/signature-crypto.js';
 
 /**
@@ -24,6 +24,31 @@ import { sha256 } from '../api/signature-crypto.js';
 
 export const PACKAGE_NAME = 'com.childsafety.engine';
 const FILE_NAME = /^SafeFrame-[0-9A-Za-z.+-]{1,64}\.apk$/;
+/** 1.19.2: versionName goes into the APK file name and latest.json; only a plain semver is safe. */
+const VERSION_NAME = /^\d+\.\d+\.\d+$/;
+/**
+ * 1.19.2: below this much free space in the releases directory a publish is refused (the same
+ * floor LIMITS.minFreeBytes documents in http-routes.ts; kept here to avoid a circular import).
+ * Overridable with SF_MIN_FREE_BYTES for small disks.
+ */
+const MIN_FREE_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 1.19.2: SHA-256 fingerprints of the APK signing certificates the relay accepts at publish time,
+ * from SF_ALLOWED_APK_CERT_SHA256 (comma-separated hex, colons optional). Unset = the check is
+ * off (the phone still verifies the signer against the installed app before installing).
+ */
+function allowedCertSha256(): Set<string> | null {
+  const raw = process.env.SF_ALLOWED_APK_CERT_SHA256;
+  if (!raw) return null;
+  const set = new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase().replace(/[^0-9a-f]/g, ''))
+      .filter((s) => s.length === 64),
+  );
+  return set.size ? set : null;
+}
 
 export type Channel = 'release' | 'universal';
 
@@ -118,6 +143,28 @@ export async function publishRelease(dir: string, input: PublishInput): Promise<
   if (!info) throw new PublishError(400, 'not_an_apk');
   if (info.packageName !== PACKAGE_NAME) throw new PublishError(400, 'wrong_package');
   if (info.versionCode <= 0) throw new PublishError(400, 'bad_version');
+  // 1.19.2: the versionName lands in the APK file name and in latest.json. A name with "/" or
+  // ".." would escape the releases directory or corrupt the manifest for every phone.
+  if (!VERSION_NAME.test(info.versionName)) throw new PublishError(400, 'bad_version_name');
+
+  // 1.19.2: when SF_ALLOWED_APK_CERT_SHA256 is set, the signing certificate must be on the list.
+  // The relay serves these bytes to every phone's public download page, so a foreign-signed APK
+  // must never reach it — the phone's own check is the last line of defence, not the only one.
+  const allowedCerts = allowedCertSha256();
+  if (allowedCerts) {
+    const certSha256 = readApkSigningCertSha256(input.bytes);
+    if (!certSha256) throw new PublishError(400, 'apk_unsigned');
+    if (!allowedCerts.has(certSha256)) throw new PublishError(403, 'apk_cert_not_allowed');
+  }
+
+  // 1.19.2: refuse the publish when the disk is nearly full, before writing anything. LIMITS
+  // documents this floor but nothing enforced it; a half-written APK would break every download.
+  await mkdir(dir, { recursive: true });
+  const minFree = Number(process.env.SF_MIN_FREE_BYTES) || MIN_FREE_BYTES;
+  const fs = await statfs(dir).catch(() => null);
+  if (fs && Number(fs.bavail) * Number(fs.bsize) < minFree) {
+    throw new PublishError(507, 'insufficient_storage');
+  }
 
   const file = fileNameFor(input.channel, info, input.fileName);
   const digest = sha256(input.bytes).toString('hex');

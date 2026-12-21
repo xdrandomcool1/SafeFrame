@@ -48,6 +48,10 @@
           <input id="token" type="password" autocomplete="current-password" spellcheck="false"
                  placeholder="a szerver .env fájljában beállított token">
         </div>
+        <p class="meta" style="margin-top: 10px;">
+          A token csak ebben a böngészőlapban marad meg (sessionStorage), bezáráskor törlődik.
+          <b>Megosztott gépen ne hagyd bejelentkezve a lapot</b> — a tokennel bárki APK-t tölthet fel.
+        </p>
         <div class="actions" style="margin-top: 0;">
           <button class="btn" id="login">Belépés</button>
         </div>
@@ -207,6 +211,11 @@
     too_large: 'A fájl nagyobb a megengedettnél.',
     rate_limited: 'Túl sok kérés, várj egy percet.',
     bad_version: 'Az APK verziószáma érvénytelen.',
+    bad_version_name: 'A versionName csak számokból és pontokból állhat (pl. 4.0.7), hogy a fájlnév és a latest.json érvényes maradjon.',
+    apk_unsigned: 'Az APK nincs aláírva (nincs v2/v3 aláírási blokk). Csak aláírt APK-t lehet feltölteni.',
+    apk_cert_not_allowed: 'Az APK aláíró tanúsítványa nincs az engedélyezési listán (SF_ALLOWED_APK_CERT_SHA256).',
+    insufficient_storage: 'A szerveren kevés a szabad lemezhely, a feltöltés most nem biztonságos.',
+    detection_quota_exceeded: 'A detekciós napló napi byte-kvótája betelt ennél az eszköznél.',
     network: 'A szerver most nem érhető el. Ellenőrizd a kapcsolatot, és próbáld újra.',
     timeout: 'A feltöltés túl sokáig tartott, és megszakadt. Próbáld újra.',
     aborted: 'A feltöltés megszakadt. Próbáld újra.',
@@ -288,23 +297,25 @@
 
   // A token is kept (and the page opened) only after the server accepted it. A wrong token, a
   // lock-out (429) or an unreachable server leaves the login card in place and stores nothing.
+  // 1.19.2: sessionStorage, not localStorage — the token dies with the tab, so a shared computer
+  // does not keep a credential that can push an APK to every phone.
   function enter(token) {
     state.token = token;
     return refresh().then(function () {
-      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.setItem(TOKEN_KEY, token);
       el('login-frame').classList.add('hidden');
       el('app').classList.remove('hidden');
       el('who').textContent = 'operátor';
     }, function (e) {
       state.token = '';
-      if (isAuthError(e.message)) localStorage.removeItem(TOKEN_KEY);
+      if (isAuthError(e.message)) sessionStorage.removeItem(TOKEN_KEY);
       throw e;
     });
   }
 
   function logout(reason) {
     state.token = '';
-    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
     el('app').classList.add('hidden');
     el('login-frame').classList.remove('hidden');
     el('who').textContent = '';
@@ -433,7 +444,8 @@
 
   // A saved token is tried once. If the server refuses it, it is forgotten (enter removes it); if
   // the server cannot be reached, the login card says so and the token stays for the next visit.
-  var saved = localStorage.getItem(TOKEN_KEY);
+  // 1.19.2: sessionStorage — a previous tab's token is gone when the browser was closed.
+  var saved = sessionStorage.getItem(TOKEN_KEY);
   if (saved) enter(saved).catch(function (e) { showMsg('login-msg', 'err', explain(e.message)); });
 })();
 </script>

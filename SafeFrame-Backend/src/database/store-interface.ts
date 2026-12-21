@@ -133,8 +133,11 @@ export interface Store {
   /** Removes the account, its device links and backups. */
   deleteAccount(accountId: string): Promise<void>;
 
-  /** TTL purge: expired pairings, nonces, messages, and messages every recipient acked. */
-  purge(now: number): Promise<{ pairings: number; nonces: number; messages: number }>;
+  /**
+   * TTL purge: expired pairings, nonces, messages, messages every recipient acked, and device rows
+   * older than the inactivity window that belong to no family (1.19.2).
+   */
+  purge(now: number): Promise<{ pairings: number; nonces: number; messages: number; devices: number }>;
   /** Relay 1.7.0 (`GET /ready`): throws when the database cannot be reached. */
   ping(): Promise<void>;
   close(): Promise<void>;

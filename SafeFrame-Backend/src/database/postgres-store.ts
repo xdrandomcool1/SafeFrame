@@ -4,6 +4,9 @@ import postgres from 'postgres';
 import * as s from './database-tables.js';
 import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
 
+/** 1.19.2: device rows with no family membership are purged after this much time (90 days). */
+export const DEVICE_PURGE_AFTER_MS = 90 * 24 * 3600_000;
+
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
   readonly db: PostgresJsDatabase<typeof s>;
@@ -45,7 +48,14 @@ export class PgStore implements Store {
     await this.db.insert(s.families).values({ id, createdAt: now });
   }
   async familyOf(deviceId: string) {
-    const [row] = await this.db.select({ f: s.members.familyId }).from(s.members).where(eq(s.members.deviceId, deviceId));
+    // 1.19.2: ORDER BY joinedAt so two families return the same one every time (the oldest
+    // membership, matching familiesOf and the MemoryStore). Without it Postgres picks arbitrarily.
+    const [row] = await this.db
+      .select({ f: s.members.familyId })
+      .from(s.members)
+      .where(eq(s.members.deviceId, deviceId))
+      .orderBy(asc(s.members.joinedAt))
+      .limit(1);
     return row?.f ?? null;
   }
   async familiesOf(deviceId: string) {
@@ -163,7 +173,15 @@ export class PgStore implements Store {
            SELECT 1 FROM members r
            WHERE r.family_id = m.family_id AND r.device_id <> m.sender AND r.ack_cursor < m.cursor)
       RETURNING m.cursor`);
-    return { pairings: p.length, nonces: n.length, messages: m.length };
+    // 1.19.2: device rows used to live forever. A device that is in no family cannot sync
+    // anything, so one older than the inactivity window is dead weight (a phone that registered
+    // but never paired, or whose family was removed). Devices with memberships are never touched.
+    const d = await this.db.execute<{ id: string }>(sql`
+      DELETE FROM devices d
+      WHERE d.created_at <= ${now - DEVICE_PURGE_AFTER_MS}
+        AND NOT EXISTS (SELECT 1 FROM members m WHERE m.device_id = d.id)
+      RETURNING d.id`);
+    return { pairings: p.length, nonces: n.length, messages: m.length, devices: d.length };
   }
 
   async ping() {

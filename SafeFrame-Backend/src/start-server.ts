@@ -29,7 +29,10 @@ const releases = cfg.releasesDir ? releasesFrom(cfg.releasesDir) : undefined;
 // config.json lives next to latest.json (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config").
 const remoteConfig = cfg.releasesDir ? remoteConfigFrom(cfg.releasesDir) : undefined;
 const detections = cfg.detectionsDir
-  ? detectionLogIn(cfg.detectionsDir, { retentionDays: cfg.detectionsRetentionDays })
+  ? detectionLogIn(cfg.detectionsDir, {
+      retentionDays: cfg.detectionsRetentionDays,
+      dailyBytesPerDevice: cfg.detectionsDailyBytesPerDevice,
+    })
   : undefined;
 const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
@@ -49,7 +52,7 @@ const purge = setInterval(() => {
     (r) => {
       app.recordPurge(r);
       // 1.7.0: logged only when something went, not once a minute for nothing.
-      if (r.pairings + r.nonces + r.messages > 0) app.log.info(r, 'purge');
+      if (r.pairings + r.nonces + r.messages + r.devices > 0) app.log.info(r, 'purge');
     },
     (e: Error) => app.log.error({ err: e.message }, 'purge failed'),
   );
