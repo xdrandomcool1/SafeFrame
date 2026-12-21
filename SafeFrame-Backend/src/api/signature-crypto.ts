@@ -118,6 +118,8 @@ export function hkdf(ikm: Uint8Array, salt: Uint8Array, info: string, length: nu
 }
 
 export const pairKey = (shared: Uint8Array, sid: string): Buffer => hkdf(shared, Buffer.from(sid, 'utf8'), 'safeframe/pair/v1', 32);
+/** 4.1.0 dispatcher invite (docs/PAIRING_PROTOCOL.md §11a): wraps the family key for the dispatcher device. */
+export const dispatcherKey = (shared: Uint8Array, inviteId: string): Buffer => hkdf(shared, Buffer.from(inviteId, 'utf8'), 'safeframe/dispatcher/v1', 32);
 
 export const SAS_EMOJI = [
   '🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔',

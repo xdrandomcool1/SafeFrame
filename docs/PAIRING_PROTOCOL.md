@@ -552,3 +552,54 @@ app UI are separate work.
 **Family reply.** `FamilyActions.dispatcherChatReply` (Android) / `ParentReducer.dispatcherChatReply`
 (iOS) lets the family answer the dispatcher through the ordinary send path — the relay delivers
 the reply to every other member including the dispatcher.
+
+## 11a. Inviting the dispatcher into a family (4.1.0, relay 1.20.0)
+
+**DEMO ONLY.** The dispatcher is a simulated service. A parent invites it explicitly, per child
+(= per family), and can remove it at any time; nothing happens automatically.
+
+**Invite.** The dispatcher has its own device identity (§1, x25519 + ed25519, registered on the
+relay with `POST /devices` under a platform value the relay accepts, no push token). The dashboard creates a single-use invite (15 min) and shows it
+as a QR code and a link:
+
+```
+safeframe://dispatcher?u=<b64u(base URL)>&d=<dispatcher deviceId>&k=<dispatcher x25519 public>
+                       &i=<inviteId, b64u 16 bytes>&s=<inviteSecret, b64u 16 bytes>&e=<expiresAt ms>
+```
+
+**Parent app (Android parent, iOS parent):**
+
+1. Parse the link; refuse when `e` has passed, `u` is not `https://` (except `http://localhost`,
+   `http://127.0.0.1`, `http://10.0.2.2` in debug builds), or any field is missing.
+2. With several children, the parent picks one. A confirmation sheet says what the dispatcher will
+   see: the SOS location and the dispatcher chat of that child, for as long as it stays invited.
+3. `shared = X25519(parent x25519 private, k)`;
+   `dispatcherKey = HKDF-SHA256(shared, salt = UTF-8(inviteId), info = "safeframe/dispatcher/v1", 32)`.
+4. `wrappedFamilyKey` = a §4 envelope with `familyId = "dispatcher"`, `sender = parent deviceId`,
+   `id = inviteId`, `ts = now`, key `dispatcherKey`, plaintext the raw 32 family-key bytes.
+5. Relay: `POST /families/:familyId/dispatcher {"deviceId": d}` (signed by the parent).
+   `409 dispatcher_exists` → the app offers to remove the existing dispatcher first.
+6. Dispatcher: `POST <u>/api/dispatcher/bridge/join` (plain JSON, no relay signature):
+   `{"inviteId", "inviteSecret", "familyId", "parentDeviceId", "parentX25519", "childName" (≤ 40,
+   may be "A gyerek"), "wrappedFamilyKey"}` → `201 {"ok": true, "dispatcherName": string}`.
+   On a failure the app removes the dispatcher member again (`DELETE /families/:id/dispatcher`).
+
+**Dispatcher side.** The join is accepted only when the invite exists, is unused and unexpired and
+the secret matches (constant-time); the relay lists the dispatcher device as a `DISPATCHER` member
+of `familyId` and `parentDeviceId` as a `PARENT` member whose x25519 key equals `parentX25519`.
+The bridge then unwraps the family key, keeps it sealed at rest with a server secret, and reads
+the family mailbox like any member. `not_member` / `unknown_device` on a later poll → the bridge
+deletes the key and stops for that family.
+
+**Removing.** Settings → the child → "Diszpécser eltávolítása" → `DELETE /families/:id/dispatcher`.
+The family key is not rotated (demo scope; documented residual risk: a removed dispatcher that kept
+the key could still read old ciphertext it already fetched — it cannot fetch new mail).
+
+**What the bridge reads and sends.** It reads only the child's SOS messages (legacy SOS `signal` +
+`location`, `sos_incident`, `sos_resolve`) and `dispatcher_chat` replies; everything else is ignored
+and never stored. It sends `dispatcher_status` (on every status change, plus an ETA update at most
+every 30 s when the ETA moved by at least 1 minute), `dispatcher_chat` and `witness_report_alert`
+(§11). The incident id in those messages is the SOS 2.0 incident id when there is one.
+
+Vectors: `docs/test-vectors/dispatcher-invite.json` (link, shared secret, `dispatcherKey`,
+`wrappedFamilyKey`, join body).
