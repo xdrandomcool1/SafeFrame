@@ -7,10 +7,11 @@ import XCTest
 /// that file is owned by the Android integration session):
 /// 1. `sos_resolve` requires `incident.createdBy == authenticated incoming.sender`, matching
 ///    `sos_primary_accept` — another child in a legacy shared-key family cannot resolve it.
-/// 2. `ParentReducer.sosChat` enforces the childCaps-only free-text gate itself (defense in
-///    depth, not only the app layer); quick replies stay allowed, free text default OFF.
+/// 2. `ParentReducer.sosChat` enforces the authenticated incident creator's free-text cap itself
+///    (defense in depth, not only the app layer); quick replies stay allowed, another child's cap
+///    never authorizes it, and an older child without the capability stays blocked.
 /// 3. handle-level same-role/direction guards for `sos_incident` / `sos_chat` — the authenticated
-///    role matrix is preserved (fail closed on nil/unknown) and local echo paths are untouched.
+///    role matrix and creator guard are preserved (fail closed on nil/unknown); local echo is untouched.
 /// 4. `SafetySignal.location` (optional signal-bound ChildLocation) survives parsing, state-file
 ///    persistence (process restart) and replay/dedup.
 final class SosHardeningTests: XCTestCase {
@@ -21,10 +22,11 @@ final class SosHardeningTests: XCTestCase {
     let otherChildId = "child-device-0002"
     let parentA = "parent-device-aaaa"
 
-    private func incoming(_ type: String, _ body: [String: Any], sender: String, role: String?) -> Incoming {
+    private func incoming(_ type: String, _ body: [String: Any], sender: String, role: String?,
+                          sentAt: Int64? = nil) -> Incoming {
         let data = try! JSONSerialization.data(withJSONObject: body)
         return Incoming(id: UUID().uuidString, sender: sender,
-                        message: WireMessage(type: type, body: data, sentAt: now),
+                        message: WireMessage(type: type, body: data, sentAt: sentAt ?? now),
                         senderRole: role)
     }
 
@@ -84,29 +86,37 @@ final class SosHardeningTests: XCTestCase {
         XCTAssertEqual(s.sosIncidents[0].incident.status, .active)
     }
 
-    // MARK: 2. ParentReducer.sosChat — childCaps-only free-text gate in the reducer
+    // MARK: 2. ParentReducer.sosChat — authenticated incident-creator capability gate
 
-    func testSosChatFreeTextRequiresTheChildCap() {
-        let noCap = ParentState()
+    func testSosChatFreeTextRequiresTheIncidentCreatorsCap() {
+        var s = stateWithIncident(createdBy: childId)
+        s.childCaps = [Caps.sos2FreeText]
         XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello world",
-                                           messageId: "m1", now: now, state: noCap))
-        var withCap = ParentState()
-        withCap.childCaps = [Caps.sos2FreeText]
+                                           messageId: "m1", now: now, state: s),
+                     "family-wide childCaps alone is not authority")
+        s.sosFreeTextChildIds = [otherChildId]
+        s.sosFreeTextHeartbeatAt = [otherChildId: 100]
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello world",
+                                           messageId: "m2", now: now, state: s),
+                     "another child's cap never authorizes this incident")
+        s.sosFreeTextChildIds = [childId]
+        s.sosFreeTextHeartbeatAt = [childId: 100]
         XCTAssertNotNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello world",
-                                              messageId: "m2", now: now, state: withCap))
-    }
-
-    func testSosChatFreeTextGateReadsChildCapsOnly() {
-        // Other child caps do not enable free text, and no parent-side capability input exists in
-        // the signature at all — parentCaps alone can never enable free text.
-        var s = ParentState()
-        s.childCaps = [Caps.sos2, "checkin", "answerNote"]
-        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello",
-                                           messageId: "m3", now: now, state: s))
+                                              messageId: "m3", now: now, state: s))
+        s.sosFreeTextHeartbeatAt = [:]
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello world",
+                                           messageId: "m3-no-time", now: now, state: s),
+                     "a set entry without high-water proof is not authority")
+        s.sosFreeTextHeartbeatAt = [childId: 100]
+        s.sosIncidents[0].incident.status = .resolved
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "hello world",
+                                           messageId: "m3-resolved", now: now, state: s),
+                     "a resolved incident stays closed even while the creator cap remains")
     }
 
     func testSosChatQuickRepliesStayAllowedWithoutAnyCap() {
-        // Free text is default OFF; quick replies are not capability-gated.
+        // New builds announce free text; an older child without the cap stays blocked.
+        // Quick replies are not capability-gated.
         let s = ParentState()
         XCTAssertNotNil(ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply, text: "ON_MY_WAY",
                                               messageId: "m4", now: now, state: s))
@@ -114,21 +124,115 @@ final class SosHardeningTests: XCTestCase {
                                            messageId: "m5", now: now, state: s))
     }
 
-    func testSosChatReceiveGateMatchesTheSendGate() {
-        // Mirror: the receive gate (handle) and the send gate (ParentReducer.sosChat) read the same
-        // single source — state.childCaps. Free text from the child is refused without the cap.
+    func testSosChatReceiveGateMatchesTheSendGateAndCreatorGuard() {
         var s = stateWithIncident(createdBy: childId)
         let body: [String: Any] = ["id": "c1", "incidentId": incidentId, "kind": "FREE_TEXT",
                                    "text": "hello", "atMillis": now]
         let refused = ParentReducer.handle(incoming(WireMessage.sosChat, body, sender: childId, role: SosRules.roleChild),
                                            state: &s, now: now)
         XCTAssertTrue(refused.isEmpty)
-        XCTAssertTrue(s.sosIncidents[0].chat.isEmpty)
         s.childCaps = [Caps.sos2FreeText]
+        s.sosFreeTextChildIds = [otherChildId]
+        s.sosFreeTextHeartbeatAt = [otherChildId: 100]
+        let wrongChildCap = ParentReducer.handle(incoming(WireMessage.sosChat, body, sender: childId, role: SosRules.roleChild),
+                                                 state: &s, now: now)
+        XCTAssertTrue(wrongChildCap.isEmpty)
+        s.sosFreeTextChildIds = [childId, otherChildId]
+        s.sosFreeTextHeartbeatAt = [childId: 100, otherChildId: 100]
+        let forgedSender = ParentReducer.handle(incoming(WireMessage.sosChat, body, sender: otherChildId, role: SosRules.roleChild),
+                                                state: &s, now: now)
+        XCTAssertTrue(forgedSender.isEmpty, "a child cannot chat into another child's incident")
+        XCTAssertTrue(s.sosIncidents[0].chat.isEmpty)
         let allowed = ParentReducer.handle(incoming(WireMessage.sosChat, body, sender: childId, role: SosRules.roleChild),
                                            state: &s, now: now)
         XCTAssertEqual(allowed.count, 1)
         XCTAssertEqual(s.sosIncidents[0].chat.count, 1)
+    }
+
+    func testHeartbeatTracksFreeTextCapPerAuthenticatedSenderAndRejectsStaleReports() {
+        var s = ParentState()
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 100), state: &s, now: now)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: otherChildId, role: SosRules.roleChild, sentAt: 100), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [childId, otherChildId])
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, [:], sender: childId, role: SosRules.roleChild, sentAt: 300),
+                                 state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [otherChildId], "absent caps remove only that sender")
+        XCTAssertEqual(s.sosFreeTextHeartbeatAt[childId], 300)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 200), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [otherChildId], "a delayed report cannot resurrect a grant")
+        XCTAssertEqual(s.sosFreeTextHeartbeatAt[childId], 300)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 0), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [otherChildId], "raw zero sentAt must not become a fresh grant")
+        XCTAssertEqual(s.sosFreeTextHeartbeatAt[childId], 300, "invalid time revokes without erasing high-water")
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 200), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [otherChildId], "old reports stay stale after a zero timestamp")
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": []], sender: otherChildId, role: SosRules.roleChild, sentAt: 400),
+                                 state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 300), state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty, "equal timestamps fail closed")
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 500), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [childId])
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 500), state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty, "an equal duplicate cannot preserve a grant")
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: otherChildId, role: SosRules.roleChild, sentAt: 500), state: &s, now: now)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: "  ", role: SosRules.roleChild, sentAt: 600), state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty, "blank identity clears earlier grants")
+        XCTAssertTrue(s.sosFreeTextHeartbeatAt.isEmpty)
+    }
+
+    func testFutureHeartbeatNeverGrantsOrPinsHighWater() {
+        var s = ParentState()
+        let future = now + 60_000
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: future), state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty)
+        XCTAssertNil(s.sosFreeTextHeartbeatAt[childId])
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: 100), state: &s, now: now)
+        XCTAssertEqual(s.sosFreeTextChildIds, [childId])
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, ["caps": [Caps.sos2FreeText]],
+                                         sender: childId, role: SosRules.roleChild, sentAt: future), state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty, "a future report revokes without advancing high-water")
+        XCTAssertEqual(s.sosFreeTextHeartbeatAt[childId], 100)
+        _ = ParentReducer.handle(incoming(WireMessage.heartbeat, [:], sender: childId, role: SosRules.roleChild, sentAt: 200),
+                                 state: &s, now: now)
+        XCTAssertTrue(s.sosFreeTextChildIds.isEmpty)
+        XCTAssertEqual(s.sosFreeTextHeartbeatAt[childId], 200)
+
+        var forged = stateWithIncident(createdBy: childId)
+        forged.sosFreeTextChildIds = [childId]
+        forged.sosFreeTextHeartbeatAt = [childId: future]
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .freeText, text: "future proof",
+                                           messageId: "future-send", now: now, state: forged),
+                     "even a persisted future proof is denied at send")
+        let body: [String: Any] = ["id": "future-receive", "incidentId": incidentId, "kind": "FREE_TEXT",
+                                   "text": "future proof", "atMillis": now]
+        let effects = ParentReducer.handle(incoming(WireMessage.sosChat, body, sender: childId, role: SosRules.roleChild),
+                                           state: &forged, now: now)
+        XCTAssertTrue(effects.isEmpty, "even a persisted future proof is denied at receive")
+    }
+
+    func testFreeTextChildIdsSurvivePersistenceAndLegacyStateFailsClosed() throws {
+        var s = ParentState()
+        s.sosFreeTextChildIds = [childId, otherChildId]
+        s.sosFreeTextHeartbeatAt = [childId: 100, otherChildId: 200]
+        let back = try JSONDecoder().decode(ParentState.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.sosFreeTextChildIds, [childId, otherChildId])
+        XCTAssertEqual(back.sosFreeTextHeartbeatAt, [childId: 100, otherChildId: 200])
+        let legacy = try JSONDecoder().decode(ParentState.self, from: Data("{}".utf8))
+        XCTAssertTrue(legacy.sosFreeTextChildIds.isEmpty)
+        XCTAssertTrue(legacy.sosFreeTextHeartbeatAt.isEmpty)
     }
 
     // MARK: 3. handle-level same-role/direction guards (matrix preserved, local echo untouched)

@@ -9,7 +9,8 @@
       "applied_report",
       "checkin",
       "child_settings",
-      "sos2"
+      "sos2",
+      "sos2_free_text"
     ]
   },
   "incidentId": {
@@ -484,7 +485,7 @@
     "freeTextCap": {
       "gate": "childCaps only: the CHILD's announced sos2_free_text cap enables free text on send and receive; parentCaps alone never enables it",
       "quickReplies": "always allowed, independent of caps",
-      "default": "OFF (sos2_free_text is not in caps.all)",
+      "default": "OFF in 4.0.2; announced by default in new builds (caps.all contains sos2_free_text). Older children that do not announce it remain rejected.",
       "parentCapsOnly_freeText": "rejected",
       "childCaps_freeText": "accepted"
     },

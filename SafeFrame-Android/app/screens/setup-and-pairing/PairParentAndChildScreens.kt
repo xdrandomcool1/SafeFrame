@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.core.sync.ChildPairing
 import com.childsafety.engine.core.sync.FamilySecrets
@@ -79,6 +80,8 @@ import com.childsafety.engine.core.sync.RelayException
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.sync.ParentAccount
+import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.SurfaceCard
@@ -311,12 +314,13 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
 }
 
 /** The parent's phone: where it is in the flow. */
-private enum class ParentStep { SCAN, PIN, CLAIMING, EMOJI, DONE }
+private enum class ParentStep { GOOGLE, SCAN, PIN, CLAIMING, EMOJI, PROFILE, DONE }
 
 /**
- * Parent phone: scan the QR (or paste the link) → type the family PIN set on the child's phone
- * (2.15.0: checked by the relay with a wrong-PIN limit, and again by the child's phone) → show the
- * emoji → wait until the child's phone confirms. This phone then holds the same PIN.
+ * Parent phone: mandatory Google → scan the QR (or paste the link) → type the family PIN set on
+ * the child's phone (checked by the relay with a wrong-PIN limit, and again by the child) → emoji
+ * confirmation → the parent's OWN name → personalized welcome → Limits review → app. This phone
+ * then holds the same PIN; an already completed profile skips the post-pairing onboarding.
  */
 @Composable
 fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
@@ -326,7 +330,14 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCamera = it }
-    var step by remember { mutableStateOf(ParentStep.SCAN) }
+    remember {
+        ParentAccount.load(context)
+        ParentProfile.load(context)
+    }
+    val accountStatus by ParentAccount.status.collectAsStateWithLifecycle()
+    var step by remember {
+        mutableStateOf(if (accountStatus.signedIn) ParentStep.SCAN else ParentStep.GOOGLE)
+    }
     var emoji by remember { mutableStateOf<List<String>?>(null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -350,18 +361,37 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         failure = e; failed = e != null
         scanned?.let { rejected = rejected + it.sid }
         scanned = null; session = null; attemptsLeft = -1; pin = ""; provenPin = null; pinMessage = null
-        step = ParentStep.SCAN
+        step = if (ParentAccount.status.value.signedIn) ParentStep.SCAN else ParentStep.GOOGLE
     }
 
-    LaunchedEffect(Unit) { if (!hasCamera) launcher.launch(Manifest.permission.CAMERA) }
-    // A tapped pairing link counts like a scanned QR code.
+    LaunchedEffect(step) {
+        if (step == ParentStep.SCAN && !hasCamera) launcher.launch(Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(accountStatus.signedIn) {
+        if (accountStatus.signedIn && step == ParentStep.GOOGLE) step = ParentStep.SCAN
+    }
+    // A tapped pairing link counts like a scanned QR code, but is kept while Google is pending.
     val linked by PendingInvite.flow.collectAsState()
-    LaunchedEffect(linked) {
-        linked?.let { PendingInvite.value = null; if (scanned == null && step == ParentStep.SCAN && it.sid !in rejected) scanned = it }
+    LaunchedEffect(linked, step, scanned) {
+        val invite = linked ?: return@LaunchedEffect
+        if (step != ParentStep.SCAN) return@LaunchedEffect
+        when (pendingInviteDecision(step == ParentStep.SCAN, scanned?.sid, rejected, invite.sid)) {
+            PendingInviteDecision.KEEP -> Unit
+            PendingInviteDecision.CLEAR -> PendingInvite.value = null
+            PendingInviteDecision.ACCEPT -> {
+                PendingInvite.value = null
+                scanned = invite
+            }
+        }
     }
     // Scanned: check the code and fetch the child's PIN parameters, then ask for the PIN.
     LaunchedEffect(scanned) {
         val invite = scanned ?: return@LaunchedEffect
+        if (!accountStatus.signedIn) {
+            scanned = null
+            step = ParentStep.GOOGLE
+            return@LaunchedEffect
+        }
         // 3.7.7: without a configured relay this used to spin forever after the scan.
         val api = FamilySync.api ?: run { fail(NoServer()); return@LaunchedEffect }
         failed = false
@@ -376,6 +406,10 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     // Paired: wait for the child's phone to confirm the emoji.
     LaunchedEffect(step) {
         if (step != ParentStep.EMOJI) return@LaunchedEffect
+        if (!accountStatus.signedIn) {
+            step = ParentStep.GOOGLE
+            return@LaunchedEffect
+        }
         val p = session ?: return@LaunchedEffect
         while (true) {
             delay(2000)
@@ -383,23 +417,29 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             val err = r.exceptionOrNull()
             if (err is RelayException && (err.status == 404 || err.status == 410)) { fail(err); return@LaunchedEffect }
             val secrets: FamilySecrets = r.getOrNull() ?: continue
-            val typed = provenPin.orEmpty()
-            provenPin = null
-            FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
-            withContext(Dispatchers.IO) {
-                // This phone takes the family PIN it just proved (unless it already holds it).
-                runCatching {
-                    val vault = com.childsafety.engine.security.ParentalSecurityManager(context.applicationContext)
-                    if (typed.isNotEmpty() && !vault.matchesQuietly(typed)) vault.setPin(typed)
+            // Once finish() returns a family, every local/wire finalization step must complete even
+            // when addChild() flips FamilySync.paired and AppRoot removes this composable. Changing
+            // step first (or using a cancellable IO block here) used to cancel PinSync/limits midway.
+            runPairingFinalization {
+                val typed = provenPin.orEmpty()
+                provenPin = null
+                FamilyStore.update { it.copy(role = DeviceRole.PARENT) }
+                withContext(Dispatchers.IO) {
+                    // This phone takes the family PIN it just proved (unless it already holds it).
+                    runCatching {
+                        val vault = com.childsafety.engine.security.ParentalSecurityManager(context.applicationContext)
+                        if (typed.isNotEmpty() && !vault.matchesQuietly(typed)) vault.setPin(typed)
+                    }
                 }
+                // 2.18.0: the first child exactly as before; another one gets its own slot and is selected.
+                com.childsafety.engine.sync.ParentHousehold.addChild(context, secrets)
+                com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
+                // The child's name goes across; the PIN record keeps both phones in step later.
+                withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
+                com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)
+                // Publish PROFILE/DONE only after PIN and limits synchronization has finished.
+                step = if (ParentProfile.state.value.completed) ParentStep.DONE else ParentStep.PROFILE
             }
-            step = ParentStep.DONE
-            // 2.18.0: the first child exactly as before; another one gets its own slot and is selected.
-            com.childsafety.engine.sync.ParentHousehold.addChild(context, secrets)
-            com.childsafety.engine.sync.ParentSyncService.startIfNeeded(context)
-            // The child's name goes across; the PIN record keeps both phones in step later.
-            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
-            com.childsafety.engine.sync.FamilyActions.updateLimits(FamilyStore.state.value.limits)
             return@LaunchedEffect
         }
     }
@@ -407,18 +447,26 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
     LaunchedEffect(step) {
         when (step) {
             ParentStep.EMOJI -> haptics.tick()
-            ParentStep.DONE -> haptics.success()
+            ParentStep.PROFILE, ParentStep.DONE -> haptics.success()
             else -> Unit
         }
     }
     LaunchedEffect(failed) { if (failed) haptics.reject() }
     fun accept(text: String): Boolean {
+        if (!accountStatus.signedIn) {
+            step = ParentStep.GOOGLE
+            return false
+        }
         val invite = PairingInvite.parse(text.trim()) ?: return false
         if (scanned == null && step == ParentStep.SCAN && invite.sid !in rejected) scanned = invite
         return true
     }
 
     fun submitPin(value: String) {
+        if (!accountStatus.signedIn) {
+            step = ParentStep.GOOGLE
+            return
+        }
         val invite = scanned ?: return
         val p = session ?: return
         step = ParentStep.CLAIMING
@@ -447,8 +495,15 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         }
     }
 
+    if (step == ParentStep.PROFILE) {
+        ParentProfileOnboarding(onComplete = onClose)
+        return
+    }
+
     PairingFrame(onClose, closable) {
         when (step) {
+            ParentStep.GOOGLE -> ParentGoogleSignInCard(onSignedIn = { step = ParentStep.SCAN })
+            ParentStep.PROFILE -> Unit // handled above, outside the QR pairing frame
             ParentStep.DONE -> Done(onClose)
             ParentStep.EMOJI -> {
                 Title(stringResource(R.string.pairing_compare_parent))

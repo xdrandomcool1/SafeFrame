@@ -76,8 +76,8 @@ import com.childsafety.engine.ui.theme.SfPalette
  *   shown as an honest failure, never fabricated as success;
  * - the latest unexpired parent location share per parent with timestamp and accuracy, no history;
  *   a resolved incident shows none (resolve stops location);
- * - the incident-scoped chat plus the child's quick replies; free text only when the default-false
- *   `sos2_free_text` capability was explicitly announced ([Sos2ChildFormat.freeTextAllowed]).
+ * - the incident-scoped chat plus quick replies and free text when this build announces
+ *   `sos2_free_text` ([Sos2ChildFormat.freeTextAllowed]); older builds stay blocked.
  *
  * Honesty rules: a parent without a cleaned alias is shown as "no name", never a fabricated one;
  * an expired share says it expired instead of lingering; when the phone is not paired the surface
@@ -116,7 +116,10 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
     }
 
     val focus = Sos2ChildFormat.focusIncident(state.sosIncidents, now) ?: return
-    val view = Sos2ChildFormat.view(focus, now, state.parentCaps, state.childCaps, ownDeviceId)
+    val view = Sos2ChildFormat.view(
+        focus, now, state.parentCaps, state.childCaps, ownDeviceId, state.role, state.sosFreeTextChildIds,
+        state.sosFreeTextHeartbeatAt
+    )
 
     val unknownName = stringResource(R.string.sos2_child_unknown_parent)
     val displayName: (String?) -> String = { it ?: unknownName }
@@ -130,7 +133,7 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
         }
     }
     var confirmResolve by rememberSaveable { mutableStateOf(false) }
-    var freeText by rememberSaveable { mutableStateOf("") }
+    var freeText by rememberSaveable(view.incidentId) { mutableStateOf("") }
     // Primary-claim acceptance: the claim being confirmed, and an honest failure note when the
     // fail-closed API refuses (role / own incident / active / PENDING re-check).
     var acceptTarget by remember { mutableStateOf<Sos2ClaimRow?>(null) }
@@ -271,7 +274,7 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
                         )
                     }
                 }
-                // Free text only behind the default-false capability; the send API re-checks it.
+                // Free text only behind the child capability; the send API re-checks it.
                 if (view.freeTextAllowed) {
                     RowDivider()
                     Row(

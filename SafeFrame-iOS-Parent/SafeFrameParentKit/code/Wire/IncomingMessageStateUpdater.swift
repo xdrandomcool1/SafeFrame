@@ -149,7 +149,10 @@ public enum ParentReducer {
             if let u = b.bool("usageAccess") { s.childUsageAccess = u }
             // 1.3.0: what the child applied and runs. While this phone's own edit is pending its
             // values stay; afterwards the child's report wins (Android FamilyActions.applyChildReport).
-            applyChildReport(b, state: &s)
+            // Telemetry uses the clamped sentAt above; authorization must see the RAW timestamp so
+            // a missing/zero value can never be turned into a fresh grant.
+            applyChildReport(b, state: &s, senderId: incoming.sender,
+                             reportedAt: incoming.message.sentAt, receivedAt: now)
             let limitsPending = s.childApplied.map { $0.limits < s.sent.limits } ?? false
             let limitsPauseActive = s.protectionPauseActive
             let name = cleanChildName(b.string("childName") ?? "")
@@ -244,14 +247,26 @@ public enum ParentReducer {
             // too, so the case is self-guarding.
             guard incoming.senderRole == SosRules.roleChild || incoming.senderRole == SosRules.roleParent
             else { return [] }
-            let freeTextAllowed = s.childCaps.contains(Caps.sos2FreeText)
-            guard let msg = SosRules.parseChat(id: b.string("id"), incidentId: b.string("incidentId"),
+            let requestedIncidentId = b.string("incidentId")
+            let creator = s.sosIncidents.first(where: { $0.incident.id == requestedIncidentId })?.incident.createdBy
+            // The capability belongs to the incident creator, not to whichever child heartbeat
+            // happened to arrive last. Quick replies remain independent of this gate.
+            let freeTextAllowed = creator.map {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                s.sosFreeTextChildIds.contains($0) && (s.sosFreeTextHeartbeatAt[$0] ?? 0) > 0 &&
+                (s.sosFreeTextHeartbeatAt[$0] ?? 0) <= now
+            } ?? false
+            guard let msg = SosRules.parseChat(id: b.string("id"), incidentId: requestedIncidentId,
                                                 senderId: incoming.sender, alias: b.string("alias"),
                                                 kind: b.string("kind"), text: b.string("text"),
                                                 atMillis: b.int64("atMillis") ?? 0, now: now,
                                                 freeTextAllowed: freeTextAllowed)
             else { return [] }
             guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == msg.incidentId })
+            else { return [] }
+            // A child may chat only into its own incident, exactly like Android and sos_resolve.
+            guard incoming.senderRole != SosRules.roleChild ||
+                  s.sosIncidents[idx].incident.createdBy == incoming.sender
             else { return [] }
             guard let next = SosRules.applyChat(s.sosIncidents[idx].chat, msg,
                                                  incidentActive: s.sosIncidents[idx].incident.isActive)
@@ -277,12 +292,38 @@ public enum ParentReducer {
         }
     }
 
-    /// The heartbeat's report (caps, applied revisions, running values, device status). A heartbeat
-    /// without `caps` (child older than 2.17.0) leaves everything as it was and `childApplied` nil,
-    /// so the screens say "cannot be confirmed", never "applied".
-    public static func applyChildReport(_ b: JSONBody, state s: inout ParentState) {
-        guard let capsRaw = b.array("caps") else { return }
-        s.childCaps = Set(capsRaw.compactMap { $0 as? String }.filter { !$0.isEmpty }.prefix(32))
+    /// The heartbeat's report (caps, applied revisions, running values, device status). Free-text
+    /// authorization uses the authenticated sender and its high-water `reportedAt`: stale reports
+    /// cannot resurrect a grant, equal timestamps revoke fail-closed, and absent/capless newer
+    /// reports remove only that sender. Other telemetry keeps its optional-field semantics.
+    public static func applyChildReport(_ b: JSONBody, state s: inout ParentState,
+                                        senderId: String, reportedAt: Int64, receivedAt: Int64) {
+        let capsRaw = b.array("caps")
+        let caps = Set(capsRaw?.compactMap { $0 as? String }.filter { !$0.isEmpty }.prefix(32) ?? [])
+        let previousAt = s.sosFreeTextHeartbeatAt[senderId]
+        if senderId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            s.sosFreeTextChildIds.removeAll()
+            s.sosFreeTextHeartbeatAt.removeAll()
+        } else if reportedAt <= 0 {
+            // Revoke only the grant; keep the high-water mark so an older delayed report cannot
+            // become "new" again after this invalid timestamp.
+            s.sosFreeTextChildIds.remove(senderId)
+        } else if reportedAt > receivedAt {
+            // Future-dated authorization is invalid: revoke without advancing high-water.
+            s.sosFreeTextChildIds.remove(senderId)
+        } else if let previousAt, reportedAt < previousAt {
+            // Delayed report: no authorization change.
+        } else if let previousAt, previousAt == reportedAt {
+            // Equal/conflicting report: fail closed.
+            s.sosFreeTextChildIds.remove(senderId)
+            s.sosFreeTextHeartbeatAt[senderId] = reportedAt
+        } else {
+            if caps.contains(Caps.sos2FreeText) { s.sosFreeTextChildIds.insert(senderId) }
+            else { s.sosFreeTextChildIds.remove(senderId) }
+            s.sosFreeTextHeartbeatAt[senderId] = reportedAt
+        }
+        guard capsRaw != nil else { return }
+        s.childCaps = caps
         if let a = b.object("applied") {
             s.childApplied = AppliedRevisions(limits: max(a.int64("limits") ?? 0, 0), protection: max(a.int64("protection") ?? 0, 0),
                                               settings: max(a.int64("settings") ?? 0, 0))
@@ -455,11 +496,10 @@ public enum ParentReducer {
     }
 
     /// Parent phone: sends an incident chat message (quick reply, or free text when allowed).
-    /// 4.0.2 hardening (defense in depth): the free-text gate is enforced HERE in the reducer,
-    /// not only by the app layer. The single source is `state.childCaps` — the caps the CHILD's
-    /// heartbeat announced — exactly like the receive gate in `handle`. No parent-side capability
-    /// can enable free text (parent_hello carries no caps and no parentCaps state exists); quick
-    /// replies always work and free text stays default OFF.
+    /// The free-text gate is enforced HERE in the reducer, not only by the app layer. The single
+    /// source is `sosFreeTextChildIds`: the authenticated incident creator's latest heartbeat cap,
+    /// exactly like the receive gate in `handle`. Parent-side or another child's capability never
+    /// enables free text; quick replies always work, and older/unknown children remain blocked.
     public static func sosChat(incidentId: String, kind: SosChatKind, text: String, alias: String? = nil,
                                messageId: String, now: Int64, state s: ParentState) -> Outgoing? {
         let clean: String
@@ -468,7 +508,13 @@ public enum ParentReducer {
             guard let q = SosQuickReply.fromWire(text) else { return nil }
             clean = q.rawValue
         case .freeText:
-            guard s.childCaps.contains(Caps.sos2FreeText) else { return nil } // childCaps only
+            guard let incident = s.sosIncidents.first(where: { $0.incident.id == incidentId }),
+                  incident.incident.isActive,
+                  !incident.incident.createdBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  s.sosFreeTextChildIds.contains(incident.incident.createdBy),
+                  (s.sosFreeTextHeartbeatAt[incident.incident.createdBy] ?? 0) > 0,
+                  (s.sosFreeTextHeartbeatAt[incident.incident.createdBy] ?? 0) <= now
+            else { return nil }
             guard let t = SosRules.cleanFreeText(text) else { return nil }
             clean = t
         }

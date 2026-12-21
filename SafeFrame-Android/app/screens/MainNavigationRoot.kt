@@ -18,10 +18,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,8 @@ import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.FamilySync
+import com.childsafety.engine.sync.ParentAccount
+import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.child.ChildTodayScreen
 import com.childsafety.engine.ui.child.TransparencyScreen
 import com.childsafety.engine.ui.components.EaseOutExpo
@@ -42,6 +46,7 @@ import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.onboarding.OnboardingFlow
 import com.childsafety.engine.ui.pairing.ChildPairingScreen
 import com.childsafety.engine.ui.pairing.ParentPairingScreen
+import com.childsafety.engine.ui.pairing.ParentAccessGate
 import com.childsafety.engine.ui.pairing.PendingInvite
 import com.childsafety.engine.ui.parent.ChildAdminScreen
 import com.childsafety.engine.ui.parent.LocationScreen
@@ -124,6 +129,22 @@ fun AppRoot(actions: AppActions) {
         if (state.role == DeviceRole.PARENT) ParentPairingScreen(onClose = {}, closable = false)
         else ChildPairingScreen(actions, onClose = {}, closable = false)
         return
+    }
+
+    // 4.0.6: every real parent phone completes Google + profile onboarding. New pairings were
+    // handled above; an existing parent keeps the family and never has to scan the QR again.
+    if (state.role == DeviceRole.PARENT && !DemoMode.active) {
+        val context = LocalContext.current
+        remember {
+            ParentAccount.load(context)
+            ParentProfile.load(context)
+        }
+        val account by ParentAccount.status.collectAsStateWithLifecycle()
+        val profile by ParentProfile.state.collectAsStateWithLifecycle()
+        if (!account.signedIn || !profile.completed) {
+            ParentAccessGate(actions)
+            return
+        }
     }
 
     // On the child's phone the parent view sits behind the PIN and locks again on leaving the app.

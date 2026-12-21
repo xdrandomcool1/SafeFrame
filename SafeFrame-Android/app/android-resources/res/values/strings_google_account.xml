@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Google account backup/restore — parent-only, optional.
-  This is NOT a SafeFrame account and NOT a child account.
+  Google account backup/restore — parent-only. Sign-in is mandatory for the parent app;
+  backup is a separate optional choice. This is NOT a SafeFrame account and NOT a child account.
   It lets a parent restore the family keys on a new phone.
   Kept in a dedicated file to avoid conflicts with the general strings.xml.
 -->
 <resources>
     <!-- Settings → Account section header and explainer -->
     <string name="google_account_header">Mentés Google-fiókkal</string>
-    <string name="google_account_badges">Nem kötelező · Csak szülői telefonon</string>
-    <string name="google_account_explainer">A SafeFrame Google-fiók nélkül is működik. Ha bekapcsolod, egy új telefonon ezzel a Google-fiókkal és egy visszaállító kóddal visszakapod a családot – újrapárosítás nélkül. Ez nem SafeFrame-fiók és nem a gyerek fiókja. A szerver csak titkosított mentést lát, a kódot nem.</string>
+    <string name="google_account_badges">Kötelező szülői belépés · A mentés választható</string>
+    <string name="google_account_explainer">A szülői apphoz Google-bejelentkezés kell; a gyerek telefonján nincs ilyen lépés. A mentést külön kapcsolhatod be: egy új telefonon ezzel a Google-fiókkal és egy visszaállító kóddal visszakapod a családot – újrapárosítás nélkül. Ez nem SafeFrame-fiók és nem a gyerek fiókja. A szerver csak titkosított mentést lát, a kódot nem.</string>
 
     <!-- Sign-in row (not yet signed in) -->
-    <string name="google_sign_in_title">Bekapcsolás Google-fiókkal</string>
+    <string name="google_sign_in_title">Belépés Google-lel</string>
     <string name="google_sign_in_cta">Folytatás Google-fiókkal</string>
-    <string name="google_sign_in_sub">Megnyílik a Google fiókválasztója. Utána kapsz egy kódot, amit fel kell írnod.</string>
+    <string name="google_sign_in_sub">A szülői app használatához kötelező. A mentést utána külön kapcsolhatod be.</string>
 
-    <!-- Signed-in state -->
+    <!-- Signed-in state; backupAt distinguishes sign-in-only from an actual backup. -->
+    <string name="google_backup_enable">Mentés bekapcsolása</string>
+    <string name="google_backup_off_sub">A Google-belépés megvan, de még nincs visszaállító mentés.</string>
     <string name="google_backup_on">Mentés bekapcsolva</string>
     <string name="google_new_code">Új visszaállító kód</string>
     <string name="google_sign_out">Kilépés és mentés törlése</string>

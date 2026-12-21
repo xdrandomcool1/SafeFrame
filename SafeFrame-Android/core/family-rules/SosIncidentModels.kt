@@ -11,7 +11,7 @@ package com.childsafety.engine.family
  * - `sos_primary`   parent → family: claim or explicit handoff/accept of the primary responder role
  * - `sos_location`  parent → child: one parent's position for an active incident, opt-in, expiring
  * - `sos_chat`      both directions, incident-scoped: fixed quick replies first; free text only
- *                   behind the default-false `sos2_free_text` capability, cleaned, max 280 chars
+ *                   behind the `sos2_free_text` capability (announced by new builds), cleaned, max 280 chars
  * - `sos_resolve`   child → family: the incident is over; stops location/chat acceptance and erases the chat
  *
  * Mirrored by SafeFrameParentKit `SosIncidentModels.swift`; shared vectors in
@@ -168,7 +168,7 @@ object SosRules {
     /** A cleaned display alias: trimmed, single spaces, no control chars, at most 30 chars; blank → null. */
     const val MAX_ALIAS_CHARS = 30
 
-    /** Free-text chat message limit (capability-gated, default off). */
+    /** Free-text chat message limit (capability-gated; older children without the cap stay blocked). */
     const val MAX_FREE_TEXT_CHARS = 280
 
     /** Incidents kept after resolution before they are forgotten (short, never indefinite). */

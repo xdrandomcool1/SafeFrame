@@ -170,13 +170,44 @@ class SyncEngine(
         return header.id
     }
 
+    /**
+     * 4.0.7: the relay answered `unknown_device` (401: this phone's identity is gone there, e.g.
+     * after "Minden adat törlése" on another install) or `not_member` (403: the parent removed this
+     * phone from the family). Neither heals by retrying, so the engine stops calling the relay for
+     * this family until [accessBlockedUntil] (1 min, doubling to 6 h) instead of every 5–15 s
+     * (66 such calls in one hour on 2026-12-20). The code is kept for the UI; null = no problem.
+     */
+    @Volatile var accessLost: String? = null
+        private set
+    @Volatile var accessBlockedUntil: Long = 0L
+        private set
+    private var accessStrikes = 0
+
+    /** True while [accessLost] holds this family back. */
+    fun accessBlocked(now: Long = clock()): Boolean = accessLost != null && now < accessBlockedUntil
+
+    private fun noteAccess(e: RelayException) {
+        if (!isAccessLoss(e)) return
+        accessStrikes = (accessStrikes + 1).coerceAtMost(30)
+        accessLost = e.code
+        accessBlockedUntil = clock() + accessBackoffMs(accessStrikes)
+    }
+
+    private fun accessOk() {
+        accessStrikes = 0
+        accessLost = null
+        accessBlockedUntil = 0L
+    }
+
     /** Returns how many envelopes are still queued. */
     @Synchronized
     fun flush(): Int {
         val now = clock()
+        if (accessBlocked(now)) return outbox.load().size
         val remaining = mutableListOf<OutboxItem>()
         for (item in outbox.load()) {
-            if (item.nextAttemptAt > now) {
+            // 4.0.7: once the relay said this phone is gone, keep the rest for a re-added phone.
+            if (item.nextAttemptAt > now || accessBlocked(now)) {
                 remaining += item
                 continue
             }
@@ -184,7 +215,12 @@ class SyncEngine(
                 api.postEnvelope(item.envelope) // 201, or 200 {duplicate} after a lost reply
                 true
             } catch (e: RelayException) {
-                // Other 4xx can never succeed (left the family, malformed): drop instead of looping.
+                if (isAccessLoss(e)) {
+                    noteAccess(e)
+                    remaining += item
+                    continue
+                }
+                // Other 4xx can never succeed (malformed, too large): drop instead of looping.
                 e.status in 400..499 && e.status != 401 && e.status != 429
             } catch (e: IOException) {
                 false
@@ -212,7 +248,15 @@ class SyncEngine(
     @Synchronized
     fun pull(handle: (Incoming) -> Unit): Int {
         val s = secrets() ?: return 0
-        val membersJson = api.family(s.familyId).getJSONArray("members")
+        if (accessBlocked()) throw RelayException(if (accessLost == "not_member") 403 else 401, accessLost ?: "")
+        val family = try {
+            api.family(s.familyId)
+        } catch (e: RelayException) {
+            noteAccess(e)
+            throw e
+        }
+        accessOk()
+        val membersJson = family.getJSONArray("members")
         val members = (0 until membersJson.length()).map { membersJson.getJSONObject(it).getString("deviceId") }.toSet()
         // 4.0: deviceId → role, so handlers can enforce sender-role rules (SOS 2.0 fails closed
         // on a null role; legacy types keep working for compatibility with older relays).
@@ -250,12 +294,30 @@ class SyncEngine(
         }
         state.setSeenIds(seen.toList().takeLast(MAX_SEEN).toSet())
         state.setCursor(cursor)
-        if (cursor > 0) api.ack(s.familyId, cursor)
+        // 4.0.7: ack only a cursor the relay has not heard yet. Acking the same cursor after every
+        // empty poll was a third of all sync calls (7 146 of ~21 600 in two days).
+        if (cursor > 0 && cursor > ackedCursor) {
+            api.ack(s.familyId, cursor)
+            ackedCursor = cursor
+        }
         return delivered
     }
 
+    /** The last cursor the relay confirmed; -1 = none this process (the first round acks once). */
+    @Volatile private var ackedCursor = -1L
+
     companion object {
         const val MAX_BACKOFF_MS = 5 * 60_000L
+        /** 4.0.7: the longest pause after `unknown_device` / `not_member`. */
+        const val MAX_ACCESS_BACKOFF_MS = 6 * 3600_000L
+
+        /** 4.0.7: answers that mean this phone is no longer on the relay or in the family. */
+        fun isAccessLoss(e: RelayException): Boolean =
+            (e.status == 401 && e.code == "unknown_device") || (e.status == 403 && e.code == "not_member")
+
+        /** 1 min, 2 min, 4 min … capped at 6 h. */
+        fun accessBackoffMs(strikes: Int): Long =
+            min(MAX_ACCESS_BACKOFF_MS, 60_000L shl (strikes - 1).coerceIn(0, 20))
         private const val PAGE = 100
         private const val MAX_SEEN = 2000
     }

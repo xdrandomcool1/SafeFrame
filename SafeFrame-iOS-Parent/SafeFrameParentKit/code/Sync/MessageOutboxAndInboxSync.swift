@@ -129,6 +129,8 @@ public actor SyncEngine {
     /// Children in this family at the last pull, -1 before the first. A family paired before iOS
     /// parent 1.5.0 / Android 2.18.0 can hold two children: the app warns about it.
     public private(set) var childMembers = -1
+    /// The last cursor the relay confirmed; -1 = none since launch (the first pull acks once).
+    private var ackedCursor: Int64 = -1
 
     public init(api: RelayClient, secrets: @escaping @Sendable () -> FamilySecrets?, store: SyncStore,
                 clock: @escaping @Sendable () -> Int64 = { Date().millis }) {
@@ -226,7 +228,12 @@ public actor SyncEngine {
         state.seenIds = Array(seen.suffix(Self.maxSeen))
         state.cursor = cursor
         store.save(state)
-        if cursor > 0 { try await api.ack(familyId: s.familyId, cursor: cursor) }
+        // 4.0.6 (iOS): ack only a cursor the relay has not heard yet; acking the same cursor after
+        // every empty poll was a third of all sync calls on the relay (2026-12-19/21).
+        if cursor > 0, cursor > ackedCursor {
+            try await api.ack(familyId: s.familyId, cursor: cursor)
+            ackedCursor = cursor
+        }
         return delivered
     }
 }

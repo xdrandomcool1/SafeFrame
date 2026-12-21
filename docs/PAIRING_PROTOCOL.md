@@ -254,7 +254,11 @@ SAS emoji list (index 0–63):
 - `DELETE /devices/:id` (the device itself) erases the device row, push token, nonces, its
   membership, its unacked mailbox rows and, if it was the last member, the family.
 
-## Restore with Google (optional)
+## Parent Google sign-in and optional restore
+
+Android 4.0.6 and iOS parent 4.0.5 require Google sign-in in the real parent app; the child never
+signs in. This is an app-level onboarding gate, not a relay pairing requirement. Backup and restore
+remain optional and separate from sign-in.
 
 A parent phone can keep a code-locked copy of the family key on the relay
 (`core/crypto-and-sync/EncryptedFamilyKeyBackup.kt`, SafeFrameParentKit `SafeFrameParentKit/code/Crypto/EncryptedFamilyKeyBackup.swift` (iOS parent 1.5.0), vectors in
@@ -397,8 +401,9 @@ relay sees nothing new and needs no change). Shared vectors: `docs/test-vectors/
 `core/family-rules/SosIncidentModels.kt` and SafeFrameParentKit `SosIncidentModels.swift`.
 
 **Capabilities.** `parent_hello` / heartbeat `caps` announce `sos2` (understands the SOS 2.0 wire
-types) and `sos2_free_text` (accepts free-text chat; default **false** — quick replies always work
-with `sos2` alone).
+types) and `sos2_free_text` (accepts free-text chat). Android 4.0.6 and iOS parent 4.0.5 announce
+the free-text cap by default; quick replies always work with `sos2` alone. An older child that does
+not announce the cap remains rejected.
 
 **Wire types** (all E2E-encrypted, sender device id from the authenticated envelope, never a body
 field):
@@ -462,9 +467,18 @@ parent surfaces never render another parent's precise fix; the child is the loca
 **Chat.** Incident-scoped, E2E-encrypted. Fixed quick replies first (`ON_MY_WAY`, `CALLING_YOU`,
 `STAY_CALM`, `HELP_COMING`, `OK_SEEN`); an unknown quick-reply wire name is rejected. Free text
 (max 280 chars, cleaned: one line, single spaces, no control chars) is accepted **only** when the
-**child** announced `sos2_free_text` in its heartbeat caps — a parent's announcement alone never
-enables it, on send or receive (4.0.2; default false). At most 100 messages per incident. No
-lockscreen preview. Resolve stops chat acceptance.
+**incident creator child** announced `sos2_free_text` — a parent's announcement, family-wide
+`childCaps`, or another child's cap never enables it, on send or receive. A child evaluates its own
+`Caps.ALL` and its authenticated local id must equal `createdBy`. A parent persists local derived
+`sosFreeTextChildIds` plus `sosFreeTextHeartbeatAt` high-water timestamps: each authenticated child's
+newest raw heartbeat adds/removes only that device id, including absent/capless `caps`. The gate needs
+both set membership and a positive timestamp not later than the receive time. Future-dated reports
+never grant or advance high-water, and persisted future proofs are denied. Stale reports cannot
+resurrect a grant; equal timestamps revoke fail-closed; raw zero/negative `sentAt` revokes without
+becoming `now` or erasing high-water.
+This is mirrored local state in SafeFrameParentKit, not a new wire field. Free text also requires an
+active incident. New builds announce the cap by default; older/unknown children stay blocked. At most
+100 messages per incident. No lockscreen preview. Resolve stops chat.
 
 **Resolve.** The child that **created** the incident marks it `RESOLVED` (idempotent): the receiver
 requires `incident.createdBy == ` the authenticated envelope sender, exactly like
@@ -482,7 +496,8 @@ id. A timestamp more than 5 minutes ahead of the receiver's clock is clamped to 
 
 **Mixed versions.** An older parent app ignores every `sos_*` type and still shows the legacy SOS
 `signal`. A newer parent with an older child sees the legacy signal only. Both new: the full
-shared-incident flow works; free text only when the **child** announced `sos2_free_text` (4.0.2).
+shared-incident flow works; free text only when the **child** announced `sos2_free_text`. New
+builds announce it by default; an older child without the announcement keeps free text disabled.
 
 **4.0.2 receiver guards (no wire-body change).** `sos_incident` is adopted by **parent** receivers
 only — a second child in a legacy shared-key family must not adopt another child's incident; the

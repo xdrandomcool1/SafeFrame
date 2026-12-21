@@ -60,8 +60,11 @@ docs/test-vectors/sos2.json.
   - Only this iPhone's own parent→child share is shown. Other parents' precise fixes are never
     rendered on the parent surface; the child receives those shares.
 - **Chat**: message bubbles (mine right/terra, others left/forest); quick-reply chips
-  (ON_MY_WAY, CALLING_YOU, STAY_CALM, HELP_COMING, OK_SEEN); free text field only when the
-  child announced `Caps.sos2FreeText` (`sos2_free_text`, default false).
+  (ON_MY_WAY, CALLING_YOU, STAY_CALM, HELP_COMING, OK_SEEN); free text field only for an active
+  incident whose creator is in `sosFreeTextChildIds` with positive, non-future `sosFreeTextHeartbeatAt` proof.
+  iOS parent 4.0.5 announces the cap by default, but family-wide `childCaps`, another child's cap,
+  a timestamp-less/future grant, or an older/unknown child never authorizes it. Raw zero/stale/equal/
+  future reports cannot resurrect a grant. Drafts are keyed by incident id.
 - **Resolved**: read-only summary (responses, primary, message count); no input controls.
 
 ### Notifications (`Notifier`)
@@ -96,7 +99,12 @@ docs/test-vectors/sos2.json.
 - Location sharing: ACTIVE incidents only, expiring, latest-only, no history, stopped on
   resolve/opt-out; foreground-only limitation labelled in the UI. Parent screens show only their
   own share, never another parent's precise coordinates.
-- Free text chat disabled unless the child's heartbeat announced `sos2_free_text`.
+- Free text chat disabled unless the active incident creator's authenticated newest heartbeat announced
+  `sos2_free_text` with positive high-water proof; new child builds announce it by default, while
+  older/unknown children, other children's caps and timestamp-less grants remain blocked. Raw
+  nonpositive timestamps never become `now`; future-dated reports never grant or advance high-water,
+  and persisted future proofs are denied. Stale reports cannot resurrect a grant, equal timestamps
+  revoke fail-closed, and absent/capless newer heartbeats remove only that sender.
 - No chat content, no location coordinates in any notification body.
 - Competing primary claims never silently overwritten — only the child's explicit
   `sos_primary_accept` resolves the conflict (4.0 hardening: parents cannot hand off/take over).
@@ -114,12 +122,12 @@ docs/test-vectors/sos2.json.
 
 ## Tests actually run
 
-- `SafeFrameParentKit`: **212/212 Swift tests passed** on the rebased tree.
+- `SafeFrameParentKit`: **234/234 Swift tests passed** on the final review-fix tree.
 - `SosAlertDedupe.swift`: a standalone Swift harness passed **21/21 checks**, covering both dual-send
   arrival orders, pre-batch and batch-local dedupe, and genuine repeat presses.
 - Full app + widget extension: `xcodegen generate` followed by an unsigned **iOS Simulator Debug
-  build succeeded** with Xcode 27.3. This caught and fixed one app-layer integration error
-  (`SosStatusHeader` now reads `inc.createdBy`). Log: `/tmp/safeframe-4.0-ios-app-build.log`.
+  build succeeded** with Xcode 27.3, with zero warning/error diagnostics on the final review-fix tree.
+  Log: `/tmp/safeframe-final3-ios-build.log`.
 - Changed app files also passed `swiftc -parse` syntax verification.
 
 `Tests/Sos2UiTests.swift` contains `Sos2LabelTests`, `Sos2NotificationDedupTests`,
@@ -139,9 +147,12 @@ coordinator/owner decision; the successful app build is not a substitute for run
 2. **Late-fix guard**: `handleLocation` now checks `sharingIncidentId != nil` before delivering
    a fix, so a fix arriving after opt-out (`stopSharing`) or incident resolve
    (`incidentResolved`) is discarded.
-3. **Free-text capability gate**: `AppModel.sosSendChat` now checks
-   `state.childCaps.contains(Caps.sos2FreeText)` before sending `.freeText` — the capability is
-   enforced on the send path, not just by hiding the UI button. Quick replies are never blocked.
+3. **Free-text capability gate**: `AppModel.sosSendChat` and `ParentReducer.sosChat` require an active
+   incident, the creator's authenticated device in `sosFreeTextChildIds`, and positive
+   `sosFreeTextHeartbeatAt` proof before sending `.freeText`. Send/receive use raw heartbeat timestamps:
+   stale/equal/zero/future reports cannot resurrect a grant, and future proofs are denied. Family-wide
+   `childCaps` is not authority. Quick
+   replies are never blocked; child senders are limited to their own incident.
 4. **UI honesty**: location sharing labels now say "Egyszeri helyzet · csak előtérben"
    (one-shot fix, foreground only), "nem frissül magától" (does not refresh itself), and the
    share button reads "Egyszeri helyzet megosztása". The implementation is one-shot per tap;

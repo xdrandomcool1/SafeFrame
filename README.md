@@ -1,11 +1,11 @@
 # SafeFrame
 
-**Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utáána.**
+**Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.0.2-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2)
-[![Android](https://img.shields.io/badge/Android-4.0.2%20%2F%20109-3DDC84.svg?style=flat)](#aktuális-verziók-és-letöltés)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.0.7-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.7)
+[![Android](https://img.shields.io/badge/Android-4.0.7%20%2F%20114-3DDC84.svg?style=flat)](#aktuális-verziók-és-letöltés)
 [![iOS](https://img.shields.io/badge/iPhone%20szülő-4.0.2%20%2F%2020-007AFF.svg?style=flat)](#aktuális-verziók-és-letöltés)
-[![Ellenőrzések](https://img.shields.io/badge/Tesztek%20%2B%20route%20check-1387-brightgreen.svg?style=flat)](#ellenőrzési-mátrix)
+[![Tesztek](https://img.shields.io/badge/Tesztek%204.0.7-1483-brightgreen.svg?style=flat)](#a-407-számokban)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem-és-biztonság)
 [![Natív motor](https://img.shields.io/badge/Natív%20motor-Rust-B7410E.svg?style=flat)](#natív-rust-motor-és-korábbi-mikrobenchmark)
 
@@ -15,23 +15,23 @@ A szülői felület **Androidon és iPhone-on is ugyanazt a három fület** hasz
 
 > **Adatvédelmi alapelv:** a képernyő képe és a billentyűzet által elemzett begépelt szöveg helyben marad. A szülő a billentyűzetes kockázatoknál csak kategóriát, időpontot és súlyosságot kap. A családi kérések, beállítások és jelzések végponttól végpontig titkosítva utaznak; a helymegosztás külön, explicit funkció.
 
-## A 4.0.2 számokban
+## A 4.0.7 számokban
 
 | Mutató | Érték |
 |---|---:|
-| Egységes szülői navigáció Androidon és iOS-en | **3 fül** |
-| Android / Wear OS / iOS build | **109 / 1109 / 20** |
-| Automatizált tesztek + statikus route-ellenőrzések | **1 387** |
-| Ebből sikeres / skip / hiba | **1 384 / 3 / 0** |
-| Android app + core tesztek | **704 + 275** |
-| SafeFrameParentKit iOS-tesztek | **231/231** |
-| Rust / Python / iOS route-ellenőrzések | **7 / 78 / 92** |
+| Android / Wear OS build | **114 / 1114** |
+| Szükséges relé | **1.19.1** (borítékkorlát 16 → 60 KiB, 240 kérés/perc/eszköz) |
+| Automatizált tesztek a 4.0.7 fán | **1 483** |
+| Ebből sikeres / skip / hiba | **1 479 / 4 / 0** |
+| Android app + core tesztek | **724 + 284** (3 skip) |
+| SafeFrameParentKit iOS-tesztek | **235/235** |
+| Relé tesztek | **240** (1 skip) |
+| Kevesebb fölösleges hívás a relén | egy üres lekérdezés már nem ackol újra (2 nap alatt **7 146** ilyen hívás volt) |
 | Nyilvános Android-csomagok | **3 APK + 1 SHA256SUMS** |
-| A `v4.0.2` tag változásai a 3.7.13-hoz (`9f218e5`) képest | **180 fájl, +26 569 / −1 074 sor** |
-| 4.0.2-ben módosított modell, detektálási küszöb vagy maszkolási szabály | **0** |
-| Alapértelmezetten bekapcsolt kísérleti Protection2 / steady plate / PlateArt funkció | **0** |
+| 4.0.3–4.0.7-ben módosított modell, detektálási küszöb vagy maszkolási szabály | **0** |
+| Fizikai telefonon kipróbálva | **nem** (csak unit tesztek; a valódi Google-bejelentkezés sincs tesztelve) |
 
-**Mit jelent a 1 387?** A lenti mátrixban felsorolt unit-, integrációs és statikus route-ellenőrzések összege. Nem fizikai telefonos canary és nem valós SOS-kézbesítési mérés; ezeket a korlátokat külön, őszintén felsoroljuk.
+A 4.0.2 részletes számai és ellenőrzési mátrixa lejjebb, a [4.0.2-es szakaszban](#mit-hoz-a-402) maradtak meg.
 
 ## Miért más a SafeFrame?
 
@@ -50,29 +50,45 @@ A szülői felület **Androidon és iPhone-on is ugyanazt a három fület** hasz
 
 | Komponens | Verzió | Build / versionCode | Részletek |
 |---|---:|---:|---|
-| Android gyerek + szülő | **4.0.2** | **109** | [Changelog](docs/changelogs/android/v4.0.2.md) |
-| Wear OS | **4.0.2** | **1109** | `1000 + 109` |
-| SafeFrame Szülő iPhone | **4.0.2** | **20** | [Changelog](docs/changelogs/ios-parent/v4.0.2.md) |
-| Vak relé forráskódja | **1.19.0** | – | A telepített relay SOS2-szerepkörét valós üzenettel még ellenőrizni kell |
+| Android gyerek + szülő | **4.0.7** | **114** | [Changelog](docs/changelogs/android/v4.0.7.md) · [Release-szöveg](docs/changelogs/v4.0.7.md) |
+| Wear OS | **4.0.7** | **1114** | `1000 + 114` |
+| SafeFrame Szülő iPhone | **4.0.2** nyilvános IPA · forrás **4.0.6** | **20** · forrás **24** | [4.0.6 changelog](docs/changelogs/ios-parent/v4.0.6.md); a 4.0.6-hoz nincs nyilvános IPA |
+| Vak relé | **1.19.1** | – | [Changelog](docs/changelogs/backend/v1.19.1.md); a 4.0.7 előtt kell élesíteni |
 
-### Nyilvános 4.0.2-csomagok
+### Nyilvános 4.0.7-csomagok
 
 | Fájl | Méret | Mire való |
 |---|---:|---|
-| [**SafeFrame-v4.0.2-universal.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2-universal.apk) | 101 889 006 byte · 101,89 MB · 97,17 MiB | Általános letöltés: arm64 + armv7 + x86_64 |
-| [**SafeFrame-v4.0.2.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2.apk) | 69 631 640 byte · 69,63 MB · 66,41 MiB | Arm-only csomag a telefonos önfrissítéshez |
-| [**SafeFrame-Wear-v4.0.2.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-Wear-v4.0.2.apk) | 4 002 490 byte · 4,00 MB · 3,82 MiB | Wear OS-kísérőapp |
-| [**SafeFrame-v4.0.2-SHA256SUMS.txt**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.2/SafeFrame-v4.0.2-SHA256SUMS.txt) | 276 byte | A fenti fájlok ellenőrzőösszegei |
+| [**SafeFrame-v4.0.7-universal.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.7/SafeFrame-v4.0.7-universal.apk) | 101 958 638 byte · 101,96 MB · 97,23 MiB | Általános letöltés: arm64 + armv7 + x86_64 |
+| [**SafeFrame-v4.0.7.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.7/SafeFrame-v4.0.7.apk) | 69 701 272 byte · 69,70 MB · 66,47 MiB | Arm-only csomag a telefonos önfrissítéshez |
+| [**SafeFrame-Wear-v4.0.7.apk**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.7/SafeFrame-Wear-v4.0.7.apk) | 4 002 490 byte · 4,00 MB · 3,82 MiB | Wear OS-kísérőapp |
+| [**SafeFrame-v4.0.7-SHA256SUMS.txt**](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.0.7/SafeFrame-v4.0.7-SHA256SUMS.txt) | 276 byte | A fenti fájlok ellenőrzőösszegei |
 
 ```text
-ef9cb4dc884210893415ecaac29a09ff1c389bb18a81fe6f722e81d0acfa31b5  SafeFrame-v4.0.2.apk
-88f37125164ea75591517edb615d7faae5ec9b5c5f90678bb5d7a1b9674d0739  SafeFrame-v4.0.2-universal.apk
-7fc78330aec01a448b8b9fc991153ffab88d38a159d2bae4d04837abc2b6b724  SafeFrame-Wear-v4.0.2.apk
+d422fc4b3c040b842490a9c323d7a262e6d77de6c45c03e8835f089cadde9214  SafeFrame-v4.0.7.apk
+be770def67c9bd2b9a7f67fd4917a70490ee3c898379a7b91991e8a9110664c8  SafeFrame-v4.0.7-universal.apk
+3f98069c09f9af12a7992b04e827faf3bf0e2364ef561db321314541441e29a1  SafeFrame-Wear-v4.0.7.apk
 ```
 
 A GitHub által a feltöltött assetekre számolt SHA-256 értékek is egyeznek a fenti értékekkel. A debug APK és a nyilvános iOS IPA szándékosan nem része a release-nek.
 
-**Frissítés és aláírás:** a 4.0.2 release/universal/Wear csomagjai ugyanazzal a **SafeFrame 2, v3 + lineage** aláírással készültek, mint a 3.7.13. A 3.7.4 óta új kulcskészlet érvényes; ennél régebbi telepítésről újratelepítés és újrapárosítás szükséges. A [safeframe.csg.technology](https://safeframe.csg.technology) weboldal és demó elérhető, de **ezt a GitHub-release-t admin-paneles weboldal-publikálás vagy relay-deploy nem kísérte**.
+**Frissítés és aláírás:** a 4.0.7 release/universal/Wear csomagjai ugyanazzal a **SafeFrame 2, v2 + v3 + lineage** aláírással készültek (aláíró `2bb09458…8292a4`), mint a 3.7.4 óta minden kiadás, így a meglévő telepítéseket frissítik. A 3.7.4 előtti telepítésről újratelepítés és újrapárosítás szükséges. A csomagok a Google Cloudon futó build gépen készültek (`tools/gcp-build-vm/`), az aláíró kulcsok csak a build idejére kerültek a gép memóriájába.
+
+## Mit hoz a 4.0.7?
+
+A 4.0.2 óta (4.0.3–4.0.7) összegyűjtve. Részletek: [docs/changelogs/v4.0.7.md](docs/changelogs/v4.0.7.md).
+
+| Terület | Változás |
+|---|---|
+| Stabilitás | Javítva két összeomlás a gyerek telefonján: a billentyűzet elrejtésekor és újraindítás után (WorkManager). |
+| Takarás | Görgetés közben újra legfeljebb 6 nagy, összevont takarás; álló képernyőn a pontos kis lapok maradnak. A megerősített lap nem villog (nincs lejárati időzítője). |
+| Akkumulátor | Kikapcsolt képernyőnél 5 percenként ellenőriz 15 mp helyett, mobilneten 30 mp-enként kérdezi a relét. |
+| SOS | A lezárt SOS azonnal eltűnik a „Ma” oldalról, és törli a beszélgetését; a gyereknél egyetlen SOS-kártya van. **Szabad szöveges SOS-chat** mindkét oldalon (max. 280 karakter, E2E). |
+| Szülői onboarding | Új, személyre szabott első indítás: **kötelező szülői Google-bejelentkezés** → QR/PIN → a szülő saját neve → üdvözlés → limitek. Meglévő szülők csak a Google + név lépést kapják, újrapárosítás nincs. |
+| Szinkron (4.0.7) | Az alkalmazáslista mindig belefér a relé korlátjába (40 KiB alatt); egy relé által már nem ismert telefon 1 perctől 6 óráig növekvő szünetet tart a 15 mp-es próbálkozás helyett; üres lekérdezés nem ackol újra. |
+| Változatlan | Modell, detektálási küszöbök, bőr- és maszkszabályok, rács-ütemező, wire body-k. |
+
+> **Nincs fizikai telefonon kipróbálva.** A valódi Google-bejelentkezés (OAuth) a kiadott aláírással nincs letesztelve; ha nem működik, a szülői felület a bejelentkezésnél megáll (a háttérben az SOS és a szinkron fut tovább).
 
 ## Mit hoz a 4.0.2?
 
@@ -136,7 +152,7 @@ A **Protection 2.0**, a **steady plate** és a **PlateArt** lokális/teszt-only 
 | Android gyerek diagnosztika | Mindig bekapcsolt, metadata-only telemetria | Nincs pixel, screenshot, begépelt szöveg vagy képernyőtartalom |
 | Harmadik féltől származó reklám/követés | Nincs | Nincs hirdetési vagy harmadik féltől származó analitikai SDK |
 
-A protokoll **X25519**, **Ed25519**, **ChaCha20-Poly1305**, HKDF és PBKDF2 alapműveleteket használ. A párosítás QR- és családi PIN-alapú; a Google-fiók opcionális, szülői oldali mentési lehetőség. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
+A protokoll **X25519**, **Ed25519**, **ChaCha20-Poly1305**, HKDF és PBKDF2 alapműveleteket használ. A párosítás QR- és családi PIN-alapú. A 4.0.6 óta a **szülői apphoz kötelező a Google-bejelentkezés**, a gyerek telefonján nincs ilyen lépés; a Google-mentés és a visszaállító kód továbbra is külön, választható funkció. Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
 
 ## SOS- és családi limitek számokban
 
@@ -156,7 +172,7 @@ A protokoll **X25519**, **Ed25519**, **ChaCha20-Poly1305**, HKDF és PBKDF2 alap
 | Check-in küldési gyakoriság | legfeljebb **1 / 60 mp** |
 | Megőrzött check-in elemek | **20** |
 | Válasz-megjegyzés | legfeljebb **80 karakter** |
-| SOS szabad szöveg, ha egyszer engedélyezik | legfeljebb **280 karakter**, default OFF |
+| SOS szabad szöveg | legfeljebb **280 karakter**; a szülő csak az incidens létrehozójának hitelesített, legutóbbi, nem jövőbeli heartbeat capjét és high-water proofját fogadja el — másik gyerek capje, késleltetett/jövőbeli proof és a régi/ismeretlen gyerekapp nem jogosít |
 | Gyerekek szülői telefononként | legfeljebb **8**, külön kulccsal |
 
 **Platformkülönbség:** az 5 mp-es, háromstream-es, DND-átütő riasztás és az azonnali Leállítás **Android szülői** funkció. Az iPhone-os szülőapp helyi értesítést és app-beli térképes SOS-nézetet ad; nem ígér Android-szintű kritikus riasztást. Az iOS Live Activities push nélkül, foregroundból indul; a jelenlegi App Group-megoldás miatt a widgetek az app megnyitását kérhetik.
@@ -281,6 +297,7 @@ A valós SOS-t csak előre egyeztetett fizikai canary-vel szabad bemutatni; a re
 
 ## Dokumentáció és licencek
 
+- [4.0.7 release](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.7) · [Részletes release-szöveg](docs/changelogs/v4.0.7.md)
 - [4.0.2 release](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.0.2) · [Részletes release-szöveg](docs/changelogs/v4.0.2.md)
 - [Adatvédelem](docs/PRIVACY.md) · [Párosítási protokoll](docs/PAIRING_PROTOCOL.md) · [Üzemeltetés és kiadás](docs/OPERATIONS_AND_DEPLOY_GUIDE.md)
 - [AI/Protection2 értékelés](docs/PROTECTION_2_EVAL.md) · [Teljesítménymérés](docs/PERFORMANCE_BENCHMARK_GUIDE.md)

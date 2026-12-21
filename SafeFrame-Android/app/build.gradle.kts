@@ -16,8 +16,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 112
-        versionName = "4.0.5"
+        versionCode = 114
+        versionName = "4.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); defaults to the production relay
@@ -36,7 +36,8 @@ android {
             val f = rootProject.file("local.properties")
             if (f.exists()) f.inputStream().use { load(it) }
         }
-        // Optional "Belépés Google-lel" (family restore): the OAuth Web client id; empty = hidden.
+        // Parent-only Google sign-in (mandatory) and optional family restore. Empty = the parent
+        // gate shows an honest configuration error; the child role never uses this client id.
         listOf("FCM_PROJECT_ID", "FCM_APP_ID", "FCM_API_KEY", "FCM_SENDER_ID", "GOOGLE_WEB_CLIENT_ID").forEach { key ->
             val value = System.getenv(key) ?: localProps.getProperty(key, "")
             buildConfigField("String", key, "\"$value\"")

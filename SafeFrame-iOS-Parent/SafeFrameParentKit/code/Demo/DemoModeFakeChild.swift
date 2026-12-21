@@ -72,6 +72,8 @@ public struct DemoChild: Sendable {
         s.child.versionName = "2.17.0"
         s.child.versionCode = 70
         s.childCaps = Caps.all
+        s.sosFreeTextChildIds = [DemoChild.senderId]
+        s.sosFreeTextHeartbeatAt = [DemoChild.senderId: now - 1] // first real demo heartbeat is newer
         s.childApplied = AppliedRevisions()
         s.child.coveredToday = 3
         s.childProtectionRunning = true

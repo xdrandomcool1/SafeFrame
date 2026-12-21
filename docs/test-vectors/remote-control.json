@@ -1,7 +1,7 @@
 {
   "description": "2.17.0 remote control of the child phone (docs/PAIRING_PROTOCOL.md §8). Checked by the Kotlin app tests (RemoteControlTest) and SafeFrameParentKit (RemoteControlTests). Every field is optional: a missing key means 'not reported', never 'off'.",
   "caps": {
-    "all": ["allowed_apps", "answerNote", "applied_report", "checkin", "child_settings", "sos2"],
+    "all": ["allowed_apps", "answerNote", "applied_report", "checkin", "child_settings", "sos2", "sos2_free_text"],
     "managesChild": [
       { "caps": ["allowed_apps", "applied_report", "child_settings"], "expect": true },
       { "caps": ["child_settings", "allowed_apps", "something_newer"], "expect": true },

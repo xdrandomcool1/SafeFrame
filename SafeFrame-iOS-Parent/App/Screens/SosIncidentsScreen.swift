@@ -12,7 +12,8 @@ import SwiftUI
 // - Latest response per parent (SEEN / CAN_GO / CANNOT_GO / GOING); my own shown as "Te".
 // - Primary claim (PENDING only; the child's phone explicitly approves); competing PENDING
 //   claims stay visible, never overwritten. Parents cannot hand off or take over (4.0 hardening).
-// - Quick-reply chat; free text only when the child announced `sos2_free_text` (default false).
+// - Quick-reply chat; free text only when the child announced `sos2_free_text` (new builds
+//   announce it; older children without it stay blocked).
 // - Parent→child location: explicit per-incident opt-in, ACTIVE only, expiring, latest-only,
 //   foreground-only (say so), stopped on resolve/opt-out; permission asked only at opt-in.
 // - No chat content in notifications (the Notifier never includes message text).
@@ -311,7 +312,11 @@ struct SosIncidentDetailScreen: View {
     private func detailContent(_ incident: SosIncidentState, now: Int64) -> some View {
         let inc = incident.incident
         let isActive = inc.isActive
-        let freeTextAllowed = model.state.childCaps.contains(Caps.sos2FreeText)
+        let freeTextAllowed = inc.isActive &&
+            !inc.createdBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            model.state.sosFreeTextChildIds.contains(inc.createdBy) &&
+            (model.state.sosFreeTextHeartbeatAt[inc.createdBy] ?? 0) > 0 &&
+            (model.state.sosFreeTextHeartbeatAt[inc.createdBy] ?? 0) <= now
         let still = reduceMotion || MotionPolicy.shared.lowPower
 
         ScrollView {
@@ -343,6 +348,7 @@ struct SosIncidentDetailScreen: View {
                     // Chat
                     SosChatSection(incident: incident, myDeviceId: model.myDeviceId,
                                    freeTextAllowed: freeTextAllowed)
+                        .id(inc.id) // never carry a free-text draft into another child's incident
                         .sfReveal(5)
                 } else {
                     // Resolved: read-only summary
@@ -826,7 +832,7 @@ private struct SosChatSection: View {
                         .disabled(freeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel("Üzenet küldése")
                     }
-                    Text("A szabad szöveg csak azért érhető el, mert a gyerek telefonja engedélyezte (sos2_free_text). Alapértelmezetten ki van kapcsolva.")
+                    Text("A szabad szöveg azért érhető el, mert a gyerek telefonja jelzi, hogy fogadja (sos2_free_text). Az új verziók ezt alapból jelzik; régebbi gyerektelefonon továbbra is csak a gyorsválaszok mennek.")
                         .font(.caption)
                         .foregroundStyle(SfPalette.muted)
                         .fixedSize(horizontal: false, vertical: true)

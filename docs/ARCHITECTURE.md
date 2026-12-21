@@ -108,7 +108,7 @@ Types: `time_request`, `time_answer`, `signal`, `limits_update`, `agreement_upda
 | `sos_primary` | `{"id": uuid, "incidentId": uuid, "claimedAt": ms, "alias"?: string}` – 4.0, parent → family: **claim-only**; competing claims coexist, any `supersedesId` rejected |
 | `sos_primary_accept` | `{"incidentId": uuid, "claimId": string, "acceptedAt": ms}` – 4.0, child → family: the only way to resolve competing claims; requires `incident.createdBy == sender`, active incident, PENDING claim |
 | `sos_location` | `{"id": uuid, "incidentId": uuid, "lat", "lon", "accuracy", "at": ms, "expiresAt": ms}` – 4.0, parent → child, active incident only, opt-in, expiring (≤ 1 h), no history |
-| `sos_chat` | `{"id": uuid, "incidentId": uuid, "kind": "QUICK_REPLY"\|"FREE_TEXT", "text": string, "atMillis": ms, "alias"?: string}` – 4.0, both directions; free text only behind the default-false `sos2_free_text` cap, max 280 chars |
+| `sos_chat` | `{"id": uuid, "incidentId": uuid, "kind": "QUICK_REPLY"\|"FREE_TEXT", "text": string, "atMillis": ms, "alias"?: string}` – 4.0, both directions; free text only behind the incident creator's authenticated latest-heartbeat `sos2_free_text` cap (announced by default in Android 4.0.6 / iOS 4.0.5; parents evaluate a local per-child set), max 280 chars |
 | `sos_resolve` | `{"incidentId": uuid, "resolvedAt": ms}` – 4.0, child → family: stops location/chat acceptance; resolved incidents pruned after 24 h |
 
 Receivers apply them idempotently: a request id is added once, an answer only changes a

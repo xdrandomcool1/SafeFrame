@@ -57,10 +57,14 @@ invented:
   location at all** (resolve stops location);
 - the **incident-scoped chat** plus the child's quick replies. The child's composer offers the two
   wire names that read naturally from the child's mouth (`OK_SEEN`, `CALLING_YOU`); all five
-  protocol quick replies are *displayed* when a parent sends one. Free text is **default-false**:
-  the composer appears only when `sos2_free_text` was explicitly announced
-  (`Sos2ChildFormat.freeTextAllowed` mirrors `FamilyActions.sosChat`'s own check, which re-checks
-  it server-side of the UI), capped at `SosRules.MAX_FREE_TEXT_CHARS` (280);
+  protocol quick replies are *displayed* when a parent sends one. Free text follows the child's
+  own `Caps.ALL` plus incident ownership (`Sos2ChildFormat.freeTextAllowed` mirrors
+  `FamilyActions.sosChat`'s send/receive check): Android 4.0.6 announces `sos2_free_text` by default,
+  while an older child build without the cap stays blocked. A parent uses only the incident creator's
+  authenticated id in `sosFreeTextChildIds` with positive `sosFreeTextHeartbeatAt` proof, never
+  family-wide `childCaps` or another child's cap. Raw zero/stale/equal/future reports cannot resurrect
+  a grant, and a persisted future proof is denied at the gate.
+  The draft is keyed by incident id and capped at `SosRules.MAX_FREE_TEXT_CHARS` (280);
 - **resolve** only through `FamilyActions.sosResolve(incidentId)` after a confirmation dialog that
   states location sharing and chat stop for everyone. Resolution stops location/chat acceptance
   protocol-side; the surface then shows the resolved state read-only.
@@ -106,17 +110,17 @@ parent-location permission is involved.
 
 ## Known limitations (honest, by design)
 
-- `FamilyActions.sosChat`/`sosResolve` update the local shared state for resolve, but a sent chat
-  message appears in the list only when the sync round brings it back (relay echo); the tapped
-  quick-reply button shows a self-clearing "Elküldve"/"Sent" moment as immediate feedback. No
-  local echo is fabricated in the UI.
-- No physical-device verification was done from this session (concurrency rule: the coordinator
-  builds). Unit tests were written but not executed here.
+- `FamilyActions.sosChat`/`sosResolve` apply the authenticated local echo immediately and enqueue
+  the wire send; the tapped quick-reply button also shows a self-clearing "Elküldve"/"Sent" moment.
+  No UI-only message is fabricated: the reducer/send API owns the echo and deduplication.
+- No physical-device verification was done. The coordinator runs the JVM tests and records the
+  final counts in `docs/changelogs/android/v4.0.6.md`; a device canary is still required.
 
 ## Tests
 
 - `Sos2ChildFormatTest` (JVM, pure): focus rules (active wins, retention window, no-incident),
-  default-false free-text gate (`Caps.ALL` excludes `sos2_free_text`), accuracy rounding and
+  role-aware free-text gate (own `Caps.ALL` on the child; the authenticated incident creator's
+  per-child cap on a parent, with family/parent caps and other children rejected), accuracy rounding and
   omission, honest blank aliases, latest-unexpired-per-parent location shares with no history and
   none after resolve, latest-per-parent responses, competing claims coexisting, accepted claim
   singled out while pending ones stay visible, claim acceptance gated to the own active incident

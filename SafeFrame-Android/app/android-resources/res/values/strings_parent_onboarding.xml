@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="parent_google_title">Először lépj be Google-lel</string>
+    <string name="parent_google_body">A szülői fiókhoz kötelező a Google-bejelentkezés. A gyerek telefonján nincs ilyen lépés. A belépés után olvashatod be a QR-kódot.</string>
+    <string name="parent_google_existing_body">A frissítés után a szülői app csak Google-bejelentkezéssel használható. A meglévő párosítás megmarad; nem kell újra beolvasnod a QR-kódot.</string>
+    <string name="parent_google_action">Belépés Google-lel</string>
+    <string name="parent_google_success">Sikeres Google-bejelentkezés.</string>
+    <string name="parent_google_config_error">Ebben a buildben nincs beállítva a Google-kliens azonosítója. A szülői beállítás addig nem folytatható; a gyerek setupja változatlan.</string>
+    <string name="parent_google_error">A Google-bejelentkezés nem sikerült. Ellenőrizd az internetet, és próbáld újra.</string>
+
+    <string name="parent_name_title">Hogy hívunk téged?</string>
+    <string name="parent_name_body">A szülő saját nevét kérem. Ezzel köszöntünk, és ez jelenik meg az SOS-válaszaid mellett.</string>
+    <string name="parent_name_hint">A te keresztneved vagy beceneved</string>
+
+    <string name="parent_welcome_title">Üdvözölünk, %1$s!</string>
+    <string name="parent_welcome_body">A SafeFrame készen áll. Most néhány családi szabályt állíthatsz be.</string>
+    <string name="parent_welcome_cta">Személyre szabom</string>
+
+    <string name="parent_personalize_title">A család ritmusa</string>
+    <string name="parent_personalize_body">Állítsd be a napi időkeretet, a pihenőidőt és az iskolaidőt. Ezek a meglévő Korlátok beállításokba kerülnek; a képernyővédelem működését ez nem változtatja meg.</string>
+    <string name="parent_personalize_daily">Napi időkeret</string>
+    <string name="parent_personalize_downtime">Pihenőidő</string>
+    <string name="parent_personalize_school">Iskolaidő</string>
+    <string name="parent_personalize_save">Mentés és kezdés</string>
+    <string name="parent_personalize_skip">Később állítom be</string>
+
+    <string name="parent_gate_wipe">Minden adat törlése</string>
+    <string name="parent_gate_wipe_title">Tényleg mindent törölsz?</string>
+    <string name="parent_gate_wipe_body">A párosítás, a családi kulcsok és a telefonon tárolt adatok végleg törlődnek. Ez nem vonható vissza.</string>
+</resources>

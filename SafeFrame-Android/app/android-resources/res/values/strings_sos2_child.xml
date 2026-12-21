@@ -59,7 +59,7 @@
     <string name="sos2_child_qr_sent">Elküldve</string>
     <string name="sos2_child_qr_a11y">Gyorsüzenet küldése: %1$s</string>
 
-    <!-- Free text: only behind the default-false sos2_free_text capability -->
+    <!-- Free text: behind sos2_free_text; new builds announce it, older children stay blocked -->
     <string name="sos2_child_free_text_hint">Üzenet (legfeljebb 280 karakter)</string>
     <string name="sos2_child_free_text_send">Küldés</string>
 
