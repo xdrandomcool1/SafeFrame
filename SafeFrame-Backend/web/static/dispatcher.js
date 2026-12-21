@@ -25,13 +25,13 @@
   function show(node, visible) { node.classList.toggle('hidden', !visible); }
 
   function fmtTime(iso) {
-    var d = new Date(iso);
+    var d = (typeof iso === 'number') ? new Date(iso) : new Date(iso);
     if (isNaN(d.getTime())) return '—';
     return d.toLocaleString('hu-HU', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
   function relTime(iso) {
-    var t = new Date(iso).getTime();
+    var t = (typeof iso === 'number') ? iso : new Date(iso).getTime();
     if (isNaN(t)) return '';
     var s = (Date.now() - t) / 1000;
     if (s < 0) s = 0;
@@ -214,7 +214,23 @@
   function loadPois() {
     ['hospital', 'police', 'ambulance'].forEach(function (type) {
       api('/api/pois?type=' + encodeURIComponent(type)).then(function (data) {
-        state.pois[type] = listFrom(data, 'pois');
+        // The POI API returns GeoJSON: { type: 'FeatureCollection', features: [{ geometry: { coordinates: [lon, lat] }, properties: { name, ... } }] }
+        var features = (data && Array.isArray(data.features)) ? data.features : listFrom(data, 'pois');
+        state.pois[type] = features.map(function (f) {
+          // GeoJSON feature → flat { lat, lng, name, address }
+          if (f && f.geometry && Array.isArray(f.geometry.coordinates)) {
+            var props = f.properties || {};
+            return {
+              lat: f.geometry.coordinates[1],
+              lng: f.geometry.coordinates[0],
+              name: props.name || props.title || type,
+              address: props.address || props['addr:full'] || props['addr:street'] || '',
+              phone: props.phone || ''
+            };
+          }
+          // Already flat format
+          return f;
+        }).filter(function (p) { return p && isFinite(Number(p.lat)) && isFinite(Number(p.lng)); });
         renderPois(type);
       }).catch(function (err) {
         if (err.status !== 401) console.warn('POI betöltés sikertelen (' + type + '):', err.message);
@@ -267,12 +283,12 @@
       var item = el('button', 'incident-item' + (inc.id === state.selectedId ? ' incident-item--selected' : ''));
       item.type = 'button';
       var top = el('div', 'incident-item__top');
-      top.appendChild(el('span', 'incident-item__alias', inc.childAlias || inc.alias || 'Ismeretlen'));
+      top.appendChild(el('span', 'incident-item__alias', inc.childName || inc.childName || inc.childAlias || inc.alias || 'Ismeretlen'));
       var chip = el('span', 'chip ' + incidentStatusClass(inc.status), incidentStatusHu(inc.status));
       top.appendChild(chip);
-      top.appendChild(el('span', 'incident-item__time', relTime(inc.createdAt)));
+      top.appendChild(el('span', 'incident-item__time', relTime(inc.timestamp || inc.createdAt)));
       item.appendChild(top);
-      item.appendChild(el('div', 'incident-item__place', inc.address || inc.place || (Number(inc.lat).toFixed(4) + ', ' + Number(inc.lng).toFixed(4))));
+      item.appendChild(el('div', 'incident-item__place', inc.address || inc.place || (Number(inc.lat).toFixed(4) + ', ' + Number(inc.lon).toFixed(4))));
       var unitCount = (inc.assignedUnits && inc.assignedUnits.length) || inc.unitCount || 0;
       if (unitCount > 0) item.appendChild(el('div', 'incident-item__units', '🚓🚑 ' + unitCount + ' egység rendelve'));
       item.addEventListener('click', function () { selectIncident(inc.id); });
@@ -283,7 +299,7 @@
   function renderIncidentMarkers() {
     var seen = new Set();
     state.incidents.forEach(function (inc) {
-      var lat = Number(inc.lat), lng = Number(inc.lng);
+      var lat = Number(inc.lat), lng = Number(inc.lon);
       if (!isFinite(lat) || !isFinite(lng)) return;
       seen.add(inc.id);
       var resolved = inc.status === 'resolved' || inc.status === 'closed';
@@ -298,9 +314,9 @@
         marker.setIcon(sosIcon(resolved));
       }
       var tip = el('div');
-      tip.appendChild(el('b', null, '🚨 SOS – ' + (inc.childAlias || inc.alias || 'Ismeretlen')));
+      tip.appendChild(el('b', null, '🚨 SOS – ' + (inc.childName || inc.childAlias || inc.alias || 'Ismeretlen')));
       tip.appendChild(el('div', null, inc.address || ''));
-      tip.appendChild(el('div', null, incidentStatusHu(inc.status) + ' · ' + relTime(inc.createdAt)));
+      tip.appendChild(el('div', null, incidentStatusHu(inc.status) + ' · ' + relTime(inc.timestamp || inc.createdAt)));
       marker.bindTooltip(tip, { direction: 'top', offset: [0, -12] });
     });
     incidentMarkers.forEach(function (marker, id) {
@@ -328,14 +344,27 @@
     var tip = el('div');
     tip.appendChild(el('b', null, (u.type === 'ambulance' ? '🚑 Mentő ' : '🚓 Rendőr ') + (u.label || u.id)));
     tip.appendChild(el('div', null, 'Státusz: ' + unitStatusHu(u.status)));
+    if (u.baseName) tip.appendChild(el('div', null, 'Bázis: ' + u.baseName));
+    if (u.speedKmh) tip.appendChild(el('div', null, 'Sebesség: ' + Math.round(u.speedKmh) + ' km/h'));
+    if (u.remainingKm !== undefined && u.remainingKm !== null) {
+      tip.appendChild(el('div', null, 'Hátralévő: ' + u.remainingKm + ' km'));
+    }
+    if (u.etaMin !== undefined && u.etaMin !== null) {
+      var etaEl = el('div', 'unit-eta', '⏱️ ETA: ' + u.etaMin + ' perc');
+      etaEl.style.fontWeight = 'bold';
+      etaEl.style.color = u.etaMin <= 3 ? '#d64545' : '#2e7d4f';
+      tip.appendChild(etaEl);
+    }
     if (u.incidentId) tip.appendChild(el('div', null, 'Incidens: ' + u.incidentId));
     return tip;
   }
 
+  var unitRoutes = new Map();  // id -> L.Polyline
+
   function renderUnits() {
     var seen = new Set();
     state.units.forEach(function (u) {
-      var lat = Number(u.lat), lng = Number(u.lng);
+      var lat = Number(u.lat), lng = Number(u.lon);
       if (!isFinite(lat) || !isFinite(lng)) return;
       seen.add(u.id);
       var marker = unitMarkers.get(u.id);
@@ -345,16 +374,38 @@
         marker.addTo(layers.units);
         unitMarkers.set(u.id, marker);
       } else {
-        /* setLatLng + the CSS transform transition on .unit-marker = smooth glide
-           between the 2 s polls. */
         marker.setLatLng([lat, lng]);
         marker.setTooltipContent(unitTooltip(u));
+      }
+      // Draw the planned route as a dashed polyline
+      if (u.route && Array.isArray(u.route) && u.route.length > 1) {
+        var routeLatLngs = u.route.map(function (wp) {
+          return [Number(wp.lat), Number(wp.lon !== undefined ? wp.lon : wp.lng)];
+        }).filter(function (ll) { return isFinite(ll[0]) && isFinite(ll[1]); });
+        if (routeLatLngs.length > 1) {
+          var existing = unitRoutes.get(u.id);
+          if (existing) {
+            existing.setLatLngs(routeLatLngs);
+          } else {
+            var color = u.type === 'ambulance' ? '#2e7d4f' : '#3b82c4';
+            var poly = L.polyline(routeLatLngs, {
+              color: color,
+              weight: 3,
+              opacity: 0.6,
+              dashArray: '8, 6',
+              lineCap: 'round'
+            }).addTo(layers.units);
+            unitRoutes.set(u.id, poly);
+          }
+        }
       }
     });
     unitMarkers.forEach(function (marker, id) {
       if (!seen.has(id)) {
         layers.units.removeLayer(marker);
         unitMarkers.delete(id);
+        var route = unitRoutes.get(id);
+        if (route) { layers.units.removeLayer(route); unitRoutes.delete(id); }
       }
     });
     renderDetailUnits();
@@ -372,8 +423,8 @@
     renderIncidentList();
 
     var inc = state.incidents.find(function (i) { return i.id === id; });
-    if (inc && isFinite(Number(inc.lat)) && isFinite(Number(inc.lng))) {
-      map.flyTo([Number(inc.lat), Number(inc.lng)], Math.max(map.getZoom(), 14), { duration: 0.9 });
+    if (inc && isFinite(Number(inc.lat)) && isFinite(Number(inc.lon))) {
+      map.flyTo([Number(inc.lat), Number(inc.lon)], Math.max(map.getZoom(), 14), { duration: 0.9 });
     }
     loadDetail(id, false);
     startChatPoll();
@@ -418,14 +469,14 @@
     if (quiet && json === state.detailJson) return;
     state.detailJson = json;
 
-    $('d-alias').textContent = inc.childAlias || inc.alias || 'Ismeretlen';
+    $('d-alias').textContent = inc.childName || inc.childAlias || inc.alias || 'Ismeretlen';
     var chip = $('d-status');
     chip.className = 'chip ' + incidentStatusClass(inc.status);
     chip.textContent = incidentStatusHu(inc.status);
     $('d-place').textContent = inc.address || inc.place ||
-      (isFinite(Number(inc.lat)) ? Number(inc.lat).toFixed(5) + ', ' + Number(inc.lng).toFixed(5) : '—');
-    $('d-time').textContent = fmtTime(inc.createdAt) +
-      (inc.createdAt ? ' (' + relTime(inc.createdAt) + ')' : '');
+      (isFinite(Number(inc.lat)) ? Number(inc.lat).toFixed(5) + ', ' + Number(inc.lon).toFixed(5) : '—');
+    $('d-time').textContent = fmtTime(inc.timestamp || inc.createdAt) +
+      ((inc.timestamp || inc.createdAt) ? ' (' + relTime(inc.timestamp || inc.createdAt) + ')' : '');
     $('d-type').textContent = inc.signalType === 'witness' ? 'Szemtanú jelzés' :
       (inc.type === 'demo' || inc.demo ? 'Demo SOS (szimulált)' : 'SOS riasztás');
     show($('d-message'), !!inc.message);
