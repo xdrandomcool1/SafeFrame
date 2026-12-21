@@ -1,10 +1,21 @@
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
+import {
+  anonymizedSenderFor,
+  isValidFamilyId,
+  type BackupRow,
+  type DeviceRow,
+  type FamilyDataExport,
+  type MemberRow,
+  type MessageRow,
+  type PairingRow,
+  type PinLockRow,
+  type Store,
+} from './store-interface.js';
 
 /** In-process store for unit tests and local development. Same semantics as PgStore. */
 export class MemoryStore implements Store {
   private devices = new Map<string, DeviceRow>();
   private nonces = new Map<string, number>();
-  private families = new Set<string>();
+  private families = new Map<string, number>();
   private memberRows: MemberRow[] = [];
   private pairings = new Map<string, PairingRow>();
   private pinLocks = new Map<string, PinLockRow>();
@@ -33,6 +44,29 @@ export class MemoryStore implements Store {
     this.accountOfDevice.delete(id);
   }
 
+  async anonymizeDeviceMessages(deviceId: string) {
+    const sender = anonymizedSenderFor(deviceId);
+    let count = 0;
+    for (const m of this.messages) {
+      if (m.sender === deviceId) {
+        m.sender = sender;
+        m.envelope = '';
+        count++;
+      }
+    }
+    return count;
+  }
+
+  async exportFamilyData(familyId: string): Promise<FamilyDataExport | null> {
+    if (!isValidFamilyId(familyId)) return null;
+    const family = this.families.has(familyId) ? { id: familyId, createdAt: this.families.get(familyId) ?? 0 } : null;
+    const members = this.memberRows.filter((m) => m.familyId === familyId).map((m) => ({ ...m }));
+    const messages = this.messages.filter((m) => m.familyId === familyId).map((m) => ({ ...m }));
+    const backups = this.backupRows.filter((b) => b.familyId === familyId).map((b) => ({ ...b }));
+    if (!family && members.length === 0 && messages.length === 0 && backups.length === 0) return null;
+    return { family, members, messages, backups };
+  }
+
   async useNonce(deviceId: string, nonce: string, expiresAt: number) {
     const key = `${deviceId}|${nonce}`;
     if (this.nonces.has(key)) return false;
@@ -40,8 +74,9 @@ export class MemoryStore implements Store {
     return true;
   }
 
-  async createFamily(id: string) {
-    this.families.add(id);
+  async createFamily(id: string, now: number) {
+    if (!isValidFamilyId(id)) throw new Error('invalid familyId');
+    this.families.set(id, now);
   }
   async familyOf(deviceId: string) {
     return this.memberRows.find((m) => m.deviceId === deviceId)?.familyId ?? null;
@@ -53,14 +88,18 @@ export class MemoryStore implements Store {
       .map((m) => ({ familyId: m.familyId, role: m.role }));
   }
   async members(familyId: string) {
+    if (!isValidFamilyId(familyId)) return [];
     return this.memberRows.filter((m) => m.familyId === familyId).map((m) => ({ ...m }));
   }
   async addMember(row: MemberRow) {
+    if (!isValidFamilyId(row.familyId)) throw new Error('invalid familyId');
     if (!this.memberRows.some((m) => m.familyId === row.familyId && m.deviceId === row.deviceId)) {
       this.memberRows.push({ ...row });
     }
   }
   async removeMember(familyId: string, deviceId: string) {
+    // An id that cannot exist has nothing to remove: an idempotent no-op, never an error.
+    if (!isValidFamilyId(familyId)) return;
     this.memberRows = this.memberRows.filter((m) => !(m.familyId === familyId && m.deviceId === deviceId));
     if (!this.memberRows.some((m) => m.familyId === familyId)) {
       this.families.delete(familyId);
@@ -69,6 +108,7 @@ export class MemoryStore implements Store {
     }
   }
   async setAckCursor(familyId: string, deviceId: string, cursor: number) {
+    if (!isValidFamilyId(familyId)) throw new Error('invalid familyId');
     const m = this.memberRows.find((r) => r.familyId === familyId && r.deviceId === deviceId);
     if (m) m.ackCursor = Math.max(m.ackCursor, cursor);
   }
@@ -100,12 +140,14 @@ export class MemoryStore implements Store {
   }
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {
+    if (!isValidFamilyId(row.familyId)) throw new Error('invalid familyId');
     if (this.messages.some((m) => m.id === row.id)) return null;
     const cursor = this.nextCursor++;
     this.messages.push({ ...row, cursor });
     return cursor;
   }
   async messagesSince(familyId: string, excludeSender: string, since: number, limit: number) {
+    if (!isValidFamilyId(familyId)) return [];
     return this.messages
       .filter((m) => m.familyId === familyId && m.sender !== excludeSender && m.cursor > since)
       .slice(0, limit)
@@ -123,10 +165,13 @@ export class MemoryStore implements Store {
     return [...this.accountOfDevice].filter(([, a]) => a === accountId).map(([d]) => d);
   }
   async putBackup(row: BackupRow) {
+    if (!isValidFamilyId(row.familyId)) throw new Error('invalid familyId');
     this.backupRows = this.backupRows.filter((b) => !(b.accountId === row.accountId && b.familyId === row.familyId));
     this.backupRows.push({ ...row });
   }
   async deleteBackup(accountId: string, familyId: string) {
+    // Unguarded route input (DELETE /accounts/backups/:familyId): a malformed id deletes nothing.
+    if (!isValidFamilyId(familyId)) return;
     this.backupRows = this.backupRows.filter((b) => !(b.accountId === accountId && b.familyId === familyId));
   }
   async backups(accountId: string) {

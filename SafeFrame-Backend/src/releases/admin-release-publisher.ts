@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { readApk, type ApkInfo } from './apk-reader.js';
 import { sha256 } from '../api/signature-crypto.js';
 
@@ -194,14 +194,34 @@ async function prune(dir: string, manifest: Manifest): Promise<void> {
   }
 }
 
+/**
+ * Security audit finding: `describeReleases` reads `latest.json` without the zod schema that
+ * `app-update-releases.ts` enforces, so a hand-edited manifest could make it `stat` an arbitrary
+ * path (`join(dir, '../../etc/passwd')`). A `file` name must be a relative path that stays inside
+ * the releases directory: no absolute path, no `..` escape, and the normalized result must still
+ * be under the directory. Anything else is refused (null), never thrown — a bad manifest must not
+ * take the admin page down.
+ */
+function releaseFilePath(dir: string, name: unknown): string | null {
+  if (typeof name !== 'string' || name.length === 0) return null;
+  if (isAbsolute(name)) return null;
+  const normalized = normalize(name);
+  if (normalized === '..' || normalized.startsWith(`..${sep}`) || normalized === '.') return null;
+  const root = resolve(dir);
+  const full = resolve(root, normalized);
+  if (full === root || !full.startsWith(root + sep)) return null;
+  return full;
+}
+
 /** The manifest as the website shows it, without the operator's own bookkeeping. */
 export async function describeReleases(dir: string) {
   const manifest = await readManifest(dir);
   if (!manifest || typeof manifest.versionCode !== 'number') return null;
-  const stableFile = typeof manifest.file === 'string' ? manifest.file : null;
-  const stable = stableFile ? await stat(join(dir, stableFile)).catch(() => null) : null;
+  const stablePath = releaseFilePath(dir, manifest.file);
+  const stable = stablePath ? await stat(stablePath).catch(() => null) : null;
   const universal = (manifest.universal as UniversalRelease | undefined) ?? null;
-  const universalFile = universal?.file ? await stat(join(dir, universal.file)).catch(() => null) : null;
+  const universalPath = releaseFilePath(dir, universal?.file);
+  const universalFile = universalPath ? await stat(universalPath).catch(() => null) : null;
   return {
     versionCode: manifest.versionCode,
     versionName: typeof manifest.versionName === 'string' ? manifest.versionName : '',

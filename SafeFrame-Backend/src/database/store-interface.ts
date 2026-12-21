@@ -1,6 +1,8 @@
 // Everything the relay persists. Note what is absent: no names, no minutes, no categories,
 // no plaintext of any kind. `envelope` is opaque ciphertext JSON.
 
+import { sha256 } from '../api/signature-crypto.js';
+
 export type Platform = 'ios' | 'android';
 export type Role = 'PARENT' | 'CHILD';
 
@@ -72,6 +74,42 @@ export interface MessageRow {
 }
 
 /**
+ * Audit finding (GDPR erasure): `messages.sender` has no foreign key, so deleting a device leaves
+ * the messages it sent behind in every family that still has members, with the sender id and the
+ * ciphertext metadata readable until the mailbox TTL purges them. `anonymizeDeviceMessages` is the
+ * store-level fix: the sender becomes an unlinkable pseudonym and the payload is wiped. The
+ * DELETE /devices/:id route must call it (docs/GDPR_DELETION.md).
+ */
+export const ANONYMIZED_SENDER_PREFIX = 'deleted_';
+
+/**
+ * The pseudonym a deleted device's messages keep. The device id is itself a 132-bit key hash, so
+ * a plain SHA-256 of it cannot be reversed, and the original id is gone from every other table
+ * once deleteDevice has run: the messages stay deliverable but no longer identify anyone.
+ */
+export function anonymizedSenderFor(deviceId: string): string {
+  return ANONYMIZED_SENDER_PREFIX + sha256(deviceId).toString('hex').slice(0, 16);
+}
+
+/**
+ * Defense in depth under the http layer's own validation: a familyId is an opaque relay-generated
+ * id (`f_` + base64url, docs/PAIRING_PROTOCOL.md). Reads treat a malformed id as "no such family"
+ * (empty result, exactly like an unknown id); writes that would persist one refuse it.
+ */
+export const FAMILY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export function isValidFamilyId(familyId: string): boolean {
+  return FAMILY_ID_PATTERN.test(familyId);
+}
+
+/** GDPR Art. 20 export: everything the relay holds about one family, as plain JSON-able rows. */
+export interface FamilyDataExport {
+  family: { id: string; createdAt: number } | null;
+  members: MemberRow[];
+  messages: MessageRow[];
+  backups: BackupRow[];
+}
+
+/**
  * Optional parent account (Google sign-in) for restoring a family on a new phone. The id is a
  * hash of the Google subject; no e-mail or name is stored. `blob` is the family key sealed under
  * a key derived from the parent's 12-character restore code, which the relay never sees.
@@ -91,6 +129,17 @@ export interface Store {
   setPushToken(id: string, token: string | null): Promise<void>;
   /** Erases the device, its memberships, nonces and families left without members. */
   deleteDevice(id: string): Promise<void>;
+  /**
+   * GDPR erasure (docs/GDPR_DELETION.md): anonymizes the sender of every message the device sent
+   * (to `deleted_<hash>`, unlinkable without the deleted id) and wipes the payload. Returns how
+   * many messages were anonymized. Idempotent: a second call anonymizes nothing.
+   */
+  anonymizeDeviceMessages(deviceId: string): Promise<number>;
+  /**
+   * GDPR Art. 20 data export (docs/GDPR_DELETION.md): every row the relay holds for one family.
+   * Null when the family does not exist (or the id is malformed).
+   */
+  exportFamilyData(familyId: string): Promise<FamilyDataExport | null>;
 
   /** Returns false when the nonce was already used (replay). */
   useNonce(deviceId: string, nonce: string, expiresAt: number): Promise<boolean>;

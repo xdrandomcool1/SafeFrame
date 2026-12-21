@@ -1,6 +1,7 @@
-import { readFile, stat } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { sha256 } from '../api/signature-crypto.js';
 
 /**
  * Detector tuning without a new APK (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config"): `config.json` in the
@@ -76,34 +77,95 @@ export interface RemoteConfigSource {
   /** The config, or null when there is none or it does not validate. */
   get(): Promise<RemoteConfig | null>;
   /**
-   * Relay 1.8.0: `config.json`'s mtime and size, so the ETag follows the file rather than the answer
-   * body (a config that is fetched hourly by every phone should not be hashed on every fetch).
-   * Null when the file is gone.
+   * Relay 1.8.0: a version string for the ETag. Since the audit fix it is the SHA-256 of the
+   * file's content, so the tag changes exactly when the content changes — an mtime-preserving
+   * swap (rsync -t, a checkout, an editor that restores timestamps) can no longer serve a stale
+   * config under the old tag. Null when the file is gone.
    */
   version(): Promise<string | null>;
 }
 
-export function remoteConfigFrom(dir: string): RemoteConfigSource {
+/** One line of the config audit log (JSON Lines, one object per change). */
+export interface RemoteConfigAuditEntry {
+  /** ISO timestamp of the observation. */
+  ts: string;
+  /** SHA-256 of the previously observed content; null when there was none. */
+  oldHash: string | null;
+  /** SHA-256 of the newly observed content; null when the file is gone. */
+  newHash: string | null;
+  /**
+   * Top-level fields whose values changed, sorted. All keys of the new config on a first
+   * observation; `['*']` when either side is missing or does not validate (no field diff possible).
+   */
+  changed: string[];
+}
+
+export interface RemoteConfigOptions {
+  /** Where the audit log is appended; default `<dir>/config-audit.log`. Pass false to disable. */
+  auditLogPath?: string | false;
+}
+
+function changedFields(before: RemoteConfig | null, after: RemoteConfig | null): string[] {
+  if (before === null && after !== null) return Object.keys(after).sort();
+  if (before === null || after === null) return ['*'];
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys]
+    .filter((k) => JSON.stringify(before[k as keyof RemoteConfig]) !== JSON.stringify(after[k as keyof RemoteConfig]))
+    .sort();
+}
+
+export function remoteConfigFrom(dir: string, options?: RemoteConfigOptions): RemoteConfigSource {
   const path = join(dir, 'config.json');
-  let cached: { mtimeMs: number; config: RemoteConfig | null } | undefined;
+  const auditPath = options?.auditLogPath === false ? null : (options?.auditLogPath ?? join(dir, 'config-audit.log'));
+  // The cache key is the content hash, never the mtime: two different files can share an mtime.
+  // { hash: null, config: null } is "nothing observed yet", so a missing file at startup is not
+  // logged as a change and the first real observation is logged as the baseline.
+  let cached: { hash: string | null; config: RemoteConfig | null } = { hash: null, config: null };
+
+  async function observe(): Promise<{ hash: string | null; raw: string | null }> {
+    try {
+      const raw = await readFile(path, 'utf8');
+      return { hash: sha256(raw).toString('hex'), raw };
+    } catch {
+      return { hash: null, raw: null };
+    }
+  }
+
+  function parse(raw: string | null): RemoteConfig | null {
+    if (raw === null) return null;
+    try {
+      const parsed = remoteConfigSchema.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Audit log (security audit finding): the config's only write path is the operator's SSH, so
+   * the relay cannot see who edited it — but it can record every change it observes, with the
+   * before/after content hashes and the fields that moved. Best effort: an audit failure must
+   * never take the phone-facing endpoint down. Signed config (docs/REMOTE_CONFIG_SIGNING.md) is
+   * the follow-up that also authenticates the writer.
+   */
+  async function audit(oldHash: string | null, newHash: string | null, before: RemoteConfig | null, after: RemoteConfig | null) {
+    if (!auditPath) return;
+    const entry: RemoteConfigAuditEntry = { ts: new Date().toISOString(), oldHash, newHash, changed: changedFields(before, after) };
+    await appendFile(auditPath, JSON.stringify(entry) + '\n', 'utf8').catch(() => {});
+  }
+
   return {
     async get() {
-      const info = await stat(path).catch(() => null);
-      if (!info) return null;
-      if (cached?.mtimeMs === info.mtimeMs) return cached.config;
-      let config: RemoteConfig | null = null;
-      try {
-        const parsed = remoteConfigSchema.safeParse(JSON.parse(await readFile(path, 'utf8')));
-        if (parsed.success) config = parsed.data;
-      } catch {
-        config = null;
-      }
-      cached = { mtimeMs: info.mtimeMs, config };
+      const { hash, raw } = await observe();
+      if (cached.hash === hash) return cached.config;
+      const config = parse(raw);
+      await audit(cached.hash, hash, cached.config, config);
+      cached = { hash, config };
       return config;
     },
     async version() {
-      const info = await stat(path).catch(() => null);
-      return info ? `${info.mtimeMs}-${info.size}` : null;
+      const { hash } = await observe();
+      return hash;
     },
   };
 }
