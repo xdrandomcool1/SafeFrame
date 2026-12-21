@@ -15,6 +15,9 @@ import { detectionLogIn } from '../src/telemetry/detection-log-storage.js';
 import { client, newDevice, register, signedHeaders } from './test-helpers.js';
 
 const DAY = 24 * 3600_000;
+/** 1.19.2: the host-only ops endpoints need this Bearer token (SF_OPERATOR_TOKEN on a relay). */
+const OPERATOR_TOKEN = 'o'.repeat(48);
+const operator = { authorization: `Bearer ${OPERATOR_TOKEN}` };
 
 describe('relay 1.8.0', () => {
   let dir: string;
@@ -40,6 +43,7 @@ describe('relay 1.8.0', () => {
       detections: detectionLogIn(dir),
       rateLimitPerMinute: 10_000,
       detectionsRatePerMinute: 12,
+      operatorToken: OPERATOR_TOKEN,
     });
   });
   afterEach(async () => {
@@ -121,7 +125,7 @@ describe('relay 1.8.0', () => {
     });
 
     it('answers 200 with every check when the relay is healthy', async () => {
-      const res = await app.inject({ method: 'GET', url: '/health/deep' });
+      const res = await app.inject({ method: 'GET', url: '/health/deep', headers: operator });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ ok: true, version: VERSION, checks: { store: true, releases: true, detections: true } });
       expect(res.json().releasesFreeBytes).toBeGreaterThan(0);
@@ -131,7 +135,7 @@ describe('relay 1.8.0', () => {
       store.ping = async () => {
         throw new Error('down');
       };
-      const res = await app.inject({ method: 'GET', url: '/health/deep' });
+      const res = await app.inject({ method: 'GET', url: '/health/deep', headers: operator });
       expect(res.statusCode).toBe(503);
       expect(res.json()).toMatchObject({ ok: false, checks: { store: false }, store: 'unreachable' });
       // /health is a liveness check: it still answers 200 while the store is gone.
@@ -148,23 +152,24 @@ describe('relay 1.8.0', () => {
         push: new RecordingPushSender(),
         detections: { ...log, dir: blocker },
         rateLimitPerMinute: 10_000,
+        operatorToken: OPERATOR_TOKEN,
       });
-      const res = await broken.inject({ method: 'GET', url: '/health/deep' });
+      const res = await broken.inject({ method: 'GET', url: '/health/deep', headers: operator });
       expect(res.statusCode).toBe(503);
       expect(res.json()).toMatchObject({ ok: false, checks: { detections: false }, detections: 'not_writable' });
       await broken.close();
     });
 
     it('treats an unconfigured releases/detections dir as fine, not as a fault', async () => {
-      const bare = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender() });
-      const res = await bare.inject({ method: 'GET', url: '/health/deep' });
+      const bare = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender(), operatorToken: OPERATOR_TOKEN });
+      const res = await bare.inject({ method: 'GET', url: '/health/deep', headers: operator });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ checks: { store: true, releases: true, detections: true } });
       await bare.close();
     });
 
-    it('answers on the host only, like /metrics', async () => {
-      const res = await app.inject({ method: 'GET', url: '/health/deep', headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    it('answers on the host only, like /metrics — a token does not open the tunnel either', async () => {
+      const res = await app.inject({ method: 'GET', url: '/health/deep', headers: { ...operator, 'cf-connecting-ip': '203.0.113.7' } });
       expect(res.statusCode).toBe(404);
     });
   });
@@ -229,7 +234,7 @@ describe('relay 1.8.0', () => {
 
     it('returns the compact documented shape for format=json', async () => {
       await seed();
-      const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=json' });
+      const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=json', headers: operator });
       expect(res.statusCode).toBe(200);
       expect(res.headers['content-type']).toContain('application/json');
       const body = res.json();
@@ -245,22 +250,22 @@ describe('relay 1.8.0', () => {
 
     it('keeps the bare request the 1.7.0 full dump', async () => {
       await seed();
-      const bare = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' });
+      const bare = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1', headers: operator });
       expect(bare.json()).toMatchObject({ days: 1, devices: 1, frames: 30, detections: 2, repeats: 0 });
       expect(bare.json().classes[0].histogram).toBeDefined();
       // `full` is the same answer, spelled out.
-      const full = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=full' });
+      const full = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=full', headers: operator });
       expect(full.body).toBe(bare.body);
     });
 
     it('still serves text and csv, and stays off the tunnel', async () => {
       await seed();
-      const text = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text' });
+      const text = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text', headers: operator });
       expect(text.headers['content-type']).toContain('text/plain');
       expect(text.body).toContain('FEMALE_BREAST_COVERED');
-      const csv = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv' });
+      const csv = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv', headers: operator });
       expect(csv.headers['content-type']).toContain('text/csv');
-      const viaTunnel = await app.inject({ method: 'GET', url: '/debug/detections/summary?format=json', headers: { 'cf-connecting-ip': '203.0.113.7' } });
+      const viaTunnel = await app.inject({ method: 'GET', url: '/debug/detections/summary?format=json', headers: { ...operator, 'cf-connecting-ip': '203.0.113.7' } });
       expect(viaTunnel.statusCode).toBe(404);
     });
 
@@ -274,7 +279,7 @@ describe('relay 1.8.0', () => {
       await log.append(d.id, { appVersion: '2.8.0', model: 'm', frames: { 'com.example': 11 }, events: [] }, old);
       await log.maintain(Date.now());
 
-      const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=7&format=json' });
+      const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=7&format=json', headers: operator });
       // 30 frames today + 11 from the gzipped day.
       expect(res.json().frames).toBe(41);
     });

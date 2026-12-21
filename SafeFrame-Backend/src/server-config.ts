@@ -62,6 +62,12 @@ const schema = z.object({
    */
   adminToken: z.string().min(32).optional(),
   /**
+   * 1.19.2: the operator token for the host-only ops endpoints (/health/deep, /metrics,
+   * /debug/detections/summary), which used to trust only the absence of a cf-connecting-ip
+   * header. Unset = they answer 404 (fail closed). Sent as `Authorization: Bearer …`.
+   */
+  operatorToken: z.string().min(32).optional(),
+  /**
    * 1.11.0: refuse pairing sessions without the family PIN check (2.14.x child apps). Off until
    * every phone runs 2.15.0 (docs/PAIRING_PROTOCOL.md §3a "Migration").
    */
@@ -113,6 +119,7 @@ export function loadConfig(env = process.env): Config {
     detectionsRatePerMinute: env.SAFEFRAME_DETECTIONS_RATE_PER_MINUTE || undefined,
     detectionsRetentionDays: env.SAFEFRAME_DETECTIONS_RETENTION_DAYS || undefined,
     adminToken: secret('SAFEFRAME_ADMIN_TOKEN'),
+    operatorToken: secret('SF_OPERATOR_TOKEN'),
     requirePinPairing: env.SAFEFRAME_REQUIRE_PIN_PAIRING === 'true',
     googleClientIds: (env.GOOGLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     telemetryHosts: (env.SAFEFRAME_TELEMETRY_HOSTS ?? DEFAULT_TELEMETRY_HOST)
