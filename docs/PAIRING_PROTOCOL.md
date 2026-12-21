@@ -509,3 +509,46 @@ receiver parses and validates them onto the signal itself (never over the curren
 the SOS map can focus the signal's own persisted fix — an old SOS fix can never overwrite a newer
 current location. Out-of-order delivery, backlog, replay/dedup and process restart are covered by
 the Android tests (`Sos2ProtocolFixesTest`).
+
+## 11. Dispatcher demo messages (4.1.0)
+
+**DEMO ONLY.** The "dispatcher" is **not a real emergency service** — the system simulates it for
+a competition demo. A dispatcher web dashboard sees the family's SOS incidents and can chat with
+the family through the app. No real police, ambulance or fire department is involved.
+
+**Relay forwarding decision: virtual member with `DISPATCHER` role.** The dispatcher registers a
+device identity on the relay and is added to the family as a member with role `DISPATCHER`
+(`POST /families/:id/dispatcher`, callable by any PARENT member; one dispatcher per family). It
+then posts E2E-encrypted envelopes through the ordinary `POST /families/:id/messages` endpoint.
+The relay forwards them exactly like any other member's mail — it still sees only ciphertext, and
+the apps accept the messages because the sender is in the member list and the role row says
+`DISPATCHER`. The alternative (a separate `dispatcher_messages` table the apps would poll) was
+rejected: it would need a new table, new store methods, a new polling endpoint and app-side sync
+changes, while the virtual-member approach reuses the entire existing sync path unchanged. The
+`Role` type was extended additively: `'PARENT' | 'CHILD' | 'DISPATCHER'`.
+
+**Wire types** (all E2E-encrypted, additive, older clients ignore them safely; shared vectors:
+`docs/test-vectors/dispatcher.json`; mirrored in Android `core/family-rules/DispatcherModels.kt`
+and SafeFrameParentKit `DispatcherModels.swift`):
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `dispatcher_chat` | both | `{"id": uuid, "incidentId": uuid, "senderName": string (≤40), "senderRole": "DISPATCHER"\|"PARENT"\|"CHILD", "message": string (≤280), "atMillis": ms}` |
+| `dispatcher_status` | dispatcher → family | `{"incidentId": uuid, "status": "received"\|"units_dispatched"\|"on_scene"\|"resolved", "message"?: string (≤120), "estimatedArrivalMin"?: 0..180, "atMillis": ms}` |
+| `witness_report_alert` | dispatcher → family | `{"incidentId": uuid, "reportId": string, "hasPhoto": bool, "description"?: string (≤200), "lat"?: number, "lon"?: number, "atMillis": ms}` |
+
+**Sender-role enforcement.** The sender's role comes from the authenticated relay member row
+(`Incoming.senderRole`), never from the message body. Dispatcher types **fail closed** on a
+null/unknown role: `dispatcher_chat` accepts `DISPATCHER`, `PARENT` and `CHILD` (the family
+replies); `dispatcher_status` and `witness_report_alert` are `DISPATCHER`-only. Enforced in
+`DispatcherRules.senderRoleAllowed` on both platforms.
+
+**State.** Both platforms keep the dispatcher data in their family state: `dispatcherChat`
+(message list, deduplicated by id, capped at 100), `dispatcherStatuses` (latest status per
+incident id, newest wins), `witnessReports` (deduplicated by reportId, newest first, capped at
+50). No UI is included in this change — only the wire parser, state and tests; the dashboard and
+app UI are separate work.
+
+**Family reply.** `FamilyActions.dispatcherChatReply` (Android) / `ParentReducer.dispatcherChatReply`
+(iOS) lets the family answer the dispatcher through the ordinary send path — the relay delivers
+the reply to every other member including the dispatcher.

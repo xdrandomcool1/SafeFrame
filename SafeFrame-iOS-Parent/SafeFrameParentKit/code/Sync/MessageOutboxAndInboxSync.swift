@@ -27,6 +27,12 @@ public struct WireMessage: Sendable {
     public static let sosChat = "sos_chat"
     /// 4.0, child → family: the incident is over; stops location/chat acceptance.
     public static let sosResolve = "sos_resolve"
+    /// 4.1.0 dispatcher demo, both directions: dispatcher ↔ family chat on an incident.
+    public static let dispatcherChat = "dispatcher_chat"
+    /// 4.1.0 dispatcher demo, dispatcher → family: status update on an incident.
+    public static let dispatcherStatus = "dispatcher_status"
+    /// 4.1.0 dispatcher demo, dispatcher → family: a witness report arrived nearby.
+    public static let witnessReportAlert = "witness_report_alert"
 
     public let type: String
     /// JSON object bytes.

@@ -49,7 +49,8 @@ final class PlatformContractTests: XCTestCase {
             WireMessage.checkin,
             WireMessage.sosIncident, WireMessage.sosResponse, WireMessage.sosPrimary,
             WireMessage.sosPrimaryAccept,
-            WireMessage.sosLocation, WireMessage.sosChat, WireMessage.sosResolve
+            WireMessage.sosLocation, WireMessage.sosChat, WireMessage.sosResolve,
+            WireMessage.dispatcherChat, WireMessage.dispatcherStatus, WireMessage.witnessReportAlert
         ]
         XCTAssertTrue(wire.isSuperset(of: Set(PlatformWireContract.knownTypes.keys)),
                       "registered types must exist in WireMessage: \(Set(PlatformWireContract.knownTypes.keys).subtracting(wire))")
@@ -111,6 +112,20 @@ final class PlatformContractTests: XCTestCase {
         let body: [String: Any] = ["id": "e1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
                                    "response": "CAN_GO", "atMillis": 1, "alias": "Anyuka"]
         XCTAssertTrue(PlatformWireContract.validateBody(WireMessage.sosResponse, body: body).isEmpty)
+    }
+
+    func testDispatcherTypesAreRegisteredWithDocumentedReceiverDirections() {
+        // 4.1.0 dispatcher demo: all three types are .both receiver-side (the dispatcher is a
+        // virtual family member; every receiver role applies its messages). Sender-side
+        // fail-closed checks stay in DispatcherRules.senderRoleAllowed (vectors in
+        // docs/test-vectors/dispatcher.json).
+        XCTAssertEqual(PlatformWireContract.knownTypes[WireMessage.dispatcherChat]?.direction, .both)
+        XCTAssertEqual(PlatformWireContract.knownTypes[WireMessage.dispatcherStatus]?.direction, .both)
+        XCTAssertEqual(PlatformWireContract.knownTypes[WireMessage.witnessReportAlert]?.direction, .both)
+        XCTAssertEqual(PlatformWireContract.decide(WireMessage.dispatcherChat, receiverRole: .parent), .apply)
+        XCTAssertEqual(PlatformWireContract.decide(WireMessage.dispatcherChat, receiverRole: .child), .apply)
+        XCTAssertEqual(PlatformWireContract.decide(WireMessage.dispatcherStatus, receiverRole: .parent), .apply)
+        XCTAssertEqual(PlatformWireContract.decide(WireMessage.witnessReportAlert, receiverRole: .child), .apply)
     }
 
     func testNullTypeIsRejectedFailClosed() {

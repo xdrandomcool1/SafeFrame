@@ -1477,6 +1477,38 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
+  /**
+   * 4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11): a PARENT member adds a dispatcher
+   * device to the family as a virtual member with role 'DISPATCHER'. The dispatcher then posts
+   * E2E-encrypted envelopes (dispatcher_chat / dispatcher_status / witness_report_alert) through
+   * the ordinary POST /families/:id/messages — the relay forwards them like any other member's
+   * mail, sees only ciphertext, and the apps accept them because the sender is in the member
+   * list. DEMO ONLY: the "dispatcher" is simulated, not a real emergency service. In production
+   * this endpoint would be gated behind a separate dispatcher auth flow; here any PARENT member
+   * may add one dispatcher device per family.
+   */
+  app.post<{ Params: { id: string } }>('/families/:id/dispatcher', async (req, reply) => {
+    const device = await auth(req);
+    const { me, members } = await requireMember(req.params.id, device.id);
+    if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    const body = parse(z.object({ deviceId: z.string().min(1).max(128) }), req.body);
+    if (members.some((m) => m.role === 'DISPATCHER')) throw new HttpError(409, 'dispatcher_exists');
+    const target = await store.getDevice(body.deviceId);
+    if (!target) throw new HttpError(404, 'unknown_device');
+    await store.addMember({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER', ackCursor: 0, joinedAt: now() });
+    return reply.status(201).send({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER' });
+  });
+
+  app.delete<{ Params: { id: string } }>('/families/:id/dispatcher', async (req, reply) => {
+    const device = await auth(req);
+    const { me, members } = await requireMember(req.params.id, device.id);
+    if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    const dispatcher = members.find((m) => m.role === 'DISPATCHER');
+    if (!dispatcher) throw new HttpError(404, 'not_member');
+    await store.removeMember(req.params.id, dispatcher.deviceId);
+    return reply.status(204).send();
+  });
+
   app.post<{ Params: { id: string } }>('/families/:id/messages', async (req, reply) => {
     const device = await auth(req);
     const { members } = await requireMember(req.params.id, device.id);

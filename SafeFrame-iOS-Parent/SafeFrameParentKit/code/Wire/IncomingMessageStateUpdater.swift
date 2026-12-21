@@ -22,6 +22,12 @@ public enum ParentEffect: Equatable, Sendable {
     case sosChatReceived(SosChatMessage)
     /// 4.0: the child resolved an incident.
     case sosIncidentResolved(String)
+    /// 4.1.0 dispatcher demo: a dispatcher chat message arrived.
+    case dispatcherChatReceived(DispatcherChatMessage)
+    /// 4.1.0 dispatcher demo: a dispatcher status update arrived.
+    case dispatcherStatusReceived(DispatcherStatusUpdate)
+    /// 4.1.0 dispatcher demo: a witness report alert arrived.
+    case witnessReportReceived(WitnessReportAlert)
 }
 
 /// An outgoing message: type and body, sealed and queued by the sync layer.
@@ -54,8 +60,13 @@ public enum ParentReducer {
             wireType == WireMessage.sosPrimary || wireType == WireMessage.sosPrimaryAccept ||
             wireType == WireMessage.sosLocation ||
             wireType == WireMessage.sosChat || wireType == WireMessage.sosResolve
+        // 4.1.0 dispatcher demo: same fail-closed pattern, own role matrix (DispatcherRules).
+        let isDispatcherType = wireType == WireMessage.dispatcherChat ||
+            wireType == WireMessage.dispatcherStatus || wireType == WireMessage.witnessReportAlert
         if isSosType {
             guard SosRules.senderRoleAllowedForSosType(wireType, senderRole: incoming.senderRole) else { return [] }
+        } else if isDispatcherType {
+            guard DispatcherRules.senderRoleAllowed(wireType, senderRole: incoming.senderRole) else { return [] }
         } else if !SosRules.senderRoleAllowedForLegacyType(wireType, senderRole: incoming.senderRole) {
             return []
         }
@@ -295,6 +306,50 @@ public enum ParentReducer {
             let resolvedAt = SosIncident.clampTimestamp(b.int64("resolvedAt") ?? 0, now: now)
             s.sosIncidents[idx] = SosRules.close(s.sosIncidents[idx], resolvedBy: incoming.sender, now: resolvedAt)
             return [.sosIncidentResolved(incidentId)]
+
+        // MARK: 4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11)
+        // DEMO ONLY: the dispatcher is simulated, not a real emergency service.
+
+        case WireMessage.dispatcherChat:
+            guard let msg = DispatcherRules.parseChat(id: b.string("id"),
+                                                      incidentId: b.string("incidentId"),
+                                                      senderId: incoming.sender,
+                                                      senderName: b.string("senderName"),
+                                                      senderRole: b.string("senderRole"),
+                                                      message: b.string("message"),
+                                                      atMillis: b.int64("atMillis") ?? 0,
+                                                      now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyChat(s.dispatcherChat, msg) else { return [] }
+            s.dispatcherChat = next
+            return [.dispatcherChatReceived(msg)]
+
+        case WireMessage.dispatcherStatus:
+            guard let update = DispatcherRules.parseStatus(incidentId: b.string("incidentId"),
+                                                           status: b.string("status"),
+                                                           message: b.string("message"),
+                                                           estimatedArrivalMin: b.int("estimatedArrivalMin"),
+                                                           atMillis: b.int64("atMillis") ?? 0,
+                                                           now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyStatus(s.dispatcherStatuses[update.incidentId], update)
+            else { return [] }
+            s.dispatcherStatuses[update.incidentId] = next
+            return [.dispatcherStatusReceived(next)]
+
+        case WireMessage.witnessReportAlert:
+            guard let alert = DispatcherRules.parseWitnessReport(incidentId: b.string("incidentId"),
+                                                                 reportId: b.string("reportId"),
+                                                                 hasPhoto: b.bool("hasPhoto") ?? false,
+                                                                 description: b.string("description"),
+                                                                 lat: b.double("lat"),
+                                                                 lon: b.double("lon"),
+                                                                 atMillis: b.int64("atMillis") ?? 0,
+                                                                 now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyWitnessReport(s.witnessReports, alert) else { return [] }
+            s.witnessReports = next
+            return [.witnessReportReceived(alert)]
 
         default:
             return []
@@ -550,6 +605,27 @@ public enum ParentReducer {
         return Outgoing(WireMessage.sosChat,
                         WireCodec.sosChat(id: messageId, incidentId: incidentId, kind: kind,
                                           text: clean, atMillis: now, alias: alias))
+    }
+
+    // MARK: 4.1.0 dispatcher demo outgoing (parent role)
+
+    /// Parent phone: replies to the dispatcher in an incident chat. The dispatcher is a virtual
+    /// family member, so this goes through the ordinary send path. Returns nil when the message
+    /// or name is unusable. DEMO ONLY (docs/PAIRING_PROTOCOL.md §11).
+    public static func dispatcherChatReply(incidentId: String, message: String, senderName: String,
+                                           messageId: String, now: Int64,
+                                           state s: inout ParentState) -> Outgoing? {
+        guard let clean = DispatcherRules.cleanText(message, max: DispatcherRules.maxChatChars),
+              let cleanName = DispatcherRules.cleanSenderName(senderName)
+        else { return nil }
+        let msg = DispatcherChatMessage(id: messageId, incidentId: incidentId, senderId: "local",
+                                        senderName: cleanName, senderRole: .parent,
+                                        message: clean, atMillis: now)
+        if let next = DispatcherRules.applyChat(s.dispatcherChat, msg) { s.dispatcherChat = next }
+        return Outgoing(WireMessage.dispatcherChat,
+                        WireCodec.dispatcherChat(id: messageId, incidentId: incidentId,
+                                                 senderName: cleanName, senderRole: .parent,
+                                                 message: clean, atMillis: now))
     }
 
     // MARK: Saved places (never leave this phone)
