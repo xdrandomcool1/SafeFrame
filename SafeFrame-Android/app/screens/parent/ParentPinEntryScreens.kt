@@ -136,7 +136,7 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
         ) {
             OutlinedTextField(
                 value = code,
-                onValueChange = { code = it.uppercase().take(9); failed = false },
+                onValueChange = { code = it.uppercase().take(14); failed = false },
                 label = { Text(stringResource(R.string.recovery_label)) },
                 singleLine = true,
                 isError = failed,
@@ -148,7 +148,7 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
         BottomActions {
             PrimaryButton(stringResource(R.string.action_continue), {
                 scope.launch { if (actions.checkRecoveryCode(code)) onRecovered() else failed = true }
-            }, enabled = code.length >= 8)
+            }, enabled = com.childsafety.engine.core.crypto.RecoveryCodeCrypto.isComplete(code))
         }
     }
 }

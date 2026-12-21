@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.childsafety.engine.core.crypto.RecoveryCodeCrypto
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -27,12 +28,17 @@ import javax.crypto.spec.PBEKeySpec
  *    - 5 failed attempts: 2m lockout
  *    - 7 failed attempts: 10m lockout
  *    - 8+ failed attempts: 1h lockout
- * 5. Emergency Parent Recovery Code (8-character cryptographic token).
+ * 5. Emergency Parent Recovery Code (12-character cryptographic token, PBKDF2-HMAC-SHA256
+ *    100,000 iterations + random salt — same protection as the PIN; legacy SHA-256 codes are
+ *    still accepted and transparently upgraded on first successful use). Shared progressive
+ *    lockout with the PIN: recovery guesses count toward the same failed-attempt counter.
  * 6. One PIN for the family: the PBKDF2 record (salt, hash, iterations, time; never the PIN)
  *    travels E2E-encrypted as `pin_update` and the newest wins, so an iOS record (210 000
  *    iterations) verifies here too. The recovery code stays on the phone that made it.
  * 7. 2.15.0: the PIN is set once, on the child's phone during setup; the parent's phone proves it
  *    at pairing through the relay ([pairingRecord], docs/PAIRING_PROTOCOL.md §3a).
+ *
+ * Recovery code crypto lives in [RecoveryCodeCrypto] (pure JVM, unit-tested in core).
  */
 class ParentalSecurityManager(context: Context) {
 
@@ -47,6 +53,8 @@ class ParentalSecurityManager(context: Context) {
         private const val KEY_SALT_BASE64 = "vault_salt_b64"
         private const val KEY_GCM_IV_BASE64 = "vault_iv_b64"
         private const val KEY_RECOVERY_CODE_HASH = "vault_recovery_hash"
+        private const val KEY_RECOVERY_SALT_BASE64 = "vault_recovery_salt_b64"
+        private const val KEY_RECOVERY_ITERATIONS = "vault_recovery_iter"
         private const val KEY_FAILED_ATTEMPTS = "vault_failed_attempts"
         private const val KEY_LOCKOUT_UNTIL_MS = "vault_lockout_until_ms"
         private const val KEY_IS_INITIALIZED = "vault_initialized"
@@ -129,7 +137,7 @@ class ParentalSecurityManager(context: Context) {
     /**
      * Securely sets or updates the parental PIN.
      * Generates a new 32-byte salt, derives a PBKDF2 hash, and encrypts it with the Hardware Keystore.
-     * Also returns a new 8-character parent recovery code.
+     * Also returns a new 12-character parent recovery code (XXXX-XXXX-XXXX), sealed with PBKDF2.
      */
     @Synchronized
     fun setPin(pin: String): String? {
@@ -152,16 +160,18 @@ class ParentalSecurityManager(context: Context) {
             val iv = cipher.iv
             val encryptedBytes = cipher.doFinal(derivedBytes)
 
-            // 4. Generate random emergency recovery code (format: XXXX-XXXX)
-            val recoveryCode = generateRecoveryCode()
-            val recoveryHash = hashRecoveryCode(recoveryCode)
+            // 4. Generate random emergency recovery code (format: XXXX-XXXX-XXXX), PBKDF2-sealed
+            val recoveryCode = RecoveryCodeCrypto.generate()
+            val sealed = RecoveryCodeCrypto.seal(recoveryCode)
 
             // 5. Store vault state
             prefs.edit()
                 .putString(KEY_ENCRYPTED_PIN, Base64.encodeToString(encryptedBytes, Base64.NO_WRAP))
                 .putString(KEY_SALT_BASE64, Base64.encodeToString(saltBytes, Base64.NO_WRAP))
                 .putString(KEY_GCM_IV_BASE64, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .putString(KEY_RECOVERY_CODE_HASH, recoveryHash)
+                .putString(KEY_RECOVERY_CODE_HASH, sealed.storedHash)
+                .putString(KEY_RECOVERY_SALT_BASE64, sealed.saltB64)
+                .putInt(KEY_RECOVERY_ITERATIONS, sealed.iterations)
                 .putBoolean(KEY_IS_INITIALIZED, true)
                 .putInt(KEY_FAILED_ATTEMPTS, 0)
                 .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
@@ -175,6 +185,32 @@ class ParentalSecurityManager(context: Context) {
             return null
         }
     }
+
+    /**
+     * Generates a fresh recovery code, stores its PBKDF2 hash and returns the plaintext (shown
+     * once). The previous code stops working immediately. Null when no PIN is configured or on
+     * failure. This is the ONLY way a recovery code comes into existence — never generated
+     * implicitly (e.g. not in [adopt], which used to create an orphan hash nobody could type).
+     */
+    @Synchronized
+    fun regenerateRecoveryCode(): String? {
+        if (!isPinConfigured()) return null
+        return try {
+            val code = RecoveryCodeCrypto.generate()
+            val sealed = RecoveryCodeCrypto.seal(code)
+            prefs.edit()
+                .putString(KEY_RECOVERY_CODE_HASH, sealed.storedHash)
+                .putString(KEY_RECOVERY_SALT_BASE64, sealed.saltB64)
+                .putInt(KEY_RECOVERY_ITERATIONS, sealed.iterations)
+                .apply()
+            code
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Whether a recovery code exists on this phone (it never syncs; per-phone only). */
+    fun hasRecoveryCode(): Boolean = prefs.getString(KEY_RECOVERY_CODE_HASH, null) != null
 
     /**
      * Verifies the entered PIN against the Hardware-encrypted vault.
@@ -232,21 +268,47 @@ class ParentalSecurityManager(context: Context) {
     }
 
     /**
-     * Emergency unlock using parent recovery code.
+     * Emergency unlock using parent recovery code. Shares the PIN's progressive lockout:
+     * wrong recovery guesses count toward the same failed-attempt counter (previously recovery
+     * verification had no throttling at all). Legacy SHA-256 codes still verify and are
+     * transparently re-sealed as PBKDF2 on success.
      */
     @Synchronized
     fun verifyRecoveryCode(code: String): Boolean {
+        val (isLocked, _, _) = getLockoutStatus()
+        if (isLocked) return false
+
         val storedHash = prefs.getString(KEY_RECOVERY_CODE_HASH, null) ?: return false
-        val enteredHash = hashRecoveryCode(code.trim().uppercase())
-        val isMatch = MessageDigest.isEqual(storedHash.toByteArray(), enteredHash.toByteArray())
-        if (isMatch) {
-            // Clear lockout so parent can reset PIN
-            prefs.edit()
-                .putInt(KEY_FAILED_ATTEMPTS, 0)
-                .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
-                .apply()
+        val saltB64 = prefs.getString(KEY_RECOVERY_SALT_BASE64, null)
+        val iterations = prefs.getInt(KEY_RECOVERY_ITERATIONS, RecoveryCodeCrypto.PBKDF2_ITERATIONS)
+
+        val result = RecoveryCodeCrypto.verify(code, storedHash, saltB64, iterations)
+        return when (result) {
+            is RecoveryCodeCrypto.VerifyResult.Match -> {
+                val editor = prefs.edit()
+                    .putInt(KEY_FAILED_ATTEMPTS, 0)
+                    .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
+                // Opportunistic upgrade: a legacy SHA-256 hash is re-sealed as PBKDF2 now that
+                // we hold the plaintext. New salt, same normalized code — the user's code keeps
+                // working, now with key stretching.
+                result.upgrade?.let { up ->
+                    editor.putString(KEY_RECOVERY_CODE_HASH, up.storedHash)
+                        .putString(KEY_RECOVERY_SALT_BASE64, up.saltB64)
+                        .putInt(KEY_RECOVERY_ITERATIONS, up.iterations)
+                }
+                editor.apply()
+                true
+            }
+            RecoveryCodeCrypto.VerifyResult.Mismatch -> {
+                handleFailedAttempt()
+                false
+            }
+            RecoveryCodeCrypto.VerifyResult.MalformedStore -> {
+                // Fail closed: a corrupt record never authenticates, and counts as a failure.
+                handleFailedAttempt()
+                false
+            }
         }
-        return isMatch
     }
 
     /** The PIN record other family phones receive (never the PIN itself). */
@@ -314,7 +376,7 @@ class ParentalSecurityManager(context: Context) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
             val encrypted = cipher.doFinal(r.hash)
-            val editor = prefs.edit()
+            prefs.edit()
                 .putString(KEY_ENCRYPTED_PIN, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(KEY_SALT_BASE64, Base64.encodeToString(r.salt, Base64.NO_WRAP))
                 .putString(KEY_GCM_IV_BASE64, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
@@ -323,9 +385,10 @@ class ParentalSecurityManager(context: Context) {
                 .putBoolean(KEY_IS_INITIALIZED, true)
                 .putInt(KEY_FAILED_ATTEMPTS, 0)
                 .putLong(KEY_LOCKOUT_UNTIL_MS, 0L)
-            // Without a local recovery code yet, an unguessable one: recovery stays on the phone that set it.
-            if (prefs.getString(KEY_RECOVERY_CODE_HASH, null) == null) editor.putString(KEY_RECOVERY_CODE_HASH, hashRecoveryCode(generateRecoveryCode() + System.nanoTime()))
-            editor.apply()
+                .apply()
+            // Recovery code is deliberately NOT touched here: it stays on the phone that set it.
+            // (The old code generated an orphan hash from generateRecoveryCode()+nanoTime() that
+            // no human ever saw — an unguessable plaintext nobody possessed.)
             true
         } catch (_: Exception) {
             false
@@ -351,19 +414,5 @@ class ParentalSecurityManager(context: Context) {
             editor.putLong(KEY_LOCKOUT_UNTIL_MS, System.currentTimeMillis() + lockoutDuration)
         }
         editor.apply()
-    }
-
-    private fun generateRecoveryCode(): String {
-        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Avoid ambiguous chars (O, 0, 1, I)
-        val rnd = SecureRandom()
-        val part1 = (1..4).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
-        val part2 = (1..4).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
-        return "$part1-$part2"
-    }
-
-    private fun hashRecoveryCode(code: String): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val digest = md.digest(code.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
     }
 }
