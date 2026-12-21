@@ -55,6 +55,12 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
         const val SOS_CHAT = "sos_chat"
         /** 4.0, child to family: the incident is over; stops location/chat acceptance. */
         const val SOS_RESOLVE = "sos_resolve"
+        /** 4.1.0 dispatcher demo, both directions: dispatcher ↔ family chat on an incident. */
+        const val DISPATCHER_CHAT = "dispatcher_chat"
+        /** 4.1.0 dispatcher demo, dispatcher → family: status update on an incident. */
+        const val DISPATCHER_STATUS = "dispatcher_status"
+        /** 4.1.0 dispatcher demo, dispatcher → family: a witness report arrived nearby. */
+        const val WITNESS_REPORT_ALERT = "witness_report_alert"
 
         fun decode(bytes: ByteArray): WireMessage {
             val o = JSONObject(String(bytes, Charsets.UTF_8))

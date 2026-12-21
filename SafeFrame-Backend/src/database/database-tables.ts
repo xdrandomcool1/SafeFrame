@@ -31,7 +31,7 @@ export const members = pgTable(
   {
     familyId: text('family_id').notNull().references(() => families.id, { onDelete: 'cascade' }),
     deviceId: text('device_id').notNull().references(() => devices.id, { onDelete: 'cascade' }),
-    role: text('role', { enum: ['PARENT', 'CHILD'] }).notNull(),
+    role: text('role', { enum: ['PARENT', 'CHILD', 'DISPATCHER'] }).notNull(),
     ackCursor: ms('ack_cursor').notNull().default(0),
     joinedAt: ms('joined_at').notNull(),
   },

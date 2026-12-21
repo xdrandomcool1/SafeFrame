@@ -2,7 +2,14 @@
 // no plaintext of any kind. `envelope` is opaque ciphertext JSON.
 
 export type Platform = 'ios' | 'android';
-export type Role = 'PARENT' | 'CHILD';
+/**
+ * 4.1.0 dispatcher demo: 'DISPATCHER' is a virtual family member — the dispatcher web dashboard
+ * registers a device identity and joins the family with this role, then posts E2E-encrypted
+ * envelopes like any other member. The relay still sees only ciphertext; the apps accept its
+ * messages because the sender is in the member list and the role row says DISPATCHER.
+ * See docs/PAIRING_PROTOCOL.md §11.
+ */
+export type Role = 'PARENT' | 'CHILD' | 'DISPATCHER';
 
 export interface DeviceRow {
   id: string;

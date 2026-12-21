@@ -251,4 +251,33 @@ public enum WireCodec {
     public static func sosResolve(incidentId: String, resolvedAt: Int64) -> [String: Any] {
         ["incidentId": incidentId, "resolvedAt": resolvedAt]
     }
+
+    // MARK: 4.1.0 dispatcher demo (DispatcherModels.swift, docs/PAIRING_PROTOCOL.md §11)
+    // DEMO ONLY: the dispatcher is simulated, not a real emergency service.
+
+    public static func dispatcherChat(id: String, incidentId: String, senderName: String,
+                                      senderRole: DispatcherSenderRole, message: String,
+                                      atMillis: Int64) -> [String: Any] {
+        ["id": id, "incidentId": incidentId, "senderName": senderName,
+         "senderRole": senderRole.rawValue, "message": message, "atMillis": atMillis]
+    }
+
+    public static func dispatcherStatus(incidentId: String, status: DispatcherStatus,
+                                        message: String? = nil, estimatedArrivalMin: Int? = nil,
+                                        atMillis: Int64) -> [String: Any] {
+        var o: [String: Any] = ["incidentId": incidentId, "status": status.rawValue, "atMillis": atMillis]
+        if let message { o["message"] = message }
+        if let estimatedArrivalMin { o["estimatedArrivalMin"] = estimatedArrivalMin }
+        return o
+    }
+
+    public static func witnessReportAlert(incidentId: String, reportId: String, hasPhoto: Bool,
+                                          description: String? = nil, lat: Double? = nil,
+                                          lon: Double? = nil, atMillis: Int64) -> [String: Any] {
+        var o: [String: Any] = ["incidentId": incidentId, "reportId": reportId,
+                                 "hasPhoto": hasPhoto, "atMillis": atMillis]
+        if let description { o["description"] = description }
+        if let lat, let lon { o["lat"] = lat; o["lon"] = lon }
+        return o
+    }
 }
