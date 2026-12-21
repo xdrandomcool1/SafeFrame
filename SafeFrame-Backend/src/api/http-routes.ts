@@ -17,6 +17,7 @@ import type { ReleaseSource } from '../releases/app-update-releases.js';
 import type { RemoteConfigSource } from '../releases/remote-config.js';
 import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from '../telemetry/telemetry-dashboard-api.js';
 import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-status.js';
+import { countByType, createPoiLoader, filterPois, parseBbox, parsePoiType } from './poi-service.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
 import type {
   DeviceRow,
@@ -222,6 +223,7 @@ export interface AppDeps {
    */
   telemetryPassword?: string;
   /**
+  /**
    * Dispatcher demo: the token that unlocks /api/dispatcher/*. The dispatcher logs in with it once;
    * the relay answers with a signed, HttpOnly session cookie (8 h). Unset = the dispatcher API
    * answers 404.
@@ -229,6 +231,12 @@ export interface AppDeps {
   dispatcherToken?: string;
   /** Dispatcher demo: directory for witness report photos; default `data/witness-photos/`. */
   witnessPhotosDir?: string;
+  /**
+   * Dispatcher demo: the GeoJSON file GET /api/pois serves (default `data/hu-pois.geojson`, fetched
+   * from OpenStreetMap by scripts/fetch-hu-pois.ts). Absent file = the route answers 404.
+   * Overridable so tests can point at a fixture.
+   */
+  poiDataFile?: string;
 }
 
 /**
@@ -727,6 +735,36 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/status', async () =>
     buildStatusDocument({ version: VERSION, startedAt, now, releases: deps.releases, downloads }),
   );
+
+  // --- dispatcher demo: public Hungarian emergency POIs (OpenStreetMap, ODbL 1.0) ---
+  // Real hospitals, police stations and ambulance stations, fetched by scripts/fetch-hu-pois.ts
+  // into data/hu-pois.geojson. Public data — no device signature, unlike the family routes (auth
+  // is opt-in per route in this relay, and this one deliberately never calls it). The document is
+  // cached in memory and re-read only when the file changes, so a map full of markers costs one
+  // stat per request. `metadata.counts` describes the whole file, `servedCounts` this response
+  // after the type/bbox filter.
+  const loadPois = createPoiLoader(
+    deps.poiDataFile ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'hu-pois.geojson'),
+  );
+  app.get<{ Querystring: { type?: string; bbox?: string } }>('/api/pois', async (req, reply) => {
+    const type = parsePoiType(req.query.type);
+    if (type === null) throw new HttpError(400, 'invalid_type');
+    const bbox = parseBbox(req.query.bbox);
+    if (bbox === null) throw new HttpError(400, 'invalid_bbox');
+    const doc = await loadPois();
+    if (!doc) throw new HttpError(404, 'no_poi_data');
+    const features = filterPois(doc.features, { type, ...(bbox ? { bbox } : {}) });
+    const body = {
+      type: 'FeatureCollection',
+      metadata: {
+        ...(doc.metadata ?? {}),
+        filter: { type, bbox: bbox ?? null },
+        servedCounts: countByType(features),
+      },
+      features,
+    };
+    return sendCached(req, reply, body, 'public, max-age=300', etagOf(JSON.stringify(body)));
+  });
 
   // --- publishing from the website (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website") ---
   // Everything under /admin needs the operator token. A missing token on the server disables the

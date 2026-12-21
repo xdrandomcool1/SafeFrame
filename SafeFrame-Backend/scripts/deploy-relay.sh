@@ -48,7 +48,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Only these paths are shipped and backed up. Nothing else on the server is touched.
 # `web` (relay 1.9.0) is the download page and the upload page the image serves.
-FILES="src web drizzle package.json package-lock.json tsconfig.json tsconfig.build.json drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts"
+# `data` (dispatcher demo) is the committed hu-pois.geojson that GET /api/pois serves.
+FILES="src web data drizzle package.json package-lock.json tsconfig.json tsconfig.build.json drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts"
 for f in $FILES; do [ -e "$f" ] || { echo "missing $f (run from a full checkout)" >&2; exit 1; }; done
 
 TARBALL="sf-relay-$VERSION-$STAMP.tgz"

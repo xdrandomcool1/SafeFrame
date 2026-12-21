@@ -15,6 +15,8 @@ COPY --from=build /app/dist ./dist
 COPY drizzle ./drizzle
 # The download page and the operator's upload page (relay 1.9.0). Resolved as dist/../web.
 COPY web ./web
+# The dispatcher demo's public POI data (GET /api/pois). Resolved as dist/../data.
+COPY data ./data
 COPY package.json ./
 USER node
 EXPOSE 8080
