@@ -108,7 +108,7 @@ object FamilySync {
         synchronized(engines) {
             return engines.getOrPut(familyId) {
                 val store = FileSyncStore(syncDir(familyId))
-                SyncEngine(relay, checkNotNull(_identity), { secretsFor(familyId) }, store, store)
+                SyncEngine(relay, checkNotNull(_identity), { secretsFor(familyId) }, store, store, store)
             }
         }
     }
