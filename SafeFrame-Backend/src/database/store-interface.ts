@@ -160,7 +160,8 @@ export interface WitnessReportRow {
   createdAt: number;
 }
 
-export type ChatSenderType = 'dispatcher' | 'witness';
+/** 'family' = a parent's or the child's reply that came in through the encrypted bridge. */
+export type ChatSenderType = 'dispatcher' | 'witness' | 'family';
 
 export interface DispatcherChatRow {
   id: string;

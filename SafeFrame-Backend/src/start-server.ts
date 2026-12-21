@@ -3,7 +3,14 @@ import { loadConfig } from './server-config.js';
 import { googleVerifier } from './api/google-signin-verify.js';
 import { createPushSender } from './notifications/push-notifications.js';
 import { releasesFrom } from './releases/app-update-releases.js';
-import { startSimulatedUnitsEngine } from './dispatcher/simulated-units.js';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startSimulatedUnitsEngine, stopSimulatedUnitsEngine } from './dispatcher/simulated-units.js';
+import { StoreDispatcherPort } from './dispatcher/store-port.js';
+import { createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
+import type { BridgeLogger } from './dispatcher/bridge/bridge.js';
+import { loadDemoSeed } from './dispatcher/demo-seed-loader.js';
 import { remoteConfigFrom } from './releases/remote-config.js';
 import { detectionLogIn } from './telemetry/detection-log-storage.js';
 import { limiterDeploymentWarning } from './telemetry/telemetry-dashboard-api.js';
@@ -40,6 +47,20 @@ const detections = cfg.detectionsDir
       dailyBytesPerDevice: cfg.detectionsDailyBytesPerDevice,
     })
   : undefined;
+// Dispatcher demo (docs/DISPATCHER_BRIDGE.md): the port turns dashboard actions into family
+// notices and family SOS into dashboard incidents; the bridge (SF_DISPATCHER_DEMO=true) carries
+// them over the E2E mailbox. Built before the app so its routes can be registered; the logger is
+// bound to the app's once it exists.
+const logSink: { log?: BridgeLogger } = {};
+const bridgeLog: BridgeLogger = {
+  info: (o, m) => logSink.log?.info(o, m),
+  warn: (o, m) => logSink.log?.warn(o, m),
+};
+const dispatcherPort = cfg.dispatcherToken ? new StoreDispatcherPort({ store, log: bridgeLog }) : undefined;
+const dispatcherBridge = dispatcherPort
+  ? await createDispatcherBridge({ store, port: dispatcherPort, log: bridgeLog })
+  : null;
+
 const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
   logger: true, trustProxy: cfg.trustProxy, rateLimitPerMinute: cfg.rateLimitPerMinute,
@@ -56,7 +77,10 @@ const app = await buildApp({
   telemetryPassword: cfg.telemetryPassword,
   // Dispatcher demo: the token that unlocks /api/dispatcher/*.
   dispatcherToken: cfg.dispatcherToken,
+  dispatcherHooks: dispatcherPort,
+  dispatcherBridge,
 });
+logSink.log = app.log;
 
 const purge = setInterval(() => {
   store.purge(Date.now()).then(
@@ -88,6 +112,9 @@ async function shutdown() {
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   clearInterval(purge);
   if (maintenance) clearInterval(maintenance);
+  await dispatcherBridge?.stop();
+  dispatcherPort?.stop();
+  stopSimulatedUnitsEngine();
   await app.close();
   push.close();
   await store.close();
@@ -98,5 +125,24 @@ process.on('SIGINT', shutdown);
 
 // Dispatcher demo: start the simulated units movement engine (2 s tick, lazy on first dispatch).
 startSimulatedUnitsEngine();
+dispatcherPort?.start();
+
+// SF_DEMO_MODE=true: the dashboard starts with the incidents of data/demo-seed.json
+// (scripts/demo-seed.ts writes it). Idempotent, so a restart adds nothing twice.
+if (/^(true|1)$/i.test(process.env.SF_DEMO_MODE ?? '')) {
+  const seedFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'demo-seed.json');
+  if (existsSync(seedFile)) {
+    try {
+      app.log.info(await loadDemoSeed(store, seedFile), 'demo seed loaded');
+    } catch (e) {
+      app.log.warn({ err: (e as Error).message }, 'demo seed not loaded');
+    }
+  } else {
+    app.log.warn({ seedFile }, 'SF_DEMO_MODE is on but the demo seed file is missing (npx tsx scripts/demo-seed.ts)');
+  }
+}
 
 await app.listen({ port: cfg.port, host: cfg.host });
+// After listen: the bridge registers its own device on this relay (retries every tick).
+dispatcherBridge?.start();
+if (dispatcherBridge) app.log.info({}, 'dispatcher bridge started (DEMO)');

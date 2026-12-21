@@ -567,6 +567,59 @@ input:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color
 }
 .toast.err { border-color: rgb(224 72 62 / 0.5); color: var(--bad); }
 
+/* ---------- család meghívó (családhíd, DEMÓ) ---------- */
+
+.invite-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2050;
+  background: rgb(7 10 8 / 0.82);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.invite-card {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--forest-2);
+  border: 1px solid var(--hair-2);
+  border-radius: 18px;
+  padding: 20px 22px 22px;
+  box-shadow: 0 40px 90px -20px rgb(0 0 0 / 0.9);
+}
+.invite-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.invite-card__head h2 { margin: 0; font-size: 20px; }
+.invite-card__lead { color: var(--text-2); font-size: 14px; line-height: 1.5; margin: 10px 0 16px; }
+.invite-card__sub { margin: 22px 0 8px; font-size: 15px; }
+.invite-result { margin-top: 14px; }
+.invite-result textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+  background: rgb(0 0 0 / 0.25);
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  word-break: break-all;
+}
+.invite-result__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.invite-expiry { color: var(--text-2); font-size: 13px; }
+.bridge-families { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bridge-family {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--hair-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.bridge-family__meta { color: var(--text-2); font-size: 13px; margin-top: 2px; }
+.bridge-family--removed { opacity: 0.55; }
+
 /* ---------- responsive: sidebar becomes a bottom sheet ---------- */
 
 @media (max-width: 920px) {

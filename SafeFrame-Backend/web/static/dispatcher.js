@@ -532,7 +532,7 @@
       body.appendChild(el('div', 'witness-item__desc', w.description || w.text || 'Szemtanú jelentés'));
       var meta = [relTime(w.createdAt)];
       if (w.address) meta.push(w.address);
-      else if (isFinite(Number(w.lat))) meta.push(Number(w.lat).toFixed(4) + ', ' + Number(w.lng).toFixed(4));
+      else if (isFinite(Number(w.lat))) meta.push(Number(w.lat).toFixed(4) + ', ' + Number(wLon(w)).toFixed(4));
       body.appendChild(el('div', 'witness-item__meta', meta.filter(Boolean).join(' · ')));
       item.appendChild(body);
       item.addEventListener('click', function () { openWitness(w); });
@@ -540,12 +540,17 @@
     });
   }
 
+  /** The API sends `lon`; older payloads had `lng`. */
+  function wLon(w) {
+    return w.lon !== undefined ? w.lon : w.lng;
+  }
+
   function renderWitnessMarkers() {
     layers.witnesses.clearLayers();
     var d = state.detail;
     if (!d) return;
     d.witnessReports.forEach(function (w) {
-      var lat = Number(w.lat), lng = Number(w.lng);
+      var lat = Number(w.lat), lng = Number(wLon(w));
       if (!isFinite(lat) || !isFinite(lng)) return;
       var marker = L.marker([lat, lng], { icon: ICON_WITNESS, zIndexOffset: 600 });
       marker.on('click', function () { openWitness(w); });
@@ -559,8 +564,8 @@
 
   function openWitness(w) {
     var photo = resolveUrl(w.photoUrl || w.photo || w.imageUrl);
-    if (isFinite(Number(w.lat)) && isFinite(Number(w.lng))) {
-      map.flyTo([Number(w.lat), Number(w.lng)], Math.max(map.getZoom(), 15), { duration: 0.7 });
+    if (isFinite(Number(w.lat)) && isFinite(Number(wLon(w)))) {
+      map.flyTo([Number(w.lat), Number(wLon(w))], Math.max(map.getZoom(), 15), { duration: 0.7 });
     }
     if (photo) {
       $('lightbox-img').src = photo;
@@ -640,12 +645,15 @@
       return;
     }
     messages.forEach(function (m) {
-      var mine = m.from === 'dispatcher' || m.sender === 'dispatcher' || m.direction === 'out';
+      // API: { id, senderType: 'dispatcher' | 'witness' | 'family', senderName, message, createdAt }
+      var kind = m.senderType || m.from || m.sender;
+      var mine = kind === 'dispatcher' || m.direction === 'out';
       var row = el('li', 'chat-row ' + (mine ? 'chat-row--dispatcher' : 'chat-row--other'));
-      var author = m.author || m.authorLabel ||
-        (mine ? 'Diszpécser' : (m.from === 'witness' ? 'Szemtanú' : (m.from === 'system' ? 'Rendszer' : 'Család')));
+      var fallback = mine ? 'Diszpécser' : (kind === 'witness' ? 'Szemtanú' : (kind === 'system' ? 'Rendszer' : 'Család'));
+      var author = m.senderName || m.author || m.authorLabel || fallback;
+      if (kind === 'family' && m.senderName) author = m.senderName + ' (család)';
       row.appendChild(el('div', 'chat-row__meta', author + ' · ' + fmtTime(m.createdAt)));
-      row.appendChild(el('div', null, m.text || ''));
+      row.appendChild(el('div', null, m.message || m.text || ''));
       list.appendChild(row);
     });
   }
@@ -655,7 +663,7 @@
     if (!id || !text) return;
     api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/chat', {
       method: 'POST',
-      body: { text: text }
+      body: { message: text }
     }).then(function () {
       state.chatJson = '';
       pollChat();
@@ -747,6 +755,99 @@
     });
   }
 
+  /* ---------------- family bridge invite (DEMO, docs/DISPATCHER_BRIDGE.md) ---------------- */
+
+  var BRIDGE_ERRORS = {
+    bridge_disabled: 'A családhíd nincs bekapcsolva a szerveren (SF_DISPATCHER_DEMO=true kell).',
+    public_url_missing: 'A szerveren nincs SAFEFRAME_API_BASE_URL, ezért nem lehet meghívó linket adni.'
+  };
+
+  function bridgeError(err) {
+    return BRIDGE_ERRORS[err.message] || err.message;
+  }
+
+  function openInvite() {
+    show($('invite-panel'), true);
+    loadBridgeFamilies();
+  }
+
+  function closeInvite() {
+    show($('invite-panel'), false);
+  }
+
+  function createInvite(btn) {
+    btn.disabled = true;
+    setMsg('invite-msg', '', '');
+    api('/api/dispatcher/bridge/invite', { method: 'POST', body: {} }).then(function (data) {
+      $('invite-link').value = data.link;
+      $('invite-open').href = data.link;
+      $('invite-expiry').textContent = 'Lejár: ' + fmtTime(data.expiresAt);
+      show($('invite-result'), true);
+    }).catch(function (err) {
+      if (err.status !== 401) setMsg('invite-msg', 'err', 'Nem sikerült: ' + bridgeError(err));
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  }
+
+  function copyInvite() {
+    var text = $('invite-link').value;
+    if (!text) return;
+    var done = function () { toast('Meghívó link a vágólapon.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { $('invite-link').select(); });
+    } else {
+      $('invite-link').select();
+    }
+  }
+
+  function loadBridgeFamilies() {
+    return api('/api/dispatcher/bridge/families').then(function (data) {
+      renderBridgeFamilies(listFrom(data, 'families'));
+    }).catch(function (err) {
+      if (err.status === 401) return;
+      renderBridgeFamilies([]);
+      setMsg('invite-msg', 'err', bridgeError(err));
+    });
+  }
+
+  function renderBridgeFamilies(families) {
+    var list = $('bridge-families');
+    clear(list);
+    show($('bridge-families-empty'), families.length === 0);
+    families.forEach(function (f) {
+      var removed = f.state !== 'active';
+      var item = el('li', 'bridge-family' + (removed ? ' bridge-family--removed' : ''));
+      var info = el('div');
+      info.appendChild(el('div', null, f.childName || 'A gyerek'));
+      var meta = removed ? 'Eltávolítva' : 'Meghívva ' + relTime(f.joinedAt);
+      if (!removed && f.lastSeenAt) meta += ' · utoljára elérve ' + relTime(f.lastSeenAt);
+      info.appendChild(el('div', 'bridge-family__meta', meta));
+      item.appendChild(info);
+      if (!removed) {
+        var btn = el('button', 'btn small ghost', 'Eltávolítás');
+        btn.type = 'button';
+        btn.addEventListener('click', function () { removeBridgeFamily(f, btn); });
+        item.appendChild(btn);
+      }
+      list.appendChild(item);
+    });
+  }
+
+  function removeBridgeFamily(f, btn) {
+    if (!window.confirm('Kilépteted a diszpécsert a(z) „' + (f.childName || 'A gyerek') + '” családból? A kulcsát töröljük.')) return;
+    btn.disabled = true;
+    api('/api/dispatcher/bridge/families/' + encodeURIComponent(f.familyId), { method: 'DELETE' }).then(function (data) {
+      toast(data && data.relayLeft === false
+        ? 'A kulcs törölve, de a relé most nem érhető el; a következő lekérdezéskor kilép.'
+        : 'A diszpécser kilépett a családból.');
+      return loadBridgeFamilies();
+    }).catch(function (err) {
+      btn.disabled = false;
+      if (err.status !== 401) toast('Nem sikerült: ' + bridgeError(err), true);
+    });
+  }
+
   /* ---------------- wiring ---------------- */
 
   function init() {
@@ -762,6 +863,13 @@
     /* demo incident (two buttons: topbar + empty state) */
     $('demo-btn').addEventListener('click', function () { createDemoIncident(this); });
     $('demo-btn-2').addEventListener('click', function () { createDemoIncident(this); });
+
+    /* family bridge invite */
+    $('invite-btn').addEventListener('click', openInvite);
+    $('invite-close').addEventListener('click', closeInvite);
+    $('invite-panel').addEventListener('click', function (e) { if (e.target === this) closeInvite(); });
+    $('invite-create').addEventListener('click', function () { createInvite(this); });
+    $('invite-copy').addEventListener('click', copyInvite);
 
     /* detail navigation */
     $('back-btn').addEventListener('click', deselectIncident);
@@ -802,6 +910,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         show($('lightbox'), false);
+        closeInvite();
         if (state.selectedId && window.innerWidth <= 920) $('sidebar').classList.remove('expanded');
       }
     });

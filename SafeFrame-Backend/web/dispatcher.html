@@ -69,6 +69,7 @@
       <span id="conn-text">Kapcsolódás…</span>
     </div>
     <div class="topbar__actions">
+      <button id="invite-btn" class="btn small ghost" type="button">Család meghívása</button>
       <button id="demo-btn" class="btn small" type="button">＋ Demo incidens</button>
       <button id="logout-btn" class="btn small ghost" type="button">Kijelentkezés</button>
     </div>
@@ -166,6 +167,34 @@
     <img id="lightbox-img" alt="Szemtanú által beküldött fotó">
     <figcaption id="lightbox-cap"></figcaption>
   </figure>
+</div>
+
+<!-- Családhíd: meghívó + meghívott családok (DEMÓ, docs/DISPATCHER_BRIDGE.md) -->
+<div id="invite-panel" class="invite-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+  <div class="invite-card">
+    <header class="invite-card__head">
+      <h2 id="invite-title">Család meghívása</h2>
+      <button id="invite-close" class="btn small ghost" type="button" aria-label="Bezárás">✕</button>
+    </header>
+    <p class="invite-card__lead">
+      A szülő a SafeFrame Szülő appban (Beállítások → a gyerek → Diszpécser) megnyitja ezt a linket.
+      Utána a diszpécser látja a gyerek SOS-helyzetét és a diszpécser-chatet, amíg a szülő el nem távolítja.
+      <b>Szimuláció – nincs valódi rendőrségi vagy mentő bekötés.</b>
+    </p>
+    <button id="invite-create" class="btn" type="button">Új meghívó link (15 perc, egyszer használható)</button>
+    <div class="msg" id="invite-msg" role="status"></div>
+    <div id="invite-result" class="invite-result hidden">
+      <textarea id="invite-link" readonly rows="3" spellcheck="false" aria-label="Meghívó link"></textarea>
+      <div class="invite-result__row">
+        <button id="invite-copy" class="btn small" type="button">Link másolása</button>
+        <a id="invite-open" class="btn small ghost" href="#">Megnyitás ezen az eszközön</a>
+        <span id="invite-expiry" class="invite-expiry"></span>
+      </div>
+    </div>
+    <h3 class="invite-card__sub">Meghívott családok</h3>
+    <ul id="bridge-families" class="bridge-families"></ul>
+    <p id="bridge-families-empty" class="empty-small">Még egy család sem hívta meg a diszpécsert.</p>
+  </div>
 </div>
 
 <div id="toast" class="toast hidden" role="status"></div>

@@ -95,6 +95,34 @@ export interface SimulatedUnit extends LatLon {
   statusChangedAt: number;
 }
 
+/** Status change of one unit; `incidentId` = the incident it served (kept for the → idle step). */
+export type UnitTransitionListener = (unit: SimulatedUnit, prev: UnitStatus, incidentId: string | null) => void;
+
+/**
+ * Remaining distance and minutes to arrival for a unit heading to `incident` (route-aware upper
+ * bound: straight line, stretched up to 1.4x by the planned path). on_scene → 0 / 0; idle and
+ * returning → 0 / null.
+ */
+export function unitEta(u: SimulatedUnit, incident: LatLon | null): { remainingKm: number; etaMin: number | null } {
+  if (u.status === 'on_scene') return { remainingKm: 0, etaMin: 0 };
+  if (u.status === 'idle' || u.status === 'returning') return { remainingKm: 0, etaMin: null };
+  const current: LatLon = { lat: u.lat, lon: u.lon };
+  const lastWaypoint: LatLon = u.route.length > 0 ? (u.route[u.route.length - 1] ?? current) : current;
+  const target: LatLon = incident ? { lat: incident.lat, lon: incident.lon } : lastWaypoint;
+  let remainingKm = haversineKm(current, target);
+  if (u.route.length > 1) {
+    let pathKm = 0;
+    for (let i = 0; i < u.route.length - 1; i++) {
+      const a = u.route[i];
+      const b = u.route[i + 1];
+      if (a && b) pathKm += haversineKm(a, b);
+    }
+    remainingKm = Math.max(remainingKm, Math.min(pathKm, remainingKm * 1.4));
+  }
+  const etaMin = u.speedKmh > 0 ? Math.ceil((remainingKm / u.speedKmh) * 60) : null;
+  return { remainingKm: Math.round(remainingKm * 10) / 10, etaMin };
+}
+
 export interface BaseStation extends LatLon {
   name: string;
   type: UnitType;
@@ -411,6 +439,7 @@ export class SimulatedUnitsEngine {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTickAt: number;
   private counter = 0;
+  private readonly transitionListeners = new Set<UnitTransitionListener>();
 
   constructor(options: SimulatedUnitsEngineOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -438,6 +467,16 @@ export class SimulatedUnitsEngine {
       }
     }
     return fallbackBaseStations();
+  }
+
+  /**
+   * Subscribes to unit status changes (en_route → on_scene → returning → idle). `incidentId` is
+   * the incident the unit served, also for the final → idle step (the unit's own target is
+   * cleared by then). A throwing listener is logged, never breaks the tick. Returns unsubscribe.
+   */
+  onTransition(listener: UnitTransitionListener): () => void {
+    this.transitionListeners.add(listener);
+    return () => this.transitionListeners.delete(listener);
   }
 
   /** Number of loaded base stations (diagnostics for the routes). */
@@ -646,11 +685,20 @@ export class SimulatedUnitsEngine {
     };
   }
 
-  private transition(unit: InternalUnit, next: UnitStatus, now: number): void {
+  private transition(unit: InternalUnit, next: UnitStatus, now: number, incidentId = unit.targetIncidentId): void {
     const prev = unit.status;
     unit.status = next;
     unit.statusChangedAt = now;
     this.logger(`${unit.id}: ${prev} → ${next}`);
+    if (this.transitionListeners.size === 0) return;
+    const snap = this.snapshot(unit);
+    for (const listener of this.transitionListeners) {
+      try {
+        listener(snap, prev, incidentId);
+      } catch (e) {
+        this.logger(`transition listener hiba: ${(e as Error).message}`);
+      }
+    }
   }
 
   /**
@@ -728,8 +776,9 @@ export class SimulatedUnitsEngine {
         this.transition(unit, 'on_scene', now);
         this.logger(`${unit.id} a helyszínen (${unit.targetIncidentId}), ${dwellS} mp-ig marad.`);
       } else {
+        const served = unit.targetIncidentId;
         unit.targetIncidentId = null;
-        this.transition(unit, 'idle', now);
+        this.transition(unit, 'idle', now, served);
         this.logger(`${unit.id} visszaért a bázisra (${unit.base.name}), idle.`);
       }
     }

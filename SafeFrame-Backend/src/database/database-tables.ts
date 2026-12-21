@@ -150,7 +150,7 @@ export const dispatcherChat = pgTable(
     id: text('id').primaryKey(),
     incidentId: text('incident_id').references(() => dispatcherIncidents.id, { onDelete: 'cascade' }),
     reportId: text('report_id').references(() => witnessReports.id, { onDelete: 'cascade' }),
-    senderType: text('sender_type', { enum: ['dispatcher', 'witness'] }).notNull(),
+    senderType: text('sender_type', { enum: ['dispatcher', 'witness', 'family'] }).notNull(),
     senderName: text('sender_name').notNull(),
     message: text('message').notNull(),
     createdAt: ms('created_at').notNull(),

@@ -24,6 +24,7 @@ parent phone ◀──(dispatcher_status / dispatcher_chat / witness_report_aler
 | `bridge/wire.ts` | §11 bodies (key order as Android), §10 parsers, §11a link + key wrap/unwrap, `cleanText` |
 | `bridge/bridge.ts` | `DispatcherBridge`: invites, join, polling, correlation, outbox |
 | `bridge/start-bridge.ts` | env config, `createDispatcherBridge` / `startDispatcherBridge` |
+| `dispatcher/store-port.ts` | `StoreDispatcherPort`: the real port — family SOS/chat/location/resolve → dashboard rows (own-family check), dashboard chat/dispatch/resolve/witness + unit arrivals + 30 s ETA refresh → events |
 | `api/dispatcher-bridge-routes.ts` | `registerDispatcherBridgeRoutes` |
 
 Tables (migration `0005_dispatcher_bridge.sql`): `dispatcher_bridge_identity` (sealed identity),
@@ -100,15 +101,11 @@ the family is removed.
 | `SAFEFRAME_API_BASE_URL` | public URL written into the invite link (`u`); unset → invite answers `503 public_url_missing` |
 | `SF_DISPATCHER_BRIDGE_POLL_MS` | poll interval, default 3000, minimum 500 |
 
-Wiring at server start (after `buildApp`, before `listen`):
-
-```ts
-const bridge = await createDispatcherBridge({ store, port, log: app.log });   // null when the demo is off
-registerDispatcherBridgeRoutes(app, { store, requireDispatcher, bridge });
-await app.listen(...);
-bridge?.start();                                                              // registration retries every tick
-// shutdown: await bridge?.stop();
-```
+Wiring (`src/start-server.ts`, done): with `SF_DISPATCHER_TOKEN` set the server builds a
+`StoreDispatcherPort` and `createDispatcherBridge({ store, port })` before `buildApp`, passes them
+as `dispatcherHooks` / `dispatcherBridge` (buildApp registers the bridge routes with its own
+`requireDispatcher`), starts the port, `listen`s, then `bridge.start()`; shutdown stops both.
+The dashboard's "Család meghívása" panel creates invites, lists and removes bridged families.
 
 Each poll is one signed request per family (plus a member refresh per minute), all counted
 against the bridge device's relay quota (`RATE_LIMIT_PER_MINUTE`, default 240/min): at 3 s that is
@@ -127,10 +124,9 @@ about 20–25 requests per family per minute, so roughly 8–10 bridged families
   host's backups.
 - **Invite links are bearer secrets** for 15 minutes; the join additionally requires the relay to
   list the bridge as a member, which only a family PARENT can arrange.
-- **History before the invite** is skipped by the bridge, but the relay itself adds the
-  dispatcher member with `ackCursor 0`, so a modified bridge could read up to 7 days of older
-  ciphertext. The relay should start the dispatcher at the family's `maxCursor` (as confirm/restore
-  do) — open gap in `POST /families/:id/dispatcher`.
+- **History before the invite** is skipped by the bridge, and since relay 1.20.0 (`8086838`) the
+  relay itself adds the dispatcher member at the family's `maxCursor`, so older mail is never
+  served to it.
 - **Correlation state is in memory**: after a restart, a held legacy SOS (≤ 10 s) is lost and
   open incidents are re-learned from new messages only.
 - Demo only: no SLA, no audit trail, no real emergency routing.

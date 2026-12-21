@@ -32,11 +32,11 @@ import {
   getUnitStatus,
   getUnitsForIncident,
   createDemoIncident,
-  startSimulatedUnitsEngine,
-  haversineKm,
-  type SimulatedUnit,
-  type LatLon,
+  unitEta,
 } from '../dispatcher/simulated-units.js';
+import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
+import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
+import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 
 export const VERSION = '1.19.2';
 
@@ -248,6 +248,16 @@ export interface AppDeps {
    * Overridable so tests can point at a fixture.
    */
   poiDataFile?: string;
+  /**
+   * Dispatcher demo: told about dashboard actions (chat, dispatch, resolve, witness report) so
+   * the encrypted bridge can tell the families that invited the dispatcher (src/dispatcher/store-port.ts).
+   */
+  dispatcherHooks?: DispatcherDashboardHooks;
+  /**
+   * Dispatcher demo: the encrypted family bridge (docs/DISPATCHER_BRIDGE.md). Given (even null),
+   * the /api/dispatcher/bridge/* routes are registered; null = they answer 404 bridge_disabled.
+   */
+  dispatcherBridge?: DispatcherBridge | null;
 }
 
 /**
@@ -1804,6 +1814,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     failedLogins.succeed(key);
   }
 
+  /** Dashboard → family notices through the bridge; never lets a hook failure fail the request. */
+  const hooks = deps.dispatcherHooks;
+  function notifyFamily(fn: (h: DispatcherDashboardHooks) => void) {
+    if (!hooks) return;
+    try {
+      fn(hooks);
+    } catch (e) {
+      app.log.warn({ err: (e as Error).message }, 'dispatcher hook failed');
+    }
+  }
+
+  if (deps.dispatcherBridge !== undefined) {
+    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, bridge: deps.dispatcherBridge });
+  }
+
   const witnessPhotosDir =
     deps.witnessPhotosDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'witness-photos');
 
@@ -1935,7 +1960,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         lat: r.lat,
         lon: r.lon,
         description: r.description,
-        photoUrl: `/api/witness/photo/${r.id}`,
+        // Under /api/dispatcher: the session cookie's Path, so an <img> sends it.
+        photoUrl: `/api/dispatcher/witness/photo/${r.id}`,
         createdAt: r.createdAt,
       })),
       units: units.map((u) => ({
@@ -1956,7 +1982,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await requireDispatcher(req);
     const incident = await store.getDispatcherIncident(req.params.id);
     if (!incident) throw new HttpError(404, 'incident_not_found');
+    const wasActive = incident.status === 'active';
     await store.updateDispatcherIncident(incident.id, { status: 'resolved', updatedAt: now() });
+    if (wasActive) notifyFamily((h) => h.resolvedByDispatcher(incident));
     return reply.send({ ok: true });
   });
 
@@ -2008,10 +2036,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (lon === null || isNaN(lon) || lon < -180 || lon > 180) throw new HttpError(400, 'invalid_lon');
 
       // If incidentId is given, verify it exists.
-      if (incidentId) {
-        const inc = await store.getDispatcherIncident(incidentId);
-        if (!inc) throw new HttpError(404, 'incident_not_found');
-      }
+      const linked = incidentId ? await store.getDispatcherIncident(incidentId) : null;
+      if (incidentId && !linked) throw new HttpError(404, 'incident_not_found');
 
       const reportId = randomUUID();
       const ext = photoMime === 'image/png' ? 'png' : 'jpg';
@@ -2029,6 +2055,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         photoMime,
         createdAt: now(),
       });
+      if (linked && linked.status === 'active') {
+        const at = now();
+        notifyFamily((h) => h.witnessReport(linked, { id: reportId, hasPhoto: true, description, lat: lat as number, lon: lon as number, atMillis: at }));
+      }
 
       return reply.status(201).send({ ok: true, reportId });
     },
@@ -2036,7 +2066,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // --- Witness photo serving (dispatcher session only) ---
 
-  app.get<{ Params: { reportId: string } }>('/api/witness/photo/:reportId', async (req, reply) => {
+  // Two paths, one handler: the session cookie is scoped to Path=/api/dispatcher, so the dashboard's
+  // <img> tags use the /api/dispatcher/… one (the old path only works with an explicit Cookie header).
+  const witnessPhoto = async (req: FastifyRequest<{ Params: { reportId: string } }>, reply: FastifyReply) => {
     await requireDispatcher(req);
     const report = await store.getWitnessReport(req.params.reportId);
     if (!report) throw new HttpError(404, 'report_not_found');
@@ -2052,7 +2084,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     } catch {
       throw new HttpError(404, 'photo_not_found');
     }
-  });
+  };
+  app.get<{ Params: { reportId: string } }>('/api/dispatcher/witness/photo/:reportId', witnessPhoto);
+  app.get<{ Params: { reportId: string } }>('/api/witness/photo/:reportId', witnessPhoto);
 
   // --- Chat: dispatcher sends to incident thread ---
 
@@ -2070,6 +2104,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         req.body,
       );
       const id = randomUUID();
+      const at = now();
       await store.insertDispatcherChat({
         id,
         incidentId: incident.id,
@@ -2077,8 +2112,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         senderType: 'dispatcher',
         senderName: body.senderName,
         message: body.message,
-        createdAt: now(),
+        createdAt: at,
       });
+      notifyFamily((h) => h.dispatcherChat(incident, { id, senderName: body.senderName, message: body.message, atMillis: at }));
       return reply.status(201).send({ ok: true, messageId: id });
     },
   );
@@ -2161,28 +2197,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // --- Unit dispatch (simulated, moving on the map) ---
 
-  /** ETA helpers: remaining route distance and estimated minutes to arrival. */
-  function unitEta(u: SimulatedUnit, incident: { lat: number; lon: number } | null): { remainingKm: number; etaMin: number | null } {
-    if (u.status === 'on_scene') return { remainingKm: 0, etaMin: 0 };
-    if (u.status === 'idle' || u.status === 'returning') return { remainingKm: 0, etaMin: null };
-    const current: LatLon = { lat: u.lat, lon: u.lon };
-    const lastWaypoint: LatLon = u.route.length > 0 ? (u.route[u.route.length - 1] ?? current) : current;
-    const target: LatLon = incident ? { lat: incident.lat, lon: incident.lon } : lastWaypoint;
-    let remainingKm = haversineKm(current, target);
-    // Add intermediate waypoint distance as a routing-factor upper bound.
-    if (u.route.length > 1) {
-      let pathKm = 0;
-      for (let i = 0; i < u.route.length - 1; i++) {
-        const a = u.route[i];
-        const b = u.route[i + 1];
-        if (a && b) pathKm += haversineKm(a, b);
-      }
-      remainingKm = Math.max(remainingKm, Math.min(pathKm, remainingKm * 1.4));
-    }
-    const etaMin = u.speedKmh > 0 ? Math.ceil((remainingKm / u.speedKmh) * 60) : null;
-    return { remainingKm: Math.round(remainingKm * 10) / 10, etaMin };
-  }
-
   app.post<{ Params: { id: string }; Body: { unitType?: unknown; unitCount?: unknown } }>(
     '/api/dispatcher/incidents/:id/dispatch',
     async (req, reply) => {
@@ -2214,6 +2228,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           updatedAt: t,
         });
       }
+      if (incident.status === 'active') notifyFamily((h) => h.unitsDispatched(incident, units));
       return reply.status(201).send({
         ok: true,
         units: units.map((u) => ({

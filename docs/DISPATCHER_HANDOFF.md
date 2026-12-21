@@ -208,6 +208,16 @@ iOS: `cd SafeFrame-iOS-Parent/SafeFrameParentKit && swift test` → 261 passed
 
 ## Ismert problémák / következő lépések
 
+**2026-12-21 este (Claude Code) kész:** a híd be van kötve a szerverbe (`StoreDispatcherPort`,
+`src/dispatcher/store-port.ts`; `SF_DISPATCHER_DEMO=true` a `.env.demo.example`-ben), a dashboardon
+„Család meghívása” panel van, `SF_DEMO_MODE=true` mellett induláskor betöltődik a
+`data/demo-seed.json` (`src/dispatcher/demo-seed-loader.ts`), a dashboard chat a valós API mezőit
+küldi/olvassa (`message`, `senderType`, `senderName`), a szemtanú-markerek `lon`-t használnak, a
+szemtanú-fotó a `/api/dispatcher/witness/photo/:id` úton jön (a session cookie `Path`-ja miatt a
+régi úton 401 volt). Tesztek: `test/dispatcher-store-port.test.ts`. Nyitott: a
+`test/dispatcher-api.test.ts` 6 egység-tesztje már ezelőtt is bukott (közös units engine állapot),
+és telefonról csak https-en át lehet meghívni (a szülő app http-t csak debugban, localhoston fogad).
+
 1. **Dispatcher frontend agent befejezése:** A `dispatcher-frontend` session még fut. Várj rá vagy állítsd le, aztán nézd át a munkáját.
 2. **Witness marker `w.lng` javítás:** A witness renderelésnél még `lng` van `lon` helyett.
 3. **App UI a dispatcher üzenetekhez:** Az Android/iOS appokban nincs UI a `dispatcherChat`/`dispatcherStatuses`/`witnessReports` state megjelenítéséhez.
