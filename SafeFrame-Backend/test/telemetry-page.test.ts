@@ -12,6 +12,10 @@ import { client, newDevice, register } from './test-helpers.js';
 
 /** Relay 1.12.0: the telemetry page, its password login and its data endpoint (docs/OPERATIONS_AND_DEPLOY_GUIDE.md). */
 
+// The session signer resolves its salt from the env at construction; pin it here so the tests never
+// read or write a real salt file (~/.safeframe/telemetry-session-salt) on the machine running them.
+process.env.SAFEFRAME_TELEMETRY_SESSION_SALT ??= 'telemetry-page-test-salt';
+
 const PASSWORD = 'correct horse battery staple';
 const TOKEN = 'a'.repeat(48);
 const HOST = 'telemetria.csg.technology';
@@ -339,12 +343,12 @@ describe('telemetry helpers', () => {
   });
 
   it('signs, verifies and expires session cookies', () => {
-    const s = new SessionSigner('a-password', 1_000);
+    const s = new SessionSigner('a-password', 1_000, { salt: 'test-salt' });
     const cookie = s.issue(0);
     expect(s.verify(cookie, 500)).toBe(true);
     expect(s.verify(cookie, 1_001)).toBe(false); // expired
     // A different password does not verify another signer's cookie.
-    expect(new SessionSigner('other-password', 1_000).verify(cookie, 500)).toBe(false);
+    expect(new SessionSigner('other-password', 1_000, { salt: 'test-salt' }).verify(cookie, 500)).toBe(false);
     // Tampering with the expiry invalidates the signature.
     const [exp, sig] = cookie.split('.');
     expect(s.verify(`${Number(exp) + 99999}.${sig}`, 500)).toBe(false);
