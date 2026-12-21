@@ -87,6 +87,15 @@ struct SettingsScreen: View {
                              symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
                 }
                 .badge(todo > 0 ? Text("\(todo) teendő").foregroundStyle(SfPalette.attention) : nil)
+                // 4.1.0: the simulated dispatcher, per child (SIMULÁCIÓ – DEMÓ).
+                NavigationLink(value: Route.dispatcher) {
+                    LabeledContent {
+                        Text(s.dispatcherLink == nil ? "Nincs" : "Bevonva")
+                            .foregroundStyle(s.dispatcherLink == nil ? SfPalette.ink2 : SfPalette.positive)
+                    } label: {
+                        RowLabel(title: "Diszpécser (DEMÓ)", subtitle: "Szimulált diszpécser az SOS-hez", symbol: "light.beacon.max")
+                    }
+                }
                 if !model.isDemo {
                     let kids = model.children
                     if kids.count > 1 {

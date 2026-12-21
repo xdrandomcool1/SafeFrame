@@ -70,7 +70,7 @@ enum AppTab: Hashable, CaseIterable {
 
 /// Every page that is pushed onto a tab's navigation stack.
 enum Route: String, Hashable {
-    case signals, daySummary, protection, limits, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account, sosIncidents
+    case signals, daySummary, protection, limits, allowedApps, watchedApps, childPhone, pairing, changePin, notifications, connection, account, sosIncidents, dispatcher
 
     /// Launch names stay valid across the 4.0 IA change: "protection"/"ai" and "limits" open the
     /// page under Beállítások instead of a tab of their own; "sosIncidents" (SOS 2.0) opens the
@@ -84,7 +84,7 @@ enum Route: String, Hashable {
     var tab: AppTab {
         switch self {
         case .signals, .daySummary, .sosIncidents: .today
-        case .protection, .limits, .allowedApps, .watchedApps, .childPhone, .pairing, .changePin, .notifications, .connection, .account: .settings
+        case .protection, .limits, .allowedApps, .watchedApps, .childPhone, .pairing, .changePin, .notifications, .connection, .account, .dispatcher: .settings
         }
     }
 
@@ -113,6 +113,7 @@ enum Route: String, Hashable {
         case .connection: ConnectionScreen()
         case .account: AccountScreen()
         case .sosIncidents: SosIncidentsScreen()
+        case .dispatcher: DispatcherSettingsScreen()
         }
     }
 }
@@ -157,6 +158,8 @@ struct MainTabs: View {
         // 1.5.0: another child, from Settings or a pairing link opened from the camera app.
         .fullScreenCover(isPresented: $model.addingChild) { PairingView() }
         .onChange(of: model.pendingInvite) { _, invite in if invite != nil, model.canAddChild { model.addingChild = true } }
+        // 4.1.0 dispatcher demo: a safeframe://dispatcher link → child pick + confirmation sheet.
+        .sheet(item: $model.pendingDispatcherInvite) { invite in DispatcherInviteSheet(invite: invite, fixedFamilyId: nil) }
         .onChange(of: model.tab) { _, _ in Haptics.selection() }
         .onChange(of: model.openRequestId) { _, id in if id != nil { model.tab = .today; model.todayPath = [] } }
         // 4.0 SOS 2.0: a notification tapped → open the SOS list on the Today tab.

@@ -325,6 +325,11 @@ struct SosIncidentDetailScreen: View {
                 SosStatusHeader(incident: incident, now: now, childName: model.childName)
                     .sfReveal(0)
 
+                // 4.1.0 dispatcher demo (SIMULÁCIÓ – DEMÓ): status, ETA, witness line, chat.
+                if let band = DispatcherPresentation.band(for: inc.id, in: model.state), band.status != nil {
+                    DispatcherBandView(band: band).sfCard()
+                }
+
                 if isActive {
                     // My response
                     SosMyResponseSection(incident: incident, myDeviceId: model.myDeviceId)
