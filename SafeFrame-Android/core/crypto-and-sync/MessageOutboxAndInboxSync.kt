@@ -81,6 +81,29 @@ interface OutboxStore {
     fun save(items: List<OutboxItem>)
 }
 
+/**
+ * 4.0.8: a message the relay permanently rejected (4xx, not access-loss, not SOS-critical, not
+ * 413). It is kept instead of dropped so the UI can warn "N üzenet nem kézbesíthető" and the
+ * user can retry later (e.g. after a relay fix). The envelope stays encrypted; [type] is the
+ * decrypted wire type for display only.
+ */
+data class DeadLetterItem(val envelope: WireCrypto.Envelope, val type: String, val reason: String, val deadAt: Long)
+
+/** Method names differ from [OutboxStore] so one class can implement both (JVM erasure). */
+interface DeadLetterStore {
+    fun loadDeadLetters(): List<DeadLetterItem>
+    fun saveDeadLetters(items: List<DeadLetterItem>)
+}
+
+/** Default for existing [SyncEngine] constructions that do not pass a dead letter store. */
+object NoOpDeadLetterStore : DeadLetterStore {
+    override fun loadDeadLetters(): List<DeadLetterItem> = emptyList()
+    override fun saveDeadLetters(items: List<DeadLetterItem>) {}
+}
+
+/** UI-facing summary of undeliverable messages. */
+data class DeadLetterSummary(val count: Int, val types: Map<String, Int>)
+
 /** Sync state that must survive restarts: pull cursor and recently seen message ids. */
 interface SyncStateStore {
     fun cursor(): Long
@@ -90,9 +113,10 @@ interface SyncStateStore {
 }
 
 /** JSON file persistence (app-private dir on Android). Writes go through a temp file + rename. */
-class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore {
+class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore, DeadLetterStore {
     private val outboxFile = File(dir, "outbox.json")
     private val stateFile = File(dir, "sync_state.json")
+    private val deadLetterFile = File(dir, "dead_letter.json")
 
     @Synchronized
     override fun load(): List<OutboxItem> {
@@ -132,6 +156,35 @@ class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore {
     override fun setSeenIds(ids: Set<String>) =
         write(stateFile, (read(stateFile) ?: JSONObject()).put("seen", JSONArray(ids.toList())))
 
+    @Synchronized
+    override fun loadDeadLetters(): List<DeadLetterItem> {
+        val a = read(deadLetterFile)?.optJSONArray("items") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val it = a.getJSONObject(i)
+                DeadLetterItem(
+                    envelopeFromJson(it.getJSONObject("envelope")),
+                    it.optString("type", "unknown"),
+                    it.optString("reason", ""),
+                    it.optLong("deadAt")
+                )
+            }.getOrNull()
+        }
+    }
+
+    @Synchronized
+    override fun saveDeadLetters(items: List<DeadLetterItem>) {
+        val a = JSONArray()
+        items.forEach {
+            a.put(JSONObject()
+                .put("envelope", it.envelope.toJson())
+                .put("type", it.type)
+                .put("reason", it.reason)
+                .put("deadAt", it.deadAt))
+        }
+        write(deadLetterFile, JSONObject().put("items", a))
+    }
+
     private fun read(f: File): JSONObject? =
         if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
 
@@ -156,6 +209,7 @@ class SyncEngine(
     private val secrets: () -> FamilySecrets?,
     private val outbox: OutboxStore,
     private val state: SyncStateStore,
+    private val deadLetter: DeadLetterStore = NoOpDeadLetterStore,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default
 ) {
@@ -205,6 +259,7 @@ class SyncEngine(
         val now = clock()
         if (accessBlocked(now)) return outbox.load().size
         val remaining = mutableListOf<OutboxItem>()
+        val deadLetters = mutableListOf<DeadLetterItem>()
         for (item in outbox.load()) {
             // 4.0.7: once the relay said this phone is gone, keep the rest for a re-added phone.
             if (item.nextAttemptAt > now || accessBlocked(now)) {
@@ -213,6 +268,8 @@ class SyncEngine(
             }
             val done = try {
                 api.postEnvelope(item.envelope) // 201, or 200 {duplicate} after a lost reply
+                // 4.0.8: a successful send proves the relay knows this phone again.
+                accessOk()
                 true
             } catch (e: RelayException) {
                 if (isAccessLoss(e)) {
@@ -220,15 +277,80 @@ class SyncEngine(
                     remaining += item
                     continue
                 }
-                // Other 4xx can never succeed (malformed, too large): drop instead of looping.
-                e.status in 400..499 && e.status != 401 && e.status != 429
+                if (e.status in 400..499 && e.status != 401 && e.status != 429) {
+                    // 4.0.8: a permanent 4xx used to drop the item silently — an SOS could
+                    // vanish forever. Now: SOS-critical types and 413 (too_large, the relay
+                    // limit may be raised) stay in the outbox and retry with backoff; other
+                    // types move to the dead letter store so the UI can surface them.
+                    val msg = decryptMessage(item.envelope)
+                    when {
+                        msg != null && isSosCritical(msg) -> false // never drop SOS, keep retrying
+                        e.status == 413 -> false                    // too_large: retry, relay config may change
+                        msg == null -> false                        // cannot verify type: keep, do not drop blindly
+                        else -> {
+                            deadLetters += DeadLetterItem(
+                                item.envelope, msg.type,
+                                "http_${e.status}" + (if (e.code.isNotBlank()) " ${e.code}" else ""),
+                                now
+                            )
+                            true // removed from outbox, persisted to dead letter below
+                        }
+                    }
+                } else {
+                    false // 5xx, 429, network: retry with backoff
+                }
             } catch (e: IOException) {
                 false
             }
             if (!done) remaining += item.copy(attempts = item.attempts + 1, nextAttemptAt = now + backoffMs(item.attempts + 1))
         }
         outbox.save(remaining)
+        if (deadLetters.isNotEmpty()) {
+            val combined = deadLetter.loadDeadLetters() + deadLetters
+            // Cap the dead letter store so a misbehaving relay cannot grow it without bound.
+            deadLetter.saveDeadLetters(combined.takeLast(MAX_DEAD_LETTERS))
+        }
         return remaining.size
+    }
+
+    /** Decrypts a queued envelope to inspect its wire type (error path only, never the hot path). */
+    private fun decryptMessage(envelope: WireCrypto.Envelope): WireMessage? {
+        val s = secrets() ?: return null
+        return runCatching { WireMessage.decode(WireCrypto.open(s.familyKey, envelope)) }.getOrNull()
+    }
+
+    /**
+     * 4.0.8: message types that must never be dropped on a 4xx — an SOS that never reaches the
+     * parent is the worst failure this app can have. Includes the legacy `signal` with
+     * category SOS and every SOS 2.0 type.
+     */
+    private fun isSosCritical(msg: WireMessage): Boolean {
+        if (msg.type in SOS_CRITICAL_TYPES) return true
+        return msg.type == WireMessage.SIGNAL && msg.body.optString("category") == "SOS"
+    }
+
+    /** UI-facing: how many messages are undeliverable and of which types. */
+    @Synchronized
+    fun deadLetterSummary(): DeadLetterSummary {
+        val items = deadLetter.loadDeadLetters()
+        return DeadLetterSummary(items.size, items.groupBy { it.type }.mapValues { it.value.size })
+    }
+
+    /** Moves every dead letter back to the outbox for a fresh delivery attempt. Returns the count. */
+    @Synchronized
+    fun retryDeadLetters(): Int {
+        val items = deadLetter.loadDeadLetters()
+        if (items.isEmpty()) return 0
+        val now = clock()
+        outbox.save(outbox.load() + items.map { OutboxItem(it.envelope, 0, now) })
+        deadLetter.saveDeadLetters(emptyList())
+        return items.size
+    }
+
+    /** Discards the dead letter list (e.g. the user acknowledged the warning). */
+    @Synchronized
+    fun clearDeadLetters() {
+        deadLetter.saveDeadLetters(emptyList())
     }
 
     /** 1 s, 2 s, 4 s … capped at 5 min, plus up to 25 % jitter. */
@@ -310,6 +432,19 @@ class SyncEngine(
         const val MAX_BACKOFF_MS = 5 * 60_000L
         /** 4.0.7: the longest pause after `unknown_device` / `not_member`. */
         const val MAX_ACCESS_BACKOFF_MS = 6 * 3600_000L
+        /** 4.0.8: cap on persisted dead letters so a broken relay cannot grow the file forever. */
+        const val MAX_DEAD_LETTERS = 100
+
+        /** 4.0.8: SOS 2.0 wire types that are never dropped on a 4xx, no matter the status. */
+        val SOS_CRITICAL_TYPES = setOf(
+            WireMessage.SOS_INCIDENT,
+            WireMessage.SOS_RESPONSE,
+            WireMessage.SOS_PRIMARY,
+            WireMessage.SOS_PRIMARY_ACCEPT,
+            WireMessage.SOS_LOCATION,
+            WireMessage.SOS_CHAT,
+            WireMessage.SOS_RESOLVE
+        )
 
         /** 4.0.7: answers that mean this phone is no longer on the relay or in the family. */
         fun isAccessLoss(e: RelayException): Boolean =
