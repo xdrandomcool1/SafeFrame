@@ -564,7 +564,7 @@ as a QR code and a link:
 
 ```
 safeframe://dispatcher?u=<b64u(base URL)>&d=<dispatcher deviceId>&k=<dispatcher x25519 public>
-                       &i=<inviteId, b64u 16 bytes>&s=<inviteSecret, b64u 16 bytes>&e=<expiresAt ms>
+                       &i=<inviteId, b64u 16–64 bytes>&s=<inviteSecret, b64u 16–64 bytes>&e=<expiresAt ms>
 ```
 
 **Parent app (Android parent, iOS parent):**
@@ -577,7 +577,9 @@ safeframe://dispatcher?u=<b64u(base URL)>&d=<dispatcher deviceId>&k=<dispatcher 
    `dispatcherKey = HKDF-SHA256(shared, salt = UTF-8(inviteId), info = "safeframe/dispatcher/v1", 32)`.
 4. `wrappedFamilyKey` = a §4 envelope with `familyId = "dispatcher"`, `sender = parent deviceId`,
    `id = inviteId`, `ts = now`, key `dispatcherKey`, plaintext the raw 32 family-key bytes.
-5. Relay: `POST /families/:familyId/dispatcher {"deviceId": d}` (signed by the parent).
+5. Relay: `POST /families/:familyId/dispatcher {"deviceId": d}` (signed by the parent). Since relay
+   1.20.0 the dispatcher member starts at the family's current cursor (like confirm/restore), so it
+   can never fetch mail from before the invite.
    `409 dispatcher_exists` → the app offers to remove the existing dispatcher first.
 6. Dispatcher: `POST <u>/api/dispatcher/bridge/join` (plain JSON, no relay signature):
    `{"inviteId", "inviteSecret", "familyId", "parentDeviceId", "parentX25519", "childName" (≤ 40,

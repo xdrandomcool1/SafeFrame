@@ -1544,7 +1544,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (members.some((m) => m.role === 'DISPATCHER')) throw new HttpError(409, 'dispatcher_exists');
     const target = await store.getDevice(body.deviceId);
     if (!target) throw new HttpError(404, 'unknown_device');
-    await store.addMember({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER', ackCursor: 0, joinedAt: now() });
+    // 1.20.0: the dispatcher starts at the family's current cursor (like confirm/restore), so the
+    // mailbox history from before the invite stays out of its reach even for a modified bridge.
+    const joinedAtCursor = await store.maxCursor(req.params.id);
+    await store.addMember({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER', ackCursor: joinedAtCursor, joinedAt: now() });
     return reply.status(201).send({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER' });
   });
 

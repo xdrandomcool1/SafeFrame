@@ -288,6 +288,15 @@ describe('dispatcher bridge (demo, §11a)', () => {
     expect([res.statusCode, res.json()]).toEqual([410, { error: 'invite_expired' }]);
   });
 
+  it('relay 1.20.0: the dispatcher member starts at the family cursor, not at 0', async () => {
+    await post(child, 'location', { lat: 47.5, lon: 19.04, accuracy: 10, at: Date.now() });
+    const before = await store.maxCursor(familyId);
+    expect(before).toBeGreaterThan(0);
+    await inviteAndJoin();
+    const row = (await store.members(familyId)).find((m) => m.role === 'DISPATCHER');
+    expect(row!.ackCursor).toBe(before);
+  });
+
   it('the dashboard can remove the dispatcher from a family', async () => {
     await inviteAndJoin();
     const res = await app.inject({ method: 'DELETE', url: `/api/dispatcher/bridge/families/${familyId}`, headers: SESSION });
