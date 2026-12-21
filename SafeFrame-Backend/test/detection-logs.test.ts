@@ -83,6 +83,34 @@ describe('detection log', () => {
     await bare.close();
   });
 
+  it('answers 429 when a device exceeds its daily byte quota (1.19.2)', async () => {
+    const quotaDir = mkdtempSync(join(tmpdir(), 'sf-detections-quota-'));
+    const quotaApp = await buildApp({
+      store: new MemoryStore(),
+      push: new RecordingPushSender(),
+      detections: detectionLogIn(quotaDir, { dailyBytesPerDevice: 1 }),
+      rateLimitPerMinute: 10_000,
+    });
+    try {
+      const d = newDevice();
+      await register(quotaApp, d, 'android');
+      const res = await client(quotaApp)(d, 'POST', '/debug/detections', batch);
+      expect(res.status).toBe(429);
+    } finally {
+      await quotaApp.close();
+      rmSync(quotaDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a frames record with more than 200 app keys (1.19.2)', async () => {
+    const d = newDevice();
+    await register(app, d, 'android');
+    const frames: Record<string, number> = {};
+    for (let i = 0; i < 201; i++) frames[`com.example.app${i}`] = 1;
+    const res = await client(app)(d, 'POST', '/debug/detections', { ...batch, frames });
+    expect(res.status).toBe(400);
+  });
+
   describe('2.5.0 fields', () => {
     const t0 = 1_700_000_000_000;
     const batch25 = {

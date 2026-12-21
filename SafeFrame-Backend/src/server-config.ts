@@ -56,6 +56,11 @@ const schema = z.object({
    */
   detectionsRetentionDays: z.coerce.number().int().min(2).max(365).default(30),
   /**
+   * 1.19.2: maximum detection-log bytes one device may append per UTC day; 50 MiB when unset.
+   * Above the quota the upload is refused with 429, so one stuck phone cannot fill the disk.
+   */
+  detectionsDailyBytesPerDevice: z.coerce.number().int().min(1024).max(10 * 1024 * 1024 * 1024).default(50 * 1024 * 1024),
+  /**
    * 1.9.0: the operator token for publishing a release from the website (docs/OPERATIONS_AND_DEPLOY_GUIDE.md
    * "Publishing from the website"). Unset = the upload endpoints answer 404, so a relay without it
    * behaves exactly as before.
@@ -118,6 +123,7 @@ export function loadConfig(env = process.env): Config {
     rateLimitPerMinute: env.RATE_LIMIT_PER_MINUTE || undefined,
     detectionsRatePerMinute: env.SAFEFRAME_DETECTIONS_RATE_PER_MINUTE || undefined,
     detectionsRetentionDays: env.SAFEFRAME_DETECTIONS_RETENTION_DAYS || undefined,
+    detectionsDailyBytesPerDevice: env.SAFEFRAME_DETECTIONS_DAILY_BYTES_PER_DEVICE || undefined,
     adminToken: secret('SAFEFRAME_ADMIN_TOKEN'),
     operatorToken: secret('SF_OPERATOR_TOKEN'),
     requirePinPairing: env.SAFEFRAME_REQUIRE_PIN_PAIRING === 'true',

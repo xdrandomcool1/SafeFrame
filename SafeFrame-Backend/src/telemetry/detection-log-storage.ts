@@ -38,8 +38,15 @@ export const detectionBatchSchema = z
     model: z.string().max(64),
     /** Build.MANUFACTURER + " " + Build.MODEL, e.g. "Xiaomi 25010PN30G". */
     device: z.string().max(64).optional(),
-    /** Frames analysed since the previous batch, per app. */
-    frames: z.record(z.string().max(128), z.number().int().nonnegative()).default({}),
+    /**
+     * Frames analysed since the previous batch, per app.
+     * 1.19.2: at most 200 apps per batch — an unbounded record let one upload write megabytes
+     * of `frames` lines under attacker-chosen keys.
+     */
+    frames: z
+      .record(z.string().max(128), z.number().int().nonnegative())
+      .default({})
+      .refine((r) => Object.keys(r).length <= 200, 'too many frame keys'),
     events: z
       .array(
         z
@@ -158,6 +165,32 @@ export interface Summary {
 export interface DetectionLogOptions {
   /** Days of raw files to keep (env SAFEFRAME_DETECTIONS_RETENTION_DAYS); 30 when unset. */
   retentionDays?: number;
+  /**
+   * 1.19.2: maximum bytes one device may append per UTC day (env
+   * SAFEFRAME_DETECTIONS_DAILY_BYTES_PER_DEVICE); 50 MiB when unset. A phone with a stuck
+   * upload loop used to be able to fill the disk (~6 MB/min → 8.6 GB/day); above the quota the
+   * append throws DetectionQuotaError, which the HTTP layer answers with 429.
+   */
+  dailyBytesPerDevice?: number;
+}
+
+/** Default daily per-device byte quota for the detection log (50 MiB). */
+export const DEFAULT_DAILY_BYTES_PER_DEVICE = 50 * 1024 * 1024;
+
+/**
+ * 1.19.2: thrown by DetectionLog.append when a device exceeds its daily byte quota. Carries
+ * `statusCode = 429` so Fastify's error handler answers 429 without the route knowing about it.
+ */
+export class DetectionQuotaError extends Error {
+  readonly statusCode = 429;
+  readonly code = 'detection_quota_exceeded';
+  constructor(
+    readonly deviceId: string,
+    readonly limitBytes: number,
+  ) {
+    super(`detection log daily byte quota exceeded for ${deviceId} (${limitBytes} bytes)`);
+    this.name = 'DetectionQuotaError';
+  }
 }
 
 export interface DetectionLog {
@@ -187,7 +220,15 @@ const gunzipAsync = promisify(gunzip);
 
 export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): DetectionLog {
   const retentionDays = options.retentionDays ?? DEFAULT_RETENTION_DAYS;
+  const dailyBytesPerDevice = options.dailyBytesPerDevice ?? DEFAULT_DAILY_BYTES_PER_DEVICE;
   let maintenance: Promise<void> | null = null;
+  /**
+   * 1.19.2: bytes appended per device for the current UTC day, in memory. The per-minute rate
+   * limit already bounds the blast radius of a restart (12 uploads × 512 KB ≈ 6 MB); the quota
+   * stops a sustained loop from filling the disk over hours.
+   */
+  const dailyBytes = new Map<string, { day: string; bytes: number }>();
+  const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
   async function gzipFile(name: string) {
     const from = join(dir, name);
@@ -256,7 +297,19 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
         ...batch.events.map((e) => ({ type: 'det' as const, ...base, ...e })),
         ...(batch.perf ?? []).map((p) => ({ type: 'perf' as const, ...base, ...p })),
       ];
-      if (lines.length) await appendFile(join(dir, fileFor(now)), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+      if (!lines.length) return;
+      const text = lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+      // 1.19.2: daily per-device byte quota. Counted on the UTF-8 wire size, not the line count,
+      // because a single huge `app` string costs the same disk as many small lines.
+      const bytes = Buffer.byteLength(text, 'utf8');
+      const day = dayKey(now);
+      const used = dailyBytes.get(deviceId);
+      const soFar = used && used.day === day ? used.bytes : 0;
+      if (soFar + bytes > dailyBytesPerDevice) {
+        throw new DetectionQuotaError(deviceId, dailyBytesPerDevice);
+      }
+      dailyBytes.set(deviceId, { day, bytes: soFar + bytes });
+      await appendFile(join(dir, fileFor(now)), text);
     },
 
     async summary(days, app, now) {
@@ -553,6 +606,28 @@ function reasonColumns(s: Summary) {
   return { shown: [...SKIP_REASONS.slice(0, 4), ...extra], extra };
 }
 
+// --- 1.19.2: injection safety for device-controlled strings in text and CSV output ---
+
+/** Strips ANSI escape sequences and control characters from a device-controlled string. */
+export function sanitizeTerminal(text: string): string {
+  // CSI sequences (ESC [ … letter), OSC sequences (ESC ] … BEL/ST), and lone control chars.
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f]/g, '');
+}
+
+/**
+ * One CSV field, safe for spreadsheet programs: wrapped in quotes when it contains a separator,
+ * quote or newline (inner quotes doubled), and prefixed with a single quote when it starts with
+ * a formula trigger (=, +, -, @, tab, CR) so Excel/Sheets never evaluate a device-sent string.
+ */
+export function csvField(value: string | number): string {
+  const s = String(value);
+  let out = s;
+  if (/^[=+\-@\t\r]/.test(out)) out = `'${out}`;
+  if (/[",\n\r]/.test(out)) out = `"${out.replace(/"/g, '""')}"`;
+  return out;
+}
+
 /** Plain-text table for `?format=text`: readable in a terminal on the server. */
 export function summaryText(s: Summary): string {
   const out: string[] = [];
@@ -562,7 +637,9 @@ export function summaryText(s: Summary): string {
   );
   out.push('');
   out.push('App                                     frames   detections   masked');
-  for (const a of s.apps) out.push(`${a.app.padEnd(38)} ${String(a.frames).padStart(8)} ${String(a.detections).padStart(12)} ${String(a.masked).padStart(8)}`);
+  // 1.19.2: app and device names come from the phones; strip ANSI/control chars before printing.
+  for (const a of s.apps)
+    out.push(`${sanitizeTerminal(a.app).padEnd(38)} ${String(a.frames).padStart(8)} ${String(a.detections).padStart(12)} ${String(a.masked).padStart(8)}`);
   out.push('');
   out.push('Per class: detections, masked by the phone, median and max score, and how many each threshold would mask:');
   out.push(`${'Class'.padEnd(26)} ${'all'.padStart(6)} ${'masked'.padStart(7)} ${'median'.padStart(7)} ${'max'.padStart(6)}  ${SUMMARY_THRESHOLDS.map((t) => t.toFixed(2).padStart(6)).join(' ')}`);
@@ -585,7 +662,7 @@ export function summaryText(s: Summary): string {
   const n = (v: number | null) => (v === null ? '-' : String(v));
   for (const d of s.devicesByType) {
     out.push(
-      `${d.device.slice(0, 32).padEnd(32)} ${String(d.phones).padStart(6)} ${String(d.frames).padStart(7)} ${String(d.detections).padStart(11)} ` +
+      `${sanitizeTerminal(d.device).slice(0, 32).padEnd(32)} ${String(d.phones).padStart(6)} ${String(d.frames).padStart(7)} ${String(d.detections).padStart(11)} ` +
         `${String(d.masked).padStart(7)} ${String(d.skipped.skin).padStart(5)} ${String(d.skipped.size).padStart(5)} ` +
         `${n(d.latencyP50).padStart(6)} ${n(d.latencyP90).padStart(6)} ${n(d.tempMax).padStart(6)} ${`${d.oneTileMinutes}/${d.perfMinutes}`.padStart(11)}`,
     );
@@ -596,6 +673,8 @@ export function summaryText(s: Summary): string {
 /**
  * 2.7.0: `?format=csv`, one row per class (counts and skip reasons), for a spreadsheet. Numbers
  * and class names only, like the rest of the summary.
+ * 1.19.2: every field goes through csvField — quoted when needed, formula-prefix neutralised —
+ * because a class name or skip reason could otherwise be a device-controlled string.
  */
 export function summaryCsv(s: Summary): string {
   const { extra } = reasonColumns(s);
@@ -603,7 +682,7 @@ export function summaryCsv(s: Summary): string {
   const rows = s.classes.map((c) =>
     [c.cls, c.name, c.count, c.masked, c.median, c.max, c.skipped.skin, c.skipped.size, c.skipped.wait, c.skipped.shape,
       ...SUMMARY_THRESHOLDS.map((t) => c.atOrAbove[t.toFixed(2)] ?? 0),
-      ...extra.map((r) => c.skipped[r])].join(','),
+      ...extra.map((r) => c.skipped[r])].map(csvField).join(','),
   );
-  return [head.join(','), ...rows].join('\n') + '\n';
+  return [head.map(csvField).join(','), ...rows].join('\n') + '\n';
 }
