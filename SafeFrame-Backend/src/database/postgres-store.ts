@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, lte, max, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
@@ -6,6 +6,9 @@ import {
   anonymizedSenderFor,
   isValidFamilyId,
   type BackupRow,
+  type DispatcherBridgeFamilyRow,
+  type DispatcherBridgeIdentityRow,
+  type DispatcherBridgeInviteRow,
   type DeviceRow,
   type DispatchedUnitRow,
   type DispatcherChatRow,
@@ -332,6 +335,65 @@ export class PgStore implements Store {
   }
   async updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>) {
     await this.db.update(s.dispatchedUnits).set(patch).where(eq(s.dispatchedUnits.id, id));
+  }
+
+  // --- Dispatcher bridge (demo) — ADD-ONLY block ---
+
+  async getDispatcherBridgeIdentity(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeIdentity).where(eq(s.dispatcherBridgeIdentity.id, id));
+    return (row as DispatcherBridgeIdentityRow | undefined) ?? null;
+  }
+  async initDispatcherBridgeIdentity(row: DispatcherBridgeIdentityRow) {
+    await this.db.insert(s.dispatcherBridgeIdentity).values(row).onConflictDoNothing();
+    const stored = await this.getDispatcherBridgeIdentity(row.id);
+    if (!stored) throw new Error('dispatcher bridge identity insert failed');
+    return stored;
+  }
+  async insertDispatcherBridgeInvite(row: DispatcherBridgeInviteRow) {
+    await this.db.insert(s.dispatcherBridgeInvites).values(row);
+  }
+  async getDispatcherBridgeInvite(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeInvites).where(eq(s.dispatcherBridgeInvites.id, id));
+    return (row as DispatcherBridgeInviteRow | undefined) ?? null;
+  }
+  async useDispatcherBridgeInvite(id: string, now: number) {
+    const rows = await this.db
+      .update(s.dispatcherBridgeInvites)
+      .set({ usedAt: now })
+      .where(and(eq(s.dispatcherBridgeInvites.id, id), isNull(s.dispatcherBridgeInvites.usedAt), gt(s.dispatcherBridgeInvites.expiresAt, now)))
+      .returning({ id: s.dispatcherBridgeInvites.id });
+    return rows.length === 1;
+  }
+  async deleteExpiredDispatcherBridgeInvites(before: number) {
+    const rows = await this.db
+      .delete(s.dispatcherBridgeInvites)
+      .where(lt(s.dispatcherBridgeInvites.expiresAt, before))
+      .returning({ id: s.dispatcherBridgeInvites.id });
+    return rows.length;
+  }
+  async upsertDispatcherBridgeFamily(row: DispatcherBridgeFamilyRow) {
+    const { childName, parentDeviceId, sealedFamilyKey, cursor, joinedAt, lastSeenAt, state } = row;
+    await this.db
+      .insert(s.dispatcherBridgeFamilies)
+      .values(row)
+      .onConflictDoUpdate({
+        target: s.dispatcherBridgeFamilies.familyId,
+        set: { childName, parentDeviceId, sealedFamilyKey, cursor, joinedAt, lastSeenAt, state },
+      });
+  }
+  async getDispatcherBridgeFamily(familyId: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeFamilies).where(eq(s.dispatcherBridgeFamilies.familyId, familyId));
+    return (row as DispatcherBridgeFamilyRow | undefined) ?? null;
+  }
+  async listDispatcherBridgeFamilies() {
+    return (await this.db
+      .select()
+      .from(s.dispatcherBridgeFamilies)
+      .orderBy(asc(s.dispatcherBridgeFamilies.joinedAt))) as DispatcherBridgeFamilyRow[];
+  }
+  async updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>) {
+    if (Object.keys(patch).length === 0) return;
+    await this.db.update(s.dispatcherBridgeFamilies).set(patch).where(eq(s.dispatcherBridgeFamilies.familyId, familyId));
   }
 }
 

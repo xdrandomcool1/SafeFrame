@@ -2,6 +2,9 @@ import {
   anonymizedSenderFor,
   isValidFamilyId,
   type BackupRow,
+  type DispatcherBridgeFamilyRow,
+  type DispatcherBridgeIdentityRow,
+  type DispatcherBridgeInviteRow,
   type DeviceRow,
   type DispatchedUnitRow,
   type DispatcherChatRow,
@@ -37,6 +40,10 @@ export class MemoryStore implements Store {
   private witnessReports = new Map<string, WitnessReportRow>();
   private dispatcherChatRows: DispatcherChatRow[] = [];
   private dispatchedUnits = new Map<string, DispatchedUnitRow>();
+  // Dispatcher bridge (demo) — ADD-ONLY
+  private bridgeIdentities = new Map<string, DispatcherBridgeIdentityRow>();
+  private bridgeInvites = new Map<string, DispatcherBridgeInviteRow>();
+  private bridgeFamilies = new Map<string, DispatcherBridgeFamilyRow>();
 
   async getDevice(id: string) {
     return this.devices.get(id) ?? null;
@@ -314,6 +321,50 @@ export class MemoryStore implements Store {
   }
   async updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>) {
     const r = this.dispatchedUnits.get(id);
+    if (r) Object.assign(r, patch);
+  }
+
+  // --- Dispatcher bridge (demo) — ADD-ONLY block ---
+
+  async getDispatcherBridgeIdentity(id: string) {
+    const r = this.bridgeIdentities.get(id);
+    return r ? { ...r } : null;
+  }
+  async initDispatcherBridgeIdentity(row: DispatcherBridgeIdentityRow) {
+    if (!this.bridgeIdentities.has(row.id)) this.bridgeIdentities.set(row.id, { ...row });
+    return { ...this.bridgeIdentities.get(row.id)! };
+  }
+  async insertDispatcherBridgeInvite(row: DispatcherBridgeInviteRow) {
+    if (this.bridgeInvites.has(row.id)) throw new Error('duplicate key value violates unique constraint');
+    this.bridgeInvites.set(row.id, { ...row });
+  }
+  async getDispatcherBridgeInvite(id: string) {
+    const r = this.bridgeInvites.get(id);
+    return r ? { ...r } : null;
+  }
+  async useDispatcherBridgeInvite(id: string, now: number) {
+    const r = this.bridgeInvites.get(id);
+    if (!r || r.usedAt !== null || r.expiresAt <= now) return false;
+    r.usedAt = now;
+    return true;
+  }
+  async deleteExpiredDispatcherBridgeInvites(before: number) {
+    let n = 0;
+    for (const [id, r] of this.bridgeInvites) if (r.expiresAt < before) { this.bridgeInvites.delete(id); n++; }
+    return n;
+  }
+  async upsertDispatcherBridgeFamily(row: DispatcherBridgeFamilyRow) {
+    this.bridgeFamilies.set(row.familyId, { ...row });
+  }
+  async getDispatcherBridgeFamily(familyId: string) {
+    const r = this.bridgeFamilies.get(familyId);
+    return r ? { ...r } : null;
+  }
+  async listDispatcherBridgeFamilies() {
+    return [...this.bridgeFamilies.values()].sort((a, b) => a.joinedAt - b.joinedAt).map((r) => ({ ...r }));
+  }
+  async updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>) {
+    const r = this.bridgeFamilies.get(familyId);
     if (r) Object.assign(r, patch);
   }
 }

@@ -173,3 +173,36 @@ export const dispatchedUnits = pgTable(
   },
   (t) => [index('dispatched_units_incident').on(t.incidentId), index('dispatched_units_status').on(t.status)],
 );
+
+// --- Dispatcher bridge (demo, docs/DISPATCHER_BRIDGE.md) — ADD-ONLY block, migration 0005 ---
+// The encrypted family bridge's own state: its device identity and every family key, sealed at
+// rest with SF_DISPATCHER_BRIDGE_SECRET; invites keep only a hash of their secret.
+
+export const dispatcherBridgeIdentity = pgTable('dispatcher_bridge_identity', {
+  id: text('id').primaryKey(),
+  sealed: text('sealed').notNull(),
+  createdAt: ms('created_at').notNull(),
+});
+
+export const dispatcherBridgeInvites = pgTable(
+  'dispatcher_bridge_invites',
+  {
+    id: text('id').primaryKey(),
+    secretHash: text('secret_hash').notNull(),
+    expiresAt: ms('expires_at').notNull(),
+    usedAt: ms('used_at'),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('dispatcher_bridge_invites_expires').on(t.expiresAt)],
+);
+
+export const dispatcherBridgeFamilies = pgTable('dispatcher_bridge_families', {
+  familyId: text('family_id').primaryKey(),
+  childName: text('child_name').notNull(),
+  parentDeviceId: text('parent_device_id').notNull(),
+  sealedFamilyKey: text('sealed_family_key'),
+  cursor: ms('cursor').notNull().default(0),
+  joinedAt: ms('joined_at').notNull(),
+  lastSeenAt: ms('last_seen_at'),
+  state: text('state', { enum: ['active', 'removed'] }).notNull().default('active'),
+});
