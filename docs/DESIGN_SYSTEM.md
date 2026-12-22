@@ -218,7 +218,7 @@ icon and a straight-line distance.
 
 ## The website's aura (relay 1.23.1, owner's request 2026-12-22)
 
-The site went one step further than the apps; the apps are unchanged. The protection is a light
+The iPhone app follows it since 4.2.1 ("The aura in the iPhone app"); the Android app does not yet. The protection is a light
 around the phone: one fixed WebGL canvas (`web/static/aura.js`, no library) behind the page.
 Each dark section names a box (phone, film, card, wordmark) and a palette in `auraPath()` in
 `site.js`; the light goes out on one and comes up on the next with the scroll. Sage = looking,
