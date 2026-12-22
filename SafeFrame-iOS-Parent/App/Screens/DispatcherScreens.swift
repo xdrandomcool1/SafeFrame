@@ -113,7 +113,7 @@ struct DispatcherChatScreen: View {
                                            description: Text("Amit ide írsz, a szimulált diszpécser olvassa."))
                         .foregroundStyle(SfPalette.ink2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background { ForestBackground(branch: false) }
+                        .background { NightBackground(quiet: true) }
                 } else {
                     ScrollView {
                         VStack(spacing: 14) {
@@ -127,7 +127,7 @@ struct DispatcherChatScreen: View {
                     .defaultScrollAnchor(.bottom)
                     .defaultScrollAnchor(.top, for: .alignment)
                     .scrollDismissesKeyboard(.interactively)
-                    .sfPageBackground(branch: false)
+                    .sfPageBackground(quiet: true)
                 }
             }
             .safeAreaBar(edge: .top) { DispatcherDemoPill().padding(.bottom, 8) }
@@ -252,7 +252,7 @@ struct DispatcherSettingsScreen: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .sfActionBar {
             if link != nil {
                 SecondaryButton(title: removing ? "Eltávolítás…" : "Diszpécser eltávolítása", symbol: "person.badge.minus", role: .destructive) { confirmRemove = true }

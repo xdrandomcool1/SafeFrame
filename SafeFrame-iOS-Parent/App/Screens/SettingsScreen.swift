@@ -266,7 +266,7 @@ struct NotificationsScreen: View {
             }
             .sfRows()
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Értesítések")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -313,7 +313,7 @@ struct ConnectionScreen: View {
             }
             .sfRows()
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Kapcsolat")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -356,7 +356,7 @@ struct PairingStatusScreen: View {
                 .sfRows()
             }
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Párosítás")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Bontod a párosítást?", isPresented: $confirm, titleVisibility: .visible) {
@@ -389,7 +389,7 @@ struct ChangePinScreen: View {
         }
         .padding(.horizontal, Sf.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { ForestBackground(branch: false) }
+        .background { NightBackground(quiet: true) }
         .animation(.smooth, value: step)
         .navigationTitle("PIN-kód módosítása")
         // A keypad page: the tab bar would sit right under the bottom row of keys.

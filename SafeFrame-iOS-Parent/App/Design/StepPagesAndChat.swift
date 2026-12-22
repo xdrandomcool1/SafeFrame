@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: Step pages
 
-/// One step: the content centred on the forest while it fits, scrolling when it does not (large
+/// One step: the content centred on the night while it fits, scrolling when it does not (large
 /// text), its actions pinned in the bar.
 struct StepPage<Content: View, Actions: View>: View {
     var spacing: CGFloat = 24
@@ -25,6 +25,7 @@ struct StepPage<Content: View, Actions: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
         .sfPageBackground()
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .sfActionBar { actions }
     }
 }
@@ -37,7 +38,7 @@ struct StepHeadline: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(title).sfDisplay(30, relativeTo: .title1).foregroundStyle(SfPalette.ink)
+            Text(title).sfDisplay(38, relativeTo: .largeTitle, tracking: -0.055).foregroundStyle(SfPalette.ink)
                 .accessibilityAddTraits(.isHeader)
             if let text { Text(text).font(.body).foregroundStyle(SfPalette.ink2) }
         }
@@ -48,7 +49,7 @@ struct StepHeadline: View {
     }
 }
 
-/// Where the parent is in a short flow: capsules in the navigation bar, the current one long.
+/// Where the parent is in a short flow: the site's progress bars, filled up to the current step.
 struct StepDots: View {
     let current: Int
     let count: Int
@@ -58,8 +59,8 @@ struct StepDots: View {
         HStack(spacing: 6) {
             ForEach(0..<count, id: \.self) { i in
                 Capsule()
-                    .fill(i == current ? SfPalette.terra : i < current ? SfPalette.sand : SfPalette.ink.opacity(0.22))
-                    .frame(width: i == current ? 26 : 8, height: 8)
+                    .fill(i <= current ? SfPalette.amber : SfPalette.ink.opacity(0.22))
+                    .frame(width: 34, height: 5)
             }
         }
         .animation(reduce || MotionPolicy.shared.lowPower ? nil : SfEase.spring, value: current)
@@ -97,7 +98,7 @@ struct ScannerWindow<Content: View>: View {
             .overlay { shape.strokeBorder(SfPalette.ink.opacity(0.10), lineWidth: 1) }
             .overlay {
                 ScannerCorners(radius: 44, arm: 34)
-                    .stroke(SfPalette.sand, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .stroke(SfPalette.amber, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .padding(-10)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -128,7 +129,7 @@ private struct ScannerCorners: Shape {
 }
 
 extension View {
-    /// The actions pinned to the foot of a page, with the forest fading in behind them so nothing
+    /// The actions pinned to the foot of a page, with the night fading in behind them so nothing
     /// runs through the glass buttons.
     func sfActionBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         safeAreaBar(edge: .bottom, spacing: 0) {

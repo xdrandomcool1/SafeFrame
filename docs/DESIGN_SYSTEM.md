@@ -122,6 +122,39 @@ its still rate. See GEMINI.md §23.
 Images (`SfImages`) are decoded once at half resolution off the main thread and held as soft
 references (≈ 3.2 MB in all).
 
+## The aura in the iPhone app (iOS parent 4.2.1, owner's request 2026-12-22)
+
+The iPhone app wears the website's look; the Android app does not yet. Where this section and the
+older iOS notes below disagree (sand day card, arch, olive branch, bordered buttons), this one wins.
+
+- **The light means something.** `sfAura(_:)` (`App/Design/AuraLight.swift`) puts the site's light
+  around one card. One light per page. On "Ma" it stands behind the most urgent thing: an SOS, then
+  the first request, then a protection that is off or stopped, otherwise the child's day.
+  | `AuraMood` | Says |
+  | --- | --- |
+  | `ember` | the protection runs |
+  | `dusk` | pause, bedtime, school time, time is up |
+  | `ash` | protection off or silent, no fresh data |
+  | `blaze` | an active SOS |
+  | `dawn` | the family: a request, the welcome pages |
+  | `sage` | calm: the lock, a closed SOS |
+- **Nothing loops.** The light comes up in 1.5 s, drifts only with the scroll position, sends one wave
+  when a quick action went out, and then no frame is drawn. Reduce Motion / Low Power Mode: still.
+- **How it is drawn:** `AuraMetalView` (CAMetalLayer, one pixel per point) with the shader of
+  `web/static/aura.js`, compiled on the phone at first use. Do not turn it into a `.metal` file: that
+  needs Xcode's separate Metal toolchain on every build machine and does not build with xtool. No
+  GPU: three blurred layers.
+- **Surfaces:** `NightBackground` (`#0B0F0D`, a far light in the top corners, grain; `quiet` for lists
+  and sheets), `sfCard` (dark glass, warm rim, radius 32), `sfPaper` only for what waits for an
+  answer (request, SOS) or is typed or set on it, `sfRim` for glass pieces.
+- **Lists clip to their row**, so a card in a `List` cannot carry the light outside; on "Védelem" it
+  stands around the drawn phone inside the card.
+- **Type:** Inter 600, tight (-0.045 to -0.06 em) for titles and section headers, Anton only for
+  the wordmark, figures and PIN keys, SF for everything a list or control shows.
+- **Pieces:** `TimeRing` is the site's dial (120 ticks, ember arc), `AuraDisc` the eclipse that
+  replaced the arch, `SfCapsuleStyle` the site's two buttons, `Chip` its segment, `StepDots` its
+  progress bars. Widgets use the same palette and dial (`SfWidgetPalette`), without motion.
+
 ## iOS parent app (SafeFrame Szülő 1.4.0; premium surfaces 1.7.1, see above)
 
 Code: `SafeFrame-iOS-Parent/App/Design/` (`ForestColorAndFontTheme.swift`, `CardAndPageSurfaces.swift`,
@@ -175,8 +208,8 @@ Rules that apply on both platforms:
 | Scanner | | `ScannerWindow` |
 
 iOS also: switches are sage; the top scroll edge effect appears only after scrolling; Térkép is a
-full-screen map with one Liquid Glass panel; `SfPaperTile` (quick actions and SOS answers)
-replaces `SfTile`; dispatcher progress is sage, not red.
+full-screen map with one Liquid Glass panel; `SfTile` (quick actions and SOS answers) works on
+glass and on paper; dispatcher progress is sage, not red.
 
 Website and dispatcher demo: the landing page hero is a viewfinder over code-drawn harmless
 pictures (never photos of people or explicit material). On the dispatcher map the SOS is the only

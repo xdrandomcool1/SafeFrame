@@ -36,7 +36,7 @@ SafeFrame/
 │   └── test/                       <-- Backend Vitest tests
 │
 ├── SafeFrame-iOS-Parent/
-│   ├── App/                        <-- iPhone parent app UI (Design/ = forest surfaces & motion, Screens/, Services/ = relay, built-in address)
+│   ├── App/                        <-- iPhone parent app UI (Design/ = aura light, surfaces & motion, Screens/, Services/ = relay, built-in address)
 │   ├── Resources/                  <-- Fonts, Images, App Icon
 │   ├── SafeFrameParentKit/         <-- Shared Swift protocol kit (code/, tests/, Package.swift)
 │   ├── project.yml                 <-- XcodeGen project (version, build number, relay address)

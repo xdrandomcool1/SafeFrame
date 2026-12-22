@@ -26,12 +26,10 @@ struct ParentGoogleRequiredView: View {
     var body: some View {
         NavigationStack {
             StepPage(spacing: 0) {
-                ArchStage(height: 270) { opening in
-                    ShieldMark(width: opening * 0.74)
-                        .padding(.bottom, 16)
-                }
+                AuraDisc(size: 210, mood: .dawn) { ShieldMark(width: 92) }
+                    .padding(.top, 60)
                 StepHeadline("Szülői belépés", "A gyerek telefonján az androidos SafeFrame fut. Te innen irányítod.")
-                    .padding(.top, 34)
+                    .padding(.top, 76)
                     .sfReveal(1)
                 Label("A család titkosító kulcsai ezen az iPhone-on maradnak. Az SOS és a szinkron közben is fut.", systemImage: "lock.fill")
                     .font(.footnote)
@@ -172,18 +170,14 @@ struct ParentProfileOnboardingView: View {
 
     private var welcomeStep: some View {
         StepPage(spacing: 0) {
-            ArchStage(height: 300) { opening in
-                ShieldMark(width: opening * 0.74)
-                    .padding(.bottom, 18)
-            }
+            AuraDisc(size: 230, mood: .dawn) { ShieldMark(width: 100) }
             Text("Üdv, \(profile.name)!")
-                .sfNumeral(50)
-                .tracking(0.5)
+                .sfDisplay(48, relativeTo: .largeTitle, tracking: -0.06)
                 .foregroundStyle(SfPalette.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
-                .padding(.top, 34)
+                .padding(.top, 84)
                 .accessibilityAddTraits(.isHeader)
                 .sfSheenOnce(delay: 1.2, tint: SfPalette.sandLight, strength: 0.7)
                 .sfReveal(1)
@@ -214,7 +208,7 @@ struct ParentProfileOnboardingView: View {
                 HStack(spacing: 12) {
                     limitButton("minus", -15, "15 perccel kevesebb")
                     Text(draft.dailyLimitMinutes == 0 ? "Nincs keret" : Fmt.minutes(draft.dailyLimitMinutes))
-                        .sfNumeral(46)
+                        .sfNumeral(54)
                         .foregroundStyle(SfPalette.paperInk)
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .contentTransition(.numericText(value: Double(draft.dailyLimitMinutes)))

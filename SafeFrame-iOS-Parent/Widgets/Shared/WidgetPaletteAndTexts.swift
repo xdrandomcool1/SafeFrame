@@ -2,19 +2,21 @@ import Foundation
 import SafeFrameParentKit
 import SwiftUI
 
-/// The forest colours for the widget extension, which cannot import the app target: the same values
+/// The night colours for the widget extension, which cannot import the app target: the same values
 /// as `SfPalette` (App/Design/ForestColorAndFontTheme.swift); change both together.
 enum SfWidgetPalette {
     private static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
         Color(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: a)
     }
 
-    static let page = hex(0x0E1310)
-    static let deep = hex(0x121914)
+    static let page = hex(0x0B0F0D)
+    static let deep = hex(0x0F1613)
     static let forest = hex(0x18211B)
-    static let cardTop = hex(0x1F2A23)
-    static let cardRaisedTop = hex(0x223027)
-    static let cardRaisedBottom = hex(0x161E19)
+
+    static let amber = hex(0xFFC58A)
+    static let ember = hex(0xFF8A52)
+    static let emberDeep = hex(0xC0432A)
+    static let figure = hex(0xFFE9CD)
 
     static let ink = hex(0xF1EDE3)
     static let ink2 = hex(0xBDBAB0)
@@ -33,8 +35,15 @@ enum SfWidgetPalette {
     static let attention = hex(0xE2B56A)
     static let negative = hex(0xE8806E)
 
-    /// The forest page behind every widget: lit from above like the app's premium cards.
-    static let background = LinearGradient(colors: [cardRaisedTop, page], startPoint: .top, endPoint: .bottom)
+    /// The page behind every widget: the night with the app's light over one corner, deep green in
+    /// the other (static; a widget never moves).
+    static var background: some View {
+        ZStack {
+            page
+            EllipticalGradient(colors: [hex(0x1C5F4C, 0.45), .clear], center: .bottomTrailing, startRadiusFraction: 0, endRadiusFraction: 0.8)
+            EllipticalGradient(colors: [hex(0xFF6430, 0.34), hex(0x8F3322, 0.14), .clear], center: .topLeading, startRadiusFraction: 0, endRadiusFraction: 0.85)
+        }
+    }
 }
 
 /// Hungarian texts the widgets need; the same words as the app's `Labels` / `Fmt`.

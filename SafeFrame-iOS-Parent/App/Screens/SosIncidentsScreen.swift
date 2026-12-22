@@ -138,7 +138,7 @@ struct SosIncidentsScreen: View {
                 .sfRows()
             }
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("SOS")
         .navigationBarTitleDisplayMode(.large)
         .childSwitcher(model)
@@ -389,7 +389,7 @@ private struct SosStatusCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(inc.isActive ? "\(childName) segítséget kér" : "Az SOS lezárult")
-                        .sfDisplay(25, relativeTo: .title1)
+                        .sfDisplay(28, relativeTo: .title1)
                         .foregroundStyle(SfPalette.paperInk)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -408,6 +408,7 @@ private struct SosStatusCard: View {
             }
         }
         .sfPaper()
+        .sfAura(inc.isActive ? .blaze : .sage)
         .accessibilityElement(children: .contain)
     }
 
@@ -420,11 +421,11 @@ private struct SosStatusCard: View {
 
     private func tile(_ response: SosResponse, active: Bool) -> some View {
         Button { model.sosRespond(incidentId: incident.incident.id, response: response) } label: {
-            SfPaperTile(active: active) {
+            SfTile(active: active) {
                 Image(systemName: SosLabels.responseSymbol(response)).font(.title3.weight(.semibold))
                     .foregroundStyle(active ? SfPalette.onTerra : SfPalette.terraButton)
                     .symbolEffect(.bounce, options: .nonRepeating, value: active)
-                    .frame(width: 26, height: 24)
+                    .frame(width: dts.isAccessibilitySize ? nil : 26, height: dts.isAccessibilitySize ? nil : 24)
                 Text(SosLabels.response(response))
                     .font(dts.isAccessibilitySize ? .body.weight(.semibold) : .caption.weight(.semibold))
                     .multilineTextAlignment(.center)

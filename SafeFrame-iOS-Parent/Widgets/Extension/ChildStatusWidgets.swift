@@ -85,7 +85,7 @@ struct OpenAppPlaceholder: View {
     }
 }
 
-/// The time-left ring: sand to terra, static.
+/// The time-left dial, as on the app's day card: ticks around, the time left as an ember arc. Static.
 struct TimeRing: View {
     let child: WidgetChild
     let now: Int64
@@ -96,18 +96,23 @@ struct TimeRing: View {
         let left = child.minutesLeft(now: now)
         let fraction = child.fractionLeft(now: now)
         ZStack {
-            Circle().stroke(SfWidgetPalette.track, lineWidth: line)
+            // 60 ticks: at a widget's size the app's 120 would run together.
+            let step = (size - line) * .pi / 60
+            Circle().stroke(SfWidgetPalette.ink.opacity(0.28), style: StrokeStyle(lineWidth: line, dash: [step * 0.35, step * 0.65]))
+                .padding(line / 2)
             if let fraction {
                 Circle()
                     .trim(from: 0, to: max(fraction, 0.001))
-                    .stroke(AngularGradient(colors: [SfWidgetPalette.sand, SfWidgetPalette.terra], center: .center),
-                            style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .stroke(AngularGradient(colors: [Color(.sRGB, red: 1, green: 0.886, blue: 0.722), SfWidgetPalette.ember, SfWidgetPalette.emberDeep],
+                                            center: .center, startAngle: .degrees(0), endAngle: .degrees(max(360 * fraction, 1))),
+                            style: StrokeStyle(lineWidth: line, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
+                    .padding(line / 2)
                     .widgetAccentable()
             }
             VStack(spacing: -2) {
                 if let left {
-                    Text("\(left)").font(WidgetFont.numeral(size * 0.36)).minimumScaleFactor(0.6)
+                    Text("\(left)").font(WidgetFont.numeral(size * 0.36)).foregroundStyle(SfWidgetPalette.figure).minimumScaleFactor(0.6)
                     Text("perc").font(.system(size: size * 0.13, weight: .medium)).foregroundStyle(SfWidgetPalette.ink2)
                 } else if child.isSameDay(now: now), child.limitMinutes == nil {
                     Image(systemName: "infinity").font(.system(size: size * 0.26, weight: .semibold))

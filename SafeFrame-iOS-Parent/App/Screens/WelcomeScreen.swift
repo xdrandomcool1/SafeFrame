@@ -1,7 +1,7 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// First start: the arch with the shield standing in it, the wordmark, what the app does in three
+/// First start: the eclipse with the shield standing in it, the wordmark over its foot, what the app does in three
 /// words, then pair or try the demo. The two actions stay pinned above the home indicator.
 struct WelcomeScreen: View {
     @Environment(AppModel.self) private var model
@@ -40,9 +40,9 @@ struct WelcomeScreen: View {
                             .submitLabel(.done)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 50)
-                            .background(SfPalette.row, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(SfPalette.raised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
                                     .strokeBorder(relayError ? SfPalette.negative : SfPalette.hairline, lineWidth: 1)
                             }
                         Text(relayError ? "Ez nem érvényes cím. Például: https://api.pelda.hu" : "Ugyanaz a cím, amit a gyerek telefonja használ.")
@@ -60,7 +60,7 @@ struct WelcomeScreen: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .sfPageBackground()
-        .overlay(alignment: .top) { StatusBarScrim() }
+        .modifier(StatusBarScrim())
         .sfActionBar {
             PrimaryButton(title: "Párosítás QR-kóddal", symbol: "qrcode.viewfinder") {
                 if needsRelay {
@@ -94,9 +94,10 @@ struct WelcomeScreen: View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(SfPalette.paperInk)
-                .frame(width: 52, height: 52)
-                .background(LinearGradient(colors: [SfPalette.sand2, SfPalette.sand], startPoint: .top, endPoint: .bottom), in: Circle())
+                .foregroundStyle(SfPalette.amber)
+                .frame(width: 54, height: 54)
+                .background(SfPalette.page.opacity(0.55), in: Circle())
+                .sfRim(Circle(), strength: 1.4)
                 .accessibilityHidden(true)
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
                 .multilineTextAlignment(.center)
@@ -106,38 +107,35 @@ struct WelcomeScreen: View {
     }
 }
 
-/// The site's hero, for the iPhone: the sandstone arch, the shield standing in its opening, the
-/// Anton wordmark under it and the lede.
+/// The site's last picture, for the iPhone: the eclipse, the shield standing in it, the Anton wordmark
+/// across its foot and the lede.
 private struct WelcomeHero: View {
     var body: some View {
         VStack(spacing: 0) {
-            ArchStage(height: 262) { opening in
-                ShieldMark(width: opening * 0.74)
-                    .padding(.bottom, 18)
+            AuraDisc(size: 224, mood: .dawn) {
+                ShieldMark(width: 84).padding(.bottom, 26)
             }
-            .padding(.top, 8)
+            .padding(.top, 56)
             Text(verbatim: "SAFEFRAME")
-                .sfNumeral(58)
-                .tracking(1.5)
-                .foregroundStyle(SfPalette.ink)
+                .sfNumeral(92)
+                .foregroundStyle(Color(hex: 0xFFF4E2))
                 .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.top, 24)
+                .padding(.horizontal, Sf.gutter)
+                .padding(.top, -74)
                 .accessibilityLabel("SafeFrame Szülő")
                 .accessibilityAddTraits(.isHeader)
                 .sfSheenOnce(delay: 1.6, tint: SfPalette.sandLight, strength: 0.9)
                 .sfReveal(1)
-            HStack(spacing: 8) {
-                Capsule().fill(SfPalette.terra).frame(width: 18, height: 2)
-                Text("Szülő iPhone-ra").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.sand)
-            }
-            .accessibilityHidden(true)
-            .sfReveal(2)
+            Text("Szülő iPhone-ra").sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+                .sfReveal(2)
             Text("Innen irányítod a SafeFrame-et a gyerek androidos telefonján.")
-                .font(.body).foregroundStyle(SfPalette.ink2)
+                .font(.body).foregroundStyle(SfPalette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 32)
-                .padding(.top, 14)
+                .padding(.top, 8)
                 .padding(.bottom, 24)
                 .sfReveal(3)
         }
@@ -145,22 +143,25 @@ private struct WelcomeHero: View {
 }
 
 /// The welcome page has no navigation bar, so nothing gives it a scroll edge effect under the status
-/// bar and the Dynamic Island: this forest fade does (1.4.0 screenshot 01).
-private struct StatusBarScrim: View {
-    var body: some View {
-        GeometryReader { g in
-            let top = g.safeAreaInsets.top
-            LinearGradient(stops: [.init(color: SfPalette.forest, location: 0),
-                                   .init(color: SfPalette.forest.opacity(0.92), location: 0.55),
-                                   .init(color: SfPalette.forest.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: top + 22)
-        }
-        // Ignoring the top safe area puts the reader's origin at the screen edge and makes it report
-        // the status bar's height as its inset.
-        .ignoresSafeArea(edges: .top)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+/// bar and the Dynamic Island: this fade does (1.4.0 screenshot 01), once the page has scrolled.
+private struct StatusBarScrim: ViewModifier {
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, now in scrolled = now }
+            .overlay(alignment: .top) {
+                Color.clear.frame(height: 0)
+                    .background(alignment: .bottom) {
+                        LinearGradient(colors: [SfPalette.page, SfPalette.page.opacity(0.85), SfPalette.page.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 100).offset(y: 22)
+                    }
+                    .opacity(scrolled ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: scrolled)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }
 
