@@ -21,8 +21,16 @@ class RiskLexicon(
     /** Token matcher normalized through [TextNormalizer.normalize]; supports exact or prefix stems. */
     class Stem(raw: String, val prefix: Boolean = true) {
         val value: String = TextNormalizer.normalize(raw).trim()
+        /** Words that only start like this stem ("vágom" is not "vagyok"). */
+        private val lookalikes = if (prefix) BenignContext.LOOKALIKES[value].orEmpty() else emptyList()
+        private val guards = BenignContext.guardsFor(value)
+
         fun matches(token: String): Boolean =
-            if (prefix) token.startsWith(value) else token == value
+            if (prefix) token.startsWith(value) && lookalikes.none { token.startsWith(it) } else token == value
+
+        /** [matches], unless the words around it are harmless. */
+        fun counts(token: String, normalized: String): Boolean =
+            matches(token) && !BenignContext.isHarmless(guards, normalized, value)
     }
 
     /** Standalone high-confidence word stem (inflection-tolerant, e.g. "sexel*" -> "sexelni"). */
@@ -50,13 +58,13 @@ class RiskLexicon(
         val windowTokens: Int = 8,
         val excludeContext: List<Stem> = emptyList()
     ) {
-        fun matches(tokens: List<String>): Boolean {
+        fun matches(tokens: List<String>, normalized: String): Boolean {
             if (tokens.size < 2) return false
             if (excludeContext.isNotEmpty() && tokens.any { tok -> excludeContext.any { it.matches(tok) } }) {
                 return false
             }
             for (i in tokens.indices) {
-                if (groupA.any { it.matches(tokens[i]) }) {
+                if (groupA.any { it.counts(tokens[i], normalized) }) {
                     val from = maxOf(0, i - windowTokens)
                     val to = minOf(tokens.lastIndex, i + windowTokens)
                     for (j in from..to) {
@@ -77,6 +85,7 @@ class RiskLexicon(
     ) {
         private val needle = TextNormalizer.normalize(raw).trimEnd() // " ne mond el senkinek"
         private val exceptions = unlessFollowedBy.map { TextNormalizer.normalize(it).trimEnd() }
+        private val guards = BenignContext.guardsFor(needle.trim())
         /** The phrase without spaces, squeezed ("kilyourself"), for text spelled letter by letter. */
         val compact: String = TextNormalizer.squeeze(needle.replace(" ", ""))
 
@@ -92,7 +101,9 @@ class RiskLexicon(
                 val boundary = prefix || end >= normalized.length || normalized[end] == ' '
                 if (boundary) {
                     val rest = normalized.substring(end)
-                    if (exceptions.none { rest.startsWith(it + " ") }) return true
+                    if (exceptions.none { rest.startsWith(it + " ") }) {
+                        return !BenignContext.isHarmless(guards, normalized, needle.trim())
+                    }
                 }
                 from = at + 1
             }

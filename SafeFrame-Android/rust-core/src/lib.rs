@@ -8,6 +8,7 @@
 //! called through JNI with primitives. Everything else is linted.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments, clippy::explicit_counter_loop)]
 
+pub mod benign_context;
 pub mod change_detector;
 pub mod crypto;
 pub mod detector_post;
