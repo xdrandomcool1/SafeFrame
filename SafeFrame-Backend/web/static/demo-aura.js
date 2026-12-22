@@ -1,4 +1,4 @@
-/* The demo's light (relay 1.22.1). static/aura.js draws it; this file says what it means here:
+/* The demo's light (relay 1.23.1). static/aura.js draws it; this file says what it means here:
    one light around both phones while they can reach each other, embers while something is covered,
    ash when the protection has stopped, and a wave for every envelope that leaves a phone.
    demo.js tells it the state; it reads nothing else and sends nothing. Nothing loops: a change

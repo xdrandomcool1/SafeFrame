@@ -12,6 +12,7 @@ import {
   type DispatcherChatRow,
   type DispatcherIncidentRow,
   type DispatcherIncidentStatus,
+  type NewDispatcherIncident,
   type DispatcherSessionRow,
   type FamilyDataExport,
   type MemberRow,
@@ -30,6 +31,7 @@ export class MemoryStore implements Store {
   private devices = new Map<string, DeviceRow>();
   private nonces = new Map<string, number>();
   private families = new Map<string, number>();
+  private sharingFamilies = new Set<string>();
   private memberRows: MemberRow[] = [];
   private pairings = new Map<string, PairingRow>();
   private pinLocks = new Map<string, PinLockRow>();
@@ -136,6 +138,7 @@ export class MemoryStore implements Store {
     this.memberRows = this.memberRows.filter((m) => !(m.familyId === familyId && m.deviceId === deviceId));
     if (!this.memberRows.some((m) => m.familyId === familyId)) {
       this.families.delete(familyId);
+      this.sharingFamilies.delete(familyId);
       this.messages = this.messages.filter((m) => m.familyId !== familyId);
       this.backupRows = this.backupRows.filter((b) => b.familyId !== familyId);
     }
@@ -271,8 +274,36 @@ export class MemoryStore implements Store {
 
   // --- Dispatcher system (demo) ---
 
-  async insertDispatcherIncident(row: DispatcherIncidentRow) {
-    this.dispatcherIncidents.set(row.id, { ...row });
+  async insertDispatcherIncident(row: NewDispatcherIncident) {
+    if (this.dispatcherIncidents.has(row.id)) return; // PgStore: ON CONFLICT DO NOTHING
+    this.dispatcherIncidents.set(row.id, {
+      locatedAt: null, organization: null, takenAt: null, closeReason: null, closeNote: null,
+      familyEndedAt: null, createdBy: null, sealedCaseKey: null, ...row,
+    });
+  }
+  async takeDispatcherIncident(id: string, organization: string, at: number) {
+    const r = this.dispatcherIncidents.get(id);
+    if (!r || r.status !== 'active' || r.organization !== null) return false;
+    Object.assign(r, { organization, takenAt: at, updatedAt: at });
+    return true;
+  }
+  async purgeDispatcherIncidents(before: number) {
+    let n = 0;
+    for (const [id, r] of this.dispatcherIncidents) {
+      if (r.updatedAt >= before) continue;
+      this.dispatcherIncidents.delete(id);
+      this.dispatcherChatRows = this.dispatcherChatRows.filter((c) => c.incidentId !== id);
+      for (const w of this.witnessReports.values()) if (w.incidentId === id) w.incidentId = null;
+      n++;
+    }
+    return n;
+  }
+  async dispatcherSharing(familyId: string) {
+    return this.sharingFamilies.has(familyId);
+  }
+  async setDispatcherSharing(familyId: string, on: boolean) {
+    if (on && this.families.has(familyId)) this.sharingFamilies.add(familyId);
+    else this.sharingFamilies.delete(familyId);
   }
   async getDispatcherIncident(id: string) {
     const r = this.dispatcherIncidents.get(id);
@@ -308,6 +339,7 @@ export class MemoryStore implements Store {
   }
 
   async insertDispatcherChat(row: DispatcherChatRow) {
+    if (this.dispatcherChatRows.some((r) => r.id === row.id)) return; // PgStore: ON CONFLICT DO NOTHING
     this.dispatcherChatRows.push({ ...row });
   }
   async listDispatcherChat(incidentId: string) {

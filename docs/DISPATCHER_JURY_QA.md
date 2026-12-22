@@ -105,7 +105,7 @@ A mostani felépítés nem erre készült. A diszpécser-híd családonként per
 
 Az éles szerveren a jelentés és a fotó 72 óra után törlődik. A böngésző küldés előtt újrarajzolja a képet, így a
 fotóba mentett GPS és egyéb rejtett adat nem megy át. A biztonsági mentésben a szöveg még legfeljebb 14 napig megmaradhat. Maga az eset és a családdal váltott üzenet erre a törlésre nem
-számít, arra ma nincs automatikus határidő. A mostani helyi demóban minden adat memóriában van, a fotók a leállításkor törlődnek.
+számít, azt az utolsó változás után 30 nappal töröljük. A mostani helyi demóban minden adat memóriában van, a fotók a leállításkor törlődnek.
 
 ---
 

@@ -167,7 +167,11 @@ phone (a child's watch can only ask for time).
 The dispatcher is simulated; no real emergency service is behind it. When a parent invites it, the
 server receives that family's key and can read its mail. It stores **in plaintext**: the child's
 name, the SOS (or "show me on the dispatcher map") position and the chat with the dispatcher. These
-are not deleted automatically yet. Removing the dispatcher deletes the server's copy of the key.
+are deleted 30 days after the case last changed (relay 1.23.0; database backups can keep them for up to 14
+more days). Removing the dispatcher deletes the server's copy of the key.
+
+From apps 4.3.0 the server no longer gets the family key: only the key of each SOS, while the parent's switch
+is on, and only until the case is closed.
 
 Since relay 1.22.0 only people the operator named can open the dashboard. The server stores their name,
 organization, e-mail address, password hash and authenticator secret, and for one year a log of who opened

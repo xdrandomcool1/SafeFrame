@@ -183,7 +183,7 @@ pictures (never photos of people or explicit material). On the dispatcher map th
 large marker; institutions are small dots and only the nearest of each kind to the open case gets an
 icon and a straight-line distance.
 
-## The website's aura (relay 1.22.1, owner's request 2026-12-22)
+## The website's aura (relay 1.23.1, owner's request 2026-12-22)
 
 The site went one step further than the apps; the apps are unchanged. The protection is a light
 around the phone: one fixed WebGL canvas (`web/static/aura.js`, no library) behind the page.

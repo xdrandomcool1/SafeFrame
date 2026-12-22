@@ -73,6 +73,14 @@ describe('dispatcher API (demo)', () => {
     return res.json().incidentId;
   }
 
+  /** An incident the demo organization already took: answering and closing need that (1.23.0). */
+  async function takenIncident(): Promise<string> {
+    const id = await reportIncident();
+    const res = await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${id}/take`, headers: { cookie: await dispatcherCookie() } });
+    expect(res.statusCode).toBe(200);
+    return id;
+  }
+
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), PHOTO_DIR_PREFIX));
     await build();
@@ -201,12 +209,13 @@ describe('dispatcher API (demo)', () => {
 
     it('filters incidents by status', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
       // Resolve it
       await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/resolve`,
         headers: { cookie },
+        payload: { reason: 'SAFE' },
       });
       await reportIncident({ childName: 'Aktív Gyerek' });
 
@@ -255,11 +264,12 @@ describe('dispatcher API (demo)', () => {
 
     it('resolves an incident', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
       const res = await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/resolve`,
         headers: { cookie },
+        payload: { reason: 'SAFE' },
       });
       expect(res.statusCode).toBe(200);
       const row = await store.getDispatcherIncident(id);
@@ -535,7 +545,7 @@ describe('dispatcher API (demo)', () => {
   describe('chat', () => {
     it('dispatcher sends a chat message to an incident', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
       const res = await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/chat`,
@@ -548,7 +558,7 @@ describe('dispatcher API (demo)', () => {
 
     it('dispatcher lists the incident chat', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
       await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/chat`,
@@ -633,7 +643,7 @@ describe('dispatcher API (demo)', () => {
 
     it('rejects an empty chat message', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
       const res = await app.inject({
         method: 'POST',
         url: `/api/dispatcher/incidents/${id}/chat`,
@@ -668,7 +678,7 @@ describe('dispatcher API (demo)', () => {
   describe('incident detail aggregation', () => {
     it('includes witness reports and chat in the incident detail', async () => {
       const cookie = await dispatcherCookie();
-      const id = await reportIncident();
+      const id = await takenIncident();
 
       // Add a witness report linked to this incident
       const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);

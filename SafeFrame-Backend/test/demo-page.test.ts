@@ -67,7 +67,7 @@ describe('/demo route (relay 1.17.0)', () => {
 describe('/demo page promises', () => {
   const html = read('demo.html');
   const js = read('static/demo.js') + read('static/demo-model.js');
-  // 1.22.1: the light behind the page draws frames, so only the promises about data cover it.
+  // 1.23.1: the light behind the page draws frames, so only the promises about data cover it.
   const light = read('static/aura.js') + read('static/demo-aura.js');
   const css = read('static/demo.css');
 

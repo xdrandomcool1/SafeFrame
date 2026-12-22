@@ -103,6 +103,7 @@ export const OPERATOR: DispatcherActor = { accountId: null, name: 'Operátor', o
 export type DispatcherAuditAction =
   | 'account_created' | 'account_reset' | 'account_deleted' | 'setup_completed'
   | 'login' | 'login_failed' | 'logout'
+  | 'incident_taken' | 'incident_released'
   | 'incident_viewed' | 'photo_viewed' | 'chat_sent' | 'incident_resolved' | 'incident_created'
   | 'invite_created' | 'family_removed';
 
@@ -149,7 +150,10 @@ export class DispatcherAccounts {
   async create(input: { organization: string; name: string; email: string }) {
     const id = randomUUID();
     const setup = this.freshSetup(id);
-    const row: DispatcherAccountRow = { id, ...input, ...setup.patch, createdAt: this.now(), lastLoginAt: null };
+    // Cases belong to an organization by its name, so a different spelling must not make a second one.
+    const same = (a: string, b: string) => a.localeCompare(b, 'hu', { sensitivity: 'accent' }) === 0;
+    const organization = (await this.store.listDispatcherAccounts()).find((a) => same(a.organization, input.organization))?.organization ?? input.organization;
+    const row: DispatcherAccountRow = { id, ...input, organization, ...setup.patch, createdAt: this.now(), lastLoginAt: null };
     if (!(await this.store.insertDispatcherAccount(row))) return null;
     await auditDispatcher(this.store, this.now(), OPERATOR, 'account_created', input.email);
     return { account: this.view(row), setupToken: setup.token, expiresAt: setup.patch.setupExpiresAt };
