@@ -28,9 +28,9 @@ describe('relay 1.19.1', () => {
     await app.close();
   });
 
-  it('reports the current version (1.21.0)', async () => {
-    expect(VERSION).toBe('1.21.0');
-    expect((await app.inject({ method: 'GET', url: '/health' })).json().version).toBe('1.21.0');
+  it('reports the current version (1.21.1)', async () => {
+    expect(VERSION).toBe('1.21.1');
+    expect((await app.inject({ method: 'GET', url: '/health' })).json().version).toBe('1.21.1');
   });
 
   it('accepts an envelope the 16 KiB cap used to drop (a 400-app list)', async () => {

@@ -31,7 +31,7 @@ import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 
-export const VERSION = '1.21.0';
+export const VERSION = '1.21.1';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
