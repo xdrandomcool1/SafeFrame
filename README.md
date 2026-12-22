@@ -2,7 +2,7 @@
 
 **Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.1.1-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.1.1)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.1-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.1)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem)
 
 A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkérést, biztonsági jelzéseket, SOS-riasztást és helymegosztást ad.
@@ -13,18 +13,18 @@ A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri
 
 ## Letöltés
 
-Aktuális kiadás: **4.1.1** (versionCode 116, Wear 1116), relé **1.20.0**.
+Aktuális kiadás: **4.3.1** (versionCode 119, Wear 1119), relé **1.23.1**.
 
 | Fájl | Mire való |
 |---|---|
-| [SafeFrame-v4.1.1-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
-| [SafeFrame-v4.1.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1.apk) | Arm-only, a telefonos önfrissítéshez |
-| [SafeFrame-Wear-v4.1.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-Wear-v4.1.1.apk) | Wear OS-kísérőapp |
-| [SafeFrame-v4.1.1-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1-SHA256SUMS.txt) | Ellenőrzőösszegek |
+| [SafeFrame-v4.3.1-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
+| [SafeFrame-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1.apk) | Arm-only, a telefonos önfrissítéshez |
+| [SafeFrame-Wear-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-Wear-v4.3.1.apk) | Wear OS-kísérőapp |
+| [SafeFrame-v4.3.1-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-SHA256SUMS.txt) | Ellenőrzőösszegek |
 
 A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőappnak nincs nyilvános, aláírt IPA-ja.
 
-Újdonságok: [4.1.1](docs/changelogs/android/v4.1.1.md) és [4.1.0](docs/changelogs/android/v4.1.0.md) changelog. A szülői Google-bejelentkezés valódi Android-telefonon és iPhone-on is működik; a 4.1.0 diszpécser-funkciója DEMÓ, valódi segélyszolgálatot nem ér el.
+Újdonságok: [4.3.1](docs/changelogs/android/v4.3.1.md) (kevesebb téves figyelmeztetés a billentyűzeten), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog. A diszpécser-funkció DEMÓ, valódi segélyszolgálatot nem ér el.
 
 ## Mit tud?
 
