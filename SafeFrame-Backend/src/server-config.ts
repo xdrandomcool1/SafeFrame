@@ -93,11 +93,17 @@ const schema = z.object({
    */
   telemetryPassword: z.string().min(12).optional(),
   /**
-   * Dispatcher demo: the token that unlocks the dispatcher API (/api/dispatcher/*). The dispatcher
-   * logs in with it once; the relay hands back a signed, HttpOnly session cookie (8 h). Unset = the
-   * dispatcher API is disabled (404). Generate with `openssl rand -base64 32`.
+   * The shared token of the local competition demo (scripts/demo-start.sh). 1.22.0: accepted only
+   * with SF_DEMO_MODE=true and no database; a real relay uses named accounts
+   * (docs/DISPATCHER_ACCESS.md) and ignores it.
    */
   dispatcherToken: z.string().min(16).optional(),
+  /**
+   * 1.22.0: the only hostnames the dispatcher dashboard answers on through Cloudflare,
+   * comma-separated (SF_DISPATCHER_HOSTS). The first one is written into setup links. Empty = every
+   * hostname of the relay.
+   */
+  dispatcherHosts: z.array(z.string()).default([]),
   /**
    * Hours a public witness report (photo, position, text, chat) is kept before it is deleted; 72
    * when unset, because web/witness.html promises that. Change the page together with this.
@@ -148,6 +154,7 @@ export function loadConfig(env = process.env): Config {
       .filter((s) => s && s !== 'none'),
     telemetryPassword: secret('SAFEFRAME_TELEMETRY_PASSWORD'),
     dispatcherToken: secret('SF_DISPATCHER_TOKEN'),
+    dispatcherHosts: (env.SF_DISPATCHER_HOSTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     witnessRetentionHours: env.SF_WITNESS_RETENTION_HOURS || undefined,
     witnessPhotosMaxBytes: env.SF_WITNESS_PHOTOS_MAX_BYTES || undefined,
   });

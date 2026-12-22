@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <!-- Leaflet 1.9.4 (BSD-2-Clause) saját másolatból: internet nélkül is elindul a felület. -->
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=337bfca5ca">
-<link rel="stylesheet" href="/static/dispatcher.css?v=2beb082f2b">
+<link rel="stylesheet" href="/static/dispatcher.css?v=4ccb479b7c">
 </head>
 <body>
 
@@ -38,15 +38,54 @@
       SOS-jelzések élő térképen, szemtanúk fotóival és közvetlen üzenetváltással.
     </p>
     <form id="login-form" novalidate>
-      <div class="field">
-        <label for="token">Diszpécser token</label>
-        <input id="token" type="password" autocomplete="current-password" spellcheck="false"
-               placeholder="••••••••••••">
+      <!-- Csak a helyi versenydemóban: ott egy közös token van fiókok helyett. -->
+      <div class="field hidden" id="token-field">
+        <label for="token">Demó token</label>
+        <input id="token" type="password" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="account-fields">
+        <div class="field">
+          <label for="login-email">E-mail-cím</label>
+          <input id="login-email" type="email" autocomplete="username" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="login-password">Jelszó</label>
+          <input id="login-password" type="password" autocomplete="current-password">
+        </div>
+        <div class="field">
+          <label for="login-code">Kód a hitelesítő appból</label>
+          <input id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+        </div>
       </div>
       <button class="btn" id="login-btn" type="submit">Belépés</button>
       <div class="msg" id="login-msg" role="alert"></div>
     </form>
+
+    <!-- Az egyszer használható beállító link (#beallitas=…) ezt nyitja meg a belépés helyett. -->
+    <form id="setup-form" class="hidden" novalidate>
+      <p class="setup-who"><b id="setup-name"></b><span id="setup-org"></span></p>
+      <input id="setup-email" type="email" autocomplete="username" class="hidden" tabindex="-1" aria-hidden="true" readonly>
+      <p class="setup-step">1. Olvasd be a hitelesítő appoddal (például Google Authenticator).</p>
+      <div id="setup-qr" class="qr qr--setup" role="img" aria-label="QR-kód a hitelesítő apphoz"></div>
+      <p class="setup-secret">Vagy írd be kézzel: <code id="setup-secret"></code></p>
+      <p class="setup-step">2. Válassz jelszót, és írd be az app kódját.</p>
+      <div class="field">
+        <label for="setup-password">Új jelszó (legalább 12 karakter)</label>
+        <input id="setup-password" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="setup-password2">Jelszó még egyszer</label>
+        <input id="setup-password2" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="setup-code">Kód a hitelesítő appból</label>
+        <input id="setup-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+      </div>
+      <button class="btn" id="setup-btn" type="submit">Fiók beállítása</button>
+      <div class="msg" id="setup-msg" role="alert"></div>
+    </form>
     <p class="fineprint">
+      <span id="closed-note">Zárt felület: hozzáférést csak az üzemeltető ad, név szerint. Minden megnyitott esetet naplózunk.</span>
       Verseny-demó: <b>nincs valódi rendőrségi vagy mentő bekötés</b>, és a rendszer nem küld
       egységet. A kórházak, rendőrségek és mentőállomások valós OpenStreetMap-adatok.
     </p>
@@ -68,6 +107,7 @@
       <span id="conn-text">Kapcsolódás…</span>
       <time id="clock" class="clock"></time>
     </div>
+    <span id="who" class="topbar__who"></span>
     <div class="topbar__actions">
       <button id="invite-btn" class="btn small ghost" type="button">Család meghívása</button>
       <button id="demo-btn" class="btn small" type="button">Demo incidens</button>
@@ -229,6 +269,6 @@
 
 <script src="/static/vendor/leaflet/leaflet.js?v=db49d009c8"></script>
 <script src="/static/vendor/qrcode-generator/qrcode.js?v=18ae399f81"></script>
-<script src="/static/dispatcher.js?v=78118dd6e6"></script>
+<script src="/static/dispatcher.js?v=f8cfe89e4b"></script>
 </body>
 </html>

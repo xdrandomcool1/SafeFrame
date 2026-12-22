@@ -2,6 +2,8 @@ import {
   anonymizedSenderFor,
   isValidFamilyId,
   type BackupRow,
+  type DispatcherAccountRow,
+  type DispatcherAuditRow,
   type DispatcherBridgeFamilyRow,
   type DispatcherBridgeIdentityRow,
   type DispatcherBridgeInviteRow,
@@ -10,6 +12,7 @@ import {
   type DispatcherChatRow,
   type DispatcherIncidentRow,
   type DispatcherIncidentStatus,
+  type DispatcherSessionRow,
   type FamilyDataExport,
   type MemberRow,
   type MessageRow,
@@ -44,6 +47,12 @@ export class MemoryStore implements Store {
   private bridgeIdentities = new Map<string, DispatcherBridgeIdentityRow>();
   private bridgeInvites = new Map<string, DispatcherBridgeInviteRow>();
   private bridgeFamilies = new Map<string, DispatcherBridgeFamilyRow>();
+
+  // Dispatcher access (relay 1.22.0)
+  private dispatcherAccounts = new Map<string, DispatcherAccountRow>();
+  private dispatcherSessions = new Map<string, DispatcherSessionRow>();
+  private dispatcherAudit: DispatcherAuditRow[] = [];
+  private dispatcherAuditSeq = 0;
 
   async getDevice(id: string) {
     return this.devices.get(id) ?? null;
@@ -372,5 +381,73 @@ export class MemoryStore implements Store {
   async updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>) {
     const r = this.bridgeFamilies.get(familyId);
     if (r) Object.assign(r, patch);
+  }
+
+  // --- Dispatcher access (relay 1.22.0) ---
+
+  private findDispatcherAccount(match: (r: DispatcherAccountRow) => boolean) {
+    for (const r of this.dispatcherAccounts.values()) if (match(r)) return { ...r };
+    return null;
+  }
+  async insertDispatcherAccount(row: DispatcherAccountRow) {
+    if (this.findDispatcherAccount((r) => r.email === row.email)) return false;
+    this.dispatcherAccounts.set(row.id, { ...row });
+    return true;
+  }
+  async getDispatcherAccount(id: string) {
+    return this.findDispatcherAccount((r) => r.id === id);
+  }
+  async getDispatcherAccountByEmail(email: string) {
+    return this.findDispatcherAccount((r) => r.email === email);
+  }
+  async getDispatcherAccountBySetupHash(setupHash: string) {
+    return this.findDispatcherAccount((r) => r.setupHash === setupHash);
+  }
+  async listDispatcherAccounts() {
+    return [...this.dispatcherAccounts.values()].sort((a, b) => a.createdAt - b.createdAt).map((r) => ({ ...r }));
+  }
+  async updateDispatcherAccount(id: string, patch: Partial<Omit<DispatcherAccountRow, 'id'>>) {
+    const r = this.dispatcherAccounts.get(id);
+    if (r) Object.assign(r, patch);
+  }
+  async deleteDispatcherAccount(id: string) {
+    this.dispatcherAccounts.delete(id);
+    await this.deleteDispatcherSessionsOf(id);
+  }
+  async useDispatcherTotpStep(id: string, step: number) {
+    const r = this.dispatcherAccounts.get(id);
+    if (!r || r.totpLastStep >= step) return false;
+    r.totpLastStep = step;
+    return true;
+  }
+  async insertDispatcherSession(row: DispatcherSessionRow) {
+    this.dispatcherSessions.set(row.tokenHash, { ...row });
+  }
+  async getDispatcherSession(tokenHash: string) {
+    const r = this.dispatcherSessions.get(tokenHash);
+    return r ? { ...r } : null;
+  }
+  async deleteDispatcherSession(tokenHash: string) {
+    this.dispatcherSessions.delete(tokenHash);
+  }
+  async deleteDispatcherSessionsOf(accountId: string) {
+    for (const [k, r] of this.dispatcherSessions) if (r.accountId === accountId) this.dispatcherSessions.delete(k);
+  }
+  async insertDispatcherAudit(row: Omit<DispatcherAuditRow, 'seq'>) {
+    this.dispatcherAudit.push({ ...row, seq: ++this.dispatcherAuditSeq });
+  }
+  async listDispatcherAudit(limit: number, before?: number) {
+    return this.dispatcherAudit
+      .filter((r) => before === undefined || r.seq < before)
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, limit)
+      .map((r) => ({ ...r }));
+  }
+  async purgeDispatcherAccess(now: number, auditBefore: number) {
+    let sessions = 0;
+    for (const [k, r] of this.dispatcherSessions) if (r.expiresAt <= now) { this.dispatcherSessions.delete(k); sessions++; }
+    const n = this.dispatcherAudit.length;
+    this.dispatcherAudit = this.dispatcherAudit.filter((r) => r.at >= auditBefore);
+    return { sessions, audit: n - this.dispatcherAudit.length };
   }
 }

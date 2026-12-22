@@ -135,10 +135,7 @@
       init.body = JSON.stringify(opts.body);
     }
     return fetch(path, init).then(function (res) {
-      if (res.status === 401) {
-        onSessionLost();
-        throw new ApiError('unauthorized', 401);
-      }
+      if (res.status === 401) onSessionLost();
       return res.json().catch(function () { return null; }).then(function (data) {
         if (!res.ok) {
           var msg = (data && (data.error || data.message)) || ('HTTP ' + res.status);
@@ -1012,18 +1009,97 @@
     node.textContent = text || '';
   }
 
-  function login(token, btn) {
+  var LOGIN_ERRORS = {
+    too_many_attempts: 'Túl sok hibás próbálkozás. Várj negyed órát, és próbáld újra.',
+    rate_limited: 'Túl sok kérés. Várj egy percet.',
+    invalid_setup: 'Ez a beállító link lejárt, vagy már felhasználták. Kérj újat az üzemeltetőtől.',
+    bad_code: 'A kód nem jó, vagy már lejárt. Írd be a mostanit.',
+    dispatcher_disabled: 'A diszpécserrendszer ezen a szerveren ki van kapcsolva.',
+    not_found: 'A diszpécser felület ezen a címen nem érhető el.',
+    https_required: 'Ez a felület csak https:// címen működik.'
+  };
+
+  function loginError(err, unauthorized) {
+    return LOGIN_ERRORS[err.message] || (err.status === 401 || err.status === 400 ? unauthorized : 'Nem sikerült: ' + err.message);
+  }
+
+  /** Shows the form this server uses (named accounts, or the local demo's token) and who is in. */
+  function applySession(info) {
+    var demo = info.mode === 'demo';
+    state.demo = demo;
+    show($('token-field'), demo);
+    show($('account-fields'), !demo);
+    show($('closed-note'), !demo);
+    $('who').textContent = !demo && info.user ? info.user.organization + ' · ' + info.user.name : '';
+    return !!info.user;
+  }
+
+  function checkSession() {
+    return api('/api/dispatcher/session').then(applySession);
+  }
+
+  function login(btn) {
+    var body = state.demo
+      ? { token: $('token').value.trim() }
+      : { email: $('login-email').value.trim(), password: $('login-password').value, code: $('login-code').value };
+    if (state.demo ? !body.token : !(body.email && body.password && body.code)) {
+      setMsg('login-msg', 'err', state.demo ? 'Add meg a tokent.' : 'Töltsd ki mindhárom mezőt.');
+      return;
+    }
     btn.disabled = true;
     setMsg('login-msg', '', '');
-    api('/api/dispatcher/login', { method: 'POST', body: { token: token } }).then(function () {
-      $('token').value = '';
+    api('/api/dispatcher/login', { method: 'POST', body: body }).then(checkSession).then(function () {
+      $('token').value = $('login-password').value = $('login-code').value = '';
       enterApp();
     }).catch(function (err) {
-      if (err.status === 401) setMsg('login-msg', 'err', 'Hibás token. Próbáld újra.');
-      else setMsg('login-msg', 'err', 'A belépés nem sikerült: ' + err.message);
+      $('login-code').value = '';
+      setMsg('login-msg', 'err', loginError(err, state.demo
+        ? 'Hibás token. Próbáld újra.'
+        : 'Az e-mail-cím, a jelszó vagy a kód nem jó. Egy kód csak egyszer használható, várd meg a következőt.'));
     }).finally(function () {
       btn.disabled = false;
     });
+  }
+
+  /* ---------------- one-time setup link (docs/DISPATCHER_ACCESS.md) ---------------- */
+
+  var setupToken = null;
+
+  function openSetup(token) {
+    setupToken = token;
+    api('/api/dispatcher/setup/start', { method: 'POST', body: { setupToken: token } }).then(function (info) {
+      $('setup-name').textContent = info.name;
+      $('setup-org').textContent = info.organization + ' · ' + info.email;
+      $('setup-email').value = info.email;
+      $('setup-secret').textContent = info.secret.replace(/(.{4})/g, '$1 ').trim();
+      drawQr($('setup-qr'), info.otpauth);
+      show($('login-form'), false);
+      show($('setup-form'), true);
+    }).catch(function (err) {
+      setMsg('login-msg', 'err', loginError(err, LOGIN_ERRORS.invalid_setup));
+    });
+  }
+
+  function finishSetup(btn) {
+    var password = $('setup-password').value;
+    if (password.length < 12) { setMsg('setup-msg', 'err', 'A jelszó legyen legalább 12 karakter.'); return; }
+    if (password !== $('setup-password2').value) { setMsg('setup-msg', 'err', 'A két jelszó nem egyezik.'); return; }
+    btn.disabled = true;
+    setMsg('setup-msg', '', '');
+    api('/api/dispatcher/setup/finish', { method: 'POST', body: { setupToken: setupToken, password: password, code: $('setup-code').value } })
+      .then(checkSession)
+      .then(function () {
+        $('setup-form').reset();
+        $('setup-secret').textContent = '';
+        clear($('setup-qr'));
+        show($('setup-form'), false);
+        show($('login-form'), true);
+        enterApp();
+      }).catch(function (err) {
+        setMsg('setup-msg', 'err', loginError(err, LOGIN_ERRORS.bad_code));
+      }).finally(function () {
+        btn.disabled = false;
+      });
   }
 
   function logout() {
@@ -1128,9 +1204,11 @@
     /* login */
     $('login-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      var token = $('token').value.trim();
-      if (!token) { setMsg('login-msg', 'err', 'Add meg a tokent.'); return; }
-      login(token, $('login-btn'));
+      login($('login-btn'));
+    });
+    $('setup-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      finishSetup($('setup-btn'));
     });
     $('logout-btn').addEventListener('click', logout);
 
@@ -1201,16 +1279,16 @@
       if (!document.hidden && state.session) { pollIncidents(); if (state.selectedId) pollChat(); }
     });
 
+    /* a setup link: the token leaves the address bar (and the history) at once */
+    var setup = /^#beallitas=([A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (setup) window.history.replaceState(null, '', location.pathname);
+
     /* session probe: a valid cookie skips the login form */
-    api('/api/dispatcher/incidents').then(function (data) {
-      enterApp();
-      applyIncidents(listFrom(data, 'incidents'));
+    checkSession().then(function (signedIn) {
+      if (setup) openSetup(setup[1]);
+      else if (signedIn) enterApp();
     }).catch(function (err) {
-      if (err.status === 401) {
-        setMsg('login-msg', '', '');   // no session yet: just the form, no error text
-      } else {
-        setMsg('login-msg', 'err', 'A szerver nem érhető el: ' + err.message);
-      }
+      setMsg('login-msg', 'err', loginError(err, 'A szerver nem érhető el: ' + err.message));
     });
   }
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
@@ -6,6 +6,8 @@ import {
   anonymizedSenderFor,
   isValidFamilyId,
   type BackupRow,
+  type DispatcherAccountRow,
+  type DispatcherAuditRow,
   type DispatcherBridgeFamilyRow,
   type DispatcherBridgeIdentityRow,
   type DispatcherBridgeInviteRow,
@@ -14,6 +16,7 @@ import {
   type DispatcherChatRow,
   type DispatcherIncidentRow,
   type DispatcherIncidentStatus,
+  type DispatcherSessionRow,
   type FamilyDataExport,
   type MemberRow,
   type MessageRow,
@@ -403,6 +406,81 @@ export class PgStore implements Store {
   async updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>) {
     if (Object.keys(patch).length === 0) return;
     await this.db.update(s.dispatcherBridgeFamilies).set(patch).where(eq(s.dispatcherBridgeFamilies.familyId, familyId));
+  }
+
+  // --- Dispatcher access (relay 1.22.0) ---
+
+  async insertDispatcherAccount(row: DispatcherAccountRow) {
+    const rows = await this.db
+      .insert(s.dispatcherAccounts)
+      .values(row)
+      .onConflictDoNothing({ target: s.dispatcherAccounts.email })
+      .returning({ id: s.dispatcherAccounts.id });
+    return rows.length === 1;
+  }
+  async getDispatcherAccount(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherAccounts).where(eq(s.dispatcherAccounts.id, id));
+    return row ?? null;
+  }
+  async getDispatcherAccountByEmail(email: string) {
+    const [row] = await this.db.select().from(s.dispatcherAccounts).where(eq(s.dispatcherAccounts.email, email));
+    return row ?? null;
+  }
+  async getDispatcherAccountBySetupHash(setupHash: string) {
+    const [row] = await this.db.select().from(s.dispatcherAccounts).where(eq(s.dispatcherAccounts.setupHash, setupHash));
+    return row ?? null;
+  }
+  async listDispatcherAccounts() {
+    return this.db.select().from(s.dispatcherAccounts).orderBy(asc(s.dispatcherAccounts.createdAt));
+  }
+  async updateDispatcherAccount(id: string, patch: Partial<Omit<DispatcherAccountRow, 'id'>>) {
+    await this.db.update(s.dispatcherAccounts).set(patch).where(eq(s.dispatcherAccounts.id, id));
+  }
+  async deleteDispatcherAccount(id: string) {
+    await this.db.delete(s.dispatcherAccounts).where(eq(s.dispatcherAccounts.id, id)); // cascades sessions
+  }
+  async useDispatcherTotpStep(id: string, step: number) {
+    const rows = await this.db
+      .update(s.dispatcherAccounts)
+      .set({ totpLastStep: step })
+      .where(and(eq(s.dispatcherAccounts.id, id), lt(s.dispatcherAccounts.totpLastStep, step)))
+      .returning({ id: s.dispatcherAccounts.id });
+    return rows.length === 1;
+  }
+  async insertDispatcherSession(row: DispatcherSessionRow) {
+    await this.db.insert(s.dispatcherSessions).values(row);
+  }
+  async getDispatcherSession(tokenHash: string) {
+    const [row] = await this.db.select().from(s.dispatcherSessions).where(eq(s.dispatcherSessions.tokenHash, tokenHash));
+    return row ?? null;
+  }
+  async deleteDispatcherSession(tokenHash: string) {
+    await this.db.delete(s.dispatcherSessions).where(eq(s.dispatcherSessions.tokenHash, tokenHash));
+  }
+  async deleteDispatcherSessionsOf(accountId: string) {
+    await this.db.delete(s.dispatcherSessions).where(eq(s.dispatcherSessions.accountId, accountId));
+  }
+  async insertDispatcherAudit(row: Omit<DispatcherAuditRow, 'seq'>) {
+    await this.db.insert(s.dispatcherAudit).values(row);
+  }
+  async listDispatcherAudit(limit: number, before?: number) {
+    return this.db
+      .select()
+      .from(s.dispatcherAudit)
+      .where(before === undefined ? undefined : lt(s.dispatcherAudit.seq, before))
+      .orderBy(desc(s.dispatcherAudit.seq))
+      .limit(limit);
+  }
+  async purgeDispatcherAccess(now: number, auditBefore: number) {
+    const sessions = await this.db
+      .delete(s.dispatcherSessions)
+      .where(lte(s.dispatcherSessions.expiresAt, now))
+      .returning({ id: s.dispatcherSessions.tokenHash });
+    const audit = await this.db
+      .delete(s.dispatcherAudit)
+      .where(lt(s.dispatcherAudit.at, auditBefore))
+      .returning({ seq: s.dispatcherAudit.seq });
+    return { sessions: sessions.length, audit: audit.length };
   }
 }
 

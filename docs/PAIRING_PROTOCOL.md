@@ -585,6 +585,8 @@ safeframe://dispatcher?u=<b64u(base URL)>&d=<dispatcher deviceId>&k=<dispatcher 
 5. Relay: `POST /families/:familyId/dispatcher {"deviceId": d}` (signed by the parent). Since relay
    1.20.0 the dispatcher member starts at the family's current cursor (like confirm/restore), so it
    can never fetch mail from before the invite.
+   Since relay 1.22.0 only the relay's own approved dispatcher device is accepted
+   (`403 dispatcher_not_approved`, `404 dispatcher_disabled` when there is none).
    `409 dispatcher_exists` → the app offers to remove the existing dispatcher first.
 6. Dispatcher: `POST <u>/api/dispatcher/bridge/join` (plain JSON, no relay signature):
    `{"inviteId", "inviteSecret", "familyId", "parentDeviceId", "parentX25519", "childName" (≤ 40,

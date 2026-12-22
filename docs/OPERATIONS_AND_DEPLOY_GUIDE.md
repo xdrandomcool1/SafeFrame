@@ -650,7 +650,8 @@ The relay's code does not depend on the name: it is one env value.
 
 ## Witness reports (dispatcher demo): retention and disk limits
 
-The witness upload is public while `SF_DISPATCHER_TOKEN` is set, so its storage is bounded:
+The witness upload is public while the dispatcher is on (docs/DISPATCHER_ACCESS.md: accounts,
+hostname, going live), so its storage is bounded:
 
 - `SF_WITNESS_RETENTION_HOURS` (default 72, which `web/witness.html` promises: change both
   together): older reports are deleted with their photo, position, text and chat, at startup and

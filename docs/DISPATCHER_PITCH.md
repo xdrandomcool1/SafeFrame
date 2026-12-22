@@ -67,7 +67,8 @@
 | --- | --- |
 | „Rendőrt / mentőt küldünk” | „A legközelebbi intézmény látszik. Nem értesítjük őket.” |
 | „A diszpécser rész is végponttól végpontig titkosított” | „A családi posta titkosított a reléig. A meghívott diszpécser szervere kulcsot kap, és az esetet, a fotót és a chatet olvasható formában tárolja.” |
-| „Naplózott, auditálható” | „Az idővonalon látszik, mi mikor történt.” Auditnapló nincs. |
+| „Hitelesített auditnapló” | „Naplózzuk, ki lépett be és ki melyik esetet nyitotta meg.” Külső fél nem ellenőrizte. |
+| „Állami szervek használják” | „Úgy készült, hogy csak kijelölt szervek férjenek hozzá. Ma egyik sem használja.” |
 | „Az összes magyar kórház rajta van” | „Több mint 800 pont az OpenStreetMapből.” Az adat nem teljes, és nem hivatalos. |
 | „Ilyet más nem tud” | Csak azt állítsd, amit a saját rendszerünkről megmutattál. |
 | „Az AI x %-os pontosságú” | „Találati arányt nem mértünk, ezért nem mondunk számot.” |

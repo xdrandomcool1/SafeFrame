@@ -155,6 +155,57 @@
         </div>
       </section>
 
+      <section class="section frame" id="disp">
+        <div class="inner">
+          <p class="card-label">Diszpécserek</p>
+          <h2>Ki léphet be a dashboardra?</h2>
+          <p>
+            Regisztráció nincs: csak az lép be, akit itt felveszel. Az új ember egyszer használható
+            linket kap, azon állít be jelszót és hitelesítő appot.
+          </p>
+          <div class="msg" id="disp-off"></div>
+          <div id="disp-on" class="hidden">
+            <div class="grid two" style="margin-top: 18px;">
+              <div class="field">
+                <label for="disp-org">Szerv (a család ezt látja feladóként)</label>
+                <input id="disp-org" type="text" maxlength="40" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="disp-name">Név</label>
+                <input id="disp-name" type="text" maxlength="80" autocomplete="off">
+              </div>
+            </div>
+            <div class="field">
+              <label for="disp-email">E-mail-cím (ezzel lép be)</label>
+              <input id="disp-email" type="text" inputmode="email" maxlength="200" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="actions" style="margin-top: 0;">
+              <button class="btn small" id="disp-add">Hozzáférés létrehozása</button>
+            </div>
+            <div class="msg" id="disp-msg"></div>
+            <div id="disp-link-box" class="field hidden" style="margin-top: 16px;">
+              <label for="disp-link" id="disp-link-label">Beállító link</label>
+              <textarea id="disp-link" readonly rows="3" spellcheck="false"></textarea>
+              <p class="meta">Csak most látszik. Olyan csatornán add át, amelyben megbízol: aki előbb megnyitja, az állítja be a fiókot.</p>
+              <div class="actions" style="margin-top: 10px;"><button class="btn ghost small" id="disp-copy">Link másolása</button></div>
+            </div>
+
+            <table style="margin-top: 22px;">
+              <thead><tr><th scope="col">Szerv és név</th><th scope="col">Állapot</th><th scope="col"><span class="hidden">Művelet</span></th></tr></thead>
+              <tbody id="disp-list"></tbody>
+            </table>
+
+            <h2 style="margin-top: 34px;">Napló</h2>
+            <p class="meta">Ki mikor lépett be, melyik esetet nyitotta meg, és mit tett. Egy évig marad meg.</p>
+            <table>
+              <thead><tr><th scope="col">Mikor</th><th scope="col">Ki</th><th scope="col">Mit</th></tr></thead>
+              <tbody id="disp-audit"></tbody>
+            </table>
+            <div class="actions" style="margin-top: 14px;"><button class="btn ghost small hidden" id="disp-more">Régebbiek</button></div>
+          </div>
+        </div>
+      </section>
+
       <section class="section">
         <div class="actions">
           <button class="btn ghost small" id="logout">Kilépés</button>
@@ -219,7 +270,10 @@
     network: 'A szerver most nem érhető el. Ellenőrizd a kapcsolatot, és próbáld újra.',
     timeout: 'A feltöltés túl sokáig tartott, és megszakadt. Próbáld újra.',
     aborted: 'A feltöltés megszakadt. Próbáld újra.',
-    not_apk_name: 'Csak .apk fájlt lehet feltölteni.'
+    not_apk_name: 'Csak .apk fájlt lehet feltölteni.',
+    invalid_request: 'Töltsd ki mindhárom mezőt, érvényes e-mail-címmel.',
+    email_exists: 'Ezzel az e-mail-címmel már van hozzáférés.',
+    unknown_account: 'Ez a hozzáférés már nem létezik.'
   };
   function explain(code) { return ERRORS[code] || ('Hiba: ' + code); }
 
@@ -306,6 +360,7 @@
       el('login-frame').classList.add('hidden');
       el('app').classList.remove('hidden');
       el('who').textContent = 'operátor';
+      loadDispatchers();
     }, function (e) {
       state.token = '';
       if (isAuthError(e.message)) sessionStorage.removeItem(TOKEN_KEY);
@@ -424,6 +479,140 @@
     xhr.addEventListener('abort', function () { failed('aborted'); });
     xhr.send(form);
   }
+
+  // --- dispatcher accounts (relay 1.22.0, docs/DISPATCHER_ACCESS.md) ---
+
+  var auditBefore = null;
+  var when = function (ms) {
+    return ms ? new Date(ms).toLocaleString('hu-HU', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  };
+  var ACTIONS = {
+    account_created: 'Hozzáférést hozott létre', account_reset: 'Új beállító linket adott', account_deleted: 'Hozzáférést törölt',
+    setup_completed: 'Beállította a fiókját', login: 'Belépett', login_failed: 'Sikertelen belépés', logout: 'Kilépett',
+    incident_viewed: 'Megnyitott egy esetet', photo_viewed: 'Megnézett egy fotót', chat_sent: 'Üzenetet küldött',
+    incident_resolved: 'Lezárt egy esetet', incident_created: 'Próbaesetet hozott létre',
+    invite_created: 'Családi meghívót készített', family_removed: 'Kilépett egy családból'
+  };
+
+  function dispCall(path, method, body) {
+    var opts = { method: method };
+    if (body) { opts.headers = { 'content-type': 'application/json' }; opts.body = JSON.stringify(body); }
+    hideMsg('disp-msg');
+    return api('/admin/dispatcher' + path, opts).catch(function (e) {
+      if (isAuthError(e.message)) logout(e.message);
+      else showMsg('disp-msg', 'err', explain(e.message));
+      return Promise.reject(e);
+    });
+  }
+
+  function cell(row, text, sub) {
+    var td = document.createElement('td');
+    td.textContent = text;
+    if (sub) {
+      var s = document.createElement('div');
+      s.className = 'meta';
+      s.style.overflowWrap = 'anywhere';
+      s.textContent = sub;
+      td.appendChild(s);
+    }
+    row.appendChild(td);
+    return td;
+  }
+
+  function showLink(res) {
+    el('disp-link').value = res.setupUrl;
+    el('disp-link-label').textContent = 'Beállító link – ' + res.account.name + ', lejár: ' + when(res.expiresAt);
+    el('disp-link-box').classList.remove('hidden');
+  }
+
+  // Two clicks instead of a dialog: the first arms the button for four seconds.
+  function confirmButton(text, sure, run) {
+    var b = document.createElement('button');
+    var armed = null;
+    b.className = 'btn ghost small';
+    b.textContent = text;
+    b.addEventListener('click', function () {
+      if (armed) { clearTimeout(armed); armed = null; b.disabled = true; run().catch(function () { b.disabled = false; b.textContent = text; }); return; }
+      b.textContent = sure;
+      armed = setTimeout(function () { armed = null; b.textContent = text; }, 4000);
+    });
+    return b;
+  }
+
+  function renderAccounts(list) {
+    var body = el('disp-list');
+    body.textContent = '';
+    if (!list.length) {
+      var none = document.createElement('tr');
+      cell(none, 'Még senkinek nincs hozzáférése.').colSpan = 3;
+      body.appendChild(none);
+    }
+    list.forEach(function (a) {
+      var tr = document.createElement('tr');
+      cell(tr, a.organization, a.name + ' · ' + a.email);
+      cell(tr, a.state === 'active' ? 'Aktív' : a.state === 'invited' ? 'Beállításra vár' : 'Lejárt a linkje',
+        a.lastLoginAt ? 'utoljára: ' + when(a.lastLoginAt) : 'még nem lépett be');
+      var td = cell(tr, '');
+      var row = document.createElement('div');
+      row.className = 'actions';
+      row.style.margin = '0';
+      row.appendChild(confirmButton('Új link', 'Biztos? A régi megszűnik', function () {
+        return dispCall('/accounts/' + a.id + '/reset', 'POST').then(function (r) { showLink(r); return loadDispatchers(); });
+      }));
+      row.appendChild(confirmButton('Törlés', 'Biztos? Törlöm', function () {
+        return dispCall('/accounts/' + a.id, 'DELETE').then(loadDispatchers);
+      }));
+      td.appendChild(row);
+      body.appendChild(tr);
+    });
+  }
+
+  function loadAudit(older) {
+    return api('/admin/dispatcher/audit' + (older && auditBefore ? '?before=' + auditBefore : '')).then(function (r) {
+      var body = el('disp-audit');
+      if (!older) body.textContent = '';
+      r.entries.forEach(function (e) {
+        var tr = document.createElement('tr');
+        cell(tr, when(e.at));
+        cell(tr, e.actor, e.organization);
+        cell(tr, ACTIONS[e.action] || e.action, e.target || '');
+        body.appendChild(tr);
+        auditBefore = e.seq;
+      });
+      el('disp-more').classList.toggle('hidden', r.entries.length < 100);
+    });
+  }
+
+  function loadDispatchers() {
+    return api('/admin/dispatcher/accounts').then(function (r) {
+      el('disp-on').classList.remove('hidden');
+      renderAccounts(r.accounts);
+      return loadAudit(false);
+    }).catch(function (e) {
+      if (isAuthError(e.message)) return logout(e.message);
+      showMsg('disp-off', 'err', e.message === 'dispatcher_disabled'
+        ? 'A diszpécserrendszer ezen a szerveren ki van kapcsolva, vagy a helyi demó közös tokenjével fut.'
+        : explain(e.message));
+    });
+  }
+
+  el('disp-add').addEventListener('click', function () {
+    var b = this;
+    b.disabled = true;
+    dispCall('/accounts', 'POST', {
+      organization: el('disp-org').value, name: el('disp-name').value, email: el('disp-email').value
+    }).then(function (r) {
+      el('disp-org').value = el('disp-name').value = el('disp-email').value = '';
+      showLink(r);
+      return loadDispatchers();
+    }).catch(function () {}).finally(function () { b.disabled = false; });
+  });
+  el('disp-copy').addEventListener('click', function () {
+    var t = el('disp-link');
+    t.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(function () { document.execCommand('copy'); });
+  });
+  el('disp-more').addEventListener('click', function () { loadAudit(true).catch(function (e) { showMsg('disp-msg', 'err', explain(e.message)); }); });
 
   // --- boot ---
 

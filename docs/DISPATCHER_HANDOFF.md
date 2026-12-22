@@ -10,6 +10,7 @@
 > - Az incidens beküldéséhez diszpécser-munkamenet kell; token nélkül a POI és a szemtanú végpont 404.
 > - A szemtanú oldal egy esethez kötött QR-kóddal nyílik (`/witness.html#eset=…&k=…`). A diszpécser chat végpontja
 >   opcionális `reportId`-t fogad: azzal az üzenet csak annak a szemtanúnak megy, a családnak nem.
+> - Relay 1.22.0 óta élesben nincs közös token: névre szóló fiókok vannak ([DISPATCHER_ACCESS.md](DISPATCHER_ACCESS.md)).
 > - A Leaflet és a QR-készítő a repóban van (`web/static/vendor/`).
 >
 > Aktuális: [DISPATCHER_BRIDGE.md](DISPATCHER_BRIDGE.md), [DISPATCHER_DEMO_SCRIPT.md](DISPATCHER_DEMO_SCRIPT.md),

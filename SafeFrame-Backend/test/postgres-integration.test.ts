@@ -9,6 +9,7 @@ import { pinSuite } from './shared-pin-tests.js';
 import { gdprStoreSuite } from './shared-gdpr-store-tests.js';
 // Dispatcher bridge (demo) — ADD-ONLY
 import { dispatcherBridgeStoreSuite } from './shared-dispatcher-bridge-store-tests.js';
+import { dispatcherAccessStoreSuite } from './shared-dispatcher-access-store-tests.js';
 
 const url = process.env.DATABASE_URL;
 
@@ -32,6 +33,7 @@ if (!url) {
   pinSuite('family PIN at pairing (PgStore)', fresh);
   gdprStoreSuite('GDPR store methods (PgStore)', fresh);
   dispatcherBridgeStoreSuite('dispatcher bridge store (PgStore)', fresh);
+  dispatcherAccessStoreSuite('dispatcher access store (PgStore)', fresh);
 
   describe('mailbox cursor order and witness purge (PgStore)', () => {
     it('an insert waits for the uncommitted one before it in the same family only', async () => {

@@ -77,7 +77,7 @@ describe('dispatcher bridge (demo, §11a)', () => {
     clock = Date.now();
     store = new MemoryStore();
     port = new FakePort();
-    app = await buildApp({ store, push: new RecordingPushSender(), rateLimitPerMinute: 10_000 });
+    app = await buildApp({ store, push: new RecordingPushSender(), rateLimitPerMinute: 10_000, approvedDispatcherDeviceId: () => bridge.identity.deviceId });
     const transport: RelayTransport = async ({ method, url, headers, body }) => {
       const u = new URL(url);
       const res = await app.inject({ method: method as 'GET', url: u.pathname + u.search, headers, payload: body });
@@ -93,8 +93,9 @@ describe('dispatcher bridge (demo, §11a)', () => {
     bridge = b!;
     const requireDispatcher = async (req: FastifyRequest) => {
       if (req.headers['x-test-dispatcher'] !== 'ok') throw Object.assign(new Error('unauthorized'), { statusCode: 401 });
+      return { accountId: null, name: 'Teszt', organization: 'Teszt' };
     };
-    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, bridge });
+    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, audit: async () => {}, bridge });
     child = keyedDevice();
     parent = keyedDevice();
     await register(app, child, 'android');
@@ -116,6 +117,15 @@ describe('dispatcher bridge (demo, §11a)', () => {
     const res = await call()(from, 'POST', `/families/${familyId}/messages`, env);
     expect(res.status).toBe(201);
   }
+
+  it('1.22.0: a parent can add only the approved dispatcher device', async () => {
+    const stranger = keyedDevice();
+    await register(app, stranger, 'android');
+    const res = await call()(parent, 'POST', `/families/${familyId}/dispatcher`, { deviceId: stranger.id });
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ error: 'dispatcher_not_approved' });
+    expect((await store.members(familyId)).some((m) => m.role === 'DISPATCHER')).toBe(false);
+  });
 
   async function invite() {
     const res = await app.inject({ method: 'POST', url: '/api/dispatcher/bridge/invite', headers: SESSION });
