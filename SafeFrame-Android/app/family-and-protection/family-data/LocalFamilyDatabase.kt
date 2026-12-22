@@ -159,9 +159,16 @@ object FamilyStore {
         // 4.0: SOS incidents have their own (shorter post-resolution) retention.
         val sosIncidents = SosRules.pruneIncidents(s.sosIncidents, now)
         val dispatcherRequests = com.childsafety.engine.family.DispatcherRules.pruneRequests(s.dispatcherRequests, now)
+        // 4.3.0: a dispatcher case that is dropped takes its key and its conversation along.
+        val cases = com.childsafety.engine.family.DispatcherCaseRules.prune(s.dispatcherCases, now)
+        val dropped = s.dispatcherCases.map { it.incidentId }.toSet() - cases.map { it.incidentId }.toSet()
         return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size
-            && sosIncidents.size == s.sosIncidents.size && dispatcherRequests.size == s.dispatcherRequests.size) s
-        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents, dispatcherRequests = dispatcherRequests)
+            && sosIncidents.size == s.sosIncidents.size && dispatcherRequests.size == s.dispatcherRequests.size && dropped.isEmpty()) s
+        else s.copy(
+            signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents, dispatcherRequests = dispatcherRequests,
+            dispatcherCases = cases, dispatcherChat = s.dispatcherChat.filterNot { it.incidentId in dropped },
+            witnessReports = s.witnessReports.filterNot { it.incidentId in dropped }
+        )
     }
 
     /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
@@ -526,6 +533,20 @@ object FamilyStore {
                 })
             }
         })
+        // 4.3.0 (§12): the dispatcher's cases, each with the key of that one case, and the switch.
+        put("dispatcherCases", JSONArray().apply {
+            s.dispatcherCases.forEach { c ->
+                put(JSONObject().put("inc", c.incidentId).put("k", c.key).put("by", c.createdBy).put("at", c.openedAt).put("sAt", c.statusAt).apply {
+                    c.status?.let { put("s", it.name) }
+                    c.organization?.let { put("org", it) }
+                    c.reason?.let { put("r", it.name) }
+                    c.note?.let { put("n", it) }
+                    c.endedAt?.let { put("end", it) }
+                    c.failure?.let { put("f", it) }
+                })
+            }
+        })
+        s.dispatcherInfo?.let { put("dispatcherInfo", JSONObject().put("a", it.available).put("s", it.sharing).put("d", it.deviceId ?: "")) }
         // 4.0: SOS 2.0 shared incidents.
         put("sosIncidents", JSONArray().apply {
             s.sosIncidents.forEach { st ->
@@ -727,6 +748,23 @@ object FamilyStore {
                     closedAt = r.optLong("closed").takeIf { it > 0 },
                     lat = lat.takeIf { it.isFinite() }, lon = lon.takeIf { it.isFinite() }
                 )
+            },
+            dispatcherCases = o.optJSONArray("dispatcherCases").objects().mapNotNull { c ->
+                val inc = c.optString("inc")
+                if (!SosIncident.isValidId(inc) || c.optString("by").isBlank()) return@mapNotNull null
+                com.childsafety.engine.family.DispatcherCase(
+                    inc, c.optString("k"), c.optString("by"), c.optLong("at"),
+                    status = com.childsafety.engine.family.DispatcherCaseStatus.entries.firstOrNull { it.name == c.optString("s") },
+                    organization = c.optString("org").ifBlank { null },
+                    reason = com.childsafety.engine.family.DispatcherCloseReason.entries.firstOrNull { it.name == c.optString("r") },
+                    note = c.optString("n").ifBlank { null },
+                    statusAt = c.optLong("sAt"),
+                    endedAt = c.optLong("end").takeIf { it > 0 },
+                    failure = c.optString("f").ifBlank { null }
+                )
+            },
+            dispatcherInfo = o.optJSONObject("dispatcherInfo")?.let {
+                com.childsafety.engine.family.DispatcherInfo(it.optBoolean("a"), it.optBoolean("s"), it.optString("d").ifBlank { null })
             },
             // 4.0: a file from an older build has no SOS incidents, which is what it meant.
             sosIncidents = o.optJSONArray("sosIncidents").objects().mapNotNull { si ->

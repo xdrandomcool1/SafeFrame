@@ -63,7 +63,7 @@ private enum class SettingsPage {
     MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY,
     /** 4.0.0: the old top-level LIMITS tab and its two pickers, now under "Szabályok". */
     LIMITS, AI_PROTECTION, ALLOWED_APPS,
-    /** 4.1.0 dispatcher demo: invite / remove the (simulated) dispatcher for the selected child. */
+    /** 4.3.0: may the selected child's SOS reach the (simulated) dispatcher? */
     DISPATCHER
 }
 
@@ -203,13 +203,13 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = { page = SettingsPage.CHILD_PHONE }
                 )
-                // 4.1.0 dispatcher demo: the selected child's dispatcher (invite / remove).
+                // 4.3.0: whether the selected child's SOS reaches the dispatcher.
                 if (FamilySync.isPaired) {
                     RowDivider()
                     GroupRow(
                         title = stringResource(R.string.dispatcher_settings_row),
                         icon = SfIcons.Pin,
-                        value = stringResource(if (state.dispatcherMemberId != null) R.string.state_on else R.string.state_off),
+                        value = stringResource(if (state.dispatcherInfo?.sharing == true || state.dispatcherMemberId != null) R.string.state_on else R.string.state_off),
                         showChevron = true,
                         onClick = { page = SettingsPage.DISPATCHER }
                     )

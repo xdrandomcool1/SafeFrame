@@ -1147,3 +1147,15 @@ free text. Android parent also gained a composer. No wire body changed; the deri
 are persisted and mirrored in SafeFrameParentKit. `docs/test-vectors/sos2.json` and
 `remote-control.json` were updated. Rules: AGENTS.md 39; details:
 docs/changelogs/android/v4.0.6.md and docs/changelogs/ios-parent/v4.0.5.md.
+
+## 46. Dispatcher cases (Android 4.3.0 / 118, relay 1.23.0)
+
+Replaces the QR invite. A parent's switch per child lives on the relay; on an SOS the child's phone queues,
+in this order, the legacy `location` + `signal`, `sos_incident` (now with the case key for the parents) and the
+opening of the dispatcher's case. `OutboxItem.case` routes case envelopes to their own endpoints: a case that
+is refused is dropped and reported (`dispatcherCaseRefused`), never a dead letter, and its messages wait for
+its opening. `SyncEngine.pull` opens envelopes with the family key or, failing that, the keys in
+`FamilyState.dispatcherCases`, and lets only `case_*` types through the latter. `pendingOutboxCount` ignores case
+envelopes, so "a szüleid megkapták" does not wait for the dispatcher. `LocationReporter.requestForSos` asks for a
+fresh position at sending and once a minute from the guard. Rules: AGENTS.md 44; protocol:
+docs/PAIRING_PROTOCOL.md §12.

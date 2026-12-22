@@ -15,6 +15,8 @@ object GuardCadence {
     const val SYNC_PENDING_MS = 4_000L
     /** An SOS keeps the fast poll this long; one nobody closed must not drain the battery for days. */
     const val SOS_FAST_WINDOW_MS = 60 * 60_000L
+    /** 4.3.0: how often an open SOS asks for the position again. */
+    const val SOS_FIX_MS = 60_000L
 
     /** Screen off: the screen-on broadcast restarts the guard, this is only its safety net. */
     const val IDLE_MS = 5 * 60_000L

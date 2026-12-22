@@ -55,8 +55,14 @@ object Caps {
     /** 4.0: accepts free-text SOS chat; announced by default since 4.0.6 (quick replies always work). */
     const val SOS2_FREE_TEXT = "sos2_free_text"
 
+    /** 4.3.0, child only: its SOS can open a dispatcher case (docs/PAIRING_PROTOCOL.md §12). */
+    const val DISPATCHER_CASE = "dispatcher_case"
+
     /** What this build announces, in both roles. */
     val ALL: Set<String> = setOf(CHILD_SETTINGS, ALLOWED_APPS, APPLIED_REPORT, CHECKIN, ANSWER_NOTE, SOS2, SOS2_FREE_TEXT)
+
+    /** What a child's phone announces in its heartbeat. */
+    val CHILD: Set<String> = ALL + DISPATCHER_CASE
 
     /** 3.7.6: features a parent app adds; once any parent announced one, the child keeps it. */
     val PARENT_FEATURES: Set<String> = setOf(CHECKIN, ANSWER_NOTE, SOS2)

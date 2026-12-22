@@ -1,5 +1,6 @@
 package com.childsafety.engine.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.childsafety.engine.R
+import com.childsafety.engine.family.DispatcherCloseReason
 import com.childsafety.engine.family.DispatcherRules
 import com.childsafety.engine.family.DispatcherSenderRole
 import com.childsafety.engine.family.FamilyState
@@ -30,6 +32,16 @@ import com.childsafety.engine.ui.theme.Sf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** How the dispatcher closed the case, as a full sentence. */
+@StringRes
+fun dispatcherCloseText(reason: DispatcherCloseReason?): Int = when (reason) {
+    DispatcherCloseReason.SAFE -> R.string.dispatcher_closed_safe
+    DispatcherCloseReason.FALSE_ALARM -> R.string.dispatcher_closed_false_alarm
+    DispatcherCloseReason.HANDED_OVER -> R.string.dispatcher_closed_handed_over
+    DispatcherCloseReason.UNREACHABLE -> R.string.dispatcher_closed_unreachable
+    null -> R.string.dispatcher_closed
+}
 
 /**
  * 4.1.0 dispatcher demo: the chat with the (simulated) dispatcher on one incident, shared by the

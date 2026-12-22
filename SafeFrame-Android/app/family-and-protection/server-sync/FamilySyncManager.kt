@@ -108,10 +108,26 @@ object FamilySync {
         synchronized(engines) {
             return engines.getOrPut(familyId) {
                 val store = FileSyncStore(syncDir(familyId))
-                SyncEngine(relay, checkNotNull(_identity), { secretsFor(familyId) }, store, store, store)
+                SyncEngine(
+                    relay, checkNotNull(_identity), { secretsFor(familyId) }, store, store, store,
+                    dispatcherDeviceId = dispatcherTarget.deviceId,
+                    caseKeys = {
+                        inFamily(familyId) { FamilyStore.state.value.dispatcherCases }.mapNotNull { c ->
+                            com.childsafety.engine.core.sync.DispatcherCaseWire.decodeKey(c.key)
+                                ?.let { com.childsafety.engine.core.sync.DispatcherCaseKey(c.incidentId, it) }
+                        }
+                    },
+                    onCaseRefused = { caseId, code, opening ->
+                        inFamily(familyId) { FamilyActions.dispatcherCaseRefused(caseId, code, opening) }
+                    }
+                )
             }
         }
     }
+
+    /** Runs [block] on that child's own document, whichever child is selected on the screen. */
+    private fun <T> inFamily(familyId: String, block: () -> T): T =
+        HouseholdScope.run(HouseholdScope.Scope(familyId, household().slotOf(familyId)), block)
 
     /** Whether this build has a relay at all (empty base URL = offline build). */
     val isConfigured: Boolean = BASE_URL.startsWith("https://") || BASE_URL.startsWith("http://")
@@ -203,9 +219,11 @@ object FamilySync {
     fun pendingOutboxCount(): Int {
         if (!::app.isInitialized) return 0
         val dir = app.noBackupFilesDir
-        var total = runCatching { FileSyncStore(File(dir, "sync")).load().size }.getOrDefault(0)
+        // 4.3.0: messages waiting for the dispatcher do not hold back "the parents got it".
+        fun pending(folder: File) = runCatching { FileSyncStore(folder).load().count { it.case == null } }.getOrDefault(0)
+        var total = pending(File(dir, "sync"))
         dir.listFiles()?.filter { it.isDirectory && it.name.startsWith("sync@") }?.forEach {
-            total += runCatching { FileSyncStore(it).load().size }.getOrDefault(0)
+            total += pending(it)
         }
         return total
     }
@@ -313,26 +331,64 @@ object FamilySync {
         if (deliverNow) syncNow()
     }
 
+    /** 4.3.0 (§12): the dispatcher this app was built for; the relay never gets to name another. */
+    val dispatcherTarget = com.childsafety.engine.core.sync.DispatcherTarget(
+        com.childsafety.engine.BuildConfig.DISPATCHER_DEVICE_ID, com.childsafety.engine.BuildConfig.DISPATCHER_X25519
+    )
+
     /**
-     * 4.1.0 dispatcher demo (§11a): invites the dispatcher into the selected child's family.
-     * Blocking (relay + dashboard calls): run off the main thread. Returns the dispatcher's name;
-     * throws [com.childsafety.engine.core.sync.DispatcherInviteError].
+     * 4.3.0 (§12), child phone: opens the dispatcher's case for an SOS that is already queued for the
+     * parents. The queue keeps its order, so the parents' message always leaves first.
      */
-    fun inviteDispatcher(invite: com.childsafety.engine.core.sync.DispatcherInvite, childName: String?): String {
+    fun openDispatcherCase(incidentId: String, caseKey: ByteArray, body: JSONObject, now: Long) {
         ensureReady()
-        val f = family ?: throw com.childsafety.engine.core.sync.DispatcherInviteError.Relay("not_paired")
-        val relay = _api ?: throw com.childsafety.engine.core.sync.DispatcherInviteError.Relay("offline")
-        val name = com.childsafety.engine.core.sync.DispatcherInviteFlow.run(
-            invite, f.familyId, f.familyKey, childName, checkNotNull(_identity), relay,
-            com.childsafety.engine.core.sync.OkHttpTransport()
-        )
-        FamilyStore.update { it.copy(dispatcherMemberId = invite.dispatcherDeviceId) }
+        val f = family ?: return
+        val e = engineFor(f.familyId) ?: return
+        val me = checkNotNull(_identity)
+        runCatching {
+            val wrapped = com.childsafety.engine.core.sync.DispatcherCaseWire.wrapCaseKey(
+                me.agreement, me.deviceId, dispatcherTarget, incidentId, caseKey, now
+            )
+            val request = com.childsafety.engine.core.sync.DispatcherCaseWire.openRequest(dispatcherTarget, incidentId, wrapped)
+            e.sendCase(incidentId, caseKey, com.childsafety.engine.core.sync.DispatcherCaseWire.OPEN, body, request)
+        }
         syncNow()
-        return name
     }
 
-    /** 4.1.0 dispatcher demo: removes the dispatcher from the selected child's family. Blocking. */
-    fun removeDispatcher(): Boolean {
+    /** 4.3.0 (§12): queues a message of an open case, sealed with its own key. */
+    fun sendToDispatcher(case: com.childsafety.engine.family.DispatcherCase, type: String, body: JSONObject) {
+        ensureReady()
+        val f = family ?: return
+        val key = com.childsafety.engine.core.sync.DispatcherCaseWire.decodeKey(case.key) ?: return
+        val e = engineFor(f.familyId) ?: return
+        runCatching { e.sendCase(case.incidentId, key, type, body) }
+        syncNow()
+    }
+
+    /**
+     * 4.3.0 (§12), parent phone: may the selected child's SOS reach the dispatcher? Blocking: run off
+     * the main thread. True only when the relay confirmed it, so the switch never shows a wish.
+     */
+    fun setDispatcherSharing(on: Boolean): Boolean {
+        ensureReady()
+        val f = family ?: return false
+        val relay = _api ?: return false
+        return runCatching {
+            val sharing = relay.setDispatcherSharing(f.familyId, on).getBoolean("sharing")
+            FamilyStore.update { s ->
+                s.copy(
+                    dispatcherInfo = (s.dispatcherInfo ?: com.childsafety.engine.family.DispatcherInfo(true, sharing, dispatcherTarget.deviceId))
+                        .copy(sharing = sharing),
+                    // The relay removes a dispatcher invited by an older app when the switch goes on.
+                    dispatcherMemberId = if (sharing) null else s.dispatcherMemberId
+                )
+            }
+            sharing == on
+        }.getOrDefault(false)
+    }
+
+    /** Removes a dispatcher that an app before 4.3.0 invited with a QR code. Blocking. */
+    fun removeInvitedDispatcher(): Boolean {
         ensureReady()
         val f = family ?: return false
         val relay = _api ?: return false
@@ -367,10 +423,13 @@ object FamilySync {
             if (kids >= 0 && FamilyStore.state.value.role == com.childsafety.engine.family.DeviceRole.PARENT &&
                 FamilyStore.state.value.familyChildren != kids
             ) FamilyStore.update { it.copy(familyChildren = kids) }
-            // 4.1.0 dispatcher demo: whether this family invited the dispatcher (relay member list).
-            // Only after a successful pull, so a failed round never hides the child's button.
+            // Whether an older app invited the dispatcher, and (4.3.0) what this child's switch says.
+            // Only after a successful pull, so a failed round never changes it.
             if (kids >= 0 && FamilyStore.state.value.dispatcherMemberId != e.dispatcherMemberId) {
                 FamilyStore.update { it.copy(dispatcherMemberId = e.dispatcherMemberId) }
+            }
+            if (kids >= 0 && FamilyStore.state.value.dispatcherInfo != e.dispatcherInfo) {
+                FamilyStore.update { it.copy(dispatcherInfo = e.dispatcherInfo) }
             }
         }
         return ok

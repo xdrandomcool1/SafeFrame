@@ -168,10 +168,14 @@ class RelayApi(
     // --- families ---
     fun family(familyId: String) = call("GET", "/families/$familyId")
     fun removeMember(familyId: String, deviceId: String) = call("DELETE", "/families/$familyId/members/$deviceId")
-    /** §11a (relay 1.20.0): a PARENT adds the dispatcher device as the family's DISPATCHER member. */
-    fun addDispatcher(familyId: String, deviceId: String) =
-        call("POST", "/families/$familyId/dispatcher", JSONObject().put("deviceId", deviceId))
-    /** §11a: a PARENT removes the family's dispatcher. */
+    // §12 (relay 1.23.0): dispatcher cases.
+    /** A PARENT lets this child's SOS reach the dispatcher, or stops it. */
+    fun setDispatcherSharing(familyId: String, on: Boolean) =
+        call("PUT", "/families/$familyId/dispatcher/sharing", JSONObject().put("enabled", on))
+    fun openDispatcherCase(familyId: String, request: JSONObject) = call("POST", "/families/$familyId/dispatcher/cases", request)
+    fun postDispatcherCaseMessage(caseId: String, envelope: WireCrypto.Envelope) =
+        call("POST", "/families/${envelope.familyId}/dispatcher/cases/$caseId/messages", envelope.toJson())
+    /** §11a: a PARENT removes a dispatcher that an app before 4.3.0 invited. */
     fun removeDispatcher(familyId: String) = call("DELETE", "/families/$familyId/dispatcher")
     fun postEnvelope(envelope: WireCrypto.Envelope) = call("POST", "/families/${envelope.familyId}/messages", envelope.toJson())
     fun fetch(familyId: String, since: Long, limit: Int = 100) = call("GET", "/families/$familyId/messages?since=$since&limit=$limit")

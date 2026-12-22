@@ -329,6 +329,28 @@ object SyncNotifications {
                     .build()
                 nm.notify(7202 + idBase, n)
             }
+            // 4.3.0 (§12), parent phone: who handles the SOS now, and how it ended.
+            is FamilyActions.Effect.DispatcherCaseChanged -> {
+                val c = effect.case
+                val text = when (c.status) {
+                    com.childsafety.engine.family.DispatcherCaseStatus.TAKEN ->
+                        c.organization?.let { context.getString(R.string.dispatcher_case_taken, it) }
+                    com.childsafety.engine.family.DispatcherCaseStatus.CLOSED ->
+                        listOfNotNull(context.getString(com.childsafety.engine.ui.components.dispatcherCloseText(c.reason)), c.note).joinToString(" · ")
+                    else -> null
+                } ?: return
+                val n = NotificationCompat.Builder(context, CHANNEL_SIGNALS)
+                    .setSmallIcon(R.drawable.ic_stat_safeframe)
+                    .setContentTitle(context.getString(R.string.dispatcher_title))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .apply { if (many) setSubText(name) }
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(7203 + idBase, n)
+            }
             is FamilyActions.Effect.DispatcherStatusReceived -> {
                 if (effect.update.status != com.childsafety.engine.family.DispatcherStatus.RESOLVED) return
                 val n = NotificationCompat.Builder(context, CHANNEL_SYSTEM)

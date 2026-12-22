@@ -355,7 +355,11 @@ data class FamilyState(
     /** §11b: the child's quiet dispatcher requests (child: its own; parent: the child's), newest first. */
     val dispatcherRequests: List<DispatcherRequest> = emptyList(),
     /** The family's DISPATCHER member device id at the last sync (null = none). Not persisted. */
-    val dispatcherMemberId: String? = null
+    val dispatcherMemberId: String? = null,
+    /** 4.3.0 (§12): the SOS cases the dispatcher has or had, newest first. */
+    val dispatcherCases: List<DispatcherCase> = emptyList(),
+    /** 4.3.0: the relay's last word on the dispatcher and this child's switch (null = never heard). */
+    val dispatcherInfo: DispatcherInfo? = null
 ) {
     /** Newest local, sent or child-confirmed limits revision; recorded when a pause snapshot is captured. */
     val limitsRevision: Long
