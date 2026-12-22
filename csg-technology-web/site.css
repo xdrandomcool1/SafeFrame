@@ -1,0 +1,91 @@
+/* csg.technology: a doorway to SafeFrame, in the same light. Fonts: Inter and Anton, SIL OFL 1.1
+   (fonts/*-OFL.txt). Nothing loops; whatever hides or pins content is scoped to html.motion. */
+@font-face { font-family: Inter; src: url(/fonts/inter-var.woff) format("woff"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Anton; src: url(/fonts/anton.woff) format("woff"); font-display: swap; }
+:root { --night: #0b0f0d; --text: #f1ede3; --cream: #fff4e2; --gutter: clamp(18px, 4.4vw, 80px); --out: cubic-bezier(0.16, 1, 0.3, 1); --rim: inset 0 1px 0 rgb(255 240 214 / 0.2), inset 0 0 0 1px rgb(255 240 214 / 0.09); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--night); -webkit-text-size-adjust: 100%; }
+body { color: var(--text); font: 400 17px/1.5 Inter, system-ui, sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+canvas, svg { display: block; }
+:focus-visible { outline: 3px solid #ffc58a; outline-offset: 4px; border-radius: 12px; }
+.skip { position: absolute; left: 16px; top: -80px; z-index: 9; padding: 12px 18px; border-radius: 99px; background: var(--text); color: var(--night); font-weight: 600; }
+.skip:focus { top: 12px; }
+
+.aura { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; z-index: -1; pointer-events: none; background: radial-gradient(50% 50% at 50% 46%, rgb(255 138 82 / 0.4), rgb(31 90 72 / 0.2) 55%, transparent 80%), var(--night); }
+.aura canvas { width: 100%; height: 100%; opacity: 0; }
+.aura canvas.on { opacity: 1; }
+.motion .aura canvas.on { animation: come 1600ms ease both; }
+@keyframes come { from { opacity: 0; } }
+
+.top { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 20px var(--gutter); pointer-events: none; }
+.top a { pointer-events: auto; text-decoration: none; font-weight: 640; letter-spacing: -0.02em; }
+.top__name { font-size: 18px; }
+.top__go, .btn { display: inline-flex; align-items: center; min-height: 46px; padding: 0 22px; border-radius: 99px; background: rgb(11 15 13 / 0.6); box-shadow: var(--rim); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+/* The name gets the same dark ground, so words scrolling under it never mix with it. */
+.top__name { display: inline-flex; align-items: center; min-height: 46px; margin-left: -18px; padding: 0 18px; border-radius: 99px; background: rgb(11 15 13 / 0.6); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.top__go:hover { background: rgb(11 15 13 / 0.85); }
+.btn { min-height: 56px; padding: 0 30px; background: #a8543a; color: #fffaf3; font-weight: 620; text-decoration: none; box-shadow: inset 0 1px 0 rgb(255 226 184 / 0.42), 0 14px 44px -14px rgb(255 110 60 / 0.75); transition: background-color 180ms, box-shadow 300ms; }
+.btn:hover { background: #934731; box-shadow: inset 0 1px 0 rgb(255 226 184 / 0.5), 0 14px 60px -8px rgb(255 110 60 / 0.95); }
+
+/* The opening: letters over the ring. */
+.open { position: relative; display: grid; grid-template-rows: 1fr auto; height: 100svh; min-height: 520px; }
+.letters { align-self: center; display: flex; justify-content: center; gap: 0.03em; padding-top: 0.1em; font: 400 min(43vw, 74svh)/1.06 Anton, Impact, sans-serif; color: var(--cream); }
+.letters span { display: block; }
+.motion .letters span { animation: rise 1300ms var(--out) both; }
+.motion .letters span:nth-child(2) { animation-delay: 110ms; }
+.motion .letters span:nth-child(3) { animation-delay: 220ms; }
+@keyframes rise { from { transform: translateY(34%); opacity: 0; } }
+.open__foot { display: flex; align-items: center; justify-content: space-between; gap: 18px 30px; padding: 0 var(--gutter) clamp(24px, 4.4svh, 46px); }
+.open__foot p, .beat { font-weight: 600; letter-spacing: -0.055em; line-height: 1.02; text-wrap: balance; }
+.open__foot p { font-size: clamp(27px, 3.4vw, 60px); }
+
+/* The phone: its box is what the light closes around. */
+.phone { --h: min(74svh, 700px); position: relative; width: calc(var(--h) * 0.492); height: var(--h); margin: 60px auto; padding: 10px; border-radius: calc(var(--h) * 0.082); background: #060706; box-shadow: 0 0 0 1.5px #8b8574; }
+.phone__screen { position: relative; height: 100%; border-radius: calc(var(--h) * 0.068); overflow: hidden; background: #f4efe4; }
+.phone__screen > svg { width: 100%; height: 100%; }
+.island { position: absolute; left: 36%; right: 36%; top: 1.8%; height: 3.6%; border-radius: 99px; background: #060706; }
+.plate { position: absolute; left: 3.6%; right: 3.6%; top: 49%; height: 35.4%; display: grid; place-items: center; border-radius: 7% / 9%; background: #000; opacity: calc(var(--k, 1) * 4); transform: scale(calc(1.3 - var(--k, 1) * 0.3)); }
+.plate svg { height: 34%; fill: var(--text); }
+.scan { position: absolute; left: 0; right: 0; top: 0; height: 26%; opacity: 0; background: linear-gradient(transparent, rgb(127 176 122 / 0.5)); border-bottom: 3px solid #ff8a52; }
+.beats { display: grid; gap: 34px; padding: 30px var(--gutter) 90px; }
+.beat { font-size: clamp(40px, 6.2vw, 116px); max-width: 9.5em; }
+
+/* Pinned and driven by the scroll (site.js adds .pinned): --a opens the letters, --p closes the ring. */
+.pinned { height: 460vh; }
+.pinned .stage { position: sticky; top: 0; height: 100svh; overflow: clip; }
+.pinned .open { position: absolute; inset: 0; height: auto; min-height: 0; z-index: 2; pointer-events: none; }
+.pinned .open a { pointer-events: auto; }
+.pinned .open.gone { visibility: hidden; }
+.pinned .letters { opacity: calc(1.5 - var(--a, 0) * 1.7); }
+.pinned .letters span:nth-child(1) { translate: calc(var(--a, 0) * -46vw) 0; }
+.pinned .letters span:nth-child(2) { scale: calc(1 - var(--a, 0) * 0.55); opacity: calc(1 - var(--a, 0) * 2); }
+.pinned .letters span:nth-child(3) { translate: calc(var(--a, 0) * 46vw) 0; }
+.pinned .open__foot { opacity: calc(1 - var(--a, 0) * 3); }
+.pinned .phone { position: absolute; left: 50%; top: 53%; margin: calc(var(--h) / -2) 0 0 calc(var(--h) * -0.246); opacity: var(--s, 0); transform: scale(calc(0.86 + var(--s, 0) * 0.14)); }
+.pinned .scan { opacity: var(--so, 0); transform: translateY(calc(-100% + var(--sy, 0) * 480%)); }
+.pinned .beats { position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
+.pinned .beat { position: absolute; top: 53%; width: calc(50vw - var(--gutter) - min(74svh, 700px) * 0.246 - 54px); max-width: 620px; font-size: min(4.7vw, 88px); opacity: var(--o, 0); transform: translateY(calc(-50% + var(--y, 1) * 70px)); }
+.pinned .beat:nth-child(odd) { left: var(--gutter); }
+.pinned .beat:nth-child(even) { right: var(--gutter); }
+
+/* Three ways on: whole rows are links; the light sits behind the one in hand (site.js). */
+.ways { padding: 16svh var(--gutter) 10svh; }
+.way { display: grid; grid-template-columns: 1.25fr 1fr; align-items: center; gap: 8px 40px; padding: clamp(20px, 3.2vw, 46px) 0; border-top: 1px solid rgb(241 237 227 / 0.18); text-decoration: none; }
+.way:last-child { border-bottom: 1px solid rgb(241 237 227 / 0.18); }
+.way b { font-weight: 600; font-size: clamp(46px, 9vw, 172px); line-height: 1.06; letter-spacing: -0.066em; transition: transform 500ms var(--out); }
+.motion .way b { translate: calc((1 - var(--in, 1)) * -14vw) 0; }
+.way:hover b, .way:focus-visible b { transform: translateX(0.12em); }
+.way span { max-width: 22em; font-size: clamp(17px, 1.4vw, 22px); line-height: 1.4; }
+.foot { padding: 26px var(--gutter) 34px; font-size: 15px; }
+
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .letters { font-size: min(52vw, 60svh); }
+  .open__foot { flex-direction: column; text-align: center; }
+  .open__foot p { font-size: clamp(28px, 7.6vw, 54px); }
+  .phone { --h: min(60svh, 640px, 170vw); }
+  .pinned .phone { top: 60%; }
+  .pinned .beat, .pinned .beat:nth-child(even) { left: var(--gutter); right: var(--gutter); top: 17%; width: auto; max-width: none; text-align: center; font-size: min(9.4vw, 6svh); }
+  .way { grid-template-columns: 1fr; }
+  .way b { font-size: 13.4vw; }
+}

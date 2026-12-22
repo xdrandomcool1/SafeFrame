@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSG Technology — a SafeFrame készítői</title>
+<meta name="description" content="SafeFrame: szülői felügyelet Androidra. A képernyővédelmet a gyerek telefonja végzi, a kép nem hagyja el a készüléket.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0B0F0D">
+<link rel="canonical" href="https://csg.technology/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='200 180 624 704'%3E%3Cpath fill='%23c96f4f' d='M512 196C624 250 716 268 796 272V516C796 690 676 800 512 862 348 800 228 690 228 516V272C308 268 400 250 512 196Z'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/anton.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="/site.css?v=2ba3a90a2c">
+<script src="/motion.js?v=3a8a076015"></script>
+<script src="/aura.js?v=87bd9aa3e0" defer></script>
+<script src="/site.js?v=ea83d486ce" defer></script>
+</head>
+<body>
+<a class="skip" href="#tartalom">Ugrás a tartalomhoz</a>
+
+<!-- One light behind the page (aura.js, the same file as on safeframe.csg.technology). -->
+<div class="aura" aria-hidden="true"><canvas id="aura"></canvas></div>
+
+<header class="top">
+  <a class="top__name" href="/">CSG Technology</a>
+  <a class="top__go" href="https://safeframe.csg.technology">SafeFrame</a>
+</header>
+
+<main id="tartalom">
+  <!-- The ring behind the letters closes into a phone as the page scrolls; three sentences follow.
+       Without motion the same parts stand one under the other. -->
+  <section class="story" id="story" aria-labelledby="title">
+    <div class="stage" id="stage">
+      <div class="open" id="open">
+        <h1 id="title" class="letters" aria-label="CSG Technology"><span aria-hidden="true">C</span><span aria-hidden="true">S</span><span aria-hidden="true">G</span></h1>
+        <div class="open__foot">
+          <p>Mi készítjük a SafeFrame-et.</p>
+          <a class="btn" href="https://safeframe.csg.technology">SafeFrame megnyitása</a>
+        </div>
+      </div>
+
+      <div class="phone" id="phone" aria-hidden="true">
+        <div class="phone__screen">
+          <svg viewBox="0 0 300 620" preserveAspectRatio="xMidYMid slice">
+            <rect width="300" height="620" fill="#f4efe4"/>
+            <g id="feed">
+              <g transform="translate(16 56)"><clipPath id="c1"><rect width="268" height="196" rx="20"/></clipPath><g clip-path="url(#c1)"><rect width="268" height="196" fill="#b9cbc6"/><circle cx="66" cy="48" r="20" fill="#f1ede3"/><path d="M0 104C80 66 168 138 268 88V196H0Z" fill="#a3b58f"/><path d="M0 136C80 168 168 104 268 146V196H0Z" fill="#6b7f5b"/><path d="M0 172C80 150 168 194 268 164V196H0Z" fill="#3c4c38"/></g></g>
+              <g fill="#18211b" opacity=".16"><rect x="16" y="266" width="140" height="9" rx="4.5"/><rect x="16" y="284" width="92" height="9" rx="4.5"/></g>
+              <g transform="translate(16 310)"><clipPath id="c2"><rect width="268" height="206" rx="20"/></clipPath><g clip-path="url(#c2)"><rect width="268" height="206" fill="#c96f4f"/><path d="M0 130C80 92 168 166 268 116V206H0Z" fill="#b85e41"/></g><g fill="none" stroke="#f1ede3" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M72 103Q134 30 196 103Q134 176 72 103Z"/><circle cx="134" cy="103" r="18"/><path d="M86 152 182 54"/></g></g>
+              <g fill="#18211b" opacity=".16"><rect x="16" y="532" width="164" height="9" rx="4.5"/><rect x="16" y="550" width="112" height="9" rx="4.5"/></g>
+            </g>
+          </svg>
+          <i class="scan"></i>
+          <span class="plate"><svg viewBox="200 180 624 704"><path d="M512 196C624 250 716 268 796 272V516C796 690 676 800 512 862 348 800 228 690 228 516V272C308 268 400 250 512 196Z"/></svg></span>
+          <span class="island"></span>
+        </div>
+      </div>
+
+      <div class="beats" id="beats">
+        <p class="beat">Szülői felügyelet Androidra.</p>
+        <p class="beat">Ahol meztelenséget talál, letakarja.</p>
+        <p class="beat">A kép nem hagyja el a telefont.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="ways" id="ways" aria-label="Tovább">
+    <a class="way" href="https://safeframe.csg.technology"><b>SafeFrame</b><span>Letöltés Androidra, és minden, amit tudni érdemes róla.</span></a>
+    <a class="way" href="https://safeframe.csg.technology/demo"><b>Próbáld ki</b><span>Működő bemutató a böngészőben, telepítés nélkül.</span></a>
+    <a class="way" href="https://safeframe.csg.technology/adatvedelem"><b>Adatvédelem</b><span>Mit tárol a szerver, és mit nem.</span></a>
+  </section>
+</main>
+
+<footer class="foot"><span>© 2026 CSG Technology</span></footer>
+</body>
+</html>

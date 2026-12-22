@@ -3,12 +3,12 @@
    Pure state: no DOM, no network, no timers, no randomness. The page (demo.js) calls the actions
    and draws the state; the tests (test/demo-page.test.ts) call the same actions without a browser.
 
-   What it simulates, after the real app (Android 2.18.x, sync/FamilyActions.kt, SyncEngine.kt):
+   What it simulates, after the real app (Android 4.2.0, sync/FamilyActions.kt, SyncEngine.kt):
    - one child phone per child and one parent phone that holds up to 8 children;
    - every message between them is a sealed envelope through the relay, which only sees its size;
      the type names and body keys are the app's own (time_request, time_answer, signal, heartbeat,
      limits_update, protection_update, child_settings, quick_action);
-   - the limit is enforced on the child's phone, also offline (warnings at 10 and 5 minutes left);
+   - the limit is enforced on the child's phone, also offline (warnings at 10 and 2 minutes left);
    - a parent edit is "pending" until the child's heartbeat reports the revision as applied;
    - a failed analysis keeps the plates it had (fail closed); a stopped protection is reported;
    - a time request expires after two hours without an answer;
@@ -22,10 +22,11 @@
   const MAX_CHILDREN = 8;
   const REQUEST_TTL_MIN = 120;          // TimeRequest.EXPIRY_MS
   const STALE_AFTER_MIN = 120;          // ChildStatus.STALE_MS
-  const WARN_THRESHOLDS = [10, 5];      // LimitWarnings.THRESHOLDS
+  const WARN_THRESHOLDS = [10, 2];      // WarnSteps (3.7.6)
   const DAY_MIN = 24 * 60;
-  const APP_VERSION = '2.18.3';
+  const APP_VERSION = '4.2.0';
   const SLOT_COUNT = 6;
+  const SOS_ANSWERS = ['GOING', 'CAN_GO', 'CANNOT_GO', 'SEEN'];
   const FREQUENCIES = ['REALTIME', 'BALANCED', 'SAVER', 'LOW'];
   const REASONS = ['HOMEWORK', 'FINISH_GAME', 'TALKING', 'MUSIC_SPORT', 'READING', 'FAMILY'];
   const SETTING_GROUP = { limit: 'limits', protection: 'protection', freq: 'protection', nudges: 'settings', plateDebug: 'settings' };
@@ -90,6 +91,8 @@
         covered: seed.covered,
         battery: seed.battery,
         request: null,
+        pause: null,     // the last "Leállítás" request: { id, at, status }
+        sos: null,       // the last SOS: { id, at, active, answer }
         screen: 'today',
         toast: null,
         kb: { field: 'message', text: '', risk: null, ack: false, nudge: false, recorded: null, shake: 0 },
@@ -105,6 +108,7 @@
         report: { used: seed.used, limit: seed.limit, bonus: 0, covered: seed.covered, running: true, battery: seed.battery, version: APP_VERSION, applied: { limits: 1, protection: 1, settings: 1 } },
         seenAt: 0,
         requests: [],
+        sos: null,
         answered: [],
         signals: [],
         week: seed.week.slice(),
@@ -232,6 +236,13 @@
       } else if (env.type === 'time_request') {
         const t = dayClock(b.requestedAt);
         if (t.day === state.day) c.par.requests.push({ id: b.id, minutes: b.minutes, reason: b.reason || null, at: t.clock });
+      } else if (env.type === 'pause_request') {
+        const t = dayClock(b.requestedAt);
+        if (t.day === state.day) c.par.requests.push({ id: b.id, kind: 'pause', minutes: 0, reason: null, at: t.clock });
+      } else if (env.type === 'sos_incident') {
+        c.par.sos = { id: b.id, at: dayClock(b.createdAt).clock, active: true, answer: null };
+      } else if (env.type === 'sos_resolve') {
+        if (c.par.sos && c.par.sos.id === b.id) c.par.sos.active = false;
       } else if (env.type === 'signal') {
         const t = dayClock(b.atMillis);
         c.par.signals.unshift({ category: b.category, severity: b.severity, day: t.day, clock: t.clock, fresh: true });
@@ -269,6 +280,10 @@
           }
           enforce(c);
         }
+      } else if (env.type === 'pause_answer') {
+        if (d.pause && d.pause.id === b.requestId) d.pause.status = b.approved ? 'approved' : 'denied';
+      } else if (env.type === 'sos_response') {
+        if (d.sos && d.sos.id === b.incidentId) d.sos.answer = b.response;
       } else if (env.type === 'quick_action' && b.action === 'PLUS_15') {
         d.bonus += 15;
         toast(c, 'plus', 15);
@@ -399,7 +414,7 @@
     // ---------------- actions ----------------
 
     const api = {
-      MAX_CHILDREN, REQUEST_TTL_MIN, STALE_AFTER_MIN, FREQUENCIES, REASONS, SLOT_COUNT, APP_VERSION,
+      MAX_CHILDREN, REQUEST_TTL_MIN, STALE_AFTER_MIN, FREQUENCIES, REASONS, SOS_ANSWERS, SLOT_COUNT, APP_VERSION,
       get state() { return state; },
       subscribe(fn) { listeners.push(fn); },
       reset,
@@ -468,6 +483,7 @@
           d.slots = freshSlots();
           if (d.screen === 'blocked') d.screen = 'today';
           if (d.request && d.request.status === 'pending') d.request.status = 'expired';
+          d.pause = null;
           c.par.requests = [];
           c.par.answered = [];
           heartbeat(c);
@@ -525,6 +541,46 @@
         d.screen = blocked(c) ? 'blocked' : 'today';
         emit();
         return true;
+      },
+
+      /** "Leállítás": asks the parent to switch the protection off; no minutes are involved. */
+      askPause() {
+        const c = child();
+        const d = c.dev;
+        if (d.pause && d.pause.status === 'pending') return false;
+        d.pause = { id: atMillis(state.clock) + ++seq, at: state.clock, status: 'pending' };
+        sendFromChild(c, 'pause_request', { id: d.pause.id, requestedAt: atMillis(state.clock) });
+        emit();
+        return true;
+      },
+
+      /** The SOS, sent only after the child confirmed it. One active case at a time. */
+      sos() {
+        const c = child();
+        const d = c.dev;
+        if (d.sos && d.sos.active) return false;
+        d.sos = { id: `sos-${++seq}`, at: state.clock, active: true, answer: null };
+        recordSignal(c, 'SOS', 'HIGH');
+        sendFromChild(c, 'sos_incident', { id: d.sos.id, createdAt: atMillis(state.clock), status: 'ACTIVE' });
+        emit();
+        return true;
+      },
+
+      /** Only the child who sent it closes the SOS. */
+      closeSos() {
+        const c = child();
+        if (!c.dev.sos || !c.dev.sos.active) return;
+        c.dev.sos.active = false;
+        sendFromChild(c, 'sos_resolve', { id: c.dev.sos.id });
+        emit();
+      },
+
+      answerSos(response) {
+        const c = child();
+        if (!c.par.sos || !c.par.sos.active || !SOS_ANSWERS.includes(response)) return;
+        c.par.sos.answer = response;
+        sendFromParent(c, 'sos_response', { incidentId: c.par.sos.id, response });
+        emit();
       },
 
       /** The parent, on the child's phone behind the PIN (works offline): +15 minutes now. */
@@ -677,12 +733,45 @@
         const c = child();
         const req = c.par.requests.find((r) => r.id === requestId);
         if (!req) return false;
+        if (req.kind === 'pause') {
+          c.par.requests = c.par.requests.filter((r) => r.id !== requestId);
+          sendFromParent(c, 'pause_answer', { requestId, approved: !!approved });
+          if (approved) {
+            // Stops the plates, the keyboard warnings and the limit; what was set comes back later.
+            c.par.backup = { limit: c.par.desired.limit, nudges: c.par.desired.nudges };
+            this.setSetting('protection', false);
+            this.setSetting('nudges', false);
+            this.setSetting('limit', 0);
+          }
+          emit();
+          return true;
+        }
         const granted = approved ? Math.min(120, Math.max(5, Math.round((minutes ?? req.minutes) / 5) * 5)) : 0;
         c.par.requests = c.par.requests.filter((r) => r.id !== requestId);
         c.par.answered.push({ id: requestId, approved: !!approved, minutes: granted });
         sendFromParent(c, 'time_answer', { requestId, approved: !!approved, grantedMinutes: granted });
         emit();
         return true;
+      },
+
+      /** "Minden védelem visszakapcsolása": the protection and what was set before the stop. */
+      resumeAll() {
+        const c = child();
+        const b = c.par.backup;
+        this.setSetting('protection', true);
+        if (b) { this.setSetting('nudges', b.nudges); this.setSetting('limit', b.limit); c.par.backup = null; }
+        if (c.dev.pause) c.dev.pause = null;
+        emit();
+      },
+
+      /** Sends the protection setting again; the only lever this phone has when it stopped there. */
+      resend() {
+        const c = child();
+        const p = c.par.desired;
+        const rev = ++c.par.revisions.protection;
+        c.par.pendingSince.protection = state.clock;
+        sendFromParent(c, 'protection_update', { enabled: p.protection, allApps: true, apps: [], frequency: p.freq, revision: rev });
+        emit();
       },
 
       plus15() {

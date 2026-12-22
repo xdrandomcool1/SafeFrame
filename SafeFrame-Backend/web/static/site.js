@@ -1,4 +1,5 @@
-/* SafeFrame landing page: the live release data, the film, and the page's moving parts.
+/* SafeFrame landing page: the live release data, the film, and the page's moving parts. The light
+   behind the page is static/aura.js; auraPath() below tells it where to be.
    The page is complete without this file. Scroll and entrance motion runs only when the head
    script set `html.motion` (scripts on, no reduced-motion preference); what the visitor does with
    their own hand (the frame, the tiles, the two phones) works either way.
@@ -214,6 +215,8 @@
     seen[name] = v;
     node.style.setProperty(name, String(v));
   }
+  // Distance from the top of the page, without whatever transform an entrance has on the box.
+  function topOf(n) { var y = 0; while (n) { y += n.offsetTop; n = n.offsetParent; } return y; }
   function rr(c, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
     c.beginPath();
@@ -287,6 +290,7 @@
     s.width = Math.max(1, Math.round(w * k)); s.height = Math.max(1, Math.round(h * k));
     var c = s.getContext('2d');
     c.scale(s.width / 100, s.width / 100);
+    rr(c, 0, 0, 100, 100 * h / w, 11); c.clip();
     fn(c, 100 * h / w);
     return s;
   }
@@ -295,175 +299,202 @@
   var STACKED = '(max-width: 860px), (max-aspect-ratio: 1/1)';
 
   // ================================================================ the opening
-  function wall(motion) {
-    var cv = el('wall'), lens = el('lens'), sect = el('vedelem'), copy = el('hero-copy'), say = el('lens-n');
+  // One phone between two halves of a sentence. --a parts the words, the wall of pictures opens
+  // behind the phone, its feed runs with the scroll, and what is sensitive gets the plate.
+  function wall(motion, landed) {
+    var sect = el('vedelem'), pin = el('hero-pin'), cv = el('wall'), lens = el('lens'), say = el('lens-n');
+    var left = el('hero-l'), right = el('hero-r'), copy = el('hero-copy'), cta = el('hero-cta'), hint = el('lens-hint');
     var c = cv.getContext('2d');
     if (!c) return null;
-    var W = 0, H = 0, k = 1, tiles = [], cols = 0, cw = 0, gap = 12;
-    var f = { x: 0, y: 0, w: 0, h: 0 }, to = { x: 0, y: 0 }, area = { x0: 0, x1: 0, y0: 0, y1: 0 };
-    var scroll = 0, visible = true, raf = false, last = 0, count = -1, touched = false, script = null, dragging = false;
+    var roomy = window.matchMedia('(min-height: 560px)'), pinned = false, wide = true;
+    var W = 0, H = 0, k = 1, tiles = [], cw = 0, gap = 12, mid = 0;
+    var f = { x: 0, y: 0, w: 0, h: 0 }, rest = { y0: 0, y1: 0 }, to = { x: 0, y: 0 }, off = { x: 0, y: 0 };
+    var area = { x0: 0, x1: 0, y0: 0, y1: 0 }, g = { top: 0, run: 1 }, p = 0, run = 0, free = 0;
+    var visible = true, raf = false, last = 0, count = -1, touched = false, dragging = false, t0 = 0, intro = motion ? 0 : 1;
     var SHAPES = [1.25, 0.8, 1, 1.4, 0.72, 1.1];
 
     function build() {
-      W = sect.clientWidth; H = sect.clientHeight;
+      pinned = motion && roomy.matches;
+      sect.classList.toggle('pinned', pinned);
+      W = pin.clientWidth; H = pin.clientHeight;
+      // Not laid out yet (a hidden tab, styles still loading): refit() comes back when it is.
+      if (W < 240 || H < 240) { tiles = []; return; }
       k = Math.min(window.devicePixelRatio || 1, 2);
       cv.width = Math.round(W * k); cv.height = Math.round(H * k);
       // The canvas keeps its own size, so a small height change never stretches the picture.
       cv.style.height = H + 'px';
-      var wide = !window.matchMedia(STACKED).matches;
-      var sr = sect.getBoundingClientRect(), cr = copy.getBoundingClientRect();
-      var words = { right: cr.right - sr.left, top: cr.top - sr.top };
-      // The frame takes the room the words leave: beside them, or between them and the header.
-      f.h = wide ? Math.min(H * 0.7, 660) : clamp((words.top - 140) * 0.95, 150, 640);
-      f.w = f.h * (wide ? 0.53 : 0.62);
-      var room = wide ? W - words.right - 105 : W - 90;
-      if (f.w > room) { f.w = room; f.h = f.w / (wide ? 0.53 : 0.62); }
-      sect.style.setProperty('--ct', words.top.toFixed(0) + 'px');
-      gap = wide ? 14 : 9;
-      // the frame always spans about two columns of the wall, like a real feed
-      cw = f.w / 1.72;
-      cols = Math.ceil(W / (cw + gap)) + 1;
+      wide = !window.matchMedia(STACKED).matches;
+      if (wide) {
+        // The phone takes the room between the two halves of the sentence.
+        var room = right.offsetLeft - left.offsetLeft - left.offsetWidth - 84;
+        f.h = Math.min(H - 190, 720); f.w = f.h * 0.5;
+        if (f.w > room) { f.w = Math.max(150, room); f.h = f.w * 2; }
+        rest.y0 = rest.y1 = H * 0.525;
+      } else {
+        f.h = Math.min(H * 0.62, 680); f.w = f.h * 0.52;
+        if (f.w > W - 90) { f.w = W - 90; f.h = f.w / 0.52; }
+        rest.y0 = Math.min(cta.offsetTop + cta.offsetHeight + 34, H - 150) + f.h / 2;
+        rest.y1 = H * 0.535;
+      }
+      mid = W / 2;
+      gap = wide ? 13 : 10;
+      cw = (f.w - 3 * gap) / 2;
       tiles = [];
-      var cache = {}, n = 0;
-      for (var i = 0; i < cols; i++) {
-        var y = -((i * 97) % 160) - H * 0.25, j = 0;
-        while (y < H * 1.4) {
-          var h = Math.round(cw * SHAPES[(i * 2 + j) % SHAPES.length]);
-          var sens = (i * 2 + j) % 4 === 2;
-          var a = sens ? 'S' : (n = (n + 3 + (i % 2)) % ART.length);
-          var id = a + '/' + h;
+      var cache = {}, n = 0, side = Math.ceil((W / 2) / (cw + gap)) + 1, end = H * (pinned ? 2.9 : 1.2);
+      for (var i = -side; i <= side + 1; i++) {
+        var m = ((i % 6) + 6) % 6, y = -((m * 97) % 160) - H * 0.12, j = 0;
+        while (y < end) {
+          var h = Math.max(24, Math.round(cw * SHAPES[(m * 2 + j) % SHAPES.length]));
+          var sens = (m * 2 + j) % 4 === 2;
+          var a = sens ? 'S' : (n = (n + 3 + (m % 2)) % ART.length), id = a + '/' + h;
           if (!cache[id]) cache[id] = sprite(sens ? SENS : ART[a], cw, h, k);
-          tiles.push({ x: i * (cw + gap) - cw * 0.35, y: y, w: cw, h: h, img: cache[id], sens: sens, t: 0, col: i });
+          tiles.push({ x: mid - f.w / 2 + gap + i * (cw + gap), y: y, w: cw, h: h, img: cache[id], sens: sens, t: 0, col: i, far: Math.max(-i, i - 1, 0) });
           y += h + gap; j++;
         }
       }
-      area.x0 = wide ? words.right + 40 + f.w / 2 : f.w / 2 + 34;
-      area.x1 = Math.max(area.x0, W - f.w / 2 - (wide ? 40 : 34));
-      area.y0 = f.h / 2 + (wide ? 96 : 92);
-      area.y1 = Math.max(area.y0, wide ? H - f.h / 2 - 84 : words.top - f.h / 2 - 44);
+      area.x0 = Math.min(mid, f.w / 2 + 40); area.x1 = W - area.x0;
+      area.y0 = Math.min(rest.y1, f.h / 2 + (wide ? 92 : 80)); area.y1 = Math.max(rest.y1, H - f.h / 2 - 50);
+      if (!touched) { to.x = mid; to.y = rest.y1; }
       lens.style.width = f.w + 'px'; lens.style.height = f.h + 'px';
+      g.top = topOf(sect); g.run = Math.max(1, sect.offsetHeight - H);
+      last = 0; wake();
     }
     function aim(x, y) { to.x = clamp(x, area.x0, area.x1); to.y = clamp(y, area.y0, area.y1); wake(); }
-    function rest(u, v) { aim(area.x0 + (area.x1 - area.x0) * u, area.y0 + (area.y1 - area.y0) * v); }
-    // The sensitive picture nearest to that spot: where the page itself takes the frame.
-    function hunt(u, v) {
-      var x = area.x0 + (area.x1 - area.x0) * u, y = area.y0 + (area.y1 - area.y0) * v, best = null, bd = 1e9;
-      tiles.forEach(function (t) {
-        if (!t.sens) return;
-        var cx = t.x + t.w / 2, cy = top(t) + t.h / 2, d = Math.abs(cx - x) + Math.abs(cy - y);
-        if (d < bd) { bd = d; best = [cx, cy]; }
-      });
-      if (best) aim(best[0], best[1]); else aim(x, y);
-    }
-    function top(t) { return t.y + scroll * (t.col % 2 ? -0.24 : 0.14); }
 
     function draw(now) {
       raf = false;
-      if (!visible) { last = 0; return; }
-      var dt = last ? Math.min(50, now - last) : 16;
+      if (!visible || !tiles.length) { last = 0; return; }
+      var dt = last ? Math.min(50, now - last) : 16, busy = false, i, t, on = 0;
       last = now;
-      if (script) {
-        // The page moves the frame itself once, through three stops, then hands it over.
-        if (!script.t0) script.t0 = now;
-        var s = now - script.t0;
-        while (script.stops.length && s >= script.stops[0][0]) { var q = script.stops.shift(); hunt(q[1], q[2]); }
-        if (!script.stops.length) script = null;
-      }
-      var e = motion ? 1 - Math.exp(-dt * (dragging ? 0.024 : 0.0085)) : 1;
-      f.x += (to.x - f.x) * e; f.y += (to.y - f.y) * e;
-      var busy = Math.abs(to.x - f.x) + Math.abs(to.y - f.y) > 0.3;
-      if (!busy) { f.x = to.x; f.y = to.y; }
-      var x = f.x - f.w / 2, y = f.y - f.h / 2, r = f.w * 0.13, i, t, ty, on = 0;
+      if (intro < 1) { if (!t0) t0 = now; intro = clamp((now - t0) / 1900); busy = true; }
+      var come = 1 - Math.pow(1 - intro, 4);
+      var open = pinned ? smooth((p - 0.12) / 0.34) : 0, shut = pinned ? smooth((p - 0.86) / 0.14) : 0;
+      // Where the page holds the phone; free is how much of it belongs to the visitor's hand.
+      var sway = touched ? 0 : Math.sin((p - 0.3) * 8.4) * (wide ? W * 0.13 : 0);
+      var hx = mid + (to.x - mid + sway) * free, hy = rest.y0 + (rest.y1 - rest.y0) * smooth(p / 0.34) + (to.y - rest.y1) * free;
+      var e = motion ? 1 - Math.exp(-dt * (dragging ? 0.024 : 0.009)) : 1;
+      off.x += (hx - mid - off.x) * e; off.y += (hy - rest.y1 - off.y) * (free > 0.02 ? e : 1);
+      if (Math.abs(hx - mid - off.x) + Math.abs(hy - rest.y1 - off.y) > 0.3) busy = true;
+      f.x = mid + off.x; f.y = rest.y1 + off.y + (1 - come) * H * 0.55;
+      var x = f.x - f.w / 2, y = f.y - f.h / 2, r = f.w * 0.15;
 
       c.setTransform(k, 0, 0, k, 0, 0);
-      c.fillStyle = '#0e1310'; c.fillRect(0, 0, W, H);
-      for (i = 0; i < tiles.length; i++) {
-        t = tiles[i]; ty = top(t);
-        if (ty > H || ty + t.h < 0) continue;
-        c.save(); rr(c, t.x, ty, t.w, t.h, 14); c.clip(); c.drawImage(t.img, t.x, ty, t.w, t.h); c.restore();
-      }
-      c.fillStyle = 'rgba(14,19,16,0.73)'; c.fillRect(0, 0, W, H);
+      c.clearRect(0, 0, W, H);
+      function top(q) { return q.y + run * (q.col % 2 ? -0.46 : -0.66) + (1 - come) * 260 + (wide ? 0 : (rest.y0 - rest.y1) * (1 - smooth(p / 0.34))); }
 
-      // the phone: a black bezel, then its lit screen
-      c.fillStyle = '#050605'; rr(c, x - 9, y - 9, f.w + 18, f.h + 18, r + 9); c.fill();
+      if (open > 0) {
+        for (i = 0; i < tiles.length; i++) {
+          t = tiles[i];
+          var ty = top(t);
+          if (ty > H || ty + t.h < 0) continue;
+          var v = smooth(open * (1.5 + t.far * 0.16) - t.far * 0.16);
+          if (v <= 0) continue;
+          var z = 0.72 + 0.28 * v, dir = t.col < 1 ? 1 : -1;
+          c.globalAlpha = 0.17 * v * (1 - shut);
+          c.drawImage(t.img, t.x + dir * (1 - v) * t.far * cw * 0.5 + t.w * (1 - z) / 2, ty + t.h * (1 - z) / 2, t.w * z, t.h * z);
+        }
+        c.globalAlpha = 1;
+      }
+
+      // the phone: a thin metal edge, a black bezel, then its lit screen
+      c.fillStyle = '#8b8574'; rr(c, x - 11, y - 11, f.w + 22, f.h + 22, r + 11); c.fill();
+      c.fillStyle = '#060706'; rr(c, x - 9.5, y - 9.5, f.w + 19, f.h + 19, r + 9.5); c.fill();
       c.save();
       rr(c, x, y, f.w, f.h, r); c.clip();
       c.fillStyle = '#f4efe4'; c.fillRect(x, y, f.w, f.h);
       for (i = 0; i < tiles.length; i++) {
-        t = tiles[i]; ty = top(t);
-        var ix = Math.min(t.x + t.w, x + f.w) - Math.max(t.x, x), iy = Math.min(ty + t.h, y + f.h) - Math.max(ty, y);
+        t = tiles[i];
+        var tt = top(t);
+        var ix = Math.min(t.x + t.w, x + f.w) - Math.max(t.x, x), iy = Math.min(tt + t.h, y + f.h) - Math.max(tt, y);
         var share = ix > 0 && iy > 0 ? (ix * iy) / (t.w * t.h) : 0;
         if (t.sens) {
-          var want = share > 0.14 ? 1 : 0;
+          var want = share > 0.14 && intro > 0.62 ? 1 : 0;
           if (want) on++;
           if (t.t !== want) {
+            var was = t.t;
             t.t = motion ? clamp(t.t + (want ? dt / 380 : -dt / 200)) : want;
             if (t.t !== want) busy = true;
+            if (landed && want && was < 0.6 && t.t >= 0.6) landed(t.x + t.w / 2, tt + t.h / 2);
           }
         }
         if (!share) continue;
-        c.save(); rr(c, t.x, ty, t.w, t.h, 14); c.clip(); c.drawImage(t.img, t.x, ty, t.w, t.h); c.restore();
+        c.drawImage(t.img, t.x, tt, t.w, t.h);
         if (t.sens) {
           var d = clamp(t.t / 0.35);
-          if (d < 1 && t.t > 0) brackets(c, t.x + 6 - (1 - d) * 16, ty + 6 - (1 - d) * 16, t.w - 12 + (1 - d) * 32, t.h - 12 + (1 - d) * 32, 20, 8, '#fff', 4);
-          plate(c, t.x - 3, ty - 3, t.w + 6, t.h + 6, 16, (t.t - 0.35) / 0.65);
+          if (d < 1 && t.t > 0) brackets(c, t.x + 6 - (1 - d) * 16, tt + 6 - (1 - d) * 16, t.w - 12 + (1 - d) * 32, t.h - 12 + (1 - d) * 32, 20, 8, '#fff', 4);
+          plate(c, t.x - 3, tt - 3, t.w + 6, t.h + 6, 18, (t.t - 0.35) / 0.65);
         }
       }
+      c.fillStyle = '#060706'; rr(c, f.x - f.w * 0.14, y + f.w * 0.035, f.w * 0.28, f.w * 0.075, 99); c.fill();
       c.restore();
-      brackets(c, x - 25, y - 25, f.w + 50, f.h + 50, Math.min(54, f.w * 0.24), r + 14, '#e2d3ba', 5);
 
       lens.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
       if (on !== count) { count = on; say.textContent = on ? on + ' kép letakarva' : 'Nincs mit takarni'; }
-      if (busy || script) wake(); else last = 0;
+      if (moved) moved();
+      if (busy) wake(); else last = 0;
     }
+    var moved = null;
     function wake() { if (!raf) { raf = true; requestAnimationFrame(draw); } }
 
-    function local(ev) { var b = sect.getBoundingClientRect(); return { x: ev.clientX - b.left, y: ev.clientY - b.top }; }
-    function take() { if (!touched) { touched = true; el('lens-hint').hidden = true; } script = null; }
-    // A mouse carries the frame along; a finger drags it (sideways first, so the page still scrolls).
-    sect.addEventListener('pointermove', function (ev) {
-      if (ev.pointerType !== 'mouse') return;
-      var p = local(ev); take(); aim(p.x, p.y);
+    function local(ev) { var b = pin.getBoundingClientRect(); return { x: ev.clientX - b.left, y: ev.clientY - b.top }; }
+    function take() { if (!touched) { touched = true; hint.textContent = 'Minden kép rajzolt minta.'; } }
+    // A mouse carries the phone along; a finger drags it (sideways first, so the page still scrolls).
+    pin.addEventListener('pointermove', function (ev) {
+      if (ev.pointerType !== 'mouse' || free < 0.5) return;
+      var q = local(ev); take(); aim(q.x, q.y);
     });
     var grab = null;
     lens.addEventListener('pointerdown', function (ev) {
       if (ev.pointerType === 'mouse') return;
-      var p = local(ev); grab = { dx: f.x - p.x, dy: f.y - p.y }; dragging = true;
+      var q = local(ev); grab = { dx: f.x - q.x, dy: f.y - q.y }; dragging = true;
       lens.setPointerCapture(ev.pointerId);
     });
     lens.addEventListener('pointermove', function (ev) {
       if (!grab) return;
-      var p = local(ev); take(); aim(p.x + grab.dx, p.y + grab.dy);
+      var q = local(ev); take(); aim(q.x + grab.dx, q.y + grab.dy);
     });
     ['pointerup', 'pointercancel'].forEach(function (n) { lens.addEventListener(n, function () { grab = null; dragging = false; }); });
     lens.addEventListener('keydown', function (ev) {
       var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
-      if (!d) return;
+      if (!d || free < 0.5) return;
       ev.preventDefault(); take(); aim(to.x + d[0] * 60, to.y + d[1] * 60);
     });
 
-    lens.hidden = false; el('lens-hint').hidden = false;
+    lens.hidden = false; hint.hidden = false; lens.tabIndex = -1;
     build();
-    if (motion) {
-      rest(1, 0); f.x = W + f.w; f.y = to.y;
-      script = { t0: 0, stops: [[0, 0.75, 0.15], [1500, 0.2, 0.9], [2900, 1, 0.6], [4300, 0.55, 0.4]] };
-    } else { hunt(0.6, 0.5); f.x = to.x; f.y = to.y; }
-    wake();
-    new IntersectionObserver(function (e) { visible = e[0].isIntersecting; if (visible) wake(); }).observe(sect);
-    var w0 = W, h0 = H, ch0 = copy.offsetHeight, cw0 = copy.offsetWidth;
+    if (!motion) { off.y = rest.y0 - rest.y1; }
+    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) wake(); }).observe(pin);
+    var w0 = W, h0 = H, t1 = right.offsetLeft, c0 = cta.offsetTop + cta.offsetHeight;
     function refit() {
       // A phone's address bar changes the height a little on every scroll: not worth a rebuild.
-      var tall = Math.abs(sect.clientHeight - h0), slack = window.matchMedia('(pointer: coarse)').matches ? 90 : 1;
-      if (sect.clientWidth === w0 && tall < slack && copy.offsetHeight === ch0 && copy.offsetWidth === cw0) return;
-      w0 = sect.clientWidth; h0 = sect.clientHeight; ch0 = copy.offsetHeight; cw0 = copy.offsetWidth;
+      var tall = Math.abs(pin.clientHeight - h0), slack = window.matchMedia('(pointer: coarse)').matches ? 90 : 1;
+      if (pin.clientWidth === w0 && tall < slack && right.offsetLeft === t1 && cta.offsetTop + cta.offsetHeight === c0) return;
+      w0 = pin.clientWidth; h0 = pin.clientHeight; t1 = right.offsetLeft; c0 = cta.offsetTop + cta.offsetHeight;
       build();
-      if (script) { aim(to.x, to.y); return; }
-      // Straight to the new place: a slow glide would cross the words.
-      hunt(0.6, 0.5); f.x = to.x; f.y = to.y;
     }
     window.addEventListener('resize', refit);
-    if ('ResizeObserver' in window) { var ro = new ResizeObserver(refit); ro.observe(sect); ro.observe(copy); }
-    return { scroll: function (v) { if (visible && scroll !== v) { scroll = v; wake(); } } };
+    if ('ResizeObserver' in window) { var ro = new ResizeObserver(refit); ro.observe(pin); ro.observe(copy); ro.observe(cta); }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+    return {
+      scroll: function (sy) {
+        if (!pinned) return;
+        var v = clamp((sy - g.top) / g.run), d = clamp(sy - g.top, 0, g.run);
+        if (v === p && d === run) return;
+        p = v; run = d;
+        free = smooth((p - 0.34) / 0.14) * (1 - smooth((p - 0.9) / 0.1));
+        lens.tabIndex = free > 0.5 ? 0 : -1;
+        put(pin, '--a', smooth(p / 0.26));
+        put(pin, '--n', smooth((p - 0.34) / 0.12) * (1 - smooth((p - 0.88) / 0.1)));
+        pin.classList.toggle('gone', p > 0.24);
+        wake();
+      },
+      onMove: function (fn) { moved = fn; },
+      progress: function () { return p; },
+      box: function () {
+        var b = pin.getBoundingClientRect();
+        return [b.left + f.x, b.top + f.y, f.w / 2 + 10, f.h / 2 + 10, f.w * 0.15 + 10];
+      }
+    };
   }
 
   // ================================================================ the journey of a picture
@@ -559,6 +590,8 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(build);
     return {
       measure: build,
+      at: function () { return p * 4; },
+      pinned: function () { return pinned; },
       scroll: function (sy, vh) {
         if (!pinned) return;
         var v = clamp((sy - g.top) / Math.max(1, g.h - vh));
@@ -571,6 +604,7 @@
         put(stage, '--s4', smooth((q - 3) / 0.34));
         put(stage, '--s5', clamp((q - 3.3) / 0.1));
         put(stage, '--s6', smooth((q - 3.4) / 0.34));
+        put(stage, '--s7', smooth((q - 3.68) / 0.12));
         wake();
       }
     };
@@ -581,12 +615,12 @@
   function press(list, on) { list.forEach(function (b) { b.setAttribute('aria-pressed', String(b === on)); }); }
   function kit() {
     // the daily limit
-    var range = el('limit'), out = el('limit-out'), arc = el('dial-arc'), week = el('day-week'), end = el('day-end');
+    var range = el('limit'), out = el('limit-out'), arc = el('dial-arc'), halo = el('dial-halo'), week = el('day-week'), end = el('day-end');
     var values = { week: 180, end: 240 }, day = 'week';
     function show() {
       var v = Number(range.value); values[day] = v;
       out.textContent = say(v); range.setAttribute('aria-valuetext', say(v));
-      arc.style.strokeDasharray = v + ' 360';
+      arc.style.strokeDasharray = halo.style.strokeDasharray = v + ' 360';
     }
     range.addEventListener('input', show);
     [[week, 'week'], [end, 'end']].forEach(function (d) {
@@ -649,67 +683,198 @@
   }
 
   // ================================================================ two phones, one decision
-  function duo(motion) {
+  function duo(motion, glow) {
     var yes = el('duo-yes'), no = el('duo-no'), again = el('duo-again'), row = yes.parentElement;
-    var min = el('duo-min'), arc = el('duo-arc'), kid = el('duo-kid'), ask = el('duo-ask'), sub = el('duo-sub');
-    var shown = 96, run = 0;
+    var min = [el('duo-min'), el('duo-min2')], kid = el('duo-kid'), kid2 = el('duo-kid2'), ask = el('duo-ask'), sub = el('duo-sub');
+    var rings = [el('duo-ring'), el('duo-ring2')], ring = window.SafeFrameRing, USED = 96, shown = 24, run = 0;
+    function draw(left) {
+      shown = left;
+      min.forEach(function (n) { n.textContent = String(Math.round(left)); });
+      if (ring) rings.forEach(function (n, i) { n.innerHTML = ring(USED / (USED + left), i ? 'ring--dark' : '', i ? 23 : 18); });
+    }
     function count(to) {
       var from = shown, id = ++run, t0 = 0;
-      arc.style.strokeDasharray = (to / 180 * 100).toFixed(1) + ' 100';
-      if (!motion) { shown = to; min.textContent = String(to); return; }
+      if (!motion || from === to) { draw(to); return; }
       requestAnimationFrame(function step(t) {
         if (id !== run) return;
         if (!t0) t0 = t;
         var u = clamp((t - t0) / 900);
-        shown = Math.round(from + (to - from) * smooth(u)); min.textContent = String(shown);
+        draw(from + (to - from) * smooth(u));
         if (u < 1) requestAnimationFrame(step);
       });
     }
     function set(state) {
-      row.hidden = state !== 'ask'; again.hidden = state === 'ask'; sub.hidden = state !== 'ask';
+      row.hidden = state !== 'ask'; again.hidden = state === 'ask';
       ask.textContent = state === 'ask' ? 'Bence +25 percet kér' : state === 'yes' ? 'Bence megkapta: +25 perc' : 'Most nem kapott több időt';
+      sub.textContent = state === 'ask' ? 'Befejezem a játékot · most' : 'A válasz megérkezett a telefonjára';
       kid.textContent = state === 'ask' ? 'Kérésed elküldve: 25 perc' : state === 'yes' ? 'Megkaptad: +25 perc' : 'A szülőd most nem adott több időt';
-      count(state === 'yes' ? 121 : 96);
+      kid2.textContent = state === 'ask' ? 'A szüleid értesítést kaptak. Ha döntöttek, itt látod.' : state === 'yes' ? 'Hozzáadva a mai időhöz' : 'Később kérhetsz újra.';
+      el('duo-used').textContent = 'Ma eddig 1 ó 36 p · keret ' + (state === 'yes' ? '2 ó 25 p' : '2 óra');
+      el('duo-of').textContent = state === 'yes' ? '/ 2 ó 25 p' : '/ 2 óra';
+      count(state === 'yes' ? 49 : 24);
     }
-    yes.addEventListener('click', function () { set('yes'); again.focus({ preventScroll: true }); });
-    no.addEventListener('click', function () { set('no'); again.focus({ preventScroll: true }); });
+    draw(24);
+    yes.addEventListener('click', function () { set('yes'); glow(yes, 1); again.focus({ preventScroll: true }); });
+    no.addEventListener('click', function () { set('no'); glow(no, 0.35); again.focus({ preventScroll: true }); });
     again.addEventListener('click', function () { set('ask'); yes.focus({ preventScroll: true }); });
+  }
+
+  // ================================================================ the aura's way down the page
+  // Each dark section names what the light sits around; between two of them it follows
+  // the scroll position (static/aura.js). A light panel covers the whole screen, so the light changes
+  // places behind it.
+  function auraPath(motion, hero, trip) {
+    var kit = window.SFAura, cv = el('aura');
+    if (!kit || !cv) return null;
+    var light = kit.make(cv, motion);
+    if (!light) return null;
+    var L = kit.light, vw = 1, vh = 1, line = [], covers = [];
+    var frame = el('film-frame'), kid = document.querySelector('.dev--kid'), par = document.querySelector('.dev--par');
+    var dl = document.querySelector('.dev--l'), dr = document.querySelector('.dev--r'), card = el('dl-card'), word = el('end-word'), end = el('vege');
+    function around(n, round) {
+      var r = n.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2, r.width / 2, r.height / 2, Math.min(r.width, r.height) * round];
+    }
+    function one(a, s, i, c) { return { a: a, b: a, m: 0, s: s, i: i, c: c }; }
+    function horizon(s, i, c) { return one([vw / 2, vh + 30, vw * 0.46, 26, 26], s, i, c); }
+    // From one step of the journey to the next, the light changes in the last part of the step.
+    function step(q, vals, mixer) {
+      var n = Math.min(3, Math.floor(q)), t = smooth((q - n - 0.78) / 0.44), u = smooth((q - n + 0.22) / 0.44);
+      if (q - n < 0.22 && n > 0) return mixer(vals[n - 1], vals[n], u);
+      return n < 3 ? mixer(vals[n], vals[n + 1], t) : vals[3];
+    }
+    var num = function (a, b, t) { return a + (b - a) * t; };
+    var TRIP = [L.sage, L.blaze, L.ash, L.dawn], unit = 1;
+    var stations = [
+      { n: el('vedelem'), at: function () { var p = hero ? hero.progress() : 0; return one(hero ? hero.box() : [vw / 2, vh, vw * 0.2, 40, 40], (190 + 60 * smooth(p / 0.4)) * unit, 1.05, kit.mixLight(L.ember, L.dusk, smooth((p - 0.7) / 0.3))); } },
+      { n: el('film'), at: function () { return one(around(frame, 0.05), 120 * unit, 0.85, L.dusk); } },
+      { n: el('hogyan'), at: function () {
+        var q = trip ? trip.at() : 0, two = trip && trip.pinned(), a = around(kid, 0.18);
+        return { a: a, b: two ? around(par, 0.18) : a, m: two ? smooth((q - 3) / 0.34) : 0, s: step(q, [170, 250, 110, 190], num) * unit, i: step(q, [0.95, 1.1, 0.6, 0.78], num), c: step(q, TRIP, kit.mixLight) };
+      } },
+      { n: el('egyutt'), at: function () { return horizon(230 * unit, 0.9, L.sage); } },
+      { n: el('dontes'), at: function () { return { a: around(dl, 0.18), b: around(dr, 0.18), m: 1, s: 230 * unit, i: 1.1, c: L.blaze }; } },
+      { n: el('letoltes'), at: function () { return one(around(card, 0.1), 170 * unit, 0.8, L.dawn); } },
+      { n: el('gyik'), at: function () { return horizon(200 * unit, 0.6, L.dusk); } },
+      // The end: a ring of light rises behind the wordmark, like an eclipse.
+      { n: el('vege'), at: function () {
+        var b = word.getBoundingClientRect(), d = Math.min(vw * (vw < 700 ? 0.32 : 0.23), vh * 0.34), up = end ? parseFloat(end.style.getPropertyValue('--p') || '1') : 1;
+        return one([vw / 2, b.top + b.height * 0.2 - d * 0.35 + (1 - up) * vh * 0.4, d, d, d], 210 * unit, 1.15, L.dawn);
+      } }
+    ];
+    return {
+      stir: light.stir,
+      pulse: light.pulse,
+      measure: function () {
+        vw = window.innerWidth; vh = window.innerHeight; unit = clamp(vw / 1300, 0.5, 1.35);
+        covers = [el('csalad'), el('soha')].map(function (n) { var y = topOf(n); return { a: y, b: y + n.offsetHeight }; });
+        line = stations.filter(function (s) { return !s.n.hidden; }).map(function (s) {
+          var y = topOf(s.n), cut = y;
+          covers.forEach(function (c) { if (Math.abs(c.b - y) < 4) cut = c.a + vh; });
+          return { s: s, y: cut };
+        });
+        light.size();
+      },
+      scroll: function (sy) {
+        var y = sy + vh * 0.55, i = 0, w = vh * 0.3, hid = covers.some(function (c) { return sy > c.a + 90 && sy + vh < c.b - 90; });
+        if (hid || !line.length) return;
+        while (i < line.length - 1 && y > line[i + 1].y + w) i++;
+        var a = line[i], b = line[i + 1], t = b ? smooth((y - b.y + w) / (2 * w)) : 0;
+        light.show(t <= 0 ? a.s.at() : t >= 1 ? b.s.at() : kit.mix(a.s.at(), b.s.at(), t));
+      }
+    };
   }
 
   // ================================================================ scroll
   function start() {
-    var root = document.documentElement, motion = root.classList.contains('motion');
-    var hero = wall(motion), trip = journey(motion);
-    kit(); duo(motion);
-    var nav = el('nav'), themed = qsa('main > section, footer'), pair = el('dontes'), end = el('vege');
-    var words = qsa('.never__list .big'), covers = words.map(function (w) { return w.querySelector('i'); });
-    var geo = {}, ticking = false;
-    function box(n) { var r = n.getBoundingClientRect(); return { top: r.top + window.scrollY, h: r.height }; }
+    var root = document.documentElement, motion = root.classList.contains('motion'), aura = null, quiet = 0;
+    var hero = wall(motion, function (x, y) {
+      // The plate lands and the light answers, but not for every picture of a fast scroll.
+      var now = Date.now();
+      if (!aura || now - quiet < 1500) return;
+      quiet = now;
+      var b = el('hero-pin').getBoundingClientRect();
+      aura.pulse(b.left + x, b.top + y, 0.42, 900, 1500);
+    });
+    var trip = journey(motion);
+    kit(); duo(motion, function (n, power) {
+      var r = n.getBoundingClientRect();
+      if (aura) aura.pulse(r.left + r.width / 2, r.top + r.height / 2, power, window.innerWidth, 1700);
+    });
+    var nav = el('nav'), themed = qsa('main > section, footer'), pair = el('dontes'), end = el('vege'), film = el('film-frame');
+    var words = qsa('.never__list .say'), plates = words.map(function (w) { return w.querySelector('i'); });
+    var tiles = qsa('.kit__grid > .t'), dl = el('dl-title'), vow = el('vow'), lit = [];
+    var geo = {}, ticking = false, was = window.scrollY, step = 0;
+
+    // The sentence, one span per word; a screen reader still reads it as one paragraph.
+    if (motion) (function split(node) {
+      [].slice.call(node.childNodes).forEach(function (n) {
+        if (n.nodeType === 1) { split(n); return; }
+        if (n.nodeType !== 3) return;
+        var bits = document.createDocumentFragment();
+        n.textContent.split(/(\s+)/).forEach(function (w) {
+          if (!w.trim()) { bits.appendChild(document.createTextNode(w)); return; }
+          var s = document.createElement('span'); s.className = 'w'; s.textContent = w; bits.appendChild(s); lit.push(s);
+        });
+        node.replaceChild(bits, n);
+      });
+    })(vow);
+
+    function box(n) { return { top: topOf(n), h: n.offsetHeight }; }
+    var screens = qsa('.dev .phone__screen');
     function measure() {
+      // The app's screens are drawn 412 px wide and shrunk to the phone they sit in.
+      screens.forEach(function (n) { var w = n.parentElement.clientWidth; if (w) n.style.setProperty('--z', (w / 412).toFixed(4)); });
       geo.vh = window.innerHeight;
       geo.themed = themed.map(function (n) { return { b: box(n), t: n.getAttribute('data-theme') }; });
-      geo.pair = box(pair); geo.end = box(end); geo.words = words.map(box);
+      geo.pair = box(pair); geo.end = box(end); geo.words = words.map(box); geo.film = box(film);
+      geo.tiles = tiles.map(box); geo.dl = box(dl); geo.vow = box(vow);
+      if (aura) aura.measure();
       schedule();
     }
-    function frame() {
+    // How far a box has come into view: 0 at the lower edge, 1 after `part` of the screen, easing out.
+    function into(b, sy, vh, part) { return 1 - Math.pow(1 - clamp((sy + vh - b.top) / (vh * part)), 3); }
+    function frame_() {
       ticking = false;
       var sy = window.scrollY, vh = geo.vh, theme = 'dark';
       nav.classList.toggle('is-scrolled', sy > 12);
-      geo.themed.forEach(function (s) { if (s.b.h && sy + 36 >= s.b.top && sy + 36 < s.b.top + s.b.h) theme = s.t; });
+      geo.themed.forEach(function (s) { if (s.b.h && sy + 44 >= s.b.top && sy + 44 < s.b.top + s.b.h) theme = s.t; });
       if (nav.getAttribute('data-theme') !== theme) nav.setAttribute('data-theme', theme);
       if (trip) trip.scroll(sy, vh);
-      if (!motion) return;
-      if (hero) hero.scroll(sy);
-      put(pair, '--in', 1 - Math.pow(1 - clamp((sy + vh - geo.pair.top) / (vh * 0.95)), 3));
-      covers.forEach(function (i, n) { put(i, '--c', smooth((sy + vh * 0.72 - geo.words[n].top) / (vh * 0.3))); });
-      put(end, '--p', smooth((sy + vh - geo.end.top) / Math.max(1, geo.end.h)));
+      if (motion) {
+        if (hero) hero.scroll(sy);
+        put(film, '--in', into(geo.film, sy, vh, 1));
+        put(pair, '--in', into(geo.pair, sy, vh, 1.05));
+        put(dl, '--in', into(geo.dl, sy, vh, 0.8));
+        tiles.forEach(function (n, i) { put(n, '--in', into(geo.tiles[i], sy, vh, 0.62)); });
+        plates.forEach(function (i, n) { put(i, '--c', smooth((sy + vh * 0.72 - geo.words[n].top) / (vh * 0.3))); });
+        var read = clamp((sy + vh * 0.8 - geo.vow.top) / (geo.vow.h + vh * 0.22)) * (lit.length + 5);
+        lit.forEach(function (n, i) { put(n, '--o', clamp((read - i) / 5)); });
+        put(end, '--p', smooth((sy + vh - geo.end.top) / Math.max(1, geo.end.h)));
+        if (aura) {
+          aura.stir(Math.min(0.4, Math.abs(sy - was) / 420));
+          if (trip && trip.pinned()) {
+            var q = trip.at();
+            if (step < 1.3 && q >= 1.3 && q < 2) { var r = el('trip').getBoundingClientRect(); aura.pulse(r.left + r.width / 2, r.top + r.height * 0.7, 0.8, window.innerWidth, 1500); }
+            step = q;
+          }
+        }
+      }
+      was = sy;
+      if (aura) aura.scroll(sy);
     }
-    function schedule() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
+    function schedule() { if (!ticking) { ticking = true; requestAnimationFrame(frame_); } }
 
-    var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-    }, { threshold: 0.6 });
-    qsa('.snap').forEach(function (n) { io.observe(n); });
+    aura = auraPath(motion, hero, trip);
+    // The opening's phone also moves without a scroll (the entrance, the visitor's hand).
+    if (hero && aura) hero.onMove(function () { aura.scroll(window.scrollY); });
+    if (aura) window.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') aura.stir(0.035); }, { passive: true });
+    qsa('.btn').forEach(function (b) {
+      b.addEventListener('pointermove', function (e) {
+        var r = b.getBoundingClientRect();
+        b.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px'); b.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
+      });
+    });
 
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', function () { if (trip) trip.measure(); measure(); });

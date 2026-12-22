@@ -182,3 +182,30 @@ Website and dispatcher demo: the landing page hero is a viewfinder over code-dra
 pictures (never photos of people or explicit material). On the dispatcher map the SOS is the only
 large marker; institutions are small dots and only the nearest of each kind to the open case gets an
 icon and a straight-line distance.
+
+## The website's aura (relay 1.22.1, owner's request 2026-12-22)
+
+The site went one step further than the apps; the apps are unchanged. The protection is a light
+around the phone: one fixed WebGL canvas (`web/static/aura.js`, no library) behind the page.
+Each dark section names a box (phone, film, card, wordmark) and a palette in `auraPath()` in
+`site.js`; the light goes out on one and comes up on the next with the scroll. Sage = looking,
+blaze = covering, ash = forgetting, dawn = the family and the wordmark. Light sections (`.kit`, `.never`) are rounded
+sand / paper panels that slide over it. Headlines are Inter 600 (`.say`), Anton only for the
+wordmark and figures.
+
+- **Nothing loops** still holds: the light drifts while the page scrolls, the pointer moves or a
+  pulse runs, then stops drawing. Reduced motion: still light, no pinned scenes. No WebGL or no
+  scripts: a CSS gradient.
+- Text on the light needs its own dark ground (pill, glass card) when it sits close to a box.
+- `/demo` uses the same light through `demo-aura.js`; `demo.js` only tells it the state.
+- `csg-technology-web/` (csg.technology, CT 131) uses a copy of the same `aura.js`; change both, then
+  run `npm run stamp:web` here and `sh stamp.sh` there.
+
+### The app's screens on the website
+
+The phones on `/demo` and on the home page show the app's real 4.2.0 screens, redrawn in HTML at
+412 dp and shrunk with `zoom`: `web/static/app-screens.css` (surfaces, rows, ring, tabs, sheets,
+keyboard), `app-ring.js` (TimeRing) and the render functions in `demo.js`. The parent's phone in the
+demo switches between the Android and the iPhone app. **When a screen of the app changes, change it
+there too.** To compare, render the app's own Compose code to PNG without an emulator:
+`tools/render-app-screens/`.

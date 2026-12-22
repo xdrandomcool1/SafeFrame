@@ -67,11 +67,14 @@ describe('/demo route (relay 1.17.0)', () => {
 describe('/demo page promises', () => {
   const html = read('demo.html');
   const js = read('static/demo.js') + read('static/demo-model.js');
+  // 1.22.1: the light behind the page draws frames, so only the promises about data cover it.
+  const light = read('static/aura.js') + read('static/demo-aura.js');
   const css = read('static/demo.css');
 
   it('sends nothing and stores nothing', () => {
     for (const api of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'sendBeacon', 'EventSource', 'localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'import(']) {
       expect(js).not.toContain(api);
+      expect(light).not.toContain(api);
     }
     // No third-party anything: every script and stylesheet is our own.
     expect(html).not.toMatch(/<script[^>]+src="https?:/);
@@ -91,6 +94,11 @@ describe('/demo page promises', () => {
     expect(css).toContain('html.rm *');
     expect(css).toContain('prefers-reduced-motion: reduce');
     expect(js).not.toContain('requestAnimationFrame');
+  });
+
+  it('the light rests: it draws again only for a change, a scroll, the pointer or a wave', () => {
+    expect(light).toContain('if (energy > 0.012 || pulse) wake(); else last = 0;');
+    expect(light).not.toContain('setInterval');
   });
 
   it('works without JavaScript as far as it can: the diagram is HTML, the demo says it needs JS', () => {
@@ -202,14 +210,14 @@ describe('demo model: the simulated family', () => {
     expect(d.applyStatus('limit')).toBe('applied');
   });
 
-  it('enforces the limit on the child phone offline: warnings at 10 and 5, then the block screen', () => {
+  it('enforces the limit on the child phone offline: warnings at 10 and 2, then the block screen', () => {
     d.setNet('child', false);
     const left = d.remaining(kid());
     d.advance(left - 10);
     expect(kid().dev.toast).toMatchObject({ kind: 'warn', minutes: 10 });
-    d.advance(5);
-    expect(kid().dev.toast).toMatchObject({ kind: 'warn', minutes: 5 });
-    d.advance(5);
+    d.advance(8);
+    expect(kid().dev.toast).toMatchObject({ kind: 'warn', minutes: 2 });
+    d.advance(2);
     expect(d.blocked(kid())).toBe(true);
     expect(kid().dev.screen).toBe('blocked');
     expect(kid().dev.toast).toBeNull();
@@ -350,6 +358,34 @@ describe('demo model: the simulated family', () => {
     d.sync();
     expect(d.state.children[1].dev.bonus).toBe(15);
     expect(d.state.children[0].dev.bonus).toBe(0);
+  });
+
+  it('SOS: one active case, the parent answers, only the child closes it', () => {
+    expect(d.sos()).toBe(true);
+    expect(d.sos()).toBe(false);
+    d.sync();
+    expect(kid().par.sos).toMatchObject({ active: true, answer: null });
+    expect(kid().par.signals[0]).toMatchObject({ category: 'SOS', severity: 'HIGH' });
+    d.answerSos('GOING');
+    d.sync();
+    expect(kid().dev.sos.answer).toBe('GOING');
+    d.closeSos();
+    d.sync();
+    expect(kid().par.sos.active).toBe(false);
+  });
+
+  it('a stop request switches the protection off with its limits, and the parent brings all of it back', () => {
+    const limit = kid().dev.settings.limit;
+    expect(d.askPause()).toBe(true);
+    expect(d.askPause()).toBe(false);
+    d.sync();
+    d.answer(kid().par.requests[0].id, true);
+    d.sync();
+    expect(kid().dev.pause.status).toBe('approved');
+    expect(kid().dev.settings).toMatchObject({ protection: false, nudges: false, limit: 0 });
+    d.resumeAll();
+    d.sync();
+    expect(kid().dev.settings).toMatchObject({ protection: true, nudges: true, limit });
   });
 
   it('the end-of-day summary uses only what the parent phone knows', () => {
