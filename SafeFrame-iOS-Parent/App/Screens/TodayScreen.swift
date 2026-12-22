@@ -3,9 +3,12 @@ import SafeFrameParentKit
 import SwiftUI
 
 /// "Ma": what needs the parent first (SOS, a time request, protection trouble, offline), then the
-/// child's day on ONE sand card (state, the time left in the ring, the three quick actions), what
+/// child's day on ONE glass card (state, the time left in the ring, the three quick actions), what
 /// waits on the child's phone, and one card with the signals and the way to the day summary. The
 /// page is titled with the child's name (the tab says "Ma"). Pull down to sync.
+///
+/// 4.2.1: the page has one light (`sfAura`), and it stands behind whatever matters most now: an SOS,
+/// then the first request, then a protection that is off or stopped, otherwise the child's day.
 struct TodayScreen: View {
     @Environment(AppModel.self) private var model
     @State private var answering: TimeRequest?
@@ -27,6 +30,7 @@ struct TodayScreen: View {
         // when motion is allowed; with Reduce Motion or Low Power Mode they cross-fade.
         let still = reduceMotion || MotionPolicy.shared.lowPower
         let change: Animation = still ? .easeInOut(duration: 0.15) : SfEase.arrive
+        let lit = lit(sos: sos != nil || !activeSosIncidents.isEmpty, request: request, state: s)
         ScrollView {
             VStack(spacing: Sf.gap) {
                 // 4.0: attention first — ONE SOS card (the signal's own map and the active
@@ -34,6 +38,7 @@ struct TodayScreen: View {
                 // protection, offline.
                 if sos != nil || !activeSosIncidents.isEmpty {
                     SosAttentionCard(signal: sos, incidents: activeSosIncidents, name: name)
+                        .sfAura(lit == .sos ? .blaze : nil)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 // 4.1.0 dispatcher demo: a dispatcher incident with no SOS 2.0 incident here gets
@@ -44,16 +49,18 @@ struct TodayScreen: View {
                 }
                 ForEach(openRequests) { req in
                     RequestCard(request: req, name: name) { answering = req }
+                        .sfAura(lit == .request && req.id == request?.id ? .dawn : nil)
                         .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                                    removal: .scale(scale: 0.92).combined(with: .opacity)))
                 }
-                ProtectionAlert(state: s, still: still)
+                ProtectionAlert(state: s, still: still, lit: lit == .protection)
                 if model.offline && !model.isDemo {
                     OfflineNotice(lastSyncAt: s.lastSyncAt, now: now)
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 if s.familyChildren >= 2 { SharedFamilyCard(children: s.familyChildren) }
-                DayCard(state: s, now: now).sfReveal(0)
+                DayCard(state: s, now: now, lit: lit == .day).sfReveal(0)
+                    .zIndex(lit == .day ? -1 : 0)
                 ChildPhoneAlerts(state: s, name: name, now: now).sfReveal(1)
                 ActivityCard(state: s, seenBefore: seenBefore, now: now).sfReveal(2)
             }
@@ -92,6 +99,17 @@ struct TodayScreen: View {
         }
         .onAppear { openFromNotification(model.openRequestId) }
         .sheet(item: $answering) { r in ApproveRequestSheet(request: r) }
+    }
+
+    private enum Lit { case sos, request, protection, day }
+
+    private func lit(sos: Bool, request: TimeRequest?, state: ParentState) -> Lit {
+        if sos { return .sos }
+        if request != nil { return .request }
+        switch protectionStatus(state) {
+        case .off, .stopped: return .protection
+        case .running, .unknown: return .day
+        }
     }
 
     private var dispatcherCards: [DispatcherBand] { DispatcherPresentation.standalone(in: model.state) }
@@ -145,7 +163,7 @@ private struct SosAttentionCard: View {
             HStack(spacing: 10) {
                 Image(systemName: "sos.circle.fill").font(.title2).foregroundStyle(SfPalette.paperSerious)
                     .symbolEffect(.bounce, options: .nonRepeating, value: signal?.atMillis ?? incidents.first?.incident.createdAt ?? 0)
-                Text(title).sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
+                Text(title).sfDisplay(25, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
                 Spacer(minLength: 0)
                 if let signal {
                     Text(Fmt.signalTime(signal.atMillis)).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.paperSerious)
@@ -166,20 +184,16 @@ private struct SosAttentionCard: View {
                     Button { model.focusSos(signal) } label: {
                         Label("Térképen", systemImage: "map").fontWeight(.semibold).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
                     // One red action per card: with an active incident it is the answer below.
-                    .tint(incidents.isEmpty ? SfPalette.paperSerious : SfPalette.paperInk)
+                    .buttonStyle(SfCapsuleStyle(kind: incidents.isEmpty ? .prominent(SfPalette.paperSerious) : .quiet))
                     if let url = directionsURL(loc) {
                         Link(destination: url) {
                             Label("Útvonal", systemImage: "arrow.triangle.turn.up.right.diamond")
                                 .fontWeight(.medium).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(SfPalette.paperInk)
+                        .buttonStyle(SfCapsuleStyle(kind: .quiet))
                     }
                 }
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
                 .padding(.top, 4)
             }
             if !incidents.isEmpty {
@@ -202,10 +216,7 @@ private struct SosAttentionCard: View {
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(SfPalette.paperSerious)
-                .controlSize(.large)
+                .buttonStyle(SfCapsuleStyle(kind: .prominent(SfPalette.paperSerious)))
                 .padding(.top, 4)
             }
         }
@@ -325,7 +336,7 @@ private struct RequestCard: View {
                             .foregroundStyle(SfPalette.paperSerious)
                             .frame(minWidth: 44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(name) szünetet kér").font(.headline).foregroundStyle(SfPalette.paperInk)
+                            Text("\(name) szünetet kér").sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
                             Text("A szünetnél kikapcsolódik a védelem.")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(SfPalette.paperSerious)
@@ -334,12 +345,12 @@ private struct RequestCard: View {
                         }
                     } else {
                         VStack(spacing: -2) {
-                            Text("+\(request.minutes)").sfNumeral(34, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
+                            Text("+\(request.minutes)").sfNumeral(42, relativeTo: .title1).foregroundStyle(SfPalette.terraButton)
                             Text("perc").font(.caption.weight(.semibold)).foregroundStyle(SfPalette.paperMuted)
                         }
                         .frame(minWidth: 56)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(name) több időt kér").font(.headline).foregroundStyle(SfPalette.paperInk)
+                            Text("\(name) több időt kér").sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
                             Text(meta).font(.subheadline).foregroundStyle(SfPalette.paperSec)
                         }
                     }
@@ -355,8 +366,7 @@ private struct RequestCard: View {
                     Haptics.tap()
                     model.answer(request.id, approve: false)
                 } label: { Text("Most nem").fontWeight(.medium).frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
-                    .tint(SfPalette.paperInk)
+                    .buttonStyle(SfCapsuleStyle(kind: .quiet))
                 Button {
                     Haptics.notify()
                     model.answer(request.id, approve: true)
@@ -364,11 +374,8 @@ private struct RequestCard: View {
                     Label(request.isProtectionPause ? "Kikapcsolom" : "Mehet", systemImage: "checkmark")
                         .fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
-                    .buttonStyle(.borderedProminent)
-                    .tint(request.isProtectionPause ? SfPalette.paperSerious : SfPalette.terraButton)
+                    .buttonStyle(SfCapsuleStyle(kind: .prominent(request.isProtectionPause ? SfPalette.paperSerious : SfPalette.terraButton)))
             }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
         }
         .sfPaper()
     }
@@ -399,6 +406,7 @@ private struct ProtectionAlert: View {
     @Environment(AppModel.self) private var model
     let state: ParentState
     var still = false
+    var lit = false
 
     var body: some View {
         switch protectionStatus(state) {
@@ -419,13 +427,15 @@ private struct ProtectionAlert: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(SfPalette.attention).font(.title3)
-                Text(title).sfDisplay(21, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                Text(title).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
             }
             Text(text).font(.subheadline).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
             PrimaryButton(title: action, action: run).padding(.top, 2)
         }
         .sfCard()
+        .sfAura(lit ? .ash : nil)
         .sfReveal(0)
+        .zIndex(lit ? -1 : 0)
         // 1.6.0: off -> stopped -> running swaps in place (the parent's `.animation` drives it).
         .transition(still ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                    removal: .scale(scale: 0.95).combined(with: .opacity)))
@@ -512,12 +522,16 @@ private struct ChildPhoneAlerts: View {
     }
 }
 
-/// The child's day on one sand card, read top to bottom in one glance: the phone's state in a word,
+/// The child's day on one glass card, read top to bottom in one glance: the phone's state in a word,
 /// the time left in the ring (the one hero number), what it is out of, and the three quick actions.
 /// A number this phone does not know is a dash, never 0.
 private struct DayCard: View {
     let state: ParentState
     let now: Int64
+    /// The page's light stands here: nothing more urgent is on the page.
+    var lit = true
+    /// Grows with every quick action: one wave of light leaves the card, like the envelope does.
+    @State private var sent = 0
 
     /// Today's minutes were reported, and the child's phone can measure them.
     private var known: Bool {
@@ -537,16 +551,16 @@ private struct DayCard: View {
                 Spacer(minLength: 4)
                 phone
             }
-            TimeRing(progress: known && limit > 0 ? Double(used) / Double(limit) : 0, size: 204) {
+            TimeRing(progress: known && limit > 0 ? Double(used) / Double(limit) : 0, size: 232) {
                 VStack(spacing: 2) {
                     if known {
                         CountUpText(value: left ?? used, format: Self.figure)
-                            .sfNumeral(64, relativeTo: .largeTitle)
-                            .foregroundStyle(left == 0 ? SfPalette.paperSerious : SfPalette.paperInk)
+                            .sfNumeral(78, relativeTo: .largeTitle)
+                            .foregroundStyle(left == 0 ? SfPalette.negative : SfPalette.figure)
                     } else {
-                        Text("–").sfNumeral(64, relativeTo: .largeTitle).foregroundStyle(SfPalette.paperMuted)
+                        Text("–").sfNumeral(78, relativeTo: .largeTitle).foregroundStyle(SfPalette.muted)
                     }
-                    Text(unit(left: left, used: used)).font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.paperSec)
+                    Text(unit(left: left, used: used)).font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
                 }
                 // The ring has a fixed size; its figure stops growing where it would hit the arc.
                 // The line under it repeats the meaning in words at every text size.
@@ -556,22 +570,29 @@ private struct DayCard: View {
             .accessibilityLabel(spoken(left: left, used: used))
             VStack(spacing: 8) {
                 Text(caption(used: used, limit: limit))
-                    .font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                    .font(.subheadline).foregroundStyle(SfPalette.ink2)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if let mode = modeLine {
                     Label(mode.text, systemImage: mode.symbol)
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(SfPalette.terraButton)
+                        .foregroundStyle(SfPalette.amber)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(SfPalette.terra.opacity(0.14), in: Capsule())
+                        .background(SfPalette.amber.opacity(0.14), in: Capsule())
                 }
             }
-            QuickActions(state: state, now: now)
+            QuickActions(state: state, now: now, sent: $sent)
         }
         .frame(maxWidth: .infinity)
-        .sfPaper(padding: 16)
-        .sfSheenOnce(delay: 1.2, strength: 0.45)
+        .sfCard(padding: 16)
+        .sfAura(lit ? mood : nil, wave: sent)
+    }
+
+    /// What the light says about the day: ember while the protection runs, dusk while a pause,
+    /// bedtime or school time holds or the time is up, ash without a fresh report.
+    private var mood: AuraMood {
+        if protectionStatus(state) != .running || state.child.isStale(now: now) || !known { return .ash }
+        return modeLine != nil || LimitPolicy.minutesLeft(state, now: now) == 0 ? .dusk : .ember
     }
 
     /// Battery and last report, quietly in the corner.
@@ -582,7 +603,7 @@ private struct DayCard: View {
                     Image(systemName: state.child.charging == true ? "battery.100percent.bolt" : state.child.batteryLow ? "battery.25percent" : "battery.75percent")
                     Text("\(b)%")
                 }
-                .foregroundStyle(state.child.batteryLow ? SfPalette.paperSerious : SfPalette.paperSec)
+                .foregroundStyle(state.child.batteryLow ? SfPalette.negative : SfPalette.ink2)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Akku: \(b) százalék\(state.child.charging == true ? ", tölt" : "")")
             }
@@ -592,19 +613,19 @@ private struct DayCard: View {
             }
         }
         .font(.footnote)
-        .foregroundStyle(SfPalette.paperSec)
+        .foregroundStyle(SfPalette.ink2)
         .lineLimit(1)
     }
 
     /// The state in a word. "Fut" only when a recent report says so.
     private var status: (text: String, symbol: String, color: Color) {
-        if state.child.lastSeenAt == 0 { return ("Még nem jelentkezett", "hourglass", SfPalette.paperMuted) }
+        if state.child.lastSeenAt == 0 { return ("Még nem jelentkezett", "hourglass", SfPalette.muted) }
         switch protectionStatus(state) {
-        case .off: return ("Védelem kikapcsolva", "xmark.shield.fill", SfPalette.paperSerious)
-        case .stopped: return ("A védelem leállt", "exclamationmark.shield.fill", SfPalette.paperSerious)
-        case _ where state.child.isStale(now: now): return ("Régóta nem jelentkezett", "wifi.slash", SfPalette.paperAttention)
-        case .unknown: return ("Védelem: nincs adat", "questionmark.circle", SfPalette.paperMuted)
-        case .running: return ("Védelem fut", "checkmark.shield.fill", SfPalette.paperOk)
+        case .off: return ("Védelem kikapcsolva", "xmark.shield.fill", SfPalette.negative)
+        case .stopped: return ("A védelem leállt", "exclamationmark.shield.fill", SfPalette.negative)
+        case _ where state.child.isStale(now: now): return ("Régóta nem jelentkezett", "wifi.slash", SfPalette.attention)
+        case .unknown: return ("Védelem: nincs adat", "questionmark.circle", SfPalette.muted)
+        case .running: return ("Védelem fut", "checkmark.shield.fill", SfPalette.positive)
         }
     }
 
@@ -640,12 +661,13 @@ private struct DayCard: View {
 }
 
 /// +15 perc, Szünet (a menu of durations), Alvásidő, at the foot of the day card. Not glass: they
-/// are content on paper. At the accessibility text sizes they stack as full-width rows.
+/// are content. At the accessibility text sizes they stack as full-width rows.
 private struct QuickActions: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dts
     let state: ParentState
     let now: Int64
+    @Binding var sent: Int
     @State private var taps: [String: Int] = [:]
 
     var body: some View {
@@ -655,18 +677,20 @@ private struct QuickActions: View {
             Button {
                 Haptics.notify()
                 taps["plus", default: 0] += 1
+                sent += 1
                 model.quick(.plus15)
             } label: { tile("plus", "+15 perc", active: false, key: "plus") }
 
             if paused {
                 Button {
                     Haptics.notify()
+                    sent += 1
                     model.quick(.pauseEnd)
                 } label: { tile("play.fill", "Szünet vége", active: true, key: "pause") }
             } else {
                 Menu {
                     ForEach(pauseOptions, id: \.0) { option in
-                        Button(option.0) { Haptics.notify(); taps["pause", default: 0] += 1; model.quick(.pauseNow, minutes: option.1) }
+                        Button(option.0) { Haptics.notify(); taps["pause", default: 0] += 1; sent += 1; model.quick(.pauseNow, minutes: option.1) }
                     }
                 } label: { tile("pause.fill", "Szünet", active: false, key: "pause") }
                     .menuStyle(.button)
@@ -676,6 +700,7 @@ private struct QuickActions: View {
             Button {
                 Haptics.notify()
                 taps["bed", default: 0] += 1
+                sent += 1
                 model.quick(bedtime ? .bedtimeEnd : .bedtimeNow)
             } label: { tile(bedtime ? "sun.max.fill" : "moon.fill", bedtime ? "Alvásidő vége" : "Alvásidő", active: bedtime, key: "bed") }
         }
@@ -691,13 +716,13 @@ private struct QuickActions: View {
     }
 
     private func tile(_ symbol: String, _ label: String, active: Bool, key: String) -> some View {
-        SfPaperTile(active: active) {
+        SfTile(active: active) {
             Image(systemName: symbol).font(.title3.weight(.semibold))
-                .foregroundStyle(active ? SfPalette.onTerra : SfPalette.terraButton)
+                .foregroundStyle(active ? SfPalette.onTerra : SfPalette.amber)
                 .symbolEffect(.bounce, options: .nonRepeating, value: active)
                 .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: taps[key, default: 0])
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 26, height: 24)
+                .frame(width: dts.isAccessibilitySize ? nil : 26, height: dts.isAccessibilitySize ? nil : 24)
             Text(label).font(dts.isAccessibilitySize ? .body.weight(.semibold) : .footnote.weight(.semibold))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -718,7 +743,7 @@ private struct ActivityCard: View {
                 Spacer()
                 if !state.signals.isEmpty {
                     NavigationLink(value: Route.signals) {
-                        Text("Összes (\(state.signals.count))").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.terra)
+                        Text("Összes (\(state.signals.count))").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.amber)
                     }
                 }
             }
@@ -824,7 +849,7 @@ struct SignalGuideSheet: View {
                 Section(SignalGuide.stepsTitle) {
                     ForEach(Array(guide.steps.enumerated()), id: \.offset) { pair in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(pair.offset + 1).").font(.body.weight(.semibold)).foregroundStyle(SfPalette.terra)
+                            Text("\(pair.offset + 1).").font(.body.weight(.semibold)).foregroundStyle(SfPalette.amber)
                             Text(pair.element).foregroundStyle(SfPalette.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)
@@ -840,7 +865,7 @@ struct SignalGuideSheet: View {
                 }
                 .sfRows()
             }
-            .sfPageBackground(branch: false)
+            .sfPageBackground(quiet: true)
             .navigationTitle(Labels.signal(signal.category))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -876,7 +901,7 @@ struct SignalsScreen: View {
             }
             .sfRows()
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Jelzések")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -1011,7 +1036,7 @@ struct ApproveRequestSheet: View {
                                 granted = max(granted - TimeRequest.stepMinutes, TimeRequest.minMinutes)
                             }
                             VStack(spacing: 0) {
-                                Text("+\(granted)").sfNumeral(72, relativeTo: .largeTitle).foregroundStyle(SfPalette.ink)
+                                Text("+\(granted)").sfNumeral(88, relativeTo: .largeTitle).foregroundStyle(SfPalette.figure)
                                     .contentTransition(.numericText(value: Double(granted)))
                                     .monospacedDigit()
                                 Text("perc ma").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)

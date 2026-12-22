@@ -5,16 +5,14 @@ import SwiftUI
 // Small SafeFrame pieces on top of the native controls. Lists, toggles, pickers, steppers, date
 // pickers, sheets, alerts, menus and the tab bar are the system's own.
 
-/// Section header: the site's short terracotta rule before a quiet label (mixed case, as iOS).
+/// Section header: the site's card heading (Inter, tight, mixed case).
 struct SfHeader: View {
     let text: String
+    @Environment(\.sfInk) private var ink
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Capsule().fill(SfPalette.terra).frame(width: 14, height: 2).accessibilityHidden(true)
-            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink2)
-        }
+        Text(text).sfDisplay(20, weight: 620, relativeTo: .title3, tracking: -0.03).foregroundStyle(ink.primary)
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
     }
@@ -101,42 +99,79 @@ extension EnvironmentValues {
     }
 }
 
-/// The one primary action of a screen: terracotta, full width. Glass prominent in a bar, bordered
-/// prominent in the content.
+/// The site's buttons (`.btn--terra`, `.btn--glass`): a capsule, lit along its upper edge. Prominent
+/// carries its colour and a warm glow under it; quiet is dark glass, or a faint well on paper.
+struct SfCapsuleStyle: ButtonStyle {
+    enum Kind { case prominent(Color), quiet }
+    var kind: Kind = .prominent(SfPalette.terraButton)
+    var minHeight: CGFloat = 52
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.sfInk) private var ink
+
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label
+            .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            .frame(minHeight: minHeight)
+        Group {
+            switch kind {
+            case .prominent(let tint):
+                label
+                    .foregroundStyle(enabled ? SfPalette.onTerra : ink.muted)
+                    .background {
+                        if enabled {
+                            Capsule().fill(tint)
+                                .overlay {
+                                    Capsule().strokeBorder(LinearGradient(colors: [Color(hex: 0xFFE2B8, alpha: 0.55), .clear],
+                                                                          startPoint: .top, endPoint: .center), lineWidth: 1)
+                                }
+                                .shadow(color: SfPalette.glow.opacity(ink.isPaper ? 0.30 : 0.42), radius: 16, y: 7)
+                        } else {
+                            Capsule().fill(ink.primary.opacity(0.10))
+                        }
+                    }
+            case .quiet:
+                label
+                    .foregroundStyle(configuration.role == .destructive ? ink.serious : ink.primary)
+                    .background { Capsule().fill(ink.isPaper ? ink.primary.opacity(0.09) : SfPalette.raised) }
+                    .sfRim(Capsule(), strength: ink.isPaper ? 0 : 1)
+                    .opacity(enabled ? 1 : 0.45)
+            }
+        }
+        .contentShape(Capsule())
+        .brightness(configuration.isPressed ? -0.06 : 0)
+        .scaleEffect(configuration.isPressed ? 0.975 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// The one primary action of a screen: terracotta, full width, the same in a bar and in the content.
 struct PrimaryButton: View {
     let title: String
     var symbol: String?
     var enabled = true
     var tint: Color = SfPalette.terraButton
     let action: () -> Void
-    @Environment(\.sfButtonSurface) private var surface
 
     var body: some View {
-        let button = Button {
+        Button {
             Haptics.tap()
             action()
         } label: {
             Label {
-                Text(title).fontWeight(.semibold)
+                Text(title)
             } icon: {
                 if let symbol { Image(systemName: symbol) }
             }
             .frame(maxWidth: .infinity)
         }
-        .tint(tint)
-        .controlSize(.large)
+        .buttonStyle(SfCapsuleStyle(kind: .prominent(tint)))
         .disabled(!enabled)
-        if surface == .bar {
-            button.buttonStyle(.glassProminent)
-                .shadow(color: enabled ? tint.opacity(0.40) : .clear, radius: 16, y: 6)
-        } else {
-            button.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .shadow(color: enabled ? tint.opacity(0.35) : .clear, radius: 12, y: 5)
-        }
     }
 }
 
-/// A secondary full-width button: glass in a bar, bordered in the content.
+/// A secondary full-width button: Liquid Glass in a bar, the site's dark glass in the content.
 struct SecondaryButton: View {
     let title: String
     var symbol: String?
@@ -156,11 +191,10 @@ struct SecondaryButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .controlSize(.large)
         if surface == .bar {
-            button.buttonStyle(.glass).tint(role == .destructive ? SfPalette.negative : SfPalette.ink)
+            button.controlSize(.large).buttonStyle(.glass).tint(role == .destructive ? SfPalette.negative : SfPalette.ink)
         } else {
-            button.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(role == .destructive ? SfPalette.negative : SfPalette.ink)
+            button.buttonStyle(SfCapsuleStyle(kind: .quiet))
         }
     }
 }
@@ -204,9 +238,8 @@ func severityColor(_ s: Severity, _ ink: SfInk = .forest) -> Color {
     switch s { case .high: ink.serious; case .medium: ink.attention; case .low: ink.ok }
 }
 
-/// The day ring (site `.kid__ring`): twelve faint ticks, a soft track, the used time as a terracotta
-/// arc with a lamp at its head. Sweeps from zero once (1.2 s); later changes glide. Amber in the last
-/// tenth, red at the limit.
+/// The day dial (the site's "Napi keret" tile): 120 ticks around, the used time as an ember arc with
+/// its own glow. Sweeps from zero once (1.3 s); later changes glide. Red at the limit.
 struct TimeRing<Content: View>: View {
     let progress: Double
     let size: CGFloat
@@ -218,31 +251,29 @@ struct TimeRing<Content: View>: View {
 
     var body: some View {
         let target = min(max(progress, 0), 1)
-        let arc: Color = progress >= 1 ? ink.serious : target >= 0.9 ? ink.attention : SfPalette.terra
-        // 2.0: the arc deepens from a warm sand tail to its colour at the head, and the lamp glows.
-        let tail: Color = progress >= 1 ? arc.opacity(0.55) : SfPalette.sandLight
-        let line = size * 0.075
-        let radius = size / 2 - size * 0.08
+        let line = size * 0.085
+        let inset = line * 0.62
+        // One of 120 steps around the circle: 0.35 tick, 0.65 gap (site `.dial__t`).
+        let step = (size - inset * 2) * .pi / 120
+        let arc = progress >= 1 ? [Color(hex: 0xFFB59A), SfPalette.negative, Color(hex: 0xB3301C)]
+                                : [Color(hex: 0xFFE2B8), SfPalette.ember, SfPalette.emberDeep]
+        let gradient = AngularGradient(gradient: Gradient(colors: arc), center: .center,
+                                       startAngle: .degrees(0), endAngle: .degrees(max(360 * shown, 1)))
         ZStack {
-            ForEach(0..<12, id: \.self) { i in
-                Capsule().fill(ink.primary.opacity(i % 3 == 0 ? 0.30 : 0.14)).frame(width: 1.5, height: size * 0.035)
-                    .offset(y: -size / 2 + size * 0.018).rotationEffect(.degrees(Double(i) * 30))
+            ZStack {
+                Circle().trim(from: shown, to: 1)
+                    .stroke(ink.primary.opacity(0.30), style: StrokeStyle(lineWidth: line * 0.85, lineCap: .butt, dash: [step * 0.35, step * 0.65]))
+                    .padding(inset)
+                Circle().trim(from: 0, to: shown)
+                    .stroke(gradient, style: StrokeStyle(lineWidth: line * 1.7, lineCap: .butt))
+                    .padding(inset)
+                    .blur(radius: line)
+                    .opacity(0.55)
+                Circle().trim(from: 0, to: shown)
+                    .stroke(gradient, style: StrokeStyle(lineWidth: line, lineCap: .butt))
+                    .padding(inset)
             }
-            Circle().stroke(ink.track, lineWidth: line).padding(size * 0.08)
-            Circle().trim(from: 0, to: shown)
-                .stroke(AngularGradient(gradient: Gradient(colors: [tail, arc]), center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(max(360 * shown, 1))),
-                        style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(size * 0.08)
-                .shadow(color: arc.opacity(ink.isPaper ? 0.30 : 0.45), radius: line * 0.8)
-            if shown > 0.02 {
-                Circle().fill(Color.white).frame(width: line * 0.5, height: line * 0.5)
-                    .shadow(color: SfPalette.sandLight, radius: line * 0.5)
-                    .shadow(color: arc.opacity(0.8), radius: line)
-                    .offset(y: -radius)
-                    .rotationEffect(.degrees(360 * shown))
-            }
+            .rotationEffect(.degrees(-90))
             content
         }
         .frame(width: size, height: size)
@@ -260,7 +291,7 @@ struct TimeRing<Content: View>: View {
     }
 }
 
-/// Seven days as bars (Swift Charts): today terracotta, a day over its limit red, the limit a tick.
+/// Seven days as bars (Swift Charts): today ember, a day over its limit red, the limit a tick.
 /// The bars grow once, one after another.
 struct WeekChart: View {
     let week: [Int]
@@ -282,9 +313,7 @@ struct WeekChart: View {
         let still = reduce || MotionPolicy.shared.lowPower
         Chart(days) { d in
             BarMark(x: .value("Nap", d.label), y: .value("Perc", still || grown ? d.minutes : 0), width: .ratio(0.5))
-                .foregroundStyle(LinearGradient(colors: [color(d, last: d.id == days.count - 1),
-                                                         color(d, last: d.id == days.count - 1).opacity(0.45)],
-                                                startPoint: .top, endPoint: .bottom))
+                .foregroundStyle(LinearGradient(colors: colors(d, last: d.id == days.count - 1), startPoint: .top, endPoint: .bottom))
                 .clipShape(Capsule())
             if d.limit > 0 {
                 PointMark(x: .value("Nap", d.label), y: .value("Keret", d.limit))
@@ -310,9 +339,9 @@ struct WeekChart: View {
         }
     }
 
-    private func color(_ d: Day, last: Bool) -> Color {
-        if d.limit > 0 && d.minutes > d.limit { return SfPalette.negative }
-        return last ? SfPalette.terra : SfPalette.sage
+    private func colors(_ d: Day, last: Bool) -> [Color] {
+        if d.limit > 0 && d.minutes > d.limit { return [SfPalette.negative, SfPalette.negative.opacity(0.4)] }
+        return last ? [Color(hex: 0xFFE2B8), SfPalette.ember, SfPalette.emberDeep] : [SfPalette.sageLight.opacity(0.75), SfPalette.sage.opacity(0.35)]
     }
 }
 
@@ -369,28 +398,31 @@ struct AdaptiveStack<Content: View>: View {
     }
 }
 
-/// An action tile on sand paper (Ma: +15 perc, Szünet, Alvásidő): a faint well, terracotta while the
-/// state it switches is on. Icon over label; side by side at the accessibility text sizes.
-struct SfPaperTile<Label: View>: View {
+/// An action tile (Ma: +15 perc, Szünet, Alvásidő; the four SOS answers): glass on the night, a faint
+/// well on paper, ember while the state it switches is on. Icon over label; side by side at the
+/// accessibility text sizes. `SfTile.icon` is the icon's colour on that ground.
+struct SfTile<Label: View>: View {
     var active = false
     @ViewBuilder var label: Label
     @Environment(\.dynamicTypeSize) private var dts
+    @Environment(\.sfInk) private var ink
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let layout = dts.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
         layout { label }
-            .foregroundStyle(active ? SfPalette.onTerra : SfPalette.paperInk)
-            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 68)
+            .foregroundStyle(active ? SfPalette.onTerra : ink.primary)
+            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 72)
             .padding(.horizontal, 6)
             .background {
                 if active {
-                    shape.fill(LinearGradient(colors: [SfPalette.terra, SfPalette.terraButton], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: SfPalette.terra.opacity(0.35), radius: 10, y: 4)
+                    shape.fill(LinearGradient(colors: [SfPalette.terraButton, Color(hex: 0x934731)], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: SfPalette.glow.opacity(0.35), radius: 12, y: 5)
                 } else {
-                    shape.fill(SfPalette.paperInk.opacity(0.07))
+                    shape.fill(ink.primary.opacity(0.08))
                 }
             }
+            .sfRim(shape, strength: active ? 1.6 : ink.isPaper ? 0 : 1)
             .contentShape(shape)
     }
 }
@@ -405,7 +437,7 @@ struct SfPressStyle: ButtonStyle {
     }
 }
 
-/// A selectable chip (quick limits): a native bordered capsule, sand with a check when selected.
+/// A selectable chip (quick limits), the site's segment: the chosen one off-white with dark text.
 struct Chip: View {
     let title: String
     let selected: Bool
@@ -416,14 +448,14 @@ struct Chip: View {
             Haptics.selection()
             action()
         } label: {
-            HStack(spacing: 4) {
-                if selected { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-            }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(selected ? SfPalette.forest : SfPalette.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 38)
+                .background(selected ? SfPalette.ink : SfPalette.ink.opacity(0.12), in: Capsule())
+                .contentShape(Capsule())
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .tint(selected ? SfPalette.sand : SfPalette.ink2)
+        .buttonStyle(SfPressStyle())
         .animation(SfEase.spring, value: selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -449,7 +481,7 @@ struct ProtectionPreview: View {
                         GeometryReader { g in
                             ZStack {
                                 SfPalette.plate
-                                Image(systemName: "checkmark.shield.fill").font(.system(size: 13)).foregroundStyle(SfPalette.sand)
+                                ShieldShape().fill(SfPalette.ink).frame(width: 15, height: 17)
                             }
                             .frame(width: g.size.width)
                             .offset(x: still || swept ? 0 : -g.size.width - 4)
@@ -462,8 +494,8 @@ struct ProtectionPreview: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
         .frame(width: width)
-        .background(SfPalette.deep, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(SfPalette.ink.opacity(0.16), lineWidth: 1) }
+        .background(SfPalette.night, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .sfRim(RoundedRectangle(cornerRadius: 24, style: .continuous), strength: 1.6)
         .onAppear {
             guard !still, !swept else { return }
             withAnimation(SfEase.outExpo(1.0).delay(0.5)) { swept = true }

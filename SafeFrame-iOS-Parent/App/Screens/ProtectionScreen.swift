@@ -128,38 +128,40 @@ private struct ProtectionHero: View {
         let p = state.protection
         let running = p.enabled && state.childProtectionRunning == true
         let (title, color): (String, Color) = {
-            if !p.enabled { return ("Ki van kapcsolva", SfPalette.paperMuted) }
+            if !p.enabled { return ("Ki van kapcsolva", SfPalette.muted) }
             switch state.childProtectionRunning {
-            case true?: return ("Fut", SfPalette.paperOk)
-            case false?: return ("Engedélyre vár", SfPalette.paperAttention)
-            case nil: return ("Még nincs válasz", SfPalette.paperMuted)
+            case true?: return ("Fut", SfPalette.positive)
+            case false?: return ("Engedélyre vár", SfPalette.attention)
+            case nil: return ("Még nincs válasz", SfPalette.muted)
             }
         }()
         AdaptiveStack(spacing: 18) {
+            // A list row clips to its card, so here the light stands around the phone inside it.
             ProtectionPreview(width: 112, covered: p.enabled)
+                .sfAura(running ? .ember : .ash, radius: 24, spread: 34)
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(name) telefonján").font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                Text("\(name) telefonján").font(.subheadline).foregroundStyle(SfPalette.ink2)
                 HStack(spacing: 8) {
                     StatusDot(color: color, size: 10)
-                    Text(title).sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.paperInk)
+                    Text(title).sfDisplay(32, relativeTo: .title1).foregroundStyle(SfPalette.ink)
                         .contentTransition(.opacity)
                 }
                 Text(!p.enabled ? "Kapcsold be, és válaszd ki, mely appokat és milyen gyakran nézze."
                      : running ? "A modell a telefonon fut. Kép soha nem hagyja el a telefont."
                      : state.childProtectionRunning == false ? "\(name) telefonján egyszer engedélyezni kell a képernyő elemzését."
                      : "Amint a gyerek telefonja jelentkezik, itt látszik, hogy fut-e.")
-                    .font(.footnote).foregroundStyle(SfPalette.paperSec)
+                    .font(.footnote).foregroundStyle(SfPalette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                 if p.enabled && state.childUsageAccess == false {
                     Text("Nincs használati hozzáférés, ezért a kiválasztott appok helyett mindet nézi.")
-                        .font(.footnote.weight(.medium)).foregroundStyle(SfPalette.paperAttention)
+                        .font(.footnote.weight(.medium)).foregroundStyle(SfPalette.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
         }
-        .sfPaper(padding: 16)
-        .sfSheenOnce(delay: 1.4, strength: 0.4)
+        .sfCard(padding: 20)
+        .clipShape(RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -233,7 +235,7 @@ struct AppPickerList: View {
             }
             .sfRows()
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle(title)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Keresés az appok között")
         .toolbar {

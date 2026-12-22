@@ -130,7 +130,7 @@ struct DaySummaryScreen: View {
                 }
             }
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Mai összefoglaló")
         .navigationSubtitle(Fmt.todayLabel(now))
         .navigationBarTitleDisplayMode(.large)

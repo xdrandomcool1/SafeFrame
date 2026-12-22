@@ -63,7 +63,7 @@ struct AccountScreen: View {
                 .disabled(busy)
             }
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("Fiók és mentés")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Visszaállító kód", isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) {
@@ -165,7 +165,7 @@ struct RestoreView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .background { ForestBackground() }
+            .background { NightBackground() }
             .navigationTitle("Visszaállítás")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

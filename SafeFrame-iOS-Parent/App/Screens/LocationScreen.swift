@@ -43,7 +43,7 @@ struct LocationScreen: View {
                 }
                 .foregroundStyle(SfPalette.ink2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { ForestBackground() }
+                .background { NightBackground() }
             }
         }
         .navigationTitle("Térkép")
@@ -84,7 +84,7 @@ struct LocationScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(shape)
-        .glassEffect(.regular.tint(SfPalette.deep.opacity(0.55)), in: shape)
+        .glassEffect(.regular.tint(SfPalette.page.opacity(0.62)), in: shape)
     }
 
     private func panelContent(_ loc: ChildLocation, state: ParentState, focus: SosFocus?, now: Int64) -> some View {
@@ -107,14 +107,15 @@ struct LocationScreen: View {
             }
             HStack(spacing: 14) {
                 Image(systemName: motionSymbol(loc.motion))
-                    .font(.title2.weight(.semibold)).foregroundStyle(SfPalette.paperInk)
-                    .frame(width: 48, height: 48)
-                    .background(LinearGradient(colors: [SfPalette.sand2, SfPalette.sand], startPoint: .top, endPoint: .bottom), in: Circle())
+                    .font(.title2.weight(.semibold)).foregroundStyle(SfPalette.amber)
+                    .frame(width: 50, height: 50)
+                    .background(SfPalette.page.opacity(0.55), in: Circle())
+                    .sfRim(Circle(), strength: 1.4)
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(headline(loc, state: state, focused: focus != nil))
-                        .sfDisplay(22, relativeTo: .title2).foregroundStyle(SfPalette.ink)
+                        .sfDisplay(25, relativeTo: .title2).foregroundStyle(SfPalette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("\(motionText(loc)) · \(Fmt.relative(loc.atMillis, now: now)) · ±\(Int(loc.accuracy.rounded())) m")
                         .font(.subheadline).foregroundStyle(stale ? SfPalette.attention : SfPalette.ink2)
@@ -144,19 +145,15 @@ struct LocationScreen: View {
                         Label("Útvonal", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                             .fontWeight(.semibold).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SfPalette.terraButton)
+                    .buttonStyle(SfCapsuleStyle())
                     .accessibilityHint(focus != nil ? "Apple Maps útvonal az SOS helyszínére" : "Apple Maps útvonal a gyerek legutóbbi helyére")
                 }
                 Button { showPlaces = true } label: {
                     Label("Helyek", systemImage: "mappin.and.ellipse").fontWeight(.medium).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .tint(SfPalette.ink)
+                .buttonStyle(SfCapsuleStyle(kind: .quiet))
                 .accessibilityHint("Mentett helyek, értesítés érkezéskor és induláskor")
             }
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
         }
     }
 
@@ -319,7 +316,7 @@ private struct PlacesSheet: View {
                 }
                 .sfRows()
             }
-            .sfPageBackground(branch: false)
+            .sfPageBackground(quiet: true)
             .navigationTitle("Helyek")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Kész") { dismiss() } } }

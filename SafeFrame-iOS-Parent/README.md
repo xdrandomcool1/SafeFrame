@@ -101,27 +101,25 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   (time request after 20 s, a bullying signal after 50 s, a walk from school to home on the map),
   and has buttons for "Időkérés" and "SOS". No network or second phone needed.
 
-## Design (1.4.0, premium surfaces 1.7.1)
+## Design (1.4.0, the website's aura since 4.2.1)
 
-Native iOS structure in the forest style of the website and the Android 2.16+ app
-(docs/DESIGN_SYSTEM.md "iOS parent app", docs/changelogs/ios-parent/v1.4.0.md): the system tab bar,
+Native iOS structure in the website's look (docs/DESIGN_SYSTEM.md "The aura in the iPhone app",
+docs/changelogs/ios-parent/v4.2.1.md): the system tab bar,
 navigation stacks with large titles, inset lists, sheets, menus, pickers and toggles, which adopt
-Liquid Glass by themselves; near-black forest page with the olive-branch shadow and grain, sand
-paper cards for the light moments (time request, SOS, the child's day), one terracotta primary
-action, the sandstone arch on the welcome screen. Inter (variable, weight and optical size set
+Liquid Glass by themselves; near-black page with grain, dark glass cards with a warm rim, one light
+per page around what matters now, paper cards for what waits for an answer (time request, SOS), one
+terracotta primary action, the eclipse on the welcome screens. Inter (variable, weight and optical size set
 through font axes, Dynamic Type via `UIFontMetrics`), Anton for figures and the wordmark,
 JetBrains Mono for codes (all OFL, licences in `Resources/Fonts`). Icons are SF Symbols.
 
-Motion is one-shot only (`App/Design/AnimationsAndMotion.swift`): staggered reveals, the ring sweep, minute
-count-up, growing week bars, the arch rising, a scroll settle, numeric and symbol transitions, one
+Motion is one-shot only (`App/Design/AnimationsAndMotion.swift`): staggered reveals, the light coming up,
+the dial's sweep, minute count-up, growing week bars, a scroll settle, numeric and symbol transitions, one
 shake on a wrong PIN, a success mark after pairing. Since 1.7.1 (docs/changelogs/ios-parent/v1.7.1.md)
-cards are lit from above with a light-catching rim and a soft shadow (`SfCardFill`), reveals also
-come into focus, one band of light crosses the day card, the protection card and the wordmark once
-(`sfSheenOnce`), quick-action glyphs bounce on tap, and "Mai összefoglaló" / "Jelzések" open with the
+reveals also come into focus, one band of light crosses the wordmark once (`sfSheenOnce`), quick-action glyphs bounce on tap, and "Mai összefoglaló" / "Jelzések" open with the
 system zoom transition from their cards. Nothing loops. Reduce Motion or Low Power Mode
 show final states. Glass buttons sit only in bars that float over the content (the welcome
-actions, the agreement bar) and on the lock keypad; in the content, on sheets and on sand cards the
-same buttons are bordered (`sfButtonSurface`). At the accessibility text sizes side-by-side layouts
+actions, the agreement bar) and on the lock keypad; in the content, on sheets and on paper cards
+secondary buttons use the site's own dark glass (`sfButtonSurface`, `SfCapsuleStyle`). At the accessibility text sizes side-by-side layouts
 stack (`AdaptiveStack`).
 
 ## Layout
@@ -131,7 +129,7 @@ SafeFrame-iOS-Parent/
 ├── project.yml                 XcodeGen spec (no .xcodeproj committed)
 ├── App/                        SwiftUI app: AppModel, services (Keychain, relay, PIN, notifications), views
 ├── Resources/Assets.xcassets   app icon, accent colour (SF Symbols for everything else)
-├── Resources/Fonts, Images     Inter, Anton, JetBrains Mono (+ OFL texts); grain, branch, arch
+├── Resources/Fonts, Images     Inter, Anton, JetBrains Mono (+ OFL texts); film grain
 ├── xtool/                      alternative Linux/WSL build with xtool (unsigned IPA, see build.sh)
 └── SafeFrameParentKit/         Swift package, no UI — builds and tests on Linux too
     ├── Sources/…/Crypto        WireCrypto (X25519, Ed25519, ChaCha20-Poly1305, HKDF), PIN record (PBKDF2)
@@ -161,7 +159,8 @@ cd SafeFrame-iOS-Parent && xcodegen generate
 # your own iPhone (free Apple ID team, Wi-Fi or USB; max 3 apps, signature valid 7 days)
 xcodebuild -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \
   -destination 'id=<iPhone UDID>' -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM=FSWN7FX62N CODE_SIGN_STYLE=Automatic build
+  DEVELOPMENT_TEAM=FSWN7FX62N CODE_SIGN_STYLE=Automatic CODE_SIGN_ENTITLEMENTS= build
+  # empty entitlements: the free team refuses the App Group (the widgets then say "Nyisd meg az appot")
 xcrun devicectl device install app --device <iPhone UDID> <DerivedData>/Build/Products/Release-iphoneos/SafeFrameParent.app
 # unsigned release IPA
 xcodebuild archive -project SafeFrameParent.xcodeproj -scheme SafeFrameParent -configuration Release \

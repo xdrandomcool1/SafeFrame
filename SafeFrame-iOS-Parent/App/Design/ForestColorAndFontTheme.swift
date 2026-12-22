@@ -2,16 +2,17 @@ import CoreText
 import SwiftUI
 import UIKit
 
-// SafeFrame forest design system on iOS (1.4.0).
+// SafeFrame design system on iOS (1.4.0; since 4.2.1 the website's aura look).
 //
-// The palette is the website's and the Android app's (docs/DESIGN_SYSTEM.md,
-// SafeFrame-Backend/web/static/site.css): near-black forest green, off-white ink, sand "paper" for the
-// light moments, sage for "on", one terracotta accent. The structure is iOS: native tab bar,
-// navigation stacks with large titles, inset grouped lists, system controls and sheets, so Liquid
-// Glass, Dynamic Type, VoiceOver and the back swipe all come from the system.
+// The palette is the website's (docs/DESIGN_SYSTEM.md, SafeFrame-Backend/web/static/site.css): night,
+// off-white ink, dark glass cards with a warm rim, paper for the moments that need an answer, amber
+// and ember for light and figures, sage for "on", one terracotta action. The light itself is
+// `AuraLight`. The structure is iOS: native tab bar, navigation stacks with large titles, inset
+// grouped lists, system controls and sheets, so Liquid Glass, Dynamic Type, VoiceOver and the back
+// swipe all come from the system.
 //
 // Type: SF Pro (the system font) for everything a list or control shows, so it follows Dynamic Type
-// and reads like iOS. Inter (the site's face, weight 650, tight tracking) for page and card titles,
+// and reads like iOS. Inter (the site's face, weight 600, very tight tracking) for page and card titles,
 // including the navigation bar's large titles; Anton for the big figures and the wordmark. Both are
 // bundled (OFL) and set through UIFont descriptors with explicit variation axes, so a missing font
 // or an unknown instance name falls back to SF instead of rendering nothing.
@@ -24,18 +25,27 @@ extension Color {
 }
 
 enum SfPalette {
-    // The forest (site --night, --night-2, --forest).
-    static let page = Color(hex: 0x0E1310)
-    static let deep = Color(hex: 0x121914)
+    // The night (site --night, the dark tiles, --forest).
+    static let page = Color(hex: 0x0B0F0D)
+    /// The dark disc of the eclipse: a touch under the page, so the light has an edge.
+    static let night = Color(hex: 0x090C0A)
+    static let deep = Color(hex: 0x0F1613)
     static let forest = Color(hex: 0x18211B)
-    static let cardTop = Color(hex: 0x1F2A23)
-    static let card = Color(hex: 0x151C17)
-    /// List rows and cards on the forest: opaque enough to read, a hint of the page through it.
-    static let row = Color(hex: 0x1A231D, alpha: 0.92)
-    static let raised = Color(hex: 0xF1EDE3, alpha: 0.08)
-    /// 2.0 premium cards: lit from above, darker at the foot.
-    static let cardRaisedTop = Color(hex: 0x223027, alpha: 0.96)
-    static let cardRaisedBottom = Color(hex: 0x161E19, alpha: 0.96)
+    /// List rows on the night: opaque enough to read, a hint of the light through it.
+    static let row = Color(hex: 0x171E1A, alpha: 0.90)
+    static let raised = Color(hex: 0xF1EDE3, alpha: 0.09)
+    /// Dark glass cards (site `.dlcard`): nearly opaque, a little of the light behind shows at the edge.
+    static let glassTop = Color(hex: 0x141B17, alpha: 0.93)
+    static let glassBottom = Color(hex: 0x0C110E, alpha: 0.93)
+    /// The warm rim of every glass surface (site --rim).
+    static let rim = Color(hex: 0xFFF0D6)
+
+    // Light (site --amber, --ember, the big figure).
+    static let amber = Color(hex: 0xFFC58A)
+    static let ember = Color(hex: 0xFF8A52)
+    static let emberDeep = Color(hex: 0xC0432A)
+    static let glow = Color(hex: 0xFF6E3C)
+    static let figure = Color(hex: 0xFFE9CD)
 
     static let ink = Color(hex: 0xF1EDE3)
     static let ink2 = Color(hex: 0xBDBAB0)
@@ -59,7 +69,7 @@ enum SfPalette {
 
     // Paper (sand card): the light moments.
     static let cream = Color(hex: 0xF7F3EA)
-    static let creamBottom = Color(hex: 0xEDE5D5)
+    static let paper = Color(hex: 0xF4EFE4)
     static let paperInk = Color(hex: 0x2E3A2F)
     static let paperSec = Color(hex: 0x4A574A)
     static let paperMuted = Color(hex: 0x5C6A55)
@@ -75,7 +85,7 @@ enum SfPalette {
 enum Sf {
     /// Horizontal margin of free-standing cards; matches the inset grouped list's own margin.
     static let gutter: CGFloat = 16
-    static let cardRadius: CGFloat = 26
+    static let cardRadius: CGFloat = 32
     static let gap: CGFloat = 14
 }
 
@@ -96,8 +106,8 @@ enum SfFont {
 
     static func antonUIFont(_ size: CGFloat) -> UIFont? { UIFont(name: "Anton-Regular", size: size) }
 
-    /// Inter display (site headline weight 650), or SF semibold if Inter is missing.
-    static func display(_ size: CGFloat, weight: CGFloat = 650) -> Font {
+    /// Inter display (site headline weight 600), or SF semibold if Inter is missing.
+    static func display(_ size: CGFloat, weight: CGFloat = 600) -> Font {
         if let f = interUIFont(size, weight: weight) { return Font(f as CTFont) }
         return .system(size: size, weight: weight >= 600 ? .semibold : .medium)
     }
@@ -117,26 +127,31 @@ enum SfFont {
     /// Navigation bar titles in Inter. Large titles scale with Dynamic Type like the system's.
     @MainActor static func styleNavigationBars() {
         let bar = UINavigationBar.appearance()
-        if let large = interUIFont(34, weight: 680) {
+        if let large = interUIFont(38, weight: 600) {
             bar.largeTitleTextAttributes = [
                 .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large),
                 .foregroundColor: SfPalette.uiInk,
-                .kern: -1.0
+                .kern: -2.0
             ]
         }
         if let inline = interUIFont(17, weight: 620) {
             bar.titleTextAttributes = [
                 .font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline),
                 .foregroundColor: SfPalette.uiInk,
-                .kern: -0.2
+                .kern: -0.4
             ]
         }
+        // The site's switch between two choices: the chosen one is off-white with dark text.
+        let seg = UISegmentedControl.appearance()
+        seg.selectedSegmentTintColor = SfPalette.uiInk
+        seg.setTitleTextAttributes([.foregroundColor: UIColor(SfPalette.forest)], for: .selected)
+        seg.setTitleTextAttributes([.foregroundColor: SfPalette.uiInk], for: .normal)
     }
 }
 
 extension View {
     /// Inter display text that scales with Dynamic Type relative to [style].
-    func sfDisplay(_ size: CGFloat, weight: CGFloat = 650, relativeTo style: UIFont.TextStyle = .title1, tracking: CGFloat = -0.03) -> some View {
+    func sfDisplay(_ size: CGFloat, weight: CGFloat = 600, relativeTo style: UIFont.TextStyle = .title1, tracking: CGFloat = -0.045) -> some View {
         modifier(DisplayFont(size: size, weight: weight, style: style, tracking: tracking))
     }
 

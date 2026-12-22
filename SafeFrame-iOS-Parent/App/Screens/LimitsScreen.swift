@@ -310,7 +310,7 @@ struct AllowedAppsScreen: View {
                     Text("A gyerek telefonján 2.17-nél régebbi SafeFrame fut, ezért ez a lista még nem állítható innen. Addig a gyerek telefonján, a szülői módban állítható.")
                 }
                 .foregroundStyle(SfPalette.ink2)
-                .sfPageBackground(branch: false)
+                .sfPageBackground(quiet: true)
                 .navigationTitle("Mindig engedélyezett")
             }
         }

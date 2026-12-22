@@ -1,13 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The site's own textures (SafeFrame-Backend/web/static/img, also in the Android app), bundled at
-/// the app bundle root by both builds (XcodeGen `Resources/`, xtool.yml `resources`). Loaded once;
-/// a missing file draws nothing, never a placeholder.
+/// The site's film grain, bundled at the app bundle root by both builds (XcodeGen `Resources/`,
+/// xtool.yml `resources`). Loaded once; a missing file draws nothing, never a placeholder.
 enum SfImages {
     static let grain = load("sf_grain", "png")
-    static let branch = load("sf_branch", "webp")
-    static let arch = load("sf_arch", "webp")
 
     private static func load(_ name: String, _ ext: String) -> UIImage? {
         if let p = Bundle.main.path(forResource: name, ofType: ext) { return UIImage(contentsOfFile: p) }
@@ -15,33 +12,27 @@ enum SfImages {
     }
 }
 
-/// The page: the night gradient, three soft pools of light (sage top left, sand top right, terra
-/// low), the olive-branch shadow over the top right and the film grain. Static and rasterised once;
-/// it sits behind the navigation bar and the tab bar so their Liquid Glass has something to refract.
-struct ForestBackground: View {
-    var branch = true
+/// The page: the night, a far light over its top corners (ember right, deep green left) and the film
+/// grain. Static and rasterised once; it sits behind the navigation bar and the tab bar so their
+/// Liquid Glass has something to refract. The page's one real light is `sfAura` on a card, so a
+/// [quiet] page (lists, sheets) keeps only a trace of it.
+struct NightBackground: View {
+    var quiet = false
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            ZStack(alignment: .topTrailing) {
-                LinearGradient(colors: [SfPalette.forest, SfPalette.deep, SfPalette.page], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [SfPalette.sage.opacity(0.24), .clear], center: UnitPoint(x: 0.0, y: 0.0),
-                               startRadius: 0, endRadius: w * 0.95)
-                RadialGradient(colors: [SfPalette.sand.opacity(0.10), .clear], center: UnitPoint(x: 1.0, y: 0.06),
-                               startRadius: 0, endRadius: w * 0.8)
-                RadialGradient(colors: [SfPalette.terra.opacity(0.13), .clear], center: UnitPoint(x: 0.5, y: 1.05),
-                               startRadius: 0, endRadius: w * 1.05)
-                if branch, let img = SfImages.branch {
-                    Image(uiImage: img).resizable().renderingMode(.template).scaledToFit()
-                        .foregroundStyle(Color.black.opacity(0.40))
-                        .frame(width: w * 1.0)
-                        .scaleEffect(x: -1, y: 1)
-                        .offset(x: w * 0.22, y: -h * 0.015)
-                        .blur(radius: 2.5)
-                }
+            let k = quiet ? 0.55 : 1.0
+            ZStack {
+                SfPalette.page
+                RadialGradient(colors: [Color(hex: 0x1C5F4C).opacity(0.50 * k), Color(hex: 0x1C5F4C).opacity(0.14 * k), .clear],
+                               center: UnitPoint(x: -0.05, y: 0.02), startRadius: 0, endRadius: w * 1.05)
+                RadialGradient(colors: [Color(hex: 0xC4502C).opacity(0.42 * k), Color(hex: 0x8F3322).opacity(0.13 * k), .clear],
+                               center: UnitPoint(x: 1.08, y: -0.04), startRadius: 0, endRadius: w * 0.95)
+                RadialGradient(colors: [Color(hex: 0x1B5044).opacity(0.26 * k), .clear],
+                               center: UnitPoint(x: 0.9, y: 1.08), startRadius: 0, endRadius: w * 1.0)
                 if let g = SfImages.grain {
-                    Image(uiImage: g).resizable(resizingMode: .tile).opacity(0.07).blendMode(.overlay)
+                    Image(uiImage: g).resizable(resizingMode: .tile).opacity(0.08).blendMode(.overlay)
                 }
             }
             .frame(width: w, height: h)
@@ -53,23 +44,23 @@ struct ForestBackground: View {
 }
 
 extension View {
-    /// A list or scroll page on the forest: the system's own content background off, the forest behind.
-    func sfPageBackground(branch: Bool = true) -> some View {
+    /// A list or scroll page on the night: the system's own content background off, the night behind.
+    func sfPageBackground(quiet: Bool = false) -> some View {
         self.scrollContentBackground(.hidden)
-            .background { ForestBackground(branch: branch) }
+            .background { NightBackground(quiet: quiet) }
             .modifier(TopEdge())
             .toggleStyle(SfSwitchStyle())
     }
 
-    /// Rows of one inset grouped section on the forest.
+    /// Rows of one inset grouped section on the night.
     func sfRows() -> some View {
         self.listRowBackground(SfPalette.row)
             .listRowSeparatorTint(SfPalette.hairline)
     }
 
-    /// A free-standing forest card (2.0 premium): a top-lit fill, a rim that catches the light along
-    /// its upper edge and fades down the sides, and a soft drop shadow, so it floats over the forest.
-    func sfCard(padding: CGFloat = 18) -> some View {
+    /// A free-standing card (site `.dlcard`, `.note`): dark glass with a warm rim that catches the
+    /// light along its upper edge.
+    func sfCard(padding: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
         return self
             .padding(padding)
@@ -78,29 +69,35 @@ extension View {
             .environment(\.sfInk, .forest)
     }
 
-    /// Sand paper (site `.paper`): the light moment, with a warm shadow and a bright upper rim.
-    func sfPaper(padding: CGFloat = 18) -> some View {
+    /// Paper (site `.t`, the light tiles) with its own daylight, amber above and sage below: only for
+    /// what waits for the parent's answer.
+    func sfPaper(padding: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous)
         return self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                shape.fill(LinearGradient(colors: [SfPalette.cream, Color(hex: 0xF4EFE4), SfPalette.creamBottom],
-                                          startPoint: .top, endPoint: .bottom))
+                shape.fill(SfPalette.paper)
                     .overlay {
-                        // Warm light pooled in the upper right corner, as on the site's paper.
-                        shape.fill(RadialGradient(colors: [Color.white.opacity(0.55), .clear],
-                                                  center: UnitPoint(x: 0.92, y: 0.0), startRadius: 0, endRadius: 260))
+                        shape.fill(EllipticalGradient(colors: [SfPalette.amber.opacity(0.50), .clear], center: .topTrailing,
+                                                      startRadiusFraction: 0, endRadiusFraction: 0.75))
                     }
                     .overlay {
-                        shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.0)],
-                                                          startPoint: .top, endPoint: .center), lineWidth: 1)
+                        shape.fill(EllipticalGradient(colors: [SfPalette.sageLight.opacity(0.30), .clear], center: .bottomLeading,
+                                                      startRadiusFraction: 0, endRadiusFraction: 0.6))
                     }
-                    .shadow(color: Color(hex: 0x1A1208).opacity(0.38), radius: 22, y: 12)
-                    .shadow(color: SfPalette.sandLight.opacity(0.10), radius: 30)
             }
             .environment(\.sfInk, .paper)
             .environment(\.colorScheme, .light)
+    }
+
+    /// The rim alone, for glass pieces with their own fill (tiles, keys, buttons).
+    func sfRim<S: InsettableShape>(_ shape: S, strength: Double = 1) -> some View {
+        overlay {
+            shape.strokeBorder(LinearGradient(colors: [SfPalette.rim.opacity(0.26 * strength), SfPalette.rim.opacity(0.09 * strength)],
+                                              startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.35)), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     /// A single band of light that glides across the view once, [delay] seconds after it first
@@ -131,22 +128,19 @@ private struct TopEdge: ViewModifier {
     }
 }
 
-/// The forest card surface (see `sfCard`). Static: drawn once, nothing animates in it.
+/// The dark glass surface (see `sfCard`). Static: drawn once, nothing animates in it.
 struct SfCardFill<S: InsettableShape>: View {
     let shape: S
 
     var body: some View {
         shape
-            .fill(LinearGradient(colors: [SfPalette.cardRaisedTop, SfPalette.cardRaisedBottom], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: [SfPalette.glassTop, SfPalette.glassBottom], startPoint: .top, endPoint: .bottom))
             .overlay {
-                shape.fill(RadialGradient(colors: [SfPalette.sage.opacity(0.10), .clear],
-                                          center: UnitPoint(x: 0.0, y: 0.0), startRadius: 0, endRadius: 280))
+                // A breath of ember in the upper left corner (site `.dlcard`).
+                shape.fill(EllipticalGradient(colors: [SfPalette.ember.opacity(0.10), .clear], center: .topLeading,
+                                              startRadiusFraction: 0, endRadiusFraction: 0.8))
             }
-            .overlay {
-                shape.strokeBorder(LinearGradient(colors: [SfPalette.ink.opacity(0.17), SfPalette.ink.opacity(0.05), SfPalette.ink.opacity(0.02)],
-                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            }
-            .shadow(color: Color.black.opacity(0.32), radius: 18, y: 10)
+            .sfRim(shape)
     }
 }
 
@@ -211,75 +205,6 @@ enum ScreenshotScroll {
             }
         }
         for sub in view.subviews { visit(sub) }
-    }
-}
-
-/// The sandstone arch (site `.stage-arch`) with its glow, the dark floor and whatever stands inside
-/// it. [inner] is sized to the arch's opening (58 % of its width), so content never covers the legs.
-/// The arch rises once on first appearance; with Reduce Motion it is simply there.
-struct ArchStage<Content: View>: View {
-    var height: CGFloat = 300
-    @ViewBuilder var inner: (_ openingWidth: CGFloat) -> Content
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var risen = false
-
-    private static var aspect: CGFloat { 900.0 / 1266.0 }
-
-    var body: some View {
-        let still = reduce || MotionPolicy.shared.lowPower
-        let archW = height * Self.aspect
-        let opening = archW * 0.56
-        ZStack(alignment: .bottom) {
-            Group {
-                if let arch = SfImages.arch {
-                    Image(uiImage: arch).resizable().interpolation(.high).scaledToFit()
-                        .shadow(color: SfPalette.sandLight.opacity(0.16), radius: 22)
-                        .shadow(color: .black.opacity(0.45), radius: 16, x: 12, y: 14)
-                } else {
-                    ArchShape().stroke(SfPalette.sand.opacity(0.7), lineWidth: archW * 0.2)
-                }
-            }
-            .frame(width: archW, height: height)
-            .offset(y: still || risen ? 0 : 26)
-            .opacity(still || risen ? 1 : 0)
-            inner(opening)
-                .frame(width: opening)
-                .padding(.bottom, height * 0.02)
-        }
-        .frame(width: archW, height: height)
-        // Glow (site `.glow`) and the dark floor are wider than the arch: drawn as a background so
-        // they never widen the layout around the stage.
-        .background(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                RadialGradient(colors: [SfPalette.sandLight.opacity(0.28), SfPalette.terra.opacity(0.08), .clear],
-                               center: .center, startRadius: 0, endRadius: height * 0.8)
-                    .frame(width: archW * 2.4, height: height * 1.3)
-                    .offset(y: -height * 0.08)
-                    .opacity(still || risen ? 1 : 0)
-                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.6), .clear], center: .center, startRadius: 0, endRadius: archW * 0.9))
-                    .frame(width: archW * 1.8, height: 44).offset(y: 20)
-            }
-            .frame(width: archW, height: height, alignment: .bottom)
-            .allowsHitTesting(false)
-        }
-        .frame(maxWidth: .infinity)
-        .onAppear {
-            guard !still, !risen else { return }
-            withAnimation(SfEase.outExpo(1.1).delay(0.05)) { risen = true }
-        }
-    }
-}
-
-/// A round-topped arch outline, the fallback when the arch image is missing.
-struct ArchShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let radius = r.width / 2
-        p.move(to: CGPoint(x: r.minX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
-        p.addArc(center: CGPoint(x: r.midX, y: r.minY + radius), radius: radius, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        return p
     }
 }
 

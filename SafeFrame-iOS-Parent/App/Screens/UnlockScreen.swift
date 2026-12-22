@@ -12,8 +12,8 @@ struct UnlockScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 12)
-            ShieldMark(width: 54).padding(.bottom, 18)
-            Text("SafeFrame Szülő").sfDisplay(28, relativeTo: .title1).foregroundStyle(SfPalette.ink)
+            AuraDisc(size: 104, mood: .sage) { ShieldMark(width: 46) }.padding(.bottom, 30)
+            Text("SafeFrame Szülő").sfDisplay(34, relativeTo: .title1).foregroundStyle(SfPalette.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 20)
             PinPad(title: "Add meg a családi PIN-kódot", entered: $pin,
@@ -34,7 +34,7 @@ struct UnlockScreen: View {
         }
         .padding(.horizontal, Sf.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { ForestBackground() }
+        .background { NightBackground() }
         .task { await biometry() }
         .task(id: lockedFor) {
             guard lockedFor > 0 else { return }
@@ -83,8 +83,8 @@ struct PinPad: View {
                 ForEach(0..<Self.length, id: \.self) { i in
                     let filled = i < entered.count
                     Circle()
-                        .fill(filled ? SfPalette.terra : Color.clear)
-                        .overlay { Circle().strokeBorder(filled ? SfPalette.terra : SfPalette.ink.opacity(0.4), lineWidth: 1.5) }
+                        .fill(filled ? SfPalette.amber : Color.clear)
+                        .overlay { Circle().strokeBorder(filled ? SfPalette.amber : SfPalette.ink.opacity(0.4), lineWidth: 1.5) }
                         .frame(width: 14, height: 14)
                         .scaleEffect(filled && !reduce ? 1.12 : 1)
                         .animation(reduce ? nil : SfEase.spring, value: filled)
@@ -136,7 +136,7 @@ struct PinPad: View {
                 Haptics.tap()
                 entered.append(key)
             } label: {
-                Text(key).font(.system(size: 30, weight: .regular, design: .rounded)).foregroundStyle(SfPalette.ink)
+                Text(key).font(SfFont.numeral(28)).foregroundStyle(SfPalette.ink)
                     .frame(width: 60, height: 60)
             }
             .buttonStyle(.glass)

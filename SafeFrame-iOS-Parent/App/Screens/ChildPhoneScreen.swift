@@ -126,7 +126,7 @@ struct ChildPhoneScreen: View {
             }
             .sfRows()
         }
-        .sfPageBackground(branch: false)
+        .sfPageBackground(quiet: true)
         .navigationTitle("A gyerek telefonja")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await model.syncOnce() }
