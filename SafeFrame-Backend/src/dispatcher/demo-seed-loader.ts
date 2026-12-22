@@ -111,7 +111,8 @@ export async function loadDemoSeed(store: Store, file: string, opts: { now?: () 
     await store.insertDispatcherChat({
       id: c.id,
       incidentId: c.incidentId,
-      reportId: senderType === 'witness' ? (firstReport.get(c.incidentId) ?? null) : null,
+      // A seed incident has no real family, so the dispatcher's seed lines answer the witness.
+      reportId: senderType === 'family' ? null : (firstReport.get(c.incidentId) ?? null),
       senderType,
       senderName: SENDER_NAME[senderType],
       message: c.text,

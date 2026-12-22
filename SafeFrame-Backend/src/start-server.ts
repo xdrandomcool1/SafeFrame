@@ -17,6 +17,7 @@ import { MemoryStore } from './database/in-memory-store.js';
 import { PgStore } from './database/postgres-store.js';
 
 const PURGE_INTERVAL_MS = 60_000;
+const WITNESS_PURGE_INTERVAL_MS = 10 * 60_000;
 /**
  * 1.8.0: gzip detection files older than 2 days and drop expired ones. Once a day is enough (the
  * file names carry the date, so nothing has to be caught at a particular moment), and the startup
@@ -79,6 +80,7 @@ const app = await buildApp({
   dispatcherHooks: dispatcherPort,
   // 1.20.0: a writable volume on the server (docker-compose.yml); default data/witness-photos.
   witnessPhotosDir: process.env.SF_WITNESS_PHOTOS_DIR || undefined,
+  witnessPhotosMaxBytes: cfg.witnessPhotosMaxBytes,
   dispatcherBridge,
 });
 logSink.log = app.log;
@@ -105,6 +107,19 @@ maintenance?.unref();
 // Once at startup: a relay that was off for a week rotates on the first boot, not an hour later.
 detections?.maintain(Date.now()).catch((e: Error) => app.log.error({ err: e.message }, 'detection maintenance failed'));
 
+// Runs with the dispatcher demo off too: reports from an earlier demo must still expire.
+const purgeWitness = () => {
+  app.purgeWitnessReports(Date.now() - cfg.witnessRetentionHours * 3600_000).then(
+    (n) => {
+      app.recordPurge({ witnessReports: n });
+      if (n > 0) app.log.info({ witnessReports: n }, 'purge');
+    },
+    (e: Error) => app.log.error({ err: e.message }, 'witness report purge failed'),
+  );
+};
+const witnessPurge = setInterval(purgeWitness, WITNESS_PURGE_INTERVAL_MS);
+purgeWitness();
+
 let stopping = false;
 async function shutdown() {
   // A second signal while stopping exits at once.
@@ -112,6 +127,7 @@ async function shutdown() {
   stopping = true;
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   clearInterval(purge);
+  clearInterval(witnessPurge);
   if (maintenance) clearInterval(maintenance);
   await dispatcherBridge?.stop();
   await app.close();

@@ -291,6 +291,12 @@ export class MemoryStore implements Store {
     if (incidentId) return all.filter((r) => r.incidentId === incidentId);
     return all;
   }
+  async deleteWitnessReports(ids: string[]) {
+    const gone = new Set(ids);
+    for (const id of gone) this.witnessReports.delete(id);
+    // PgStore: dispatcher_chat.report_id is ON DELETE CASCADE.
+    this.dispatcherChatRows = this.dispatcherChatRows.filter((c) => !c.reportId || !gone.has(c.reportId));
+  }
 
   async insertDispatcherChat(row: DispatcherChatRow) {
     this.dispatcherChatRows.push({ ...row });

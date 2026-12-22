@@ -5,9 +5,7 @@
     <!-- Section + status -->
     <string name="sos2_child_section_header">SOS status</string>
     <string name="sos2_child_active_title">SOS sent – the incident is active</string>
-    <string name="sos2_child_active_sub">Your parents\' responses, locations and messages appear here.</string>
     <string name="sos2_child_resolved_title">The SOS is resolved.</string>
-    <string name="sos2_child_resolved_sub">Location sharing and chat have stopped for everyone.</string>
     <string name="sos2_child_created_at">Sent: %1$s</string>
     <string name="sos2_child_resolved_at">Resolved: %1$s</string>
 
@@ -15,7 +13,6 @@
     <string name="sos2_child_offline_note">No relay connection. Your parents\' responses may still arrive later.</string>
 
     <!-- Each parent\'s latest response -->
-    <string name="sos2_child_responses_header">Parent responses</string>
     <string name="sos2_child_responses_empty">No parent has responded yet.</string>
     <string name="sos2_child_response_seen">Seen</string>
     <string name="sos2_child_response_can_go">Can come</string>
@@ -46,8 +43,6 @@
     <string name="sos2_child_location_accuracy_unknown">unknown</string>
 
     <!-- Incident-scoped chat + quick replies -->
-    <string name="sos2_child_chat_header">Messages</string>
-    <string name="sos2_child_chat_empty">No messages yet.</string>
     <string name="sos2_child_qr_on_my_way">On my way</string>
     <string name="sos2_child_qr_calling_you">Calling you</string>
     <string name="sos2_child_qr_stay_calm">Stay calm</string>
@@ -57,7 +52,7 @@
     <string name="sos2_child_qr_a11y">Send quick reply: %1$s</string>
 
     <!-- Free text: behind sos2_free_text; new builds announce it, older children stay blocked -->
-    <string name="sos2_child_free_text_hint">Message (up to 280 characters)</string>
+    <string name="sos2_child_free_text_hint">Message to your parents…</string>
     <string name="sos2_child_free_text_send">Send</string>
 
     <!-- Resolve, through the protocol API only -->

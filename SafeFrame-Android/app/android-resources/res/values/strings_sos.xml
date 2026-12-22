@@ -6,7 +6,7 @@
 <resources>
     <!-- The child's row on "Ma" -->
     <string name="sos101_title">SOS a szülőnek</string>
-    <string name="sos101_sub">Ha bajban vagy, itt szólhatsz a szülődnek. Küldés előtt még egyszer rákérdezünk.</string>
+    <string name="sos101_sub">Ha baj van, itt szólhatsz. Küldés előtt rákérdezünk.</string>
     <string name="sos101_sent_sub">Elküldve. A szülőd értesítést kapott.</string>
 
     <!-- 4.0.8: honest delivery states — the row never claims delivery before the relay acked -->

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
@@ -183,8 +183,13 @@ export class PgStore implements Store {
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {
     assertValidFamilyId(row.familyId);
-    const rows = await this.db.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
-    return rows[0]?.cursor ?? null;
+    // The cursor is drawn at INSERT but visible only at COMMIT. Without the per-family lock a later
+    // cursor could commit first, and a reader that acked it would never see the earlier message.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${row.familyId}))`);
+      const rows = await tx.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
+      return rows[0]?.cursor ?? null;
+    });
   }
   async messagesSince(familyId: string, excludeSender: string, since: number, limit: number) {
     if (!isValidFamilyId(familyId)) return [];
@@ -294,6 +299,10 @@ export class PgStore implements Store {
     const q = this.db.select().from(s.witnessReports).orderBy(asc(s.witnessReports.createdAt));
     if (incidentId) return (await q.where(eq(s.witnessReports.incidentId, incidentId))) as WitnessReportRow[];
     return (await q) as WitnessReportRow[];
+  }
+  async deleteWitnessReports(ids: string[]) {
+    if (ids.length === 0) return;
+    await this.db.delete(s.witnessReports).where(inArray(s.witnessReports.id, ids)); // cascades chat
   }
 
   async insertDispatcherChat(row: DispatcherChatRow) {

@@ -211,7 +211,7 @@ describe('loadDemoSeed', () => {
     expect((await store.getDispatcherIncident('demo-inc-2'))?.status).toBe('resolved');
     expect((await store.getWitnessReport('w1'))?.photoPath).toBe(join(dir, 'witness-photos/demo-1.jpg'));
     const chat = await store.listDispatcherChat('demo-inc-1');
-    expect(chat.map((c) => [c.senderType, c.reportId])).toEqual([['dispatcher', null], ['witness', 'w1']]);
+    expect(chat.map((c) => [c.senderType, c.reportId])).toEqual([['dispatcher', 'w1'], ['witness', 'w1']]);
 
     // Second run: nothing new.
     expect(await loadDemoSeed(store, file, { now: () => T0 })).toEqual({ incidents: 0, witnessReports: 0, chatMessages: 0 });

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two "Ma" home screens (2026-12-21 simplification) -->
+<resources>
+    <string name="home_used_of">%1$s today · limit %2$s</string>
+    <string name="home_used_only">%1$s today</string>
+    <string name="home_used_unit">so far today, no limit</string>
+    <string name="home_no_data">The phone has not reported yet</string>
+    <string name="home_ring_of">/ %1$s</string>
+    <string name="home_protection_on">Protection is running</string>
+    <string name="home_protection_on_local">Protection is running on this phone</string>
+    <string name="home_protection_waiting">Protection status not known yet</string>
+    <string name="settings_pin_privacy_header">PIN and privacy</string>
+    <string name="ai_tech_title">Technical details</string>
+    <string name="ai_tech_sub">Model, speed, reasons for covering</string>
+    <string name="limits_age_sub">A ready-made setup in one tap</string>
+    <string name="apply_hint">What you change here also goes to the child\'s phone.</string>
+</resources>

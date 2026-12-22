@@ -17,29 +17,11 @@ struct RootView: View {
         let account = ParentAccount.shared
         let profile = ParentProfile.shared
         ZStack {
-            // The lock replaces the app instead of covering it: as an overlay the system tab bar
-            // stayed visible and tappable above it (1.4.0 screenshot 60). The tab paths live in
-            // AppModel, so unlocking returns to the same page.
-            if model.locked {
-                UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04)))
-            } else if model.isDemo {
-                switch model.phase {
-                case .welcome: WelcomeScreen().transition(.opacity)
-                case .ready: MainTabs().transition(.opacity)
-                }
-            } else if !account.signedIn {
-                ParentGoogleRequiredView().transition(.opacity)
-            } else {
-                switch model.phase {
-                case .welcome: WelcomeScreen().transition(.opacity)
-                case .ready:
-                    if profile.completed {
-                        MainTabs().transition(.opacity)
-                    } else {
-                        ParentProfileOnboardingView(initialLimits: model.state.limits).transition(.opacity)
-                    }
-                }
-            }
+            #if DEBUG
+            if let stage = DebugStage.current, stage.isFullScreen { DebugStageView(stage: stage) } else { gates }
+            #else
+            gates
+            #endif
         }
         .background(SfPalette.page)
         .overlay(alignment: .top) { Toast(text: $model.toast) }
@@ -50,6 +32,34 @@ struct RootView: View {
         .tint(SfPalette.terra)
         .preferredColorScheme(.dark)
         .task { await ScreenshotScroll.run() }
+    }
+
+    @ViewBuilder private var gates: some View {
+        let account = ParentAccount.shared
+        let profile = ParentProfile.shared
+        // The lock replaces the app instead of covering it: as an overlay the system tab bar
+        // stayed visible and tappable above it (1.4.0 screenshot 60). The tab paths live in
+        // AppModel, so unlocking returns to the same page.
+        if model.locked {
+            UnlockScreen().transition(.opacity.combined(with: .scale(scale: 1.04)))
+        } else if model.isDemo {
+            switch model.phase {
+            case .welcome: WelcomeScreen().transition(.opacity)
+            case .ready: MainTabs().transition(.opacity)
+            }
+        } else if !account.signedIn {
+            ParentGoogleRequiredView().transition(.opacity)
+        } else {
+            switch model.phase {
+            case .welcome: WelcomeScreen().transition(.opacity)
+            case .ready:
+                if profile.completed {
+                    MainTabs().transition(.opacity)
+                } else {
+                    ParentProfileOnboardingView(initialLimits: model.state.limits).transition(.opacity)
+                }
+            }
+        }
     }
 }
 

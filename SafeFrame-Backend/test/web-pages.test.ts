@@ -358,14 +358,16 @@ describe('Gyakori kérdések (relay 1.16.1)', () => {
   });
 });
 
-describe('the film at the top of the page (relay 1.17.1)', () => {
+describe('the film under the opening (relay 1.17.1)', () => {
   const SMALL = '/static/film/safeframe-film-540.mp4';
   const LARGE = '/static/film/safeframe-film-720.mp4';
   const others = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
   const section = /<section class="vhero"[^>]*>[\s\S]*?<\/section>/.exec(INDEX_HTML)?.[0] ?? '';
 
-  it('is the first section, muted, and never loops or loads by itself', () => {
-    expect(INDEX_HTML.indexOf('<section class="vhero"')).toBeLessThan(INDEX_HTML.indexOf('<section class="hero"'));
+  it('follows the opening, muted, and never loops or loads by itself', () => {
+    const film = INDEX_HTML.indexOf('<section class="vhero"');
+    expect(film).toBeGreaterThan(INDEX_HTML.indexOf('<section class="hero"'));
+    expect(film).toBeLessThan(INDEX_HTML.indexOf('<section class="trip"'));
     const video = /<video\b[^>]*>/.exec(section)?.[0] ?? '';
     expect(video).toMatch(/\smuted\s/);
     expect(video).toContain('preload="none"');

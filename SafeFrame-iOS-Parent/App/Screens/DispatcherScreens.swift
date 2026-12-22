@@ -27,153 +27,167 @@ struct DispatcherDemoPill: View {
 
 // MARK: Band (SOS card, incident detail, map, standalone card)
 
-/// One incident's simulated dispatcher: status steps, ETA, witness line, then the chat thread
-/// with a reply composer. `compact` leaves the chat out (the map).
+/// One incident's simulated dispatcher at a glance: the two steps, ETA, witness line, and the last
+/// message, which opens the conversation (DispatcherChatScreen). `compact` leaves the chat out (the map).
 struct DispatcherBandView: View {
     @Environment(AppModel.self) private var model
     let band: DispatcherBand
     var onPaper = false
     var compact = false
-    @State private var draft = ""
+    @State private var chatting = false
 
-    private var ink: Color { onPaper ? SfPalette.paperInk : SfPalette.ink }
-    private var sec: Color { onPaper ? SfPalette.paperSec : SfPalette.ink2 }
-    private var accent: Color { onPaper ? SfPalette.paperSerious : SfPalette.terra }
+    private var ink: SfInk { onPaper ? .paper : .forest }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "light.beacon.max.fill").foregroundStyle(accent)
-                Text(band.isRequest ? "Diszpécser · \(model.childName) jelentkezett" : "Diszpécser")
-                    .font(.subheadline.weight(.bold)).foregroundStyle(ink)
+        VStack(alignment: .leading, spacing: 12) {
+            AdaptiveStack(spacing: 8) {
+                Label("Diszpécser", systemImage: "light.beacon.max.fill")
+                    .font(.headline).foregroundStyle(ink.primary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 DispatcherDemoPill(onPaper: onPaper)
             }
             if band.isRequest {
-                Text("Nem SOS: \(model.childName) kérte, hogy megjelenjen a diszpécser térképén. Itt írhatsz a diszpécsernek.")
-                    .font(.footnote).foregroundStyle(sec).fixedSize(horizontal: false, vertical: true)
-            }
-            if band.status == nil && band.isRequest {
-                Text("A diszpécser még nem jelzett vissza.").font(.footnote.weight(.medium)).foregroundStyle(ink)
+                Text("Nem SOS: \(model.childName) kérte, hogy látszódjon a diszpécser térképén.")
+                    .font(.subheadline).foregroundStyle(ink.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let status = band.status {
-                DispatcherSteps(current: DispatcherPresentation.stepIndex(status.status), ink: ink, sec: sec, accent: accent)
-                HStack(spacing: 6) {
-                    Text(DispatcherPresentation.stepName(status.status)).fontWeight(.semibold)
-                    if let eta = band.etaText { Text("· \(eta)") }
-                    Spacer(minLength: 4)
-                    Text(Fmt.signalTime(status.atMillis)).font(.caption).foregroundStyle(sec)
-                }
-                .font(.subheadline)
-                .foregroundStyle(ink)
-                if let message = status.message {
-                    Text(message).font(.footnote).foregroundStyle(sec).fixedSize(horizontal: false, vertical: true)
-                }
+                DispatcherSteps(current: DispatcherPresentation.stepIndex(status.status), ink: ink)
+                Text(status.message == nil && band.etaText == nil ? "Visszajelzett: \(Fmt.signalTime(status.atMillis))"
+                     : [Fmt.signalTime(status.atMillis), band.etaText, status.message].compactMap { $0 }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(ink.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if band.isRequest {
+                Text("A diszpécser még nem jelzett vissza.").font(.subheadline.weight(.medium)).foregroundStyle(ink.primary)
             }
             if let line = band.witnessLine {
                 Label(line, systemImage: band.witnesses.contains { $0.hasPhoto } ? "camera.fill" : "person.wave.2.fill")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(ink)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(ink.primary)
             }
-            if !compact { chat }
+            if !compact { chatRow }
         }
         .accessibilityElement(children: .contain)
+        .sheet(isPresented: $chatting) { DispatcherChatScreen(incidentId: band.incidentId) }
     }
 
-    @ViewBuilder private var chat: some View {
-        if !band.chat.isEmpty {
-            Divider().overlay(ink.opacity(0.12))
-            ForEach(band.chat.suffix(20), id: \.id) { msg in bubble(msg) }
-        }
-        if band.canReply {
-            HStack(spacing: 8) {
-                TextField("Válasz a diszpécsernek", text: $draft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...4)
-                    .onChange(of: draft) { _, v in
-                        if v.count > DispatcherRules.maxChatChars { draft = String(v.prefix(DispatcherRules.maxChatChars)) }
+    private var chatRow: some View {
+        Button { chatting = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "bubble.left.and.bubble.right.fill").font(.body).foregroundStyle(onPaper ? SfPalette.terraButton : SfPalette.terra)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let last = band.chat.last {
+                        Text(DispatcherChatScreen.sender(last, model)).font(.footnote.weight(.semibold)).foregroundStyle(ink.secondary)
+                        Text(last.message).font(.subheadline).foregroundStyle(ink.primary).lineLimit(2).multilineTextAlignment(.leading)
+                    } else {
+                        Text(band.canReply ? "Üzenet a diszpécsernek" : "Nem volt üzenet").font(.subheadline.weight(.semibold)).foregroundStyle(ink.primary)
                     }
-                Button {
-                    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty else { return }
-                    model.dispatcherReply(incidentId: band.incidentId, text: text)
-                    draft = ""
-                } label: {
-                    Image(systemName: "paperplane.fill")
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
-                .tint(onPaper ? SfPalette.paperSerious : SfPalette.terraButton)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Válasz küldése a diszpécsernek")
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(ink.muted).accessibilityHidden(true)
             }
-            if draft.count > DispatcherRules.maxChatChars - 40 {
-                Text("\(draft.count)/\(DispatcherRules.maxChatChars)").font(.caption2).foregroundStyle(sec)
-            }
-        } else {
-            Text("A szimulált diszpécser lezárta az esetet.").font(.footnote).foregroundStyle(sec)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background(ink.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(.rect)
         }
+        .buttonStyle(SfPressStyle())
+        .accessibilityHint("Megnyitja a beszélgetést a szimulált diszpécserrel")
+    }
+}
+
+/// The conversation with the simulated dispatcher, in a sheet: the label that it is a demo stays in
+/// view, the messages end at the bottom, the field is pinned under them.
+struct DispatcherChatScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let incidentId: String
+
+    var body: some View {
+        let band = DispatcherPresentation.band(for: incidentId, in: model.state)
+        let chat = (band?.chat ?? []).suffix(60)
+        NavigationStack {
+            Group {
+                if chat.isEmpty {
+                    ContentUnavailableView("Még nincs üzenet", systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("Amit ide írsz, a szimulált diszpécser olvassa."))
+                        .foregroundStyle(SfPalette.ink2)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { ForestBackground(branch: false) }
+                } else {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            ForEach(chat, id: \.id) { m in
+                                ChatBubble(text: m.message, sender: Self.sender(m, model), mine: Self.isMine(m, model), time: Fmt.signalTime(m.atMillis))
+                            }
+                        }
+                        .padding(.horizontal, Sf.gutter)
+                        .padding(.vertical, 12)
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .defaultScrollAnchor(.top, for: .alignment)
+                    .scrollDismissesKeyboard(.interactively)
+                    .sfPageBackground(branch: false)
+                }
+            }
+            .safeAreaBar(edge: .top) { DispatcherDemoPill().padding(.bottom, 8) }
+            .safeAreaBar(edge: .bottom) {
+                Group {
+                    if band?.canReply == true {
+                        ChatComposer(placeholder: "Üzenet a diszpécsernek", limit: DispatcherRules.maxChatChars,
+                                     sendLabel: "Válasz küldése a diszpécsernek") { model.dispatcherReply(incidentId: incidentId, text: $0) }
+                    } else {
+                        Text("A szimulált diszpécser lezárta az esetet.").font(.footnote).foregroundStyle(SfPalette.ink2)
+                    }
+                }
+                .padding(.horizontal, Sf.gutter).padding(.vertical, 8)
+            }
+            .navigationTitle("Diszpécser")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Bezárás", systemImage: "xmark") { dismiss() }.tint(SfPalette.ink)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
+        .environment(\.sfInk, .forest)
+        .presentationDragIndicator(.visible)
     }
 
-    private func isMine(_ m: DispatcherChatMessage) -> Bool {
+    static func isMine(_ m: DispatcherChatMessage, _ model: AppModel) -> Bool {
         m.senderRole == .parent && (m.senderId == "local" || m.senderId == model.myDeviceId)
     }
 
-    private func sender(_ m: DispatcherChatMessage) -> String {
+    static func sender(_ m: DispatcherChatMessage, _ model: AppModel) -> String {
         switch m.senderRole {
         case .dispatcher: return m.senderName
         case .child: return model.childName
-        case .parent: return isMine(m) ? "Te" : m.senderName
+        case .parent: return isMine(m, model) ? "Te" : m.senderName
         }
-    }
-
-    @ViewBuilder private func bubble(_ m: DispatcherChatMessage) -> some View {
-        let mine = isMine(m)
-        HStack {
-            if mine { Spacer(minLength: 36) }
-            VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
-                if !mine {
-                    Text(sender(m)).font(.caption.weight(.semibold)).foregroundStyle(sec)
-                }
-                Text(m.message)
-                    .font(.subheadline)
-                    .foregroundStyle(mine ? SfPalette.onTerra : ink)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(mine ? (onPaper ? SfPalette.paperSerious : SfPalette.terraButton)
-                                       : (onPaper ? SfPalette.paperInk.opacity(0.08) : SfPalette.raised))
-                    }
-                Text(Fmt.signalTime(m.atMillis)).font(.caption2).foregroundStyle(sec)
-            }
-            if !mine { Spacer(minLength: 36) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(sender(m)): \(m.message), \(Fmt.signalTime(m.atMillis))")
     }
 }
 
 /// Beérkezett → Lezárva (no units since 2026-12-21).
 struct DispatcherSteps: View {
     let current: Int
-    let ink: Color
-    let sec: Color
-    let accent: Color
+    let ink: SfInk
 
     var body: some View {
-        HStack(alignment: .top, spacing: 4) {
+        HStack(alignment: .top, spacing: 6) {
             ForEach(Array(DispatcherPresentation.steps.enumerated()), id: \.offset) { i, name in
-                VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Capsule()
-                        .fill(i <= current ? accent : sec.opacity(0.25))
-                        .frame(height: 4)
+                        .fill(i <= current ? ink.ok : ink.primary.opacity(0.14))
+                        .frame(height: 5)
                     Text(name)
-                        .font(.caption2.weight(i == current ? .bold : .regular))
-                        .foregroundStyle(i <= current ? ink : sec)
+                        .font(.footnote.weight(i == current ? .bold : .regular))
+                        .foregroundStyle(i <= current ? ink.primary : ink.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -200,62 +214,58 @@ struct DispatcherSettingsScreen: View {
 
     var body: some View {
         let link = model.dispatcherLink(for: model.selectedFamilyId)
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    DispatcherDemoPill()
-                    Text("A diszpécser egy szimulált segélyhívó szolgálat a bemutatóhoz. Nem valódi rendőrség, mentő vagy tűzoltóság: SOS esetén nem érkezik valódi segítség.")
-                        .font(.subheadline).foregroundStyle(SfPalette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Ha meghívod, \(model.childName) SOS jelzésének helyét és a diszpécser-csevegést látja, amíg el nem távolítod. Más adatot (korlátok, appok, jelzések) nem olvas.")
-                        .font(.footnote).foregroundStyle(SfPalette.ink2)
+        ScrollView {
+            VStack(spacing: Sf.gap) {
+                VStack(alignment: .leading, spacing: 12) {
+                    AdaptiveStack(spacing: 8) {
+                        Image(systemName: "light.beacon.max.fill")
+                            .font(.title2).foregroundStyle(link == nil ? SfPalette.paperMuted : SfPalette.terraButton)
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 4)
+                        DispatcherDemoPill(onPaper: true)
+                    }
+                    Text(link?.dispatcherName ?? "Nincs bevonva").sfDisplay(28, relativeTo: .title1).foregroundStyle(SfPalette.paperInk)
+                        .accessibilityAddTraits(.isHeader)
+                    if let link {
+                        Text(["Bevonva \(Fmt.relative(link.invitedAt, now: model.now))", URL(string: link.baseUrl)?.host].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(SfPalette.paperSec)
+                    }
+                    Text("Szimulált szolgálat a bemutatóhoz, nem valódi rendőrség, mentő vagy tűzoltóság. SOS esetén nem érkezik valódi segítség.")
+                        .font(.subheadline).foregroundStyle(SfPalette.paperSec)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, 4)
-            }
-            .sfRows()
+                .sfPaper()
+                .sfReveal(0)
 
-            if let link {
-                Section {
-                    FactRow(title: "Bevonva", value: link.dispatcherName, symbol: "light.beacon.max", tint: SfPalette.sageLight)
-                    FactRow(title: "Mióta", value: Fmt.relative(link.invitedAt, now: model.now), symbol: "clock")
-                    if let host = URL(string: link.baseUrl)?.host {
-                        FactRow(title: "Felület", value: host, symbol: "globe")
-                    }
-                } header: {
-                    SfHeader("Diszpécser")
+                VStack(alignment: .leading, spacing: 14) {
+                    SfHeader(link == nil ? "Mit látna?" : "Mit lát?")
+                    DispatcherAccessRow(allowed: true, text: "\(model.childName) SOS jelzésének helye")
+                    DispatcherAccessRow(allowed: true, text: "\(model.childName) jelentkezése a térképen, a helyével")
+                    DispatcherAccessRow(allowed: true, text: "A diszpécser-csevegés")
+                    DispatcherAccessRow(allowed: false, text: "Korlátok, appok és más jelzések")
                 }
-                .sfRows()
-                Section {
-                    Button(role: .destructive) { confirmRemove = true } label: {
-                        HStack {
-                            RowLabel(title: "Diszpécser eltávolítása", symbol: "person.badge.minus", tint: SfPalette.negative, titleColor: SfPalette.negative)
-                            Spacer()
-                            if removing { ProgressView().controlSize(.small) }
-                        }
-                    }
+                .sfCard()
+                .sfReveal(1)
+            }
+            .padding(.horizontal, Sf.gutter)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .sfPageBackground(branch: false)
+        .sfActionBar {
+            if link != nil {
+                SecondaryButton(title: removing ? "Eltávolítás…" : "Diszpécser eltávolítása", symbol: "person.badge.minus", role: .destructive) { confirmRemove = true }
                     .disabled(removing)
-                } footer: {
-                    SfFooter("Eltávolítás után a diszpécser nem kap új üzenetet ebből a családból. A már letöltött régi üzeneteket a bemutató egyszerűsége miatt nem tudjuk visszavonni.")
-                }
-                .sfRows()
             } else {
-                Section {
-                    Button { inviting = true } label: {
-                        RowLabel(title: "Meghívás", subtitle: "A diszpécser felületén látható QR-kód beolvasásával",
-                                 symbol: "qrcode.viewfinder", tint: SfPalette.terra, titleColor: SfPalette.terra)
-                    }
-                    .disabled(model.isDemo || model.selectedFamilyId == nil)
-                } footer: {
-                    SfFooter(model.isDemo
-                             ? "Bemutató módban (szimulált gyerekkel) a diszpécser nem hívható meg."
-                             : "Az iPhone Kamera appjával is beolvashatod a meghívót: a link ide nyílik. Gyerekenként külön kell meghívni.")
-                }
-                .sfRows()
+                PrimaryButton(title: "Meghívás QR-kóddal", symbol: "qrcode.viewfinder",
+                              enabled: !model.isDemo && model.selectedFamilyId != nil) { inviting = true }
+                Text(model.isDemo ? "Bemutató módban a diszpécser nem hívható meg."
+                                  : "Az iPhone Kamera appjával is beolvasható. Gyerekenként külön kell meghívni.")
+                    .font(.footnote).foregroundStyle(SfPalette.muted).multilineTextAlignment(.center)
             }
         }
-        .sfPageBackground(branch: false)
-        .navigationTitle("Diszpécser (DEMÓ)")
+        .navigationTitle("Diszpécser")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $inviting) {
             DispatcherInviteSheet(invite: nil, fixedFamilyId: model.selectedFamilyId)
@@ -270,8 +280,24 @@ struct DispatcherSettingsScreen: View {
                 }
             }
         } message: {
-            Text("A szimulált diszpécser többé nem látja \(model.childName) SOS jelzéseit.")
+            Text("Nem kap több üzenetet ebből a családból, és nem látja \(model.childName) új SOS jelzéseit. Amit már letöltött, azt nem tudjuk visszavonni.")
         }
+    }
+}
+
+/// One line of what the dispatcher sees, or does not.
+private struct DispatcherAccessRow: View {
+    let allowed: Bool
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text).font(.body).foregroundStyle(allowed ? SfPalette.ink : SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: allowed ? "eye.fill" : "eye.slash.fill").foregroundStyle(allowed ? SfPalette.positive : SfPalette.muted)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(allowed ? "Látja" : "Nem látja"): \(text)")
     }
 }
 
@@ -294,30 +320,27 @@ struct DispatcherInviteSheet: View {
     let invite: DispatcherInvite?
     /// Settings → the child: that child. nil (a link from outside): picked when there are several.
     let fixedFamilyId: String?
-    @State private var step: Step = .scan
+    @State private var step: Step
     @State private var scanHint: String?
+
+    init(invite: DispatcherInvite?, fixedFamilyId: String?, step: Step = .scan) {
+        self.invite = invite
+        self.fixedFamilyId = fixedFamilyId
+        _step = State(initialValue: step)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) { content }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .animation(.smooth(duration: 0.3), value: step)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .background { ForestBackground() }
-            .navigationTitle("Diszpécser (DEMÓ)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Bezárás", systemImage: "xmark") { dismiss() }.disabled(step == .working)
+            StepPage { content } actions: { actions }
+                .safeAreaBar(edge: .top) { DispatcherDemoPill().padding(.bottom, 8) }
+                .animation(.smooth(duration: 0.3), value: step)
+                .navigationTitle("Diszpécser")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Bezárás", systemImage: "xmark") { dismiss() }.tint(SfPalette.ink).disabled(step == .working)
+                    }
                 }
-            }
         }
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(step == .working)
@@ -325,71 +348,76 @@ struct DispatcherInviteSheet: View {
     }
 
     @ViewBuilder private var content: some View {
-        DispatcherDemoPill()
         switch step {
         case .scan:
-            lede("Olvasd be a diszpécser felületén látható meghívó QR-kódot.")
-            QRScanner(accepts: { DispatcherInvite.looksLikeInvite($0) }) { text in scanned(text) }
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
-                .clipShape(RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous))
-            SecondaryButton(title: "Meghívó link beillesztése", symbol: "doc.on.clipboard") {
-                scanned(UIPasteboard.general.string ?? "")
-            }
+            StepHeadline("Olvasd be a meghívót", "A diszpécser felületén látható QR-kód.")
+            ScannerWindow { QRScanner(accepts: { DispatcherInvite.looksLikeInvite($0) }) { text in scanned(text) } }
             if let scanHint {
                 Text(scanHint).font(.footnote).foregroundStyle(SfPalette.attention).multilineTextAlignment(.center)
                     .transition(.opacity)
             }
         case .pickChild(let inv):
-            lede("Melyik gyerekhez hívod meg a diszpécsert?")
+            StepHeadline("Melyik gyerekhez?")
             VStack(spacing: 10) {
                 ForEach(model.children) { c in
                     Button { step = .confirm(inv, familyId: c.familyId) } label: {
-                        HStack(spacing: 12) {
-                            Avatar(name: c.name, size: 34)
-                            Text(c.name).font(.body.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                            Spacer()
-                            if model.dispatcherLink(for: c.familyId) != nil {
-                                Text("már bevonva").font(.caption).foregroundStyle(SfPalette.ink2)
+                        HStack(spacing: 14) {
+                            Avatar(name: c.name, size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.name).font(.body.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                                if model.dispatcherLink(for: c.familyId) != nil {
+                                    Text("Már bevonva").font(.footnote).foregroundStyle(SfPalette.ink2)
+                                }
                             }
-                            Image(systemName: "chevron.right").foregroundStyle(SfPalette.muted)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.muted)
                         }
-                        .padding(14)
-                        .background(SfPalette.row, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .sfCard(padding: 14)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SfPressStyle())
                 }
             }
         case .confirm(let inv, let familyId):
-            let name = model.childDisplayName(familyId)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Meghívod a diszpécsert \(name) mellé?").sfDisplay(24, relativeTo: .title2).foregroundStyle(SfPalette.ink)
-                bullet("location.fill", "Látja \(name) SOS jelzésének helyét.")
-                bullet("bubble.left.and.bubble.right.fill", "Látja a diszpécser-csevegést, és írhat bele.")
-                bullet("hand.raised.fill", "Csak amíg bevonva marad: a Beállításokban bármikor eltávolíthatod.")
-                bullet("exclamationmark.triangle.fill", "Szimuláció: nem valódi segélyhívó szolgálat, valódi segítség nem érkezik.")
-                if let host = inv.baseUrl.host {
-                    Text("Diszpécser felület: \(host)").font(.footnote).foregroundStyle(SfPalette.muted)
-                }
+            Avatar(name: model.childDisplayName(familyId), size: 76)
+            StepHeadline("Bevonod a diszpécsert?", [model.childDisplayName(familyId), inv.baseUrl.host].compactMap { $0 }.joined(separator: " · "))
+            VStack(alignment: .leading, spacing: 14) {
+                DispatcherAccessRow(allowed: true, text: "Az SOS jelzések helye")
+                DispatcherAccessRow(allowed: true, text: "Ha a gyerek jelentkezik a térképen, a helye")
+                DispatcherAccessRow(allowed: true, text: "A diszpécser-csevegés, és írhat is bele")
+                DispatcherAccessRow(allowed: false, text: "Korlátok, appok és más jelzések")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .sfCard()
-            PrimaryButton(title: "Meghívás", symbol: "checkmark") { run(inv, familyId: familyId) }
-            Button("Mégse") { dismiss() }.font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
+            Text("Szimuláció: nem valódi segélyhívó szolgálat, valódi segítség nem érkezik. A Beállításokban bármikor eltávolíthatod.")
+                .font(.footnote).foregroundStyle(SfPalette.attention).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         case .working:
-            HStack(spacing: 10) {
-                ProgressView().tint(SfPalette.sand)
-                Text("A diszpécser bevonása…").font(.subheadline).foregroundStyle(SfPalette.ink2)
+            WaitingLine("A diszpécser bevonása…")
+        case .exists:
+            Image(systemName: "person.2.badge.gearshape.fill").font(.system(size: 52)).foregroundStyle(SfPalette.attention)
+                .accessibilityHidden(true)
+            StepHeadline("Már van diszpécser", "Eltávolítod a mostanit, és meghívod az újat?")
+        case .done(let name):
+            SuccessMark(size: 112)
+            StepHeadline("\(name) bevonva", "SOS esetén a Ma oldalon látod, mit üzen a szimulált diszpécser.")
+        case .failed(let msg):
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 52)).foregroundStyle(SfPalette.attention)
+                .accessibilityHidden(true)
+            StepHeadline("Nem sikerült", msg)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch step {
+        case .scan:
+            SecondaryButton(title: "Meghívó link beillesztése", symbol: "doc.on.clipboard") {
+                scanned(UIPasteboard.general.string ?? "")
             }
-            .padding(.top, 60)
+        case .pickChild, .working:
+            EmptyView()
+        case .confirm(let inv, let familyId):
+            PrimaryButton(title: "Meghívás", symbol: "checkmark") { run(inv, familyId: familyId) }
+            SecondaryButton(title: "Mégse") { dismiss() }
         case .exists(let inv, let familyId):
-            VStack(spacing: 14) {
-                Image(systemName: "person.2.badge.gearshape.fill").font(.system(size: 40)).foregroundStyle(SfPalette.attention)
-                Text("Ebben a családban már van diszpécser.").font(.headline).foregroundStyle(SfPalette.ink)
-                Text("Eltávolítod a mostanit, és meghívod az újat?").font(.subheadline).foregroundStyle(SfPalette.ink2)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 30)
             PrimaryButton(title: "Csere az újra", symbol: "arrow.triangle.2.circlepath") {
                 Task {
                     step = .working
@@ -400,39 +428,11 @@ struct DispatcherInviteSheet: View {
                     }
                 }
             }
-            Button("Mégse") { dismiss() }.font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink2)
-        case .done(let name):
-            VStack(spacing: 16) {
-                SuccessMark(size: 96)
-                Text("Bevonva: \(name)").sfDisplay(26, relativeTo: .title1).foregroundStyle(SfPalette.ink)
-                    .multilineTextAlignment(.center)
-                Text("SOS esetén a szimulált diszpécser állapota és üzenetei a Ma fülön, az SOS kártyán látszanak.")
-                    .font(.subheadline).foregroundStyle(SfPalette.ink2).multilineTextAlignment(.center)
-            }
-            .padding(.top, 40)
+            SecondaryButton(title: "Mégse") { dismiss() }
+        case .done:
             PrimaryButton(title: "Kész", symbol: "checkmark") { dismiss() }
-        case .failed(let msg):
-            VStack(spacing: 14) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 40)).foregroundStyle(SfPalette.attention)
-                Text(msg).font(.body).foregroundStyle(SfPalette.ink).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 40)
+        case .failed:
             PrimaryButton(title: "Újra", symbol: "qrcode.viewfinder") { scanHint = nil; step = .scan }
-        }
-    }
-
-    private func lede(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(SfPalette.ink2).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-    }
-
-    private func bullet(_ symbol: String, _ text: String) -> some View {
-        Label {
-            Text(text).font(.subheadline).foregroundStyle(SfPalette.ink).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(SfPalette.terra)
         }
     }
 

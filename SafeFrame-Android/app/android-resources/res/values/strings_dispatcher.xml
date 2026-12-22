@@ -21,7 +21,6 @@
     <string name="dispatcher_child_sos_active">SOS közben a diszpécser az SOS-t látja.</string>
 
     <!-- Chat (both roles) -->
-    <string name="dispatcher_chat_title">Üzenetek a diszpécserrel</string>
     <string name="dispatcher_chat_empty">Még nincs üzenet.</string>
     <string name="dispatcher_chat_hint">Üzenet a diszpécsernek…</string>
     <string name="dispatcher_chat_send">Küldés</string>
@@ -38,8 +37,10 @@
     <string name="dispatcher_status_resolved">Lezárva</string>
     <string name="dispatcher_status_waiting">A diszpécser még nem jelzett vissza</string>
     <string name="dispatcher_settings_row">Diszpécser (DEMÓ)</string>
-    <string name="dispatcher_settings_on">Meghívva: a diszpécser látja %1$s SOS-helyzetét, jelentkezését és a diszpécser-chatet.</string>
-    <string name="dispatcher_settings_off">Nincs meghívva. Ha meghívod, a diszpécser csak %1$s SOS-át, jelentkezését és a diszpécser-chatet látja.</string>
+    <string name="dispatcher_state_on">Meghívva</string>
+    <string name="dispatcher_state_off">Nincs meghívva</string>
+    <string name="dispatcher_settings_on">A diszpécser látja %1$s SOS-helyzetét és jelentkezését, és olvassa a diszpécser-chatet. Más üzenetet nem olvas.</string>
+    <string name="dispatcher_settings_off">Ha meghívod, csak %1$s SOS-át, jelentkezését és a diszpécser-chatet látja.</string>
     <string name="dispatcher_invite_scan">QR-kód beolvasása</string>
     <string name="dispatcher_invite_paste">Link beillesztése</string>
     <string name="dispatcher_invite_paste_hint">safeframe://dispatcher?…</string>

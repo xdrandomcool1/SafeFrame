@@ -31,7 +31,7 @@
     <string name="sd_evening_line">%1$s today: %2$s</string>
     <string name="sd_evening_quiet">no signals or requests</string>
 
-    <string name="sd_quiet_hours_sub">From 22:00 to 07:00 only high-risk signals ring; a summary of the rest arrives at 7 in the morning</string>
-    <string name="sd_notify_footer">SOS and high-risk signals ring at once, even in quiet hours. If the protection stops, you still get a silent notification right away. Other signals go into the list silently and you see them in a summary at 7 in the morning. This setting applies on this phone.</string>
-    <string name="sd_digest_sub">Every evening at 20:00, one silent notification: for each child, how much the phone was used and how many signals and requests there were</string>
+    <string name="sd_quiet_hours_sub">From 22:00 to 07:00 only high-risk signals ring</string>
+    <string name="sd_notify_footer">SOS and high-risk signals always ring at once. If the protection stops, you get a silent notification. The rest arrives in a summary at 7 in the morning. This phone only.</string>
+    <string name="sd_digest_sub">Every evening at 20:00, as a silent notification</string>
 </resources>

@@ -28,11 +28,10 @@ import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.SosSender
-import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.DispatcherChatPanel
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
-import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.SecondaryButton
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import com.childsafety.engine.ui.theme.SfPalette
@@ -71,8 +70,10 @@ fun DispatcherChildSection(state: FamilyState, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxWidth()) {
         Spacer(Modifier.height(12.dp))
-        InsetGroup(header = stringResource(R.string.dispatcher_title), footer = stringResource(R.string.dispatcher_demo_note)) {
-            val incidentId = request?.id ?: sosWithDispatcher?.incident?.id
+        val incidentId = request?.id ?: sosWithDispatcher?.incident?.id
+        // Sand marks what matters now: the open request, unless an SOS card above already has it.
+        val live = request != null && state.sosIncidents.none { it.incident.isActive }
+        InsetGroup(header = stringResource(R.string.dispatcher_title), footer = stringResource(R.string.dispatcher_demo_note), paper = live) {
             if (incidentId == null) {
                 GroupRow(
                     title = stringResource(R.string.dispatcher_child_show),
@@ -99,18 +100,21 @@ fun DispatcherChildSection(state: FamilyState, modifier: Modifier = Modifier) {
                         status != null -> stringResource(R.string.dispatcher_child_seen)
                         else -> stringResource(R.string.dispatcher_child_waiting)
                     },
-                    subtitle = status?.message ?: if (noLocation) stringResource(R.string.dispatcher_child_no_location) else null,
+                    // The title already says what a plain "received" means; only news gets a second line.
+                    subtitle = when {
+                        noLocation -> stringResource(R.string.dispatcher_child_no_location)
+                        status == null || status.status == DispatcherStatus.RECEIVED || closed -> null
+                        else -> status.message
+                    },
                     icon = if (status?.status == DispatcherStatus.RESOLVED) SfIcons.Check else SfIcons.Pin,
                     iconTint = if (status != null) Sf.colors.ok else Sf.colors.secondary
                 )
-                RowDivider(inset = false)
                 DispatcherChatPanel(state, incidentId, myName, enabled = !closed)
                 if (request != null) {
-                    RowDivider(inset = false)
-                    CapsuleButton(
-                        text = stringResource(R.string.dispatcher_child_end),
+                    SecondaryButton(
+                        stringResource(R.string.dispatcher_child_end),
                         onClick = { confirmEnd = true },
-                        modifier = Modifier.padding(horizontal = Sf.rowPadding, vertical = 10.dp)
+                        color = Sf.colors.secondary
                     )
                 }
             }

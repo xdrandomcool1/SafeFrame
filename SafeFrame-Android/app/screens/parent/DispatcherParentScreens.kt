@@ -4,19 +4,23 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,10 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.childsafety.engine.BuildConfig
@@ -45,10 +51,15 @@ import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.DispatcherChatPanel
+import com.childsafety.engine.ui.components.ExpandRow
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
-import com.childsafety.engine.ui.components.RowDivider
+import com.childsafety.engine.ui.components.PrimaryButton
+import com.childsafety.engine.ui.components.SectionHeader
+import com.childsafety.engine.ui.components.SfTextField
+import com.childsafety.engine.ui.components.StatusDot
+import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.pairing.QrScanner
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
@@ -83,6 +94,11 @@ object PendingDispatcherInvite {
 private fun parentChatName(): String =
     ParentProfile.state.collectAsState().value.name.ifBlank { stringResource(R.string.dispatcher_chat_parent) }
 
+/** The child's name inside a sentence: the placeholder "A gyerek" loses its capital there. */
+@Composable
+private fun nameInSentence(childName: String): String =
+    if (childName == stringResource(R.string.child_default_name)) childName.replaceFirstChar { it.lowercase() } else childName
+
 @Composable
 fun DispatcherParentBands(state: FamilyState, childName: String) {
     if (state.role != DeviceRole.PARENT) return
@@ -90,15 +106,17 @@ fun DispatcherParentBands(state: FamilyState, childName: String) {
     val sos = state.sosIncidents.filter { it.incident.isActive && state.dispatcherStatuses[it.incident.id] != null }
     if (requests.isEmpty() && sos.isEmpty()) return
     val myName = parentChatName()
-    InsetGroup(header = stringResource(R.string.dispatcher_title), footer = stringResource(R.string.dispatcher_demo_note)) {
-        val ids = requests.map { it.id to true } + sos.map { it.incident.id to false }
-        ids.forEachIndexed { index, (id, isRequest) ->
-            if (index > 0) RowDivider(inset = false)
-            val status = state.dispatcherStatuses[id]
+    // The SOS first, each case on a card of its own: two chats never share one frame.
+    val cases = sos.map { it.incident.id to false } + requests.map { it.id to true }
+    SectionHeader(stringResource(R.string.dispatcher_title))
+    cases.forEachIndexed { index, (id, isRequest) ->
+        val status = state.dispatcherStatuses[id]
+        SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
             GroupRow(
                 title = if (isRequest) stringResource(R.string.dispatcher_parent_request, childName)
                 else stringResource(R.string.dispatcher_parent_sos),
-                subtitle = status?.message ?: when (status?.status) {
+                // The relay's own sentence is written to the child ("látja a helyzetedet").
+                subtitle = when (status?.status) {
                     null -> stringResource(R.string.dispatcher_status_waiting)
                     DispatcherStatus.RESOLVED -> stringResource(R.string.dispatcher_status_resolved)
                     else -> stringResource(R.string.dispatcher_status_received)
@@ -108,8 +126,12 @@ fun DispatcherParentBands(state: FamilyState, childName: String) {
             )
             DispatcherChatPanel(state, id, myName, enabled = !DispatcherRules.isClosedStatus(status?.status))
         }
+        if (index < cases.lastIndex) Spacer(Modifier.height(12.dp))
     }
-    Spacer(Modifier.height(12.dp))
+    Text(
+        stringResource(R.string.dispatcher_demo_note), style = MaterialTheme.typography.bodySmall, color = Sf.colors.muted,
+        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 22.dp)
+    )
 }
 
 /** What the invite sheet is doing. */
@@ -143,8 +165,12 @@ fun DispatcherSettingsScreen(state: FamilyState, childName: String, backLabel: S
     var hasCamera by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
+    var cameraDenied by rememberSaveable { mutableStateOf(false) }
+    var pasting by rememberSaveable { mutableStateOf(false) }
+    val inSentence = nameInSentence(childName)
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCamera = granted
+        cameraDenied = !granted
         if (granted) step = InviteStep.Scanning
     }
     val invited = state.dispatcherMemberId != null
@@ -159,64 +185,77 @@ fun DispatcherSettingsScreen(state: FamilyState, childName: String, backLabel: S
     }
 
     Page(title = stringResource(R.string.dispatcher_title), backLabel = backLabel, onBack = onBack, entrance = false) {
-        InsetGroup(
-            footer = stringResource(if (invited) R.string.dispatcher_settings_on else R.string.dispatcher_settings_off, childName)
-        ) {
-            GroupRow(
-                title = stringResource(R.string.dispatcher_settings_row),
-                value = stringResource(if (invited) R.string.state_on else R.string.state_off),
-                icon = SfIcons.Pin
+        // Whether a dispatcher is there and exactly what it can see, then the one thing to do.
+        SurfaceCard(paper = true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(if (invited) Sf.colors.ok else Sf.colors.muted)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(if (invited) R.string.dispatcher_state_on else R.string.dispatcher_state_off),
+                    style = MaterialTheme.typography.titleLarge, color = Sf.colors.ink
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(if (invited) R.string.dispatcher_settings_on else R.string.dispatcher_settings_off, inSentence),
+                style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary
             )
-        }
-        Spacer(Modifier.height(12.dp))
-        if (!invited) {
-            InsetGroup(footer = stringResource(R.string.dispatcher_demo_note)) {
-                GroupRow(
-                    title = stringResource(R.string.dispatcher_invite_scan),
-                    icon = Icons.Outlined.QrCodeScanner,
-                    showChevron = true,
+            if (!invited && step != InviteStep.Scanning) {
+                Spacer(Modifier.height(18.dp))
+                PrimaryButton(
+                    stringResource(R.string.dispatcher_invite_scan), icon = Icons.Outlined.QrCodeScanner,
                     onClick = { if (hasCamera) step = InviteStep.Scanning else cameraLauncher.launch(Manifest.permission.CAMERA) }
                 )
-                RowDivider()
-                Column(Modifier.padding(horizontal = Sf.rowPadding, vertical = 10.dp)) {
-                    Text(stringResource(R.string.dispatcher_invite_paste), style = MaterialTheme.typography.labelLarge, color = Sf.colors.secondary)
-                    OutlinedTextField(
-                        value = link,
-                        onValueChange = { link = it; linkError = null },
-                        placeholder = { Text(stringResource(R.string.dispatcher_invite_paste_hint)) },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    linkError?.let {
-                        Text(parseError(it), style = MaterialTheme.typography.bodySmall, color = Sf.colors.serious)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    CapsuleButton(
-                        text = stringResource(R.string.dispatcher_invite_use),
-                        filled = true,
-                        icon = Icons.Outlined.Link,
-                        onClick = { take(link) }
-                    )
-                }
             }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (!invited) {
             if (step == InviteStep.Scanning) {
-                Spacer(Modifier.height(12.dp))
-                QrScanner(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp))) { text ->
+                QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(28.dp))) { text ->
                     if (step == InviteStep.Scanning && DispatcherInvite.looksLikeInvite(text)) take(text)
                 }
+                Spacer(Modifier.height(14.dp))
             }
-            if (!hasCamera && step == InviteStep.Idle) {
+            if (cameraDenied && step == InviteStep.Idle) {
                 Text(
                     stringResource(R.string.dispatcher_camera_needed),
-                    style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+                    style = MaterialTheme.typography.bodyMedium, color = Sf.colors.attention,
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 14.dp)
                 )
             }
+            InsetGroup(footer = stringResource(R.string.dispatcher_demo_note)) {
+                ExpandRow(
+                    title = stringResource(R.string.dispatcher_invite_paste), expanded = pasting,
+                    onToggle = { pasting = !pasting }, icon = Icons.Outlined.Link
+                )
+                if (pasting || linkError != null) {
+                    Column(Modifier.padding(start = Sf.rowPadding, end = Sf.rowPadding, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SfTextField(
+                            value = link,
+                            onValueChange = { link = it; linkError = null },
+                            hint = stringResource(R.string.dispatcher_invite_paste_hint),
+                            maxLines = 3,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        linkError?.let {
+                            Text(parseError(it), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.serious)
+                        }
+                        CapsuleButton(
+                            text = stringResource(R.string.dispatcher_invite_use),
+                            filled = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { take(link) }
+                        )
+                    }
+                }
+            }
         } else {
-            InsetGroup {
+            InsetGroup(footer = stringResource(R.string.dispatcher_demo_note)) {
                 GroupRow(
                     title = stringResource(R.string.dispatcher_remove),
                     icon = Icons.Outlined.Delete,
+                    iconTint = Sf.colors.serious,
                     titleColor = Sf.colors.serious,
                     onClick = { confirmRemove = true }
                 )
@@ -236,7 +275,7 @@ fun DispatcherSettingsScreen(state: FamilyState, childName: String, backLabel: S
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             containerColor = SfPalette.Sheet,
-            text = { Text(stringResource(R.string.dispatcher_remove_confirm, childName), color = Sf.colors.ink) },
+            text = { Text(stringResource(R.string.dispatcher_remove_confirm, inSentence), color = Sf.colors.ink) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = false
@@ -280,7 +319,7 @@ private fun InviteDialogs(step: InviteStep, childName: String, onStep: (InviteSt
             title = { Text(stringResource(R.string.dispatcher_invite_confirm_title), color = Sf.colors.ink) },
             text = {
                 val host = runCatching { java.net.URI(step.invite.baseUrl).host }.getOrNull() ?: step.invite.baseUrl
-                Text(stringResource(R.string.dispatcher_invite_confirm_body, host, childName), color = Sf.colors.secondary)
+                Text(stringResource(R.string.dispatcher_invite_confirm_body, host, nameInSentence(childName)), color = Sf.colors.secondary)
             },
             confirmButton = {
                 TextButton(onClick = { onRun(step.invite) }) { Text(stringResource(R.string.dispatcher_invite_use), color = Sf.colors.ink) }

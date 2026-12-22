@@ -158,9 +158,9 @@ struct SecondaryButton: View {
         }
         .controlSize(.large)
         if surface == .bar {
-            button.buttonStyle(.glass)
+            button.buttonStyle(.glass).tint(role == .destructive ? SfPalette.negative : SfPalette.ink)
         } else {
-            button.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(SfPalette.ink2)
+            button.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(role == .destructive ? SfPalette.negative : SfPalette.ink)
         }
     }
 }
@@ -369,26 +369,26 @@ struct AdaptiveStack<Content: View>: View {
     }
 }
 
-/// A big square-ish action tile in the content (Ma: +15 perc, Szünet, Alvásidő): forest fill, a
-/// hairline, sinks a little on press. Not glass: it scrolls under the navigation bar.
-struct SfTile<Label: View>: View {
+/// An action tile on sand paper (Ma: +15 perc, Szünet, Alvásidő): a faint well, terracotta while the
+/// state it switches is on. Icon over label; side by side at the accessibility text sizes.
+struct SfPaperTile<Label: View>: View {
     var active = false
     @ViewBuilder var label: Label
     @Environment(\.dynamicTypeSize) private var dts
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        label
-            .foregroundStyle(active ? SfPalette.onTerra : SfPalette.ink)
-            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 84)
-            .padding(.horizontal, 8)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let layout = dts.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
+        layout { label }
+            .foregroundStyle(active ? SfPalette.onTerra : SfPalette.paperInk)
+            .frame(maxWidth: .infinity, minHeight: dts.isAccessibilitySize ? 56 : 68)
+            .padding(.horizontal, 6)
             .background {
                 if active {
                     shape.fill(LinearGradient(colors: [SfPalette.terra, SfPalette.terraButton], startPoint: .top, endPoint: .bottom))
-                        .overlay { shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 1) }
-                        .shadow(color: SfPalette.terra.opacity(0.45), radius: 14, y: 6)
+                        .shadow(color: SfPalette.terra.opacity(0.35), radius: 10, y: 4)
                 } else {
-                    SfCardFill(shape: shape)
+                    shape.fill(SfPalette.paperInk.opacity(0.07))
                 }
             }
             .contentShape(shape)

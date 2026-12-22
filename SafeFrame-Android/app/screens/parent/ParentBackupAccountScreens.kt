@@ -183,20 +183,8 @@ fun AccountSection(onShowCode: (String) -> Unit) {
     }
 
     Column {
-        // Plain-language explainer above the group: what this is, and what it is not.
-        Text(
-            stringResource(R.string.google_account_badges),
-            style = MaterialTheme.typography.labelMedium,
-            color = SfPalette.Primary,
-            modifier = Modifier.padding(start = 10.dp, bottom = 4.dp)
-        )
-        Text(
-            stringResource(R.string.google_account_explainer),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Sf.text75,
-            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
-        )
-        InsetGroup(header = stringResource(R.string.google_account_header)) {
+        // Plain-language explainer under the group: what this is, and what the server sees.
+        InsetGroup(header = stringResource(R.string.google_account_header), footer = stringResource(R.string.google_account_explainer)) {
             if (!status.signedIn) {
                 GroupRow(
                     title = stringResource(R.string.google_sign_in_title),

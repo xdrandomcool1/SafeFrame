@@ -1,4 +1,22 @@
-# Diszpécser Rendszer — Átadási Dokumentum
+# Diszpécser rendszer: átadási dokumentum (TÖRTÉNETI)
+
+> **Ez a fájl a 2026-12-21-i fejlesztési állapotot őrzi, és több ponton már nem igaz. Ne ebből dolgozz.**
+>
+> Ami azóta más (4.1.0 / relay 1.20.0 és a 2026-12-22-i demó-felújítás):
+> - **Nincs egységküldés.** A `/dispatch` és `/units` végpontok, a mozgó rendőrautók és mentők, az ETA és az útvonal
+>   kikerült. Státusz csak `received` és `resolved` van. A `simulated-units.ts`-ből csak a „Demo incidens” generátora él;
+>   az OSRM-et a dashboard nem hívja.
+> - A „KRITIKUS” szakasz és a lenti TODO-lista (`w.lng`, chat-mezők, app UI, 72 órás törlés) lezárult.
+> - Az incidens beküldéséhez diszpécser-munkamenet kell; token nélkül a POI és a szemtanú végpont 404.
+> - A szemtanú oldal egy esethez kötött QR-kóddal nyílik (`/witness.html#eset=…&k=…`). A diszpécser chat végpontja
+>   opcionális `reportId`-t fogad: azzal az üzenet csak annak a szemtanúnak megy, a családnak nem.
+> - A Leaflet és a QR-készítő a repóban van (`web/static/vendor/`).
+>
+> Aktuális: [DISPATCHER_BRIDGE.md](DISPATCHER_BRIDGE.md), [DISPATCHER_DEMO_SCRIPT.md](DISPATCHER_DEMO_SCRIPT.md),
+> [DISPATCHER_PITCH.md](DISPATCHER_PITCH.md), [DISPATCHER_JURY_QA.md](DISPATCHER_JURY_QA.md),
+> [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md) §11.
+
+---
 
 **Branch:** `feature/dispatcher-system`
 **Állapot:** 2026-12-21, működő demo

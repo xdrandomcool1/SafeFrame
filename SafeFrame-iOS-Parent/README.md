@@ -36,11 +36,13 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 - **Ma**: attention first — ONE SOS card that merges the legacy signal and the SOS 2.0 incidents
   (below): the signal's own position on a small in-card map (a tap opens the Térkép tab focused on
   those same coordinates, Útvonal as the external action) plus the active incidents' response /
-  primary / chat state with an „Összes SOS esemény" link — then pending time request (Mehet / +15 /
-  Most nem / custom), protection alert, offline notice, the day's minutes vs. the limit (ring) as
-  the one hero number, quick actions (+15, Szünet 15 p–until 7:00, Alvásidő), one compact link to
-  the day summary, and the latest signals (3 + all). Pull down to sync. The week chart and the
-  check-ins moved to the summary page; the demo controls to Beállítások.
+  primary / chat state with an „Összes SOS esemény" link — then pending time request (Mehet /
+  Most nem, details in a sheet), protection alert, offline notice. Then the child's day on one sand
+  card: the protection's state in a word, battery and last report, the time LEFT in the ring as the
+  one hero number (a dash when today's minutes are not known, never 0), and +15 / Szünet / Alvásidő
+  at its foot. Below: what waits on the child's phone, and one card with the 3 latest signals and
+  the way to the day summary (week chart, check-ins). The page is titled with the child's name.
+  Pull down to sync. The demo controls are in Beállítások.
 - **SOS 2.0** (4.0, wire types additive to the legacy SOS signal — docs/PAIRING_PROTOCOL.md §10,
   docs/SOS2_IOS_UI.md): shared incidents on Ma and in the full list/detail (`Route.sosIncidents`,
   opened from the SOS card or an SOS notification tap). Parents answer SEEN / CAN_GO / CANNOT_GO /
@@ -60,14 +62,14 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
   children the app asks which one), after a confirmation sheet; `POST /families/:id/dispatcher`, then
   the dashboard's `/api/dispatcher/bridge/join`, rolled back with `DELETE` when the join fails
   (`DispatcherInviteFlow`). On "Ma" the SOS card shows a dispatcher band for the matching SOS 2.0
-  incident (steps, "kb. N perc", witness line, chat + reply ≤ 280); an unmatched unresolved status
-  gets its own card; witness positions only on the in-app SOS map; a plain local notification on a
+  incident (two steps, witness line, the last message; a tap opens the conversation sheet, reply
+  ≤ 280); an unmatched unresolved status gets its own card; witness positions only on the in-app SOS map; a plain local notification on a
   status change. Widgets and Live Activities show nothing of it. The invited state lives in the
   child's `ParentState` (`dispatcherLink`) and goes with it.
-- **Térkép** (was "Hol van?"): one large MapKit map with the child's last position, accuracy
-  circle and saved places; a pill with name + motion + speed; one compact card with freshness (an
-  honest stale warning), accuracy, current place and a single primary Útvonal action; saved places
-  (arrive / leave notifications, places never leave the iPhone) behind one collapsed disclosure.
+- **Térkép**: the map fills the page; one glass panel floats over its foot with the saved place (or
+  that the child is outside them), motion + speed, freshness (an honest stale warning), accuracy, the
+  primary Útvonal action and Helyek (a sheet: saved places with arrive / leave notifications; places
+  never leave the iPhone). Refresh and re-centre are in the navigation bar.
   Opened from the SOS card, it shows the SOS signal's own position, labelled with its own
   freshness — never the current position silently in its place.
 - **Beállítások → Szabályok** (4.0): Korlátok (weekday and weekend limit, bedtime with
@@ -177,6 +179,9 @@ GitHub macOS runner (no signing) and runs `tools/screens/capture_ios_screenshots
 in demo mode through launch arguments (`-sfDemo`, `-sfTab` — today, location, settings; the old
 protection/ai/limits names open their page under Beállítások —, `-sfPage`, `-sfSheet`, `-sfSos`,
 `-sfLock`, `-sfScrollBottom`) and uploads the PNGs as the `ios-screens` artifact.
+Debug builds also take `-sfStage <name>` (`App/Services/DebugStage.swift`): one screen the demo
+cannot reach (the Google gate, pairing steps, parent onboarding, a busy SOS, the dispatcher), on the
+simulated child's state; add `-parent_profile_name Anna` for a name. Not compiled into Release.
 `tools/screens/check_ios_screen_routes.py` statically validates every `-sfTab`/`-sfPage` name
 against the app's Route/AppTab declarations — run it after changing routes or the script.
 

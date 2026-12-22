@@ -3,7 +3,7 @@
 <resources>
     <string name="kids18_switcher">Melyik gyerek adatait látod</string>
     <string name="kids18_header">Gyerekek</string>
-    <string name="kids18_footer">Minden gyerek külön, titkosított kapcsolatot kap: a testvérek nem látják egymás helyét és jelzéseit, a korlátok gyerekenként külön állíthatók. A családi PIN mindegyiknél ugyanaz.</string>
+    <string name="kids18_footer">Minden gyerek külön, titkosított kapcsolatot kap, saját korlátokkal. A családi PIN közös.</string>
     <string name="kids18_add">Gyerek hozzáadása</string>
     <string name="kids18_avatar_a11y">Gyerek váltása vagy új gyerek hozzáadása</string>
     <string name="kids18_sheet_sub">Válassz gyereket vagy csatolj új telefont</string>

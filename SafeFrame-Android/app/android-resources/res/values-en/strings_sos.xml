@@ -5,7 +5,7 @@
 <resources>
     <!-- The child's row on "Ma" -->
     <string name="sos101_title">SOS to the parent</string>
-    <string name="sos101_sub">If you are in trouble, you can reach your parent here. We ask once more before sending.</string>
+    <string name="sos101_sub">If something is wrong, tell them here. We ask before sending.</string>
     <string name="sos101_sent_sub">Sent. Your parent has been notified.</string>
 
     <!-- 4.0.8: honest delivery states — the row never claims delivery before the relay acked -->

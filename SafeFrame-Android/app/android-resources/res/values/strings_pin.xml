@@ -4,7 +4,7 @@
      Hungarian (default). Tone: calm, plain, "te" form, no jargon, no exclamation marks. -->
 <resources>
     <string name="pairing_pin_parent_title">Add meg a családi PIN-kódot</string>
-    <string name="pairing_pin_parent_body">Ugyanazt a PIN-kódot, amelyet a gyerek telefonján állítottál be a telepítéskor.</string>
+    <string name="pairing_pin_parent_body">Ugyanaz, amit a gyerek telefonján állítottál be.</string>
     <string name="pairing_pin_checking">PIN-kód ellenőrzése…</string>
     <string name="pairing_pin_attempts">Még %1$d próbálkozás</string>
     <string name="pairing_pin_wrong_left">Hibás PIN-kód. Még %1$d próbálkozás maradt.</string>

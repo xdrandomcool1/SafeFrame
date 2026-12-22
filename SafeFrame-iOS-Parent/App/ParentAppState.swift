@@ -90,6 +90,13 @@ final class AppModel {
             locked = lockEnabled && PinVault.isSet
         }
         applyLaunchRoute()
+        #if DEBUG
+        // `-sfStage <name>` (simulator): one screen on the demo child's state (DebugStage).
+        if let stage = DebugStage.current {
+            if !isDemo { startDemo(announce: false) }
+            stage.seed(&state, now: now)
+        }
+        #endif
         widgetsChanged()
     }
 
@@ -863,12 +870,18 @@ final class AppModel {
 
     /// The dispatcher this iPhone invited into a child's family, if any.
     func dispatcherLink(for familyId: String?) -> DispatcherLink? {
+        #if DEBUG
+        if DebugStage.current != nil { return state.dispatcherLink }
+        #endif
         guard let familyId else { return isDemo ? nil : state.dispatcherLink }
         return stateOf(familyId).dispatcherLink
     }
 
     func childDisplayName(_ familyId: String) -> String {
-        displayName(stateOf(familyId), index: RelayService.families.firstIndex { $0.familyId == familyId } ?? 0)
+        #if DEBUG
+        if DebugStage.current != nil { return childName }
+        #endif
+        return displayName(stateOf(familyId), index: RelayService.families.firstIndex { $0.familyId == familyId } ?? 0)
     }
 
     enum DispatcherInviteOutcome: Equatable {

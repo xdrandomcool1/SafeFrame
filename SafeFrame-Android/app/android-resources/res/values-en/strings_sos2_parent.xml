@@ -38,7 +38,6 @@
     <string name="sos2_detail_resolved_badge">Resolved</string>
 
     <!-- Responses section -->
-    <string name="sos2_responses_title">Responses</string>
     <string name="sos2_responses_empty">No responses yet.</string>
     <string name="sos2_responses_you">You</string>
 
@@ -50,7 +49,7 @@
     <string name="sos2_primary_title">Primary responder</string>
     <string name="sos2_primary_none">Not assigned yet.</string>
     <string name="sos2_primary_is">%1$s is the primary responder.</string>
-    <string name="sos2_primary_claim">Claim primary responder</string>
+    <string name="sos2_primary_claim">I\'ll be the primary responder</string>
     <string name="sos2_primary_competing_title">More than one of you said you are going</string>
     <string name="sos2_primary_competing_body">%1$s and %2$s both claimed to be the primary responder. This does not resolve itself – talk it through, and the child confirms on their phone.</string>
     <string name="sos2_primary_you_claimed">You claimed to be going.</string>
@@ -58,7 +57,6 @@
 
     <!-- Chat -->
     <string name="sos2_chat_title">Messages</string>
-    <string name="sos2_chat_empty">No messages yet.</string>
     <string name="sos2_chat_quick_on_my_way">On my way</string>
     <string name="sos2_chat_quick_calling_you">Calling you</string>
     <string name="sos2_chat_quick_stay_calm">Stay calm</string>
@@ -76,11 +74,9 @@
     <string name="sos2_location_foreground_only">Only while SafeFrame is open – background sharing needs “Allow all the time” in system settings.</string>
     <string name="sos2_location_permission_needed">Location sharing needs location access. The system will ask next.</string>
     <string name="sos2_location_permission_denied">You denied location access. Location sharing will not work until you allow it in system settings.</string>
-    <string name="sos2_location_resolved_stops">Sharing stops immediately when the incident is resolved.</string>
 
     <!-- Only this parent's own parent→child shares are shown on the parent incident. -->
     <string name="sos2_location_shared_title">Your shared location</string>
-    <string name="sos2_location_shared_empty">You have not shared a location yet.</string>
     <string name="sos2_location_freshness">%1$s · ±%2$d m</string>
     <string name="sos2_location_freshness_now">now</string>
     <string name="sos2_location_freshness_minutes">%1$d min ago</string>

@@ -51,12 +51,21 @@ services:
       PGPASSFILE: /run/secrets/pgpass
     secrets: [pgpass]
     volumes: [./backups:/backups]
-    # Nightly dump, keep 14 days.
+    # Nightly dump, keep 14 days. Written to .tmp and renamed only when pg_dump succeeded and
+    # pg_restore can read it; old dumps go only after a good new one. A failure retries in 10 min.
     entrypoint: >
       sh -c 'while true; do
-        pg_dump -h db -U safeframe -Fc safeframe > /backups/safeframe-$$(date +%F).dump;
-        find /backups -name "*.dump" -mtime +14 -delete;
-        sleep 86400; done'
+        out=/backups/safeframe-$$(date +%F).dump;
+        if pg_dump -h db -U safeframe -Fc -f "$$out.tmp" safeframe &&
+           pg_restore -l "$$out.tmp" > /dev/null &&
+           mv "$$out.tmp" "$$out"; then
+          find /backups -name "*.dump" -mtime +14 -delete;
+          sleep 86400;
+        else
+          echo "backup failed, older dumps kept" >&2;
+          rm -f "$$out.tmp";
+          sleep 600;
+        fi; done'
 
   tunnel:
     image: cloudflare/cloudflared:2025.10.0

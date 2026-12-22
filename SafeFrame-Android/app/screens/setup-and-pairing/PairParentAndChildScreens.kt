@@ -1,9 +1,5 @@
 package com.childsafety.engine.ui.pairing
 
-import com.childsafety.engine.ui.theme.SfPalette
-import com.childsafety.engine.ui.theme.surface
-import com.childsafety.engine.ui.components.entrance
-import androidx.compose.material.icons.outlined.QrCode2
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,26 +17,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import com.childsafety.engine.ui.components.SettlingDots
-import com.childsafety.engine.ui.components.SuccessMark
-import com.childsafety.engine.ui.components.RevealHeadline
-import com.childsafety.engine.ui.components.LocalEntrance
-import com.childsafety.engine.ui.components.rememberEntranceClock
-import com.childsafety.engine.ui.components.rememberReduceMotion
-import com.childsafety.engine.ui.theme.paper
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,10 +52,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,13 +80,22 @@ import com.childsafety.engine.sync.ParentAccount
 import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.components.CapsuleButton
-import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.PIN_LENGTH
 import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
+import com.childsafety.engine.ui.components.SecondaryButton
+import com.childsafety.engine.ui.components.SettlingDots
+import com.childsafety.engine.ui.components.SetupPage
+import com.childsafety.engine.ui.components.SetupProgress
+import com.childsafety.engine.ui.components.SuccessMark
+import com.childsafety.engine.ui.components.entrance
+import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.theme.ScreenBackground
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
+import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.paper
+import com.childsafety.engine.ui.theme.surface
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
@@ -98,11 +103,11 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.Executors
 
 /** A pairing link opened from a message, waiting for the parent's pairing screen. */
 object PendingInvite {
@@ -241,77 +246,93 @@ fun ChildPairingScreen(actions: AppActions, onClose: () -> Unit, closable: Boole
         }
     }
 
-    PairingFrame(onClose, closable) {
-        when (step) {
-            Step.QR -> {
-                Body(stringResource(R.string.pairing_child_body))
-                SurfaceCard(padding = androidx.compose.foundation.layout.PaddingValues(24.dp), paper = true) {
-                    val qr = remember(invite) { invite?.let { qrBitmap(it.toUri()) } }
-                    // 3.7.7: bigger, plain code (no logo over the middle) so it scans from a distance
-                    // and at an angle; the quiet zone is the white padding. The 6-digit code is no
-                    // longer shown: no parent app has a place to type it, it is inside the QR code.
-                    // 4.0.8: quiet zone >= 4 modules (ZXing spec). 41 modules in 224 dp = 5.46 dp/module;
-                    // 28 dp padding = 5.1 modules of white on every side. No rounded clip: the corners
-                    // must stay white too, or angled/out-of-focus scans fail.
-                    Box(Modifier.align(Alignment.CenterHorizontally).size(280.dp), contentAlignment = Alignment.Center) {
-                        if (qr != null) {
-                            Image(
-                                qr.asImageBitmap(), contentDescription = stringResource(R.string.pairing_qr_a11y),
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.fillMaxSize().background(Color.White).padding(28.dp)
-                            )
-                        } else if (!failed) {
-                            SettlingDots(color = SfPalette.Sage)
+    val showFailure = failed && step == Step.QR
+    PairingFrame(
+        title = stringResource(if (step == Step.COMPARE) R.string.pairing_compare_child else R.string.pairing_title),
+        body = when (step) {
+            Step.QR -> stringResource(R.string.pairing_child_body)
+            Step.COMPARE -> stringResource(R.string.pairing_compare_body)
+            Step.DONE -> null
+        },
+        index = if (step == Step.QR) 1 else 2, count = 2,
+        onClose = onClose, closable = closable,
+        bottom = when {
+            step == Step.COMPARE -> ({
+                PrimaryButton(stringResource(R.string.pairing_match), icon = SfIcons.Check, onClick = {
+                    if (confirming) return@PrimaryButton
+                    confirming = true
+                    scope.launch {
+                        // The parent already proved the family PIN (relay + this phone checked it).
+                        val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() } }
+                        val family = secrets.getOrNull()
+                        if (family == null) {
+                            failure = secrets.exceptionOrNull(); failed = true; confirming = false
+                            step = Step.QR; invite = null
+                            return@launch
                         }
+                        step = Step.DONE
+                        FamilySync.savePairing(family)
+                        com.childsafety.engine.location.LocationReporter.start(context)
+                        // Same PIN on both phones already; the record keeps later changes in sync.
+                        withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
                     }
+                })
+                SecondaryButton(stringResource(R.string.pairing_no_match), onClick = { restart() })
+            })
+            showFailure -> ({
+                if (failure is NoPinYet) {
+                    PrimaryButton(stringResource(R.string.pairing_set_pin), onClick = { detour = PinDetour.CHANGE })
+                } else {
+                    PrimaryButton(stringResource(R.string.pairing_new_code), onClick = { restart() })
+                    SecondaryButton(stringResource(R.string.pairing_change_pin), onClick = { detour = PinDetour.UNLOCK }, color = Sf.colors.secondary)
                 }
-                invite?.takeIf { !failed }?.let { inv ->
+            })
+            step == Step.QR -> ({
+                invite?.let { inv ->
                     // Without a camera: send the link to the parent phone (any messenger) and paste it there.
                     CapsuleButton(stringResource(R.string.pairing_send_link), onClick = {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inv.toUri())
                         runCatching { context.startActivity(Intent.createChooser(send, null)) }
                     }, modifier = Modifier.fillMaxWidth(), icon = SfIcons.Send)
                 }
-                Body(stringResource(R.string.pairing_code_rules), small = true)
                 // A forgotten PIN, or a PIN that differs from the family's: fix it here, then a new code.
-                CapsuleButton(stringResource(R.string.pairing_change_pin), onClick = { detour = PinDetour.UNLOCK }, modifier = Modifier.fillMaxWidth())
-            }
-            Step.COMPARE -> {
-                Title(stringResource(R.string.pairing_compare_child))
-                EmojiCode(emoji.orEmpty())
-                Body(stringResource(R.string.pairing_compare_body))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CapsuleButton(stringResource(R.string.pairing_no_match), onClick = { restart() }, modifier = Modifier.weight(1f))
-                    CapsuleButton(stringResource(R.string.pairing_match), onClick = {
-                        if (confirming) return@CapsuleButton
-                        confirming = true
-                        scope.launch {
-                            // The parent already proved the family PIN (relay + this phone checked it).
-                            val secrets = withContext(Dispatchers.IO) { runCatching { session?.confirm() } }
-                            val family = secrets.getOrNull()
-                            if (family == null) {
-                                failure = secrets.exceptionOrNull(); failed = true; confirming = false
-                                step = Step.QR; invite = null
-                                return@launch
-                            }
-                            step = Step.DONE
-                            FamilySync.savePairing(family)
-                            com.childsafety.engine.location.LocationReporter.start(context)
-                            // Same PIN on both phones already; the record keeps later changes in sync.
-                            withContext(Dispatchers.IO) { com.childsafety.engine.sync.PinSync.send(context, newest = false) }
-                        }
-                    }, modifier = Modifier.weight(1f), filled = true, icon = SfIcons.Check)
-                }
-            }
-            Step.DONE -> Done(onClose)
+                SecondaryButton(stringResource(R.string.pairing_change_pin), onClick = { detour = PinDetour.UNLOCK }, color = Sf.colors.secondary)
+            })
+            else -> null
         }
-        if (failed && step == Step.QR) {
-            Body(if (noServer) stringResource(R.string.pairing_no_server) else failureMessage(failure), color = Sf.colors.attention)
-            if (failure is NoPinYet) {
-                PrimaryButton(stringResource(R.string.pairing_set_pin), onClick = { detour = PinDetour.CHANGE })
+    ) {
+        when (step) {
+            Step.QR -> if (showFailure) {
+                Notice(if (noServer) stringResource(R.string.pairing_no_server) else failureMessage(failure))
             } else {
-                PrimaryButton(stringResource(R.string.pairing_new_code), onClick = { restart() })
+                val qr = remember(invite) { invite?.let { qrBitmap(it.toUri()) } }
+                // 3.7.7: bigger, plain code (no logo over the middle) so it scans from a distance
+                // and at an angle. The 6-digit code is no longer shown: no parent app has a place
+                // to type it, it is inside the QR code.
+                // 4.0.8: quiet zone >= 4 modules (ZXing spec). 41 modules in 224 dp = 5.46 dp/module;
+                // 28 dp padding = 5.1 modules of white on every side. The card itself is plain white and
+                // larger than that box, so its rounded corners never cut into the quiet zone.
+                Box(
+                    Modifier.fillMaxWidth().entrance().clip(Sf.cardShape).background(Color.White).padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(280.dp), contentAlignment = Alignment.Center) {
+                        if (qr != null) {
+                            Image(
+                                qr.asImageBitmap(), contentDescription = stringResource(R.string.pairing_qr_a11y),
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().background(Color.White).padding(28.dp)
+                            )
+                        } else {
+                            SettlingDots(color = SfPalette.Sage)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Body(stringResource(R.string.pairing_code_rules), small = true)
             }
+            Step.COMPARE -> EmojiCode(emoji.orEmpty())
+            Step.DONE -> Done(onClose)
         }
     }
 }
@@ -529,47 +550,86 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
         ParentProfileOnboarding(onComplete = onClose)
         return
     }
+    if (step == ParentStep.GOOGLE) {
+        ScreenBackground {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                if (closable) CloseRow(onClose)
+                ParentGoogleSignInCard(
+                    onSignedIn = { step = ParentStep.SCAN }, modifier = Modifier.weight(1f), statusBar = false,
+                    extra = if (failed) ({ Notice(failureMessage(failure)) }) else null
+                )
+            }
+        }
+        return
+    }
 
-    PairingFrame(onClose, closable) {
+    val pinStep = step == ParentStep.PIN || step == ParentStep.CLAIMING
+    PairingFrame(
+        title = stringResource(
+            when {
+                pinStep -> R.string.pairing_pin_parent_title
+                step == ParentStep.EMOJI -> R.string.pairing_compare_parent
+                else -> R.string.pairing_title
+            }
+        ),
+        body = when {
+            pinStep -> stringResource(R.string.pairing_pin_parent_body)
+            step == ParentStep.EMOJI -> if (emojiPollError) null else stringResource(R.string.pairing_parent_wait)
+            step == ParentStep.SCAN -> stringResource(R.string.pairing_scan_body)
+            else -> null
+        },
+        index = when { pinStep -> 2; step == ParentStep.SCAN -> 1; else -> 3 }, count = 3,
+        onClose = onClose, closable = closable,
+        bottom = when {
+            pinStep -> ({
+                SecondaryButton(stringResource(R.string.action_cancel), onClick = { fail(null) }, color = Sf.colors.secondary)
+            })
+            step == ParentStep.EMOJI && emojiPollError -> ({
+                PrimaryButton(stringResource(R.string.action_retry), onClick = { emojiPollRetry++ })
+            })
+            step == ParentStep.SCAN -> ({
+                CapsuleButton(stringResource(R.string.pairing_paste_link), onClick = {
+                    val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    pasteHint = !accept(text)
+                }, modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Link)
+            })
+            else -> null
+        }
+    ) {
         when (step) {
-            ParentStep.GOOGLE -> ParentGoogleSignInCard(onSignedIn = { step = ParentStep.SCAN })
-            ParentStep.PROFILE -> Unit // handled above, outside the QR pairing frame
+            ParentStep.GOOGLE, ParentStep.PROFILE -> Unit // handled above, outside the pairing frame
             ParentStep.DONE -> Done(onClose)
             ParentStep.EMOJI -> {
-                Title(stringResource(R.string.pairing_compare_parent))
                 EmojiCode(emoji.orEmpty())
-                if (emojiPollError) {
-                    Body(stringResource(R.string.pairing_emoji_connect_error), color = Sf.colors.attention)
-                    PrimaryButton(stringResource(R.string.action_retry), onClick = { emojiPollRetry++ })
-                } else {
-                    Body(stringResource(R.string.pairing_parent_wait))
-                    SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.height(24.dp))
+                if (emojiPollError) Notice(stringResource(R.string.pairing_emoji_connect_error))
+                else SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+            }
+            ParentStep.PIN, ParentStep.CLAIMING -> PinPad(
+                title = null,
+                entered = pin,
+                message = pinMessage ?: when {
+                    step == ParentStep.CLAIMING -> stringResource(R.string.pairing_pin_checking)
+                    attemptsLeft in 1..4 -> stringResource(R.string.pairing_pin_attempts, attemptsLeft)
+                    else -> null
+                },
+                messageIsError = pinMessage != null,
+                errorCount = pinErrors,
+                enabled = step == ParentStep.PIN,
+                onChange = { value ->
+                    pin = value
+                    if (value.length == PIN_LENGTH) submitPin(value)
                 }
-            }
-            ParentStep.PIN, ParentStep.CLAIMING -> {
-                Body(stringResource(R.string.pairing_pin_parent_body))
-                PinPad(
-                    title = stringResource(R.string.pairing_pin_parent_title),
-                    entered = pin,
-                    message = pinMessage ?: when {
-                        step == ParentStep.CLAIMING -> stringResource(R.string.pairing_pin_checking)
-                        attemptsLeft in 1..4 -> stringResource(R.string.pairing_pin_attempts, attemptsLeft)
-                        else -> null
-                    },
-                    messageIsError = pinMessage != null,
-                    errorCount = pinErrors,
-                    enabled = step == ParentStep.PIN,
-                    onChange = { value ->
-                        pin = value
-                        if (value.length == PIN_LENGTH) submitPin(value)
-                    }
-                )
-                CapsuleButton(stringResource(R.string.action_cancel), onClick = { fail(null) }, modifier = Modifier.fillMaxWidth())
-            }
+            )
             ParentStep.SCAN -> {
-                Body(stringResource(R.string.pairing_scan_body))
+                // Why the last code failed comes first: it says what to do before the next scan.
+                if (failed) {
+                    Notice(failureMessage(failure))
+                    Spacer(Modifier.height(14.dp))
+                }
                 if (hasCamera) {
-                    QrScanner(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(32.dp))) { text -> accept(text) }
+                    QrScanner(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(32.dp))) { text -> accept(text) }
                 } else {
                     // 2.16: without the camera the scanner's place stays a quiet viewfinder (decoration
                     // only) instead of an empty page; pasting the link below still works.
@@ -577,7 +637,9 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                     // 4.0.8: after a denial (especially "don't ask again") offer the way back through
                     // the system settings, like the iOS parent's "Beállítások megnyitása".
                     if (cameraAsked) {
+                        Spacer(Modifier.height(14.dp))
                         Body(stringResource(R.string.pairing_camera_denied_hint), small = true)
+                        Spacer(Modifier.height(14.dp))
                         CapsuleButton(stringResource(R.string.pairing_camera_settings), onClick = {
                             val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                 android.net.Uri.fromParts("package", context.packageName, null))
@@ -585,16 +647,16 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
                         }, modifier = Modifier.fillMaxWidth(), icon = SfIcons.Gear)
                     }
                 }
-                CapsuleButton(stringResource(R.string.pairing_paste_link), onClick = {
-                    val clip = context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
-                    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    pasteHint = !accept(text)
-                }, modifier = Modifier.fillMaxWidth())
-                if (pasteHint) Body(stringResource(R.string.pairing_paste_hint), small = true)
-                if (scanned != null) SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+                if (pasteHint) {
+                    Spacer(Modifier.height(14.dp))
+                    Body(stringResource(R.string.pairing_paste_hint), small = true)
+                }
+                if (scanned != null) {
+                    Spacer(Modifier.height(18.dp))
+                    SettlingDots(Modifier.align(Alignment.CenterHorizontally))
+                }
             }
         }
-        if (failed) Body(failureMessage(failure), color = Sf.colors.attention)
     }
 }
 
@@ -633,32 +695,44 @@ private fun ScanPlaceholder(modifier: Modifier = Modifier) {
     }
 }
 
+/** Every pairing step in the setup's own frame: where it is, one headline, one sentence, the step. */
 @Composable
-private fun PairingFrame(onClose: () -> Unit, closable: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    // 2.16: the pairing opens like every other screen: the title rises in, the blocks follow.
-    val entrance = rememberEntranceClock("pairing")
+private fun PairingFrame(
+    title: String,
+    body: String?,
+    index: Int,
+    count: Int,
+    onClose: () -> Unit,
+    closable: Boolean,
+    bottom: (@Composable ColumnScope.() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit
+) {
     ScreenBackground {
-        androidx.compose.runtime.CompositionLocalProvider(LocalEntrance provides entrance) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)
-                .widthIn(max = 640.dp).align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            if (closable) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    CapsuleButton(stringResource(R.string.close), onClick = onClose, height = 40.dp)
-                }
-            } else {
-                Spacer(Modifier.height(24.dp))
-            }
-            RevealHeadline(
-                stringResource(R.string.pairing_title), color = Sf.colors.ink, textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, lineHeight = 36.sp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            content()
+        Column(Modifier.fillMaxSize()) {
+            SetupProgress(index, count, onBack = null)
+            if (closable) CloseRow(onClose)
+            SetupPage(title = title, body = body, modifier = Modifier.weight(1f), statusBar = false, bottom = bottom, content = content)
         }
-        }
+    }
+}
+
+@Composable
+private fun CloseRow(onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Sf.gutter, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
+        CapsuleButton(stringResource(R.string.close), onClick = onClose, height = 40.dp)
+    }
+}
+
+/** What went wrong and what to do about it, read out when it appears. */
+@Composable
+private fun Notice(text: String) {
+    Row(
+        Modifier.fillMaxWidth().surface(Sf.tileShape).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = Sf.colors.attention, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
     }
 }
 
@@ -669,8 +743,8 @@ private fun Title(text: String) = Text(
 
 @Composable
 private fun Body(text: String, small: Boolean = false, color: Color = Sf.text75) = Text(
-    text, color = color, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-    style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp)
+    text, color = color, modifier = Modifier.fillMaxWidth(),
+    style = if (small) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
 )
 
 @Composable
@@ -678,7 +752,7 @@ private fun EmojiCode(emoji: List<String>) {
     val label = emoji.joinToString(" ")
     Row(
         Modifier.fillMaxWidth().semantics { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // 2.16: the four symbols pop in one after another (a spring, once), on sand tiles.
         val reduce = rememberReduceMotion()
@@ -691,12 +765,12 @@ private fun EmojiCode(emoji: List<String>) {
                 }
             }
             Box(
-                Modifier.size(66.dp)
+                Modifier.weight(1f).aspectRatio(1f)
                     .graphicsLayer { scaleX = 0.4f + 0.6f * pop.value; scaleY = scaleX; alpha = pop.value.coerceIn(0f, 1f) }
-                    .paper(RoundedCornerShape(20.dp)),
+                    .paper(RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(symbol, fontSize = 36.sp)
+                Text(symbol, fontSize = 42.sp)
             }
         }
     }

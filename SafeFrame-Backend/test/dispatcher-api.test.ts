@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/api/http-routes.js';
 import { RecordingPushSender } from '../src/notifications/push-notifications.js';
+import { loadConfig } from '../src/server-config.js';
 import { MemoryStore } from '../src/database/in-memory-store.js';
 
 /** Dispatcher demo API: auth, incidents, witness reports, chat, simulated units. */
@@ -21,7 +22,7 @@ describe('dispatcher API (demo)', () => {
   let app: FastifyInstance;
   let store: MemoryStore;
 
-  async function build(token: string | null = DISPATCHER_TOKEN) {
+  async function build(token: string | null = DISPATCHER_TOKEN, extra: { witnessPhotosMaxBytes?: number } = {}) {
     await app?.close();
     store = new MemoryStore();
     app = await buildApp({
@@ -30,6 +31,7 @@ describe('dispatcher API (demo)', () => {
       rateLimitPerMinute: 10_000,
       dispatcherToken: token ?? undefined,
       witnessPhotosDir: dir,
+      ...extra,
     });
     return app;
   }
@@ -274,7 +276,16 @@ describe('dispatcher API (demo)', () => {
       0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
     ]);
 
-    function multipartBody(fields: Record<string, string>, photo?: Buffer, photoMime = 'image/jpeg') {
+    /** A witness reports to an open case; every build() starts with an empty store. */
+    const openCase = () =>
+      store.insertDispatcherIncident({
+        id: 'open-case', familyId: 'f_open', childName: 'Teszt', lat: 47.5, lon: 19, accuracy: null,
+        severity: 'HIGH', status: 'active', createdAt: Date.now(), updatedAt: Date.now(),
+      });
+    beforeEach(openCase);
+
+    function multipartBody(given: Record<string, string>, photo?: Buffer, photoMime = 'image/jpeg') {
+      const fields: Record<string, string> = { incidentId: 'open-case', ...given };
       const boundary = '----testboundary1234';
       const chunks: Buffer[] = [];
       for (const [name, value] of Object.entries(fields)) {
@@ -290,6 +301,86 @@ describe('dispatcher API (demo)', () => {
       chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'));
       return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
     }
+
+    const send = (ip = '203.0.113.1', photo = jpegBytes) => {
+      const { body, contentType } = multipartBody({ lat: '47.5', lon: '19.04' }, photo);
+      return app.inject({
+        method: 'POST', url: '/api/witness/report', headers: { 'content-type': contentType, 'cf-connecting-ip': ip }, payload: body,
+      });
+    };
+
+    it('limits each visitor behind the tunnel separately', async () => {
+      for (let i = 0; i < 5; i++) expect((await send('203.0.113.1')).statusCode).toBe(201);
+      expect((await send('203.0.113.1')).statusCode).toBe(429);
+      expect((await send('203.0.113.2')).statusCode).toBe(201);
+    });
+
+    it('limits the chat routes per visitor too', async () => {
+      const id = (await send()).json().reportId;
+      const chat = (method: 'GET' | 'POST', ip: string) => app.inject({
+        method, url: `/api/witness/chat/${id}`, headers: { 'cf-connecting-ip': ip }, ...(method === 'POST' ? { payload: { message: 'x' } } : {}),
+      });
+      for (const [method, max, ok] of [['POST', 10, 201], ['GET', 120, 200]] as const) {
+        for (let i = 0; i < max; i++) expect((await chat(method, '203.0.113.1')).statusCode).toBe(ok);
+        expect((await chat(method, '203.0.113.1')).statusCode).toBe(429);
+        expect((await chat(method, '203.0.113.2')).statusCode).toBe(ok);
+      }
+    });
+
+    it('refuses a photo over the total size cap, also for parallel uploads', async () => {
+      await build(DISPATCHER_TOKEN, { witnessPhotosMaxBytes: 2 * 4096 });
+      await openCase();
+      const codes = (await Promise.all([1, 2, 3, 4].map((n) => send(`203.0.113.${n}`)))).map((x) => x.statusCode);
+      expect(codes.sort()).toEqual([201, 201, 507, 507]);
+      expect(readdirSync(dir)).toHaveLength(2);
+      expect(await store.listWitnessReports()).toHaveLength(2);
+      // Purging makes room again.
+      expect(await app.purgeWitnessReports(Date.now() + 1000)).toBe(2);
+      expect((await send('203.0.113.9')).statusCode).toBe(201);
+    });
+
+    it('refuses a photo when the disk is nearly full', async () => {
+      process.env.SF_MIN_FREE_BYTES = String(Number.MAX_SAFE_INTEGER);
+      try {
+        await build();
+        await openCase();
+        const res = await send();
+        expect(res.statusCode).toBe(507);
+        expect(res.json().error).toBe('insufficient_storage');
+        expect(readdirSync(dir)).toEqual([]);
+      } finally {
+        delete process.env.SF_MIN_FREE_BYTES;
+      }
+    });
+
+    it('purges old reports with photo and chat, keeps new ones, seeded ones and demo photos', async () => {
+      const oldId = (await send()).json().reportId;
+      await app.inject({ method: 'POST', url: `/api/witness/chat/${oldId}`, payload: { message: 'x' } });
+      const old = (await store.getWitnessReport(oldId))!;
+      await store.insertWitnessReport({ ...old, createdAt: 1000 });
+      const newId = (await send()).json().reportId;
+      const seeded = join(dir, 'demo-1.jpg');
+      const orphan = join(dir, '00000000-0000-4000-8000-000000000000.jpg');
+      for (const f of [seeded, orphan]) {
+        writeFileSync(f, 'x');
+        utimesSync(f, 1, 1);
+      }
+      await store.insertWitnessReport({ ...old, id: 'w-demo', photoPath: seeded, createdAt: 1000 });
+
+      expect(await app.purgeWitnessReports(2000)).toBe(1);
+      expect(await store.getWitnessReport(oldId)).toBeNull();
+      expect(await store.listWitnessChat(oldId)).toEqual([]);
+      expect(existsSync(old.photoPath)).toBe(false);
+      expect(existsSync(orphan)).toBe(false);
+      expect(existsSync(seeded)).toBe(true);
+      expect(await store.getWitnessReport('w-demo')).not.toBeNull();
+      expect(existsSync((await store.getWitnessReport(newId))!.photoPath)).toBe(true);
+    });
+
+    it('keeps reports for 72 hours by default, as the witness page promises', () => {
+      expect(loadConfig({}).witnessRetentionHours).toBe(72);
+      expect(loadConfig({ SF_WITNESS_RETENTION_HOURS: '24' }).witnessRetentionHours).toBe(24);
+    });
 
     it('accepts a witness report with photo', async () => {
       const { body, contentType } = multipartBody(
@@ -310,6 +401,31 @@ describe('dispatcher API (demo)', () => {
       expect(report).not.toBeNull();
       expect(report!.lat).toBeCloseTo(47.5);
       expect(report!.description).toBe('Láttam valamit');
+    });
+
+    it('refuses a photo over 10 MB', async () => {
+      const { body, contentType } = multipartBody({ lat: '47.5', lon: '19.04' }, Buffer.alloc(10 * 1024 * 1024 + 1));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/witness/report',
+        headers: { 'content-type': contentType },
+        payload: body,
+      });
+      expect(res.statusCode).toBe(413);
+      expect(res.json().error).toBe('photo_too_large');
+    });
+
+    it('refuses a report without an open case', async () => {
+      const closed = await reportIncident();
+      await store.updateDispatcherIncident(closed, { status: 'resolved' });
+      for (const incidentId of ['', closed, 'no-such-case']) {
+        const { body, contentType } = multipartBody({ lat: '47.5', lon: '19.04', incidentId }, jpegBytes);
+        const res = await app.inject({
+          method: 'POST', url: '/api/witness/report', headers: { 'content-type': contentType }, payload: body,
+        });
+        expect(res.statusCode).toBe(404);
+      }
+      expect(await store.listWitnessReports()).toEqual([]);
     });
 
     it('links a witness report to an incident', async () => {
@@ -455,7 +571,9 @@ describe('dispatcher API (demo)', () => {
       // First create a witness report
       const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
       const boundary = '----testboundary1234';
+      const incidentId = await reportIncident();
       const mpBody = Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="incidentId"\r\n\r\n${incidentId}\r\n`, 'utf8'),
         Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="lat"\r\n\r\n47.5\r\n`, 'utf8'),
         Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="lon"\r\n\r\n19.04\r\n`, 'utf8'),
         Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="p.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`, 'utf8'),

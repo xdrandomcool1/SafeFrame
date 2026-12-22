@@ -98,6 +98,13 @@ const schema = z.object({
    * dispatcher API is disabled (404). Generate with `openssl rand -base64 32`.
    */
   dispatcherToken: z.string().min(16).optional(),
+  /**
+   * Hours a public witness report (photo, position, text, chat) is kept before it is deleted; 72
+   * when unset, because web/witness.html promises that. Change the page together with this.
+   */
+  witnessRetentionHours: z.coerce.number().int().min(1).max(365 * 24).default(72),
+  /** Total size of all stored witness photos in bytes; 1 GiB when unset. Above it uploads get 507. */
+  witnessPhotosMaxBytes: z.coerce.number().int().min(1024 * 1024).default(1024 * 1024 * 1024),
 });
 
 /** The public telemetry hostname when SAFEFRAME_TELEMETRY_HOSTS is unset. */
@@ -141,5 +148,7 @@ export function loadConfig(env = process.env): Config {
       .filter((s) => s && s !== 'none'),
     telemetryPassword: secret('SAFEFRAME_TELEMETRY_PASSWORD'),
     dispatcherToken: secret('SF_DISPATCHER_TOKEN'),
+    witnessRetentionHours: env.SF_WITNESS_RETENTION_HOURS || undefined,
+    witnessPhotosMaxBytes: env.SF_WITNESS_PHOTOS_MAX_BYTES || undefined,
   });
 }

@@ -307,6 +307,8 @@ export interface Store {
   insertWitnessReport(row: WitnessReportRow): Promise<void>;
   getWitnessReport(id: string): Promise<WitnessReportRow | null>;
   listWitnessReports(incidentId?: string): Promise<WitnessReportRow[]>;
+  /** Deletes the reports and their chat threads (the photo files belong to WitnessPhotos). */
+  deleteWitnessReports(ids: string[]): Promise<void>;
 
   insertDispatcherChat(row: DispatcherChatRow): Promise<void>;
   listDispatcherChat(incidentId: string): Promise<DispatcherChatRow[]>;

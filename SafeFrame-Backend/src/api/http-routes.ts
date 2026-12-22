@@ -26,11 +26,12 @@ import type {
   Store,
 } from '../database/store-interface.js';
 import { createDemoIncident } from '../dispatcher/simulated-units.js';
+import { WitnessPhotos, WitnessStorageFullError } from '../dispatcher/witness-photos.js';
 import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 
-export const VERSION = '1.20.0';
+export const VERSION = '1.21.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -62,6 +63,8 @@ export const LIMITS = {
   detectionsPerMinute: 12,
   /** 1.8.0: below this much free space in the releases directory a publish would fail. */
   minFreeBytes: 64 * 1024 * 1024,
+  /** All witness photos together; above it the public upload answers 507 until old ones are purged. */
+  witnessPhotosMaxBytes: 1024 * 1024 * 1024,
   /** 1.9.0: the largest APK the website accepts (the universal build is ~155 MB). */
   uploadBytes: 300 * 1024 * 1024,
   /** 1.11.0: wrong family PINs per pairing session before it is deleted (docs/PAIRING_PROTOCOL.md §3a). */
@@ -234,6 +237,8 @@ export interface AppDeps {
   dispatcherToken?: string;
   /** Dispatcher demo: directory for witness report photos; default `data/witness-photos/`. */
   witnessPhotosDir?: string;
+  /** Total size cap of that directory in bytes; default LIMITS.witnessPhotosMaxBytes. */
+  witnessPhotosMaxBytes?: number;
   /**
    * Dispatcher demo: the GeoJSON file GET /api/pois serves (default `data/hu-pois.geojson`, fetched
    * from OpenStreetMap by scripts/fetch-hu-pois.ts). Absent file = the route answers 404.
@@ -288,6 +293,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** 1.7.0: counts what the TTL purge removed (safeframe_purged_total). */
     recordPurge(result: Record<string, number>): void;
+    /** Deletes witness reports created before `before`, with their chat and photo files. */
+    purgeWitnessReports(before: number): Promise<number>;
   }
 }
 
@@ -1825,6 +1832,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const witnessPhotosDir =
     deps.witnessPhotosDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'witness-photos');
+  const witnessPhotos = new WitnessPhotos(witnessPhotosDir, {
+    maxBytes: deps.witnessPhotosMaxBytes ?? LIMITS.witnessPhotosMaxBytes,
+    minFreeBytes: Number(process.env.SF_MIN_FREE_BYTES) || LIMITS.minFreeBytes,
+  });
+  const insufficientStorage = (e: unknown): never => {
+    if (!(e instanceof WitnessStorageFullError)) throw e;
+    app.log.warn({ reason: e.message }, 'witness upload refused');
+    throw new HttpError(507, 'insufficient_storage');
+  };
+  // Exposed for start-server.ts, which runs the purge loop.
+  app.decorate('purgeWitnessReports', (before: number) => witnessPhotos.purge(store, before));
 
   // --- Dispatcher auth ---
 
@@ -1867,7 +1885,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/api/dispatcher/incidents/report',
     {
       config: {
-        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'dispatcher-report', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'dispatcher-report', keyGenerator: (req: FastifyRequest) => clientKey(req) },
       },
     },
     async (req, reply) => {
@@ -1982,13 +2000,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     {
       bodyLimit: WITNESS_PHOTO_MAX_BYTES + 64 * 1024, // photo + form fields
       config: {
-        rateLimit: { max: 5, timeWindow: '1 minute', groupId: 'witness-report', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+        rateLimit: { max: 5, timeWindow: '1 minute', groupId: 'witness-report', keyGenerator: (req: FastifyRequest) => clientKey(req) },
       },
     },
     async (req, reply) => {
       // 1.20.0: the public witness page exists only while the dispatcher demo is on.
       if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
       if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
+      // Before the body is read; save() checks again with the real size.
+      await witnessPhotos.assertRoom().catch(insufficientStorage);
 
       let photoBytes: Buffer | null = null;
       let photoMime = '';
@@ -1997,7 +2017,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       let description: string | null = null;
       let incidentId: string | null = null;
 
-      for await (const part of req.parts()) {
+      // The route is public: stop reading at the photo limit, not at the 300 MB shared one.
+      for await (const part of req.parts({ limits: { fileSize: WITNESS_PHOTO_MAX_BYTES } })) {
         if (part.type === 'file') {
           if (part.fieldname !== 'photo') {
             part.file.resume();
@@ -2007,7 +2028,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           if (photoMime !== 'image/jpeg' && photoMime !== 'image/png') {
             throw new HttpError(400, 'invalid_photo_type');
           }
-          photoBytes = await part.toBuffer();
+          photoBytes = await part.toBuffer().catch((err: unknown) => {
+            if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
+              throw new HttpError(413, 'photo_too_large');
+            }
+            throw err;
+          });
         } else if (part.fieldname === 'lat') {
           lat = Number(part.value);
         } else if (part.fieldname === 'lon') {
@@ -2024,15 +2050,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (lat === null || isNaN(lat) || lat < -90 || lat > 90) throw new HttpError(400, 'invalid_lat');
       if (lon === null || isNaN(lon) || lon < -180 || lon > 180) throw new HttpError(400, 'invalid_lon');
 
-      // If incidentId is given, verify it exists.
+      // Only for an open case: the page needs its link, and without this anyone could fill the
+      // photo cap with reports nobody sees.
       const linked = incidentId ? await store.getDispatcherIncident(incidentId) : null;
-      if (incidentId && !linked) throw new HttpError(404, 'incident_not_found');
+      if (!linked || linked.status !== 'active') throw new HttpError(404, 'incident_not_found');
 
       const reportId = randomUUID();
       const ext = photoMime === 'image/png' ? 'png' : 'jpg';
-      const photoPath = join(witnessPhotosDir, `${reportId}.${ext}`);
-      await mkdir(witnessPhotosDir, { recursive: true });
-      await writeFile(photoPath, photoBytes);
+      const photoPath = await witnessPhotos.save(`${reportId}.${ext}`, photoBytes).catch(insufficientStorage);
 
       await store.insertWitnessReport({
         id: reportId,
@@ -2044,10 +2069,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         photoMime,
         createdAt: now(),
       });
-      if (linked && linked.status === 'active') {
-        const at = now();
-        notifyFamily((h) => h.witnessReport(linked, { id: reportId, hasPhoto: true, description, lat: lat as number, lon: lon as number, atMillis: at }));
-      }
+      const at = now();
+      notifyFamily((h) => h.witnessReport(linked, { id: reportId, hasPhoto: true, description, lat: lat as number, lon: lon as number, atMillis: at }));
 
       return reply.status(201).send({ ok: true, reportId });
     },
@@ -2089,21 +2112,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         z.object({
           message: z.string().min(1).max(CHAT_MESSAGE_MAX),
           senderName: z.string().min(1).max(64).default('Diszpécser'),
+          // Set = a reply to one witness: it lands in that witness's thread and never reaches the
+          // family. Unset = a message to the family, which no witness can read.
+          reportId: z.string().min(1).max(64).optional(),
         }),
         req.body,
       );
+      if (body.reportId) {
+        const report = await store.getWitnessReport(body.reportId);
+        if (!report || report.incidentId !== incident.id) throw new HttpError(404, 'report_not_found');
+      }
       const id = randomUUID();
       const at = now();
       await store.insertDispatcherChat({
         id,
         incidentId: incident.id,
-        reportId: null,
+        reportId: body.reportId ?? null,
         senderType: 'dispatcher',
         senderName: body.senderName,
         message: body.message,
         createdAt: at,
       });
-      notifyFamily((h) => h.dispatcherChat(incident, { id, senderName: body.senderName, message: body.message, atMillis: at }));
+      if (!body.reportId) {
+        notifyFamily((h) => h.dispatcherChat(incident, { id, senderName: body.senderName, message: body.message, atMillis: at }));
+      }
       return reply.status(201).send({ ok: true, messageId: id });
     },
   );
@@ -2118,6 +2150,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return {
       messages: rows.map((c) => ({
         id: c.id,
+        reportId: c.reportId,
         senderType: c.senderType,
         senderName: c.senderName,
         message: c.message,
@@ -2132,7 +2165,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/api/witness/chat/:reportId',
     {
       config: {
-        rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'witness-chat', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+        rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'witness-chat', keyGenerator: (req: FastifyRequest) => clientKey(req) },
       },
     },
     async (req, reply) => {
@@ -2166,7 +2199,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/api/witness/chat/:reportId',
     {
       config: {
-        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'witness-chat-read', keyGenerator: (req: FastifyRequest) => `ip:${req.ip}` },
+        // The page polls every 3 s: room for several witnesses behind one address.
+        rateLimit: { max: 120, timeWindow: '1 minute', groupId: 'witness-chat-read', keyGenerator: (req: FastifyRequest) => clientKey(req) },
       },
     },
     async (req) => {

@@ -24,7 +24,7 @@ parent phone ◀──(dispatcher_status / dispatcher_chat / witness_report_aler
 | `bridge/wire.ts` | §11 bodies (key order as Android), §10 parsers, §11a link + key wrap/unwrap, `cleanText` |
 | `bridge/bridge.ts` | `DispatcherBridge`: invites, join, polling, correlation, outbox |
 | `bridge/start-bridge.ts` | env config, `createDispatcherBridge` / `startDispatcherBridge` |
-| `dispatcher/store-port.ts` | `StoreDispatcherPort`: the real port — family SOS/chat/location/resolve → dashboard rows (own-family check), dashboard chat/dispatch/resolve/witness + unit arrivals + 30 s ETA refresh → events |
+| `dispatcher/store-port.ts` | `StoreDispatcherPort`: the real port — family SOS/chat/location/resolve → dashboard rows (own-family check), dashboard chat / resolve / witness → events (no units since 2026-12-21) |
 | `api/dispatcher-bridge-routes.ts` | `registerDispatcherBridgeRoutes` |
 
 Tables (migration `0005_dispatcher_bridge.sql`): `dispatcher_bridge_identity` (sealed identity),
@@ -84,7 +84,9 @@ the same.
 
 Since 2026-12-21 (owner's decision) the dashboard sends no units: the port emits only `received`
 (when an incident is created), `resolved` (the dashboard's "Eset lezárása"), the dispatcher's chat
-and witness alerts. The ETA rules below still apply if a status ever carries an ETA.
+and witness alerts. A dashboard message addressed to one witness (`reportId` in
+`POST /api/dispatcher/incidents/:id/chat`) is not sent to the family, and no witness can read the
+family's thread. The ETA rules below still apply if a status ever carries an ETA.
 
 For `port.onEvent` events whose `familyId` is an active bridged family (null/other families are
 ignored): `dispatcher_status`, `dispatcher_chat` (`senderRole: "DISPATCHER"`, sender name
@@ -110,7 +112,7 @@ Wiring (`src/start-server.ts`, done): with `SF_DISPATCHER_TOKEN` set the server 
 `StoreDispatcherPort` and `createDispatcherBridge({ store, port })` before `buildApp`, passes them
 as `dispatcherHooks` / `dispatcherBridge` (buildApp registers the bridge routes with its own
 `requireDispatcher`), starts the port, `listen`s, then `bridge.start()`; shutdown stops both.
-The dashboard's "Család meghívása" panel creates invites, lists and removes bridged families.
+The dashboard's "Család meghívása" panel creates invites (QR code + link), lists and removes bridged families.
 
 Each poll is one signed request per family (plus a member refresh per minute), all counted
 against the bridge device's relay quota (`RATE_LIMIT_PER_MINUTE`, default 240/min): at 3 s that is
@@ -132,6 +134,9 @@ about 20–25 requests per family per minute, so roughly 8–10 bridged families
 - **History before the invite** is skipped by the bridge, and since relay 1.20.0 (`8086838`) the
   relay itself adds the dispatcher member at the family's `maxCursor`, so older mail is never
   served to it.
+- **Dashboard data is plaintext.** Once decrypted, the incident (name, position), the chat, and the
+  witness reports and photos are ordinary rows and files on the dispatcher's server, not end-to-end
+  encrypted. The witness page is public and does not verify who reports.
 - **Correlation state is in memory**: after a restart, a held legacy SOS (≤ 10 s) is lost and
   open incidents are re-learned from new messages only.
 - Demo only: no SLA, no audit trail, no real emergency routing.

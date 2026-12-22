@@ -408,5 +408,12 @@ fun CoveredTodayDemoSheet(coveredCount: Int, onDismiss: () -> Unit) {
             color = Sf.colors.muted,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
+        Spacer(Modifier.height(12.dp))
+        // The promise that stood under the row on "Ma": only the number, never what was covered.
+        Text(
+            stringResource(com.childsafety.engine.R.string.child28_covered_sub),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Sf.colors.secondary
+        )
     }
 }

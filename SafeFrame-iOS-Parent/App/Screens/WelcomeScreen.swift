@@ -1,8 +1,8 @@
 import SafeFrameParentKit
 import SwiftUI
 
-/// First start: the arch with the shield standing in it, the wordmark, what the app does, then pair
-/// or try the demo. The two actions stay pinned above the home indicator.
+/// First start: the arch with the shield standing in it, the wordmark, what the app does in three
+/// words, then pair or try the demo. The two actions stay pinned above the home indicator.
 struct WelcomeScreen: View {
     @Environment(AppModel.self) private var model
     @State private var pairing = false
@@ -16,16 +16,17 @@ struct WelcomeScreen: View {
         ScrollView {
             VStack(spacing: 0) {
                 WelcomeHero()
-                VStack(alignment: .leading, spacing: 18) {
-                    feature(0, "clock.badge.checkmark", "Időkérések egy koppintással", "Mehet, +15 perc vagy Most nem, akár az értesítésből.")
-                    feature(1, "checkmark.shield", "AI képernyővédelem", "Mely appokat nézze és milyen gyakran. Kép nem hagyja el a gyerek telefonját.")
-                    feature(2, "map", "Térkép", "Az utolsó helye a térképen, és szólunk, ha megérkezik vagy elindul.")
-                    feature(3, "iphone.gen3", "A gyerek telefonja innen", "Korlátok, billentyűzet, engedélyek állapota.")
-                    feature(4, "lock", "Végponttól végpontig titkosítva", "A szerver csak titkosított csomagokat lát.")
+                HStack(alignment: .top, spacing: 8) {
+                    feature("hourglass", "Időkeret")
+                    feature("checkmark.shield.fill", "Képvédelem")
+                    feature("location.fill", "Hely és SOS")
                 }
-                .sfCard(padding: 20)
-                .sfReveal(4)
                 .padding(.horizontal, Sf.gutter)
+                .sfReveal(4)
+                Label("Kép nem hagyja el a gyerek telefonját", systemImage: "lock.fill")
+                    .font(.footnote.weight(.medium)).foregroundStyle(SfPalette.muted)
+                    .padding(.top, 22)
+                    .sfReveal(5)
 
                 if needsRelay {
                     VStack(alignment: .leading, spacing: 8) {
@@ -55,49 +56,32 @@ struct WelcomeScreen: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(.center, for: .alignment)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .sfPageBackground()
         .overlay(alignment: .top) { StatusBarScrim() }
-        // A bar, not an inset: the scroll view gets the system's edge effect under the buttons, and
-        // the forest fade behind them keeps the list from running through them (1.4.0 screenshot 00).
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                PrimaryButton(title: "Párosítás QR-kóddal", symbol: "qrcode.viewfinder") {
+        .sfActionBar {
+            PrimaryButton(title: "Párosítás QR-kóddal", symbol: "qrcode.viewfinder") {
+                if needsRelay {
+                    relayError = !RelayService.shared.setCustomURL(relayText)
+                    if relayError { Haptics.warn(); return }
+                }
+                pairing = true
+            }
+            SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
+            // 1.5.0: only when the build has a Google client id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
+            if ParentAccount.shared.isConfigured {
+                Button("Visszaállítás Google-fiókból") {
                     if needsRelay {
                         relayError = !RelayService.shared.setCustomURL(relayText)
                         if relayError { Haptics.warn(); return }
                     }
-                    pairing = true
+                    restoring = true
                 }
-                SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
-                // 1.5.0: only when the build has a Google client id (docs/OPERATIONS_AND_DEPLOY_GUIDE.md).
-                if ParentAccount.shared.isConfigured {
-                    Button("Visszaállítás Google-fiókból") {
-                        if needsRelay {
-                            relayError = !RelayService.shared.setCustomURL(relayText)
-                            if relayError { Haptics.warn(); return }
-                        }
-                        restoring = true
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(SfPalette.ink2)
-                    .padding(.top, 2)
-                }
-            }
-            .environment(\.sfButtonSurface, .bar)
-            .padding(.horizontal, Sf.gutter + 4)
-            .padding(.top, 20)
-            .padding(.bottom, 8)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background {
-                LinearGradient(stops: [.init(color: SfPalette.page.opacity(0), location: 0),
-                                       .init(color: SfPalette.page.opacity(0.88), location: 0.35),
-                                       .init(color: SfPalette.page, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(SfPalette.ink2)
+                .padding(.top, 2)
             }
         }
         .fullScreenCover(isPresented: $pairing) { PairingView() }
@@ -106,16 +90,19 @@ struct WelcomeScreen: View {
         .onAppear { if UserDefaults.standard.string(forKey: "sfPage") == "pairing" { pairing = true } } // screenshots
     }
 
-    private func feature(_ index: Int, _ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            RowIcon(symbol: symbol, tint: SfPalette.terra, fill: SfPalette.terra.opacity(0.14))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(SfPalette.ink)
-                Text(text).font(.subheadline).foregroundStyle(SfPalette.ink2).fixedSize(horizontal: false, vertical: true)
-            }
+    private func feature(_ symbol: String, _ title: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(SfPalette.paperInk)
+                .frame(width: 52, height: 52)
+                .background(LinearGradient(colors: [SfPalette.sand2, SfPalette.sand], startPoint: .top, endPoint: .bottom), in: Circle())
+                .accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.ink)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        .sfReveal(5 + index)
     }
 }
 
@@ -124,7 +111,7 @@ struct WelcomeScreen: View {
 private struct WelcomeHero: View {
     var body: some View {
         VStack(spacing: 0) {
-            ArchStage(height: 300) { opening in
+            ArchStage(height: 262) { opening in
                 ShieldMark(width: opening * 0.74)
                     .padding(.bottom, 18)
             }
@@ -134,7 +121,7 @@ private struct WelcomeHero: View {
                 .tracking(1.5)
                 .foregroundStyle(SfPalette.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.top, 26)
+                .padding(.top, 24)
                 .accessibilityLabel("SafeFrame Szülő")
                 .accessibilityAddTraits(.isHeader)
                 .sfSheenOnce(delay: 1.6, tint: SfPalette.sandLight, strength: 0.9)
@@ -145,13 +132,13 @@ private struct WelcomeHero: View {
             }
             .accessibilityHidden(true)
             .sfReveal(2)
-            Text("A gyerek androidos telefonján futó SafeFrame-et irányítod innen: időkeret, kérések, védelem, hely.")
+            Text("Innen irányítod a SafeFrame-et a gyerek androidos telefonján.")
                 .font(.body).foregroundStyle(SfPalette.ink2)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 32)
                 .padding(.top, 14)
-                .padding(.bottom, 26)
+                .padding(.bottom, 24)
                 .sfReveal(3)
         }
     }

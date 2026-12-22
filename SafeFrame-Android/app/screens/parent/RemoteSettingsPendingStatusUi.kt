@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -74,9 +75,26 @@ internal fun relativeTime(at: Long, now: Long = System.currentTimeMillis()): Str
     else android.text.format.DateUtils.getRelativeTimeSpanString(at, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
 
 @Composable
-fun ApplyStatusLine(s: FamilyState, area: RemoteArea, modifier: Modifier = Modifier) {
+fun ApplyStatusLine(
+    s: FamilyState,
+    area: RemoteArea,
+    modifier: Modifier = Modifier,
+    /**
+     * Keeps two lines of room from the start and shows a hint before the first change. Without it the
+     * line appears on the first tap and pushes the +/- buttons out from under the finger.
+     */
+    reserve: Boolean = false
+) {
     val state = applyStateOf(s, area)
-    if (s.sentFor(area) <= 0L && state != ApplyState.UNSUPPORTED) return
+    if (s.sentFor(area) <= 0L && state != ApplyState.UNSUPPORTED) {
+        if (reserve) Row(
+            modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 14.dp).heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.apply_hint), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+        }
+        return
+    }
     val now = System.currentTimeMillis()
     val seen = s.child.lastSeenAt.takeIf { it > 0 }?.let { relativeTime(it, now) }
     val (color, text) = when (state) {
@@ -88,7 +106,7 @@ fun ApplyStatusLine(s: FamilyState, area: RemoteArea, modifier: Modifier = Modif
         ApplyState.UNSUPPORTED -> Sf.colors.serious to stringResource(R.string.rc17_apply_unsupported)
     }
     Row(
-        modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 14.dp).semantics(mergeDescendants = true) {},
+        modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 14.dp).heightIn(min = if (reserve) 44.dp else 0.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically
     ) {
         StatusDot(color)

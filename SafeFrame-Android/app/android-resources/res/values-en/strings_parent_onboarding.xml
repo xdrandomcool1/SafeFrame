@@ -1,26 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="parent_google_title">Sign in with Google first</string>
-    <string name="parent_google_body">A parent account requires Google sign-in. The child\'s phone has no such step. You can scan the QR code after signing in.</string>
-    <string name="parent_google_existing_body">After this update, the parent app requires Google sign-in. Your existing pairing is kept; you do not need to scan the QR code again.</string>
+    <string name="parent_google_title">Sign in with Google</string>
+    <string name="parent_google_body">A parent account requires it.</string>
+    <string name="parent_google_existing_body">Since this update the parent app requires Google sign-in.</string>
     <string name="parent_google_action">Sign in with Google</string>
     <string name="parent_google_success">Google sign-in succeeded.</string>
     <string name="parent_google_config_error">This build has no Google client ID configured. Parent setup cannot continue until it is configured; child setup is unchanged.</string>
     <string name="parent_google_error">Google sign-in failed. Check your connection and try again.</string>
 
     <string name="parent_name_title">What should we call you?</string>
-    <string name="parent_name_body">We ask for the parent\'s own name. We use it for your welcome and beside your SOS responses.</string>
+    <string name="parent_name_body">We greet you by it, and it shows beside your SOS responses.</string>
     <string name="parent_name_hint">Your first name or nickname</string>
 
     <string name="parent_welcome_title">Welcome, %1$s!</string>
-    <string name="parent_welcome_body">SafeFrame is ready. You can now choose a few family rules.</string>
-    <string name="parent_welcome_cta">Personalize</string>
+    <string name="parent_welcome_body">The two phones are connected. Only your family rules are left.</string>
+    <string name="parent_welcome_cta">Set the rules</string>
 
     <string name="parent_personalize_title">Your family rhythm</string>
-    <string name="parent_personalize_body">Choose the daily limit, downtime and school time. These use the existing Limits settings; screen protection detection does not change.</string>
+    <string name="parent_personalize_body">Change it any time: Settings → Limits.</string>
     <string name="parent_personalize_daily">Daily limit</string>
-    <string name="parent_personalize_downtime">Downtime</string>
-    <string name="parent_personalize_school">School time</string>
     <string name="parent_personalize_save">Save and start</string>
     <string name="parent_personalize_skip">Set this up later</string>
 

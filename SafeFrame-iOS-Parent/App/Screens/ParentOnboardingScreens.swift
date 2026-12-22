@@ -24,64 +24,43 @@ struct ParentGoogleRequiredView: View {
     private var configured: Bool { account.isConfigured }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ArchStage(height: 220) { opening in
+        NavigationStack {
+            StepPage(spacing: 0) {
+                ArchStage(height: 270) { opening in
                     ShieldMark(width: opening * 0.74)
-                        .padding(.bottom, 14)
+                        .padding(.bottom, 16)
                 }
-                .padding(.top, 8)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    SfHeader("Szülői fiók")
-                    Text("Ezt az appot a szülő használja; a gyerek telefonján az androidos SafeFrame fut. A folytatáshoz lépj be a Google-fiókoddal.")
-                        .font(.body)
-                        .foregroundStyle(SfPalette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("A belépés a szülői fiókot azonosítja; a család titkosító kulcsai ezen az iPhone-on maradnak. Az SOS és a háttérszinkron ezalatt is tovább fut.")
-                        .font(.footnote)
-                        .foregroundStyle(SfPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !configured {
-                        Label {
-                            Text("Ebben a buildben nincs beállítva a Google-belépés (üres Google client ID), ezért a belépés most nem működik – a kapu viszont zárva marad, csendben senki nem jut át. Szólj a készítőnek a GOOGLE_IOS_CLIENT_ID beállításáról.")
-                                .font(.footnote)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                        }
-                        .foregroundStyle(SfPalette.attention)
-                    }
-                    if busy {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text("Egy pillanat…").font(.subheadline).foregroundStyle(SfPalette.ink2)
-                        }
-                    }
-                    if let error {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(SfPalette.attention)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                StepHeadline("Szülői belépés", "A gyerek telefonján az androidos SafeFrame fut. Te innen irányítod.")
+                    .padding(.top, 34)
+                    .sfReveal(1)
+                Label("A család titkosító kulcsai ezen az iPhone-on maradnak. Az SOS és a szinkron közben is fut.", systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(SfPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 20)
+                    .sfReveal(2)
+                if !configured {
+                    notice("Ebben a buildben nincs beállítva a Google-belépés (üres Google client ID), ezért most nem lehet belépni, és a kapu zárva marad. Szólj a készítőnek a GOOGLE_IOS_CLIENT_ID beállításáról.")
                 }
-                .sfCard(padding: 20)
-                .sfReveal(2)
-                .padding(.horizontal, Sf.gutter)
-                .padding(.top, 24)
+                if let error { notice(error) }
+            } actions: {
+                if busy { WaitingLine("Egy pillanat…") }
+                PrimaryButton(title: "Belépés Google-lel", symbol: "person.crop.circle",
+                              enabled: configured && !busy) { signIn() }
+                SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
             }
-            .padding(.bottom, 24)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { WipeEscapeMenu() } }
         }
-        .scrollIndicators(.hidden)
-        .sfPageBackground()
-        .onboardingBar {
-            PrimaryButton(title: "Belépés Google-lel", symbol: "person.crop.circle",
-                          enabled: configured && !busy) { signIn() }
-            SecondaryButton(title: "Kipróbálom bemutató módban", symbol: "play") { model.startDemo() }
-            WipeEscapeButton()
-        }
+    }
+
+    private func notice(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote)
+            .foregroundStyle(SfPalette.attention)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 16)
     }
 
     private func signIn() {
@@ -127,69 +106,57 @@ struct ParentProfileOnboardingView: View {
     @State private var nameText = ParentProfile.shared.name
     @State private var draft: Limits
 
-    init(initialLimits: Limits) {
+    init(initialLimits: Limits, step: Step = .name) {
         _draft = State(initialValue: initialLimits)
+        _step = State(initialValue: step)
     }
 
     private var profile: ParentProfile { .shared }
     private var cleanName: String { ParentProfile.cleanedName(nameText) }
 
     var body: some View {
-        Group {
-            switch step {
-            case .name: nameStep
-            case .welcome: welcomeStep
-            case .personalize: personalizeStep
+        NavigationStack {
+            Group {
+                switch step {
+                case .name: nameStep
+                case .welcome: welcomeStep
+                case .personalize: personalizeStep
+                }
+            }
+            .animation(reduce ? .easeOut(duration: 0.15) : .smooth(duration: 0.35), value: step)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { StepDots(current: stepIndex, count: 3) }
+                ToolbarItem(placement: .topBarTrailing) { WipeEscapeMenu() }
             }
         }
-        .animation(reduce ? .easeOut(duration: 0.15) : .smooth(duration: 0.35), value: step)
+    }
+
+    private var stepIndex: Int {
+        switch step { case .name: 0; case .welcome: 1; case .personalize: 2 }
     }
 
     // MARK: NAME
 
     private var nameStep: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                ShieldMark(width: 74)
-                    .padding(.top, 36)
-                    .sfReveal(0)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    SfHeader("A te neved")
-                    Text("Hogy szólíthatunk? Ez a név jelenik meg a személyes köszöntésben, és ez lesz a te neved az SOS-üzenetekben is. A gyerek nevét nem itt adod meg – azt később a Beállításokban állíthatod be.")
-                        .font(.subheadline)
-                        .foregroundStyle(SfPalette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    TextField("", text: $nameText, prompt: Text("Pl. Kovács Anna").foregroundStyle(SfPalette.muted))
-                        .font(.body)
-                        .foregroundStyle(SfPalette.ink)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .onSubmit { if !cleanName.isEmpty { continueFromName() } }
-                        .accessibilityLabel("A te neved")
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 50)
-                        .background(SfPalette.row, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(SfPalette.hairline, lineWidth: 1)
-                        }
-                }
-                .sfCard(padding: 20)
+        StepPage(spacing: 28) {
+            ShieldMark(width: 84).sfReveal(0)
+            StepHeadline("Hogy szólíthatunk?", "A te neved, nem a gyereké. SOS esetén is ezt látja a család.")
                 .sfReveal(1)
-                .padding(.horizontal, Sf.gutter)
-            }
-            .padding(.bottom, 24)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .sfPageBackground()
-        .onboardingBar {
+            TextField("", text: $nameText, prompt: Text("Pl. Kovács Anna").foregroundStyle(SfPalette.paperMuted.opacity(0.8)))
+                .sfDisplay(24, relativeTo: .title2)
+                .foregroundStyle(SfPalette.paperInk)
+                .tint(SfPalette.terraButton)
+                .multilineTextAlignment(.center)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit { if !cleanName.isEmpty { continueFromName() } }
+                .accessibilityLabel("A te neved")
+                .sfPaper(padding: 20)
+                .sfReveal(2)
+        } actions: {
             PrimaryButton(title: "Tovább", symbol: "arrow.right", enabled: !cleanName.isEmpty) { continueFromName() }
-            WipeEscapeButton()
         }
         .transition(.opacity)
     }
@@ -204,49 +171,32 @@ struct ParentProfileOnboardingView: View {
     // MARK: WELCOME
 
     private var welcomeStep: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ArchStage(height: 260) { opening in
-                    ShieldMark(width: opening * 0.74)
-                        .padding(.bottom, 16)
-                }
-                .padding(.top, 8)
-                Text("Üdv, \(profile.name)!")
-                    .sfNumeral(40)
-                    .tracking(0.5)
-                    .foregroundStyle(SfPalette.ink)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 24)
-                    .accessibilityAddTraits(.isHeader)
-                    .sfSheenOnce(delay: 1.2, tint: SfPalette.sandLight, strength: 0.7)
-                    .sfReveal(1)
-                HStack(spacing: 8) {
-                    Capsule().fill(SfPalette.terra).frame(width: 18, height: 2)
-                    Text("A te SafeFrame Szülő iPhone-od").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.sand)
-                }
-                .accessibilityHidden(true)
-                .sfReveal(2)
-                Text("\(model.childName) telefonját innen irányítod: időkeret, időkérések, védelem, hely. Először nézzük át a korlátokat – utána bármikor átállíthatod őket a Beállításokban.")
-                    .font(.body)
-                    .foregroundStyle(SfPalette.ink2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 14)
-                    .padding(.bottom, 26)
-                    .sfReveal(3)
+        StepPage(spacing: 0) {
+            ArchStage(height: 300) { opening in
+                ShieldMark(width: opening * 0.74)
+                    .padding(.bottom, 18)
             }
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollIndicators(.hidden)
-        .sfPageBackground()
-        .onboardingBar {
+            Text("Üdv, \(profile.name)!")
+                .sfNumeral(50)
+                .tracking(0.5)
+                .foregroundStyle(SfPalette.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 34)
+                .accessibilityAddTraits(.isHeader)
+                .sfSheenOnce(delay: 1.2, tint: SfPalette.sandLight, strength: 0.7)
+                .sfReveal(1)
+            Text("\(model.childName) telefonját innen irányítod. Nézzük át együtt a korlátokat.")
+                .font(.body)
+                .foregroundStyle(SfPalette.ink2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .sfReveal(2)
+        } actions: {
             PrimaryButton(title: "Tovább", symbol: "arrow.right") { step = .personalize }
-            WipeEscapeButton()
         }
         .transition(.opacity)
     }
@@ -254,102 +204,64 @@ struct ParentProfileOnboardingView: View {
     // MARK: PERSONALIZE
 
     private var personalizeStep: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    SfHeader("Korlátok áttekintése")
-                    Text("Ezek a mostani beállítások. Átnézheted és mentheted, vagy kihagyhatod – kihagyáskor minden marad a régiben. Később a Beállítások → Korlátok alatt bármit átállíthatsz.")
-                        .font(.footnote)
-                        .foregroundStyle(SfPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, Sf.gutter + 4)
-                .padding(.top, 8)
+        StepPage(spacing: 18) {
+            StepHeadline("Így jó lesz?", "Ezek a mostani korlátok. Később a Beállításokban bármit átállíthatsz.")
+                .padding(.bottom, 4)
                 .sfReveal(0)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    SfHeader("Napi időkeret")
-                    Stepper(value: $draft.dailyLimitMinutes, in: 0...Limits.maxLimitMinutes, step: 15) {
-                        HStack(spacing: 10) {
-                            RowIcon(symbol: "hourglass")
-                            Text("Napi keret").foregroundStyle(SfPalette.ink)
-                            Spacer()
-                            Text(draft.dailyLimitMinutes == 0 ? "Nincs keret" : Fmt.minutes(draft.dailyLimitMinutes))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(SfPalette.ink2)
-                                .contentTransition(.numericText(value: Double(draft.dailyLimitMinutes)))
-                                .animation(.snappy, value: draft.dailyLimitMinutes)
-                        }
-                    }
-                    .tint(SfPalette.terra)
-                    FlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach([60, 90, 120, 180], id: \.self) { m in
-                            Chip(title: Fmt.minutes(m), selected: draft.dailyLimitMinutes == m) {
-                                draft.dailyLimitMinutes = m
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .buttonStyle(.borderless)
-                    Text("Az összes app együtt, a mindig engedélyezettek nélkül. 0 = nincs keret.")
-                        .font(.footnote)
-                        .foregroundStyle(SfPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 16) {
+                Text("Napi időkeret").font(.subheadline.weight(.semibold)).foregroundStyle(SfPalette.paperSec)
+                HStack(spacing: 12) {
+                    limitButton("minus", -15, "15 perccel kevesebb")
+                    Text(draft.dailyLimitMinutes == 0 ? "Nincs keret" : Fmt.minutes(draft.dailyLimitMinutes))
+                        .sfNumeral(46)
+                        .foregroundStyle(SfPalette.paperInk)
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .contentTransition(.numericText(value: Double(draft.dailyLimitMinutes)))
+                        .animation(reduce ? nil : .snappy, value: draft.dailyLimitMinutes)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Napi időkeret: \(draft.dailyLimitMinutes == 0 ? "nincs keret" : Fmt.minutes(draft.dailyLimitMinutes))")
+                    limitButton("plus", 15, "15 perccel több")
                 }
-                .sfCard(padding: 18)
-                .sfReveal(1)
-                .padding(.horizontal, Sf.gutter)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    SfHeader("Alvásidő")
-                    Toggle(isOn: $draft.downtime.enabled) {
-                        RowLabel(title: "Alvásidő", symbol: "moon")
-                    }
-                    .tint(SfPalette.terra)
-                    if draft.downtime.enabled {
-                        OnboardingTimeRow(title: "Kezdete", minute: $draft.downtime.startMinute)
-                        OnboardingTimeRow(title: "Vége", minute: $draft.downtime.endMinute)
-                    }
-                    Text("Ilyenkor csak a mindig engedélyezett appok és a telefonhívás mennek.")
-                        .font(.footnote)
-                        .foregroundStyle(SfPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .sfCard(padding: 18)
-                .sfReveal(2)
-                .padding(.horizontal, Sf.gutter)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    SfHeader("Iskolaidő")
-                    Toggle(isOn: $draft.school.enabled) {
-                        RowLabel(title: "Iskolaidő hétköznap", symbol: "graduationcap")
-                    }
-                    .tint(SfPalette.terra)
-                    if draft.school.enabled {
-                        OnboardingTimeRow(title: "Kezdete", minute: $draft.school.startMinute)
-                        OnboardingTimeRow(title: "Vége", minute: $draft.school.endMinute)
-                    }
-                    Text("Hétfőtől péntekig ebben a sávban szünetelnek a kiválasztott apptípusok; a részletek később a Korlátok oldalon állíthatók.")
-                        .font(.footnote)
-                        .foregroundStyle(SfPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .sfCard(padding: 18)
-                .sfReveal(3)
-                .padding(.horizontal, Sf.gutter)
+                Text("Minden app együtt, a mindig engedélyezettek nélkül.")
+                    .font(.footnote).foregroundStyle(SfPalette.paperMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.bottom, 24)
-            .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
-        }
-        .scrollIndicators(.hidden)
-        .sfPageBackground()
-        .onboardingBar {
+            .sfPaper()
+            .sfReveal(1)
+
+            VStack(alignment: .leading, spacing: 14) {
+                OnboardingWindowRow(title: "Alvásidő", text: "Csak hívás és a mindig engedélyezett appok",
+                                    symbol: "moon.fill", window: $draft.downtime)
+                Divider().overlay(SfPalette.hairline)
+                OnboardingWindowRow(title: "Iskolaidő", text: "Hétköznap a kiválasztott apptípusok szünetelnek",
+                                    symbol: "graduationcap.fill", window: $draft.school)
+            }
+            .sfCard()
+            .sfReveal(2)
+        } actions: {
             PrimaryButton(title: "Mentés", symbol: "checkmark") { saveAndFinish() }
-            SecondaryButton(title: "Kihagyom, marad minden a régiben") { skipAndFinish() }
-            WipeEscapeButton()
+            SecondaryButton(title: "Kihagyom, nem változik semmi") { skipAndFinish() }
         }
         .transition(.opacity)
+    }
+
+    private func limitButton(_ symbol: String, _ delta: Int, _ label: String) -> some View {
+        let next = min(max(draft.dailyLimitMinutes + delta, 0), Limits.maxLimitMinutes)
+        return Button {
+            Haptics.selection()
+            draft.dailyLimitMinutes = next
+        } label: {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).frame(width: 34, height: 34)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .tint(SfPalette.terraButton)
+        .buttonRepeatBehavior(.enabled)
+        .disabled(next == draft.dailyLimitMinutes)
+        .accessibilityLabel(label)
     }
 
     /// Finishing requires the parent's name: `ParentProfile.markCompleted` refuses while it is
@@ -376,63 +288,57 @@ struct ParentProfileOnboardingView: View {
     }
 }
 
-/// The confirmed full-wipe escape both gates offer (`AppModel.unpair`). Nothing is wiped without
-/// the confirmation; the family's Keychain data goes only with it.
-private struct WipeEscapeButton: View {
+/// The confirmed full-wipe escape both gates offer (`AppModel.unpair`), in the corner menu: it is
+/// rare, so it is not a line under every step. Nothing is wiped without the confirmation; the
+/// family's Keychain data goes only with it.
+private struct WipeEscapeMenu: View {
     @Environment(AppModel.self) private var model
     @State private var confirm = false
 
     var body: some View {
-        Button("Minden adat törlése erről az iPhone-ról…") { confirm = true }
-            .font(.footnote)
-            .foregroundStyle(SfPalette.muted)
-            .confirmationDialog("Minden adat törlése?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Párosítás bontása és törlés", role: .destructive) { Task { await model.unpair() } }
-            } message: {
-                Text("A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről, a Keychainben tárolt családi kulcsokkal együtt. Ez nem vonható vissza.")
-            }
+        Menu("Egyebek", systemImage: "ellipsis") {
+            Button("Minden adat törlése erről az iPhone-ról…", systemImage: "trash", role: .destructive) { confirm = true }
+        }
+        .tint(SfPalette.ink)
+        .confirmationDialog("Minden adat törlése?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Párosítás bontása és törlés", role: .destructive) { Task { await model.unpair() } }
+        } message: {
+            Text("A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről, a Keychainben tárolt családi kulcsokkal együtt. Ez nem vonható vissza.")
+        }
     }
 }
 
-/// A time of day (minute of day) with the native compact picker, editing the onboarding draft.
-private struct OnboardingTimeRow: View {
+/// Bedtime or school time in the onboarding draft: the switch, and from–to on one line while it is on.
+private struct OnboardingWindowRow: View {
     let title: String
-    @Binding var minute: Int
+    let text: String
+    let symbol: String
+    @Binding var window: Schedule
 
     var body: some View {
-        DatePicker(selection: Binding(
-            get: { Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date()) ?? Date() },
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $window.enabled) { RowLabel(title: title, subtitle: text, symbol: symbol) }
+            if window.enabled {
+                AdaptiveStack(spacing: 8) {
+                    time("\(title) kezdete", $window.startMinute)
+                    Text("–").foregroundStyle(SfPalette.muted).accessibilityHidden(true)
+                    time("\(title) vége", $window.endMinute)
+                }
+                .padding(.leading, 44)
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func time(_ label: String, _ minute: Binding<Int>) -> some View {
+        DatePicker(label, selection: Binding(
+            get: { Calendar.current.date(bySettingHour: minute.wrappedValue / 60, minute: minute.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
             set: { d in
                 let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-                minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-            }), displayedComponents: .hourAndMinute) {
-            Text(title).foregroundStyle(SfPalette.ink)
-        }
-        .environment(\.locale, Fmt.hu)
-        .tint(SfPalette.terra)
-    }
-}
-
-/// The pinned bottom action bar of the onboarding pages, with the same forest fade as the
-/// WelcomeScreen's bar.
-private extension View {
-    func onboardingBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) { content() }
-                .environment(\.sfButtonSurface, .bar)
-                .padding(.horizontal, Sf.gutter + 4)
-                .padding(.top, 20)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .background {
-                    LinearGradient(stops: [.init(color: SfPalette.page.opacity(0), location: 0),
-                                           .init(color: SfPalette.page.opacity(0.88), location: 0.35),
-                                           .init(color: SfPalette.page, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
-        }
+                minute.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            }), displayedComponents: .hourAndMinute)
+            .labelsHidden()
+            .environment(\.locale, Fmt.hu)
+            .tint(SfPalette.terra)
     }
 }

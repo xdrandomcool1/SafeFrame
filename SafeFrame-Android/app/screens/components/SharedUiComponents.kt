@@ -90,7 +90,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -526,6 +528,39 @@ fun GroupRow(
     }
 }
 
+/**
+ * A row that opens and closes what follows it: the chevron points down while closed and turns up
+ * once when it opens. For rarely needed details, so a page starts with what matters.
+ */
+@Composable
+fun ExpandRow(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    subtitle: String? = null,
+    icon: ImageVector? = null
+) {
+    val reduce = rememberReduceMotion()
+    val turn = animateFloatAsState(if (expanded) -90f else 90f, if (reduce) tween(0) else tween(260, easing = EaseOutExpo), label = "expand")
+    GroupRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        onClick = onToggle,
+        modifier = Modifier.semantics {
+            if (expanded) collapse { onToggle(); true } else expand { onToggle(); true }
+        },
+        trailing = {
+            Icon(
+                SfIcons.Chevron,
+                contentDescription = null,
+                tint = Sf.colors.muted,
+                modifier = Modifier.padding(start = 8.dp).size(18.dp).graphicsLayer { rotationZ = turn.value }
+            )
+        }
+    )
+}
+
 @Composable
 fun ToggleRow(
     title: String,
@@ -885,7 +920,11 @@ fun TimeRing(
     val tail = if (over) arcColor.copy(alpha = 0.55f) else SfPalette.SandLight
     val arcBrush = remember(target, arcColor, tail) {
         val end = target.coerceAtLeast(0.01f)
-        Brush.sweepGradient(0f to tail, end to arcColor, 1f to arcColor)
+        // The round cap behind 0° lies at the end of the sweep, so the gradient turns back to the
+        // tail colour half way through the unused part; otherwise the start shows a terracotta wedge.
+        val turn = (end + 1f) / 2f
+        if (end < 0.97f) Brush.sweepGradient(0f to tail, end to arcColor, turn to arcColor, turn to tail, 1f to tail)
+        else Brush.sweepGradient(0f to tail, end to arcColor, 1f to arcColor)
     }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {

@@ -2,7 +2,7 @@
 <!-- 2.15.0 one family PIN (English). -->
 <resources>
     <string name="pairing_pin_parent_title">Enter the family PIN</string>
-    <string name="pairing_pin_parent_body">The same PIN you set on your child\'s phone during setup.</string>
+    <string name="pairing_pin_parent_body">The same PIN you set on your child\'s phone.</string>
     <string name="pairing_pin_checking">Checking the PIN…</string>
     <string name="pairing_pin_attempts">%1$d attempts left</string>
     <string name="pairing_pin_wrong_left">Wrong PIN. %1$d attempts left.</string>

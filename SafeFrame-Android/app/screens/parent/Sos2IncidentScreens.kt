@@ -1,9 +1,12 @@
 package com.childsafety.engine.ui.parent
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Context
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +20,6 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,8 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,21 +49,21 @@ import com.childsafety.engine.family.SosQuickReply
 import com.childsafety.engine.family.SosResponse
 import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.sync.FamilyActions
-import com.childsafety.engine.sync.Sos2ParentLocationSharing
 import com.childsafety.engine.sync.Sos2LocationShareRules
-import com.childsafety.engine.sync.SyncNotifications
+import com.childsafety.engine.sync.Sos2ParentLocationSharing
 import com.childsafety.engine.ui.components.CapsuleButton
+import com.childsafety.engine.ui.components.ChatComposer
+import com.childsafety.engine.ui.components.ChatLine
+import com.childsafety.engine.ui.components.ChatThread
 import com.childsafety.engine.ui.components.EmptyState
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.IconTile
-import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.Page
 import com.childsafety.engine.ui.components.PrimaryButton
 import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.SectionHeader
 import com.childsafety.engine.ui.components.StatusDot
 import com.childsafety.engine.ui.components.SurfaceCard
-import com.childsafety.engine.ui.formatSignalTime
 import com.childsafety.engine.ui.theme.Sf
 import com.childsafety.engine.ui.theme.SfIcons
 import java.text.SimpleDateFormat
@@ -156,7 +158,7 @@ fun Sos2IncidentListScreen(
         }
         if (resolved.isNotEmpty()) {
             SectionHeader(stringResource(R.string.sos2_list_resolved), large = true)
-            SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
+            SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
                 resolved.forEachIndexed { i, inc ->
                     if (i > 0) RowDivider(inset = false)
                     Sos2IncidentRow(inc, now, name, onClick = { onOpenIncident(inc.incident.id) })
@@ -244,58 +246,30 @@ fun Sos2IncidentDetailScreen(
             stringResource(R.string.sos2_detail_resolved, sos2Time(incident.incident.resolvedAt ?: incident.incident.createdAt, now))
         },
         backLabel = stringResource(R.string.sos2_list_title),
-        onBack = onBack,
-        trailing = {
-            StatusDot(if (isActive) Sf.colors.serious else Sf.colors.ok)
-        }
+        onBack = onBack
     ) {
-        // --- status badge ---
-        SurfaceCard(
-            padding = PaddingValues(16.dp),
-            paper = true
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(if (isActive) Sf.colors.serious else Sf.colors.ok)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(if (isActive) R.string.sos2_detail_active_badge else R.string.sos2_detail_resolved_badge),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isActive) Sf.colors.serious else Sf.colors.ok
-                )
-            }
-        }
-        Spacer(Modifier.height(Sos2CardGap))
-
         if (isActive) {
-            // --- my response ---
-            Sos2MyResponseSection(incident, myDeviceId)
+            // --- my response: the one thing this page is for, so it is the sand card ---
+            Sos2MyResponseCard(incident, myDeviceId)
             Spacer(Modifier.height(Sos2CardGap))
-
-            // --- primary responder ---
-            Sos2PrimarySection(incident, myDeviceId)
-            Spacer(Modifier.height(Sos2CardGap))
-
-            // --- location sharing opt-in (parent → child) ---
-            // No family id means no safe scope: do not render an opt-in that could fall back
-            // to a different selected child.
-            if (familyId != null) {
-                Sos2LocationSharingSection(context, incident, familyId)
-                Spacer(Modifier.height(Sos2CardGap))
-            }
         }
 
-        // --- all parents' latest responses ---
-        Sos2ResponsesSection(incident, myDeviceId)
-        Spacer(Modifier.height(Sos2CardGap))
-
-        // --- this parent's own parent→child shares (never other parents' precise fixes) ---
-        Sos2SharedLocationsSection(incident, myDeviceId, now)
+        // --- who goes: every parent's latest response and the primary responder, one card ---
+        Sos2WhoGoesSection(incident, myDeviceId, isActive)
         Spacer(Modifier.height(Sos2CardGap))
 
         // --- incident chat (quick replies); closing the incident erased it ---
         if (isActive) {
             Sos2ChatSection(incident, myDeviceId, now)
             Spacer(Modifier.height(Sos2CardGap))
+
+            // --- location sharing opt-in (parent → child) with this parent's own share ---
+            // No family id means no safe scope: do not render an opt-in that could fall back
+            // to a different selected child.
+            if (familyId != null) {
+                Sos2LocationSharingSection(context, incident, familyId, myDeviceId, now)
+                Spacer(Modifier.height(Sos2CardGap))
+            }
         }
     }
 }
@@ -306,130 +280,148 @@ private fun familyMyDeviceId(context: Context): String? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun Sos2MyResponseSection(incident: SosIncidentState, myDeviceId: String?) {
-    val myLatest = incident.responses.firstOrNull { it.senderId == myDeviceId }
-    SectionHeader(stringResource(R.string.sos2_my_response_title))
-    SurfaceCard(padding = PaddingValues(16.dp)) {
-        if (myLatest != null) {
-            Text(
-                stringResource(R.string.sos2_my_response_current, sos2ResponseLabel(myLatest.response)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Sf.colors.secondary
-            )
-            Spacer(Modifier.height(12.dp))
+private fun Sos2MyResponseCard(incident: SosIncidentState, myDeviceId: String?) {
+    val mine = incident.responses.firstOrNull { it.senderId == myDeviceId }?.response
+    val respond: (SosResponse) -> Unit = { FamilyActions.sosRespond(incident.incident.id, it) }
+    SurfaceCard(padding = PaddingValues(18.dp), paper = true) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(Sf.colors.serious)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.sos2_detail_active_badge), style = MaterialTheme.typography.titleSmall, color = Sf.colors.serious)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CapsuleButton(
-                stringResource(R.string.sos2_action_seen),
-                onClick = { FamilyActions.sosRespond(incident.incident.id, SosResponse.SEEN) },
-                modifier = Modifier.weight(1f),
-                filled = myLatest?.response == SosResponse.SEEN
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.sos2_my_response_title), style = MaterialTheme.typography.titleLarge, color = Sf.colors.ink)
+        if (mine != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                stringResource(R.string.sos2_my_response_current, sos2ResponseLabel(mine)),
+                style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary
             )
-            CapsuleButton(
-                stringResource(R.string.sos2_action_can_go),
-                onClick = { FamilyActions.sosRespond(incident.incident.id, SosResponse.CAN_GO) },
-                modifier = Modifier.weight(1f),
-                filled = myLatest?.response == SosResponse.CAN_GO
-            )
+        }
+        Spacer(Modifier.height(14.dp))
+        // Terracotta until this parent answered; then the chosen answer is the filled one.
+        if (mine == null) {
+            PrimaryButton(stringResource(R.string.sos2_action_going), onClick = { respond(SosResponse.GOING) })
+        } else {
+            Sos2ResponseButton(SosResponse.GOING, mine, R.string.sos2_action_going, Modifier.fillMaxWidth(), respond)
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CapsuleButton(
-                stringResource(R.string.sos2_action_cannot_go),
-                onClick = { FamilyActions.sosRespond(incident.incident.id, SosResponse.CANNOT_GO) },
-                modifier = Modifier.weight(1f),
-                filled = myLatest?.response == SosResponse.CANNOT_GO
-            )
-            CapsuleButton(
-                stringResource(R.string.sos2_action_going),
-                onClick = { FamilyActions.sosRespond(incident.incident.id, SosResponse.GOING) },
-                modifier = Modifier.weight(1f),
-                filled = myLatest?.response == SosResponse.GOING,
-                icon = SfIcons.Check
-            )
+        // Side by side only while both labels fit: with large text "Nem tudok menni" must never be cut.
+        if (LocalDensity.current.fontScale > 1.1f || LocalConfiguration.current.screenWidthDp < 380) {
+            Sos2ResponseButton(SosResponse.CAN_GO, mine, R.string.sos2_action_can_go, Modifier.fillMaxWidth(), respond)
+            Spacer(Modifier.height(8.dp))
+            Sos2ResponseButton(SosResponse.CANNOT_GO, mine, R.string.sos2_action_cannot_go, Modifier.fillMaxWidth(), respond)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sos2ResponseButton(SosResponse.CAN_GO, mine, R.string.sos2_action_can_go, Modifier.weight(1f), respond)
+                Sos2ResponseButton(SosResponse.CANNOT_GO, mine, R.string.sos2_action_cannot_go, Modifier.weight(1f), respond)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Sos2ResponseButton(SosResponse.SEEN, mine, R.string.sos2_action_seen, Modifier.fillMaxWidth(), respond)
+    }
+}
+
+@Composable
+private fun Sos2ResponseButton(response: SosResponse, mine: SosResponse?, label: Int, modifier: Modifier, onRespond: (SosResponse) -> Unit) {
+    CapsuleButton(
+        stringResource(label), onClick = { onRespond(response) },
+        modifier = modifier.semantics { selected = mine == response },
+        filled = mine == response,
+        icon = if (mine == response) SfIcons.Check else null
+    )
+}
+
+/** Every parent's latest answer, then who is the primary responder and the way to volunteer. */
+@Composable
+private fun Sos2WhoGoesSection(incident: SosIncidentState, myDeviceId: String?, isActive: Boolean) {
+    SectionHeader(stringResource(R.string.sos2_who_goes))
+    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+        Sos2ResponseRows(incident, myDeviceId)
+        if (isActive) {
+            RowDivider(inset = false)
+            Column(Modifier.fillMaxWidth().padding(16.dp)) { Sos2Primary(incident, myDeviceId) }
         }
     }
 }
 
 @Composable
-private fun Sos2PrimarySection(incident: SosIncidentState, myDeviceId: String?) {
+private fun Sos2Primary(incident: SosIncidentState, myDeviceId: String?) {
     val accepted = incident.primaryClaims.firstOrNull { it.status == SosPrimaryClaimStatus.ACCEPTED }
     val competing = incident.competingClaims
     val myClaim = incident.primaryClaims.firstOrNull { it.claimantId == myDeviceId && it.status == SosPrimaryClaimStatus.PENDING }
 
-    SectionHeader(stringResource(R.string.sos2_primary_title))
-    SurfaceCard(padding = PaddingValues(16.dp)) {
-        when {
-            accepted != null -> {
-                val who = sos2SenderName(accepted.claimantId, accepted.claimantAlias, accepted.claimantId == myDeviceId)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Outlined.Person, tint = Sf.colors.ok)
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        stringResource(R.string.sos2_primary_is, who),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Sf.colors.ink
-                    )
-                }
-            }
-            competing.size > 1 -> {
-                // Visible competing claims — never a silent last-write-wins.
+    when {
+        accepted != null -> {
+            val who = sos2SenderName(accepted.claimantId, accepted.claimantAlias, accepted.claimantId == myDeviceId)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Icons.Outlined.Person, tint = Sf.colors.ok)
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    stringResource(R.string.sos2_primary_competing_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Sf.colors.attention
+                    stringResource(R.string.sos2_primary_is, who),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Sf.colors.ink
                 )
-                Spacer(Modifier.height(6.dp))
-                val names = competing.map { sos2SenderName(it.claimantId, it.claimantAlias, it.claimantId == myDeviceId) }
+            }
+        }
+        competing.size > 1 -> {
+            // Visible competing claims — never a silent last-write-wins.
+            Text(
+                stringResource(R.string.sos2_primary_competing_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Sf.colors.attention
+            )
+            Spacer(Modifier.height(6.dp))
+            val names = competing.map { sos2SenderName(it.claimantId, it.claimantAlias, it.claimantId == myDeviceId) }
+            Text(
+                stringResource(
+                    R.string.sos2_primary_competing_body,
+                    names.firstOrNull() ?: "",
+                    names.getOrNull(1) ?: ""
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = Sf.colors.secondary
+            )
+            Spacer(Modifier.height(8.dp))
+            competing.forEach { c ->
                 Text(
-                    stringResource(
-                        R.string.sos2_primary_competing_body,
-                        names.firstOrNull() ?: "",
-                        names.getOrNull(1) ?: ""
-                    ),
+                    "• ${sos2SenderName(c.claimantId, c.claimantAlias, c.claimantId == myDeviceId)} (${sos2Time(c.claimedAt, System.currentTimeMillis())})",
                     style = MaterialTheme.typography.bodySmall,
                     color = Sf.colors.secondary
                 )
-                Spacer(Modifier.height(8.dp))
-                competing.forEach { c ->
-                    Text(
-                        "• ${sos2SenderName(c.claimantId, c.claimantAlias, c.claimantId == myDeviceId)} (${sos2Time(c.claimedAt, System.currentTimeMillis())})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Sf.colors.secondary
-                    )
-                }
-            }
-            competing.size == 1 -> {
-                val c = competing.first()
-                val who = sos2SenderName(c.claimantId, c.claimantAlias, c.claimantId == myDeviceId)
-                Text(
-                    if (c.claimantId == myDeviceId) stringResource(R.string.sos2_primary_pending)
-                    else stringResource(R.string.sos2_primary_is, who),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Sf.colors.secondary
-                )
-            }
-            else -> {
-                Text(
-                    stringResource(R.string.sos2_primary_none),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Sf.colors.secondary
-                )
             }
         }
-        // Claim button: only when there is no accepted responder yet and I have not claimed.
-        if (accepted == null && myClaim == null) {
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton(
-                stringResource(R.string.sos2_primary_claim),
-                onClick = { FamilyActions.sosClaimPrimary(incident.incident.id) }
+        competing.size == 1 -> {
+            val c = competing.first()
+            val who = sos2SenderName(c.claimantId, c.claimantAlias, c.claimantId == myDeviceId)
+            Text(
+                if (c.claimantId == myDeviceId) stringResource(R.string.sos2_primary_pending)
+                else stringResource(R.string.sos2_primary_is, who),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Sf.colors.secondary
             )
         }
+        else -> {
+            Text(
+                stringResource(R.string.sos2_primary_title) + ": " + stringResource(R.string.sos2_primary_none).replaceFirstChar { it.lowercase() },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Sf.colors.secondary
+            )
+        }
+    }
+    // Claim button: only when there is no accepted responder yet and I have not claimed.
+    if (accepted == null && myClaim == null) {
+        Spacer(Modifier.height(12.dp))
+        CapsuleButton(
+            stringResource(R.string.sos2_primary_claim),
+            onClick = { FamilyActions.sosClaimPrimary(incident.incident.id) },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
 @Composable
-private fun Sos2LocationSharingSection(context: Context, incident: SosIncidentState, familyId: String) {
+private fun Sos2LocationSharingSection(context: Context, incident: SosIncidentState, familyId: String, myDeviceId: String?, now: Long) {
     val incidentId = incident.incident.id
     var optedIn by remember(incidentId, familyId) {
         mutableStateOf(Sos2ParentLocationSharing.isOptedIn(context, incidentId, familyId))
@@ -491,14 +483,8 @@ private fun Sos2LocationSharingSection(context: Context, incident: SosIncidentSt
     SurfaceCard(padding = PaddingValues(16.dp)) {
         Text(
             stringResource(R.string.sos2_location_body),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = Sf.colors.secondary
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.sos2_location_resolved_stops),
-            style = MaterialTheme.typography.bodySmall,
-            color = Sf.colors.muted
         )
         Spacer(Modifier.height(12.dp))
 
@@ -545,7 +531,7 @@ private fun Sos2LocationSharingSection(context: Context, incident: SosIncidentSt
             Spacer(Modifier.height(12.dp))
         }
 
-        PrimaryButton(
+        CapsuleButton(
             stringResource(if (optedIn) R.string.sos2_location_opt_out else R.string.sos2_location_opt_in),
             onClick = {
                 if (optedIn) {
@@ -572,67 +558,60 @@ private fun Sos2LocationSharingSection(context: Context, incident: SosIncidentSt
                         )
                     }
                 }
-            }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            icon = SfIcons.Pin
         )
     }
+    Sos2OwnSharedLocations(incident, myDeviceId, now)
 }
 
 @Composable
-private fun Sos2ResponsesSection(incident: SosIncidentState, myDeviceId: String?) {
+private fun Sos2ResponseRows(incident: SosIncidentState, myDeviceId: String?) {
     val latest = incident.latestResponses()
-    SectionHeader(stringResource(R.string.sos2_responses_title))
-    SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
-        if (latest.isEmpty()) {
-            Text(
-                stringResource(R.string.sos2_responses_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Sf.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+    if (latest.isEmpty()) {
+        Text(
+            stringResource(R.string.sos2_responses_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Sf.colors.muted,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    } else {
+        latest.forEachIndexed { i, r ->
+            if (i > 0) RowDivider(inset = false)
+            GroupRow(
+                title = sos2SenderName(r.senderId, r.senderAlias, r.senderId == myDeviceId),
+                subtitle = sos2Time(r.atMillis, System.currentTimeMillis()),
+                value = sos2ResponseLabel(r.response),
+                icon = when (r.response) {
+                    SosResponse.SEEN -> SfIcons.Eye
+                    SosResponse.CAN_GO -> SfIcons.Check
+                    SosResponse.CANNOT_GO -> SfIcons.Pause
+                    SosResponse.GOING -> SfIcons.Phone
+                },
+                iconTint = when (r.response) {
+                    SosResponse.CANNOT_GO -> Sf.colors.attention
+                    SosResponse.GOING -> Sf.colors.ok
+                    else -> Sf.colors.secondary
+                }
             )
-        } else {
-            latest.forEachIndexed { i, r ->
-                if (i > 0) RowDivider(inset = false)
-                GroupRow(
-                    title = sos2SenderName(r.senderId, r.senderAlias, r.senderId == myDeviceId),
-                    subtitle = sos2Time(r.atMillis, System.currentTimeMillis()),
-                    value = sos2ResponseLabel(r.response),
-                    icon = when (r.response) {
-                        SosResponse.SEEN -> SfIcons.Eye
-                        SosResponse.CAN_GO -> SfIcons.Check
-                        SosResponse.CANNOT_GO -> SfIcons.Pause
-                        SosResponse.GOING -> SfIcons.Phone
-                    },
-                    iconTint = when (r.response) {
-                        SosResponse.CANNOT_GO -> Sf.colors.attention
-                        SosResponse.GOING -> Sf.colors.ok
-                        else -> Sf.colors.secondary
-                    }
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun Sos2SharedLocationsSection(incident: SosIncidentState, myDeviceId: String?, now: Long) {
+private fun Sos2OwnSharedLocations(incident: SosIncidentState, myDeviceId: String?, now: Long) {
     // The wire direction is parent → child only. A parent surface may show its own optimistic
     // share, but must never render another parent's precise location even if local state ever
     // contains one (defense in depth behind the receiver-role gate).
     val shares = incident.locationShares.filter { it.senderId == myDeviceId && !it.isExpired(now) }
+    if (shares.isEmpty()) return
+    Spacer(Modifier.height(Sos2CardGap))
     SectionHeader(stringResource(R.string.sos2_location_shared_title))
-    SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
-        if (shares.isEmpty()) {
-            Text(
-                stringResource(R.string.sos2_location_shared_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Sf.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        } else {
-            shares.forEachIndexed { i, share ->
-                if (i > 0) RowDivider(inset = false)
-                Sos2LocationShareRow(share, myDeviceId, now)
-            }
+    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+        shares.forEachIndexed { i, share ->
+            if (i > 0) RowDivider(inset = false)
+            Sos2LocationShareRow(share, myDeviceId, now)
         }
     }
 }
@@ -664,82 +643,45 @@ private fun Sos2ChatSection(incident: SosIncidentState, myDeviceId: String?, now
     val family by FamilyStore.state.collectAsStateWithLifecycle()
     val freeTextAllowed = FamilyActions.sosFreeTextAllowed(family, incident.incident.createdBy, receivedAt = now)
     var freeText by rememberSaveable(incident.incident.id) { mutableStateOf("") }
+    val quick: (SosQuickReply) -> Unit = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, it.wire) }
     SectionHeader(stringResource(R.string.sos2_chat_title))
-    SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
-        if (incident.chat.isEmpty()) {
-            Text(
-                stringResource(R.string.sos2_chat_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Sf.colors.muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        } else {
-            incident.chat.takeLast(20).forEachIndexed { i, msg ->
-                if (i > 0) RowDivider(inset = false)
+    SurfaceCard(padding = PaddingValues(16.dp)) {
+        if (incident.chat.isNotEmpty()) {
+            ChatThread(incident.chat.takeLast(20).map { msg ->
                 val isOwn = msg.senderId == myDeviceId
-                val text = if (msg.kind == SosChatKind.QUICK_REPLY) {
-                    SosQuickReply.fromWire(msg.text)?.let { sos2QuickReplyLabel(it) } ?: msg.text
-                } else msg.text
-                GroupRow(
-                    title = sos2SenderName(msg.senderId, msg.senderAlias, isOwn),
-                    subtitle = text,
-                    value = sos2Time(msg.atMillis, now)
+                ChatLine(
+                    id = msg.id,
+                    who = sos2SenderName(msg.senderId, msg.senderAlias, isOwn),
+                    time = sos2Time(msg.atMillis, now),
+                    text = if (msg.kind == SosChatKind.QUICK_REPLY) {
+                        SosQuickReply.fromWire(msg.text)?.let { sos2QuickReplyLabel(it) } ?: msg.text
+                    } else msg.text,
+                    mine = isOwn
                 )
-            }
+            })
+            Spacer(Modifier.height(16.dp))
         }
-    }
-    Spacer(Modifier.height(8.dp))
-    // Fixed quick replies always work; free text requires the remote child's capability.
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CapsuleButton(
-            stringResource(R.string.sos2_chat_quick_on_my_way),
-            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.ON_MY_WAY.wire) },
-            modifier = Modifier.weight(1f)
-        )
-        CapsuleButton(
-            stringResource(R.string.sos2_chat_quick_calling_you),
-            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.CALLING_YOU.wire) },
-            modifier = Modifier.weight(1f)
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CapsuleButton(
-            stringResource(R.string.sos2_chat_quick_stay_calm),
-            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.STAY_CALM.wire) },
-            modifier = Modifier.weight(1f)
-        )
-        CapsuleButton(
-            stringResource(R.string.sos2_chat_quick_help_coming),
-            onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.HELP_COMING.wire) },
-            modifier = Modifier.weight(1f)
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    CapsuleButton(
-        stringResource(R.string.sos2_chat_quick_ok_seen),
-        onClick = { FamilyActions.sosChat(incident.incident.id, SosChatKind.QUICK_REPLY, SosQuickReply.OK_SEEN.wire) },
-        modifier = Modifier.fillMaxWidth()
-    )
-    if (freeTextAllowed) {
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = freeText,
-            onValueChange = { if (it.length <= SosRules.MAX_FREE_TEXT_CHARS) freeText = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.sos2_child_free_text_hint)) }
-        )
-        Spacer(Modifier.height(8.dp))
-        PrimaryButton(
-            stringResource(R.string.sos2_child_free_text_send),
-            enabled = freeText.isNotBlank(),
-            onClick = {
-                if (FamilyActions.sosChat(incident.incident.id, SosChatKind.FREE_TEXT, freeText)) {
-                    freeText = ""
+        // Fixed quick replies always work; free text requires the remote child's capability.
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                SosQuickReply.ON_MY_WAY, SosQuickReply.CALLING_YOU, SosQuickReply.STAY_CALM,
+                SosQuickReply.HELP_COMING, SosQuickReply.OK_SEEN
+            ).forEach { reply -> CapsuleButton(sos2QuickReplyLabel(reply), onClick = { quick(reply) }) }
+        }
+        if (freeTextAllowed) {
+            Spacer(Modifier.height(12.dp))
+            ChatComposer(
+                value = freeText,
+                onValueChange = { if (it.length <= SosRules.MAX_FREE_TEXT_CHARS) freeText = it },
+                hint = stringResource(R.string.sos2_chat_hint),
+                sendLabel = stringResource(R.string.sos2_child_free_text_send),
+                onSend = {
+                    if (FamilyActions.sosChat(incident.incident.id, SosChatKind.FREE_TEXT, freeText)) {
+                        freeText = ""
+                    }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+            )
+        }
     }
 }

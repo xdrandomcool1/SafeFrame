@@ -76,7 +76,9 @@ struct PinPad: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(title).font(.headline).foregroundStyle(SfPalette.ink).multilineTextAlignment(.center)
+            if !title.isEmpty {
+                Text(title).font(.headline).foregroundStyle(SfPalette.ink).multilineTextAlignment(.center)
+            }
             HStack(spacing: 20) {
                 ForEach(0..<Self.length, id: \.self) { i in
                     let filled = i < entered.count

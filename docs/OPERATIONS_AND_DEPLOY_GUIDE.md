@@ -648,9 +648,25 @@ The relay's code does not depend on the name: it is one env value.
 2. Replace `secrets/fcm_service_account.json`, `docker compose up -d api`.
 3. Delete the old key in Google Cloud IAM.
 
+## Witness reports (dispatcher demo): retention and disk limits
+
+The witness upload is public while `SF_DISPATCHER_TOKEN` is set, so its storage is bounded:
+
+- `SF_WITNESS_RETENTION_HOURS` (default 72, which `web/witness.html` promises: change both
+  together): older reports are deleted with their photo, position, text and chat, at startup and
+  every 10 minutes, also when the demo is switched off. The seeded demo reports are kept. Database
+  dumps (below) still hold the text and position of deleted reports until they expire.
+- `SF_WITNESS_PHOTOS_MAX_BYTES` (default 1 GiB): total size of the photo directory.
+- `SF_MIN_FREE_BYTES` (default 64 MiB, shared with release publishing): free space that must remain.
+
+Over either limit the upload answers `507 insufficient_storage`; nothing is written.
+
 ## Backups and restore
 
 The `backup` service writes `backups/safeframe-YYYY-MM-DD.dump` nightly and keeps 14 days.
+A dump is written to `.dump.tmp`, checked with `pg_restore -l` and only then renamed; older dumps are
+deleted only after a good new one. A failure is logged (`docker compose logs backup`) and retried
+after 10 minutes.
 
 ```bash
 docker compose stop api
