@@ -16,8 +16,8 @@ android {
         applicationId = "com.childsafety.engine"
         minSdk = 29 // Android 10+
         targetSdk = 34
-        versionCode = 117
-        versionName = "4.2.0"
+        versionCode = 118
+        versionName = "4.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Relay base URL (docs/OPERATIONS_AND_DEPLOY_GUIDE.md); defaults to the production relay
@@ -41,6 +41,15 @@ android {
         listOf("FCM_PROJECT_ID", "FCM_APP_ID", "FCM_API_KEY", "FCM_SENDER_ID", "GOOGLE_WEB_CLIENT_ID").forEach { key ->
             val value = System.getenv(key) ?: localProps.getProperty(key, "")
             buildConfigField("String", key, "\"$value\"")
+        }
+        // 4.3.0 (docs/PAIRING_PROTOCOL.md §12): the dispatcher this app was built for. Public values, but
+        // they decide who can read an SOS case, so they are built in and never taken from the network.
+        // They belong to the production relay; a build for another relay sets its own in the environment.
+        mapOf(
+            "DISPATCHER_DEVICE_ID" to "SckNml8Tx_pa_CKPrgGW8Q",
+            "DISPATCHER_X25519" to "M01388L3UYOD4hO5s1-iKmYUtzsSza7rOdnnS1bK2XU"
+        ).forEach { (key, production) ->
+            buildConfigField("String", key, "\"${System.getenv(key) ?: production}\"")
         }
         // 2.11.0: one detector model on every phone (ModelRuntime.MODEL_ASSET), pinned by SHA-256
         // at build time; ModelRuntime refuses a session whose bytes do not match. With a single

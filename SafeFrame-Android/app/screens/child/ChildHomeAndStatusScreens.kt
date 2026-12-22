@@ -319,8 +319,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             // state, each parent's latest response, primary claims, latest location shares and the
             // incident chat. Hidden when there is no incident.
             Sos2ChildIncidentSection(state)
-            // 4.1.0 dispatcher demo (§11b): "Megjelenés a diszpécser térképén" + its chat, only
-            // when a parent invited the dispatcher. Not an SOS.
+            // 4.3.0 (§12): the same SOS at the dispatcher, when a parent switched it on.
             DispatcherChildSection(state)
         }
         Spacer(Modifier.height(14.dp))
@@ -522,7 +521,13 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
             onDismissRequest = { confirming = false },
             containerColor = SfPalette.Sheet,
             title = { Text(stringResource(R.string.sos101_confirm_title), color = Sf.colors.ink) },
-            text = { Text(stringResource(R.string.sos101_confirm_body), color = Sf.colors.secondary) },
+            text = {
+                val body = stringResource(R.string.sos101_confirm_body)
+                Text(
+                    if (rememberDispatcherOn()) body + "\n\n" + stringResource(R.string.dispatcher_child_sos_note) else body,
+                    color = Sf.colors.secondary
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
@@ -633,6 +638,14 @@ fun TransparencyScreen(
             stringArrayResource(R.array.parent_sees_items).forEachIndexed { i, item ->
                 if (i > 0) RowDivider(inset = false)
                 GroupRow(title = item)
+            }
+        }
+        // 4.3.0: said here, in quiet times, because an open SOS is no moment for explanations.
+        if (dispatcherOn(state)) {
+            InsetGroup(header = stringResource(R.string.dispatcher_title), footer = stringResource(R.string.dispatcher_demo_note)) {
+                GroupRow(title = stringResource(R.string.dispatcher_child_sees), icon = SfIcons.Pin)
+                RowDivider()
+                GroupRow(title = stringResource(R.string.dispatcher_child_sees_after), icon = Icons.Outlined.Schedule)
             }
         }
         InsetGroup(header = stringResource(R.string.never_header), footer = stringResource(R.string.never_footer)) {

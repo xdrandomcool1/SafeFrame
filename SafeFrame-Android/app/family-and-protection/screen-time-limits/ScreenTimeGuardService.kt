@@ -61,6 +61,7 @@ class UsageGuardService : Service() {
     // blocks would silently stop applying to the app already on screen.
     private var lastForeground: String? = null
     private var syncedAt = 0L
+    private var sosFixAt = 0L
     private var shownLeft: Int? = -1
     // 2.10.1 (from the family line): how much of today's screen-on time the protection covered,
     // and the child's own "10 / 5 minutes left" notices.
@@ -232,6 +233,13 @@ class UsageGuardService : Service() {
                 metered = isMetered(),
                 freshSos = state.sosIncidents.any { it.incident.isActive && now - it.incident.createdAt < GuardCadence.SOS_FAST_WINDOW_MS }
             )
+        // 4.3.0: during an open SOS the position is asked for again once a minute.
+        if (now - sosFixAt >= GuardCadence.SOS_FIX_MS &&
+            state.sosIncidents.any { it.incident.isActive && now - it.incident.createdAt < GuardCadence.SOS_FAST_WINDOW_MS }
+        ) {
+            sosFixAt = now
+            com.childsafety.engine.location.LocationReporter.requestForSos(this)
+        }
         if (syncDue && FamilySync.isPaired) {
             syncedAt = now
             scope.launch { SyncRunner.run(this@UsageGuardService) }

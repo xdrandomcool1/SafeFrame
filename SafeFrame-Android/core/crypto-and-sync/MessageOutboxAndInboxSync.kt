@@ -1,6 +1,8 @@
 package com.childsafety.engine.core.sync
 
 import com.childsafety.engine.core.crypto.WireCrypto
+import com.childsafety.engine.family.DispatcherInfo
+import com.childsafety.engine.family.DispatcherRules
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -80,12 +82,26 @@ data class WireMessage(val type: String, val body: JSONObject, val sentAt: Long)
  * relay). Handlers use it to enforce sender-role rules: new SOS 2.0 types fail closed on a null
  * role, legacy types keep working for compatibility.
  */
-data class Incoming(val id: String, val sender: String, val message: WireMessage, val senderRole: String? = null)
+data class Incoming(
+    val id: String, val sender: String, val message: WireMessage, val senderRole: String? = null,
+    /**
+     * 4.3.0 (§12): set when the message was sealed with the key of this dispatcher case instead of
+     * the family key. Then [senderRole] is "DISPATCHER" only for the dispatcher this app was built for.
+     */
+    val caseId: String? = null
+)
 
 class FamilySecrets(val familyId: String, val familyKey: ByteArray)
 
 /** One queued envelope; it is already encrypted, so retries resend identical bytes and id. */
-data class OutboxItem(val envelope: WireCrypto.Envelope, val attempts: Int = 0, val nextAttemptAt: Long = 0)
+data class OutboxItem(
+    val envelope: WireCrypto.Envelope, val attempts: Int = 0, val nextAttemptAt: Long = 0,
+    /** 4.3.0: goes to the dispatcher's case instead of the family's mailbox. */
+    val case: CaseRoute? = null
+)
+
+/** [openRequest] = this envelope opens the case (the request around it); null = a later message of it. */
+data class CaseRoute(val caseId: String, val openRequest: String? = null)
 
 interface OutboxStore {
     fun load(): List<OutboxItem>
@@ -137,7 +153,10 @@ class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore, DeadLe
         return (0 until a.length()).mapNotNull { i ->
             runCatching {
                 val it = a.getJSONObject(i)
-                OutboxItem(envelopeFromJson(it.getJSONObject("envelope")), it.optInt("attempts"), it.optLong("nextAttemptAt"))
+                OutboxItem(
+                    envelopeFromJson(it.getJSONObject("envelope")), it.optInt("attempts"), it.optLong("nextAttemptAt"),
+                    it.optString("caseId").ifBlank { null }?.let { id -> CaseRoute(id, it.optString("caseOpen").ifBlank { null }) }
+                )
             }.getOrNull()
         }
     }
@@ -146,7 +165,9 @@ class FileSyncStore(private val dir: File) : OutboxStore, SyncStateStore, DeadLe
     override fun save(items: List<OutboxItem>) {
         val a = JSONArray()
         items.forEach {
-            a.put(JSONObject().put("envelope", it.envelope.toJson()).put("attempts", it.attempts).put("nextAttemptAt", it.nextAttemptAt))
+            a.put(JSONObject().put("envelope", it.envelope.toJson()).put("attempts", it.attempts).put("nextAttemptAt", it.nextAttemptAt).apply {
+                it.case?.let { c -> put("caseId", c.caseId); c.openRequest?.let { r -> put("caseOpen", r) } }
+            })
         }
         write(outboxFile, JSONObject().put("items", a))
     }
@@ -222,7 +243,12 @@ class SyncEngine(
     private val state: SyncStateStore,
     private val deadLetter: DeadLetterStore = NoOpDeadLetterStore,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    /** 4.3.0 (§12): the dispatcher this app was built for ("" = none) and the cases it can open. */
+    private val dispatcherDeviceId: String = "",
+    private val caseKeys: () -> List<DispatcherCaseKey> = { emptyList() },
+    /** The relay refused a case message for good: (case, error code, the case itself was refused). */
+    private val onCaseRefused: (String, String, Boolean) -> Unit = { _, _, _ -> }
 ) {
     /** Encrypts and queues; returns the message id, or null when the device is not paired. */
     @Synchronized
@@ -233,6 +259,31 @@ class SyncEngine(
         val envelope = WireCrypto.seal(s.familyKey, header, WireMessage(type, body, now).encode())
         outbox.save(outbox.load() + OutboxItem(envelope))
         return header.id
+    }
+
+    /**
+     * 4.3.0 (§12): queues a message for a dispatcher case, sealed with the case key. With
+     * [openRequest] it opens the case. The queue is sent in order, so what was queued before (the
+     * SOS to the parents) always leaves first.
+     */
+    @Synchronized
+    fun sendCase(caseId: String, caseKey: ByteArray, type: String, body: JSONObject, openRequest: JSONObject? = null): String? {
+        val s = secrets() ?: return null
+        val now = clock()
+        val header = WireCrypto.Header(s.familyId, identity.deviceId, UUID.randomUUID().toString(), now)
+        val envelope = WireCrypto.seal(caseKey, header, WireMessage(type, body, now).encode())
+        outbox.save(outbox.load() + OutboxItem(envelope, case = CaseRoute(caseId, openRequest?.toString())))
+        return header.id
+    }
+
+    private fun post(item: OutboxItem) {
+        val route = item.case
+        when {
+            route == null -> api.postEnvelope(item.envelope) // 201, or 200 {duplicate} after a lost reply
+            route.openRequest != null ->
+                api.openDispatcherCase(item.envelope.familyId, JSONObject(route.openRequest).put("opening", item.envelope.toJson()))
+            else -> api.postDispatcherCaseMessage(route.caseId, item.envelope)
+        }
     }
 
     /**
@@ -271,14 +322,23 @@ class SyncEngine(
         if (accessBlocked(now)) return outbox.load().size
         val remaining = mutableListOf<OutboxItem>()
         val deadLetters = mutableListOf<DeadLetterItem>()
+        val refusedCases = mutableSetOf<String>()
+        val refusals = mutableListOf<Triple<String, String, Boolean>>()
         for (item in outbox.load()) {
+            val route = item.case
+            if (route != null && route.caseId in refusedCases) continue
+            // A message of a case the relay does not know yet waits for its opening.
+            if (route != null && route.openRequest == null && remaining.any { it.case?.caseId == route.caseId && it.case.openRequest != null }) {
+                remaining += item
+                continue
+            }
             // 4.0.7: once the relay said this phone is gone, keep the rest for a re-added phone.
             if (item.nextAttemptAt > now || accessBlocked(now)) {
                 remaining += item
                 continue
             }
             val done = try {
-                api.postEnvelope(item.envelope) // 201, or 200 {duplicate} after a lost reply
+                post(item)
                 // 4.0.8: a successful send proves the relay knows this phone again.
                 accessOk()
                 true
@@ -288,7 +348,13 @@ class SyncEngine(
                     remaining += item
                     continue
                 }
-                if (e.status in 400..499 && e.status != 401 && e.status != 429) {
+                if (route != null && e.status in 400..499 && e.status != 401 && e.status != 429) {
+                    // Final for the dispatcher only; the SOS to the parents went out on its own.
+                    val opening = route.openRequest != null
+                    if (opening) refusedCases += route.caseId
+                    refusals += Triple(route.caseId, e.code, opening)
+                    true
+                } else if (e.status in 400..499 && e.status != 401 && e.status != 429) {
                     // 4.0.8: a permanent 4xx used to drop the item silently — an SOS could
                     // vanish forever. Now: SOS-critical types and 413 (too_large, the relay
                     // limit may be raised) stay in the outbox and retry with backoff; other
@@ -321,6 +387,7 @@ class SyncEngine(
             // Cap the dead letter store so a misbehaving relay cannot grow it without bound.
             deadLetter.saveDeadLetters(combined.takeLast(MAX_DEAD_LETTERS))
         }
+        refusals.forEach { (caseId, code, opening) -> onCaseRefused(caseId, code, opening) }
         return remaining.size
     }
 
@@ -384,6 +451,17 @@ class SyncEngine(
     @Volatile var dispatcherMemberId: String? = null
         private set
 
+    /** 4.3.0 (§12): what the relay said about the dispatcher at the last [pull]; null = older relay. */
+    @Volatile var dispatcherInfo: DispatcherInfo? = null
+        private set
+
+    /** Opens an envelope with the family key (members only) or the key of one of this family's cases. */
+    private fun openIncoming(env: WireCrypto.Envelope, familyKey: ByteArray, isMember: Boolean): Pair<ByteArray, String?>? {
+        if (isMember) runCatching { WireCrypto.open(familyKey, env) }.getOrNull()?.let { return it to null }
+        for (c in caseKeys()) runCatching { WireCrypto.open(c.key, env) }.getOrNull()?.let { return it to c.incidentId }
+        return null
+    }
+
     /** Pulls everything since the stored cursor; [handle] runs once per new message. */
     @Synchronized
     fun pull(handle: (Incoming) -> Unit): Int {
@@ -408,6 +486,9 @@ class SyncEngine(
         }
         childMembers = roles.values.count { it == "CHILD" }
         dispatcherMemberId = roles.entries.firstOrNull { it.value == "DISPATCHER" }?.key
+        dispatcherInfo = family.optJSONObject("dispatcher")?.let {
+            DispatcherInfo(it.optBoolean("available"), it.optBoolean("sharing"), it.optString("deviceId").ifBlank { null })
+        }
         var cursor = state.cursor()
         val seen = LinkedHashSet(state.seenIds())
         var delivered = 0
@@ -422,11 +503,16 @@ class SyncEngine(
                     cursor = maxOf(cursor, row.getLong("cursor"))
                     advanced = true
                     val env = envelopeFromJson(row.getJSONObject("envelope"))
-                    if (env.id in seen || env.sender !in members || env.familyId != s.familyId) return@runCatching
-                    val plain = runCatching { WireCrypto.open(s.familyKey, env) }.getOrNull() ?: return@runCatching
+                    val isMember = env.sender in members
+                    val isDispatcher = dispatcherDeviceId.isNotEmpty() && env.sender == dispatcherDeviceId
+                    if (env.id in seen || !(isMember || isDispatcher) || env.familyId != s.familyId) return@runCatching
+                    val (plain, caseId) = openIncoming(env, s.familyKey, isMember) ?: return@runCatching
                     val message = runCatching { WireMessage.decode(plain) }.getOrNull() ?: return@runCatching
+                    // A case key opens case messages about that very case and nothing else.
+                    if (caseId != null && (message.type !in DispatcherCaseWire.INCOMING || message.body.optString("incidentId") != caseId)) return@runCatching
                     seen += env.id
-                    handle(Incoming(env.id, env.sender, message, roles[env.sender]))
+                    val role = if (caseId != null && isDispatcher) DispatcherRules.ROLE_DISPATCHER else roles[env.sender]
+                    handle(Incoming(env.id, env.sender, message, role, caseId))
                     delivered++
                 }
             }

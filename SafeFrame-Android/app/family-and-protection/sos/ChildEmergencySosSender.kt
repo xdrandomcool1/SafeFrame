@@ -32,6 +32,8 @@ object SosSender {
         // scheduling latency, then enqueue syncNow() as the offline/retry fallback.
         runCatching { FamilySync.flushOnly() }
         FamilySync.syncNow()
+        // 4.3.0: the message above never waits for a position; a fresh one follows it.
+        runCatching { com.childsafety.engine.location.LocationReporter.requestForSos(app) }
     }
 
     @SuppressLint("MissingPermission") // checked below

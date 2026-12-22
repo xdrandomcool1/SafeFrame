@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dispatcher cases (4.3.0, docs/PAIRING_PROTOCOL.md §12). DEMO ONLY: the dispatcher is simulated, no
+     real police / ambulance is contacted and no units are sent. -->
+<resources>
+    <string name="dispatcher_title">Dispatcher (DEMO)</string>
+    <string name="dispatcher_demo_note">Simulation: no real police or ambulance is connected. In real danger call 112.</string>
+    <string name="dispatcher_case_taken">Handled by: %1$s</string>
+    <string name="dispatcher_closed">The dispatcher closed the case</string>
+    <string name="dispatcher_closed_safe">Closed by the dispatcher: the child is safe</string>
+    <string name="dispatcher_closed_false_alarm">Closed by the dispatcher: it was a false alarm</string>
+    <string name="dispatcher_closed_handed_over">Closed by the dispatcher: handed over to others</string>
+    <string name="dispatcher_closed_unreachable">Closed by the dispatcher: could not reach you</string>
+
+    <!-- Child -->
+    <string name="dispatcher_child_sos_note">Your parents set that the dispatcher (DEMO) gets it too, and sees where you are while the SOS is open.</string>
+    <string name="dispatcher_child_waiting">Sent to the dispatcher too…</string>
+    <string name="dispatcher_child_seen">The dispatcher got it</string>
+    <string name="dispatcher_child_failed">It did not reach the dispatcher</string>
+    <string name="dispatcher_child_failed_sub">The SOS to your parents does not depend on this.</string>
+    <string name="dispatcher_child_close_too">Resolve my SOS too</string>
+    <string name="dispatcher_child_sees">If you send an SOS, the dispatcher gets it too: your name, where you are, and what you write to them. Nothing else.</string>
+    <string name="dispatcher_child_sees_after">If you resolve the SOS, your position is no longer updated. The dispatcher still checks that you are fine.</string>
+
+    <!-- Chat (both roles) -->
+    <string name="dispatcher_chat_empty">No messages yet.</string>
+    <string name="dispatcher_chat_hint">Message to the dispatcher…</string>
+    <string name="dispatcher_chat_send">Send</string>
+    <string name="dispatcher_chat_you">You</string>
+    <string name="dispatcher_chat_parent">Parent</string>
+    <string name="dispatcher_chat_child">The child</string>
+    <string name="dispatcher_chat_failed">Could not send it.</string>
+
+    <!-- Parent, "Today" -->
+    <string name="dispatcher_parent_waiting">Sent to the dispatcher</string>
+    <string name="dispatcher_parent_waiting_sub">No answer yet.</string>
+    <string name="dispatcher_parent_received">The dispatcher got the SOS</string>
+    <string name="dispatcher_parent_child_ended">%1$s resolved the SOS. The dispatcher still checks that everything is fine.</string>
+    <string name="dispatcher_parent_failed">The dispatcher does not get the SOS</string>
+    <string name="dispatcher_parent_failed_sub">It still arrives on your phone.</string>
+
+    <!-- Parent, settings -->
+    <string name="dispatcher_settings_row">Dispatcher (DEMO)</string>
+    <string name="dispatcher_switch">Send an SOS to the dispatcher too</string>
+    <string name="dispatcher_switch_busy">Setting…</string>
+    <string name="dispatcher_switch_failed">Could not change it. Check the internet and try again.</string>
+    <string name="dispatcher_state_on">On</string>
+    <string name="dispatcher_state_off">Off</string>
+    <string name="dispatcher_state_unavailable">Not available now</string>
+    <string name="dispatcher_state_app_old">Update this app</string>
+    <string name="dispatcher_state_child_old">The child\'s app is old</string>
+    <string name="dispatcher_settings_on">When an SOS comes from %1$s, you and the dispatcher get it at the same time.</string>
+    <string name="dispatcher_settings_off">An SOS goes to the parents only. If you switch this on, the dispatcher gets it too when it comes from %1$s.</string>
+    <string name="dispatcher_settings_unavailable">The server has no dispatcher, or it could not be reached yet.</string>
+    <string name="dispatcher_settings_app_old">The dispatcher\'s key has changed. The switch cannot be used until you update SafeFrame.</string>
+    <string name="dispatcher_settings_child_old">It is on, but SafeFrame has to be updated on the child\'s phone. Until then the dispatcher does not get the SOS.</string>
+    <string name="dispatcher_confirm_title">Switch it on?</string>
+    <string name="dispatcher_confirm_body">In an SOS the dispatcher sees the name and position of %1$s, and you can write to each other. You can switch it off any time.</string>
+    <string name="dispatcher_confirm_yes">Switch on</string>
+    <string name="dispatcher_how_header">What does this mean?</string>
+    <string name="dispatcher_how_gets">In an SOS it gets the child\'s name, position and the messages written to it.</string>
+    <string name="dispatcher_how_never">It never gets other messages, the screen, the limits, or a position without an SOS.</string>
+    <string name="dispatcher_how_after">If the child resolves the SOS, it stays open at the dispatcher until they have checked: someone else may have made the child do it.</string>
+    <string name="dispatcher_remove_old">Remove the old invite</string>
+    <string name="dispatcher_remove_old_sub">A dispatcher invited with a QR code from an earlier app.</string>
+
+    <!-- Notifications -->
+    <string name="dispatcher_notif_chat_title">Dispatcher: %1$s</string>
+
+    <!-- Messages of apps before 4.3.0 (§11, §11b) -->
+    <string name="dispatcher_parent_request">%1$s appeared on the dispatcher\'s map</string>
+    <string name="dispatcher_notif_request_body">Not an SOS: the child asked for it.</string>
+    <string name="dispatcher_notif_resolved">The dispatcher closed the case.</string>
+</resources>

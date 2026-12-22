@@ -75,13 +75,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="safeframe" android:host="pair" />
             </intent-filter>
-            <!-- 4.1.0 dispatcher demo: "safeframe://dispatcher?…" invites from the dashboard (§11a) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="safeframe" android:host="dispatcher" />
-            </intent-filter>
         </activity>
 
         <!-- Two launcher entries, one enabled at a time by role (ui/LauncherIcon.kt): the child's

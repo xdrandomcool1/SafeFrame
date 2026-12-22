@@ -1,24 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11, §11a, §11b). DEMO ONLY: the dispatcher
-     is simulated, no real police / ambulance is contacted and no units are sent. -->
+<!-- Dispatcher cases (4.3.0, docs/PAIRING_PROTOCOL.md §12). DEMO ONLY: the dispatcher is simulated, no
+     real police / ambulance is contacted and no units are sent. -->
 <resources>
     <string name="dispatcher_title">Diszpécser (DEMÓ)</string>
-    <string name="dispatcher_demo_note">Szimuláció: nincs valódi rendőrségi vagy mentő bekötés.</string>
+    <string name="dispatcher_demo_note">Szimuláció: nincs valódi rendőrségi vagy mentő bekötés. Valódi veszélyben hívd a 112-t.</string>
+    <string name="dispatcher_case_taken">Átvette: %1$s</string>
+    <string name="dispatcher_closed">A diszpécser lezárta az esetet</string>
+    <string name="dispatcher_closed_safe">A diszpécser lezárta: a gyerek biztonságban van</string>
+    <string name="dispatcher_closed_false_alarm">A diszpécser lezárta: téves riasztás volt</string>
+    <string name="dispatcher_closed_handed_over">A diszpécser lezárta: átadta másnak</string>
+    <string name="dispatcher_closed_unreachable">A diszpécser lezárta: nem ért el titeket</string>
 
     <!-- Child -->
-    <string name="dispatcher_child_show">Megjelenés a diszpécser térképén</string>
-    <string name="dispatcher_child_show_sub">Nem SOS: a diszpécser látja, hol vagy, és írhattok egymásnak. A szüleid is látják.</string>
-    <string name="dispatcher_child_confirm_title">Megjelensz a diszpécsernél?</string>
-    <string name="dispatcher_child_confirm_body">A diszpécser térképén látszani fog a helyzeted, amíg be nem fejezed. A szüleid értesítést kapnak, de ez nem SOS-riasztás.</string>
-    <string name="dispatcher_child_confirm_yes">Megjelenek</string>
-    <string name="dispatcher_child_waiting">Elküldve, várjuk a diszpécsert…</string>
-    <string name="dispatcher_child_seen">A diszpécser látja a helyzetedet</string>
-    <string name="dispatcher_child_closed">A diszpécser lezárta az esetet</string>
-    <string name="dispatcher_child_end">Befejezés</string>
-    <string name="dispatcher_child_end_confirm">Befejezed? Eltűnsz a diszpécser térképéről.</string>
-    <string name="dispatcher_child_no_location">Nincs friss helyzet: kapcsold be a helymeghatározást, hogy a térképen is látszódj.</string>
-    <string name="dispatcher_child_failed">Most nem sikerült elküldeni. Próbáld újra.</string>
-    <string name="dispatcher_child_sos_active">SOS közben a diszpécser az SOS-t látja.</string>
+    <string name="dispatcher_child_sos_note">A szüleid beállítása szerint a diszpécser (DEMÓ) is megkapja, és látja, hol vagy, amíg az SOS nyitva van.</string>
+    <string name="dispatcher_child_waiting">Elküldve a diszpécsernek is…</string>
+    <string name="dispatcher_child_seen">A diszpécser megkapta</string>
+    <string name="dispatcher_child_failed">A diszpécserhez nem jutott el</string>
+    <string name="dispatcher_child_failed_sub">A szüleidnek küldött SOS ettől független.</string>
+    <string name="dispatcher_child_close_too">Lezárom én is az SOS-t</string>
+    <string name="dispatcher_child_sees">Ha SOS-t küldesz, a diszpécser is megkapja: a neved, a helyzeted és amit neki írsz. Mást nem lát.</string>
+    <string name="dispatcher_child_sees_after">Ha lezárod az SOS-t, a helyzeted nem frissül tovább. A diszpécser még utánanéz, hogy jól vagy-e.</string>
 
     <!-- Chat (both roles) -->
     <string name="dispatcher_chat_empty">Még nincs üzenet.</string>
@@ -29,39 +30,44 @@
     <string name="dispatcher_chat_child">A gyerek</string>
     <string name="dispatcher_chat_failed">Nem sikerült elküldeni.</string>
 
-    <!-- Parent -->
-    <string name="dispatcher_parent_request">%1$s megjelent a diszpécser térképén</string>
-    <string name="dispatcher_parent_request_sub">Nem SOS: a gyerek kérte. A diszpécserrel itt írhatsz.</string>
-    <string name="dispatcher_parent_sos">SOS – a diszpécser is látja</string>
-    <string name="dispatcher_status_received">Beérkezett a diszpécserhez</string>
-    <string name="dispatcher_status_resolved">Lezárva</string>
-    <string name="dispatcher_status_waiting">A diszpécser még nem jelzett vissza</string>
+    <!-- Parent, "Ma" -->
+    <string name="dispatcher_parent_waiting">Elküldve a diszpécsernek</string>
+    <string name="dispatcher_parent_waiting_sub">Még nem jelzett vissza.</string>
+    <string name="dispatcher_parent_received">A diszpécser megkapta az SOS-t</string>
+    <string name="dispatcher_parent_child_ended">%1$s lezárta az SOS-t. A diszpécser még utánanéz, hogy minden rendben van-e.</string>
+    <string name="dispatcher_parent_failed">A diszpécser nem kapja meg az SOS-t</string>
+    <string name="dispatcher_parent_failed_sub">A te telefonodra ettől függetlenül megérkezik.</string>
+
+    <!-- Parent, settings -->
     <string name="dispatcher_settings_row">Diszpécser (DEMÓ)</string>
-    <string name="dispatcher_state_on">Meghívva</string>
-    <string name="dispatcher_state_off">Nincs meghívva</string>
-    <string name="dispatcher_settings_on">A diszpécser látja %1$s SOS-helyzetét és jelentkezését, és olvassa a diszpécser-chatet. Más üzenetet nem olvas.</string>
-    <string name="dispatcher_settings_off">Ha meghívod, csak %1$s SOS-át, jelentkezését és a diszpécser-chatet látja.</string>
-    <string name="dispatcher_invite_scan">QR-kód beolvasása</string>
-    <string name="dispatcher_invite_paste">Link beillesztése</string>
-    <string name="dispatcher_invite_paste_hint">safeframe://dispatcher?…</string>
-    <string name="dispatcher_invite_use">Meghívás</string>
-    <string name="dispatcher_invite_confirm_title">Meghívod a diszpécsert?</string>
-    <string name="dispatcher_invite_confirm_body">A diszpécser (%1$s) ezután látja %2$s SOS-helyzetét, a jelentkezéseit és a diszpécser-chatet, amíg el nem távolítod. Más üzenetet nem olvas.</string>
-    <string name="dispatcher_invite_running">Meghívás folyamatban…</string>
-    <string name="dispatcher_invite_done">A diszpécser meghívva: %1$s</string>
-    <string name="dispatcher_invite_bad_link">Ez nem érvényes diszpécser-meghívó.</string>
-    <string name="dispatcher_invite_expired">A meghívó lejárt. Kérj újat a diszpécsertől.</string>
-    <string name="dispatcher_invite_insecure">A meghívó nem biztonságos (https) címre mutat.</string>
-    <string name="dispatcher_invite_exists">Ennél a gyereknél már van diszpécser. Előbb távolítsd el.</string>
-    <string name="dispatcher_invite_failed">A meghívás nem sikerült (%1$s).</string>
-    <string name="dispatcher_remove">Diszpécser eltávolítása</string>
-    <string name="dispatcher_remove_confirm">Eltávolítod a diszpécsert? Ezután nem látja %1$s helyzetét.</string>
-    <string name="dispatcher_removed">A diszpécser eltávolítva.</string>
-    <string name="dispatcher_remove_failed">Az eltávolítás nem sikerült. Próbáld újra.</string>
-    <string name="dispatcher_camera_needed">A QR-kódhoz kamera kell. Beillesztheted a linket is.</string>
+    <string name="dispatcher_switch">SOS esetén a diszpécser is kapja meg</string>
+    <string name="dispatcher_switch_busy">Beállítás…</string>
+    <string name="dispatcher_switch_failed">Nem sikerült beállítani. Ellenőrizd az internetet, és próbáld újra.</string>
+    <string name="dispatcher_state_on">Bekapcsolva</string>
+    <string name="dispatcher_state_off">Kikapcsolva</string>
+    <string name="dispatcher_state_unavailable">Most nem érhető el</string>
+    <string name="dispatcher_state_app_old">Frissítsd ezt az appot</string>
+    <string name="dispatcher_state_child_old">A gyerek appja régi</string>
+    <string name="dispatcher_settings_on">Mostantól %1$s SOS-ét te és a diszpécser egyszerre kapjátok meg.</string>
+    <string name="dispatcher_settings_off">Az SOS csak a szülőkhöz megy. Ha bekapcsolod, %1$s SOS-ét a diszpécser is megkapja.</string>
+    <string name="dispatcher_settings_unavailable">A szerveren nincs diszpécser, vagy még nem sikerült elérni.</string>
+    <string name="dispatcher_settings_app_old">A diszpécser kulcsa megváltozott. Amíg nem frissíted a SafeFrame-et, a kapcsoló nem használható.</string>
+    <string name="dispatcher_settings_child_old">Be van kapcsolva, de a gyerek telefonján frissíteni kell a SafeFrame-et. Addig a diszpécser nem kapja meg az SOS-t.</string>
+    <string name="dispatcher_confirm_title">Bekapcsolod?</string>
+    <string name="dispatcher_confirm_body">SOS esetén a diszpécser látja %1$s nevét és helyzetét, és írhattok egymásnak. Bármikor kikapcsolhatod.</string>
+    <string name="dispatcher_confirm_yes">Bekapcsolom</string>
+    <string name="dispatcher_how_header">Mit jelent ez?</string>
+    <string name="dispatcher_how_gets">SOS-nél megkapja a gyerek nevét, a helyzetét és a neki írt üzeneteket.</string>
+    <string name="dispatcher_how_never">Más üzenetet, képernyőt, korlátot vagy SOS nélküli helyzetet nem kap.</string>
+    <string name="dispatcher_how_after">Ha a gyerek lezárja az SOS-t, a diszpécsernél nyitva marad, amíg utána nem nézett: lehet, hogy más záratta le vele.</string>
+    <string name="dispatcher_remove_old">Régi meghívás törlése</string>
+    <string name="dispatcher_remove_old_sub">Egy korábbi appból QR-kóddal meghívott diszpécser.</string>
 
     <!-- Notifications -->
     <string name="dispatcher_notif_chat_title">Diszpécser: %1$s</string>
+
+    <!-- Messages of apps before 4.3.0 (§11, §11b) -->
+    <string name="dispatcher_parent_request">%1$s megjelent a diszpécser térképén</string>
+    <string name="dispatcher_notif_request_body">Nem SOS: a gyerek kérte.</string>
     <string name="dispatcher_notif_resolved">A diszpécser lezárta az esetet.</string>
-    <string name="dispatcher_notif_request_body">Nem SOS – a gyerek kérte. Írhatsz a diszpécsernek a Ma oldalon.</string>
 </resources>

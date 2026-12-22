@@ -60,6 +60,34 @@ object LocationReporter {
         runCatching { app.getSystemService(LocationManager::class.java)?.removeUpdates(pendingIntent(app)) }
     }
 
+    /**
+     * 4.3.0: asks for the position now, because of an SOS; it goes out as soon as Android has one.
+     * The last known point may be 15 minutes old, or there may be none. Nothing happens without the
+     * permission, or when Android gives a closed app no position.
+     */
+    @SuppressLint("MissingPermission") // checked by hasForeground
+    fun requestForSos(context: Context) {
+        val app = context.applicationContext
+        if (!hasForeground(app)) return
+        val lm = app.getSystemService(LocationManager::class.java) ?: return
+        val deliver = java.util.function.Consumer<Location?> { fix ->
+            if (fix == null || !fix.hasAccuracy()) return@Consumer
+            // The Keystore and the relay are not for the main thread, where some versions answer.
+            Thread({
+                FamilyActions.shareLocation(
+                    ChildLocation(fix.latitude, fix.longitude, fix.accuracy.toDouble(), if (fix.hasSpeed()) fix.speed.toDouble() else -1.0, fix.time)
+                )
+                runCatching { FamilySync.flushOnly() }
+            }, "SafeFrame-SosFix").start()
+        }
+        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .firstOrNull { it in lm.allProviders && (it != LocationManager.FUSED_PROVIDER || Build.VERSION.SDK_INT >= 31) && lm.isProviderEnabled(it) } ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 30) lm.getCurrentLocation(provider, null, app.mainExecutor, deliver)
+            else @Suppress("DEPRECATION") lm.requestSingleUpdate(provider, { deliver.accept(it) }, app.mainLooper)
+        }
+    }
+
     /** Once a minute while moving slowly, every 20 s in a vehicle, or after 150 m. */
     internal fun onLocation(context: Context, fix: Location) {
         if (!fix.hasAccuracy() || fix.accuracy > MAX_ACCURACY_M) return
