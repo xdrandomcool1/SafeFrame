@@ -8,7 +8,7 @@ child's phone needs no change and cannot tell an iPhone parent from an Android o
 | | |
 | --- | --- |
 | Bundle id | `com.childsafety.parent` |
-| Version | 4.0.2, build 20 (own line; independent of the Android versions) |
+| Version | 4.2.2, build 29 (own line; independent of the Android versions) |
 | Child side | SafeFrame Android 2.15.0+ for new pairings (family PIN proof); already paired 2.x children keep working |
 | Relay address | built in: `https://safeframe-api.csg.technology` (1.7.1; `project.yml`, `RelayService.builtInURL`) |
 | Relay | 1.11.0+ for new pairings (it checks the family PIN); 1.10.0 is refused with a clear message. 1.14.0+ for a second child (older relays are refused for it) |

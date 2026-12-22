@@ -2,36 +2,41 @@
 
 **Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.1.1-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.1.1)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.1-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.1)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem)
 
 A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkérést, biztonsági jelzéseket, SOS-riasztást és helymegosztást ad.
 
 - **Gyerek:** Android.
-- **Szülő:** Android, iPhone („SafeFrame Szülő”) és Wear OS. Mindkét szülői app három fül: **Ma · Térkép · Beállítások**.
+- **Szülő:** Android, iPhone („SafeFrame Szülő”) és Wear OS; a szülői apphoz Google-bejelentkezés kell. Mindkét szülői app három fül: **Ma · Térkép · Beállítások**.
 - **Relé:** vak szerver, amely csak titkosított üzeneteket továbbít.
 
 ## Letöltés
 
-Aktuális kiadás: **4.1.1** (versionCode 116, Wear 1116), relé **1.20.0**.
+Aktuális kiadás: **4.3.1** (versionCode 119, Wear 1119), relé **1.23.1**.
 
 | Fájl | Mire való |
 |---|---|
-| [SafeFrame-v4.1.1-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
-| [SafeFrame-v4.1.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1.apk) | Arm-only, a telefonos önfrissítéshez |
-| [SafeFrame-Wear-v4.1.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-Wear-v4.1.1.apk) | Wear OS-kísérőapp |
-| [SafeFrame-v4.1.1-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.1.1/SafeFrame-v4.1.1-SHA256SUMS.txt) | Ellenőrzőösszegek |
+| [SafeFrame-v4.3.1-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
+| [SafeFrame-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1.apk) | Arm-only, a telefonos önfrissítéshez |
+| [SafeFrame-Wear-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-Wear-v4.3.1.apk) | Wear OS-kísérőapp |
+| [SafeFrame-v4.3.1-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-SHA256SUMS.txt) | Ellenőrzőösszegek |
 
-A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőappnak nincs nyilvános, aláírt IPA-ja.
+A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőapp külön számozású (most **4.2.2**, build 29), nyilvános, aláírt IPA-ja nincs.
 
-Újdonságok: [4.1.1](docs/changelogs/android/v4.1.1.md) és [4.1.0](docs/changelogs/android/v4.1.0.md) changelog. A szülői Google-bejelentkezés valódi Android-telefonon és iPhone-on is működik; a 4.1.0 diszpécser-funkciója DEMÓ, valódi segélyszolgálatot nem ér el.
+Weboldal és letöltés: [safeframe.csg.technology](https://safeframe.csg.technology) · kipróbálható demó: [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo)
+
+Újdonságok: [4.3.1](docs/changelogs/android/v4.3.1.md) (kevesebb téves figyelmeztetés a billentyűzeten), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
+
+> A diszpécser-funkció **DEMÓ**: valódi rendőrt, mentőt vagy tűzoltót nem ér el.
 
 ## Mit tud?
 
 - **AI-képernyővédelem:** helyben futó ONNX-modell (SafeFrame Vision, 320×320, FP32) és natív Rust motor, 4–15 FPS a mozgástól függően.
 - **Képernyőidő:** napi és hétvégi keret, tiltott időszakok, mindig engedélyezett appok, idő- és szünetkérés.
 - **SOS:** Androidon 5 másodperces riasztás Ne zavarjanak módban is, térképpel; közös SOS-esemény a szülők között, chattel.
-- **Billentyűzet:** offline SafeFrame billentyűzet, amely kockázatos üzenetnél figyelmeztet.
+- **Billentyűzet:** offline SafeFrame billentyűzet, amely kockázatos üzenetnél figyelmeztet. Szabályalapú: a nyíltan kimondott veszélyt jobban felismeri, a körülírtat többnyire nem.
+- **Diszpécser (DEMÓ):** gyerekenkénti kapcsoló az androidos szülőappban, alapból kikapcsolva; bekapcsolva az SOS a szülők után a szimulált diszpécserhez is eljut.
 - **Több gyerek:** szülői telefononként legfeljebb 8, mindegyik külön titkosítási kulccsal.
 - **Widgetek** Androidon és iPhone-on, Wear OS csempe.
 
@@ -39,7 +44,9 @@ A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglév�
 
 - A képernyő képe és a begépelt szöveg **a gyerek telefonján marad**, a relére nem kerül.
 - A szülő billentyűzetes kockázatnál csak kategóriát, időpontot és súlyosságot lát, a szöveget nem.
-- A családi üzenetek végponttól végpontig titkosítottak (X25519, Ed25519, ChaCha20-Poly1305); a relé nem kap kulcsot.
+- A családi üzenetek végponttól végpontig titkosítottak (X25519, Ed25519, ChaCha20-Poly1305); a relé nem kapja meg a család kulcsát.
+- Kivétel a diszpécser-demó: ha a szülő bekapcsolja, a szerver az adott SOS kulcsát megkapja, és az eset adatait (név, hely, chat) olvashatóan tárolja, az utolsó változás után 30 napig.
+- A gyerek appja mindig küld diagnosztikai adatokat a saját szerverünkre: számokat a felismerésről, a telefon típusát és az előtérben lévő app csomagnevét. Képet és szöveget soha.
 - Nincs reklám és nincs harmadik féltől származó analitika.
 
 Részletek: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/PAIRING_PROTOCOL.md](docs/PAIRING_PROTOCOL.md).
