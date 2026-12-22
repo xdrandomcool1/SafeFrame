@@ -8,6 +8,7 @@ import {
 import { AtRestSealer } from '../src/dispatcher/bridge/identity.js';
 import { RecordingPushSender } from '../src/notifications/push-notifications.js';
 import { dispatcherAccessStoreSuite } from './shared-dispatcher-access-store-tests.js';
+import { unbase32 } from './test-helpers.js';
 
 /** Who gets into the dispatcher dashboard (relay 1.22.0, docs/DISPATCHER_ACCESS.md). */
 
@@ -17,11 +18,6 @@ const ADMIN = 'test-admin-token-0123456789abcdef0123';
 const HOST = 'diszpecser.example.test';
 const PASSWORD = 'egy hosszu teszt jelszo';
 const PERSON = { organization: 'Teszt Ügyelet', name: 'Teszt Elek', email: 'Elek@Example.test' };
-
-const unbase32 = (s: string): Buffer => {
-  const bits = [...s].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
-  return Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-};
 
 describe('dispatcher credentials', () => {
   it('TOTP matches the RFC 6238 SHA-1 vectors', () => {
@@ -199,17 +195,28 @@ describe('dispatcher access', () => {
     const h = { cookie: p.cookie };
     const { incident } = (await call('POST', '/api/dispatcher/demo-incident', {}, h)).json();
     for (let i = 0; i < 3; i++) {
-      await call('GET', `/api/dispatcher/incidents/${incident.id}`, undefined, h);
-      await call('GET', `/api/dispatcher/incidents/${incident.id}/chat`, undefined, h);
+      // Both at once, as the page does: still one line.
+      await Promise.all([
+        call('GET', `/api/dispatcher/incidents/${incident.id}`, undefined, h),
+        call('GET', `/api/dispatcher/incidents/${incident.id}/chat`, undefined, h),
+      ]);
     }
+    await call('POST', `/api/dispatcher/incidents/${incident.id}/take`, {}, h);
     await call('POST', `/api/dispatcher/incidents/${incident.id}/chat`, { message: 'titkos szoveg', senderName: 'Valaki Más' }, h);
-    await call('POST', `/api/dispatcher/incidents/${incident.id}/resolve`, {}, h);
-    expect(await actions()).toEqual(['account_created', 'setup_completed', 'incident_created', 'incident_viewed', 'chat_sent', 'incident_resolved']);
+    await call('POST', `/api/dispatcher/incidents/${incident.id}/resolve`, { reason: 'SAFE' }, h);
+    expect(await actions()).toEqual(['account_created', 'setup_completed', 'incident_created', 'incident_viewed', 'incident_taken', 'chat_sent', 'incident_resolved']);
     const { entries } = (await admin('GET', '/admin/dispatcher/audit')).json();
     expect(entries[0]).toMatchObject({ actor: 'Teszt Elek', organization: 'Teszt Ügyelet', target: incident.id });
     expect(JSON.stringify(entries)).not.toContain('titkos');
     // The family sees the organization, never a name the request made up.
     expect((await store.listDispatcherChat(incident.id))[0]!.senderName).toBe('Teszt Ügyelet');
+  });
+
+  it('a second person of the same organization joins it whatever the spelling', async () => {
+    await create();
+    await create({ organization: 'teszt ügyelet', name: 'Minta Anna', email: 'anna@example.test' });
+    const { accounts } = (await admin('GET', '/admin/dispatcher/accounts')).json();
+    expect(accounts.map((a: { organization: string }) => a.organization)).toEqual(['Teszt Ügyelet', 'Teszt Ügyelet']);
   });
 
   it('with accounts the shared token does not sign anyone in', async () => {

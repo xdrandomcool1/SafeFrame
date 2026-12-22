@@ -140,14 +140,36 @@ export interface DispatcherIncidentRow {
   id: string;
   familyId: string;
   childName: string;
-  lat: number;
-  lon: number;
+  /** Null until the phone knows where it is: an SOS without a position still reaches the dispatcher. */
+  lat: number | null;
+  lon: number | null;
   accuracy: number | null;
   severity: string;
   status: DispatcherIncidentStatus;
   createdAt: number;
   updatedAt: number;
+  // 1.23.0 (PAIRING_PROTOCOL.md §12)
+  /** Time of the stored position, on the child's clock. */
+  locatedAt: number | null;
+  /** The organization that took the case; null = new, visible to every one of them. */
+  organization: string | null;
+  takenAt: number | null;
+  closeReason: DispatcherCloseReason | null;
+  closeNote: string | null;
+  /** When the child ended its SOS. The case stays open until the dispatcher closes it. */
+  familyEndedAt: number | null;
+  /** The child device that opened the case; null for demo and §11a incidents. */
+  createdBy: string | null;
+  /** The key of this one case, sealed at rest; null once closed or when the parent withdrew. */
+  sealedCaseKey: string | null;
 }
+
+export const DISPATCHER_CLOSE_REASONS = ['SAFE', 'FALSE_ALARM', 'HANDED_OVER', 'UNREACHABLE'] as const;
+export type DispatcherCloseReason = (typeof DISPATCHER_CLOSE_REASONS)[number];
+
+type CaseFields = 'locatedAt' | 'organization' | 'takenAt' | 'closeReason' | 'closeNote' | 'familyEndedAt' | 'createdBy' | 'sealedCaseKey';
+/** A new incident; the §12 fields are null unless given. */
+export type NewDispatcherIncident = Omit<DispatcherIncidentRow, CaseFields> & Partial<Pick<DispatcherIncidentRow, CaseFields>>;
 
 export interface WitnessReportRow {
   id: string;
@@ -336,10 +358,17 @@ export interface Store {
 
   // --- Dispatcher system (demo) ---
 
-  insertDispatcherIncident(row: DispatcherIncidentRow): Promise<void>;
+  insertDispatcherIncident(row: NewDispatcherIncident): Promise<void>;
   getDispatcherIncident(id: string): Promise<DispatcherIncidentRow | null>;
   listDispatcherIncidents(status?: DispatcherIncidentStatus): Promise<DispatcherIncidentRow[]>;
   updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>): Promise<void>;
+  /** 1.23.0: atomically gives an open, untaken case to the organization; false = someone else has it, or it is closed. */
+  takeDispatcherIncident(id: string, organization: string, at: number): Promise<boolean>;
+  /** 1.23.0: deletes cases not touched since `before`, with their chat. Returns how many. */
+  purgeDispatcherIncidents(before: number): Promise<number>;
+  /** 1.23.0: the parent's switch for this child (§12). */
+  dispatcherSharing(familyId: string): Promise<boolean>;
+  setDispatcherSharing(familyId: string, on: boolean): Promise<void>;
 
   insertWitnessReport(row: WitnessReportRow): Promise<void>;
   getWitnessReport(id: string): Promise<WitnessReportRow | null>;

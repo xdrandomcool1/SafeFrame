@@ -20,7 +20,7 @@
 
 ## 0:20–0:40 · Megérkezik az SOS
 
-**[„Demo incidens”; várd meg, amíg a térkép magától ráközelít]**
+**[„Demo incidens”; várd meg, amíg a térkép magától ráközelít, majd „Átveszem az esetet”]**
 
 > „Ez a SafeFrame diszpécser felülete. Szimuláció: nincs mögötte valódi rendőrség, és
 > egységet sem küld. Most érkezett egy SOS. Látjuk, hol van, mióta tart, és mi van a közelben:
@@ -54,7 +54,7 @@
 
 ## 1:45–2:00 · Zárás
 
-**[„Eset lezárása” → „Biztos? Lezárom”]**
+**[„Eset lezárása” → „A gyerek biztonságban van” → „Lezárom”]**
 
 > „Az eset lezárva. A riasztás eddig egy értesítés volt. Nálunk egy beszélgetés, a helyszínről.
 > Köszönjük, kérdezzenek!"

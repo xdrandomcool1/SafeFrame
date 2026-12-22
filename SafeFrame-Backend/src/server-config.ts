@@ -109,6 +109,8 @@ const schema = z.object({
    * when unset, because web/witness.html promises that. Change the page together with this.
    */
   witnessRetentionHours: z.coerce.number().int().min(1).max(365 * 24).default(72),
+  /** 1.23.0: days a dispatcher case is kept after its last change, with its chat; 30 when unset. */
+  dispatcherRetentionDays: z.coerce.number().int().min(1).max(365).default(30),
   /** Total size of all stored witness photos in bytes; 1 GiB when unset. Above it uploads get 507. */
   witnessPhotosMaxBytes: z.coerce.number().int().min(1024 * 1024).default(1024 * 1024 * 1024),
 });
@@ -155,6 +157,7 @@ export function loadConfig(env = process.env): Config {
     telemetryPassword: secret('SAFEFRAME_TELEMETRY_PASSWORD'),
     dispatcherToken: secret('SF_DISPATCHER_TOKEN'),
     dispatcherHosts: (env.SF_DISPATCHER_HOSTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    dispatcherRetentionDays: env.SF_DISPATCHER_RETENTION_DAYS || undefined,
     witnessRetentionHours: env.SF_WITNESS_RETENTION_HOURS || undefined,
     witnessPhotosMaxBytes: env.SF_WITNESS_PHOTOS_MAX_BYTES || undefined,
   });

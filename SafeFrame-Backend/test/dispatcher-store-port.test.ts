@@ -138,13 +138,14 @@ describe('dashboard routes → dispatcher hooks', () => {
     const login = await app.inject({ method: 'POST', url: '/api/dispatcher/login', payload: { token: TOKEN } });
     const cookie = String(login.headers['set-cookie']).split(';')[0]!;
     const h = { cookie };
+    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/take`, headers: h })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/chat`, headers: h, payload: { message: 'Szia' } })).statusCode).toBe(201);
     // Unit dispatch was removed (owner's decision 2026-12-21).
     expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/dispatch`, headers: h, payload: { unitType: 'police', unitCount: 1 } })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/api/dispatcher/units', headers: h })).statusCode).toBe(404);
-    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h, payload: { reason: 'SAFE' } })).statusCode).toBe(200);
     // A second resolve of an already resolved incident tells nobody.
-    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/api/dispatcher/incidents/${INCIDENT}/resolve`, headers: h, payload: { reason: 'SAFE' } })).statusCode).toBe(409);
     expect(calls).toEqual([`chat:${FAMILY}:Szia`, `resolved:${FAMILY}`]);
 
     const invite = await app.inject({ method: 'POST', url: '/api/dispatcher/bridge/invite', headers: h });

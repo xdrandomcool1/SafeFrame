@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "description": "Dispatcher case fixtures (docs/PAIRING_PROTOCOL.md §12). Binary values are base64url without padding. DEMO ONLY.",
+  "familyId": "f_fixture",
+  "caseId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+  "child": {
+    "x25519Private": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "x25519Public": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+    "deviceId": "CrYn_MaOujrogLx19bgpYm"
+  },
+  "parent": {
+    "x25519Private": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+    "x25519Public": "NOQtSvXvlKB6OoQgG4idTNGnQ8snsRtqEEOKj-uOWEc",
+    "deviceId": "HMxWROHaMPigkfITZNF29n"
+  },
+  "dispatcher": {
+    "x25519Private": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "x25519Public": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "deviceId": "DjEdxFPKYmeO6cn89cn0R8"
+  },
+  "sharedSecret": "BMME-xyoPO514gY0QjHzN5fgfZkp22cJlLfG--sdwlU",
+  "wrapKey": "krR26wlvAgBXLtJi70YDZ8F7KNk3sRIdhPINXzK4S1E",
+  "caseKey": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8",
+  "wrapNonce": "5OXm5-jp6uvs7e7v",
+  "wrappedKey": {
+    "v": 1,
+    "familyId": "dispatcher-case",
+    "sender": "CrYn_MaOujrogLx19bgpYm",
+    "id": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+    "ts": 1761900000000,
+    "nonce": "5OXm5-jp6uvs7e7v",
+    "ct": "flSwAmuEy2jbTr8k203PEBLhLdipODR2Q9O3ujrFCTZs2HG_OU9HuunI7KcPc5io"
+  },
+  "openRequest": {
+    "caseId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+    "dispatcher": "DjEdxFPKYmeO6cn89cn0R8",
+    "wrappedKey": {
+      "v": 1,
+      "familyId": "dispatcher-case",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+      "ts": 1761900000000,
+      "nonce": "5OXm5-jp6uvs7e7v",
+      "ct": "flSwAmuEy2jbTr8k203PEBLhLdipODR2Q9O3ujrFCTZs2HG_OU9HuunI7KcPc5io"
+    },
+    "opening": {
+      "v": 1,
+      "familyId": "f_fixture",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "ts": 1761900000000,
+      "nonce": "EBESExQVFhcYGRob",
+      "ct": "MViG5-RLvnG0sNhnGUd5oLF0TPH9Xji1aAV3kF8JrrI_oFPx8J-yN1l2klWVrv3BBwF8HkLM0Mw_jYY5ArCgXbw39kNUF_RNVIHZAywrWnswNS-1FFOJAHEHmhySgn6keS7YtIZKVzs7FbQlx34cE7reEMuFcixSSoEZB2AcHbHSbjenzWztqdh3dqLn0rMFKVVKg804DIMMvpQ5vHc_ByCpWYsaQhyIIr9nmBxjesA0xQB7eNmHuLET5idRS6r2WI6GZ_MP7tTILoC39shmMgY8ICbYDiiq1XVvN7-EL6hahp2rtP6A"
+    }
+  },
+  "sosIncident": {
+    "id": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+    "createdAt": 1761900000000,
+    "caseKey": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8"
+  },
+  "messages": {
+    "open": {
+      "from": "CHILD",
+      "type": "case_open",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "createdAt": 1761900000000,
+        "childName": "Anna",
+        "lat": 47.4979,
+        "lon": 19.0402,
+        "accuracy": 12.5,
+        "locAt": 1761899995000
+      },
+      "plaintext": "{\"type\":\"case_open\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"createdAt\":1761900000000,\"childName\":\"Anna\",\"lat\":47.4979,\"lon\":19.0402,\"accuracy\":12.5,\"locAt\":1761899995000},\"sentAt\":1761900000000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "CrYn_MaOujrogLx19bgpYm",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "ts": 1761900000000,
+        "nonce": "EBESExQVFhcYGRob",
+        "ct": "MViG5-RLvnG0sNhnGUd5oLF0TPH9Xji1aAV3kF8JrrI_oFPx8J-yN1l2klWVrv3BBwF8HkLM0Mw_jYY5ArCgXbw39kNUF_RNVIHZAywrWnswNS-1FFOJAHEHmhySgn6keS7YtIZKVzs7FbQlx34cE7reEMuFcixSSoEZB2AcHbHSbjenzWztqdh3dqLn0rMFKVVKg804DIMMvpQ5vHc_ByCpWYsaQhyIIr9nmBxjesA0xQB7eNmHuLET5idRS6r2WI6GZ_MP7tTILoC39shmMgY8ICbYDiiq1XVvN7-EL6hahp2rtP6A"
+      }
+    },
+    "openWithoutPosition": {
+      "from": "CHILD",
+      "type": "case_open",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "createdAt": 1761900000000
+      },
+      "plaintext": "{\"type\":\"case_open\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"createdAt\":1761900000000},\"sentAt\":1761900000000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "CrYn_MaOujrogLx19bgpYm",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "ts": 1761900000000,
+        "nonce": "ICEiIyQlJicoKSor",
+        "ct": "CjyW0gMlL5A2iWCN4TrUmaIpcFq8k6NWYJrKZAm1OxIQg8MTpbxzsyj8PcExSk1xpGrqMgA71Tp4tZ-tULKhrrmOoiMelzXlbbRzmLRBHnR7xGXnfSm9oQEatyeLic9g0Tv4YcPaNY5JuGB5I8wNGKVFp6AKz90zBqSvPTSO8mtuT60l6iNqrHKS1u6L9GfMHjU"
+      }
+    },
+    "location": {
+      "from": "CHILD",
+      "type": "case_location",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "lat": 47.4985,
+        "lon": 19.041,
+        "accuracy": 8,
+        "at": 1761900030000
+      },
+      "plaintext": "{\"type\":\"case_location\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"lat\":47.4985,\"lon\":19.041,\"accuracy\":8,\"at\":1761900030000},\"sentAt\":1761900030000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "CrYn_MaOujrogLx19bgpYm",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "ts": 1761900030000,
+        "nonce": "MDEyMzQ1Njc4OTo7",
+        "ct": "YOCX9D5cRrqny7wl5gszOmrrSRNw7j5Ja2sVuDIac2JEac64PcXkOXgbTAtPJ0PNY2tVZmxjTqt7sXnlKRbGqUcinYPk3IX1hLEYP2cFiBklZf0xZeVJbLrBoimF7t_nw8Boi6gHSgqX0bk03GePRmhmqLDRxd-LwPaM06zgDMfTsBz-sXnifPaz3ud1-tejWLWnJwqnsKfV4WPoAnWV0ibQZBP0WvT7ZrRJQtNYIgFMJQ0blywS"
+      }
+    },
+    "familyChat": {
+      "from": "PARENT",
+      "type": "case_chat",
+      "body": {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "senderName": "Szülő",
+        "message": "Úton vagyok.",
+        "atMillis": 1761900040000
+      },
+      "plaintext": "{\"type\":\"case_chat\",\"body\":{\"id\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"senderName\":\"Szülő\",\"message\":\"Úton vagyok.\",\"atMillis\":1761900040000},\"sentAt\":1761900040000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "HMxWROHaMPigkfITZNF29n",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "ts": 1761900040000,
+        "nonce": "QEFCQ0RFRkdISUpL",
+        "ct": "z_tWq0wMLC4wXPdDSDCtwhzBbgCDPgE7J9YNXtkcJ2drWd8rm3my3bo35qFkC6FCHBKIhuHQ-zmyKyc59d9HJLNnI_-FukEg6II0jy1ZzqTvvujQ1YH68v9rj9IAI6L0YVVdR4M89gfqJdTDdhTKu9S65q0nBQ0vtFCBcSf_24jTyFgbdR01kJFYmSDfoPJgS3LQOSy1j4HxUe-lcGNF7WRyEEH9VqtemYQdOyPMdwObYR11rsms9dz8r9H0C0NkT8RVBqH1T9Uo6DljsE709sihxv3OL7vwVhMzUyifRMTGwXZ3FZ1vbDZjsDFmYg"
+      }
+    },
+    "end": {
+      "from": "CHILD",
+      "type": "case_end",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "at": 1761900090000
+      },
+      "plaintext": "{\"type\":\"case_end\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"at\":1761900090000},\"sentAt\":1761900090000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "CrYn_MaOujrogLx19bgpYm",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "ts": 1761900090000,
+        "nonce": "UFFSU1RVVldYWVpb",
+        "ct": "QckuK2cMHp-FR_eiw2Kr84wkWqNF6AJD-FdgIZDF5p5QxtFVEwR495fHhvz1R_DAJbHns8gMu_m81dqpzjyOzhGWv2AiXk0OiFxPM6GcF-G_NAdYOmpNToKmf__7Fdm5nGtrcBS7HUkDMi3eYnGJ2oSUy77PzNVGfxkYcC3maafXFp2eSa56VkqR"
+      }
+    },
+    "statusReceived": {
+      "from": "DISPATCHER",
+      "type": "case_status",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "status": "received",
+        "atMillis": 1761900001000
+      },
+      "plaintext": "{\"type\":\"case_status\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"status\":\"received\",\"atMillis\":1761900001000},\"sentAt\":1761900001000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "DjEdxFPKYmeO6cn89cn0R8",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "ts": 1761900001000,
+        "nonce": "YGFiY2RlZmdoaWpr",
+        "ct": "QmUn0jqhb3eMV2P85zDmZx6uDnzCqPQmH2mSpLZLE9bhLgTBDToZmi_C4IUIH3OiL2BuaCFjDC2-hNAs1W9I61uDE8aR8cWUBylBeovLH42dSeN7ybwDsEs2fmxCmevjxfCjevrtxkBJz-6jtwtfAQim_MAF1It5AGT7VDTuOFu8AmCewAqXToP3AK9RpWAAQYP4Uhkqh-H1ruXOkbEiBLLYc9s6ezQ"
+      }
+    },
+    "statusTaken": {
+      "from": "DISPATCHER",
+      "type": "case_status",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "status": "taken",
+        "atMillis": 1761900020000,
+        "organization": "Teszt Ügyelet"
+      },
+      "plaintext": "{\"type\":\"case_status\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"status\":\"taken\",\"atMillis\":1761900020000,\"organization\":\"Teszt Ügyelet\"},\"sentAt\":1761900020000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "DjEdxFPKYmeO6cn89cn0R8",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "ts": 1761900020000,
+        "nonce": "cHFyc3R1dnd4eXp7",
+        "ct": "NsED3T_83QCnM4AIDKQI8Whn6rjt7iGLWtt1txzhT5NwP8-EG3O4GtJbbS_Iqvkjg-uRMtsWkT1nqwqvpd5wGKpevqlIukZ17L44fmb7o0PrlKXP92R7oKgeaEvIHZPVU0QxS2pYTzVnzYKmBz_aKR8mISq8G8I6fGso_QtOqoFbKCNwrme2LZSeXfvsl_5lytj4LzhGyHBMC1vqrXblGqTPePKobsh9W2vRS0GeDV8D-qmvaxVLCheuRsxjiwL4kKmvHg"
+      }
+    },
+    "dispatcherChat": {
+      "from": "DISPATCHER",
+      "type": "case_chat",
+      "body": {
+        "id": "16fd2706-8baf-433b-82eb-8c7fada847da",
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "senderName": "Teszt Ügyelet",
+        "message": "Látjuk, hol vagy.",
+        "atMillis": 1761900025000
+      },
+      "plaintext": "{\"type\":\"case_chat\",\"body\":{\"id\":\"16fd2706-8baf-433b-82eb-8c7fada847da\",\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"senderName\":\"Teszt Ügyelet\",\"message\":\"Látjuk, hol vagy.\",\"atMillis\":1761900025000},\"sentAt\":1761900025000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "DjEdxFPKYmeO6cn89cn0R8",
+        "id": "00000000-0000-4000-8000-000000000008",
+        "ts": 1761900025000,
+        "nonce": "gIGCg4SFhoeIiYqL",
+        "ct": "To-QFj0TdrSLhrg_2p-QHt_XLfMVrZ2wlXWeuyfMKDAQBYv_Pj6etH-KBjRmS_FeZhtQ9PNK8YxwlIiEtmFx04HABn3MF31QXNc8A5si-uHn7q5NrwRhCYQftAp478dxkS-7LliS7T2AUjw7Bv0HE2QiSySNqmSMp2BA2FBdVQjZ3xpl68nM_TmuXYOtzrMApgt6YHhI4s4t6ZhVUXDC-fvD1zkQ1vcCRaDUePPMsB5-aeX-lzrCwnrr4L_cx9fTmqTBkihx9OiYT17sfygi50w7TWUvVCrykCYru-nLtBKopacQtJz5ueyJo52sTk44YtbEFf-5qeOS7w"
+      }
+    },
+    "witness": {
+      "from": "DISPATCHER",
+      "type": "case_witness",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "reportId": "r-1",
+        "hasPhoto": true,
+        "atMillis": 1761900060000,
+        "description": "Piros kabát",
+        "lat": 47.4981,
+        "lon": 19.0405
+      },
+      "plaintext": "{\"type\":\"case_witness\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"reportId\":\"r-1\",\"hasPhoto\":true,\"atMillis\":1761900060000,\"description\":\"Piros kabát\",\"lat\":47.4981,\"lon\":19.0405},\"sentAt\":1761900060000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "DjEdxFPKYmeO6cn89cn0R8",
+        "id": "00000000-0000-4000-8000-000000000009",
+        "ts": 1761900060000,
+        "nonce": "kJGSk5SVlpeYmZqb",
+        "ct": "LWe8e8YdyQC8YVsn51EKeieNV29lcV6qoI6ZVZohpDpByany_PX707AzbfXnzA1XL4-1tsI_jir1820QZm2EvRvxQuVTg4dO74q5CbZAfzOd2LOqtGv0HbO4LKeqq07zVqCpoIPAEr8H6ZkLCLxFSO1wawZwOhilt212PHwsnBGHYEqEPK_f0X3AZT-1Ktw00fCfumnsKmLDRW-fIkgPStnrNZW3Dz7JQjOm9b4psCOMliVvA22Hec6XLZBHKOEOo2NVcCydKafP5cjtg3H8xAVuFjs3t2U4_-6R2MnsysdAB2IzKEvyQ9pLb7VVzQ"
+      }
+    },
+    "statusClosed": {
+      "from": "DISPATCHER",
+      "type": "case_status",
+      "body": {
+        "incidentId": "3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10",
+        "status": "closed",
+        "atMillis": 1761900120000,
+        "organization": "Teszt Ügyelet",
+        "reason": "SAFE",
+        "note": "A szülő megérkezett."
+      },
+      "plaintext": "{\"type\":\"case_status\",\"body\":{\"incidentId\":\"3f2b8c14-9d5e-4a7b-8c61-0e2f4a6b8c10\",\"status\":\"closed\",\"atMillis\":1761900120000,\"organization\":\"Teszt Ügyelet\",\"reason\":\"SAFE\",\"note\":\"A szülő megérkezett.\"},\"sentAt\":1761900120000}",
+      "envelope": {
+        "v": 1,
+        "familyId": "f_fixture",
+        "sender": "DjEdxFPKYmeO6cn89cn0R8",
+        "id": "00000000-0000-4000-8000-000000000010",
+        "ts": 1761900120000,
+        "nonce": "oKGio6Slpqeoqaqr",
+        "ct": "ZlOD_aWZjY2VRFmQDTGkmKrfpAnENc6f7YefU1OunQmIsKKchw-zpatT53RxVJ7eaX4M_kktu0aqoCCqFoIbYkiJYoToUtTgLV0R5g9kUKhBmu0t-WYEhQUBgnSblgVYmIbt5-bM-HGvbSvFSksp-OZjULeCTeDlLtRKyK1GfpW65JBe7Wn1vb_2EF2WbBjZorOjLn7gFkMUhVwElItRaFN_suq7OyXktEX-Zo5f5WBBfOoNiUDQHtK0HU9MZUClI2YD7apnG6XmJg3BOy0FCDo0Xl4MFhuNlzZ7OKiTvXfXraRa-rAzNz0fItmuNX3CMWjmdqb0"
+      }
+    }
+  },
+  "closeReasons": [
+    "SAFE",
+    "FALSE_ALARM",
+    "HANDED_OVER",
+    "UNREACHABLE"
+  ]
+}

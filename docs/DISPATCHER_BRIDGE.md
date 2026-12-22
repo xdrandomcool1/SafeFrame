@@ -1,5 +1,9 @@
 # Dispatcher bridge (DEMO)
 
+> **Old way, kept for apps before 4.3.0.** Since relay 1.23.0 the child's phone opens a case itself, with a
+> key of its own and without the family key: docs/PAIRING_PROTOCOL.md §12, code `src/dispatcher/cases.ts`.
+> The bridge's device identity is also the dispatcher's key there.
+
 **DEMO ONLY.** The "dispatcher" is a simulation for a competition demo. No real police, ambulance
 or fire service is contacted. Protocol: [PAIRING_PROTOCOL.md](PAIRING_PROTOCOL.md) §11 (wire types)
 and §11a (invite). Code: `SafeFrame-Backend/src/dispatcher/bridge/`,

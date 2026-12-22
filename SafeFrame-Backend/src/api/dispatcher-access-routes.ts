@@ -73,7 +73,7 @@ export function registerDispatcherAccess(app: FastifyInstance, deps: DispatcherA
   const demoSessions = demoToken ? new SessionSigner(`dispatcher:${demoToken}`, DISPATCHER_SESSION_TTL_MS) : null;
   // Its own counters: a dispatcher's typo never blocks the operator behind the same address.
   const failedLogins = new FailedLoginLimiter();
-  const seenViews = new Set<string>();
+  const seenViews = new Map<string, Promise<void>>();
 
   function assertOn(req: FastifyRequest) {
     if (!accounts && !demoToken) throw new HttpError(404, 'dispatcher_disabled');
@@ -211,11 +211,16 @@ export function registerDispatcherAccess(app: FastifyInstance, deps: DispatcherA
     audit,
     async auditView(req, who, action, target) {
       const key = `${sha256(cookieOf(req) ?? '').toString('hex')}|${action}|${target}`;
-      if (seenViews.has(key)) return;
+      let logged = seenViews.get(key);
+      if (!logged) {
+        if (seenViews.size >= SEEN_VIEWS_MAX) seenViews.clear();
+        // The promise is stored at once: the page loads a case and its chat at the same moment.
+        logged = audit(who, action, target);
+        seenViews.set(key, logged);
+        logged.catch(() => seenViews.delete(key));
+      }
       // Awaited before the data is sent: no view without a log line.
-      await audit(who, action, target);
-      if (seenViews.size >= SEEN_VIEWS_MAX) seenViews.clear();
-      seenViews.add(key);
+      await logged;
     },
   };
 }
