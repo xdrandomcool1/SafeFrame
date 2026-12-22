@@ -18,8 +18,8 @@ android {
         minSdk = 30
         targetSdk = 34
         // Wear builds of the same app need their own version codes on Play.
-        versionCode = 1000 + 118
-        versionName = "4.3.0"
+        versionCode = 1000 + 119
+        versionName = "4.3.1"
         resourceConfigurations += listOf("hu", "en")
     }
 

@@ -1159,3 +1159,11 @@ its opening. `SyncEngine.pull` opens envelopes with the family key or, failing t
 envelopes, so "a szüleid megkapták" does not wait for the dispatcher. `LocationReporter.requestForSos` asks for a
 fresh position at sending and once a minute from the guard. Rules: AGENTS.md 44; protocol:
 docs/PAIRING_PROTOCOL.md §12.
+
+## 47. Harmless surroundings in the keyboard's text classifier (Android 4.3.1 / 119)
+
+`rust-core/src/benign_context.rs` = `core/text-safety/BenignContext.kt`: `LOOKALIKES` lists words that only
+start like a stem ("vagyok" for "vág"), `GUARDS` the surroundings in which a rule does not count, with veto
+words that keep it ("leszúrlak, mint a filmben"). A guard may only lower a score. Shared cases are in
+`docs/test-vectors/text-risk.json`; `TextRiskVectorsTest` checks that Kotlin and Rust agree on each. Measuring:
+docs/TEXT_RISK_EVAL.md. Rules: AGENTS.md 30 and 45; details: docs/changelogs/android/v4.3.1.md.
