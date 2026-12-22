@@ -1,6 +1,6 @@
 {
   "name": "safeframe-backend",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "private": true,
   "description": "SafeFrame blind relay: device registry, pairing sessions, E2E-encrypted mailbox and push trigger.",
   "type": "module",
@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "stamp:web": "node scripts/stamp-web-assets.mjs",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/start-server.js",
     "dev": "tsx watch src/start-server.ts",
