@@ -1,0 +1,151 @@
+{
+  "description": "4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11). DEMO ONLY: the dispatcher is simulated, not a real emergency service. Checked by the Kotlin app tests (DispatcherProtocolTest) and SafeFrameParentKit (DispatcherProtocolTests). Additive wire types unknown to older clients, which ignore them safely. The dispatcher is a virtual family member on the relay (role DISPATCHER); its messages arrive through the ordinary sync pull inside the existing E2E-encrypted envelopes. §11b adds dispatcher_request, the child's quiet request (not an SOS).",
+  "incidentId": {
+    "valid": [
+      "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "00000000-0000-0000-0000-000000000000"
+    ],
+    "invalid": [
+      null,
+      "",
+      "not-a-uuid",
+      "A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
+      "a1b2c3d4e5f67890abcdef1234567890"
+    ]
+  },
+  "senderRoleEnforcement": {
+    "description": "Sender role comes from the authenticated relay member row (Incoming.senderRole), never the body. Dispatcher types fail closed on null/unknown role.",
+    "cases": [
+      { "type": "dispatcher_chat", "role": "DISPATCHER", "expect": true },
+      { "type": "dispatcher_chat", "role": "PARENT", "expect": true },
+      { "type": "dispatcher_chat", "role": "CHILD", "expect": true },
+      { "type": "dispatcher_chat", "role": null, "expect": false },
+      { "type": "dispatcher_chat", "role": "UNKNOWN", "expect": false },
+      { "type": "dispatcher_status", "role": "DISPATCHER", "expect": true },
+      { "type": "dispatcher_status", "role": "PARENT", "expect": false },
+      { "type": "dispatcher_status", "role": "CHILD", "expect": false },
+      { "type": "dispatcher_status", "role": null, "expect": false },
+      { "type": "witness_report_alert", "role": "DISPATCHER", "expect": true },
+      { "type": "witness_report_alert", "role": "PARENT", "expect": false },
+      { "type": "witness_report_alert", "role": "CHILD", "expect": false },
+      { "type": "witness_report_alert", "role": null, "expect": false },
+      { "type": "dispatcher_request", "role": "CHILD", "expect": true },
+      { "type": "dispatcher_request", "role": "PARENT", "expect": false },
+      { "type": "dispatcher_request", "role": "DISPATCHER", "expect": false },
+      { "type": "dispatcher_request", "role": null, "expect": false }
+    ]
+  },
+  "chatText": {
+    "maxChars": 280,
+    "clean": [
+      { "raw": "Hello, this is the dispatcher.", "expect": "Hello, this is the dispatcher." },
+      { "raw": "  Hello   dispatcher  ", "expect": "Hello dispatcher" },
+      { "raw": "A\n\nB", "expect": "A B" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null },
+      { "raw": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "expect": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+    ]
+  },
+  "senderName": {
+    "maxChars": 40,
+    "clean": [
+      { "raw": "Dispatch Center", "expect": "Dispatch Center" },
+      { "raw": "  Dispatch  Center  ", "expect": "Dispatch Center" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null }
+    ]
+  },
+  "statusMessage": {
+    "maxChars": 120,
+    "clean": [
+      { "raw": "A rendőrség értesítve, 2 egység úton, kb. 8 perc", "expect": "A rendőrség értesítve, 2 egység úton, kb. 8 perc" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null }
+    ]
+  },
+  "statusValues": {
+    "valid": ["received", "units_dispatched", "on_scene", "resolved"],
+    "invalid": [null, "", "RECEIVED", "dispatched", "on-scene", "unknown"]
+  },
+  "estimatedArrivalMin": {
+    "valid": [0, 1, 8, 30, 180],
+    "invalid": [-1, 181, 999]
+  },
+  "reportDescription": {
+    "maxChars": 200,
+    "clean": [
+      { "raw": "Szemtanú jelentés érkezett a közelből", "expect": "Szemtanú jelentés érkezett a közelből" },
+      { "raw": "   ", "expect": null },
+      { "raw": null, "expect": null }
+    ]
+  },
+  "wireBodies": {
+    "dispatcherChat": {
+      "id": "m1",
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "senderName": "Dispatch Center",
+      "senderRole": "DISPATCHER",
+      "message": "Hello, this is the dispatcher. We received your SOS.",
+      "atMillis": 1766000000000
+    },
+    "dispatcherChatFamilyReply": {
+      "id": "m2",
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "senderName": "Anyuka",
+      "senderRole": "PARENT",
+      "message": "Thank you, we are on our way.",
+      "atMillis": 1766000001000
+    },
+    "dispatcherStatus": {
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "status": "units_dispatched",
+      "message": "A rendőrség értesítve, 2 egység úton, kb. 8 perc",
+      "estimatedArrivalMin": 8,
+      "atMillis": 1766000000000
+    },
+    "dispatcherStatusMinimal": {
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "status": "received",
+      "atMillis": 1766000000000
+    },
+    "witnessReportAlert": {
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "reportId": "r1",
+      "hasPhoto": true,
+      "description": "Szemtanú jelentés érkezett a közelből",
+      "lat": 47.5,
+      "lon": 19.0,
+      "atMillis": 1766000000000
+    },
+    "witnessReportAlertNoPhoto": {
+      "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "reportId": "r2",
+      "hasPhoto": false,
+      "atMillis": 1766000000000
+    }
+  },
+  "limits": {
+    "maxChatChars": 280,
+    "maxSenderNameChars": 40,
+    "maxStatusMessageChars": 120,
+    "maxReportDescriptionChars": 200,
+    "maxChatPerIncident": 100,
+    "maxWitnessReports": 50
+  },
+  "dispatcherRequest": {
+    "description": "§11b child → family + dispatcher: a quiet 'show me on the dispatcher's map' request, not an SOS (no alarm). Only CHILD may send it; only the creating device may close it (active: false). Position optional; an invalid position is dropped, not the request.",
+    "open": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": true, "at": 1766000000000, "lat": 47.4979, "lon": 19.0402, "accuracy": 12.0, "locAt": 1765999999000 },
+    "close": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": false, "at": 1766000600000 },
+    "openWithoutPosition": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": true, "at": 1766000000000 },
+    "positionDropped": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": true, "at": 1766000000000, "lat": 91.0, "lon": 19.0 },
+    "invalid": [
+      { "id": "not-a-uuid", "active": true, "at": 1766000000000 },
+      { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "at": 1766000000000 },
+      { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": true, "at": 0 }
+    ]
+  },
+  "statusDisplay": {
+    "description": "Since 2026-12-21 the dashboard sends no units: the apps show two steps, received → resolved. units_dispatched / on_scene still parse and show as received.",
+    "steps": ["received", "resolved"]
+  }
+}

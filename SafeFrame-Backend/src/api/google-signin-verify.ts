@@ -3,6 +3,8 @@ import { createPublicKey, createVerify, type JsonWebKey } from 'node:crypto';
 /** What the relay keeps from a Google ID token: the stable subject, nothing else. */
 export interface GoogleIdentity {
   sub: string;
+  /** 1.19.2: the token's nonce, when it carried one (validated here, never stored by the relay). */
+  nonce?: string;
 }
 
 export type GoogleVerifier = (idToken: string) => Promise<GoogleIdentity>;
@@ -47,9 +49,31 @@ export function googleVerifier(clientIds: string[], fetchFn: typeof fetch = fetc
       throw new GoogleTokenError('signature');
     }
     if (!ISSUERS.has(String(payload.iss))) throw new GoogleTokenError('iss');
-    if (!clientIds.includes(String(payload.aud))) throw new GoogleTokenError('aud');
+    // 1.19.2: aud may be a string or an array (JWT) — String(array) joins with commas and never
+    // matches a client id, so compare element by element.
+    const aud = Array.isArray(payload.aud) ? payload.aud.map(String) : [String(payload.aud)];
+    if (!aud.some((a) => clientIds.includes(a))) throw new GoogleTokenError('aud');
     if (typeof payload.exp !== 'number' || payload.exp * 1000 < now() - 60_000) throw new GoogleTokenError('expired');
+    // 1.19.2: the token must be fresh — issued at most 5 minutes ago, so a captured token cannot
+    // be replayed hours later while still unexpired — and not from the future beyond the same
+    // 60 s clock skew the exp check allows.
+    if (
+      typeof payload.iat !== 'number' ||
+      payload.iat * 1000 < now() - 5 * 60_000 ||
+      payload.iat * 1000 > now() + 60_000
+    ) {
+      throw new GoogleTokenError('iat');
+    }
+    // 1.19.2: a nonce, when the token carries one, must be well formed; it is handed back so the
+    // caller can pin it to the sign-in request it made.
+    let nonce: string | undefined;
+    if (payload.nonce !== undefined) {
+      if (typeof payload.nonce !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(payload.nonce)) {
+        throw new GoogleTokenError('nonce');
+      }
+      nonce = payload.nonce;
+    }
     if (typeof payload.sub !== 'string' || !payload.sub) throw new GoogleTokenError('sub');
-    return { sub: payload.sub };
+    return nonce === undefined ? { sub: payload.sub } : { sub: payload.sub, nonce };
   };
 }

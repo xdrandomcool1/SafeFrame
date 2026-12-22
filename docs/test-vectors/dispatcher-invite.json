@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "Dispatcher invite fixtures (docs/PAIRING_PROTOCOL.md §11a). Binary values are base64url without padding. DEMO ONLY.",
+  "invite": {
+    "baseUrl": "https://dispatch.example.test",
+    "dispatcherDeviceId": "DjEdxFPKYmeO6cn89cn0R8",
+    "dispatcherX25519Public": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "inviteId": "aW52aXRlLWZpeHR1cmUtMDE",
+    "inviteSecret": "VVZXWFlaW1xdXl9gYWJjZA",
+    "expiresAt": 1761900900000,
+    "link": "safeframe://dispatcher?u=aHR0cHM6Ly9kaXNwYXRjaC5leGFtcGxlLnRlc3Q&d=DjEdxFPKYmeO6cn89cn0R8&k=NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ&i=aW52aXRlLWZpeHR1cmUtMDE&s=VVZXWFlaW1xdXl9gYWJjZA&e=1761900900000"
+  },
+  "parent": {
+    "x25519Private": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "x25519Public": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+    "deviceId": "CrYn_MaOujrogLx19bgpYm"
+  },
+  "dispatcher": {
+    "x25519Private": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "x25519Public": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "deviceId": "DjEdxFPKYmeO6cn89cn0R8"
+  },
+  "sharedSecret": "BMME-xyoPO514gY0QjHzN5fgfZkp22cJlLfG--sdwlU",
+  "dispatcherKey": "XZ5PM_BI88NwIEozTreC6tD1x7i4Gl-IIE7RetzS6tk",
+  "familyKey": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+  "wrapNonce": "5OXm5-jp6uvs7e7v",
+  "wrappedFamilyKey": {
+    "v": 1,
+    "familyId": "dispatcher",
+    "sender": "CrYn_MaOujrogLx19bgpYm",
+    "id": "aW52aXRlLWZpeHR1cmUtMDE",
+    "ts": 1761900000000,
+    "nonce": "5OXm5-jp6uvs7e7v",
+    "ct": "hLsiHrcpZQYDAxW_fOIv5inAebOTiFhURzF0KbHGRBse7lm1dJ-YGxIOMNugi6jD"
+  },
+  "joinBody": {
+    "inviteId": "aW52aXRlLWZpeHR1cmUtMDE",
+    "inviteSecret": "VVZXWFlaW1xdXl9gYWJjZA",
+    "familyId": "f_fixture",
+    "parentDeviceId": "CrYn_MaOujrogLx19bgpYm",
+    "parentX25519": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+    "childName": "Anna",
+    "wrappedFamilyKey": {
+      "v": 1,
+      "familyId": "dispatcher",
+      "sender": "CrYn_MaOujrogLx19bgpYm",
+      "id": "aW52aXRlLWZpeHR1cmUtMDE",
+      "ts": 1761900000000,
+      "nonce": "5OXm5-jp6uvs7e7v",
+      "ct": "hLsiHrcpZQYDAxW_fOIv5inAebOTiFhURzF0KbHGRBse7lm1dJ-YGxIOMNugi6jD"
+    }
+  }
+}

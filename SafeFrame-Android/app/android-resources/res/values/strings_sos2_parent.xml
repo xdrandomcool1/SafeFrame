@@ -38,7 +38,6 @@
     <string name="sos2_detail_resolved_badge">Lezárva</string>
 
     <!-- Responses section -->
-    <string name="sos2_responses_title">Válaszok</string>
     <string name="sos2_responses_empty">Még nincs válasz.</string>
     <string name="sos2_responses_you">Te</string>
 
@@ -50,7 +49,7 @@
     <string name="sos2_primary_title">Elsődleges segítő</string>
     <string name="sos2_primary_none">Még nincs kijelölve.</string>
     <string name="sos2_primary_is">%1$s az elsődleges segítő.</string>
-    <string name="sos2_primary_claim">Jelzem, hogy én megyek elsődlegesként</string>
+    <string name="sos2_primary_claim">Én megyek elsődlegesként</string>
     <string name="sos2_primary_competing_title">Többen is jelzitek, hogy mentek</string>
     <string name="sos2_primary_competing_body">%1$s és %2$s is elsődleges segítőnek jelölte magát. Ez nem döntődik el magától – beszéljétek meg, ki megy, és a gyermek telefonján a gyermek erősíti meg.</string>
     <string name="sos2_primary_you_claimed">Te jelezted, hogy mész.</string>
@@ -58,7 +57,6 @@
 
     <!-- Chat -->
     <string name="sos2_chat_title">Üzenetek</string>
-    <string name="sos2_chat_empty">Még nincs üzenet.</string>
     <string name="sos2_chat_quick_on_my_way">Úton vagyok</string>
     <string name="sos2_chat_quick_calling_you">Hívlak</string>
     <string name="sos2_chat_quick_stay_calm">Maradj nyugodt</string>
@@ -76,11 +74,9 @@
     <string name="sos2_location_foreground_only">Csak amíg a SafeFrame nyitva van – a háttérben való megosztáshoz „Mindig engedélyez” szükséges a rendszerbeállításokban.</string>
     <string name="sos2_location_permission_needed">A helyzet megosztásához helyzet-hozzáférés kell. A rendszer ezután kérdez rá.</string>
     <string name="sos2_location_permission_denied">A helyzet-hozzáférést megtagadtad. A helyzet megosztása nem működik, amíg a rendszerbeállításokban engedélyezed.</string>
-    <string name="sos2_location_resolved_stops">Az esemény lezárásakor a megosztás azonnal leáll.</string>
 
     <!-- Only this parent's own parent→child shares are shown on the parent incident. -->
     <string name="sos2_location_shared_title">Saját megosztott helyzet</string>
-    <string name="sos2_location_shared_empty">Még nem osztottál meg helyzetet.</string>
     <string name="sos2_location_freshness">%1$s · ±%2$d m</string>
     <string name="sos2_location_freshness_now">most</string>
     <string name="sos2_location_freshness_minutes">%1$d perce</string>

@@ -59,12 +59,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.core.crypto.FamilyBackup
 import com.childsafety.engine.core.sync.RelayException
+import com.childsafety.engine.sync.GoogleSignInErrors
 import com.childsafety.engine.sync.ParentAccount
 import com.childsafety.engine.ui.components.CapsuleButton
 import com.childsafety.engine.ui.components.GroupRow
@@ -153,8 +154,9 @@ private fun GoogleSignInButton(
 /** What went wrong, in words a parent can act on; null = the user just closed the picker. */
 @Composable
 private fun accountError(e: Throwable?): String? = when {
-    e == null || e is GetCredentialCancellationException -> null
+    e == null || GoogleSignInErrors.closedByUser(e) -> null
     e is NoCredentialException -> stringResource(R.string.google_err_no_account)
+    e is GetCredentialException -> stringResource(R.string.google_err_failed) + " " + stringResource(R.string.google_err_detail, GoogleSignInErrors.detail(e).orEmpty())
     e is FamilyBackup.WrongCode -> stringResource(R.string.google_err_code_wrong)
     e is RelayException && e.code == "accounts_disabled" -> stringResource(R.string.google_err_disabled)
     e is RelayException && e.code == "bad_id_token" -> stringResource(R.string.google_err_failed)
@@ -181,20 +183,8 @@ fun AccountSection(onShowCode: (String) -> Unit) {
     }
 
     Column {
-        // Plain-language explainer above the group: what this is, and what it is not.
-        Text(
-            stringResource(R.string.google_account_badges),
-            style = MaterialTheme.typography.labelMedium,
-            color = SfPalette.Primary,
-            modifier = Modifier.padding(start = 10.dp, bottom = 4.dp)
-        )
-        Text(
-            stringResource(R.string.google_account_explainer),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Sf.text75,
-            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
-        )
-        InsetGroup(header = stringResource(R.string.google_account_header)) {
+        // Plain-language explainer under the group: what this is, and what the server sees.
+        InsetGroup(header = stringResource(R.string.google_account_header), footer = stringResource(R.string.google_account_explainer)) {
             if (!status.signedIn) {
                 GroupRow(
                     title = stringResource(R.string.google_sign_in_title),
@@ -290,7 +280,7 @@ fun RestoreScreen(onRestored: () -> Unit, onCancel: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
-    LaunchedEffect(error) { if (error != null && error !is GetCredentialCancellationException) haptics.reject() }
+    LaunchedEffect(error) { if (error?.let { !GoogleSignInErrors.closedByUser(it) } == true) haptics.reject() }
 
     fun run(block: suspend () -> Unit) = scope.launch {
         busy = true; error = null

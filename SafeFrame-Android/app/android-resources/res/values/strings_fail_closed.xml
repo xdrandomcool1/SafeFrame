@@ -2,4 +2,6 @@
 <!-- 3.3.0: the full cover while the analysis itself is failing (fail closed). -->
 <resources>
     <string name="block_overlay_fail_closed">A védelem újraindul, egy pillanat</string>
+    <!-- 4.0.8: the independent watchdog's cover — honest text: the protection's system detected a fault and covers the screen temporarily, it is not "switched off". -->
+    <string name="block_overlay_watchdog">A védelem rendszere hibát észlelt, ezért ideiglenesen takarja a képernyőt</string>
 </resources>

@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,7 +51,9 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: () -> Unit, onRecoveredWithNewPin: (() -> Unit)? = null) {
-    var entered by rememberSaveable { mutableStateOf("") }
+    // 4.0.8: the PIN digits stay in plain remember, never in saved state (the Bundle would keep
+    // them in plaintext). Same pattern as the pairing screen's PIN field.
+    var entered by remember { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var lockedFor by rememberSaveable { mutableStateOf(0L) }
     var recovery by rememberSaveable { mutableStateOf(false) }
@@ -119,7 +122,8 @@ fun ParentUnlockScreen(actions: AppActions, onUnlocked: () -> Unit, onCancel: ()
 
 @Composable
 private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCancel: () -> Unit) {
-    var code by rememberSaveable { mutableStateOf("") }
+    // 4.0.8: the recovery code is sensitive – plain remember, never saved state.
+    var code by remember { mutableStateOf("") }
     var failed by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
@@ -132,7 +136,7 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
         ) {
             OutlinedTextField(
                 value = code,
-                onValueChange = { code = it.uppercase().take(9); failed = false },
+                onValueChange = { code = it.uppercase().take(14); failed = false },
                 label = { Text(stringResource(R.string.recovery_label)) },
                 singleLine = true,
                 isError = failed,
@@ -144,7 +148,7 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
         BottomActions {
             PrimaryButton(stringResource(R.string.action_continue), {
                 scope.launch { if (actions.checkRecoveryCode(code)) onRecovered() else failed = true }
-            }, enabled = code.length >= 8)
+            }, enabled = com.childsafety.engine.core.crypto.RecoveryCodeCrypto.isComplete(code))
         }
     }
 }
@@ -152,11 +156,12 @@ private fun RecoveryScreen(actions: AppActions, onRecovered: () -> Unit, onCance
 /** New PIN -> confirm -> show the new recovery code. */
 @Composable
 fun ChangePinScreen(actions: AppActions, onDone: () -> Unit, backLabel: String?) {
-    var first by rememberSaveable { mutableStateOf<String?>(null) }
-    var entered by rememberSaveable { mutableStateOf("") }
+    // 4.0.8: PIN digits and the recovery code stay in plain remember, never in saved state.
+    var first by remember { mutableStateOf<String?>(null) }
+    var entered by remember { mutableStateOf("") }
     var mismatch by rememberSaveable { mutableStateOf(false) }
     var mismatches by rememberSaveable { mutableIntStateOf(0) }
-    var newCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var newCode by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     val code = newCode

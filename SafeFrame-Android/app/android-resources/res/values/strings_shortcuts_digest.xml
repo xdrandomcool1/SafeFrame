@@ -41,7 +41,7 @@
     <string name="sd_evening_quiet">nem volt jelzés, sem kérés</string>
 
     <!-- Settings rows (replace parent28_quiet_hours_sub, parent28_notify_footer, parent28_digest_sub) -->
-    <string name="sd_quiet_hours_sub">22:00 és 07:00 között csak a magas kockázatú jelzés szól, a többiről reggel 7-kor egy összefoglaló jön</string>
-    <string name="sd_notify_footer">Az SOS és a magas kockázatú jelzés csendes órákban is azonnal szól. Ha a védelem leáll, arról ilyenkor is rögtön kapsz egy néma értesítést. A többi jelzés csendben a listába kerül, és reggel 7-kor egy összefoglalóban látod. Ez a beállítás ezen a telefonon érvényes.</string>
-    <string name="sd_digest_sub">Minden este 20:00-kor egy néma értesítés: gyerekenként mennyit használta a telefont, hány jelzés és kérés volt</string>
+    <string name="sd_quiet_hours_sub">22:00–07:00 között csak a magas kockázatú jelzés szól</string>
+    <string name="sd_notify_footer">Az SOS és a magas kockázatú jelzés mindig azonnal szól. Ha a védelem leáll, néma értesítést kapsz. A többit reggel 7-kor egy összefoglalóban látod. Csak ezen a telefonon érvényes.</string>
+    <string name="sd_digest_sub">Minden este 20:00-kor, néma értesítésben</string>
 </resources>

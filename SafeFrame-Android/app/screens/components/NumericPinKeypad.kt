@@ -63,7 +63,7 @@ private const val SHAKE_DP = 10f
  */
 @Composable
 fun PinPad(
-    title: String,
+    title: String?,
     entered: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -96,8 +96,11 @@ fun PinPad(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(20.dp))
+        // Null when the page's own headline already says what to type.
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+        }
         val dotsLabel = stringResource(R.string.pin_dots_a11y, entered.length, PIN_LENGTH)
         Row(
             horizontalArrangement = Arrangement.spacedBy(18.dp),

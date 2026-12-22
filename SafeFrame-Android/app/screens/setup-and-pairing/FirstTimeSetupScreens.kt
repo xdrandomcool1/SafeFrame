@@ -1,14 +1,10 @@
 package com.childsafety.engine.ui.onboarding
 
-import androidx.compose.ui.res.colorResource
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -44,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -55,10 +50,12 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,67 +68,66 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.childsafety.engine.ui.onboarding.OnboardingPlan.SetupPermission
 import com.childsafety.engine.R
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.sync.ParentAccount
 import com.childsafety.engine.sync.ParentProfile
 import com.childsafety.engine.ui.AppActions
-import com.childsafety.engine.ui.pairing.ParentGoogleSignInCard
 import com.childsafety.engine.ui.Permissions
+import com.childsafety.engine.ui.components.ArchStage
 import com.childsafety.engine.ui.components.BottomActions
+import com.childsafety.engine.ui.components.CapsuleButton
+import com.childsafety.engine.ui.components.DustMode
+import com.childsafety.engine.ui.components.FactDivider
+import com.childsafety.engine.ui.components.FactRow
 import com.childsafety.engine.ui.components.IconTile
 import com.childsafety.engine.ui.components.InsetGroup
+import com.childsafety.engine.ui.components.LocalEntrance
 import com.childsafety.engine.ui.components.PIN_LENGTH
 import com.childsafety.engine.ui.components.PinPad
 import com.childsafety.engine.ui.components.PrimaryButton
-import com.childsafety.engine.ui.components.RowDivider
-import com.childsafety.engine.ui.components.rememberReduceMotion
-import com.childsafety.engine.ui.rememberHaptics
-import com.childsafety.engine.ui.theme.edgeFade
-import com.childsafety.engine.ui.theme.Sf
-import com.childsafety.engine.ui.theme.SfIcons
-import com.childsafety.engine.ui.theme.SfPalette
-import com.childsafety.engine.ui.theme.surface
-import com.childsafety.engine.ui.theme.paper
-import com.childsafety.engine.ui.theme.LocalSf
-import com.childsafety.engine.ui.theme.NightColors
-import com.childsafety.engine.ui.theme.PaperColors
-import com.childsafety.engine.ui.theme.SfDisplay
-import com.childsafety.engine.ui.components.ArchStage
-import com.childsafety.engine.ui.components.DustMode
-import com.childsafety.engine.ui.components.LocalEntrance
 import com.childsafety.engine.ui.components.RevealHeadline
+import com.childsafety.engine.ui.components.RowDivider
 import com.childsafety.engine.ui.components.SandDust
+import com.childsafety.engine.ui.components.SetupPage
+import com.childsafety.engine.ui.components.SetupProgress
 import com.childsafety.engine.ui.components.ShieldMark
 import com.childsafety.engine.ui.components.SuccessMark
 import com.childsafety.engine.ui.components.entrance
 import com.childsafety.engine.ui.components.pressScale
 import com.childsafety.engine.ui.components.rememberEntranceClock
-import androidx.compose.runtime.CompositionLocalProvider
+import com.childsafety.engine.ui.components.rememberReduceMotion
+import com.childsafety.engine.ui.onboarding.OnboardingPlan.SetupPermission
+import com.childsafety.engine.ui.pairing.ParentGoogleSignInCard
+import com.childsafety.engine.ui.rememberHaptics
+import com.childsafety.engine.ui.theme.LocalSf
+import com.childsafety.engine.ui.theme.NightColors
+import com.childsafety.engine.ui.theme.PaperColors
+import com.childsafety.engine.ui.theme.Sf
+import com.childsafety.engine.ui.theme.SfDisplay
+import com.childsafety.engine.ui.theme.SfIcons
+import com.childsafety.engine.ui.theme.SfPalette
+import com.childsafety.engine.ui.theme.edgeFade
+import com.childsafety.engine.ui.theme.paper
+import com.childsafety.engine.ui.theme.surface
 import kotlinx.coroutines.launch
 
 /**
@@ -169,7 +165,8 @@ fun OnboardingFlow(actions: AppActions) {
             resume.getString(KEY_ONB_ROLE, null)?.let { n -> DeviceRole.entries.firstOrNull { it.name == n } }
         )
     }
-    var recoveryCode by rememberSaveable { mutableStateOf<String?>(null) }
+    // 4.0.8: the recovery code is sensitive – plain remember, never saved state.
+    var recoveryCode by remember { mutableStateOf<String?>(null) }
     val permissions by actions.permissions.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
@@ -198,16 +195,14 @@ fun OnboardingFlow(actions: AppActions) {
     // A restored PERMISSIONS/READY/etc. keeps its destination while Google is pending. Showing the
     // gate here (rather than rewriting step to GOOGLE) means sign-in returns to that exact step.
     if (OnboardingPlan.googleRequired(role == DeviceRole.PARENT, accountStatus.signedIn, step.name)) {
-        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            ParentGoogleSignInCard(onSignedIn = {})
-        }
+        ParentGoogleSignInCard(onSignedIn = {})
         return
     }
 
     val reduceMotion = rememberReduceMotion()
     Column(Modifier.fillMaxSize()) {
         if (step != Step.WELCOME && step != Step.RESTORE) {
-            TopProgress(
+            SetupProgress(
                 index = steps.indexOf(step), // WELCOME is step 0, so the bar starts at 1
                 count = steps.size - 1,
                 onBack = if (canGoBack) ::back else null
@@ -246,9 +241,7 @@ fun OnboardingFlow(actions: AppActions) {
                         onCancel = { go(Step.ROLE) }
                     )
                 }
-                Step.GOOGLE -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                    ParentGoogleSignInCard(onSignedIn = ::next)
-                }
+                Step.GOOGLE -> ParentGoogleSignInCard(onSignedIn = ::next, statusBar = false)
                 Step.PROMISE -> PromiseStep(onNext = ::next)
                 Step.PERMISSIONS -> PermissionsStep(role ?: DeviceRole.CHILD, permissions, actions, onNext = ::next)
                 Step.PIN -> SetPinStep(role ?: DeviceRole.CHILD, actions, onSaved = { code -> recoveryCode = code; haptics.confirm(); next() })
@@ -274,35 +267,7 @@ fun OnboardingFlow(actions: AppActions) {
 
 // --- frame ---
 
-@Composable
-private fun TopProgress(index: Int, count: Int, onBack: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = Sf.gutter, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val backLabel = stringResource(R.string.onb2_back)
-        Box(
-            Modifier.size(48.dp).clip(CircleShape)
-                .then(if (onBack != null) Modifier.clickable(role = Role.Button, onClick = onBack) else Modifier)
-                .semantics { contentDescription = backLabel }
-                .alpha(if (onBack != null) 1f else 0f),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, null, tint = Sf.colors.ink, modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.width(4.dp))
-        val stepLabel = stringResource(R.string.onb2_step_of, index, count)
-        Row(Modifier.weight(1f).semantics { contentDescription = stepLabel }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(count) { i ->
-                val filled by animateFloatAsState(if (i < index) 1f else 0f, tween(400), label = "seg")
-                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(SfPalette.Raised)) {
-                    Box(Modifier.fillMaxWidth(filled).height(4.dp).clip(CircleShape).background(SfPalette.Primary))
-                }
-            }
-        }
-    }
-}
-
+/** A [SetupPage] with one primary action; the progress segments above it hold the status bar. */
 @Composable
 private fun StepPage(
     title: String,
@@ -311,45 +276,13 @@ private fun StepPage(
     onPrimary: () -> Unit,
     primaryEnabled: Boolean = true,
     footnote: String? = null,
-    top: @Composable ColumnScope.() -> Unit = {},
+    top: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
-) {
-    // 2.16: each step opens like a section of the site: the title rises in word by word, then the
-    // body and the blocks one after another; the button comes last.
-    val entrance = rememberEntranceClock(title)
-    CompositionLocalProvider(LocalEntrance provides entrance) {
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).edgeFade(top = false, bottom = 24.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally)
-        ) {
-            Spacer(Modifier.height(24.dp))
-            top()
-            RevealHeadline(
-                title,
-                style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 37.sp),
-                color = Sf.colors.ink
-            )
-            if (body != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(body, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.secondary, modifier = Modifier.entrance(extraDelayMs = 160f))
-            }
-            Spacer(Modifier.height(26.dp))
-            content()
-            Spacer(Modifier.height(16.dp))
-        }
-        BottomActions(Modifier.entrance(extraDelayMs = 260f, distance = 12f)) {
-            PrimaryButton(primary, onPrimary, enabled = primaryEnabled)
-            if (footnote != null) {
-                Text(
-                    footnote, style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-            }
-        }
-    }
-    }
-}
+) = SetupPage(
+    title = title, body = body, statusBar = false, footnote = footnote, top = top,
+    bottom = { PrimaryButton(primary, onPrimary, enabled = primaryEnabled) },
+    content = content
+)
 
 // --- steps ---
 
@@ -375,7 +308,7 @@ private fun WelcomeStep(reduceMotion: Boolean, onStart: () -> Unit) {
                 Text("SafeFrame", style = MaterialTheme.typography.titleMedium.copy(fontFamily = SfDisplay, letterSpacing = (-0.3).sp), color = Sf.colors.ink)
             }
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                val archW = (maxWidth * 0.84f).coerceAtMost(330.dp)
+                val archW = (maxWidth * 0.76f).coerceAtMost(310.dp)
                 Box(Modifier.size(width = maxWidth, height = archW * 1.42f), contentAlignment = Alignment.BottomCenter) {
                     ArchStage(archW, Modifier.padding(bottom = 6.dp), contentDelayMs = 700) {
                         com.childsafety.engine.ui.components.ProtectionPreview(
@@ -543,14 +476,14 @@ private fun PromiseStep(onNext: () -> Unit) {
     ) {
         InsetGroup(header = stringResource(R.string.watch_header)) {
             stringArrayResource(R.array.watch_items).forEachIndexed { i, item ->
-                if (i > 0) RowDivider()
-                BulletRow(Icons.Outlined.CheckCircle, item, tint = Sf.colors.ok)
+                if (i > 0) FactDivider()
+                FactRow(Icons.Outlined.CheckCircle, item, tint = Sf.colors.ok)
             }
         }
-        InsetGroup(header = stringResource(R.string.never_header), footer = stringResource(R.string.never_footer)) {
+        InsetGroup(header = stringResource(R.string.never_header), paper = true, footer = stringResource(R.string.never_footer)) {
             stringArrayResource(R.array.never_items).forEachIndexed { i, item ->
-                if (i > 0) RowDivider()
-                BulletRow(Icons.Outlined.Close, item, tint = Sf.colors.secondary)
+                if (i > 0) FactDivider()
+                FactRow(Icons.Outlined.Close, item)
             }
         }
     }
@@ -612,10 +545,19 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
             }
         }
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth().entrance().surface(Sf.groupShape)) {
+        // One thing at a time: the open row is the sand card with its reason and its button. It moves
+        // on by itself when a permission is granted; tapping another row opens that one instead.
+        var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+        val open = picked?.takeIf { items.getOrNull(it)?.granted == false } ?: items.indexOfFirst { !it.granted }
+        Column(Modifier.fillMaxWidth().entrance().surface(Sf.groupShape).padding(6.dp)) {
             items.forEachIndexed { i, item ->
-                if (i > 0) RowDivider()
-                PermissionRow(item)
+                if (i == open) OpenPermission(item)
+                else {
+                    PermissionRow(item, onOpen = { haptics.tick(); picked = i })
+                    if (i < items.lastIndex && i + 1 != open) {
+                        HorizontalDivider(Modifier.padding(start = 62.dp, end = 10.dp), thickness = 1.dp, color = Sf.colors.separator)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -623,39 +565,51 @@ private fun PermissionsStep(role: DeviceRole, p: Permissions, actions: AppAction
     }
 }
 
+/** The permission whose turn it is: what it is for, and the one button. */
 @Composable
-private fun PermissionRow(item: Perm) {
+private fun OpenPermission(item: Perm) {
+    CompositionLocalProvider(LocalSf provides PaperColors) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).paper(Sf.tileShape).padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(if (item.custom) SfIcons.Pin else item.icon!!)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(item.title), style = MaterialTheme.typography.titleMedium, color = Sf.colors.ink)
+                    Spacer(Modifier.height(2.dp))
+                    Text(stringResource(item.why), style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            CapsuleButton(stringResource(R.string.onb2_perm_go), onClick = item.grant, filled = true, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** A permission that is done, or still waits for its turn: its name only. */
+@Composable
+private fun PermissionRow(item: Perm, onOpen: () -> Unit) {
+    val state = stringResource(if (item.granted) R.string.onb2_perm_ok else R.string.perm_not_granted)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp)
-            .then(if (!item.granted) Modifier.clickable(role = Role.Button, onClick = item.grant) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Sf.tileShape)
+            .then(if (!item.granted) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+            .semantics(mergeDescendants = true) { stateDescription = state }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconTile(if (item.custom) SfIcons.Pin else item.icon!!)
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(item.title), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = Sf.colors.ink)
-            Text(stringResource(item.why), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
-        }
-        Spacer(Modifier.width(12.dp))
-        if (item.granted) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Check, null, tint = Sf.colors.ok, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.onb2_perm_ok), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
-            }
-        } else {
-            Box(Modifier.clip(Sf.chipShape).background(SfPalette.Pill).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(stringResource(R.string.onb2_perm_go), style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = SfPalette.OnPill)
-            }
-        }
+        Text(stringResource(item.title), style = MaterialTheme.typography.titleMedium, color = if (item.granted) Sf.colors.secondary else Sf.colors.ink, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        if (item.granted) Icon(Icons.Outlined.CheckCircle, null, tint = Sf.colors.ok, modifier = Modifier.size(20.dp))
+        else Icon(SfIcons.Chevron, null, tint = Sf.colors.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 90f })
     }
 }
 
 @Composable
 private fun SetPinStep(role: DeviceRole, actions: AppActions, onSaved: (String) -> Unit) {
-    var first by rememberSaveable { mutableStateOf<String?>(null) }
-    var entered by rememberSaveable { mutableStateOf("") }
+    // 4.0.8: PIN digits stay in plain remember, never in saved state (plaintext in the Bundle).
+    var first by remember { mutableStateOf<String?>(null) }
+    var entered by remember { mutableStateOf("") }
     var mismatch by rememberSaveable { mutableStateOf(false) }
     var mismatches by rememberSaveable { mutableIntStateOf(0) }
     var saving by rememberSaveable { mutableStateOf(false) }
@@ -753,15 +707,13 @@ private fun ReadyStep(role: DeviceRole, name: String, p: Permissions, reduceMoti
         top = {
             // 2.16: the success moment: the role's icon, a ring that draws itself round it, a check
             // and a burst of sand (one shot, ~2.6 s).
-            Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-                SuccessMark(150.dp)
+            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                SuccessMark(150.dp, Modifier.requiredSize(270.dp))
                 Box(Modifier.entrance(extraDelayMs = 200f)) { AppIconBadge(role, 92.dp) }
             }
         }
     ) {
         Column(Modifier.fillMaxWidth().entrance().surface(Sf.groupShape).padding(vertical = 4.dp)) {
-            Summary(stringResource(R.string.onb2_sum_role), stringResource(if (role == DeviceRole.CHILD) R.string.app_name else R.string.app_name_parent))
-            RowDivider(inset = false)
             if (role == DeviceRole.CHILD) {
                 // The same list the permissions step shows (4.0.3).
                 val kinds = OnboardingPlan.permissions(parent = false, sdk = Build.VERSION.SDK_INT)
@@ -771,8 +723,6 @@ private fun ReadyStep(role: DeviceRole, name: String, p: Permissions, reduceMoti
                 RowDivider(inset = false)
             }
             Summary(stringResource(R.string.onb_pin_title), stringResource(if (role == DeviceRole.CHILD) R.string.onb2_sum_pin_ok else R.string.onb2_sum_pin_parent))
-            RowDivider(inset = false)
-            Summary(stringResource(R.string.pairing_row), stringResource(R.string.onb2_sum_next))
         }
     }
 }
@@ -782,17 +732,5 @@ private fun Summary(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = Sf.text75, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.titleSmall, color = Sf.colors.ink)
-    }
-}
-
-@Composable
-private fun BulletRow(icon: ImageVector, text: String, tint: Color) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Sf.rowPadding, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = Sf.colors.ink)
     }
 }

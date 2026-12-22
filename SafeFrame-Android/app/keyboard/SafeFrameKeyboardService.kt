@@ -23,6 +23,7 @@ import android.view.WindowManager
 import android.content.res.Configuration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
@@ -35,6 +36,8 @@ import com.childsafety.engine.family.SignalCategory
 import com.childsafety.engine.keyboard.emoji.EmojiCatalog
 import com.childsafety.engine.keyboard.glide.GlideDecoder
 import com.childsafety.engine.keyboard.logic.ClipHistory
+import com.childsafety.engine.keyboard.logic.EnterGate
+import com.childsafety.engine.keyboard.logic.PrivateFieldRules
 import com.childsafety.engine.keyboard.logic.ShiftState
 import com.childsafety.engine.keyboard.logic.TextRules
 import com.childsafety.engine.keyboard.model.FieldKind
@@ -92,13 +95,30 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private var classifyEnabled = true
     private var assessment: RiskAssessment = RiskAssessment.NONE
     private var acknowledgedText: Int = 0
+    /** 4.0.8: hash of the text the current [assessment] belongs to; 0 = none yet. */
+    private var lastAssessedHash: Int = 0
+    /** 4.0.8: hash of the text the last parent signal was recorded for; 0 = none yet. */
+    private var signalLatchHash: Int = 0
     /**
-     * 3.6.2: the plain swearing warning was closed with "OK"; it stays closed until the text is
+     * 4.0.8: true once a clean assessment came back after a signal — the next risky text is a
+     * new episode (the child deleted or rewrote the message), not another keystroke of the same
+     * one. This is what keeps the content-based dedup from firing once per keystroke.
+     */
+    private var cleanSinceSignal = false
+    /** 4.0.8: separate generation for the async Enter gate, so a debounced classify cannot
+     * invalidate an in-flight Enter classification (and vice versa). */
+    private var enterGeneration = 0
+    /** 4.0.8: the Enter press waiting for its worker-thread classification. */
+    private var pendingEnter: PendingEnter? = null
+    /** 3.6.2: the plain swearing warning was closed with "OK"; it stays closed until the text is
      * free of swearing again or another field starts. Nothing about the text is kept.
      */
     private var profanityDismissed = false
     private var generation = 0
     private val classifyRunnable = Runnable { classifyNow() }
+
+    /** 4.0.8: an Enter press whose text is being classified off the main thread. */
+    private data class PendingEnter(val action: Int, val newline: Boolean, val textHash: Int, val gen: Int)
 
     // --- views ---
     private lateinit var root: FrameLayout
@@ -390,11 +410,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val flags = info.inputType and InputType.TYPE_MASK_FLAGS
-        val isPassword = (cls == InputType.TYPE_CLASS_TEXT && (
-            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-            )) || (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        // 4.0.8: expanded password detection (custom inputTypes, password hints) — PrivateFieldRules.
+        val isPassword = PrivateFieldRules.isPasswordField(info.inputType, info.hintText)
         val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         classifyEnabled = !isPassword
         privateField = isPassword || noLearning
@@ -423,6 +440,14 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         shift.reset()
         assessment = RiskAssessment.NONE
         acknowledgedText = 0
+        // 4.0.8: a new field is a new episode for the gate and the signal dedup; in-flight
+        // classifications (debounced or Enter's) from the old field are dropped.
+        lastAssessedHash = 0
+        signalLatchHash = 0
+        cleanSinceSignal = false
+        pendingEnter = null
+        enterGeneration++
+        generation++
         profanityDismissed = false
         rebuildSuggester()
         if (::root.isInitialized) {
@@ -1029,10 +1054,22 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun onAssessed(result: RiskAssessment, textHash: Int, swearing: Boolean = false) {
         val previous = assessment
         assessment = result
+        lastAssessedHash = textHash
+        // 4.0.8: a clean text re-arms the content dedup — the next risky text is a new episode.
+        if (!result.shouldNudge && signalLatchHash != 0) cleanSinceSignal = true
         val category = result.category
         if (result.shouldNudge && category != null) {
-            if (previous.category != category || previous.level < result.level) {
-                FamilyStore.recordSignal(SignalCategory.from(category), Severity.from(result.level))
+            // 4.0.8: a new signal for a substantively new risky text, not per keystroke: the
+            // category changed, the level rose, or a clean assessment re-armed the dedup and the
+            // text hash differs from the signalled one. The same text re-submitted still merges
+            // (same hash), in the keyboard and again in FamilyStore's keyed dedup.
+            val newText = cleanSinceSignal && textHash != signalLatchHash
+            if (previous.category != category || previous.level < result.level || newText) {
+                FamilyStore.recordSignal(
+                    SignalCategory.from(category), Severity.from(result.level), dedupKey = textHash
+                )
+                signalLatchHash = textHash
+                cleanSinceSignal = false
             }
             // The input view may not exist (selection moved with the IME hidden, hardware
             // keyboard): the signal is still recorded, only the nudge UI is skipped. (2.14.1:
@@ -1136,7 +1173,13 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         acknowledgedText = currentFieldText()?.hashCode() ?: 0
     }
 
-    /** Enter: the nudge gate. A risky, unacknowledged message is not sent on the first press. */
+    /**
+     * Enter: the nudge gate. A risky, unacknowledged message is not submitted on the first press —
+     * neither as an editor action (send) nor as a newline (multi-line / IME_ACTION_NONE fields,
+     * 4.0.8). The classification never runs on the main thread (AGENTS.md rule 9): when the
+     * current assessment is stale for the text in the field, it runs on the worker thread and the
+     * result commits or gates the Enter ([onEnterClassified]).
+     */
     private fun sendOrNewline(force: Boolean) {
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
@@ -1144,29 +1187,47 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val multiLine = (info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
         val noAction = info == null || (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ||
             action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED
-        if (noAction || multiLine && action != EditorInfo.IME_ACTION_SEND) {
-            ic.commitText("\n", 1)
-            scheduleClassify()
+        // 4.0.8: multi-line and no-action fields insert a newline; the gate protects that too.
+        val newline = noAction || (multiLine && action != EditorInfo.IME_ACTION_SEND)
+        if (force || !classifyEnabled) {
+            commitEnter(ic, action, newline)
             return
         }
-        // If Enter/Send is pressed before the debounce timer fires, classify right away so risky
-        // messages cannot slip past the gate.
-        if (!force && classifyEnabled && action == EditorInfo.IME_ACTION_SEND && !assessment.shouldNudge) {
-            val currentText = currentFieldText().orEmpty()
-            if (currentText.isNotBlank()) {
-                val fresh = classifier.classify(currentText)
-                if (fresh.shouldNudge) onAssessed(fresh, currentText.hashCode(), swearing = false)
+        val currentText = currentFieldText().orEmpty()
+        if (currentText.isBlank()) {
+            commitEnter(ic, action, newline)
+            return
+        }
+        when (EnterGate.decide(
+            assessmentNudge = assessment.shouldNudge,
+            assessedHash = lastAssessedHash,
+            currentHash = currentText.hashCode(),
+            acknowledged = isAcknowledged(),
+            nudgesEnabled = FamilyStore.state.value.keyboardNudges,
+            nudgeViewAvailable = ::nudge.isInitialized
+        )) {
+            EnterGate.Decision.COMMIT -> commitEnter(ic, action, newline)
+            EnterGate.Decision.SHOW_NUDGE -> showEnterNudge(newline)
+            EnterGate.Decision.CLASSIFY_FIRST -> {
+                // Immediate feedback is the key press's own haptic/sound; the classification runs
+                // on the worker thread and the result commits or gates the Enter.
+                val gen = ++enterGeneration
+                val hash = currentText.hashCode()
+                pendingEnter = PendingEnter(action, newline, hash, gen)
+                worker.execute {
+                    val result = classifier.classify(currentText)
+                    main.post { if (gen == enterGeneration) onEnterClassified(result, hash) }
+                }
             }
         }
-        // The gate follows the acknowledgement, not the nudge's visibility: Enter on an
-        // unacknowledged risky message shows the nudge instead of sending; after "OK" the next Enter sends.
-        if (!force && action == EditorInfo.IME_ACTION_SEND && assessment.shouldNudge &&
-            FamilyStore.state.value.keyboardNudges && ::nudge.isInitialized && !isAcknowledged()
-        ) {
-            nudgeIsRisk = true
-            showNudge(true)
-            nudge.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            nudge.announceForAccessibility(nudgeText.text)
+    }
+
+    /** Performs the Enter's action: a newline, or the editor action (send/search/go/...). */
+    private fun commitEnter(ic: InputConnection, action: Int, newline: Boolean) {
+        pendingEnter = null
+        if (newline) {
+            ic.commitText("\n", 1)
+            scheduleClassify()
             return
         }
         if (!ic.performEditorAction(action)) {
@@ -1174,6 +1235,47 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
         assessment = RiskAssessment.NONE
+    }
+
+    /** Shows the nudge instead of the Enter's action; "OK" acknowledges this exact text. */
+    private fun showEnterNudge(newline: Boolean) {
+        if (!::nudge.isInitialized) return
+        nudgeIsRisk = true
+        // 4.0.8: a blocked newline says so honestly; a blocked send keeps the category message.
+        if (newline) nudgeText.text = getString(R.string.nudge_newline_risky)
+        showNudge(true)
+        nudge.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        nudge.announceForAccessibility(nudgeText.text)
+    }
+
+    /** The worker-thread classification of an Enter press came back: gate or commit. */
+    private fun onEnterClassified(result: RiskAssessment, hash: Int) {
+        val pending = pendingEnter ?: return
+        pendingEnter = null
+        if (pending.gen != enterGeneration) return
+        val ic = currentInputConnection ?: return
+        // The text changed while classifying: never act on a stale result. Fail closed — a risky
+        // result still shows the nudge; a clean one commits (the debounced classify re-checks the
+        // new text and the next Enter gates again).
+        if ((currentFieldText()?.hashCode() ?: 0) != hash) {
+            if (result.shouldNudge && result.category != null) {
+                onAssessed(result, hash, swearing = false)
+                if (FamilyStore.state.value.keyboardNudges && !isAcknowledged()) {
+                    showEnterNudge(pending.newline)
+                }
+            } else {
+                commitEnter(ic, pending.action, pending.newline)
+            }
+            return
+        }
+        if (result.shouldNudge && result.category != null) {
+            onAssessed(result, hash, swearing = false)
+            if (FamilyStore.state.value.keyboardNudges && !isAcknowledged()) {
+                showEnterNudge(pending.newline)
+                return
+            }
+        }
+        commitEnter(ic, pending.action, pending.newline)
     }
 
     // --- helpers ---

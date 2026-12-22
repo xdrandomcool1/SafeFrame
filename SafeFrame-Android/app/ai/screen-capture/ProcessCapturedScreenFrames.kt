@@ -144,6 +144,26 @@ class ScreenFrameProcessor(
     private val blockTitle = context.getString(com.childsafety.engine.R.string.block_overlay_title)
     private val blockSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_subtitle)
     private val failClosedSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_fail_closed)
+    // 4.0.8: the independent watchdog's cover says honestly why it is up.
+    private val watchdogSubtitle = context.getString(com.childsafety.engine.R.string.block_overlay_watchdog)
+
+    /**
+     * 4.0.8: the independent fail-closed watchdog (FailClosedWatchdog). Its signals are written
+     * from the capture thread and the analysis lane, read from the watchdog's own thread.
+     */
+    internal val watchdogSignals = WatchdogSignals()
+
+    /** Set by the service once the ImageReader exists; null = unknown (treated as valid). */
+    @Volatile var surfaceValidProvider: (() -> Boolean)? = null
+
+    private val watchdog = FailClosedWatchdog(
+        context = context,
+        captureHandler = captureHandler,
+        signals = watchdogSignals,
+        shouldBeCapturing = ::watchdogShouldCapture,
+        surfaceValid = { surfaceValidProvider?.invoke() ?: true },
+        onFire = ::onWatchdogFire
+    )
 
     private val foregroundApps = ForegroundAppTracker(context)
     private val ownPackage = context.packageName
@@ -193,9 +213,14 @@ class ScreenFrameProcessor(
                 com.childsafety.engine.config.RemoteConfig.init(context)
                 if (!released) cascadeEngine.warmUp()
             } finally {
+                // 4.0.8: the lane proved it is alive (warm-up finished, one way or the other).
+                watchdogSignals.lastSuccessfulAnalysisAtMs = System.currentTimeMillis()
                 onLaneIdle()
             }
         }
+        // 4.0.8: the independent fail-closed watchdog starts with the processor and stops in
+        // release(); its fail window runs from now, so a slow warm-up is not a false trigger.
+        watchdog.start()
     }
 
     /** Sets isProcessing under the lock and reports whether the frame may still be processed. */
@@ -276,8 +301,12 @@ class ScreenFrameProcessor(
         val image = try {
             reader.acquireLatestImage()
         } catch (e: Exception) {
+            // 4.0.8: a throwing acquire is positive evidence of a broken reader for the watchdog.
+            watchdogSignals.consecutiveAcquireFailures++
             null
-        } ?: return
+        }
+        if (image == null) return
+        watchdogSignals.consecutiveAcquireFailures = 0
         handleFrame(image)
     }
 
@@ -356,6 +385,8 @@ class ScreenFrameProcessor(
 
     /** Capture thread: a new image, or the held one when it is due (3.4.0). Owns [image]. */
     private fun handleFrame(image: Image) {
+        // 4.0.8: any image at all proves the reader + capture handler are alive (watchdog signal).
+        watchdogSignals.lastImageCallbackAtMs = System.currentTimeMillis()
         liveGeneration++
         clearFollowUp()
         if (isPaused || released) {
@@ -383,6 +414,8 @@ class ScreenFrameProcessor(
         foregroundApps.poll(now, force = gatedOut || cascadeEngine.changeDetector.lastFrameChangedStrongly)
         val protection = FamilyStore.state.value.protection
         val foreground = foregroundApps.current
+        // 4.0.8: app-change evidence for the watchdog (a switched app definitely redrew the screen).
+        watchdogSignals.foregroundAtLastImage = foreground
         val watched = isWatched(protection, foreground)
         if (!watched) {
             try { image.close() } catch (e: Exception) {}
@@ -672,12 +705,67 @@ class ScreenFrameProcessor(
             screenHeight = frameMapping?.displayHeight ?: screenHeight,
             mapping = frameMapping
         )
+        // 4.0.8: the watchdog's own cover is never lifted by a failed frame.
+        val latched = watchdogSignals.coverLatched
         overlayManager.updateMasks(
-            rawMasks = decision.regionsToMask,
-            isFullScreenBlocked = decision.isFullScreenBlocked,
-            blockTitle = if (decision.isFullScreenBlocked) blockTitle else null,
-            blockSubtitle = if (!decision.isFullScreenBlocked) null else if (decision.failClosed) failClosedSubtitle else blockSubtitle
+            rawMasks = if (latched) emptyList() else decision.regionsToMask,
+            isFullScreenBlocked = decision.isFullScreenBlocked || latched,
+            blockTitle = if (decision.isFullScreenBlocked || latched) blockTitle else null,
+            blockSubtitle = when {
+                latched -> watchdogSubtitle
+                !decision.isFullScreenBlocked -> null
+                decision.failClosed -> failClosedSubtitle
+                else -> blockSubtitle
+            }
         )
+    }
+
+    /**
+     * 4.0.8: whether the capture should be running right now, read from the watchdog's thread.
+     * Fail closed: when the family state cannot be read, assume it should be capturing.
+     */
+    private fun watchdogShouldCapture(): Boolean {
+        if (released || isPaused) return false
+        return try {
+            val protection = FamilyStore.state.value.protection
+            val foreground = foregroundApps.current
+            protection.enabled && foreground != ownPackage && protection.watches(foreground)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    /**
+     * 4.0.8: the watchdog fired (its own thread). Applies the full-screen cover through the same
+     * overlay path as the evaluate-driven fail-closed cover, latches so it never loops, and
+     * records the honest parent signal + ledger entry + [METRIC] [PerfMetrics] line. The latch is
+     * released only by a successfully analysed genuine scene cut in [processBitmap].
+     */
+    private fun onWatchdogFire(trigger: WatchdogTrigger) {
+        if (released || watchdogSignals.coverLatched) return
+        watchdogSignals.coverLatched = true
+        try {
+            overlayManager.updateMasks(
+                rawMasks = emptyList(),
+                isFullScreenBlocked = true,
+                blockTitle = blockTitle,
+                blockSubtitle = watchdogSubtitle
+            )
+        } catch (_: Throwable) {
+        }
+        try {
+            FamilyStore.recordSignal(
+                com.childsafety.engine.family.SignalCategory.SCREEN_PROTECTION_OFF,
+                com.childsafety.engine.family.Severity.HIGH
+            )
+            com.childsafety.engine.telemetry.DecisionLedger.noteFailClosedCover()
+            com.childsafety.engine.logging.AppLogger.metric(
+                "PerfMetrics", "Fail-closed watchdog cover: $trigger"
+            )
+            // The signal reaches the parent now, not at the next heartbeat round.
+            com.childsafety.engine.sync.FamilySync.syncNow()
+        } catch (_: Throwable) {
+        }
     }
 
     /**
@@ -698,6 +786,32 @@ class ScreenFrameProcessor(
         }
         // Execute 3-Tier AI Cascade
         val cascadeResult = cascadeEngine.processFrame(bitmap, frameMapping)
+
+        // 4.0.8: watchdog liveness signals from the lane. Any non-failed outcome (analysed,
+        // skipped-no-change, blank) proves the lane is alive; the motion run feeds the
+        // died-mid-motion trigger. Skipped frames carry no new change information.
+        if (!cascadeResult.inferenceFailed) {
+            watchdogSignals.lastSuccessfulAnalysisAtMs = System.currentTimeMillis()
+            if (!cascadeResult.frameSkippedDueToNoChange) {
+                val cd = cascadeEngine.changeDetector
+                if (cd.lastFrameBlank) {
+                    watchdogSignals.changingFrameRun = 0
+                    watchdogSignals.lastFrameStrongChange = false
+                } else {
+                    val changed = cd.lastChangedShare > 0f || cd.lastFrameChangedStrongly
+                    watchdogSignals.changingFrameRun =
+                        if (changed) watchdogSignals.changingFrameRun + 1 else 0
+                    watchdogSignals.lastFrameStrongChange = cd.lastFrameChangedStrongly
+                }
+            }
+            // The watchdog's cover lifts only on a successfully analysed genuine scene cut:
+            // the pipeline provably sees new content again, not just its own black cover.
+            if (watchdogSignals.coverLatched && !cascadeResult.frameSkippedDueToNoChange &&
+                cascadeResult.sceneCut
+            ) {
+                watchdogSignals.coverLatched = false
+            }
+        }
         val overlayStart = System.nanoTime()
 
         // Resolve Policy Rules against Detections: frame boxes onto the real display (absolute
@@ -711,12 +825,21 @@ class ScreenFrameProcessor(
 
         // Update UI Overlay View. 3.3.0: the full cover says why it is up (the texts are set on
         // every blocked frame, so a cover after a fail-closed one never keeps the wrong words).
+        // 4.0.8: while the watchdog's cover is latched it stays up whatever the policy decides,
+        // until a successfully analysed scene cut releases the latch above.
         val failClosed = policyDecision.failClosed
+        val watchdogLatched = watchdogSignals.coverLatched
+        val blocked = policyDecision.isFullScreenBlocked || watchdogLatched
         overlayManager.updateMasks(
-            rawMasks = policyDecision.regionsToMask,
-            isFullScreenBlocked = policyDecision.isFullScreenBlocked,
-            blockTitle = if (policyDecision.isFullScreenBlocked) blockTitle else null,
-            blockSubtitle = if (!policyDecision.isFullScreenBlocked) null else if (failClosed) failClosedSubtitle else blockSubtitle,
+            rawMasks = if (watchdogLatched) emptyList() else policyDecision.regionsToMask,
+            isFullScreenBlocked = blocked,
+            blockTitle = if (blocked) blockTitle else null,
+            blockSubtitle = when {
+                watchdogLatched -> watchdogSubtitle
+                !policyDecision.isFullScreenBlocked -> null
+                failClosed -> failClosedSubtitle
+                else -> blockSubtitle
+            },
             // 3.6.0: a mode refinement (scroll / local motion settled) is the same scene; passing
             // it as a scene cut removed every plate missed on that one frame at once (flicker).
             sceneCut = PlateSettle.overlaySceneCut(cascadeResult.sceneCut, cascadeResult.modeRefined),
@@ -782,6 +905,8 @@ class ScreenFrameProcessor(
         released = true
         isPaused = true
         overlayManager.onPlatesRemoved = null
+        // 4.0.8: the watchdog dies with the processor; its cover latch dies with the overlay.
+        watchdog.stop()
 
         // 2.8.0 (idea 60): the worker signals idleSignal in its finally block, so this waits
         // instead of polling every 10 ms (a 160 ms inference was ~16 wake-ups before). The 2 s

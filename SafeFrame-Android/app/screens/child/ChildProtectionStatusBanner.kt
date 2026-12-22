@@ -137,7 +137,7 @@ fun ProtectionStateBanner(
             .clip(BannerShape)
             .background(Sf.colors.raised)
             .border(1.dp, SfPalette.Line2, BannerShape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -170,7 +170,7 @@ fun ProtectionStateBanner(
     }
 }
 
-private val BannerShape = RoundedCornerShape(18.dp)
+private val BannerShape = Sf.groupShape
 
 /** One analysed frame's p90 (ms) above which the strip says the protection is slow (2.12.0). */
 private const val DEGRADED_SLOW_P90_MS = 170L

@@ -154,3 +154,31 @@ in colour, type, the sand cards and the arch, the behaviour is the system's.
   `TimeRing` sweep, `WeekChart` bars, `sfScrollSettle` (`scrollTransition`), `sfShake` (wrong PIN),
   `SuccessMark`, numeric and non-repeating symbol transitions. `MotionPolicy`: Reduce Motion or Low
   Power Mode show final states.
+
+## 4.2: fewer things per screen (Android 4.2.0, iOS parent 4.2.0, relay pages 1.21.0)
+
+Rules that apply on both platforms:
+
+- **Sand marks what matters now.** At most the hero and whatever needs attention are sand; never
+  empty states or closed items.
+- **One primary (terracotta) action per screen or action bar.** Secondary buttons use the ink
+  colour. A destructive way out is quiet text and never sits beside the primary button.
+- **One headline, at most one sentence** on a first-run step; details open on demand.
+- **Unknown is a dash or "nincs adat"**, never 0.
+
+| Piece | Android | iOS |
+| --- | --- | --- |
+| First-run step | `SetupPage`, `SetupProgress` (the only frame for these steps) | `StepPage`, `StepHeadline`, `StepDots`, `sfActionBar` |
+| Folded detail | `ExpandRow` | menus, sheets |
+| Plain facts | `FactRow`, `FactDivider` | list rows |
+| Chat | `ChatThread`, `ChatComposer`, `SfTextField` (no Material outlined fields); the last 4 messages stay open | `ChatBubble`, `ChatComposer`; glass field pinned in the bottom bar, never inside a card |
+| Scanner | | `ScannerWindow` |
+
+iOS also: switches are sage; the top scroll edge effect appears only after scrolling; Térkép is a
+full-screen map with one Liquid Glass panel; `SfPaperTile` (quick actions and SOS answers)
+replaces `SfTile`; dispatcher progress is sage, not red.
+
+Website and dispatcher demo: the landing page hero is a viewfinder over code-drawn harmless
+pictures (never photos of people or explicit material). On the dispatcher map the SOS is the only
+large marker; institutions are small dots and only the nearest of each kind to the open case gets an
+icon and a straight-line distance.

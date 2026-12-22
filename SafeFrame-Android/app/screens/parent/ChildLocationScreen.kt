@@ -73,7 +73,14 @@ fun LocationScreen(state: FamilyState, onAddChild: () -> Unit = {}, onChildSelec
     val context = LocalContext.current
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    // 4.0.8: the 30 s freshness clock only ticks while the screen is RESUMED (GEMINI.md §7:
+    // ambient clocks run only while resumed). When the screen is in the background the relative
+    // time text is frozen, which is fine – it refreshes on return.
+    val resumed by com.childsafety.engine.ui.components.rememberResumed()
+    LaunchedEffect(resumed) {
+        if (!resumed) return@LaunchedEffect
+        while (true) { delay(30_000); now = System.currentTimeMillis() }
+    }
 
     val loc = state.location
     val activeSos = remember(state.signals, now) { LocationFocusLogic.activeSosSignal(state.signals, now) }

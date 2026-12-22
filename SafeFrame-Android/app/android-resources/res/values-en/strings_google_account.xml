@@ -8,8 +8,7 @@
 <resources>
     <!-- Settings → Account section header and explainer -->
     <string name="google_account_header">Backup with Google</string>
-    <string name="google_account_badges">Required parent sign-in · Optional backup</string>
-    <string name="google_account_explainer">The parent app requires Google sign-in; the child\'s phone has no such step. Backup is separate: when enabled, you can restore your family on a new phone with this Google account and a restore code — no pairing again. This is not a SafeFrame account and not your child\'s account. The server only sees an encrypted backup, never the code.</string>
+    <string name="google_account_explainer">On a new phone, this Google account and a restore code bring your family back without pairing again. The server only sees an encrypted backup, never the code.</string>
 
     <!-- Sign-in row (not yet signed in) -->
     <string name="google_sign_in_title">Sign in with Google</string>
@@ -31,6 +30,7 @@
     <string name="google_err_no_account">No Google account on this phone. Add one in the phone\'s Settings first.</string>
     <string name="google_err_code_wrong">This code doesn\'t open the backup. Check the characters and try again.</string>
     <string name="google_err_disabled">Google sign-in is not turned on on the SafeFrame server.</string>
+    <string name="google_err_detail">Error code: %1$s</string>
     <string name="google_err_failed">Google sign-in didn\'t work. Try again.</string>
 
     <!-- Onboarding: restore entry point -->

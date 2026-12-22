@@ -15,6 +15,12 @@ import com.childsafety.engine.family.AppCategory
 import com.childsafety.engine.family.ChildApp
 import com.childsafety.engine.family.ChildLocation
 import com.childsafety.engine.family.DeviceRole
+import com.childsafety.engine.family.DispatcherChatMessage
+import com.childsafety.engine.family.DispatcherRequest
+import com.childsafety.engine.family.DispatcherRules
+import com.childsafety.engine.family.DispatcherSenderRole
+import com.childsafety.engine.family.DispatcherStatus
+import com.childsafety.engine.family.DispatcherStatusUpdate
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.FamilyStore
 import com.childsafety.engine.family.Geofence
@@ -43,6 +49,7 @@ import com.childsafety.engine.family.SosResponse
 import com.childsafety.engine.family.SosResponseEvent
 import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.family.TimeRequest
+import com.childsafety.engine.family.WitnessReportAlert
 import com.childsafety.engine.family.cleanChildName
 import org.json.JSONArray
 import org.json.JSONObject
@@ -505,6 +512,123 @@ object FamilyActions {
 
     fun sosResolveJson(incidentId: String, resolvedAt: Long): JSONObject =
         JSONObject().put("incidentId", incidentId).put("resolvedAt", resolvedAt)
+
+    // --- Dispatcher demo (4.1.0) wire bodies (shared with SafeFrameParentKit WireCodec) ---
+    //
+    // Additive wire types unknown to older clients (they ignore them). The dispatcher is a
+    // virtual family member on the relay (role DISPATCHER); its messages arrive through the
+    // ordinary sync pull. Bodies and rules mirror SafeFrameParentKit (DispatcherModels.swift,
+    // WireCodec, ParentReducer); shared vectors in docs/test-vectors/dispatcher.json;
+    // docs/PAIRING_PROTOCOL.md §11. DEMO ONLY: the dispatcher is simulated, not a real
+    // emergency service.
+
+    /** `dispatcher_chat` body. */
+    fun dispatcherChatJson(
+        id: String, incidentId: String, senderName: String, senderRole: DispatcherSenderRole,
+        message: String, atMillis: Long
+    ): JSONObject =
+        JSONObject().put("id", id).put("incidentId", incidentId)
+            .put("senderName", senderName).put("senderRole", senderRole.name)
+            .put("message", message).put("atMillis", atMillis)
+
+    /** `dispatcher_status` body; `message` and `estimatedArrivalMin` only when present. */
+    fun dispatcherStatusJson(
+        incidentId: String, status: DispatcherStatus, message: String? = null,
+        estimatedArrivalMin: Int? = null, atMillis: Long
+    ): JSONObject =
+        JSONObject().put("incidentId", incidentId).put("status", status.name.lowercase())
+            .put("atMillis", atMillis)
+            .apply {
+                message?.let { put("message", it) }
+                estimatedArrivalMin?.let { put("estimatedArrivalMin", it) }
+            }
+
+    /** `witness_report_alert` body; `description`, `lat`, `lon` only when present. */
+    fun witnessReportAlertJson(
+        incidentId: String, reportId: String, hasPhoto: Boolean,
+        description: String? = null, lat: Double? = null, lon: Double? = null, atMillis: Long
+    ): JSONObject =
+        JSONObject().put("incidentId", incidentId).put("reportId", reportId)
+            .put("hasPhoto", hasPhoto).put("atMillis", atMillis)
+            .apply {
+                description?.let { put("description", it) }
+                if (lat != null && lon != null) { put("lat", lat); put("lon", lon) }
+            }
+
+    /**
+     * Family phone (parent or child): replies to the dispatcher in an incident chat. The
+     * dispatcher is a virtual family member, so this goes through the ordinary send path —
+     * the relay delivers it to every other member including the dispatcher. Returns true when
+     * sent. DEMO ONLY (docs/PAIRING_PROTOCOL.md §11).
+     */
+    fun dispatcherChatReply(
+        incidentId: String, message: String, senderName: String,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        val s = FamilyStore.state.value
+        val clean = DispatcherRules.cleanText(message, DispatcherRules.MAX_CHAT_CHARS) ?: return false
+        val cleanName = DispatcherRules.cleanSenderName(senderName) ?: return false
+        val me = localDeviceId() ?: return false
+        val role = if (s.role == DeviceRole.PARENT) DispatcherSenderRole.PARENT else DispatcherSenderRole.CHILD
+        val msgId = java.util.UUID.randomUUID().toString()
+        // Local echo first: same message id and sender id as the wire copy.
+        val msg = DispatcherChatMessage(msgId, incidentId, me, cleanName, role, clean, now)
+        val next = DispatcherRules.applyChat(s.dispatcherChat, msg)
+        if (next != null) {
+            FamilyStore.update { st -> st.copy(dispatcherChat = next) }
+        }
+        FamilySync.send(
+            WireMessage.DISPATCHER_CHAT,
+            dispatcherChatJson(msgId, incidentId, cleanName, role, clean, now)
+        )
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return true
+    }
+
+    /**
+     * §11b child phone: "Megjelenés a diszpécser térképén" — a quiet request, NOT an SOS (no
+     * alarm on the parents' phones). Needs the family's dispatcher member (invited by a parent).
+     * The freshest position goes out first as an ordinary `location` (the dispatcher follows the
+     * child's later `location` messages too), then the request with the same fix embedded.
+     * Returns the request, or null (not a child, no dispatcher, identity not ready, one open).
+     */
+    fun dispatcherRequestOpen(location: ChildLocation?, now: Long = System.currentTimeMillis()): DispatcherRequest? {
+        val s = FamilyStore.state.value
+        if (s.role != DeviceRole.CHILD || s.dispatcherMemberId == null) return null
+        val me = localDeviceId() ?: return null
+        DispatcherRules.activeRequestOf(s.dispatcherRequests, me)?.let { return it }
+        val fix = location?.takeIf { it.isValid }
+        val req = DispatcherRequest(
+            java.util.UUID.randomUUID().toString(), me, now,
+            lat = fix?.latitude, lon = fix?.longitude
+        )
+        FamilyStore.update { st ->
+            DispatcherRules.applyRequestOpen(st.dispatcherRequests, req, now)?.let { st.copy(dispatcherRequests = it) } ?: st
+        }
+        if (fix != null) shareLocation(fix)
+        FamilySync.send(WireMessage.DISPATCHER_REQUEST, dispatcherRequestJson(req.id, true, now, fix))
+        appContext?.let { com.childsafety.engine.widget.SafeFrameWidget.requestUpdate(it) }
+        return req
+    }
+
+    /** §11b child phone: ends its own open request (the dispatcher closes the case too). */
+    fun dispatcherRequestClose(id: String, now: Long = System.currentTimeMillis()): Boolean {
+        val s = FamilyStore.state.value
+        if (s.role != DeviceRole.CHILD) return false
+        val me = localDeviceId() ?: return false
+        val next = DispatcherRules.applyRequestClose(s.dispatcherRequests, id, me, now) ?: return false
+        FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+        FamilySync.send(WireMessage.DISPATCHER_REQUEST, dispatcherRequestJson(id, false, now, null))
+        return true
+    }
+
+    /** §11b `dispatcher_request` body (shared with SafeFrameParentKit and the relay's bridge). */
+    fun dispatcherRequestJson(id: String, active: Boolean, at: Long, fix: ChildLocation?): JSONObject =
+        JSONObject().put("id", id).put("active", active).put("at", at).apply {
+            if (active && fix != null) {
+                put("lat", fix.latitude); put("lon", fix.longitude); put("accuracy", fix.accuracy); put("locAt", fix.atMillis)
+            }
+        }
 
     /**
      * Child phone: the launcher apps for the parent's protection picker (package + name only).
@@ -987,6 +1111,14 @@ object FamilyActions {
         data class SosChatReceived(val message: SosChatMessage) : Effect
         /** 4.0: the child resolved an incident. */
         data class SosIncidentResolved(val incidentId: String) : Effect
+        /** 4.1.0 dispatcher demo: a dispatcher chat message arrived. */
+        data class DispatcherChatReceived(val message: DispatcherChatMessage) : Effect
+        /** 4.1.0 dispatcher demo: a dispatcher status update arrived. */
+        data class DispatcherStatusReceived(val update: DispatcherStatusUpdate) : Effect
+        /** §11b: the child asked to be shown on the dispatcher's map (parent phone). */
+        data class DispatcherRequestOpened(val request: DispatcherRequest) : Effect
+        /** 4.1.0 dispatcher demo: a witness report alert arrived. */
+        data class WitnessReportReceived(val alert: WitnessReportAlert) : Effect
         data object None : Effect
     }
 
@@ -1049,8 +1181,14 @@ object FamilyActions {
             wireType == WireMessage.SOS_PRIMARY || wireType == WireMessage.SOS_PRIMARY_ACCEPT ||
             wireType == WireMessage.SOS_LOCATION ||
             wireType == WireMessage.SOS_CHAT || wireType == WireMessage.SOS_RESOLVE
+        // 4.1.0 dispatcher demo: same fail-closed pattern, own role matrix (DispatcherRules).
+        val isDispatcherType = wireType == WireMessage.DISPATCHER_CHAT ||
+            wireType == WireMessage.DISPATCHER_STATUS || wireType == WireMessage.WITNESS_REPORT_ALERT ||
+            wireType == WireMessage.DISPATCHER_REQUEST
         if (isSosType) {
             if (!SosRules.senderRoleAllowedForSosType(wireType, incoming.senderRole)) return Effect.None
+        } else if (isDispatcherType) {
+            if (!DispatcherRules.senderRoleAllowed(wireType, incoming.senderRole)) return Effect.None
         } else if (!SosRules.senderRoleAllowedForLegacyType(wireType, incoming.senderRole)) {
             return Effect.None
         }
@@ -1441,6 +1579,90 @@ object FamilyActions {
                             })
                         }
                         effect = Effect.SosIncidentResolved(incidentId)
+                    }
+                }
+            }
+            // --- Dispatcher demo (4.1.0, docs/PAIRING_PROTOCOL.md §11) ---
+            // DEMO ONLY: the dispatcher is simulated, not a real emergency service.
+            WireMessage.DISPATCHER_CHAT -> {
+                val msg = DispatcherRules.parseChat(
+                    b.optString("id").ifBlank { null },
+                    b.optString("incidentId").ifBlank { null },
+                    incoming.sender,
+                    b.optString("senderName").ifBlank { null },
+                    b.optString("senderRole").ifBlank { null },
+                    b.optString("message").ifBlank { null },
+                    b.optLong("atMillis"),
+                    now
+                )
+                if (msg != null) {
+                    val next = DispatcherRules.applyChat(FamilyStore.state.value.dispatcherChat, msg)
+                    if (next != null) {
+                        FamilyStore.update { st -> st.copy(dispatcherChat = next) }
+                        effect = Effect.DispatcherChatReceived(msg)
+                    }
+                }
+            }
+            WireMessage.DISPATCHER_STATUS -> {
+                val update = DispatcherRules.parseStatus(
+                    b.optString("incidentId").ifBlank { null },
+                    b.optString("status").ifBlank { null },
+                    b.optString("message").ifBlank { null },
+                    if (b.has("estimatedArrivalMin")) b.optInt("estimatedArrivalMin") else null,
+                    b.optLong("atMillis"),
+                    now
+                )
+                if (update != null) {
+                    val cur = FamilyStore.state.value.dispatcherStatuses[update.incidentId]
+                    val next = DispatcherRules.applyStatus(cur, update)
+                    if (next != null) {
+                        FamilyStore.update { st ->
+                            st.copy(dispatcherStatuses = st.dispatcherStatuses + (update.incidentId to next))
+                        }
+                        effect = Effect.DispatcherStatusReceived(next)
+                    }
+                }
+            }
+            // §11b: the child's quiet request (parents see it; never an alarm).
+            WireMessage.DISPATCHER_REQUEST -> if (role == DeviceRole.PARENT) {
+                val parsed = DispatcherRules.parseRequest(
+                    b.optString("id").ifBlank { null },
+                    if (b.has("active") && !b.isNull("active")) b.optBoolean("active") else null,
+                    b.optLong("at"),
+                    b.optDouble("lat", Double.NaN), b.optDouble("lon", Double.NaN),
+                    incoming.sender, now
+                )
+                if (parsed != null) {
+                    val (id, open) = parsed
+                    val cur = FamilyStore.state.value.dispatcherRequests
+                    if (open != null) {
+                        DispatcherRules.applyRequestOpen(cur, open, now)?.let { next ->
+                            FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+                            effect = Effect.DispatcherRequestOpened(open)
+                        }
+                    } else {
+                        DispatcherRules.applyRequestClose(cur, id, incoming.sender, SosIncident.clampTimestamp(b.optLong("at"), now))?.let { next ->
+                            FamilyStore.update { st -> st.copy(dispatcherRequests = next) }
+                        }
+                    }
+                }
+            }
+            WireMessage.WITNESS_REPORT_ALERT -> {
+                val alert = DispatcherRules.parseWitnessReport(
+                    b.optString("incidentId").ifBlank { null },
+                    b.optString("reportId").ifBlank { null },
+                    b.optBoolean("hasPhoto"),
+                    b.optString("description").ifBlank { null },
+                    b.optDouble("lat", Double.NaN),
+                    b.optDouble("lon", Double.NaN),
+                    b.optLong("atMillis"),
+                    now
+                )
+                if (alert != null) {
+                    val next = DispatcherRules.applyWitnessReport(FamilyStore.state.value.witnessReports, alert)
+                    if (next != null) {
+                        FamilyStore.update { st -> st.copy(witnessReports = next) }
+                        effect = Effect.WitnessReportReceived(alert)
                     }
                 }
             }

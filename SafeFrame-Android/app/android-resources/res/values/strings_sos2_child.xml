@@ -8,9 +8,7 @@
     <!-- Section + status -->
     <string name="sos2_child_section_header">SOS állapot</string>
     <string name="sos2_child_active_title">SOS elküldve – az eset aktív</string>
-    <string name="sos2_child_active_sub">A szülők válaszai, helyzete és üzenetei itt jelennek meg.</string>
     <string name="sos2_child_resolved_title">Az SOS le van zárva.</string>
-    <string name="sos2_child_resolved_sub">A helyzetmegosztás és az üzenetek mindenkinél leálltak.</string>
     <string name="sos2_child_created_at">Elküldve: %1$s</string>
     <string name="sos2_child_resolved_at">Lezárva: %1$s</string>
 
@@ -18,7 +16,6 @@
     <string name="sos2_child_offline_note">Nincs kapcsolat a relével. A szülők válaszai később is megérkezhetnek.</string>
 
     <!-- Each parent\'s latest response -->
-    <string name="sos2_child_responses_header">Szülői válaszok</string>
     <string name="sos2_child_responses_empty">Még egyik szülő sem válaszolt.</string>
     <string name="sos2_child_response_seen">Látta</string>
     <string name="sos2_child_response_can_go">Tud jönni</string>
@@ -49,8 +46,6 @@
     <string name="sos2_child_location_accuracy_unknown">ismeretlen</string>
 
     <!-- Incident-scoped chat + quick replies -->
-    <string name="sos2_child_chat_header">Üzenetek</string>
-    <string name="sos2_child_chat_empty">Még nincs üzenet.</string>
     <string name="sos2_child_qr_on_my_way">Úton vagyok</string>
     <string name="sos2_child_qr_calling_you">Hívlak</string>
     <string name="sos2_child_qr_stay_calm">Maradj nyugodt</string>
@@ -60,7 +55,7 @@
     <string name="sos2_child_qr_a11y">Gyorsüzenet küldése: %1$s</string>
 
     <!-- Free text: behind sos2_free_text; new builds announce it, older children stay blocked -->
-    <string name="sos2_child_free_text_hint">Üzenet (legfeljebb 280 karakter)</string>
+    <string name="sos2_child_free_text_hint">Üzenet a szülőknek…</string>
     <string name="sos2_child_free_text_send">Küldés</string>
 
     <!-- Resolve, through the protocol API only -->

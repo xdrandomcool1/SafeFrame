@@ -57,9 +57,8 @@ extension View {
     func sfPageBackground(branch: Bool = true) -> some View {
         self.scrollContentBackground(.hidden)
             .background { ForestBackground(branch: branch) }
-            // 1.6.0: the soft edge let scrolled cards show faintly through the small inline title
-            // (Ma, Védelem, Korlátok). The hard edge cuts them off under the bar with a hairline.
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .modifier(TopEdge())
+            .toggleStyle(SfSwitchStyle())
     }
 
     /// Rows of one inset grouped section on the forest.
@@ -109,6 +108,26 @@ extension View {
     /// Motion and in Low Power Mode.
     func sfSheenOnce(delay: Double = 0.9, tint: Color = .white, strength: Double = 0.35) -> some View {
         modifier(SheenOnce(delay: delay, tint: tint, strength: strength))
+    }
+}
+
+/// The system switch, sage when on: "on" is calm, terracotta stays the one action colour.
+struct SfSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(SfPalette.sage)
+    }
+}
+
+/// The bar's edge. Scrolled: the hard edge, so cards never show through the small title (1.6.0). At
+/// rest: none, because the hard edge drew a grey band and a hairline across the empty top of a page.
+private struct TopEdge: ViewModifier {
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectHidden(!scrolled, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, now in scrolled = now }
     }
 }
 

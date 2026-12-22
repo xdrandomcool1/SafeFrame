@@ -25,12 +25,17 @@ object FamilyStore {
     private const val KEY_STATE = "state"
     private const val KEY_ACTIVE = "active_slot"
     private const val MAX_SIGNALS = 200
-    private const val SIGNAL_DEDUP_MS = 10 * 60_000L
     /** 2.7.0: signals and answered requests older than this are forgotten (privacy, smaller state). */
     const val RETENTION_MS = 30L * 24 * 3_600_000L
     private const val PRIMARY = com.childsafety.engine.core.sync.Household.PRIMARY_SLOT
 
     private var prefs: SharedPreferences? = null
+    /**
+     * 4.0.8: process-local dedup keys per signal category (the keyboard's text hashes). Never
+     * persisted, never synced; empty after a process restart, which only costs one merged repeat.
+     * Guarded by the same monitor as [update] (only ever touched inside recordSignal's transform).
+     */
+    private val signalKeys = HashMap<SignalCategory, Int>()
     /** What the screens show: always the selected child's document. */
     private val _state = MutableStateFlow(FamilyState())
     private val view: StateFlow<FamilyState> = _state.asStateFlow() // one stable object for collectAsState
@@ -153,9 +158,10 @@ object FamilyStore {
         val checkIns = s.checkIns.filter { now - it.atMillis < RETENTION_MS }
         // 4.0: SOS incidents have their own (shorter post-resolution) retention.
         val sosIncidents = SosRules.pruneIncidents(s.sosIncidents, now)
+        val dispatcherRequests = com.childsafety.engine.family.DispatcherRules.pruneRequests(s.dispatcherRequests, now)
         return if (signals.size == s.signals.size && requests == s.requests && checkIns.size == s.checkIns.size
-            && sosIncidents.size == s.sosIncidents.size) s
-        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents)
+            && sosIncidents.size == s.sosIncidents.size && dispatcherRequests.size == s.dispatcherRequests.size) s
+        else s.copy(signals = signals, requests = requests, checkIns = checkIns, sosIncidents = sosIncidents, dispatcherRequests = dispatcherRequests)
     }
 
     /** Child phone: one more "the protection covered something" for today's count (2.7.0). */
@@ -177,15 +183,67 @@ object FamilyStore {
         persist(slot, next)
     }
 
-    /** Called by the keyboard and the limit guard. Repeats within 10 minutes are merged. */
-    fun recordSignal(category: SignalCategory, severity: Severity, now: Long = System.currentTimeMillis()) = update { s ->
-        val recent = s.signals.firstOrNull { it.category == category && now - it.atMillis < SIGNAL_DEDUP_MS }
-        val signals = if (recent != null) {
+    /**
+     * Demo mode only (debug builds, `sf_demo`): changes the in-memory state exactly like
+     * [update], so every screen recomposes at once, but never writes the SharedPreferences
+     * document. A process restart therefore returns to the real family state, and a real
+     * sync round that persists for another reason cannot be silently overwritten by a demo
+     * tap either — the next real [update] still starts from whatever is on disk then.
+     * The revision still advances so revision-collecting surfaces (widgets) redraw.
+     */
+    @Synchronized
+    fun updateMemoryOnly(transform: (FamilyState) -> FamilyState) {
+        val slot = HouseholdScope.get()?.slot ?: activeSlot
+        val flow = slotFlow(slot)
+        val next = transform(flow.value)
+        flow.value = next
+        if (slot == activeSlot) _state.value = next
+        _revision.value = _revision.value + 1
+    }
+
+    /**
+     * Demo mode only: drops every in-memory document and re-reads the real ones from disk,
+     * reversing [updateMemoryOnly] without a process restart. Slot flows reload lazily from the
+     * same SharedPreferences on next use, so nothing real is lost. No-op before [init].
+     */
+    @Synchronized
+    fun reloadFromDisk() {
+        val p = prefs ?: return
+        slots.clear()
+        activeSlot = p.getString(KEY_ACTIVE, PRIMARY)?.takeIf { it == PRIMARY || p.contains(keyOf(it)) } ?: PRIMARY
+        _state.value = slotFlow(activeSlot).value
+        _revision.value = _revision.value + 1
+    }
+
+    /**
+     * Called by the keyboard and the limit guard. Repeats within 10 minutes are merged
+     * ([SignalDedup]).
+     *
+     * 4.0.8: [dedupKey] is a content-derived key (the keyboard passes the classified text's
+     * hash): a keyed signal merges only into a recent same-category signal with the SAME key, so
+     * a different risky text is a new signal while the same text re-submitted still merges. The
+     * key lives only in the process-local [signalKeys] map — never in [SafetySignal], never
+     * persisted, never synced; the parent still sees category + time + severity only.
+     */
+    fun recordSignal(
+        category: SignalCategory,
+        severity: Severity,
+        now: Long = System.currentTimeMillis(),
+        dedupKey: Int = 0
+    ) = update { s ->
+        val recent = s.signals.firstOrNull {
+            it.category == category && now - it.atMillis < SignalDedup.DEDUP_MS
+        }
+        val merge = recent != null && SignalDedup.merges(
+            recent.atMillis, now, signalKeys[category] ?: 0, dedupKey
+        )
+        val signals = if (merge) {
             if (severity > recent.severity) s.signals.map { if (it === recent) it.copy(severity = severity) else it }
             else s.signals
         } else {
             (listOf(SafetySignal(category, severity, now)) + s.signals).take(MAX_SIGNALS)
         }
+        if (!merge) signalKeys[category] = dedupKey
         s.copy(signals = signals)
     }
 
@@ -444,6 +502,30 @@ object FamilyStore {
                 put(JSONObject().put("id", it.id).put("k", it.kind.name).put("t", it.atMillis).apply { it.place?.let { p -> put("p", p) } })
             }
         })
+        // 4.1.0 dispatcher demo: the chat (last 200) and the newest status per incident.
+        put("dispatcherChat", JSONArray().apply {
+            s.dispatcherChat.takeLast(200).forEach { m ->
+                put(JSONObject().put("id", m.id).put("inc", m.incidentId).put("snd", m.senderId).put("n", m.senderName)
+                    .put("r", m.senderRole.name).put("m", m.message).put("t", m.atMillis))
+            }
+        })
+        put("dispatcherStatuses", JSONArray().apply {
+            s.dispatcherStatuses.values.sortedByDescending { it.atMillis }.take(50).forEach { u ->
+                put(JSONObject().put("inc", u.incidentId).put("s", u.status.name).put("t", u.atMillis).apply {
+                    u.message?.let { put("m", it) }
+                    u.estimatedArrivalMin?.let { put("eta", it) }
+                })
+            }
+        })
+        // §11b: the child's quiet dispatcher requests (id, device, times, an optional position).
+        put("dispatcherRequests", JSONArray().apply {
+            s.dispatcherRequests.forEach { r ->
+                put(JSONObject().put("id", r.id).put("by", r.createdBy).put("at", r.createdAt).apply {
+                    r.closedAt?.let { put("closed", it) }
+                    if (r.lat != null && r.lon != null) { put("lat", r.lat); put("lon", r.lon) }
+                })
+            }
+        })
         // 4.0: SOS 2.0 shared incidents.
         put("sosIncidents", JSONArray().apply {
             s.sosIncidents.forEach { st ->
@@ -615,6 +697,35 @@ object FamilyStore {
                 ProtectionPauseBackup(
                     com.childsafety.engine.sync.FamilyActions.parseLimits(limits),
                     if (backup.has("limitsRevision")) backup.optLong("limitsRevision") else null
+                )
+            },
+            dispatcherChat = o.optJSONArray("dispatcherChat").objects().mapNotNull { m ->
+                val role = com.childsafety.engine.family.DispatcherSenderRole.entries.firstOrNull { it.name == m.optString("r") }
+                val id = m.optString("id")
+                val inc = m.optString("inc")
+                if (role == null || id.isBlank() || !SosIncident.isValidId(inc)) return@mapNotNull null
+                com.childsafety.engine.family.DispatcherChatMessage(
+                    id, inc, m.optString("snd"), m.optString("n"), role, m.optString("m"), m.optLong("t")
+                )
+            },
+            dispatcherStatuses = o.optJSONArray("dispatcherStatuses").objects().mapNotNull { u ->
+                val st = com.childsafety.engine.family.DispatcherStatus.entries.firstOrNull { it.name == u.optString("s") }
+                val inc = u.optString("inc")
+                if (st == null || !SosIncident.isValidId(inc)) return@mapNotNull null
+                inc to com.childsafety.engine.family.DispatcherStatusUpdate(
+                    inc, st, u.optString("m").ifBlank { null },
+                    if (u.has("eta")) u.optInt("eta") else null, u.optLong("t")
+                )
+            }.toMap(),
+            dispatcherRequests = o.optJSONArray("dispatcherRequests").objects().mapNotNull { r ->
+                val id = r.optString("id")
+                if (!SosIncident.isValidId(id) || r.optString("by").isBlank()) return@mapNotNull null
+                val lat = r.optDouble("lat", Double.NaN)
+                val lon = r.optDouble("lon", Double.NaN)
+                com.childsafety.engine.family.DispatcherRequest(
+                    id, r.optString("by"), r.optLong("at"),
+                    closedAt = r.optLong("closed").takeIf { it > 0 },
+                    lat = lat.takeIf { it.isFinite() }, lon = lon.takeIf { it.isFinite() }
                 )
             },
             // 4.0: a file from an older build has no SOS incidents, which is what it meant.

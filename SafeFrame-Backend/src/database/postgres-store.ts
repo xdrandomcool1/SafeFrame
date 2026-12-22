@@ -1,8 +1,34 @@
-import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as s from './database-tables.js';
-import type { BackupRow, DeviceRow, MemberRow, MessageRow, PairingRow, PinLockRow, Store } from './store-interface.js';
+import {
+  anonymizedSenderFor,
+  isValidFamilyId,
+  type BackupRow,
+  type DispatcherBridgeFamilyRow,
+  type DispatcherBridgeIdentityRow,
+  type DispatcherBridgeInviteRow,
+  type DeviceRow,
+  type DispatchedUnitRow,
+  type DispatcherChatRow,
+  type DispatcherIncidentRow,
+  type DispatcherIncidentStatus,
+  type FamilyDataExport,
+  type MemberRow,
+  type MessageRow,
+  type PairingRow,
+  type PinLockRow,
+  type Store,
+  type WitnessReportRow,
+} from './store-interface.js';
+
+function assertValidFamilyId(familyId: string): void {
+  if (!isValidFamilyId(familyId)) throw new Error('invalid familyId');
+}
+
+/** 1.19.2: device rows with no family membership are purged after this much time (90 days). */
+export const DEVICE_PURGE_AFTER_MS = 90 * 24 * 3600_000;
 
 export class PgStore implements Store {
   private readonly client: postgres.Sql;
@@ -32,6 +58,32 @@ export class PgStore implements Store {
     });
   }
 
+  async anonymizeDeviceMessages(deviceId: string) {
+    const rows = await this.db
+      .update(s.messages)
+      .set({ sender: anonymizedSenderFor(deviceId), envelope: '' })
+      .where(eq(s.messages.sender, deviceId))
+      .returning({ cursor: s.messages.cursor });
+    return rows.length;
+  }
+
+  async exportFamilyData(familyId: string): Promise<FamilyDataExport | null> {
+    if (!isValidFamilyId(familyId)) return null;
+    const [family] = await this.db.select().from(s.families).where(eq(s.families.id, familyId));
+    const members = (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
+    const messages = (await this.db
+      .select()
+      .from(s.messages)
+      .where(eq(s.messages.familyId, familyId))
+      .orderBy(asc(s.messages.cursor))) as MessageRow[];
+    const backups = (await this.db
+      .select()
+      .from(s.accountBackups)
+      .where(eq(s.accountBackups.familyId, familyId))) as BackupRow[];
+    if (!family && members.length === 0 && messages.length === 0 && backups.length === 0) return null;
+    return { family: family ?? null, members, messages, backups };
+  }
+
   async useNonce(deviceId: string, nonce: string, expiresAt: number) {
     const rows = await this.db
       .insert(s.nonces)
@@ -42,10 +94,18 @@ export class PgStore implements Store {
   }
 
   async createFamily(id: string, now: number) {
+    assertValidFamilyId(id);
     await this.db.insert(s.families).values({ id, createdAt: now });
   }
   async familyOf(deviceId: string) {
-    const [row] = await this.db.select({ f: s.members.familyId }).from(s.members).where(eq(s.members.deviceId, deviceId));
+    // 1.19.2: ORDER BY joinedAt so two families return the same one every time (the oldest
+    // membership, matching familiesOf and the MemoryStore). Without it Postgres picks arbitrarily.
+    const [row] = await this.db
+      .select({ f: s.members.familyId })
+      .from(s.members)
+      .where(eq(s.members.deviceId, deviceId))
+      .orderBy(asc(s.members.joinedAt))
+      .limit(1);
     return row?.f ?? null;
   }
   async familiesOf(deviceId: string) {
@@ -56,22 +116,32 @@ export class PgStore implements Store {
       .orderBy(asc(s.members.joinedAt));
   }
   async members(familyId: string) {
+    if (!isValidFamilyId(familyId)) return [];
     return (await this.db.select().from(s.members).where(eq(s.members.familyId, familyId))) as MemberRow[];
   }
   async addMember(row: MemberRow) {
+    assertValidFamilyId(row.familyId);
     await this.db.insert(s.members).values(row).onConflictDoNothing();
   }
   async removeMember(familyId: string, deviceId: string) {
+    // An id that cannot exist has nothing to remove: an idempotent no-op, never an error.
+    if (!isValidFamilyId(familyId)) return;
     await this.db.transaction(async (tx) => {
       await tx.delete(s.members).where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
       await deleteFamilyIfEmpty(tx, familyId);
     });
   }
   async setAckCursor(familyId: string, deviceId: string, cursor: number) {
+    assertValidFamilyId(familyId);
     await this.db
       .update(s.members)
       .set({ ackCursor: sql`GREATEST(${s.members.ackCursor}, ${cursor})` })
       .where(and(eq(s.members.familyId, familyId), eq(s.members.deviceId, deviceId)));
+  }
+  async maxCursor(familyId: string) {
+    // max() maps through the column's own decoder (bigint mode number), so this is a number.
+    const [row] = await this.db.select({ m: max(s.messages.cursor) }).from(s.messages).where(eq(s.messages.familyId, familyId));
+    return row?.m ?? 0;
   }
 
   async insertPairing(row: PairingRow) {
@@ -83,6 +153,15 @@ export class PgStore implements Store {
   }
   async updatePairing(sid: string, patch: Partial<PairingRow>) {
     await this.db.update(s.pairings).set(patch).where(eq(s.pairings.sid, sid));
+  }
+  async claimPairing(sid: string, patch: Partial<PairingRow>) {
+    // The status guard lives in the UPDATE itself: two parallel claims cannot both match.
+    const rows = await this.db
+      .update(s.pairings)
+      .set(patch)
+      .where(and(eq(s.pairings.sid, sid), eq(s.pairings.status, 'open')))
+      .returning({ sid: s.pairings.sid });
+    return rows.length === 1;
   }
   async deletePairing(sid: string) {
     await this.db.delete(s.pairings).where(eq(s.pairings.sid, sid));
@@ -103,10 +182,17 @@ export class PgStore implements Store {
   }
 
   async insertMessage(row: Omit<MessageRow, 'cursor'>) {
-    const rows = await this.db.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
-    return rows[0]?.cursor ?? null;
+    assertValidFamilyId(row.familyId);
+    // The cursor is drawn at INSERT but visible only at COMMIT. Without the per-family lock a later
+    // cursor could commit first, and a reader that acked it would never see the earlier message.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${row.familyId}))`);
+      const rows = await tx.insert(s.messages).values(row).onConflictDoNothing().returning({ cursor: s.messages.cursor });
+      return rows[0]?.cursor ?? null;
+    });
   }
   async messagesSince(familyId: string, excludeSender: string, since: number, limit: number) {
+    if (!isValidFamilyId(familyId)) return [];
     return (await this.db
       .select()
       .from(s.messages)
@@ -133,6 +219,7 @@ export class PgStore implements Store {
     return rows.map((r) => r.deviceId);
   }
   async putBackup(row: BackupRow) {
+    assertValidFamilyId(row.familyId);
     await this.db
       .insert(s.accountBackups)
       .values(row)
@@ -145,6 +232,8 @@ export class PgStore implements Store {
     return (await this.db.select().from(s.accountBackups).where(eq(s.accountBackups.accountId, accountId))) as BackupRow[];
   }
   async deleteBackup(accountId: string, familyId: string) {
+    // Unguarded route input (DELETE /accounts/backups/:familyId): a malformed id deletes nothing.
+    if (!isValidFamilyId(familyId)) return;
     await this.db
       .delete(s.accountBackups)
       .where(and(eq(s.accountBackups.accountId, accountId), eq(s.accountBackups.familyId, familyId)));
@@ -163,7 +252,15 @@ export class PgStore implements Store {
            SELECT 1 FROM members r
            WHERE r.family_id = m.family_id AND r.device_id <> m.sender AND r.ack_cursor < m.cursor)
       RETURNING m.cursor`);
-    return { pairings: p.length, nonces: n.length, messages: m.length };
+    // 1.19.2: device rows used to live forever. A device that is in no family cannot sync
+    // anything, so one older than the inactivity window is dead weight (a phone that registered
+    // but never paired, or whose family was removed). Devices with memberships are never touched.
+    const d = await this.db.execute<{ id: string }>(sql`
+      DELETE FROM devices d
+      WHERE d.created_at <= ${now - DEVICE_PURGE_AFTER_MS}
+        AND NOT EXISTS (SELECT 1 FROM members m WHERE m.device_id = d.id)
+      RETURNING d.id`);
+    return { pairings: p.length, nonces: n.length, messages: m.length, devices: d.length };
   }
 
   async ping() {
@@ -171,6 +268,141 @@ export class PgStore implements Store {
   }
   async close() {
     await this.client.end({ timeout: 5 });
+  }
+
+  // --- Dispatcher system (demo) ---
+
+  async insertDispatcherIncident(row: DispatcherIncidentRow) {
+    await this.db.insert(s.dispatcherIncidents).values(row).onConflictDoNothing();
+  }
+  async getDispatcherIncident(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherIncidents).where(eq(s.dispatcherIncidents.id, id));
+    return (row as DispatcherIncidentRow | undefined) ?? null;
+  }
+  async listDispatcherIncidents(status?: DispatcherIncidentStatus) {
+    const q = this.db.select().from(s.dispatcherIncidents).orderBy(asc(s.dispatcherIncidents.createdAt));
+    if (status) return (await q.where(eq(s.dispatcherIncidents.status, status))) as DispatcherIncidentRow[];
+    return (await q) as DispatcherIncidentRow[];
+  }
+  async updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>) {
+    await this.db.update(s.dispatcherIncidents).set(patch).where(eq(s.dispatcherIncidents.id, id));
+  }
+
+  async insertWitnessReport(row: WitnessReportRow) {
+    await this.db.insert(s.witnessReports).values(row).onConflictDoNothing();
+  }
+  async getWitnessReport(id: string) {
+    const [row] = await this.db.select().from(s.witnessReports).where(eq(s.witnessReports.id, id));
+    return (row as WitnessReportRow | undefined) ?? null;
+  }
+  async listWitnessReports(incidentId?: string) {
+    const q = this.db.select().from(s.witnessReports).orderBy(asc(s.witnessReports.createdAt));
+    if (incidentId) return (await q.where(eq(s.witnessReports.incidentId, incidentId))) as WitnessReportRow[];
+    return (await q) as WitnessReportRow[];
+  }
+  async deleteWitnessReports(ids: string[]) {
+    if (ids.length === 0) return;
+    await this.db.delete(s.witnessReports).where(inArray(s.witnessReports.id, ids)); // cascades chat
+  }
+
+  async insertDispatcherChat(row: DispatcherChatRow) {
+    await this.db.insert(s.dispatcherChat).values(row).onConflictDoNothing();
+  }
+  async listDispatcherChat(incidentId: string) {
+    return (await this.db
+      .select()
+      .from(s.dispatcherChat)
+      .where(eq(s.dispatcherChat.incidentId, incidentId))
+      .orderBy(asc(s.dispatcherChat.createdAt))) as DispatcherChatRow[];
+  }
+  async listWitnessChat(reportId: string) {
+    return (await this.db
+      .select()
+      .from(s.dispatcherChat)
+      .where(eq(s.dispatcherChat.reportId, reportId))
+      .orderBy(asc(s.dispatcherChat.createdAt))) as DispatcherChatRow[];
+  }
+
+  async insertDispatchedUnit(row: DispatchedUnitRow) {
+    await this.db.insert(s.dispatchedUnits).values(row).onConflictDoNothing();
+  }
+  async getDispatchedUnit(id: string) {
+    const [row] = await this.db.select().from(s.dispatchedUnits).where(eq(s.dispatchedUnits.id, id));
+    return (row as DispatchedUnitRow | undefined) ?? null;
+  }
+  async listDispatchedUnits(incidentId?: string) {
+    const q = this.db.select().from(s.dispatchedUnits).orderBy(asc(s.dispatchedUnits.createdAt));
+    if (incidentId) return (await q.where(eq(s.dispatchedUnits.incidentId, incidentId))) as DispatchedUnitRow[];
+    return (await q) as DispatchedUnitRow[];
+  }
+  async listActiveDispatchedUnits() {
+    return (await this.db
+      .select()
+      .from(s.dispatchedUnits)
+      .where(ne(s.dispatchedUnits.status, 'returned'))
+      .orderBy(asc(s.dispatchedUnits.createdAt))) as DispatchedUnitRow[];
+  }
+  async updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>) {
+    await this.db.update(s.dispatchedUnits).set(patch).where(eq(s.dispatchedUnits.id, id));
+  }
+
+  // --- Dispatcher bridge (demo) — ADD-ONLY block ---
+
+  async getDispatcherBridgeIdentity(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeIdentity).where(eq(s.dispatcherBridgeIdentity.id, id));
+    return (row as DispatcherBridgeIdentityRow | undefined) ?? null;
+  }
+  async initDispatcherBridgeIdentity(row: DispatcherBridgeIdentityRow) {
+    await this.db.insert(s.dispatcherBridgeIdentity).values(row).onConflictDoNothing();
+    const stored = await this.getDispatcherBridgeIdentity(row.id);
+    if (!stored) throw new Error('dispatcher bridge identity insert failed');
+    return stored;
+  }
+  async insertDispatcherBridgeInvite(row: DispatcherBridgeInviteRow) {
+    await this.db.insert(s.dispatcherBridgeInvites).values(row);
+  }
+  async getDispatcherBridgeInvite(id: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeInvites).where(eq(s.dispatcherBridgeInvites.id, id));
+    return (row as DispatcherBridgeInviteRow | undefined) ?? null;
+  }
+  async useDispatcherBridgeInvite(id: string, now: number) {
+    const rows = await this.db
+      .update(s.dispatcherBridgeInvites)
+      .set({ usedAt: now })
+      .where(and(eq(s.dispatcherBridgeInvites.id, id), isNull(s.dispatcherBridgeInvites.usedAt), gt(s.dispatcherBridgeInvites.expiresAt, now)))
+      .returning({ id: s.dispatcherBridgeInvites.id });
+    return rows.length === 1;
+  }
+  async deleteExpiredDispatcherBridgeInvites(before: number) {
+    const rows = await this.db
+      .delete(s.dispatcherBridgeInvites)
+      .where(lt(s.dispatcherBridgeInvites.expiresAt, before))
+      .returning({ id: s.dispatcherBridgeInvites.id });
+    return rows.length;
+  }
+  async upsertDispatcherBridgeFamily(row: DispatcherBridgeFamilyRow) {
+    const { childName, parentDeviceId, sealedFamilyKey, cursor, joinedAt, lastSeenAt, state } = row;
+    await this.db
+      .insert(s.dispatcherBridgeFamilies)
+      .values(row)
+      .onConflictDoUpdate({
+        target: s.dispatcherBridgeFamilies.familyId,
+        set: { childName, parentDeviceId, sealedFamilyKey, cursor, joinedAt, lastSeenAt, state },
+      });
+  }
+  async getDispatcherBridgeFamily(familyId: string) {
+    const [row] = await this.db.select().from(s.dispatcherBridgeFamilies).where(eq(s.dispatcherBridgeFamilies.familyId, familyId));
+    return (row as DispatcherBridgeFamilyRow | undefined) ?? null;
+  }
+  async listDispatcherBridgeFamilies() {
+    return (await this.db
+      .select()
+      .from(s.dispatcherBridgeFamilies)
+      .orderBy(asc(s.dispatcherBridgeFamilies.joinedAt))) as DispatcherBridgeFamilyRow[];
+  }
+  async updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>) {
+    if (Object.keys(patch).length === 0) return;
+    await this.db.update(s.dispatcherBridgeFamilies).set(patch).where(eq(s.dispatcherBridgeFamilies.familyId, familyId));
   }
 }
 

@@ -140,7 +140,11 @@
       "sos_primary_accept": "CHILD_TO_PARENT",
       "sos_location": "PARENT_TO_CHILD",
       "sos_chat": "BOTH",
-      "sos_resolve": "CHILD_TO_PARENT"
+      "sos_resolve": "CHILD_TO_PARENT",
+      "dispatcher_chat": "BOTH",
+      "dispatcher_status": "BOTH",
+      "witness_report_alert": "BOTH",
+      "dispatcher_request": "CHILD_TO_PARENT"
     },
     "typeCases": [
       { "type": "time_request", "expectClass": "KNOWN" },
@@ -183,7 +187,15 @@
       { "type": "sos_chat", "receiverRole": "PARENT", "expect": "APPLY" },
       { "type": "sos_chat", "receiverRole": "CHILD", "expect": "APPLY" },
       { "type": "sos_primary_accept", "receiverRole": "PARENT", "expect": "APPLY" },
-      { "type": "sos_primary_accept", "receiverRole": "CHILD", "expect": "IGNORE_WRONG_DIRECTION" }
+      { "type": "sos_primary_accept", "receiverRole": "CHILD", "expect": "IGNORE_WRONG_DIRECTION" },
+      { "type": "dispatcher_chat", "receiverRole": "PARENT", "expect": "APPLY" },
+      { "type": "dispatcher_chat", "receiverRole": "CHILD", "expect": "APPLY" },
+      { "type": "dispatcher_status", "receiverRole": "PARENT", "expect": "APPLY" },
+      { "type": "dispatcher_status", "receiverRole": "CHILD", "expect": "APPLY" },
+      { "type": "witness_report_alert", "receiverRole": "PARENT", "expect": "APPLY" },
+      { "type": "witness_report_alert", "receiverRole": "CHILD", "expect": "APPLY" },
+      { "type": "dispatcher_request", "receiverRole": "PARENT", "expect": "APPLY" },
+      { "type": "dispatcher_request", "receiverRole": "CHILD", "expect": "IGNORE_WRONG_DIRECTION" }
     ],
     "bodyCases": [
       { "type": "time_answer", "body": { "requestId": 7, "approved": true, "grantedMinutes": 15 }, "expectViolations": [] },
@@ -216,7 +228,21 @@
       { "type": "sos_chat", "body": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "kind": "QUICK_REPLY", "text": "ON_MY_WAY", "atMillis": 1766000000000 }, "expectViolations": [] },
       { "type": "sos_chat", "body": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "kind": "QUICK_REPLY", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:text"] },
       { "type": "sos_resolve", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "resolvedAt": 1766000000000 }, "expectViolations": [] },
-      { "type": "sos_resolve", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890" }, "expectViolations": ["MISSING_FIELD:resolvedAt"] }
+      { "type": "sos_resolve", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890" }, "expectViolations": ["MISSING_FIELD:resolvedAt"] },
+      { "type": "dispatcher_chat", "body": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "message": "Hello", "senderName": "Dispatch", "senderRole": "DISPATCHER", "atMillis": 1766000000000 }, "expectViolations": [] },
+      { "type": "dispatcher_chat", "body": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "message": "Hello", "senderName": "Dispatch", "senderRole": "DISPATCHER" }, "expectViolations": ["MISSING_FIELD:atMillis"] },
+      { "type": "dispatcher_chat", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "message": "Hello", "senderName": "Dispatch", "senderRole": "DISPATCHER", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:id"] },
+      { "type": "dispatcher_chat", "body": { "id": "m1", "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "senderName": "Dispatch", "senderRole": "DISPATCHER", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:message"] },
+      { "type": "dispatcher_status", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "status": "units_dispatched", "atMillis": 1766000000000 }, "expectViolations": [] },
+      { "type": "dispatcher_status", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "status": "units_dispatched", "message": "2 units on the way", "estimatedArrivalMin": 8, "atMillis": 1766000000000 }, "expectViolations": [] },
+      { "type": "dispatcher_status", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:status"] },
+      { "type": "dispatcher_status", "body": { "status": "received", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:incidentId"] },
+      { "type": "witness_report_alert", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "reportId": "r1", "hasPhoto": true, "atMillis": 1766000000000 }, "expectViolations": [] },
+      { "type": "witness_report_alert", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "reportId": "r1", "hasPhoto": true, "description": "Seeing something", "lat": 47.5, "lon": 19.0, "atMillis": 1766000000000 }, "expectViolations": [] },
+      { "type": "witness_report_alert", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "reportId": "r1", "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:hasPhoto"] },
+      { "type": "witness_report_alert", "body": { "incidentId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "hasPhoto": false, "atMillis": 1 }, "expectViolations": ["MISSING_FIELD:reportId"] },
+      { "type": "dispatcher_request", "body": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "active": true, "at": 1766000000000, "lat": 47.5, "lon": 19.0 }, "expectViolations": [] },
+      { "type": "dispatcher_request", "body": { "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901", "at": 1766000000000 }, "expectViolations": ["MISSING_FIELD:active"] }
     ],
     "diagnosticCodes": {
       "INVALID_TYPE": 2001,

@@ -17,10 +17,21 @@ import type { ReleaseSource } from '../releases/app-update-releases.js';
 import type { RemoteConfigSource } from '../releases/remote-config.js';
 import { FailedLoginLimiter, hostOf, SessionSigner, telemetryView, visitorScheme } from '../telemetry/telemetry-dashboard-api.js';
 import { buildStatusDocument, noReleasePage, statusPage } from './relay-health-status.js';
+import { countByType, createPoiLoader, filterPois, parseBbox, parsePoiType } from './poi-service.js';
 import { detectionBatchSchema, summaryCsv, summaryJson, summaryText, type DetectionLog } from '../telemetry/detection-log-storage.js';
-import type { DeviceRow, Role, Store } from '../database/store-interface.js';
+import type {
+  DeviceRow,
+  DispatcherIncidentStatus,
+  Role,
+  Store,
+} from '../database/store-interface.js';
+import { createDemoIncident } from '../dispatcher/simulated-units.js';
+import { WitnessPhotos, WitnessStorageFullError } from '../dispatcher/witness-photos.js';
+import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
+import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
+import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 
-export const VERSION = '1.19.1';
+export const VERSION = '1.21.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -38,12 +49,22 @@ export const LIMITS = {
   fetchLimit: 200,
   /** 1.7.0: an envelope stamped further ahead than this is refused (a phone's clock gone wild). */
   envelopeFutureMs: 24 * 3600_000,
+  /**
+   * 1.19.2: an envelope stamped further in the past than this is refused too (a clock stuck in
+   * 1970, an ancient replay). Aligned with messageTtlMs on purpose (owner decision): the relay
+   * keeps a message exactly this long, so anything younger than its own retention must be
+   * accepted — and the bound must tolerate the phones' outbox, where an envelope is sealed when
+   * it is queued and a phone that was offline for days sends an old ts on purpose.
+   */
+  envelopePastMs: 7 * 24 * 3600_000,
   /** 1.7.0: per device per minute on the pairing endpoints (code guessing is also capped per session). */
   pairingPerMinute: 20,
   /** 1.8.0: the detection upload has its own budget, so one broken phone cannot starve the rest. */
   detectionsPerMinute: 12,
   /** 1.8.0: below this much free space in the releases directory a publish would fail. */
   minFreeBytes: 64 * 1024 * 1024,
+  /** All witness photos together; above it the public upload answers 507 until old ones are purged. */
+  witnessPhotosMaxBytes: 1024 * 1024 * 1024,
   /** 1.9.0: the largest APK the website accepts (the universal build is ~155 MB). */
   uploadBytes: 300 * 1024 * 1024,
   /** 1.11.0: wrong family PINs per pairing session before it is deleted (docs/PAIRING_PROTOCOL.md §3a). */
@@ -56,6 +77,14 @@ export const LIMITS = {
   pinLockoutMaxMs: 24 * 3600_000,
   /** 1.14.0: families (= children) one parent device may be in (docs/PAIRING_PROTOCOL.md §3). */
   familiesPerParent: 8,
+  /** 1.19.2: anonymous device registrations per IP per minute (a keypair is free, an IP is not). */
+  deviceRegistrationsPerMinute: 10,
+  /**
+   * 1.19.2: the pre-auth per-IP safety net per minute. It runs before authentication, so it can
+   * only key by IP; it sits far above one device's quota so phones sharing one router or carrier
+   * IP (CGNAT) never merge their budgets. The per-device quota is enforced after auth in auth().
+   */
+  ipFloodPerMinute: 5000,
 };
 
 /** 1.11.0: how long the n-th exhausted session (1-based) locks the child device out. */
@@ -107,6 +136,18 @@ export function requestIdFrom(header: unknown): string {
 }
 
 /**
+ * 1.19.2: the Content-Security-Policy of the /admin pages (the telemetry and demo pages have had
+ * one since 1.12.0/1.17.0). The inline script of web/admin.html is pinned by its SHA-256 —
+ * test/relay-1.19.2.test.ts recomputes the hash from the file, so editing the script fails the
+ * test until the hash here is updated. Style attributes need 'unsafe-inline' (hashes do not cover
+ * them); scripts get no 'unsafe-inline' at all. connect-src 'self' is the fetch/XHR upload.
+ */
+const ADMIN_CSP =
+  "default-src 'none'; script-src 'sha256-p79bBInS7+gWvx1FVqTyDLvRAIXgYMOHitREXqbH4QM='; " +
+  "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
+  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
  * `/admin` on a relay without SAFEFRAME_ADMIN_TOKEN. A page, not a JSON error: whoever followed the
  * link is a person, and the reason is a configuration choice, not a fault.
  */
@@ -133,9 +174,17 @@ export interface AppDeps {
   push: PushSender;
   now?: () => number;
   logger?: boolean;
+  /**
+   * 1.19.2: trusted proxies for the client IP. Default `false`: X-Forwarded-For is never followed,
+   * so `req.ip` is the socket address. Never `true` — that takes the leftmost X-Forwarded-For
+   * entry, which the client forges (refused in server-config too). The pre-auth limiters key by
+   * cf-connecting-ip else req.ip (clientKey), so the tunnel deployment needs no proxy trust.
+   */
   trustProxy?: boolean;
-  /** Per-device/IP requests per minute. */
+  /** Per-device requests per minute, counted only after authentication (1.19.2). */
   rateLimitPerMinute?: number;
+  /** 1.19.2: `POST /devices` per client per minute (LIMITS.deviceRegistrationsPerMinute when unset). */
+  deviceRegistrationsPerMinute?: number;
   /** 1.8.0: `POST /debug/detections` per device per minute (its own budget, 12 when unset). */
   detectionsRatePerMinute?: number;
   /** Verifies Google ID tokens; absent = sign-in is off (`/accounts/*` answer 404). */
@@ -151,6 +200,14 @@ export interface AppDeps {
    * upload endpoints answer 404 and the site has no admin page.
    */
   adminToken?: string;
+  /**
+   * 1.19.2: the operator token for the host-only ops endpoints (`/health/deep`, `/metrics`,
+   * `/debug/detections/summary`). They used to check only the absence of a cf-connecting-ip
+   * header, which is not authentication: with the origin reachable directly they were public.
+   * Sent as `Authorization: Bearer …` (SF_OPERATOR_TOKEN). Absent = the endpoints answer 404
+   * (fail closed).
+   */
+  operatorToken?: string;
   /** 1.9.0: an explicit directory for the site's static files (tests); default `web/`. */
   webDir?: string;
   /**
@@ -171,6 +228,33 @@ export interface AppDeps {
    * on every request. Unset (and no admin token) = the page is disabled.
    */
   telemetryPassword?: string;
+  /**
+  /**
+   * Dispatcher demo: the token that unlocks /api/dispatcher/*. The dispatcher logs in with it once;
+   * the relay answers with a signed, HttpOnly session cookie (8 h). Unset = the dispatcher API
+   * answers 404.
+   */
+  dispatcherToken?: string;
+  /** Dispatcher demo: directory for witness report photos; default `data/witness-photos/`. */
+  witnessPhotosDir?: string;
+  /** Total size cap of that directory in bytes; default LIMITS.witnessPhotosMaxBytes. */
+  witnessPhotosMaxBytes?: number;
+  /**
+   * Dispatcher demo: the GeoJSON file GET /api/pois serves (default `data/hu-pois.geojson`, fetched
+   * from OpenStreetMap by scripts/fetch-hu-pois.ts). Absent file = the route answers 404.
+   * Overridable so tests can point at a fixture.
+   */
+  poiDataFile?: string;
+  /**
+   * Dispatcher demo: told about dashboard actions (chat, dispatch, resolve, witness report) so
+   * the encrypted bridge can tell the families that invited the dispatcher (src/dispatcher/store-port.ts).
+   */
+  dispatcherHooks?: DispatcherDashboardHooks;
+  /**
+   * Dispatcher demo: the encrypted family bridge (docs/DISPATCHER_BRIDGE.md). Given (even null),
+   * the /api/dispatcher/bridge/* routes are registered; null = they answer 404 bridge_disabled.
+   */
+  dispatcherBridge?: DispatcherBridge | null;
 }
 
 /**
@@ -209,6 +293,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** 1.7.0: counts what the TTL purge removed (safeframe_purged_total). */
     recordPurge(result: Record<string, number>): void;
+    /** Deletes witness reports created before `before`, with their chat and photo files. */
+    purgeWitnessReports(before: number): Promise<number>;
   }
 }
 
@@ -219,11 +305,15 @@ const envelopeSchema = z
   .object({
     v: z.literal(1),
     id: z.string().uuid(),
-    familyId: z.string().min(1).max(64),
+    familyId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'family id: 1-64 URL-safe characters'),
     sender: z.string().length(22),
     ts: z.number().int().nonnegative(),
     nonce: z.string().regex(/^[A-Za-z0-9_-]{16}$/, '12-byte nonce'),
-    ct: z.string().regex(/^[A-Za-z0-9_-]+$/),
+    // 1.19.2: an explicit length bound on the ciphertext, at the envelope cap. It cannot reject a
+    // body the raw-byte cap below already accepts (ct is part of that body, minus the JSON
+    // overhead); it is schema-level defense in depth, and the raw check runs first so an over-cap
+    // body always gets the 413 + limit answer, never a 400 from here.
+    ct: z.string().regex(/^[A-Za-z0-9_-]+$/).max(LIMITS.envelopeBytes),
   })
   .strict();
 
@@ -258,7 +348,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const startedAt = now();
   const app = Fastify({
     bodyLimit: LIMITS.bodyBytes,
-    trustProxy: deps.trustProxy ?? true,
+    // 1.19.2: never `true` — with it Fastify takes the leftmost X-Forwarded-For entry, the one the
+    // client forges. The default false ignores X-Forwarded-For entirely (req.ip = socket address);
+    // the limiters key by cf-connecting-ip else req.ip (clientKey).
+    trustProxy: deps.trustProxy ?? false,
     // 1.7.0: one id per request, echoed back, so a phone's error can be found in the log.
     genReqId: (req) => requestIdFrom(req.headers['x-request-id']),
     // Structured logs without bodies, headers or push tokens.
@@ -366,19 +459,35 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // 1.9.0: release uploads (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website"). Attached only when the
   // operator token is configured, so nothing changes on a relay that does not publish this way.
-  if (deps.adminToken) {
+  // Dispatcher demo: also attached when the dispatcher token is set, for witness photo uploads.
+  if (deps.adminToken || deps.dispatcherToken) {
     await app.register(multipart, {
-      limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 4, parts: 6 },
+      limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 8, parts: 10 },
     });
   }
 
+  /**
+   * Who a request belongs to for the pre-auth limiters and the failed-login counters: the address
+   * Cloudflare saw (`cf-connecting-ip`, which the tunnel overwrites on every proxied request, so
+   * a visitor cannot set it through Cloudflare), else `req.ip`. With the default `trustProxy:
+   * false` that is the socket address; `req.ip` only follows X-Forwarded-For when the operator
+   * configured trusted proxies — never with `trustProxy: true`, which takes the leftmost,
+   * client-forged entry (the 1.19.1 bypass). Route-level rate limits inherit this keyGenerator.
+   */
+  const clientKey = (req: FastifyRequest) => {
+    const cf = req.headers['cf-connecting-ip'];
+    return typeof cf === 'string' && cf ? `cf:${cf}` : `ip:${req.ip}`;
+  };
+
+  // 1.19.2: the global limiter is a per-client flood net only. It runs before authentication, so
+  // its key can never be the device — the old keyGenerator trusted the x-sf-device header, and
+  // anyone could rotate random 22-character ids for a fresh quota. The key is the address
+  // Cloudflare saw, else the socket's (clientKey below); the per-device quota is enforced after
+  // the signature verifies, in auth(), keyed by the authenticated device row.
   await app.register(rateLimit, {
-    max: deps.rateLimitPerMinute ?? 240,
+    max: Math.max(deps.rateLimitPerMinute ?? 240, LIMITS.ipFloodPerMinute),
     timeWindow: '1 minute',
-    keyGenerator: (req) => {
-      const device = req.headers['x-sf-device'];
-      return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
-    },
+    keyGenerator: (req) => clientKey(req),
   });
 
   // The website (relay 1.9.0): a static download page and the operator's upload page. Served from
@@ -418,20 +527,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return undefined;
   }
   /**
+   * The socket peer is the host itself (curl on the relay, an SSH tunnel). The socket address is
+   * used, never `req.ip`: with trustProxy on, `req.ip` comes from X-Forwarded-For, which a direct
+   * caller chooses for itself. The IPv4-mapped form (`::ffff:127.0.0.1`) counts too.
+   */
+  function isLocalRequest(req: FastifyRequest): boolean {
+    const addr = req.socket.remoteAddress ?? '';
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  }
+  /**
    * Where the page and its data may answer. Through Cloudflare: only on a telemetry hostname, and
    * only over HTTPS (the password must never cross the internet in clear text). On the host itself:
    * always, for checks with curl or an SSH tunnel.
+   * 1.19.2: fail closed. A request with no cf-connecting-ip header that does NOT come from the
+   * host itself is refused — before, omitting the header skipped the host allowlist and the HTTPS
+   * rule entirely, so a direct hit on the origin (Cloudflare bypassed, a wide firewall) could
+   * reach the password login over plain HTTP.
    */
   function telemetryGate(req: FastifyRequest): 'ok' | 'not_found' | 'https_required' {
-    if (!req.headers['cf-connecting-ip']) return 'ok';
+    if (!req.headers['cf-connecting-ip']) return isLocalRequest(req) ? 'ok' : 'not_found';
     if (!telemetryHosts.has(hostOf(req.headers.host))) return 'not_found';
     return visitorScheme(req.headers) === 'https' ? 'ok' : 'https_required';
   }
-  /** Who a failed login belongs to: the address Cloudflare saw, else the socket's (never X-Forwarded-For). */
-  const clientKey = (req: FastifyRequest) => {
-    const cf = req.headers['cf-connecting-ip'];
-    return typeof cf === 'string' && cf ? `cf:${cf}` : `ip:${req.socket.remoteAddress ?? 'unknown'}`;
-  };
   function telemetryHeaders(req: FastifyRequest, reply: FastifyReply) {
     reply.header('cache-control', 'no-store');
     reply.header('x-robots-tag', 'noindex, nofollow');
@@ -478,6 +595,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.sendFile('demo.html');
   });
   app.get('/admin', async (req, reply) => {
+    // 1.19.2: the admin pages carry a CSP like the telemetry and demo pages (ADMIN_CSP above).
+    reply.header('content-security-policy', ADMIN_CSP);
     // A relay without a token has no upload page: saying so is friendlier than a broken form.
     if (!deps.adminToken) return reply.code(404).type('text/html; charset=utf-8').send(adminDisabledPage());
     return reply.sendFile('admin.html');
@@ -504,8 +623,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         deviceId = (await auth(req)).id;
       } catch (e) {
         // A phone whose clock is off re-signs with the server time (RelayApi); anything else
-        // (unknown device, bad signature) is simply treated as unsigned.
-        if (e instanceof HttpError && e.code === 'stale') throw e;
+        // (unknown device, bad signature) is simply treated as unsigned. A 429 is a 429, though:
+        // it must reach the phone, not be swallowed into "unsigned".
+        if (e instanceof HttpError && (e.code === 'stale' || e.code === 'rate_limited')) throw e;
       }
     }
     const [release, version] = await Promise.all([deps.releases?.releaseFor(deviceId), deps.releases?.version()]);
@@ -636,6 +756,38 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     buildStatusDocument({ version: VERSION, startedAt, now, releases: deps.releases, downloads }),
   );
 
+  // --- dispatcher demo: public Hungarian emergency POIs (OpenStreetMap, ODbL 1.0) ---
+  // Real hospitals, police stations and ambulance stations, fetched by scripts/fetch-hu-pois.ts
+  // into data/hu-pois.geojson. Public data — no device signature, unlike the family routes (auth
+  // is opt-in per route in this relay, and this one deliberately never calls it). The document is
+  // cached in memory and re-read only when the file changes, so a map full of markers costs one
+  // stat per request. `metadata.counts` describes the whole file, `servedCounts` this response
+  // after the type/bbox filter.
+  const loadPois = createPoiLoader(
+    deps.poiDataFile ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'hu-pois.geojson'),
+  );
+  app.get<{ Querystring: { type?: string; bbox?: string } }>('/api/pois', async (req, reply) => {
+    // 1.20.0: part of the dispatcher demo; a relay without a dispatcher token has no map.
+    if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+    const type = parsePoiType(req.query.type);
+    if (type === null) throw new HttpError(400, 'invalid_type');
+    const bbox = parseBbox(req.query.bbox);
+    if (bbox === null) throw new HttpError(400, 'invalid_bbox');
+    const doc = await loadPois();
+    if (!doc) throw new HttpError(404, 'no_poi_data');
+    const features = filterPois(doc.features, { type, ...(bbox ? { bbox } : {}) });
+    const body = {
+      type: 'FeatureCollection',
+      metadata: {
+        ...(doc.metadata ?? {}),
+        filter: { type, bbox: bbox ?? null },
+        servedCounts: countByType(features),
+      },
+      features,
+    };
+    return sendCached(req, reply, body, 'public, max-age=300', etagOf(JSON.stringify(body)));
+  });
+
   // --- publishing from the website (relay 1.9.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website") ---
   // Everything under /admin needs the operator token. A missing token on the server disables the
   // whole area (404), so a relay that never sets one is not an exposed upload endpoint.
@@ -650,6 +802,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const given = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     // Constant-time even on a length mismatch: compare digests, never the raw strings.
     const ok = timingSafeEqual(sha256(given), sha256(deps.adminToken));
+    if (!ok) {
+      failedLogins.fail(key, now());
+      throw new HttpError(401, 'unauthorized');
+    }
+    failedLogins.succeed(key);
+  }
+
+  /**
+   * 1.19.2: the host-only ops endpoints (/health/deep, /metrics, /debug/detections/summary) used
+   * to trust only the absence of a cf-connecting-ip header — no authentication at all, so anyone
+   * who reached the origin directly (Cloudflare bypassed, a wide firewall) could read file paths,
+   * free disk space and the per-phone detection summary. They now need the operator token
+   * (SF_OPERATOR_TOKEN) as a Bearer credential, compared in constant time like the admin token;
+   * wrong tokens count against the same failed-login limiter. Unset = 404 (fail closed).
+   */
+  async function requireOperator(req: FastifyRequest) {
+    if (!deps.operatorToken) throw new HttpError(404, 'operator_disabled');
+    const key = clientKey(req);
+    const wait = failedLogins.blockedFor(key, now());
+    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+    const header = req.headers.authorization;
+    const given = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    // Constant-time even on a length mismatch: compare digests, never the raw strings.
+    const ok = timingSafeEqual(sha256(given), sha256(deps.operatorToken));
     if (!ok) {
       failedLogins.fail(key, now());
       throw new HttpError(401, 'unauthorized');
@@ -752,7 +928,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   );
 
-  app.get('/admin/releases', async (req) => {
+  app.get('/admin/releases', async (req, reply) => {
+    reply.header('content-security-policy', ADMIN_CSP);
     await requireAdmin(req);
     const dir = deps.releases?.dir;
     return { admin: true, current: dir ? await describeReleases(dir) : null };
@@ -766,6 +943,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       config: { rateLimit: { max: 6, timeWindow: '1 minute', groupId: 'admin' } },
     },
     async (req, reply) => {
+      reply.header('content-security-policy', ADMIN_CSP);
       await requireAdmin(req);
       const dir = deps.releases?.dir;
       if (!dir) throw new HttpError(404, 'no_release');
@@ -840,11 +1018,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return deviceId;
   }
 
+  /**
+   * 1.19.2: the per-device request quota, counted only after the signature verified. The key is
+   * the authenticated device row's id — never the x-sf-device header, which is read before auth
+   * and can be rotated for a fresh bucket (the bypass this fixes). A fixed one-minute window per
+   * device; the map is swept when it grows, so a flood of device ids cannot grow it without bound.
+   */
+  const deviceWindows = new Map<string, { start: number; count: number }>();
+  function checkDeviceQuota(deviceId: string) {
+    const max = deps.rateLimitPerMinute ?? 240;
+    const t = now();
+    let w = deviceWindows.get(deviceId);
+    if (!w || t - w.start >= 60_000) {
+      w = { start: t, count: 0 };
+      deviceWindows.set(deviceId, w);
+    }
+    w.count += 1;
+    if (w.count > max) throw new HttpError(429, 'rate_limited');
+    if (deviceWindows.size > 10_000) {
+      for (const [id, e] of deviceWindows) if (t - e.start >= 60_000) deviceWindows.delete(id);
+    }
+  }
+
   async function auth(req: FastifyRequest): Promise<DeviceRow> {
     const id = req.headers['x-sf-device'];
     const device = typeof id === 'string' ? await store.getDevice(id) : null;
     if (!device) throw new HttpError(401, 'unknown_device');
     await checkSignature(req, device.ed25519Public);
+    checkDeviceQuota(device.id);
     return device;
   }
 
@@ -871,10 +1072,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
    * (the app, Docker's HEALTHCHECK and deploy-relay.sh parse its version string, so that route must
    * keep its exact shape). 200 only when every check passes; 503 with the failing ones listed.
    * Answers only on the host, like /metrics: the free space and the file paths are not for the
-   * internet.
+   * internet. 1.19.2: and only with the operator token — the missing cf-connecting-ip header was
+   * never authentication.
    */
   app.get('/health/deep', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    await requireOperator(req);
     const checks = {
       store: false,
       releases: false,
@@ -929,8 +1132,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.code(ok ? 200 : 503).send({ ok, version: VERSION, checks, ...detail });
   });
   // Scraped on the host only: anything that came through Cloudflare carries cf-connecting-ip.
+  // 1.19.2: and only with the operator token — a Prometheus scraper sends it as a Bearer
+  // credential (authorization in the scrape config).
   app.get('/metrics', { config: { rateLimit: false } }, async (req, reply) => {
     if (req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+    await requireOperator(req);
     return reply.type(registry.contentType).send(await registry.metrics());
   });
 
@@ -945,13 +1151,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         rateLimit: {
           max: deps.detectionsRatePerMinute ?? LIMITS.detectionsPerMinute,
           timeWindow: '1 minute',
-          // Keyed like the global limiter but in its own bucket (groupId), so the two counters
-          // cannot consume each other.
+          // Its own bucket (groupId), so the two counters cannot consume each other. Keyed by
+          // clientKey like the global net (1.19.2: the x-sf-device header is client-forged); the
+          // device itself is metered after auth in auth().
           groupId: 'detections',
-          keyGenerator: (req: FastifyRequest) => {
-            const device = req.headers['x-sf-device'];
-            return typeof device === 'string' && device.length === 22 ? `d:${device}` : `ip:${req.ip}`;
-          },
         },
       },
     },
@@ -964,11 +1167,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
   );
 
-  // Read on the server only (like /metrics): nothing that came through Cloudflare.
+  // Read on the server only (like /metrics): nothing that came through Cloudflare, and 1.19.2
+  // only with the operator token — the per-phone rows are not for the internet either.
   app.get<{ Querystring: { days?: string; app?: string; format?: string } }>(
     '/debug/detections/summary',
     async (req, reply) => {
       if (!deps.detections || req.headers['cf-connecting-ip']) return reply.code(404).send({ error: 'not_found' });
+      await requireOperator(req);
       const q = parse(
         z.object({
           days: z.coerce.number().int().min(1).max(30).default(7),
@@ -991,35 +1196,44 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   // --- devices ---
-  app.post('/devices', async (req, reply) => {
-    const body = parse(
-      z.object({
-        ed25519Public: b64uKey,
-        x25519Public: b64uKey,
-        platform: z.enum(['ios', 'android']),
-        pushToken: z.string().max(512).optional(),
-      }),
-      req.body,
-    );
-    const id = deviceIdFor(b64u.decode(body.ed25519Public));
-    if (req.headers['x-sf-device'] !== id) throw new HttpError(400, 'device_id_mismatch');
-    await checkSignature(req, body.ed25519Public); // proof of possession
-    const existing = await store.getDevice(id);
-    if (existing) {
-      if (existing.x25519Public !== body.x25519Public) throw new HttpError(409, 'key_mismatch');
-      if (body.pushToken !== undefined) await store.setPushToken(id, body.pushToken);
-      return reply.status(200).send({ deviceId: id });
-    }
-    await store.insertDevice({
-      id,
-      ed25519Public: body.ed25519Public,
-      x25519Public: body.x25519Public,
-      platform: body.platform,
-      pushToken: body.pushToken ?? null,
-      createdAt: now(),
-    });
-    return reply.status(201).send({ deviceId: id });
-  });
+  // 1.19.2: registration is open by design (proof of possession only), so the anonymous-DoS guard
+  // is a strict per-client limit: keypairs are free, addresses are not. The key is clientKey
+  // (inherited), never the x-sf-device header.
+  app.post(
+    '/devices',
+    { config: { rateLimit: { max: deps.deviceRegistrationsPerMinute ?? LIMITS.deviceRegistrationsPerMinute, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const body = parse(
+        z.object({
+          ed25519Public: b64uKey,
+          x25519Public: b64uKey,
+          platform: z.enum(['ios', 'android']),
+          pushToken: z.string().max(512).optional(),
+        }),
+        req.body,
+      );
+      const id = deviceIdFor(b64u.decode(body.ed25519Public));
+      if (req.headers['x-sf-device'] !== id) throw new HttpError(400, 'device_id_mismatch');
+      await checkSignature(req, body.ed25519Public); // proof of possession
+      // The signature verified, so the id is authenticated now: the per-device quota applies too.
+      checkDeviceQuota(id);
+      const existing = await store.getDevice(id);
+      if (existing) {
+        if (existing.x25519Public !== body.x25519Public) throw new HttpError(409, 'key_mismatch');
+        if (body.pushToken !== undefined) await store.setPushToken(id, body.pushToken);
+        return reply.status(200).send({ deviceId: id });
+      }
+      await store.insertDevice({
+        id,
+        ed25519Public: body.ed25519Public,
+        x25519Public: body.x25519Public,
+        platform: body.platform,
+        pushToken: body.pushToken ?? null,
+        createdAt: now(),
+      });
+      return reply.status(201).send({ deviceId: id });
+    },
+  );
 
   app.put<{ Params: { id: string } }>('/devices/:id/push-token', async (req, reply) => {
     const device = await auth(req);
@@ -1229,15 +1443,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     if (createFamily) {
       await store.createFamily(familyId, now());
+      // A brand-new family has no messages, so its newest cursor is 0 (1.19.2 join rule).
       await store.addMember({ familyId, deviceId: parent.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
     }
-    await store.updatePairing(p.sid, {
+    // 1.19.2: the claim is atomic — the status='open' guard lives in the UPDATE itself, so two
+    // parallel claims cannot both succeed (the check-then-act race this fixes). The loser gets
+    // 409 and, if it had created a family for this claim, that membership is undone again.
+    const claimed = await store.claimPairing(p.sid, {
       status: 'claimed',
       parentDeviceId: parent.id,
       familyId,
       wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
       pinConfirm: pinChecked ? body.pinConfirm! : null,
     });
+    if (!claimed) {
+      if (createFamily) await store.removeMember(familyId, parent.id);
+      throw new HttpError(409, 'already_claimed');
+    }
     if (pinChecked) await store.clearPinLock(p.childDeviceId);
     const child = await store.getDevice(p.childDeviceId);
     pairings.inc({ step: 'claim', result: 'ok' });
@@ -1280,8 +1502,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const childSupplies = p.wrappedKeyFromParent == null;
     if (childSupplies && !body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
     const t = now();
-    await store.addMember({ familyId: p.familyId, deviceId: child.id, role: 'CHILD', ackCursor: 0, joinedAt: t });
-    await store.addMember({ familyId: p.familyId, deviceId: p.parentDeviceId, role: 'PARENT', ackCursor: 0, joinedAt: t });
+    // 1.19.2: a joining member starts at the family's newest cursor, not 0 — the mailbox's
+    // history from before it joined is not its to download (the fetch clamps to this cursor).
+    const joinedAtCursor = await store.maxCursor(p.familyId);
+    await store.addMember({ familyId: p.familyId, deviceId: child.id, role: 'CHILD', ackCursor: joinedAtCursor, joinedAt: t });
+    await store.addMember({ familyId: p.familyId, deviceId: p.parentDeviceId, role: 'PARENT', ackCursor: joinedAtCursor, joinedAt: t });
     // Single use: once confirmed it can never be claimed or confirmed again; the row only
     // lingers (until its 10-minute TTL) so the parent can fetch a child-supplied key.
     await store.updatePairing(p.sid, { status: 'confirmed', wrappedKeyFromChild: body.wrappedFamilyKey ?? null });
@@ -1312,18 +1537,73 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
+  /**
+   * 4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11): a PARENT member adds a dispatcher
+   * device to the family as a virtual member with role 'DISPATCHER'. The dispatcher then posts
+   * E2E-encrypted envelopes (dispatcher_chat / dispatcher_status / witness_report_alert) through
+   * the ordinary POST /families/:id/messages — the relay forwards them like any other member's
+   * mail, sees only ciphertext, and the apps accept them because the sender is in the member
+   * list. DEMO ONLY: the "dispatcher" is simulated, not a real emergency service. In production
+   * this endpoint would be gated behind a separate dispatcher auth flow; here any PARENT member
+   * may add one dispatcher device per family.
+   */
+  app.post<{ Params: { id: string } }>('/families/:id/dispatcher', async (req, reply) => {
+    const device = await auth(req);
+    const { me, members } = await requireMember(req.params.id, device.id);
+    if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    const body = parse(z.object({ deviceId: z.string().min(1).max(128) }), req.body);
+    if (members.some((m) => m.role === 'DISPATCHER')) throw new HttpError(409, 'dispatcher_exists');
+    const target = await store.getDevice(body.deviceId);
+    if (!target) throw new HttpError(404, 'unknown_device');
+    // 1.20.0: the dispatcher starts at the family's current cursor (like confirm/restore), so the
+    // mailbox history from before the invite stays out of its reach even for a modified bridge.
+    const joinedAtCursor = await store.maxCursor(req.params.id);
+    await store.addMember({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER', ackCursor: joinedAtCursor, joinedAt: now() });
+    return reply.status(201).send({ familyId: req.params.id, deviceId: body.deviceId, role: 'DISPATCHER' });
+  });
+
+  app.delete<{ Params: { id: string } }>('/families/:id/dispatcher', async (req, reply) => {
+    const device = await auth(req);
+    const { me, members } = await requireMember(req.params.id, device.id);
+    if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
+    const dispatcher = members.find((m) => m.role === 'DISPATCHER');
+    if (!dispatcher) throw new HttpError(404, 'not_member');
+    await store.removeMember(req.params.id, dispatcher.deviceId);
+    return reply.status(204).send();
+  });
+
   app.post<{ Params: { id: string } }>('/families/:id/messages', async (req, reply) => {
     const device = await auth(req);
     const { members } = await requireMember(req.params.id, device.id);
+    // 1.19.2: the cap is measured on the raw request body in bytes, not on the re-serialized
+    // JSON — stringify normalizes (whitespace, escapes, key order), so an over-cap body could
+    // shrink under the limit. Checked before the schema parse so an over-cap body always gets
+    // this 413 + limit answer. The JSON parser keeps the raw bytes (the signature covers them);
+    // if they are somehow absent, Fastify's bodyLimit still bounds the request.
+    const rawBytes = req.rawBody?.length ?? 0;
+    if (rawBytes > LIMITS.envelopeBytes) {
+      // The size only (the body is encrypted), and the limit in the answer so a client can shrink
+      // what it sends instead of losing it.
+      req.log.info({ bytes: rawBytes, limit: LIMITS.envelopeBytes }, 'envelope too large');
+      throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
+    }
     const env = parse(envelopeSchema, req.body);
     if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
     // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
     if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
+    // 1.19.2: too far in the past is refused too (a clock stuck in 1970, an ancient replay). The
+    // bound equals messageTtlMs: an envelope is sealed when the phone queues it, so one that was
+    // offline sends an old ts on purpose — anything younger than the relay's own mailbox
+    // retention must still be accepted.
+    if (env.ts < now() - LIMITS.envelopePastMs) throw new HttpError(400, 'envelope_too_old');
     const envelopeJson = JSON.stringify(env);
-    if (envelopeJson.length > LIMITS.envelopeBytes) {
+    // 1.19.2: bytes, not characters — the cap is a byte budget (the body limit counts bytes too).
+    // Secondary check after schema parse; the authoritative raw-body check is above (pre-parse).
+    const envelopeJsonBytes = Buffer.byteLength(envelopeJson, 'utf8');
+    if (envelopeJsonBytes > LIMITS.envelopeBytes) {
       // 1.19.1: the size only (the body is encrypted), and the limit in the answer so a client can
       // shrink what it sends instead of losing it.
-      req.log.info({ bytes: envelopeJson.length, limit: LIMITS.envelopeBytes }, 'envelope too large');
+      req.log.info({ bytes: envelopeJsonBytes, limit: LIMITS.envelopeBytes }, 'envelope too large');
       throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
     }
 
@@ -1356,7 +1636,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     '/families/:id/messages',
     async (req) => {
       const device = await auth(req);
-      await requireMember(req.params.id, device.id);
+      const { me } = await requireMember(req.params.id, device.id);
       const q = parse(
         z.object({
           since: z.coerce.number().int().nonnegative().default(0),
@@ -1364,10 +1644,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }),
         req.query,
       );
-      const rows = await store.messagesSince(req.params.id, device.id, q.since, q.limit);
+      // 1.19.2: never fetch below the member's own ack cursor. A phone that joined late starts at
+      // the family's cursor at join time (see confirm/restore), so the mailbox's history before
+      // it joined stays out of reach even for a client that asks since=0; and what it already
+      // acked is gone anyway (the purge deletes it once every recipient acked).
+      const since = Math.max(q.since, me.ackCursor);
+      const rows = await store.messagesSince(req.params.id, device.id, since, q.limit);
       return {
         messages: rows.map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
-        next: rows.at(-1)?.cursor ?? q.since,
+        next: rows.at(-1)?.cursor ?? since,
         // 1.7.0: a full page means there may be more; older apps ignore the field.
         more: rows.length === q.limit,
       };
@@ -1378,7 +1663,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const device = await auth(req);
     await requireMember(req.params.id, device.id);
     const body = parse(z.object({ cursor: z.number().int().nonnegative() }), req.body);
-    await store.setAckCursor(req.params.id, device.id, body.cursor);
+    // 1.19.2: clamp to the family's newest cursor. Acking beyond it would mark messages the
+    // client never saw as read, and the purge would then delete them unread for everyone.
+    const max = await store.maxCursor(req.params.id);
+    await store.setAckCursor(req.params.id, device.id, Math.min(body.cursor, max));
     return reply.status(204).send();
   });
 
@@ -1469,7 +1757,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     for (const m of members) {
       if (m.deviceId !== device.id && m.role === 'PARENT' && mine.has(m.deviceId)) await store.removeMember(body.familyId, m.deviceId);
     }
-    await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
+    // 1.19.2: the restored phone joins at the family's newest cursor, not 0 (same join rule as
+    // pairing confirm): the mailbox's earlier history is not downloaded onto the new phone.
+    const joinedAtCursor = await store.maxCursor(body.familyId);
+    await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: joinedAtCursor, joinedAt: now() });
     return reply.send({ familyId: body.familyId });
   });
 
@@ -1480,6 +1771,482 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (accountId) await store.deleteAccount(accountId);
     return reply.status(204).send();
   });
+
+  // =========================================================================================
+  // DISPATCHER SYSTEM (demo competition) — separate block, do not mix with other agents' routes
+  // =========================================================================================
+  // The dispatcher sees SOS incidents on a map, receives witness reports with photos, chats, and
+  // dispatches simulated units (police, ambulance). NOT a real police integration — demo only.
+  // These endpoints are separate from the E2E wire protocol: the relay never sees plaintext
+  // family messages. Dispatcher incidents are reported through POST /api/dispatcher/incidents/report.
+
+  const DISPATCHER_SESSION_COOKIE = 'sf_disp';
+  const DISPATCHER_SESSION_TTL_MS = 8 * 3600_000; // 8 hours
+  const WITNESS_PHOTO_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+  const WITNESS_DESCRIPTION_MAX = 500;
+  const CHAT_MESSAGE_MAX = 500;
+
+  // Dispatcher session signer: same pattern as the telemetry page but with its own key label,
+  // so a dispatcher cookie never collides with a telemetry one.
+  const dispatcherSessions = deps.dispatcherToken
+    ? new SessionSigner(`dispatcher:${deps.dispatcherToken}`, DISPATCHER_SESSION_TTL_MS)
+    : null;
+
+  function dispatcherSessionCookie(req: FastifyRequest): string | undefined {
+    const raw = req.headers.cookie;
+    if (typeof raw !== 'string') return undefined;
+    for (const part of raw.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === DISPATCHER_SESSION_COOKIE) return part.slice(eq + 1).trim();
+    }
+    return undefined;
+  }
+
+  /** Throws 404 when the dispatcher API is disabled, 401 when the session is missing or expired. */
+  async function requireDispatcher(req: FastifyRequest) {
+    if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
+    const key = clientKey(req);
+    const wait = failedLogins.blockedFor(key, now());
+    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+    if (!dispatcherSessions.verify(dispatcherSessionCookie(req), now())) {
+      failedLogins.fail(key, now());
+      throw new HttpError(401, 'unauthorized');
+    }
+    failedLogins.succeed(key);
+  }
+
+  /** Dashboard → family notices through the bridge; never lets a hook failure fail the request. */
+  const hooks = deps.dispatcherHooks;
+  function notifyFamily(fn: (h: DispatcherDashboardHooks) => void) {
+    if (!hooks) return;
+    try {
+      fn(hooks);
+    } catch (e) {
+      app.log.warn({ err: (e as Error).message }, 'dispatcher hook failed');
+    }
+  }
+
+  if (deps.dispatcherBridge !== undefined) {
+    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, bridge: deps.dispatcherBridge });
+  }
+
+  const witnessPhotosDir =
+    deps.witnessPhotosDir ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'witness-photos');
+  const witnessPhotos = new WitnessPhotos(witnessPhotosDir, {
+    maxBytes: deps.witnessPhotosMaxBytes ?? LIMITS.witnessPhotosMaxBytes,
+    minFreeBytes: Number(process.env.SF_MIN_FREE_BYTES) || LIMITS.minFreeBytes,
+  });
+  const insufficientStorage = (e: unknown): never => {
+    if (!(e instanceof WitnessStorageFullError)) throw e;
+    app.log.warn({ reason: e.message }, 'witness upload refused');
+    throw new HttpError(507, 'insufficient_storage');
+  };
+  // Exposed for start-server.ts, which runs the purge loop.
+  app.decorate('purgeWitnessReports', (before: number) => witnessPhotos.purge(store, before));
+
+  // --- Dispatcher auth ---
+
+  app.post<{ Body: { token?: unknown } }>(
+    '/api/dispatcher/login',
+    {
+      config: {
+        rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'dispatcher-login', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
+      const key = clientKey(req);
+      const wait = failedLogins.blockedFor(key, now());
+      if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
+      const given = typeof req.body?.token === 'string' ? req.body.token : '';
+      const ok = timingSafeEqual(sha256(given), sha256(deps.dispatcherToken));
+      if (!ok) {
+        failedLogins.fail(key, now());
+        throw new HttpError(401, 'unauthorized');
+      }
+      failedLogins.succeed(key);
+      reply.header(
+        'set-cookie',
+        `${DISPATCHER_SESSION_COOKIE}=${dispatcherSessions.issue(now())}; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=${DISPATCHER_SESSION_TTL_MS / 1000}` +
+          (visitorScheme(req.headers) === 'https' ? '; Secure' : ''),
+      );
+      return { ok: true };
+    },
+  );
+
+  app.post('/api/dispatcher/logout', async (req, reply) => {
+    reply.header('set-cookie', `${DISPATCHER_SESSION_COOKIE}=; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=0`);
+    return { ok: true };
+  });
+
+  // --- SOS incident reporting (demo ingestion: the simulator or child app reports metadata here) ---
+
+  app.post(
+    '/api/dispatcher/incidents/report',
+    {
+      config: {
+        rateLimit: { max: 30, timeWindow: '1 minute', groupId: 'dispatcher-report', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      // 1.20.0: never public. Family SOS reaches the dashboard through the encrypted bridge; this
+      // manual ingestion is for the logged-in dispatcher only.
+      await requireDispatcher(req);
+      const body = parse(
+        z.object({
+          familyId: z.string().min(1).max(64),
+          childName: z.string().min(1).max(128),
+          lat: z.number().min(-90).max(90),
+          lon: z.number().min(-180).max(180),
+          accuracy: z.number().nonnegative().optional(),
+          severity: z.string().min(1).max(32).default('HIGH'),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      const t = now();
+      await store.insertDispatcherIncident({
+        id,
+        familyId: body.familyId,
+        childName: body.childName,
+        lat: body.lat,
+        lon: body.lon,
+        accuracy: body.accuracy ?? null,
+        severity: body.severity,
+        status: 'active',
+        createdAt: t,
+        updatedAt: t,
+      });
+      return reply.status(201).send({ ok: true, incidentId: id });
+    },
+  );
+
+  // --- Dispatcher: list incidents ---
+
+  app.get<{ Querystring: { status?: string } }>('/api/dispatcher/incidents', async (req) => {
+    await requireDispatcher(req);
+    const q = parse(z.object({ status: z.enum(['active', 'resolved']).optional() }), req.query);
+    const rows = await store.listDispatcherIncidents(q.status as DispatcherIncidentStatus | undefined);
+    return {
+      incidents: rows.map((r) => ({
+        id: r.id,
+        familyId: r.familyId,
+        childName: r.childName,
+        lat: r.lat,
+        lon: r.lon,
+        accuracy: r.accuracy,
+        timestamp: r.createdAt,
+        status: r.status,
+        severity: r.severity,
+      })),
+    };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id', async (req) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const [chat, reports] = await Promise.all([
+      store.listDispatcherChat(incident.id),
+      store.listWitnessReports(incident.id),
+    ]);
+    return {
+      incident: {
+        id: incident.id,
+        familyId: incident.familyId,
+        childName: incident.childName,
+        lat: incident.lat,
+        lon: incident.lon,
+        accuracy: incident.accuracy,
+        timestamp: incident.createdAt,
+        status: incident.status,
+        severity: incident.severity,
+      },
+      chat: chat.map((c) => ({
+        id: c.id,
+        senderType: c.senderType,
+        senderName: c.senderName,
+        message: c.message,
+        createdAt: c.createdAt,
+      })),
+      witnessReports: reports.map((r) => ({
+        id: r.id,
+        lat: r.lat,
+        lon: r.lon,
+        description: r.description,
+        // Under /api/dispatcher: the session cookie's Path, so an <img> sends it.
+        photoUrl: `/api/dispatcher/witness/photo/${r.id}`,
+        createdAt: r.createdAt,
+      })),
+    };
+  });
+
+  // --- Dispatcher: resolve incident ---
+
+  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req, reply) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const wasActive = incident.status === 'active';
+    await store.updateDispatcherIncident(incident.id, { status: 'resolved', updatedAt: now() });
+    if (wasActive) notifyFamily((h) => h.resolvedByDispatcher(incident));
+    return reply.send({ ok: true });
+  });
+
+  // --- Witness report (public, rate-limited) ---
+
+  app.post(
+    '/api/witness/report',
+    {
+      bodyLimit: WITNESS_PHOTO_MAX_BYTES + 64 * 1024, // photo + form fields
+      config: {
+        rateLimit: { max: 5, timeWindow: '1 minute', groupId: 'witness-report', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      // 1.20.0: the public witness page exists only while the dispatcher demo is on.
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
+      // Before the body is read; save() checks again with the real size.
+      await witnessPhotos.assertRoom().catch(insufficientStorage);
+
+      let photoBytes: Buffer | null = null;
+      let photoMime = '';
+      let lat: number | null = null;
+      let lon: number | null = null;
+      let description: string | null = null;
+      let incidentId: string | null = null;
+
+      // The route is public: stop reading at the photo limit, not at the 300 MB shared one.
+      for await (const part of req.parts({ limits: { fileSize: WITNESS_PHOTO_MAX_BYTES } })) {
+        if (part.type === 'file') {
+          if (part.fieldname !== 'photo') {
+            part.file.resume();
+            continue;
+          }
+          photoMime = part.mimetype;
+          if (photoMime !== 'image/jpeg' && photoMime !== 'image/png') {
+            throw new HttpError(400, 'invalid_photo_type');
+          }
+          photoBytes = await part.toBuffer().catch((err: unknown) => {
+            if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') {
+              throw new HttpError(413, 'photo_too_large');
+            }
+            throw err;
+          });
+        } else if (part.fieldname === 'lat') {
+          lat = Number(part.value);
+        } else if (part.fieldname === 'lon') {
+          lon = Number(part.value);
+        } else if (part.fieldname === 'description') {
+          description = typeof part.value === 'string' ? part.value.slice(0, WITNESS_DESCRIPTION_MAX) : null;
+        } else if (part.fieldname === 'incidentId') {
+          incidentId = typeof part.value === 'string' && part.value ? part.value : null;
+        }
+      }
+
+      if (!photoBytes || photoBytes.length === 0) throw new HttpError(400, 'photo_required');
+      if (photoBytes.length > WITNESS_PHOTO_MAX_BYTES) throw new HttpError(413, 'photo_too_large');
+      if (lat === null || isNaN(lat) || lat < -90 || lat > 90) throw new HttpError(400, 'invalid_lat');
+      if (lon === null || isNaN(lon) || lon < -180 || lon > 180) throw new HttpError(400, 'invalid_lon');
+
+      // Only for an open case: the page needs its link, and without this anyone could fill the
+      // photo cap with reports nobody sees.
+      const linked = incidentId ? await store.getDispatcherIncident(incidentId) : null;
+      if (!linked || linked.status !== 'active') throw new HttpError(404, 'incident_not_found');
+
+      const reportId = randomUUID();
+      const ext = photoMime === 'image/png' ? 'png' : 'jpg';
+      const photoPath = await witnessPhotos.save(`${reportId}.${ext}`, photoBytes).catch(insufficientStorage);
+
+      await store.insertWitnessReport({
+        id: reportId,
+        incidentId,
+        lat,
+        lon,
+        description,
+        photoPath,
+        photoMime,
+        createdAt: now(),
+      });
+      const at = now();
+      notifyFamily((h) => h.witnessReport(linked, { id: reportId, hasPhoto: true, description, lat: lat as number, lon: lon as number, atMillis: at }));
+
+      return reply.status(201).send({ ok: true, reportId });
+    },
+  );
+
+  // --- Witness photo serving (dispatcher session only) ---
+
+  // Two paths, one handler: the session cookie is scoped to Path=/api/dispatcher, so the dashboard's
+  // <img> tags use the /api/dispatcher/… one (the old path only works with an explicit Cookie header).
+  const witnessPhoto = async (req: FastifyRequest<{ Params: { reportId: string } }>, reply: FastifyReply) => {
+    await requireDispatcher(req);
+    const report = await store.getWitnessReport(req.params.reportId);
+    if (!report) throw new HttpError(404, 'report_not_found');
+    const { createReadStream } = await import('node:fs');
+    const { stat } = await import('node:fs/promises');
+    try {
+      const st = await stat(report.photoPath);
+      return reply
+        .header('content-type', report.photoMime)
+        .header('content-length', st.size)
+        .header('cache-control', 'private, no-store')
+        .send(createReadStream(report.photoPath));
+    } catch {
+      throw new HttpError(404, 'photo_not_found');
+    }
+  };
+  app.get<{ Params: { reportId: string } }>('/api/dispatcher/witness/photo/:reportId', witnessPhoto);
+  app.get<{ Params: { reportId: string } }>('/api/witness/photo/:reportId', witnessPhoto);
+
+  // --- Chat: dispatcher sends to incident thread ---
+
+  app.post<{ Params: { id: string }; Body: { message?: unknown; senderName?: unknown } }>(
+    '/api/dispatcher/incidents/:id/chat',
+    async (req, reply) => {
+      await requireDispatcher(req);
+      const incident = await store.getDispatcherIncident(req.params.id);
+      if (!incident) throw new HttpError(404, 'incident_not_found');
+      const body = parse(
+        z.object({
+          message: z.string().min(1).max(CHAT_MESSAGE_MAX),
+          senderName: z.string().min(1).max(64).default('Diszpécser'),
+          // Set = a reply to one witness: it lands in that witness's thread and never reaches the
+          // family. Unset = a message to the family, which no witness can read.
+          reportId: z.string().min(1).max(64).optional(),
+        }),
+        req.body,
+      );
+      if (body.reportId) {
+        const report = await store.getWitnessReport(body.reportId);
+        if (!report || report.incidentId !== incident.id) throw new HttpError(404, 'report_not_found');
+      }
+      const id = randomUUID();
+      const at = now();
+      await store.insertDispatcherChat({
+        id,
+        incidentId: incident.id,
+        reportId: body.reportId ?? null,
+        senderType: 'dispatcher',
+        senderName: body.senderName,
+        message: body.message,
+        createdAt: at,
+      });
+      if (!body.reportId) {
+        notifyFamily((h) => h.dispatcherChat(incident, { id, senderName: body.senderName, message: body.message, atMillis: at }));
+      }
+      return reply.status(201).send({ ok: true, messageId: id });
+    },
+  );
+
+  // --- Chat: dispatcher lists incident thread ---
+
+  app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/chat', async (req) => {
+    await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(req.params.id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const rows = await store.listDispatcherChat(incident.id);
+    return {
+      messages: rows.map((c) => ({
+        id: c.id,
+        reportId: c.reportId,
+        senderType: c.senderType,
+        senderName: c.senderName,
+        message: c.message,
+        createdAt: c.createdAt,
+      })),
+    };
+  });
+
+  // --- Chat: witness sends to their report thread (public, rate-limited) ---
+
+  app.post<{ Params: { reportId: string }; Body: { message?: unknown; senderName?: unknown } }>(
+    '/api/witness/chat/:reportId',
+    {
+      config: {
+        rateLimit: { max: 10, timeWindow: '1 minute', groupId: 'witness-chat', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req, reply) => {
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      const report = await store.getWitnessReport(req.params.reportId);
+      if (!report) throw new HttpError(404, 'report_not_found');
+      const body = parse(
+        z.object({
+          message: z.string().min(1).max(CHAT_MESSAGE_MAX),
+          senderName: z.string().min(1).max(64).default('Szemtanú'),
+        }),
+        req.body,
+      );
+      const id = randomUUID();
+      await store.insertDispatcherChat({
+        id,
+        incidentId: report.incidentId,
+        reportId: report.id,
+        senderType: 'witness',
+        senderName: body.senderName,
+        message: body.message,
+        createdAt: now(),
+      });
+      return reply.status(201).send({ ok: true, messageId: id });
+    },
+  );
+
+  // --- Chat: witness reads their own report thread (public, rate-limited) ---
+
+  app.get<{ Params: { reportId: string } }>(
+    '/api/witness/chat/:reportId',
+    {
+      config: {
+        // The page polls every 3 s: room for several witnesses behind one address.
+        rateLimit: { max: 120, timeWindow: '1 minute', groupId: 'witness-chat-read', keyGenerator: (req: FastifyRequest) => clientKey(req) },
+      },
+    },
+    async (req) => {
+      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      const report = await store.getWitnessReport(req.params.reportId);
+      if (!report) throw new HttpError(404, 'report_not_found');
+      const rows = await store.listWitnessChat(report.id);
+      return {
+        messages: rows.map((c) => ({
+          id: c.id,
+          senderType: c.senderType,
+          senderName: c.senderName,
+          message: c.message,
+          createdAt: c.createdAt,
+        })),
+      };
+    },
+  );
+
+  // Unit dispatch (police / ambulance) was removed on the owner's decision (2026-12-21): the
+  // dashboard is a map + chat for families; it never sends or simulates units.
+
+  // --- Demo incident generator ---
+
+  app.post('/api/dispatcher/demo-incident', async (req, reply) => {
+    await requireDispatcher(req);
+    const demo = createDemoIncident();
+    const t = now();
+    await store.insertDispatcherIncident({
+      id: demo.id,
+      familyId: `f_demo_${demo.city.toLowerCase()}`,
+      childName: demo.childAlias,
+      lat: demo.lat,
+      lon: demo.lon,
+      accuracy: 20,
+      status: 'active',
+      severity: 'HIGH',
+      createdAt: t,
+      updatedAt: t,
+    });
+    return reply.status(201).send({ ok: true, incident: demo });
+  });
+
+  // =========================================================================================
+  // END DISPATCHER SYSTEM BLOCK
+  // =========================================================================================
 
   return app;
 }

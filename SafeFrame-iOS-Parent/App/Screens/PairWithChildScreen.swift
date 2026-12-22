@@ -155,33 +155,29 @@ final class PairingFlow {
 struct PairingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var flow = PairingFlow()
+    @State private var flow: PairingFlow
     @State private var pasteHint = false
     @State private var pin = ""
 
+    init(step: PairingFlow.Step = .scan) {
+        let flow = PairingFlow()
+        flow.step = step
+        _flow = State(initialValue: flow)
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    content
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
+            StepPage { content } actions: { actions }
                 .animation(.smooth(duration: 0.35), value: flow.step)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .background { ForestBackground() }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Bezárás", systemImage: "xmark") { flow.cancel(); dismiss() }
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Bezárás", systemImage: "xmark") { flow.cancel(); dismiss() }.tint(SfPalette.ink)
+                    }
+                    if let index = stepIndex {
+                        ToolbarItem(placement: .principal) { StepDots(current: index, count: 3) }
+                    }
                 }
-            }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: takePending)
@@ -195,94 +191,76 @@ struct PairingView: View {
         }
     }
 
-    private var title: String {
+    private var stepIndex: Int? {
         switch flow.step {
-        case .scan, .preparing: "1. QR-kód"
-        case .pin, .checking: "2. Családi PIN"
-        case .emoji: "3. Egyeztetés"
-        case .done: "Kész"
-        case .failed: "Párosítás"
+        case .scan, .preparing: 0
+        case .pin, .checking: 1
+        case .emoji: 2
+        case .done, .failed: nil
         }
     }
 
     @ViewBuilder private var content: some View {
         switch flow.step {
         case .scan, .preparing:
-            lede("A gyerek telefonján nyisd meg a SafeFrame-et, válaszd a párosítást, és olvasd be az ott látható QR-kódot.")
-            QRScanner { text in accept(text) }
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
-                .clipShape(RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous))
-                .overlay {
-                    if flow.step == .preparing {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: Sf.cardRadius, style: .continuous).fill(.black.opacity(0.55))
-                            VStack(spacing: 12) {
-                                ProgressView().controlSize(.large).tint(SfPalette.sand)
-                                Text("Kapcsolódás…").font(.subheadline.weight(.medium)).foregroundStyle(SfPalette.ink)
+            StepHeadline("Olvasd be a kódot", "Nyisd meg a SafeFrame appot a gyerek telefonján, és válaszd a párosítást.")
+            ScannerWindow {
+                QRScanner { text in accept(text) }
+                    .overlay {
+                        if flow.step == .preparing {
+                            ZStack {
+                                Rectangle().fill(.black.opacity(0.55))
+                                WaitingLine("Kapcsolódás…")
                             }
+                            .transition(.opacity)
                         }
-                        .transition(.opacity)
                     }
-                }
+            }
+            Text(pasteHint ? "A vágólapon nincs párosító link. A gyerek telefonján koppints a „Link küldése” gombra, és küldd át ide."
+                           : "Az iPhone Kamera appjával is beolvashatod.")
+                .font(.footnote).foregroundStyle(pasteHint ? SfPalette.attention : SfPalette.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        case .pin(let left, let message):
+            StepHeadline("Családi PIN", "Amit a gyerek telefonján állítottál be.")
+            PinPad(title: "", entered: $pin,
+                   message: message ?? ((1...4).contains(left) ? "Még \(left) próbálkozás" : nil),
+                   isError: message != nil, errors: flow.pinErrors)
+        case .checking:
+            WaitingLine("A PIN-kód ellenőrzése…")
+        case .emoji(let emoji):
+            StepHeadline("Ugyanezt látod ott is?", "Ha a gyerek telefonján ez a négy jel van, koppints ott az „Egyezik” gombra.")
+            EmojiRow(emoji: emoji)
+        case .done:
+            SuccessMark(size: 112)
+            StepHeadline("Összekötve", "Mostantól innen látod és állítod a gyerek telefonját.")
+                .onAppear { Haptics.notify() }
+        case .failed(let msg):
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 52)).foregroundStyle(SfPalette.attention)
+                .symbolEffect(.bounce, options: .nonRepeating)
+                .accessibilityHidden(true)
+            StepHeadline("Nem sikerült", msg)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch flow.step {
+        case .scan, .preparing:
             SecondaryButton(title: "Párosító link beillesztése", symbol: "doc.on.clipboard") {
                 pasteHint = !accept(UIPasteboard.general.string ?? "")
                 if pasteHint { Haptics.warn() }
             }
-            if pasteHint {
-                Text("A vágólapon nincs párosító link. A gyerek telefonján koppints a „Link küldése” gombra, és küldd át ide.")
-                    .font(.footnote).foregroundStyle(SfPalette.attention).multilineTextAlignment(.center)
-                    .transition(.opacity)
-            }
-            Text("Az iPhone Kamera appjával is beolvashatod: a link ide nyílik.")
-                .font(.footnote).foregroundStyle(SfPalette.muted).multilineTextAlignment(.center)
-        case .pin(let left, let message):
-            lede("Ugyanazt a PIN-kódot add meg, amelyet a gyerek telefonján állítottál be. A szerver és a gyerek telefonja is ellenőrzi.")
-            PinPad(title: "Családi PIN-kód", entered: $pin,
-                   message: message ?? ((1...4).contains(left) ? "Még \(left) próbálkozás" : nil),
-                   isError: message != nil, errors: flow.pinErrors)
+        case .pin:
             Button("Másik kód beolvasása") { pin = ""; flow.retry() }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(SfPalette.ink2)
-        case .checking:
-            waiting("A PIN-kód ellenőrzése…")
-        case .emoji(let emoji):
-            lede("Ugyanez a négy jel látszik a gyerek telefonján? Ha igen, ott koppints az „Egyezik” gombra.")
-            EmojiRow(emoji: emoji)
-            waiting("Várakozás a gyerek telefonjára…")
-        case .done:
-            VStack(spacing: 16) {
-                SuccessMark(size: 96)
-                Text("Összekötve").sfDisplay(30, relativeTo: .title1).foregroundStyle(SfPalette.ink)
-                Text("Mostantól innen látod és állítod a gyerek telefonját.").font(.subheadline).foregroundStyle(SfPalette.ink2)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 60)
-            .onAppear { Haptics.notify() }
-        case .failed(let msg):
-            VStack(spacing: 14) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 40)).foregroundStyle(SfPalette.attention)
-                    .symbolEffect(.bounce, options: .nonRepeating)
-                Text(msg).font(.body).foregroundStyle(SfPalette.ink).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 40)
+        case .emoji:
+            WaitingLine("Várakozás a gyerek telefonjára…")
+        case .failed:
             PrimaryButton(title: "Újrakezdés", symbol: "arrow.counterclockwise") { flow.retry() }
+        case .checking, .done:
+            EmptyView()
         }
-    }
-
-    private func lede(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(SfPalette.ink2).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-    }
-
-    private func waiting(_ text: String) -> some View {
-        HStack(spacing: 10) {
-            ProgressView().tint(SfPalette.sand)
-            Text(text).font(.subheadline).foregroundStyle(SfPalette.ink2)
-        }
-        .padding(.top, 8)
     }
 
     @discardableResult
@@ -299,25 +277,25 @@ struct PairingView: View {
     }
 }
 
-/// The four verification emoji on sand tiles; they pop in one after another, once.
+/// The four verification emoji on one sand card; they pop in one after another, once.
 private struct EmojiRow: View {
     let emoji: [String]
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var shown = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        let still = reduce || MotionPolicy.shared.lowPower
+        HStack(spacing: 0) {
             ForEach(Array(emoji.enumerated()), id: \.offset) { pair in
-                Text(pair.element).font(.system(size: 38))
-                    .frame(width: 68, height: 68)
-                    .background(LinearGradient(colors: [SfPalette.cream, SfPalette.creamBottom], startPoint: .top, endPoint: .bottom),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .scaleEffect(reduce || shown ? 1 : 0.4)
-                    .opacity(reduce || shown ? 1 : 0)
-                    .animation(reduce ? nil : .spring(response: 0.45, dampingFraction: 0.6).delay(Double(pair.offset) * 0.09), value: shown)
+                Text(pair.element).font(.system(size: 50))
+                    .frame(maxWidth: .infinity)
+                    .scaleEffect(still || shown ? 1 : 0.4)
+                    .opacity(still || shown ? 1 : 0)
+                    .animation(still ? nil : .spring(response: 0.45, dampingFraction: 0.6).delay(Double(pair.offset) * 0.09), value: shown)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 14)
+        .sfPaper()
         .onAppear { shown = true }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Egyeztető jelek: " + emoji.joined(separator: " "))
@@ -330,6 +308,9 @@ private struct EmojiRow: View {
 /// false until the user has granted camera access, and nothing asked for it, so a fresh install only
 /// ever showed "A kamera nem érhető el" and the app never appeared under Settings → Camera.
 struct QRScanner: View {
+    /// 4.1.0: which codes the scanner takes (the child's pairing QR by default; the dispatcher
+    /// screen passes its own check).
+    var accepts: (String) -> Bool = { PairingInvite.parse($0) != nil }
     let onCode: (String) -> Void
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
     @Environment(\.scenePhase) private var scenePhase
@@ -351,10 +332,10 @@ struct QRScanner: View {
         switch access {
         case .authorized:
             if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                DataScannerRepresentable(onCode: onCode)
+                DataScannerRepresentable(accepts: accepts, onCode: onCode)
             } else {
                 unavailable("A kamera nem érhető el",
-                            "Ezen az eszközön nem indul a beolvasó. Másold be a párosító linket, vagy olvasd be a QR-kódot az iPhone Kamera appjával.")
+                            "Illeszd be a linket, vagy olvasd be a kódot az iPhone Kamera appjával.")
             }
         case .notDetermined:
             ProgressView().tint(SfPalette.sand)
@@ -380,11 +361,11 @@ struct QRScanner: View {
     private func unavailable(_ title: String, _ text: String) -> some View {
         ContentUnavailableView(title, systemImage: "camera.badge.ellipsis", description: Text(text))
             .foregroundStyle(SfPalette.ink2)
-            .background(SfPalette.row)
     }
 }
 
 private struct DataScannerRepresentable: UIViewControllerRepresentable {
+    let accepts: (String) -> Bool
     let onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -407,18 +388,19 @@ private struct DataScannerRepresentable: UIViewControllerRepresentable {
         vc.stopScanning()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+    func makeCoordinator() -> Coordinator { Coordinator(accepts: accepts, onCode: onCode) }
 
     @MainActor
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let accepts: (String) -> Bool
         let onCode: (String) -> Void
         private(set) var done = false
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+        init(accepts: @escaping (String) -> Bool, onCode: @escaping (String) -> Void) { self.accepts = accepts; self.onCode = onCode }
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             guard !done else { return }
             for item in addedItems {
-                if case .barcode(let code) = item, let text = code.payloadStringValue, PairingInvite.parse(text) != nil {
+                if case .barcode(let code) = item, let text = code.payloadStringValue, accepts(text) {
                     done = true
                     dataScanner.stopScanning()
                     onCode(text)

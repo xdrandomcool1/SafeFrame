@@ -62,7 +62,9 @@ import com.childsafety.engine.ui.theme.Sf
 private enum class SettingsPage {
     MAIN, CHILD_PHONE, PIN, PRIVACY, TRANSPARENCY, PAIRING, CODE, RELAY,
     /** 4.0.0: the old top-level LIMITS tab and its two pickers, now under "Szabályok". */
-    LIMITS, AI_PROTECTION, ALLOWED_APPS
+    LIMITS, AI_PROTECTION, ALLOWED_APPS,
+    /** 4.1.0 dispatcher demo: invite / remove the (simulated) dispatcher for the selected child. */
+    DISPATCHER
 }
 
 /**
@@ -112,6 +114,13 @@ fun SettingsScreen(
         }
         SettingsPage.ALLOWED_APPS -> {
             AlwaysAllowedPicker(state, actions, onDone = back, backLabel = settingsLabel)
+            return
+        }
+        SettingsPage.DISPATCHER -> {
+            DispatcherSettingsScreen(
+                state, state.childName.ifBlank { stringResource(R.string.child_default_name) },
+                backLabel = settingsLabel, onBack = back
+            )
             return
         }
         SettingsPage.MAIN -> Unit
@@ -181,13 +190,9 @@ fun SettingsScreen(
                     onClick = { page = SettingsPage.PAIRING }
                 )
             }
-        }
-        // 2.18.0: add another child (its own family) or remove the selected one.
-        if (isParent) ChildrenSection(state, onAddChild = openAddChild)
-
-        // 2.17.0: the one clear entrance to the child's phone (permissions checklist, switches).
-        if (isParent) {
-            InsetGroup(footer = stringResource(R.string.rc17_child_phone_footer)) {
+            if (isParent) {
+                // 2.17.0: the one clear entrance to the child's phone (permissions checklist, switches).
+                RowDivider()
                 val todo = state.childDevice.needsAttention(state.protection.enabled, state.protection.familyDns.isNotBlank())
                 GroupRow(
                     title = stringResource(R.string.rc17_child_phone_row),
@@ -198,8 +203,21 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = { page = SettingsPage.CHILD_PHONE }
                 )
+                // 4.1.0 dispatcher demo: the selected child's dispatcher (invite / remove).
+                if (FamilySync.isPaired) {
+                    RowDivider()
+                    GroupRow(
+                        title = stringResource(R.string.dispatcher_settings_row),
+                        icon = SfIcons.Pin,
+                        value = stringResource(if (state.dispatcherMemberId != null) R.string.state_on else R.string.state_off),
+                        showChevron = true,
+                        onClick = { page = SettingsPage.DISPATCHER }
+                    )
+                }
             }
         }
+        // 2.18.0: add another child (its own family) or remove the selected one.
+        if (isParent) ChildrenSection(state, onAddChild = openAddChild)
 
         // --- Értesítések: when signals may ring on the parent's phone. High-risk ones always do. ---
         if (isParent) {
@@ -252,19 +270,18 @@ fun SettingsScreen(
             }
         }
 
-        // --- Fiók és PIN: the Google restore account and the family PIN. ---
+        // --- Fiók: the Google restore account. ---
         if (isParent) AccountSection(onShowCode = { restoreCode = it; page = SettingsPage.CODE })
-        InsetGroup(header = stringResource(R.string.settings_account_pin_header), footer = stringResource(R.string.settings_access_footer)) {
+
+        // --- PIN és adatvédelem: the family PIN, what SafeFrame sees, what the relay keeps. ---
+        InsetGroup(header = stringResource(R.string.settings_pin_privacy_header), footer = stringResource(R.string.settings_access_footer)) {
             GroupRow(
                 title = stringResource(R.string.change_pin_title),
                 icon = Icons.Outlined.Lock,
                 showChevron = true,
                 onClick = { page = SettingsPage.PIN }
             )
-        }
-
-        // --- Adatvédelem: what SafeFrame sees, what the relay keeps, the privacy text. ---
-        InsetGroup(header = stringResource(R.string.settings_privacy_header)) {
+            RowDivider()
             GroupRow(
                 title = stringResource(R.string.tab_transparency_long),
                 icon = Icons.Outlined.Visibility,
@@ -290,12 +307,12 @@ fun SettingsScreen(
 
         // --- Haladó: rarely used settings, collapsed until opened. ---
         InsetGroup {
-            GroupRow(
+            com.childsafety.engine.ui.components.ExpandRow(
                 title = stringResource(R.string.settings_advanced_header),
                 subtitle = stringResource(R.string.settings_advanced_sub),
                 icon = Icons.Outlined.Science,
-                showChevron = true,
-                onClick = { advancedOpen = !advancedOpen }
+                expanded = advancedOpen,
+                onToggle = { advancedOpen = !advancedOpen }
             )
             if (advancedOpen) {
                 RowDivider()

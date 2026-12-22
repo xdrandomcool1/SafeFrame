@@ -38,10 +38,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.ui.components.rememberNowTick
 import com.childsafety.engine.ui.components.rememberReduceMotion
 import com.childsafety.engine.ui.components.statusSwapTransform
 import com.childsafety.engine.ui.components.subPageTransform
@@ -58,7 +60,6 @@ import com.childsafety.engine.ui.AppActions
 import com.childsafety.engine.ui.child.reasonLabel
 import com.childsafety.engine.ui.components.Avatar
 import com.childsafety.engine.ui.components.CapsuleButton
-import com.childsafety.engine.ui.components.EmptyState
 import com.childsafety.engine.ui.components.SurfaceCard
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.IconTile
@@ -211,9 +212,8 @@ fun TodayScreen(
 
 /**
  * Parent "Ma", 4.0.0 simplification: attention first (active SOS, open requests, protection and
- * offline warnings), one unified protection/status presentation, one day hero with at most two
- * chips, the recent-signals preview (3) with the all-signals route, and one compact quick-action
- * row. The weekly report, check-ins and top apps moved to the day-summary page; nothing else
+ * offline warnings), the day hero (time left, day summary at its foot), the quick actions right
+ * under it, one protection row, and the recent-signals preview (3) with the all-signals route. The weekly report, check-ins and top apps moved to the day-summary page; nothing else
  * repeated the remaining time, so the duplicate summary card is gone from this scroll.
  */
 @Composable
@@ -234,7 +234,9 @@ private fun TodayHome(
     // 2.10.1: the guard's coverage prefs are read through this context (the child's own phone only).
     val coverageContext = LocalContext.current
     LaunchedEffect(Unit) { actions.refresh() }
-    val now = System.currentTimeMillis()
+    // 4.0.8: a per-minute wall-clock tick (RESUMED-gated, rememberNowTick) so the "most" labels,
+    // the expired requests and the stale-heartbeat row stay fresh without any other state change.
+    val now by rememberNowTick()
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     val needsPairing = state.role == DeviceRole.PARENT && !FamilySync.isPaired && !com.childsafety.engine.ui.DemoMode.active
     // 2.10.0: one calm sentence above everything: what today actually brought. Not on a phone that
@@ -257,10 +259,17 @@ private fun TodayHome(
     // 4.0 SOS 2.0: active shared incidents are attention items too (their own cards below).
     val activeIncidents = remember(state.sosIncidents) { state.sosIncidents.filter { it.incident.isActive } }
 
+    val protection = protectionStatus(state, localProtectionRunning)
+    val openRequests = state.requests.filter { it.isOpen(now) }
+    // The "all quiet" sentence only when nothing above it says otherwise.
+    val needsAttention = activeSos != null || activeIncidents.isNotEmpty() || openRequests.isNotEmpty() ||
+        protection == ProtectionStatus.OFF || protection == ProtectionStatus.STOPPED || state.child.isStale(now) || !online
+
+    // The headline is the child, not the tab's name: the tab bar already says "Ma".
     Page(
-        title = stringResource(R.string.tab_today),
+        title = if (needsPairing) stringResource(R.string.tab_today) else name,
         eyebrow = todayLabel(now),
-        subtitle = summary,
+        subtitle = summary.takeUnless { needsAttention },
         trailing = when {
             state.role == DeviceRole.PARENT && !needsPairing -> ({
                 ParentChildAvatarCorner(
@@ -301,9 +310,6 @@ private fun TodayHome(
             } else null
         }
 
-        val protection = protectionStatus(state, localProtectionRunning)
-        val openRequests = state.requests.filter { it.isOpen(now) }
-
         // --- Attention first: what needs the parent now. ---
         // 4.0 SOS 2.0: active shared incidents stay at the very top — the most time-critical
         // thing on this screen. A tap opens the incident detail.
@@ -322,6 +328,9 @@ private fun TodayHome(
                 }
             }
         }
+        // 4.1.0 dispatcher demo: the child's quiet requests and the SOS the dispatcher answered,
+        // each with the dispatcher's status and chat (not an alarm).
+        DispatcherParentBands(state, name)
 
         // 4.0.2: the legacy SOS map attention card shows only when no SOS 2.0 incident covers the
         // same SOS (the child dual-sends signal + sos_incident) — never duplicated; 4.0.3: a
@@ -364,7 +373,7 @@ private fun TodayHome(
             if (requests.isNotEmpty()) {
                 Column {
                     requests.forEach { request ->
-                        RequestCard(request, name, onOpen = { answering = request })
+                        RequestCard(request, name, now, onOpen = { answering = request })
                         Spacer(Modifier.height(CardGap))
                     }
                 }
@@ -392,7 +401,31 @@ private fun TodayHome(
             ChildPhoneStatus(state, name, now, protectionShown = protection != ProtectionStatus.RUNNING)
         }
 
-        // --- One unified protection/status presentation (running or not yet reported). ---
+        // --- The one number that matters: the time left today. Sand while the day is calm; when
+        // something above needs an answer, that card holds the light and the day steps back. ---
+        val noReport = state.role == DeviceRole.PARENT && child.lastSeenAt == 0L && usage.totalMinutes == 0
+        // A child phone without usage access counts nothing: its 0 is not "the whole day is left".
+        val usageOff = if (state.role == DeviceRole.CHILD) !permissions.usageAccess else state.childUsageAccess == false
+        HeroCard(
+            usedMinutes = usage.totalMinutes.takeUnless { noReport || usageOff },
+            limitMinutes = limit,
+            leftMinutes = left,
+            // The parent phone shows the child's minutes (heartbeat); only the child phone needs usage access.
+            unknownText = stringResource(if (usageOff) R.string.today_usage_off else R.string.home_no_data),
+            paper = openRequests.isEmpty() && activeIncidents.isEmpty() && activeSos == null,
+            battery = child.batteryPct.takeIf { state.role == DeviceRole.PARENT },
+            batteryLow = child.batteryLow,
+            charging = child.charging == true,
+            coveragePct = coveragePct,
+            onOpenDay = { onOpen(TodaySub.DAY) }
+        )
+        Spacer(Modifier.height(CardGap))
+
+        // --- What the parent can do about it, right under the number. ---
+        QuickActions(state, now, onPause = { choosingPause = true })
+        Spacer(Modifier.height(CardGap))
+
+        // --- One protection row (running or not yet reported); off / stopped is the card above. ---
         if (protection == ProtectionStatus.RUNNING || protection == ProtectionStatus.UNKNOWN) {
             androidx.compose.animation.AnimatedContent(
                 targetState = protection,
@@ -406,71 +439,28 @@ private fun TodayHome(
                     else -> Unit
                 }
             }
-            Spacer(Modifier.height(CardGap))
         }
-
-        // --- The one number that matters: today's time against the limit (at most two chips). ---
-        HeroCard(
-            name = name,
-            usedMinutes = usage.totalMinutes,
-            limitMinutes = limit,
-            detail = when {
-                // The parent phone shows the child's minutes (heartbeat); only the child phone needs usage access.
-                state.role == DeviceRole.CHILD && !permissions.usageAccess -> stringResource(R.string.today_usage_off)
-                left == null -> stringResource(R.string.today_no_limit)
-                left == 0 -> stringResource(R.string.today_limit_used)
-                else -> stringResource(R.string.today_left_short, minutesPlural(left))
-            },
-            battery = child.batteryPct.takeIf { state.role == DeviceRole.PARENT },
-            batteryLow = child.batteryLow,
-            charging = child.charging == true,
-            coveragePct = coveragePct
-        )
-        Spacer(Modifier.height(CardGap))
-
-        // 4.0.0: the way to the day summary (covers, requests, check-ins, the week, top apps).
-        InsetGroup {
-            GroupRow(
-                title = stringResource(R.string.day19_title),
-                icon = Icons.Outlined.QueryStats,
-                showChevron = true,
-                onClick = { onOpen(TodaySub.DAY) }
-            )
-        }
-        Spacer(Modifier.height(CardGap))
 
         // --- Recent signals preview (3), the full list one tap away. ---
-        SectionHeader(
-            stringResource(R.string.signals_title),
-            large = true,
-            trailing = if (state.signals.isNotEmpty()) ({
-                Text(
-                    stringResource(R.string.signals_all_count, state.signals.size),
-                    style = Sf.label,
-                    color = Sf.colors.accent,
-                    modifier = Modifier
-                        .clickable(role = Role.Button) { onOpen(TodaySub.SIGNALS) }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                )
-            }) else null
-        )
-        SurfaceCard(paper = true, padding = PaddingValues(vertical = 4.dp)) {
-            val recent = TodayHomeModel.signalsPreview(state.signals)
+        val recent = TodayHomeModel.signalsPreview(state.signals)
+        InsetGroup(header = stringResource(R.string.signals_title)) {
             if (recent.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Outlined.NotificationsNone,
+                GroupRow(
                     title = stringResource(R.string.signals_empty_title),
-                    body = stringResource(R.string.signals_empty_body)
+                    icon = Icons.Outlined.NotificationsNone,
+                    iconTint = Sf.colors.secondary
                 )
             } else {
                 recent.forEach { SignalRow(it, isNew = it.atMillis > seenBefore) }
+                RowDivider(inset = false)
+                GroupRow(
+                    title = stringResource(R.string.signals_all_count, state.signals.size),
+                    titleColor = Sf.colors.accent,
+                    showChevron = true,
+                    onClick = { onOpen(TodaySub.SIGNALS) }
+                )
             }
         }
-        Spacer(Modifier.height(Sf.groupGap))
-
-        // --- One compact quick-action row. ---
-        QuickActions(state, now, onPause = { choosingPause = true })
-        Spacer(Modifier.height(CardGap))
 
         if (state.role == DeviceRole.CHILD && !permissions.usageAccess) {
             InsetGroup {
@@ -620,13 +610,11 @@ private fun ProtectionFirst(state: FamilyState, status: ProtectionStatus, action
  */
 @Composable
 private fun ProtectionRunningRow() {
-    val title = stringResource(R.string.parent28_health_row_title)
-    val status = stringResource(R.string.parent28_health_running_local)
+    val title = stringResource(R.string.home_protection_on_local)
     InsetGroup {
         GroupRow(
             title = title,
-            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "$title, $status" },
-            subtitle = status,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = title },
             leading = { com.childsafety.engine.ui.components.PlateMark() },
             trailing = { StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
         )
@@ -639,7 +627,7 @@ private fun ProtectionRunningRow() {
  */
 @Composable
 private fun ProtectionUnknownRow() {
-    val title = stringResource(R.string.parent28_health_row_title)
+    val title = stringResource(R.string.home_protection_waiting)
     val body = stringResource(R.string.today10_protection_unknown_body)
     InsetGroup {
         GroupRow(
@@ -652,41 +640,69 @@ private fun ProtectionUnknownRow() {
     }
 }
 
+/**
+ * The day at a glance: the minutes left in the heavy numerals, the ring with the used time beside
+ * them, and the way into the day summary at the foot. [usedMinutes] is null while this phone has no
+ * real number; then a dash and [unknownText] stand there, never a 0.
+ */
 @Composable
 private fun HeroCard(
-    name: String, usedMinutes: Int, limitMinutes: Int, detail: String,
-    battery: Int? = null, batteryLow: Boolean = false, charging: Boolean = false,
+    usedMinutes: Int?,
+    limitMinutes: Int,
+    /** Null without a daily limit. */
+    leftMinutes: Int?,
+    unknownText: String,
+    paper: Boolean,
+    battery: Int?,
+    batteryLow: Boolean,
+    charging: Boolean,
     /** 2.10.1: today's protection coverage (0..100), null when it is not known yet. */
-    coveragePct: Int? = null
+    coveragePct: Int?,
+    onOpenDay: () -> Unit
 ) {
-    val used = formatMinutes(usedMinutes)
     val limitText = if (limitMinutes > 0) formatMinutes(limitMinutes) else stringResource(R.string.limits_none)
-    val a11y = stringResource(R.string.ring_a11y, used, limitText)
-    SurfaceCard(padding = PaddingValues(20.dp), sheen = true) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TimeRing(
-                progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,
-                size = 146.dp,
-                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = a11y }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // 2.16: the minutes count up as the ring sweeps in (one shot).
-                    val shown = com.childsafety.engine.ui.components.rememberCountUp(usedMinutes)
-                    Text("%d:%02d".format(shown / 60, shown % 60), style = Sf.numeral.copy(fontSize = 38.sp, lineHeight = 42.sp), color = Sf.colors.ink)
-                    Text(stringResource(R.string.tab_today).lowercase(), style = MaterialTheme.typography.bodySmall, color = Sf.colors.muted)
+    val caption = when {
+        usedMinutes == null -> unknownText
+        leftMinutes == null -> stringResource(R.string.home_used_unit)
+        leftMinutes == 0 -> stringResource(R.string.today_limit_used)
+        else -> stringResource(R.string.child_minutes_left_unit)
+    }
+    val spoken = if (usedMinutes == null) unknownText else listOfNotNull(
+        leftMinutes?.takeIf { it > 0 }?.let { stringResource(R.string.today_left_short, minutesPlural(it)) } ?: caption,
+        stringResource(R.string.ring_a11y, formatMinutes(usedMinutes), limitText)
+    ).joinToString(". ")
+    SurfaceCard(padding = PaddingValues(0.dp), paper = paper, sheen = true) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Column(Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }) {
+                    // Without a limit there is no "left"; the used time is the number then.
+                    val number = leftMinutes ?: usedMinutes
+                    val figure = Sf.numeral.copy(fontSize = 84.sp, lineHeight = 90.sp)
+                    if (usedMinutes == null || number == null) {
+                        Text("–", style = figure, color = Sf.colors.muted)
+                    } else {
+                        // One shot: the minutes count up as the ring sweeps in.
+                        val shown = com.childsafety.engine.ui.components.rememberCountUp(number)
+                        Text(
+                            if (leftMinutes != null) shown.toString() else "%d:%02d".format(shown / 60, shown % 60),
+                            style = if (number >= 600) figure.copy(fontSize = 68.sp) else figure,
+                            color = if (leftMinutes == 0) Sf.colors.serious else Sf.colors.ink,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(caption, style = MaterialTheme.typography.titleMedium, color = Sf.colors.secondary)
                 }
-            }
-            Spacer(Modifier.width(20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(name, style = MaterialTheme.typography.headlineSmall, color = Sf.colors.ink)
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = Sf.colors.secondary)
-                // 4.0.0: at most two chips – the limit, plus the one contextual fact this phone has
-                // (the child's battery on the parent phone, the coverage on the child's own phone).
-                InfoChip(stringResource(R.string.chip_limit, limitText), SfIcons.Hourglass16)
+                if (coveragePct != null || battery != null) Spacer(Modifier.height(12.dp))
+                // One contextual fact: the child's battery on the parent phone, the coverage on the child's.
                 if (coveragePct != null) {
                     InfoChip(stringResource(R.string.extra101_coverage_chip, coveragePct), SfIcons.Eye)
-                }
-                if (battery != null) {
+                } else if (battery != null) {
                     InfoChip(
                         stringResource(if (charging) R.string.chip_battery_charging else R.string.chip_battery, battery),
                         when {
@@ -697,18 +713,40 @@ private fun HeroCard(
                     )
                 }
             }
+            if (usedMinutes != null && leftMinutes != null) {
+                Spacer(Modifier.width(12.dp))
+                TimeRing(
+                    progress = if (limitMinutes > 0) usedMinutes / limitMinutes.toFloat() else 0f,
+                    size = 142.dp,
+                    // Spoken with the number on the left.
+                    modifier = Modifier.clearAndSetSemantics { }
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("%d:%02d".format(usedMinutes / 60, usedMinutes % 60), style = MaterialTheme.typography.titleLarge, color = Sf.colors.ink)
+                        Text(stringResource(R.string.home_ring_of, limitText), style = MaterialTheme.typography.bodySmall, color = Sf.colors.secondary)
+                    }
+                }
+            }
         }
+        RowDivider(inset = false)
+        GroupRow(
+            title = stringResource(R.string.day19_title),
+            showChevron = true,
+            onClick = onOpenDay
+        )
     }
 }
 
 @Composable
-private fun RequestCard(request: TimeRequest, name: String, onOpen: () -> Unit) {
+private fun RequestCard(request: TimeRequest, name: String, now: Long, onOpen: () -> Unit) {
     SurfaceCard(
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
         paper = true,
         padding = PaddingValues(16.dp)
     ) {
-        val time = if (System.currentTimeMillis() - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
+        // 4.0.8: the caller's ticking "now" (rememberNowTick), so "most" flips to the clock time
+        // after two minutes even when nothing else on the page changes.
+        val time = if (now - request.requestedAt < 2 * 60_000L) stringResource(R.string.request_now)
         else formatSignalTime(request.requestedAt)
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(

@@ -165,6 +165,22 @@ jobs:
     defaults:
       run:
         working-directory: SafeFrame-Backend
+    # Throwaway database for test/postgres-integration.test.ts and the migration dry run.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sf
+          POSTGRES_PASSWORD: sf
+          POSTGRES_DB: sf
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sf"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://sf:sf@localhost:5432/sf
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -173,4 +189,7 @@ jobs:
           cache: npm
           cache-dependency-path: SafeFrame-Backend/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npm test
+      - name: Migrations dry run
+        run: npm run build && node dist/database/run-db-migrations.js --dry-run

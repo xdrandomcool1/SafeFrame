@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Relay 1.13.0: the browser scripts of /admin and the download page, run against a minimal fake
  * DOM (no browser, no extra dependency). Only what these scripts touch is faked: elements by id,
- * class lists, attributes, text, listeners, localStorage, fetch and XMLHttpRequest.
+ * class lists, attributes, text, listeners, sessionStorage, fetch and XMLHttpRequest.
  */
 
 const web = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -121,7 +121,8 @@ const CURRENT = { admin: true, current: { versionCode: 70, versionName: '2.17.0'
 
 function bootAdmin(answer: (path: string) => Answer, saved?: string) {
   const { byId, document } = fakeDocument(ADMIN_HTML);
-  const localStorage = memoryStorage(saved ? { [TOKEN_KEY]: saved } : {});
+  // 1.19.2: the admin page keeps its token in sessionStorage, not localStorage.
+  const sessionStorage = memoryStorage(saved ? { [TOKEN_KEY]: saved } : {});
   const xhrs: FakeXhr[] = [];
   class FakeXhr {
     headers: Record<string, string> = {};
@@ -140,7 +141,7 @@ function bootAdmin(answer: (path: string) => Answer, saved?: string) {
   const calls: string[] = [];
   runInNewContext(scriptOf(ADMIN_HTML), {
     document,
-    localStorage,
+    sessionStorage,
     fetch: (path: string) => { calls.push(path); return respond(answer(path)); },
     XMLHttpRequest: FakeXhr,
     FormData: class { append() {} },
@@ -155,7 +156,7 @@ function bootAdmin(answer: (path: string) => Answer, saved?: string) {
     el('login').click();
     await settle();
   };
-  return { el, localStorage, xhrs, calls, login };
+  return { el, sessionStorage, xhrs, calls, login };
 }
 
 describe('/admin login (relay 1.13.0)', () => {
@@ -171,7 +172,7 @@ describe('/admin login (relay 1.13.0)', () => {
     await page.login('rossz-token');
     expect(hidden(page.el('login-frame'))).toBe(false);
     expect(hidden(page.el('app'))).toBe(true);
-    expect(page.localStorage.map.size).toBe(0);
+    expect(page.sessionStorage.map.size).toBe(0);
     expect(page.el('login-msg').textContent).toContain(text);
   });
 
@@ -180,7 +181,7 @@ describe('/admin login (relay 1.13.0)', () => {
     await page.login('jo-token');
     expect(hidden(page.el('login-frame'))).toBe(true);
     expect(hidden(page.el('app'))).toBe(false);
-    expect(page.localStorage.getItem(TOKEN_KEY)).toBe('jo-token');
+    expect(page.sessionStorage.getItem(TOKEN_KEY)).toBe('jo-token');
     expect(page.el('cur-version').textContent).toBe('2.17.0');
     // the picker hints name the live version, not a hard-coded one
     expect(page.el('hint-release').textContent).toContain('2.17.0 (build 70)');
@@ -189,12 +190,12 @@ describe('/admin login (relay 1.13.0)', () => {
   it('forgets a saved token the server refuses, and keeps it when the server is only unreachable', async () => {
     const refused = bootAdmin(() => ({ status: 401, body: { error: 'unauthorized' } }), 'regi-token');
     await settle();
-    expect(refused.localStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(refused.sessionStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(refused.el('app').classList.contains('hidden')).toBe(true);
 
     const offline = bootAdmin(() => 'offline', 'regi-token');
     await settle();
-    expect(offline.localStorage.getItem(TOKEN_KEY)).toBe('regi-token');
+    expect(offline.sessionStorage.getItem(TOKEN_KEY)).toBe('regi-token');
     expect(offline.el('app').classList.contains('hidden')).toBe(true);
     expect(offline.el('login-msg').textContent).toContain('nem érhető el');
   });
@@ -357,14 +358,16 @@ describe('Gyakori kérdések (relay 1.16.1)', () => {
   });
 });
 
-describe('the film at the top of the page (relay 1.17.1)', () => {
+describe('the film under the opening (relay 1.17.1)', () => {
   const SMALL = '/static/film/safeframe-film-540.mp4';
   const LARGE = '/static/film/safeframe-film-720.mp4';
   const others = (path: string): Answer => (path === '/status' ? { status: 200, body: {} } : { status: 404 });
   const section = /<section class="vhero"[^>]*>[\s\S]*?<\/section>/.exec(INDEX_HTML)?.[0] ?? '';
 
-  it('is the first section, muted, and never loops or loads by itself', () => {
-    expect(INDEX_HTML.indexOf('<section class="vhero"')).toBeLessThan(INDEX_HTML.indexOf('<section class="hero"'));
+  it('follows the opening, muted, and never loops or loads by itself', () => {
+    const film = INDEX_HTML.indexOf('<section class="vhero"');
+    expect(film).toBeGreaterThan(INDEX_HTML.indexOf('<section class="hero"'));
+    expect(film).toBeLessThan(INDEX_HTML.indexOf('<section class="trip"'));
     const video = /<video\b[^>]*>/.exec(section)?.[0] ?? '';
     expect(video).toMatch(/\smuted\s/);
     expect(video).toContain('preload="none"');

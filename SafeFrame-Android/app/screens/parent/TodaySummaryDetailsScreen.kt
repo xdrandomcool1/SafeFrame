@@ -16,11 +16,16 @@ import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.childsafety.engine.R
+import com.childsafety.engine.ui.components.CoveredTodayDemoSheet
 import com.childsafety.engine.family.DeviceRole
 import com.childsafety.engine.family.FamilyState
 import com.childsafety.engine.family.TodayUsage
@@ -55,6 +60,8 @@ fun DaySummaryScreen(state: FamilyState, usage: TodayUsage, seenBefore: Long, on
     val day = daySummary(state, usage.totalMinutes, now)
     val today = signalsSinceMidnight(state, now)
     val notReported = stringResource(R.string.day19_tile_unknown)
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the covered count.
+    var showCoveredDemo by rememberSaveable { mutableStateOf(false) }
 
     Page(
         title = stringResource(R.string.day19_title),
@@ -71,7 +78,10 @@ fun DaySummaryScreen(state: FamilyState, usage: TodayUsage, seenBefore: Long, on
             GroupRow(
                 title = stringResource(R.string.day19_covered_row),
                 value = day.covered?.toString() ?: notReported,
-                leading = { PlateMark() }
+                leading = { PlateMark() },
+                // 4.0.8: a tap on the covered count opens the "Mit takart ma?" demo sheet.
+                showChevron = true,
+                onClick = { showCoveredDemo = true }
             )
         }
 
@@ -191,6 +201,14 @@ fun DaySummaryScreen(state: FamilyState, usage: TodayUsage, seenBefore: Long, on
             }
             Spacer(Modifier.height(Sf.groupGap))
         }
+    }
+
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the covered count.
+    if (showCoveredDemo) {
+        CoveredTodayDemoSheet(
+            coveredCount = day.covered ?: 0,
+            onDismiss = { showCoveredDemo = false }
+        )
     }
 }
 

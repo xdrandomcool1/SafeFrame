@@ -9,14 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,13 +24,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -47,6 +42,9 @@ import com.childsafety.engine.family.SosRules
 import com.childsafety.engine.sync.FamilyActions
 import com.childsafety.engine.sync.FamilySync
 import com.childsafety.engine.ui.components.CapsuleButton
+import com.childsafety.engine.ui.components.ChatComposer
+import com.childsafety.engine.ui.components.ChatLine
+import com.childsafety.engine.ui.components.ChatThread
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
 import com.childsafety.engine.ui.components.RowDivider
@@ -170,25 +168,21 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
     }
 
     Column(modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(12.dp))
         SectionHeader(stringResource(R.string.sos2_child_section_header))
 
         // --- status, each parent's latest response and (while active) the conversation: one card (4.0.3) ---
-        InsetGroup {
+        // Sand while it is open: nothing on this page matters more.
+        InsetGroup(paper = view.active) {
             GroupRow(
                 title = stringResource(if (view.active) R.string.sos2_child_active_title else R.string.sos2_child_resolved_title),
-                subtitle = stringResource(if (view.active) R.string.sos2_child_active_sub else R.string.sos2_child_resolved_sub),
-                icon = if (view.active) SfIcons.Phone else Icons.Outlined.CheckCircle,
-                iconTint = if (view.active) SfPalette.Attention else Sf.colors.ok,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
-            RowDivider()
-            GroupRow(
-                title = stringResource(
+                subtitle = stringResource(
                     if (view.active) R.string.sos2_child_created_at else R.string.sos2_child_resolved_at,
                     formatSignalTime(if (view.active) view.createdAt else (view.resolvedAt ?: view.createdAt))
                 ),
-                icon = SfIcons.Clock,
-                iconTint = Sf.colors.secondary
+                icon = if (view.active) SfIcons.Phone else Icons.Outlined.CheckCircle,
+                iconTint = if (view.active) Sf.colors.serious else Sf.colors.ok,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
             // --- offline honesty ---
             if (!FamilySync.isPaired) {
@@ -200,8 +194,7 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
-            RowDivider(inset = false)
-            GroupSubLabel(stringResource(R.string.sos2_child_responses_header))
+            RowDivider()
             if (view.responses.isEmpty()) {
                 GroupRow(
                     title = stringResource(R.string.sos2_child_responses_empty),
@@ -212,9 +205,10 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
                 view.responses.forEachIndexed { i, r ->
                     if (i > 0) RowDivider()
                     val label = sos2ResponseLabel(r.response)
+                    // What the parent said is the news; who and when is the small line.
                     GroupRow(
-                        title = displayName(r.displayName),
-                        subtitle = "$label · ${formatSignalTime(r.atMillis)}",
+                        title = "${displayName(r.displayName)}: $label",
+                        subtitle = formatSignalTime(r.atMillis),
                         icon = sos2ResponseIcon(r.response),
                         iconTint = sos2ResponseTint(r.response),
                         modifier = Modifier.semantics(mergeDescendants = true) {
@@ -227,74 +221,54 @@ fun Sos2ChildIncidentSection(state: FamilyState, modifier: Modifier = Modifier) 
             // closing the incident erases it.
             if (view.canChat) {
                 RowDivider(inset = false)
-                GroupSubLabel(stringResource(R.string.sos2_child_chat_header))
-                if (view.chat.isEmpty()) {
-                    GroupRow(
-                        title = stringResource(R.string.sos2_child_chat_empty),
-                        icon = SfIcons.Chat,
-                        iconTint = Sf.colors.secondary
-                    )
-                } else {
-                    view.chat.forEachIndexed { i, m ->
-                        if (i > 0) RowDivider()
-                        val body = if (m.kind == SosChatKind.QUICK_REPLY) {
-                            SosQuickReply.fromWire(m.text)?.let { sos2QuickReplyLabel(it) } ?: m.text
-                        } else {
-                            m.text
-                        }
-                        GroupRow(
-                            title = displayName(m.displayName),
-                            subtitle = "$body · ${formatSignalTime(m.atMillis)}",
-                            icon = SfIcons.Chat,
-                            iconTint = Sf.colors.secondary,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = "${displayName(m.displayName)}. $body"
-                            }
-                        )
-                    }
-                }
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = Sf.rowPadding, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Sf.rowPadding, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Sos2ChildFormat.CHILD_QUICK_REPLIES.forEach { reply ->
-                        val sent = sentReply == reply
-                        val label = sos2QuickReplyLabel(reply)
-                        val a11y = stringResource(R.string.sos2_child_qr_a11y, label)
-                        CapsuleButton(
-                            text = if (sent) stringResource(R.string.sos2_child_qr_sent) else label,
-                            onClick = { onQuickReply(reply) },
-                            filled = sent,
-                            icon = if (sent) SfIcons.Check else null,
-                            modifier = Modifier.semantics(mergeDescendants = true) {
-                                contentDescription = a11y
-                            }
-                        )
+                    if (view.chat.isNotEmpty()) {
+                        ChatThread(view.chat.map { m ->
+                            val own = ownDeviceId != null && m.senderId == ownDeviceId
+                            ChatLine(
+                                id = m.messageId,
+                                who = if (own) stringResource(R.string.sos2_responses_you) else displayName(m.displayName),
+                                time = formatSignalTime(m.atMillis),
+                                text = if (m.kind == SosChatKind.QUICK_REPLY) {
+                                    SosQuickReply.fromWire(m.text)?.let { sos2QuickReplyLabel(it) } ?: m.text
+                                } else {
+                                    m.text
+                                },
+                                mine = own
+                            )
+                        })
                     }
-                }
-                // Free text only behind the child capability; the send API re-checks it.
-                if (view.freeTextAllowed) {
-                    RowDivider()
-                    Row(
-                        Modifier.padding(horizontal = Sf.rowPadding, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        Sos2ChildFormat.CHILD_QUICK_REPLIES.forEach { reply ->
+                            val sent = sentReply == reply
+                            val label = sos2QuickReplyLabel(reply)
+                            val a11y = stringResource(R.string.sos2_child_qr_a11y, label)
+                            CapsuleButton(
+                                text = if (sent) stringResource(R.string.sos2_child_qr_sent) else label,
+                                onClick = { onQuickReply(reply) },
+                                filled = sent,
+                                icon = if (sent) SfIcons.Check else null,
+                                modifier = Modifier.semantics(mergeDescendants = true) {
+                                    contentDescription = a11y
+                                }
+                            )
+                        }
+                    }
+                    // Free text only behind the child capability; the send API re-checks it.
+                    if (view.freeTextAllowed) {
+                        ChatComposer(
                             value = freeText,
                             onValueChange = { if (it.length <= SosRules.MAX_FREE_TEXT_CHARS) freeText = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text(stringResource(R.string.sos2_child_free_text_hint)) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CapsuleButton(
-                            text = stringResource(R.string.sos2_child_free_text_send),
-                            onClick = onFreeTextSend,
-                            filled = true,
-                            icon = SfIcons.Send
+                            hint = stringResource(R.string.sos2_child_free_text_hint),
+                            sendLabel = stringResource(R.string.sos2_child_free_text_send),
+                            onSend = onFreeTextSend
                         )
                     }
                 }
@@ -527,17 +501,3 @@ private fun sos2QuickReplyLabel(reply: SosQuickReply): String = stringResource(
         SosQuickReply.OK_SEEN -> R.string.sos2_child_qr_ok_seen
     }
 )
-
-/** A small label that starts a part inside one grouped card (4.0.3: the SOS card's parts). */
-@Composable
-private fun GroupSubLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = Sf.colors.secondary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Sf.rowPadding, end = Sf.rowPadding, top = 12.dp, bottom = 2.dp)
-            .semantics { heading() }
-    )
-}

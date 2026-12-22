@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeFrame Diszpécser — SIMULÁCIÓ / DEMÓ</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<!-- Leaflet 1.9.4 (BSD-2-Clause) saját másolatból: internet nélkül is elindul a felület. -->
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/dispatcher.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- The app's shield, as on the landing page (index.html #sf-logo) and admin.html. -->
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- ============ LOGIN ============ -->
+<div id="login-view" class="login-view">
+  <img class="login-arch" src="/static/img/arch-tall.webp" alt="" aria-hidden="true" width="880" height="1200">
+  <div class="login-card">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <b class="brand__word">SafeFrame</b>
+    </div>
+    <span class="sim-badge">SIMULÁCIÓ – DEMÓ</span>
+    <h1>Diszpécser&nbsp;központ</h1>
+    <p class="lede">
+      SOS-jelzések élő térképen, szemtanúk fotóival és közvetlen üzenetváltással.
+    </p>
+    <form id="login-form" novalidate>
+      <div class="field">
+        <label for="token">Diszpécser token</label>
+        <input id="token" type="password" autocomplete="current-password" spellcheck="false"
+               placeholder="••••••••••••">
+      </div>
+      <button class="btn" id="login-btn" type="submit">Belépés</button>
+      <div class="msg" id="login-msg" role="alert"></div>
+    </form>
+    <p class="fineprint">
+      Verseny-demó: <b>nincs valódi rendőrségi vagy mentő bekötés</b>, és a rendszer nem küld
+      egységet. A kórházak, rendőrségek és mentőállomások valós OpenStreetMap-adatok.
+    </p>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="app hidden">
+
+  <header class="topbar">
+    <div class="brand brand--small">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <b class="brand__word">SafeFrame</b>
+      <span class="topbar__title">Diszpécser</span>
+    </div>
+    <span class="sim-badge sim-badge--small" title="Nem valós riasztási rendszer">SIMULÁCIÓ – DEMÓ</span>
+    <div class="topbar__status" title="A backend kapcsolat állapota">
+      <span id="conn-dot" class="dot dot--wait" aria-hidden="true"></span>
+      <span id="conn-text">Kapcsolódás…</span>
+      <time id="clock" class="clock"></time>
+    </div>
+    <div class="topbar__actions">
+      <button id="invite-btn" class="btn small ghost" type="button">Család meghívása</button>
+      <button id="demo-btn" class="btn small" type="button">Demo incidens</button>
+      <button id="logout-btn" class="btn small ghost" type="button">Kijelentkezés</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="map-wrap" aria-label="Térkép">
+      <div id="map"></div>
+
+      <fieldset class="legend" id="legend">
+        <legend class="legend__title">Intézmények</legend>
+        <label><input type="checkbox" data-layer="hospital" checked> <span class="swatch swatch--hospital"></span>Kórház <span class="legend__n" data-count="hospital"></span></label>
+        <label><input type="checkbox" data-layer="police" checked> <span class="swatch swatch--police"></span>Rendőrség <span class="legend__n" data-count="police"></span></label>
+        <label><input type="checkbox" data-layer="ambulance" checked> <span class="swatch swatch--ambulance"></span>Mentőállomás <span class="legend__n" data-count="ambulance"></span></label>
+      </fieldset>
+
+      <p id="map-offline" class="map-offline hidden" role="status">Nincs internet, ezért a térkép háttere hiányzik. A helyek és a távolságok így is pontosak.</p>
+      <div class="sim-watermark">SIMULÁCIÓ – DEMÓ · nem valós riasztás</div>
+    </section>
+
+    <aside class="sidebar" id="sidebar" aria-label="Esetek">
+      <button class="sheet-handle" id="sheet-handle" type="button" aria-label="Panel méretének váltása">
+        <span></span>
+      </button>
+
+      <!-- Esetek listája -->
+      <section id="list-view" class="list-view">
+        <header class="sidebar__head">
+          <h2>Nyitott esetek</h2>
+          <span id="incident-count" class="count">0</span>
+        </header>
+        <ul id="incident-list" class="incident-list"></ul>
+        <div id="list-empty" class="empty hidden">
+          <p>Most nincs nyitott eset.</p>
+          <button id="demo-btn-2" class="btn" type="button">Demo incidens</button>
+        </div>
+        <div id="closed-wrap" class="closed hidden">
+          <h3>Lezárt esetek</h3>
+          <ul id="closed-list" class="incident-list"></ul>
+        </div>
+      </section>
+
+      <!-- Egy eset -->
+      <section id="detail-view" class="detail-view hidden">
+        <header class="detail__head">
+          <div class="detail__bar">
+            <button id="back-btn" class="btn ghost small" type="button">← Összes eset</button>
+            <button id="resolve-btn" class="btn small ghost" type="button">Eset lezárása</button>
+          </div>
+          <div class="detail__title">
+            <h2 id="d-alias">—</h2>
+            <span id="d-status" class="chip">—</span>
+            <span id="d-elapsed" class="elapsed" title="A beérkezés óta eltelt idő"></span>
+          </div>
+          <p class="detail__sub"><span id="d-type">—</span> · <span id="d-place">—</span></p>
+          <div class="msg" id="resolve-msg" role="status"></div>
+        </header>
+
+        <div class="detail__scroll" id="detail-scroll">
+          <section class="block">
+            <div class="block__head">
+              <h3>Szemtanúk</h3>
+              <button id="witness-btn" class="btn small" type="button">Szemtanú bevonása</button>
+            </div>
+            <ul id="d-witness" class="witness-list"></ul>
+            <p id="d-witness-empty" class="empty-small">Még nincs jelentés. A QR-kóddal bárki fotót és helyet küldhet ehhez az esethez.</p>
+          </section>
+
+          <section class="block" id="near-block">
+            <h3>Legközelebbi intézmények</h3>
+            <ul id="d-near" class="near-list"></ul>
+            <p class="block__note">Légvonalban mért távolság, OpenStreetMap-adat. Tájékoztatás: a rendszer nem értesíti őket.</p>
+          </section>
+
+          <section class="block">
+            <h3>Idővonal</h3>
+            <ol id="d-timeline" class="timeline"></ol>
+          </section>
+        </div>
+
+        <section class="chat-dock" aria-label="Üzenetek">
+          <div class="chat-dock__head">
+            <h3>Üzenetek</h3>
+            <div id="chat-to" class="chat-to" role="radiogroup" aria-label="Kinek írsz?"></div>
+          </div>
+          <ul id="d-chat" class="chat-list" aria-live="polite"></ul>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="280" autocomplete="off" aria-label="Üzenet">
+            <button id="chat-send" class="btn small" type="submit">Küldés</button>
+          </form>
+        </section>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<!-- Fotó nagyító -->
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Szemtanú fotó">
+  <figure>
+    <img id="lightbox-img" alt="Szemtanú által beküldött fotó">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+</div>
+
+<!-- Szemtanú bevonása: QR-kód + link egy esethez -->
+<div id="witness-panel" class="invite-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="witness-title">
+  <div class="invite-card invite-card--qr">
+    <header class="invite-card__head">
+      <h2 id="witness-title">Szemtanú bevonása</h2>
+      <button id="witness-close" class="btn small ghost" type="button" aria-label="Bezárás">✕</button>
+    </header>
+    <div class="qr-row">
+      <div id="witness-qr" class="qr" role="img" aria-label="QR-kód a szemtanú oldalhoz"></div>
+      <div class="qr-row__text">
+        <p class="qr-row__lead">Olvasd be a telefonoddal, és küldd el, amit látsz.</p>
+        <p>A link csak ehhez az esethez tartozik. A gyerek neve és pontos helye nincs benne, csak a környék (kb. 1 km).</p>
+        <p id="witness-local" class="qr-row__warn hidden">Ez a cím csak ezen a gépen él. Telefonhoz nyisd meg a dashboardot azon a címen, amit a demo-start.sh kiírt.</p>
+        <div class="invite-result__row">
+          <button id="witness-open" class="btn small" type="button">Megnyitás kis ablakban</button>
+          <button id="witness-copy" class="btn small ghost" type="button">Link másolása</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Családhíd: meghívó + meghívott családok (DEMÓ, docs/DISPATCHER_BRIDGE.md) -->
+<div id="invite-panel" class="invite-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+  <div class="invite-card">
+    <header class="invite-card__head">
+      <h2 id="invite-title">Család meghívása</h2>
+      <button id="invite-close" class="btn small ghost" type="button" aria-label="Bezárás">✕</button>
+    </header>
+    <p class="invite-card__lead">
+      A szülő a SafeFrame appban a Beállítások → Család → Diszpécser (DEMÓ) oldalon olvassa be a kódot.
+      Utána a diszpécser látja a gyerek SOS-helyzetét, jelentkezését és a diszpécser-chatet, amíg a szülő el nem távolítja.
+      <b>Szimuláció – nincs valódi rendőrségi vagy mentő bekötés.</b>
+    </p>
+    <button id="invite-create" class="btn" type="button">Új meghívó link (15 perc, egyszer használható)</button>
+    <div class="msg" id="invite-msg" role="status"></div>
+    <div id="invite-result" class="invite-result hidden">
+      <div id="invite-qr" class="qr qr--invite" role="img" aria-label="QR-kód a család meghívásához"></div>
+      <textarea id="invite-link" readonly rows="3" spellcheck="false" aria-label="Meghívó link"></textarea>
+      <div class="invite-result__row">
+        <button id="invite-copy" class="btn small" type="button">Link másolása</button>
+        <a id="invite-open" class="btn small ghost" href="#">Megnyitás ezen az eszközön</a>
+        <span id="invite-expiry" class="invite-expiry"></span>
+      </div>
+    </div>
+    <h3 class="invite-card__sub">Meghívott családok</h3>
+    <ul id="bridge-families" class="bridge-families"></ul>
+    <p id="bridge-families-empty" class="empty-small">Még egy család sem hívta meg a diszpécsert.</p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/vendor/qrcode-generator/qrcode.js"></script>
+<script src="/static/dispatcher.js"></script>
+</body>
+</html>

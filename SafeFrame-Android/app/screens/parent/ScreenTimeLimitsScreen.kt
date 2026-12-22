@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.outlined.Weekend
 import androidx.compose.foundation.layout.padding
 import com.childsafety.engine.family.Limits
@@ -80,7 +81,7 @@ fun LimitsScreen(
     ) {
         // 2.17.0: whether the child's phone applied the last change. The permission rows that
         // used to be here live in the child phone's PIN area (ChildAdminScreen).
-        ApplyStatusLine(state, RemoteArea.LIMITS)
+        ApplyStatusLine(state, RemoteArea.LIMITS, reserve = state.role == DeviceRole.PARENT)
 
         if (state.role == DeviceRole.PARENT) AgePresetSection(state)
 
@@ -269,12 +270,19 @@ private fun LimitPresets(current: Int, onPick: (Int) -> Unit) {
 @Composable
 private fun AgePresetSection(state: FamilyState) {
     var confirm by remember { mutableStateOf<AgePreset?>(null) }
-    InsetGroup(
-        header = stringResource(R.string.school101_preset_header),
-        footer = stringResource(R.string.school101_preset_footer)
-    ) {
-        AgePreset.entries.forEachIndexed { i, preset ->
-            if (i > 0) RowDivider(inset = false)
+    // Open while there is no limit yet (a starting point is what the page is for then), one row once
+    // the parent has set something.
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(state.limits.dailyLimitMinutes == 0) }
+    InsetGroup(footer = if (open) stringResource(R.string.school101_preset_footer) else null) {
+        com.childsafety.engine.ui.components.ExpandRow(
+            title = stringResource(R.string.school101_preset_header),
+            subtitle = stringResource(R.string.limits_age_sub),
+            icon = Icons.Outlined.TipsAndUpdates,
+            expanded = open,
+            onToggle = { open = !open }
+        )
+        if (open) AgePreset.entries.forEach { preset ->
+            RowDivider(inset = false)
             GroupRow(
                 title = stringResource(presetTitle(preset)),
                 subtitle = stringResource(

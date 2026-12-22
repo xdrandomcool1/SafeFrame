@@ -39,25 +39,22 @@ struct ProtectionScreen: View {
 
             if p.enabled {
                 Section {
+                    // One row that opens a menu; the four choices as open rows made the page twice as long.
                     Picker(selection: Binding(get: { p.frequency }, set: { f in change { $0.frequency = f } })) {
                         ForEach(ScanFrequency.allCases, id: \.self) { f in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(Labels.frequency(f).title).foregroundStyle(SfPalette.ink)
-                                Text(Labels.frequency(f).sub).font(.footnote).foregroundStyle(SfPalette.ink2)
+                            VStack {
+                                Text(Labels.frequency(f).title)
+                                Text(Labels.frequency(f).sub)
                             }
                             .tag(f)
                         }
-                    } label: { EmptyView() }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    SfHeader("Milyen gyakran nézze?")
-                } footer: {
-                    SfFooter("A ritkább ellenőrzés kevesebb akkut fogyaszt, de lassabban takar, amikor új kép jelenik meg.")
-                }
-                .sfRows()
-
-                Section {
+                    } label: {
+                        RowLabel(title: "Milyen gyakran", symbol: "timer")
+                    } currentValueLabel: {
+                        Text(Labels.frequency(p.frequency).title)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(SfPalette.ink2)
                     Toggle(isOn: Binding(get: { p.allApps }, set: { on in change { $0.allApps = on } })) {
                         RowLabel(title: "Minden app", subtitle: "A SafeFrame saját képernyőit kivéve", symbol: "square.grid.2x2")
                     }
@@ -72,9 +69,9 @@ struct ProtectionScreen: View {
                         }
                     }
                 } header: {
-                    SfHeader("Mely appokat nézze?")
+                    SfHeader("Mikor és hol nézze?")
                 } footer: {
-                    SfFooter(p.allApps ? "Minden appban néz, amit a gyerek megnyit."
+                    SfFooter(p.allApps ? "\(Labels.frequency(p.frequency).sub) néz. Ritkább ellenőrzésnél kevesebb akku fogy, de az új képet lassabban takarja el."
                              : p.watchedApps.isEmpty ? "Egy app sincs kiválasztva, így a védelem sehol nem néz. Jelölj be legalább egyet."
                              : "Amelyik app nincs kiválasztva, abban az AI semmit nem néz.")
                 }
@@ -84,19 +81,23 @@ struct ProtectionScreen: View {
             Section {
                 Picker(selection: Binding(get: { FamilyDns(rawValue: p.familyDns) ?? .off }, set: { d in change { $0.familyDns = d.rawValue } })) {
                     ForEach(FamilyDns.allCases, id: \.self) { d in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Labels.dns(d).title).foregroundStyle(SfPalette.ink)
-                            Text(Labels.dns(d).sub).font(.footnote).foregroundStyle(SfPalette.ink2)
+                        VStack {
+                            Text(Labels.dns(d).title)
+                            Text(Labels.dns(d).sub)
                         }
                         .tag(d)
                     }
-                } label: { EmptyView() }
-                .pickerStyle(.inline)
-                .labelsHidden()
+                } label: {
+                    RowLabel(title: "Szűrő", symbol: "network")
+                } currentValueLabel: {
+                    Text(Labels.dns(FamilyDns(rawValue: p.familyDns) ?? .off).title)
+                }
+                .pickerStyle(.menu)
+                .tint(SfPalette.ink2)
             } header: {
                 SfHeader("Családi DNS-szűrő")
             } footer: {
-                SfFooter("Weboldalak szűrése a gyerek telefonján, az AI-védelemtől függetlenül. Az Android ott egyszer engedélyt kér hozzá.")
+                SfFooter("\(Labels.dns(FamilyDns(rawValue: p.familyDns) ?? .off).sub). Weboldalak szűrése a gyerek telefonján, az AI-védelemtől függetlenül. Az Android ott egyszer engedélyt kér hozzá.")
             }
             .sfRows()
 

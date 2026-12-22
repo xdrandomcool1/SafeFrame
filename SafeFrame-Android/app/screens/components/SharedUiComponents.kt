@@ -87,9 +87,12 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -101,6 +104,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.childsafety.engine.R
 import com.childsafety.engine.family.Severity
 import com.childsafety.engine.ui.rememberHaptics
 import com.childsafety.engine.ui.theme.LocalBackdrop
@@ -271,8 +275,10 @@ private fun BoxScope.CompactBar(title: String, scroll: ScrollState, headerBottom
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBack != null) {
+                    val backDesc = stringResource(R.string.a11y_back_button)
                     Box(
-                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack),
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                            .semantics { contentDescription = backDesc },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = null, tint = Sf.colors.ink)
@@ -520,6 +526,39 @@ fun GroupRow(
             )
         }
     }
+}
+
+/**
+ * A row that opens and closes what follows it: the chevron points down while closed and turns up
+ * once when it opens. For rarely needed details, so a page starts with what matters.
+ */
+@Composable
+fun ExpandRow(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    subtitle: String? = null,
+    icon: ImageVector? = null
+) {
+    val reduce = rememberReduceMotion()
+    val turn = animateFloatAsState(if (expanded) -90f else 90f, if (reduce) tween(0) else tween(260, easing = EaseOutExpo), label = "expand")
+    GroupRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        onClick = onToggle,
+        modifier = Modifier.semantics {
+            if (expanded) collapse { onToggle(); true } else expand { onToggle(); true }
+        },
+        trailing = {
+            Icon(
+                SfIcons.Chevron,
+                contentDescription = null,
+                tint = Sf.colors.muted,
+                modifier = Modifier.padding(start = 8.dp).size(18.dp).graphicsLayer { rotationZ = turn.value }
+            )
+        }
+    )
 }
 
 @Composable
@@ -881,7 +920,11 @@ fun TimeRing(
     val tail = if (over) arcColor.copy(alpha = 0.55f) else SfPalette.SandLight
     val arcBrush = remember(target, arcColor, tail) {
         val end = target.coerceAtLeast(0.01f)
-        Brush.sweepGradient(0f to tail, end to arcColor, 1f to arcColor)
+        // The round cap behind 0° lies at the end of the sweep, so the gradient turns back to the
+        // tail colour half way through the unused part; otherwise the start shows a terracotta wedge.
+        val turn = (end + 1f) / 2f
+        if (end < 0.97f) Brush.sweepGradient(0f to tail, end to arcColor, turn to arcColor, turn to tail, 1f to tail)
+        else Brush.sweepGradient(0f to tail, end to arcColor, 1f to arcColor)
     }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
@@ -940,6 +983,7 @@ fun QuickTile(
     val reduceHop = rememberReduceMotion()
     val hop = remember { Animatable(0f) }
     var taps by remember { mutableIntStateOf(0) }
+    val activeDesc = stringResource(R.string.state_active)
     LaunchedEffect(taps) {
         if (taps == 0 || reduceHop) return@LaunchedEffect
         hop.snapTo(0f)
@@ -951,7 +995,7 @@ fun QuickTile(
             .pressScale(interaction, 0.94f)
             .surface(Sf.tileShape)
             .clickable(interaction, androidx.compose.material.ripple.rememberRipple(), role = Role.Button) { haptics.confirm(); taps++; onClick() }
-            .semantics { if (active) stateDescription = "●" }
+            .semantics { if (active) stateDescription = activeDesc }
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)

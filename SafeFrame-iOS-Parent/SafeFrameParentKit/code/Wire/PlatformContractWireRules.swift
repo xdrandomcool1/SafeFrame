@@ -50,10 +50,10 @@ public enum PlatformWireContract {
         public init(type: String, direction: Direction) { self.type = type; self.direction = direction }
     }
 
-    /// Every type `WireMessage` defines today (17 legacy + 7 SOS 2.0), with the receiver-side
-    /// direction `FamilyMessageBuilders.kt` / `IncomingMessageStateUpdater.swift` apply. Adding a
-    /// type means adding it here on BOTH platforms and in the shared vectors — never editing an
-    /// existing entry's meaning.
+    /// Every type `WireMessage` defines today (17 legacy + 7 SOS 2.0 + 3 dispatcher demo), with
+    /// the receiver-side direction `FamilyMessageBuilders.kt` /
+    /// `IncomingMessageStateUpdater.swift` apply. Adding a type means adding it here on BOTH
+    /// platforms and in the shared vectors — never editing an existing entry's meaning.
     public static let knownTypes: [String: TypeRule] = {
         var m: [String: TypeRule] = [:]
         func add(_ type: String, _ direction: Direction) { m[type] = TypeRule(type: type, direction: direction) }
@@ -100,6 +100,18 @@ public enum PlatformWireContract {
         add(WireMessage.sosChat, .both)
         // Child resolves; parents receive (same reachability argument as sos_incident).
         add(WireMessage.sosResolve, .childToParent)
+        // --- Dispatcher demo (4.1.0, docs/PAIRING_PROTOCOL.md §11, vectors docs/test-vectors/dispatcher.json) ---
+        // The dispatcher is a virtual family member (relay role DISPATCHER). Senders are enforced
+        // fail-closed in DispatcherRules.senderRoleAllowed (not modeled here, not weakened);
+        // the directions below are the receiver-side rules `decide` applies.
+        // Both directions: the dispatcher chats with the family and the family replies.
+        add(WireMessage.dispatcherChat, .both)
+        // Dispatcher → family: every receiver role applies the status (shared incident state).
+        add(WireMessage.dispatcherStatus, .both)
+        // Dispatcher → family: every receiver role sees the witness report alert.
+        add(WireMessage.witnessReportAlert, .both)
+        // §11b child → family + dispatcher: the child's quiet request; parents apply it.
+        add(WireMessage.dispatcherRequest, .childToParent)
         return m
     }()
 
@@ -254,6 +266,32 @@ public enum PlatformWireContract {
         WireMessage.sosResolve: [
             FieldRule(name: "incidentId", kind: .string),
             FieldRule(name: "resolvedAt", kind: .number)
+        ],
+        // --- Dispatcher demo (4.1.0): required keys exactly as WireCodec.dispatcherChat/
+        // dispatcherStatus/witnessReportAlert build them ---
+        WireMessage.dispatcherChat: [
+            FieldRule(name: "id", kind: .string),
+            FieldRule(name: "incidentId", kind: .string),
+            FieldRule(name: "message", kind: .string),
+            FieldRule(name: "senderName", kind: .string),
+            FieldRule(name: "senderRole", kind: .string),
+            FieldRule(name: "atMillis", kind: .number)
+        ],
+        WireMessage.dispatcherStatus: [
+            FieldRule(name: "incidentId", kind: .string),
+            FieldRule(name: "status", kind: .string),
+            FieldRule(name: "atMillis", kind: .number)
+        ],
+        WireMessage.witnessReportAlert: [
+            FieldRule(name: "incidentId", kind: .string),
+            FieldRule(name: "reportId", kind: .string),
+            FieldRule(name: "hasPhoto", kind: .boolean),
+            FieldRule(name: "atMillis", kind: .number)
+        ],
+        WireMessage.dispatcherRequest: [
+            FieldRule(name: "id", kind: .string),
+            FieldRule(name: "active", kind: .boolean),
+            FieldRule(name: "at", kind: .number)
         ]
     ]
 

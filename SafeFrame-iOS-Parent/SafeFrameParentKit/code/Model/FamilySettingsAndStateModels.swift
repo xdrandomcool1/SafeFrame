@@ -354,6 +354,17 @@ public struct ParentState: Codable, Hashable, Sendable {
     /// 4.0 (SOS 2.0): shared SOS incidents, newest first. Resolved ones are pruned after
     /// `SosRules.resolvedRetentionMs`.
     public var sosIncidents: [SosIncidentState] = []
+    /// 4.1.0 dispatcher demo: dispatcher ↔ family chat messages, oldest first.
+    public var dispatcherChat: [DispatcherChatMessage] = []
+    /// 4.1.0 dispatcher demo: the latest dispatcher status per incident id.
+    public var dispatcherStatuses: [String: DispatcherStatusUpdate] = [:]
+    /// 4.1.0 dispatcher demo: witness report alerts, newest first.
+    public var witnessReports: [WitnessReportAlert] = []
+    /// 4.1.0 dispatcher demo (§11a): the dispatcher this iPhone invited into this family, if any.
+    /// Local only; erased with the family's state (local wipe, child removal).
+    public var dispatcherLink: DispatcherLink?
+    /// §11b: the child's quiet dispatcher requests, newest first.
+    public var dispatcherRequests: [DispatcherRequest] = []
 
     public init() {}
 
@@ -371,7 +382,7 @@ public struct ParentState: Codable, Hashable, Sendable {
         case protection, protectionPauseActive, childApps, childProtectionRunning, childUsageAccess, location, signalsSeenAt, child
         case usedMinutes, usedDayKey, notify, places, insidePlaces, lastSyncAt
         case childSettings, sent, childApplied, childCaps, sosFreeTextChildIds, sosFreeTextHeartbeatAt, childDevice, helloSentAt, familyChildren, checkIns
-        case sosIncidents
+        case sosIncidents, dispatcherChat, dispatcherStatuses, witnessReports, dispatcherLink, dispatcherRequests
     }
 
     /// Tolerant: a state file from an older version (or one missing any key) keeps the defaults
@@ -413,6 +424,11 @@ public struct ParentState: Codable, Hashable, Sendable {
         familyChildren = v(.familyChildren, -1)
         checkIns = v(.checkIns, [])
         sosIncidents = (v(.sosIncidents, []) as [SosIncidentState]).map(SosRules.withoutClosedChat)
+        dispatcherChat = v(.dispatcherChat, [])
+        dispatcherStatuses = v(.dispatcherStatuses, [:])
+        witnessReports = v(.witnessReports, [])
+        dispatcherLink = (try? c.decodeIfPresent(DispatcherLink.self, forKey: .dispatcherLink)) ?? nil
+        dispatcherRequests = v(.dispatcherRequests, [])
     }
 
     public var pendingRequest: TimeRequest? { requests.first { $0.status == .pending } }

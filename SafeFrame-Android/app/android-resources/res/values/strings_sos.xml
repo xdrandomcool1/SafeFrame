@@ -6,8 +6,14 @@
 <resources>
     <!-- The child's row on "Ma" -->
     <string name="sos101_title">SOS a szülőnek</string>
-    <string name="sos101_sub">Ha bajban vagy, itt szólhatsz a szülődnek. Küldés előtt még egyszer rákérdezünk.</string>
+    <string name="sos101_sub">Ha baj van, itt szólhatsz. Küldés előtt rákérdezünk.</string>
     <string name="sos101_sent_sub">Elküldve. A szülőd értesítést kapott.</string>
+
+    <!-- 4.0.8: honest delivery states — the row never claims delivery before the relay acked -->
+    <string name="sos101_sending_sub">Küldés…</string>
+    <string name="sos101_queued_sub">Úton van… Amint a szülőd telefonja megkapta, itt látod.</string>
+    <string name="sos101_queued_offline_sub">Úton van… (offline) Amint lesz internet, elküldjük.</string>
+    <string name="sos101_delivered_sub">Kézbesítve. A szüleid értesítést kaptak.</string>
 
     <!-- The confirmation dialog (an accidental SOS is worse than one tap of delay) -->
     <string name="sos101_confirm_title">Elküldöd az SOS-t?</string>
@@ -19,6 +25,7 @@
     <string name="sos101_tile">SOS</string>
     <string name="sos101_tile_armed">Koppints újra a küldéshez</string>
     <string name="sos101_sent">Elküldve</string>
+    <string name="sos101_tile_queued">Úton van…</string>
 
     <!-- The parent's notification: its own channel, never silent -->
     <string name="sos101_channel">SOS</string>

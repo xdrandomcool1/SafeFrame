@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.childsafety.engine.R
 import com.childsafety.engine.ui.components.GroupRow
 import com.childsafety.engine.ui.components.InsetGroup
@@ -45,6 +46,11 @@ internal fun hasValidatedInternet(context: Context): Boolean {
 @Composable
 fun rememberOnline(): Boolean {
     val context = LocalContext.current
+    // 4.0.8 demo mode: the OFFLINE scenario forces the banner even with perfect internet.
+    // Collected as a state so switching scenarios recomposes at once.
+    val demoScenario by com.childsafety.engine.ui.DemoMode.scenario.collectAsStateWithLifecycle()
+    val demoForcedOffline = com.childsafety.engine.ui.DemoMode.active &&
+        demoScenario == com.childsafety.engine.ui.DemoMode.Scenario.OFFLINE
     var online by remember { mutableStateOf(hasValidatedInternet(context)) }
     DisposableEffect(context) {
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -62,7 +68,7 @@ fun rememberOnline(): Boolean {
         }.isSuccess
         onDispose { if (registered) runCatching { manager?.unregisterNetworkCallback(callback) } }
     }
-    return online
+    return if (demoForcedOffline) false else online
 }
 
 /**

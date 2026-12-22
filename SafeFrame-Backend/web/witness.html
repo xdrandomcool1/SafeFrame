@@ -1,0 +1,1101 @@
+<!doctype html>
+<!--
+  SafeFrame Szemtanú: the public witness page of the dispatcher DEMO (simulated, no real service).
+
+  Opened from the dashboard's QR code for one incident: /witness.html#eset=<id>&k=<lat>,<lon>
+  (k = the area rounded to about 1 km; both stay in the fragment, so the server never logs them).
+  Flow: photo → place → a few words → chat with the dispatcher. One self-contained file in the
+  forest design system; Leaflet is vendored, only the map tiles need the internet. Motion is
+  opt-in (html.motion) and nothing loops.
+-->
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeFrame Szemtanú – DEMÓ</title>
+<meta name="description" content="Láttál valamit? Küldd el a szimulált diszpécsernek: fotó, hely, pár szó. Verseny-demó.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1310">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="preload" href="/static/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="/static/fonts/anton.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+/* --- fonts (same files and licences as static/site.css: Inter + Anton, SIL OFL 1.1) --- */
+@font-face {
+  font-family: 'Inter';
+  src: url('/static/fonts/inter-var.woff') format('woff');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Anton';
+  src: url('/static/fonts/anton.woff') format('woff');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/static/fonts/jetbrains_mono.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* --- tokens: the same palette as static/site.css / static/plain.css --- */
+:root {
+  --night: #0e1310;
+  --night-2: #121914;
+  --forest: #18211b;
+  --text: #f1ede3;
+  --text-2: rgb(241 237 227 / 0.76);
+  --text-3: rgb(241 237 227 / 0.6);
+  --hair: rgb(241 237 227 / 0.14);
+  --hair-2: rgb(241 237 227 / 0.24);
+  --sage: #6b7f5b;
+  --sage-l: #a3b58f;
+  --bg: #f8f6ee;
+  --ink: #2e3a2f;
+  --ink-2: #4a574a;
+  --muted: #5c6a55;
+  --line: rgb(46 58 47 / 0.14);
+  --line-2: rgb(46 58 47 / 0.26);
+  --sand: #d9c9b2;
+  --sand-2: #e9dfcf;
+  --sand-3: #f1ebdf;
+  --terra: #c96f4f;
+  --terra-btn: #a8543a;
+  --terra-btn-hover: #934731;
+  --warn: #e3b779;
+  --bad-ink: #a83a28;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --condensed: 'Anton', 'Arial Narrow', Impact, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--night); scroll-behavior: smooth; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  background:
+    radial-gradient(90% 42% at 85% -6%, rgb(107 127 91 / 0.25), transparent 70%),
+    linear-gradient(180deg, var(--night-2) 0%, var(--night) 55%);
+  background-color: var(--night);
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+}
+img, svg { display: block; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; }
+[hidden] { display: none !important; }
+
+/* film grain, one static fixed tile, as on the landing page */
+.grain {
+  position: fixed; inset: 0; z-index: 70; pointer-events: none;
+  background: url('/static/img/grain.png') repeat;
+  opacity: 0.075;
+}
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic { width: 22px; height: 22px; flex: none; }
+
+.wrap { width: min(560px, 100% - 32px); margin: 0 auto; }
+@media (min-width: 720px) { .wrap { width: min(620px, 100% - 48px); } }
+
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 3px; border-radius: 8px; }
+.step h2:focus, #done h2:focus { outline: none; } /* focused by script for screen readers */
+.card :focus-visible { outline-color: var(--terra-btn); }
+
+/* --- header --- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 4px; }
+.brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; color: inherit; }
+.brand__mark { width: 34px; height: 34px; border-radius: 10px; background: var(--text); display: grid; place-items: center; flex: none; }
+.brand__mark svg { width: 17px; height: 19px; fill: var(--night); }
+.wordmark { font-family: var(--condensed); font-size: 23px; letter-spacing: 0.04em; color: var(--sand-2); line-height: 1; }
+.chips { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  display: inline-block; padding: 4px 11px; border: 1px solid var(--hair); border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; color: var(--text-2);
+}
+.chip--demo { color: var(--warn); border-color: rgb(227 183 121 / 0.45); }
+
+/* --- hero --- */
+.hero { padding: 12px 0 16px; }
+h1 { font-size: clamp(29px, 8vw, 40px); font-weight: 650; letter-spacing: -0.04em; line-height: 1.08; margin: 0 0 8px; }
+.lede { color: var(--text-2); font-size: 15.5px; line-height: 1.45; max-width: 48ch; }
+.safe { margin-top: 8px; font-size: 14px; color: var(--warn); }
+
+/* --- stepper --- */
+.stepper { display: flex; list-style: none; margin: 0 0 14px; padding: 0; }
+.stepper li {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; position: relative;
+  color: var(--text-3); font-size: 12.5px; font-weight: 600;
+}
+.stepper li::before { content: ''; position: absolute; top: 16px; left: -50%; width: 100%; height: 2px; background: var(--hair); }
+.stepper li:first-child::before { display: none; }
+.stepper .dot {
+  width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; position: relative;
+  background: var(--night-2); border: 1.5px solid var(--hair-2); color: var(--text-2);
+  font-size: 14px; font-weight: 700;
+}
+.stepper li.active { color: var(--text); }
+.stepper li.active .dot { background: var(--terra-btn); border-color: var(--terra-btn); color: #fbf7ee; }
+.stepper li.done { color: var(--sage-l); }
+.stepper li.done .dot { background: var(--sage); border-color: var(--sage); color: #f8f6ee; }
+.stepper li.done::before, .stepper li.active::before { background: var(--sage); }
+
+/* --- sand cards (the "light moments") --- */
+.card {
+  background: linear-gradient(180deg, var(--sand-3), var(--bg) 40%);
+  color: var(--ink);
+  border: 1px solid rgb(46 58 47 / 0.08);
+  border-radius: 22px;
+  padding: 24px 20px 22px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.75),
+    0 24px 48px -28px rgb(0 0 0 / 0.6);
+  margin-bottom: 18px;
+}
+.card h2 { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 650; letter-spacing: -0.03em; }
+.card h2 .hstep {
+  width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ink); color: var(--sand-3); font-size: 14.5px; font-weight: 700;
+}
+.card .sub { color: var(--muted); font-size: 14.5px; margin: 10px 0 18px; }
+.card h3 { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+
+/* one-shot entrance, only when motion is opted in */
+.motion .step:not([hidden]) { animation: stepin 0.3s var(--ease-out) both; }
+@keyframes stepin { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* --- buttons --- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 52px; padding: 12px 20px; border-radius: 16px; border: 1.5px solid transparent;
+  font-weight: 600; font-size: 16.5px; line-height: 1.25; cursor: pointer; text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.06s;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: translateY(1px); }
+.btn.terra { background: var(--terra-btn); color: #fbf7ee; }
+.btn.terra:hover { background: var(--terra-btn-hover); }
+.btn.terra:disabled { background: #cbb9a4; color: #f6f1e7; cursor: not-allowed; transform: none; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line-2); }
+.btn.ghost:hover { background: rgb(46 58 47 / 0.06); }
+.btn.big { width: 100%; min-height: 58px; font-size: 17px; }
+.btnrow { display: grid; gap: 10px; margin: 4px 0 6px; }
+@media (min-width: 480px) { .btnrow--2 { grid-template-columns: 1fr 1fr; } }
+.navrow { display: flex; gap: 10px; margin-top: 20px; }
+.navrow .btn { flex: 1; padding-left: 14px; padding-right: 14px; }
+.navrow .btn.ghost { flex: 0 0 auto; }
+.link {
+  background: none; border: none; padding: 4px 0; margin: 0; font: inherit; font-size: 14px;
+  color: var(--terra-btn); text-decoration: underline; cursor: pointer; min-height: 32px;
+}
+
+/* --- form fields (16px so iOS does not zoom) --- */
+.card label { display: block; font-size: 14.5px; font-weight: 600; color: var(--ink-2); margin: 16px 0 6px; }
+.card label .opt { font-weight: 400; color: var(--muted); }
+.card input[type='text'], .card textarea {
+  width: 100%; font: inherit; font-size: 16px; color: var(--ink);
+  background: #fffdf7; border: 1px solid var(--line-2); border-radius: 14px;
+  padding: 13px 14px; margin: 0;
+}
+.card textarea { resize: vertical; min-height: 110px; line-height: 1.5; }
+.card input[type='text']:focus, .card textarea:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color: var(--terra); }
+.card input::placeholder, .card textarea::placeholder { color: rgb(92 106 85 / 0.65); }
+.hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.counter { font-size: 12.5px; color: var(--muted); text-align: right; margin-top: 5px; font-variant-numeric: tabular-nums; }
+
+/* --- messages --- */
+.msg { font-size: 14.5px; font-weight: 500; color: var(--bad-ink); margin-top: 12px; }
+.msg:empty { display: none; }
+.msg.info { color: var(--muted); font-weight: 400; }
+
+/* --- photo preview --- */
+.preview { margin-top: 16px; }
+.preview img {
+  width: 100%; max-height: 340px; object-fit: cover; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--night);
+}
+.preview__meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.preview__meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- map + coordinates --- */
+.map {
+  height: 280px; margin: 16px 0 4px; border-radius: 16px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--sand-2);
+  position: relative; z-index: 1; /* own stacking context, under the grain overlay */
+}
+@media (min-width: 720px) { .map { height: 340px; } }
+.leaflet-container { font: inherit; background: #e7ddca; }
+.leaflet-control-attribution { font-size: 10px; background: rgb(248 246 238 / 0.85); color: var(--muted); }
+.leaflet-control-attribution a { color: var(--ink-2); }
+.leaflet-bar a { color: var(--ink); }
+.sf-pin-wrap { background: none; border: none; }
+.sf-pin {
+  width: 24px; height: 24px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--terra-btn); border: 2.5px solid #fbf7ee;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.35);
+}
+.mapnote { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.coords {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 13px; border: 1px dashed var(--line-2); border-radius: 12px;
+  background: rgb(46 58 47 / 0.05); font-size: 13.5px; color: var(--ink-2);
+}
+.coords b { font-family: var(--mono); font-size: 13px; font-weight: 400; color: var(--ink); word-break: break-all; }
+
+/* --- done view (scoped to #done: the stepper items also use a .done state class) --- */
+#done { text-align: center; padding: 24px 20px 24px; }
+.checkbig {
+  width: 60px; height: 60px; margin: 0 auto 12px; border-radius: 50%; padding: 3px;
+  background: conic-gradient(from 210deg, var(--sand), var(--terra), var(--sand));
+}
+.checkbig__in { width: 100%; height: 100%; border-radius: 50%; background: var(--sage); display: grid; place-items: center; }
+.checkbig svg { width: 30px; height: 30px; fill: none; stroke: #f8f6ee; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.motion #done:not([hidden]) .checkbig { animation: pop 0.5s var(--ease-out) both; }
+@keyframes pop { from { transform: scale(0.55); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+#done h2 { justify-content: center; font-size: 25px; }
+#done .sub { margin-bottom: 0; }
+/* --- chat --- */
+.chat { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; }
+.chatnote { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.chatlog {
+  display: flex; flex-direction: column; gap: 8px; height: 250px; overflow-y: auto;
+  margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: rgb(46 58 47 / 0.05);
+}
+.chatlog:empty::after { content: 'Még nincs üzenet.'; color: var(--muted); font-size: 13.5px; text-align: center; padding: 14px 0; }
+.bubble { max-width: 84%; padding: 9px 13px; border-radius: 16px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.bubble .who { display: block; font-size: 12px; font-weight: 650; opacity: 0.85; margin-bottom: 3px; }
+.bubble .when { display: block; font-size: 11px; opacity: 0.65; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.bubble.witness { align-self: flex-end; background: var(--terra-btn); color: #fbf7ee; border-bottom-right-radius: 6px; }
+.bubble.dispatcher { align-self: flex-start; background: #fffdf7; border: 1px solid var(--line); color: var(--ink); border-bottom-left-radius: 6px; }
+.bubble.system { align-self: center; max-width: 100%; background: none; color: var(--muted); font-size: 13px; text-align: center; padding: 4px 8px; }
+.chatform { display: flex; gap: 8px; align-items: stretch; }
+.chatform input { flex: 1; min-width: 0; }
+.chatform .btn { flex: none; min-height: 50px; padding: 10px 16px; }
+
+/* --- footer --- */
+footer { padding: 26px 0 44px; color: var(--text-3); font-size: 13px; line-height: 1.65; }
+footer .demo { margin-top: 12px; color: var(--warn); }
+footer b { color: var(--text-2); font-weight: 600; }
+
+/* reduced motion: everything sits in its final state, nothing animates */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+</style>
+<script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('motion')</script>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- the app's own mark: the shield of the launcher icons -->
+    <symbol id="sf-logo" viewBox="200 180 624 704">
+      <path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/>
+    </symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5h3.2l1.9-2.7h6.8l1.9 2.7h3.2v10.2h-17Z"/><circle cx="12" cy="13.2" r="3.4"/></g></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5.5 17.5 4.3-4.3 2.8 2.8 3.2-3.2 3.7 3.7"/></g></symbol>
+    <symbol id="i-gps" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.4"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3"/></g></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.6-5.5-6.6-10.3A6.6 6.6 0 0 1 12 4a6.6 6.6 0 0 1 6.6 6.7C18.6 15.5 12 21 12 21Z"/><circle cx="12" cy="10.4" r="2.3"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></g></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></g></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 15.2a2 2 0 0 1-2 2H8.2L3.5 21v-3.8a2 2 0 0 1-1-1.7V6.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></g></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10.2 13.8M21 3l-6.8 18-4-7.2L3 9.8Z"/></g></symbol>
+  </defs>
+</svg>
+
+<div class="grain" aria-hidden="true"></div>
+
+<div class="wrap">
+  <header class="top">
+    <span class="brand">
+      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <span class="wordmark">SAFEFRAME</span>
+    </span>
+    <span class="chips">
+      <span class="chip chip--demo">Szimuláció – demó</span>
+    </span>
+  </header>
+
+  <main id="tartalom">
+    <section class="hero" id="hero" aria-label="Bevezető">
+      <h1>Láttál valamit?</h1>
+      <p class="lede">SOS érkezett a környékről. Küldd el a diszpécsernek, amit láttál.</p>
+      <p class="safe">Maradj biztonságos távolságban, ne avatkozz közbe.</p>
+    </section>
+
+    <section class="card" id="nolink" aria-labelledby="nolink-h" hidden>
+      <h2 id="nolink-h">Melyik esethez tartozik?</h2>
+      <p class="sub">Olvasd be a diszpécser képernyőjén látható QR-kódot. Ha nem megy, írd be az eset azonosítóját a link végéről.</p>
+      <label for="incident-id">Eset azonosítója</label>
+      <input type="text" id="incident-id" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="msg" id="nolink-msg" role="alert"></p>
+      <div class="navrow"><button type="button" class="btn terra" id="btn-incident">Tovább</button></div>
+    </section>
+
+    <ol class="stepper" id="stepper" aria-label="A jelentés lépései">
+      <li data-step="1" class="active" aria-current="step"><span class="dot">1</span><span>Fotó</span></li>
+      <li data-step="2"><span class="dot">2</span><span>Hely</span></li>
+      <li data-step="3"><span class="dot">3</span><span>Leírás</span></li>
+    </ol>
+
+    <form id="report-form" novalidate>
+      <!-- STEP 1 – photo -->
+      <section class="card step" id="step-1" aria-labelledby="step-1-h">
+        <h2 id="step-1-h" tabindex="-1"><span class="hstep" aria-hidden="true">1</span>Fotó</h2>
+        <p class="sub">Egy fotó a helyszínről. A képbe mentett rejtett adatokat (pl. GPS) küldés előtt eltávolítjuk.</p>
+        <div id="photo-pick">
+        <div class="btnrow btnrow--2">
+          <button type="button" class="btn terra big" id="btn-camera">
+            <svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Fotó készítése
+          </button>
+          <button type="button" class="btn ghost big" id="btn-gallery">
+            <svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Választás galériából
+          </button>
+        </div>
+        <input type="file" id="input-camera" accept="image/*" capture="environment" hidden>
+        <input type="file" id="input-gallery" accept="image/*" hidden>
+        <button type="button" class="link" id="btn-demo-photo">Nincs kamera? Demó fotó használata</button>
+        </div>
+        <div class="preview" id="photo-preview" hidden>
+          <img id="photo-img" alt="A kiválasztott fotó előnézete">
+          <div class="preview__meta">
+            <span id="photo-meta"></span>
+            <button type="button" class="link" id="btn-photo-remove">Másik fotó</button>
+          </div>
+        </div>
+        <p class="msg" id="step1-msg" role="alert"></p>
+        <div class="navrow">
+          <button type="button" class="btn terra" id="btn-next-1" disabled>
+            Tovább<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 2 – place -->
+      <section class="card step" id="step-2" aria-labelledby="step-2-h" hidden>
+        <h2 id="step-2-h" tabindex="-1"><span class="hstep" aria-hidden="true">2</span>Hely</h2>
+        <p class="sub">Koppints a térképen arra a pontra, ahol láttad.</p>
+        <div class="map" id="map" aria-label="Térkép – koppintással jelölheted meg a helyet"></div>
+        <p class="mapnote" id="map-note" hidden></p>
+        <div class="btnrow btnrow--2" style="margin-top:12px">
+          <button type="button" class="btn ghost" id="btn-geo">
+          <svg class="ic" aria-hidden="true"><use href="#i-gps"/></svg>A jelenlegi helyem
+        </button>
+          <button type="button" class="btn ghost" id="btn-area" hidden>
+            <svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Csak a környék
+          </button>
+        </div>
+        <p class="msg info" id="geo-msg" role="status"></p>
+        <p class="coords" id="coords" hidden>
+          <span>Kiválasztva: <b id="coords-value"></b></span>
+          <button type="button" class="link" id="btn-clear-point">Pont törlése</button>
+        </p>
+        <label for="location-text">Hol pontosan? <span class="opt">(opcionális)</span></label>
+        <input type="text" id="location-text" maxlength="200" autocomplete="off"
+               placeholder="pl. a buszmegálló mögött">
+        <p class="msg" id="step2-msg" role="alert"></p>
+        <div class="navrow">
+          <button type="button" class="btn ghost" id="btn-back-2">
+            <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>Vissza
+          </button>
+          <button type="button" class="btn terra" id="btn-next-2">
+            Tovább<svg class="ic" aria-hidden="true"><use href="#i-right"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 3 – description + send -->
+      <section class="card step" id="step-3" aria-labelledby="step-3-h" hidden>
+        <h2 id="step-3-h" tabindex="-1"><span class="hstep" aria-hidden="true">3</span>Leírás és küldés</h2>
+        <p class="sub">Pár szó is elég: mit láttál, merre ment.</p>
+        <label for="description">Mit láttál? <span class="opt">(opcionális)</span></label>
+        <textarea id="description" maxlength="500" rows="4"
+                  placeholder="pl. Egy kislány piros kabátban, egyedül, a megálló felé indult."></textarea>
+        <p class="counter" id="desc-counter">0 / 500</p>
+        <label for="witness-name">Hogy hívnak? <span class="opt">(opcionális)</span></label>
+        <input type="text" id="witness-name" maxlength="80" autocomplete="name"
+               placeholder="pl. Kovács Anna">
+        <p class="hint">Név nélkül is küldhetsz jelentést. Küldés után itt tudsz írni a diszpécsernek.</p>
+        <p class="msg" id="step3-msg" role="alert"></p>
+        <div class="navrow" id="retry-row" hidden>
+          <button type="button" class="btn terra" id="btn-retry">Újra</button>
+        </div>
+        <div class="navrow">
+          <button type="button" class="btn ghost" id="btn-back-3">
+            <svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>Vissza
+          </button>
+          <button type="submit" class="btn terra" id="btn-submit">
+            <span id="btn-submit-label">Jelentés küldése</span><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>
+          </button>
+        </div>
+      </section>
+    </form>
+
+    <!-- DONE – confirmation + chat -->
+    <section class="card done" id="done" aria-labelledby="done-h" hidden>
+      <div class="checkbig" aria-hidden="true">
+        <div class="checkbig__in"><svg><use href="#i-check"/></svg></div>
+      </div>
+      <h2 id="done-h" tabindex="-1">Köszönjük!</h2>
+      <p class="sub">A jelentésed ott van a diszpécser képernyőjén.</p>
+      <div class="chat" id="chat-wrap" hidden>
+        <h3><svg class="ic" aria-hidden="true" style="display:inline-block;vertical-align:-5px;margin-right:8px"><use href="#i-chat"/></svg>Üzenetek a diszpécserrel</h3>
+        <div class="chatlog" id="chat-log" aria-live="polite"></div>
+        <form class="chatform" id="chat-form">
+          <input type="text" id="chat-input" maxlength="500" autocomplete="off" placeholder="Üzenet a diszpécsernek…" aria-label="Üzenet a diszpécsernek">
+          <button type="submit" class="btn terra" id="btn-chat-send" aria-label="Üzenet küldése">
+            <svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>
+          </button>
+        </form>
+        <p class="msg" id="chat-msg" role="alert"></p>
+        <p class="chatnote" id="chat-status" role="status"></p>
+      </div>
+
+      <div class="navrow" style="margin-top:24px">
+        <button type="button" class="btn ghost" id="btn-new" style="flex:1">Új jelentés</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>A fotót, a helyet, a leírást és az üzeneteket a diszpécser látja; a leírást és a helyet a gyerek családja is megkaphatja. A jelentés a szerverről <b>72 óra</b> után törlődik (biztonsági mentésben legfeljebb további 14 napig maradhat).</p>
+    <p class="demo"><b>Ez szimuláció, verseny-demó.</b> Nincs mögötte valódi rendőrség vagy mentő. Valódi veszélyben hívd a <b>112</b>-t.</p>
+  </footer>
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+/*
+ * API (src/api/http-routes.ts, "DISPATCHER SYSTEM"):
+ *   POST /api/witness/report  multipart: photo (JPEG/PNG), lat, lon, description ≤ 500, incidentId
+ *     → 201 {ok, reportId}; 404 incident_not_found; 413 photo_too_large; 429 too many; 507 storage full
+ *   GET  /api/witness/chat/:reportId → {messages: [{id, senderType: 'dispatcher'|'witness', senderName, message, createdAt}]}
+ *   POST /api/witness/chat/:reportId  {message ≤ 500, senderName ≤ 64}
+ * Geolocation works only over https or on localhost; on http://<LAN address> the witness taps the map.
+ */
+(function () {
+  'use strict';
+
+  var MAX_FILE_BYTES = 40 * 1024 * 1024; /* the original; what is sent is resized */
+  var MAX_DIM = 1920;                    /* long side cap for the client-side resize */
+  var CHAT_POLL_MS = 3000;
+  var SUBMIT_TIMEOUT_MS = 60000;
+  var CHAT_TIMEOUT_MS = 10000;
+
+  var state = {
+    step: 1,
+    photo: null,        /* { blob, name, width, height, url } */
+    lat: null,
+    lng: null,
+    incidentId: '',
+    area: null,         /* [lat, lon] rounded to about 1 km, from the link */
+    reportId: null,
+    submitting: false,
+    chatTimer: null,
+    chatKey: null,
+    chatFails: 0,
+    chatSending: false
+  };
+
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function $(id) { return document.getElementById(id); }
+
+  /* ---------------- the incident from the link ---------------- */
+
+  function readLink() {
+    var q = new URLSearchParams(location.hash.slice(1));
+    state.incidentId = (q.get('eset') || new URLSearchParams(location.search).get('eset') || '').trim().slice(0, 64);
+    var k = (q.get('k') || '').split(',').map(Number);
+    var ok = k.length === 2 && k.every(isFinite) && Math.abs(k[0]) <= 90 && Math.abs(k[1]) <= 180 && q.get('k');
+    state.area = ok ? k : null;
+  }
+
+  /* Reloading the page must not lose the chat; the tab's own storage, gone when it closes. */
+  function remember() {
+    try {
+      if (state.reportId) sessionStorage.setItem('sf_report', JSON.stringify({ id: state.reportId, eset: state.incidentId, name: $('witness-name').value.trim() }));
+      else sessionStorage.removeItem('sf_report');
+    } catch (e) { /* private mode: only the reload comfort is lost */ }
+  }
+
+  function start() {
+    readLink();
+    $('btn-area').hidden = !state.area;
+    var linked = !!state.incidentId;
+    $('nolink').hidden = linked;
+    $('report-form').hidden = !linked;
+    $('stepper').hidden = !linked;
+    try {
+      var saved = JSON.parse(sessionStorage.getItem('sf_report') || 'null');
+      if (saved && saved.id && saved.eset === state.incidentId) {
+        state.reportId = saved.id;
+        $('witness-name').value = saved.name || '';
+        showDone();
+      }
+    } catch (e) { /* nothing saved */ }
+  }
+
+  function setMsg(el, text, info) {
+    el.textContent = text || '';
+    el.classList.toggle('info', !!info && !!text);
+  }
+
+  function scrollToEl(el) {
+    try { el.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' }); }
+    catch (e) { el.scrollIntoView(); }
+  }
+
+  function fetchWithTimeout(url, options, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    var opts = Object.assign({}, options, { signal: ctrl.signal });
+    return fetch(url, opts).finally(function () { clearTimeout(timer); });
+  }
+
+  /* ---------------- steps ---------------- */
+
+  function showStep(n) {
+    state.step = n;
+    [1, 2, 3].forEach(function (i) {
+      $('step-' + i).hidden = i !== n;
+    });
+    var items = $('stepper').querySelectorAll('li');
+    items.forEach(function (li) {
+      var i = Number(li.getAttribute('data-step'));
+      li.classList.toggle('active', i === n);
+      li.classList.toggle('done', i < n);
+      if (i === n) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+      li.querySelector('.dot').textContent = i < n ? '✓' : String(i);
+    });
+    var card = $('step-' + n);
+    var h = card.querySelector('h2');
+    try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); }
+    scrollToEl(card);
+    if (n === 2) {
+      /* the map container must be visible before Leaflet measures it */
+      requestAnimationFrame(function () {
+        initMap();
+        if (map) setTimeout(function () { map.invalidateSize(); }, 60);
+      });
+    }
+  }
+
+  /* ---------------- step 1: photo ---------------- */
+
+  function handleFile(file) {
+    var msg = $('step1-msg');
+    setMsg(msg, '');
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      setMsg(msg, 'A fotó túl nagy. Válassz kisebbet.');
+      return;
+    }
+    setMsg(msg, 'A fotó előkészítése…', true);
+    resizeImage(file).then(function (r) {
+      clearPhoto();
+      var url = URL.createObjectURL(r.blob);
+      state.photo = { blob: r.blob, name: 'foto.jpg', width: r.width, height: r.height, url: url };
+      $('photo-img').src = url;
+      $('photo-meta').textContent = 'Kész, ' + Math.max(1, Math.round(r.blob.size / 1024)) + ' KB';
+      $('photo-preview').hidden = false;
+      $('photo-pick').hidden = true;
+      $('btn-next-1').disabled = false;
+      setMsg(msg, '');
+    }).catch(function () {
+      setMsg(msg, 'A fotót nem sikerült feldolgozni. Próbálj másikat.');
+    });
+  }
+
+  function clearPhoto() {
+    if (state.photo) {
+      URL.revokeObjectURL(state.photo.url);
+      state.photo = null;
+    }
+    $('photo-img').removeAttribute('src');
+    $('photo-preview').hidden = true;
+    $('photo-pick').hidden = false;
+    $('btn-next-1').disabled = true;
+  }
+
+  /* Every photo is redrawn on a canvas (≤ 1920 px, JPEG): orientation is applied and the hidden
+     metadata (EXIF, GPS) does not survive. Formats the browser can decode (HEIC on iPhone) work too. */
+  function resizeImage(file) {
+    function load() {
+      if (window.createImageBitmap) {
+        return createImageBitmap(file, { imageOrientation: 'from-image' }).catch(function () {
+          return loadViaImg(file);
+        });
+      }
+      return loadViaImg(file);
+    }
+    function loadViaImg(f) {
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(f);
+        var img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode')); };
+        img.src = url;
+      });
+    }
+    return load().then(function (src) {
+      var w = src.width, h = src.height;
+      var scale = Math.min(1, MAX_DIM / Math.max(w, h));
+      var nw = Math.max(1, Math.round(w * scale));
+      var nh = Math.max(1, Math.round(h * scale));
+      var canvas = document.createElement('canvas');
+      canvas.width = nw;
+      canvas.height = nh;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(src, 0, 0, nw, nh);
+      if (src.close) src.close();
+      return new Promise(function (resolve, reject) {
+        canvas.toBlob(function (blob) {
+          if (blob) resolve({ blob: blob, width: nw, height: nh });
+          else reject(new Error('encode'));
+        }, 'image/jpeg', 0.85);
+      });
+    });
+  }
+
+  /* A drawn stand-in for a stage without a camera; it says so in the picture. */
+  function demoPhoto() {
+    var c = document.createElement('canvas');
+    c.width = 1200; c.height = 900;
+    var g = c.getContext('2d');
+    var sky = g.createLinearGradient(0, 0, 0, 620);
+    sky.addColorStop(0, '#1d2f3a'); sky.addColorStop(0.6, '#7b5a52'); sky.addColorStop(1, '#d99a6c');
+    g.fillStyle = sky; g.fillRect(0, 0, 1200, 900);
+    [[0, 300, 210], [200, 380, 170], [360, 260, 230], [585, 410, 150], [730, 310, 220], [945, 360, 255]].forEach(function (b, i) {
+      g.fillStyle = i % 2 ? '#202a2b' : '#283334';
+      g.fillRect(b[0], b[1], b[2], 640 - b[1]);
+      g.fillStyle = '#e8c48a';
+      for (var y = b[1] + 34; y < 590; y += 62) for (var x = b[0] + 24; x < b[0] + b[2] - 30; x += 48) {
+        if ((x * 7 + y * 3) % 5 < 2) g.fillRect(x, y, 18, 26);
+      }
+    });
+    g.fillStyle = '#39413d'; g.fillRect(0, 640, 1200, 260);
+    g.fillStyle = '#59615b'; g.fillRect(0, 640, 1200, 14);
+    var glow = g.createRadialGradient(850, 330, 8, 850, 330, 330);
+    glow.addColorStop(0, 'rgba(255,226,160,0.85)'); glow.addColorStop(1, 'rgba(255,226,160,0)');
+    g.fillStyle = glow; g.fillRect(500, 0, 700, 700);
+    g.fillStyle = '#121817'; g.fillRect(845, 330, 10, 400); g.fillRect(810, 322, 80, 14);
+    g.fillRect(250, 470, 300, 14); g.fillRect(262, 480, 10, 240); g.fillRect(528, 480, 10, 240); g.fillRect(300, 640, 190, 12);
+    g.fillStyle = 'rgba(14,19,16,0.85)'; g.fillRect(0, 800, 1200, 100);
+    g.fillStyle = '#f1ede3'; g.font = '600 40px Inter, sans-serif'; g.textAlign = 'center';
+    g.fillText('DEMÓ FOTÓ: rajz, nem valódi felvétel', 600, 864);
+    return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.88); });
+  }
+
+  $('btn-demo-photo').addEventListener('click', function () { demoPhoto().then(handleFile); });
+  $('btn-camera').addEventListener('click', function () { $('input-camera').click(); });
+  $('btn-gallery').addEventListener('click', function () { $('input-gallery').click(); });
+  ['input-camera', 'input-gallery'].forEach(function (id) {
+    $(id).addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      e.target.value = ''; /* allow picking the same file again */
+      handleFile(file);
+    });
+  });
+  $('btn-photo-remove').addEventListener('click', function () {
+    clearPhoto();
+    setMsg($('step1-msg'), '');
+  });
+  $('btn-next-1').addEventListener('click', function () {
+    if (!state.photo) {
+      setMsg($('step1-msg'), 'Előbb készíts vagy válassz egy fotót.');
+      return;
+    }
+    showStep(2);
+  });
+
+  /* ---------------- step 2: place ---------------- */
+
+  var map = null;
+  var marker = null;
+  var mapFailed = false;
+  var tileErrors = 0;
+  var pinIcon = null;
+
+  function showMapNote(text) {
+    var note = $('map-note');
+    note.textContent = text;
+    note.hidden = !text;
+  }
+
+  function initMap() {
+    if (map || mapFailed) return;
+    if (typeof L === 'undefined') {
+      mapFailed = true;
+      showMapNote('A térkép nem töltődött be. Használd a lenti gombokat.');
+      return;
+    }
+    try {
+      map = L.map('map', { zoomControl: true, attributionControl: true });
+      map.attributionControl.setPrefix(false);
+      if (state.area) {
+        map.setView(state.area, 14);
+        L.circle(state.area, { radius: 900, color: '#a8543a', weight: 1.5, fillColor: '#a8543a', fillOpacity: 0.08, interactive: false }).addTo(map);
+      } else {
+        map.setView([47.16, 19.5], 7);
+      }
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> közreműködők'
+      }).addTo(map);
+      map.on('click', function (e) { setPoint(e.latlng.lat, e.latlng.lng, false); });
+      map.on('tileerror', function () {
+        tileErrors += 1;
+        if (tileErrors === 4) {
+          showMapNote('A térkép háttere most nem töltődik be. A körön belül így is megjelölheted a helyet.');
+        }
+      });
+      pinIcon = L.divIcon({
+        className: 'sf-pin-wrap',
+        html: '<div class="sf-pin"></div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 26]
+      });
+      if (state.lat != null) setPoint(state.lat, state.lng, true);
+    } catch (e) {
+      mapFailed = true;
+      map = null;
+      showMapNote('A térkép nem indult el. Használd a lenti gombokat.');
+    }
+  }
+
+  function setPoint(lat, lng, fromGps) {
+    state.lat = lat;
+    state.lng = lng;
+    $('coords-value').textContent = lat.toFixed(5) + ', ' + lng.toFixed(5);
+    $('coords').hidden = false;
+    setMsg($('step2-msg'), '');
+    if (map && pinIcon) {
+      var ll = L.latLng(lat, lng);
+      if (marker) marker.setLatLng(ll);
+      else marker = L.marker(ll, { icon: pinIcon, keyboard: false }).addTo(map);
+      if (fromGps) map.setView(ll, 16);
+      else if (!map.getBounds().contains(ll)) map.panTo(ll);
+    }
+  }
+
+  function clearPoint() {
+    state.lat = null;
+    state.lng = null;
+    $('coords').hidden = true;
+    if (map && marker) {
+      map.removeLayer(marker);
+      marker = null;
+    }
+  }
+
+  $('btn-geo').addEventListener('click', function () {
+    var msg = $('geo-msg');
+    var btn = $('btn-geo');
+    if (!navigator.geolocation || !window.isSecureContext) {
+      setMsg(msg, 'Itt nem kérhető le a helyzeted. Koppints a térképre.');
+      return;
+    }
+    btn.disabled = true;
+    setMsg(msg, 'Hely meghatározása…', true);
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      btn.disabled = false;
+      setMsg(msg, '');
+      setPoint(pos.coords.latitude, pos.coords.longitude, true);
+    }, function (err) {
+      btn.disabled = false;
+      if (err && err.code === 1) {
+        setMsg(msg, 'A helymeghatározás nincs engedélyezve. Engedélyezd a böngésző beállításaiban, vagy koppints a térképre.');
+      } else if (err && err.code === 3) {
+        setMsg(msg, 'A helymeghatározás időtúllépés miatt meghiúsult. Próbáld újra, vagy koppints a térképre.');
+      } else {
+        setMsg(msg, 'A helyet nem sikerült meghatározni. Koppints a térképre.');
+      }
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+
+  $('btn-area').addEventListener('click', function () {
+    setPoint(state.area[0], state.area[1], false);
+    setMsg($('geo-msg'), 'A környék közepét küldjük el, kb. 1 km pontossággal.', true);
+  });
+  $('btn-clear-point').addEventListener('click', clearPoint);
+  $('btn-back-2').addEventListener('click', function () { showStep(1); });
+  $('btn-next-2').addEventListener('click', function () {
+    if (state.lat == null) {
+      setMsg($('step2-msg'), 'Jelöld meg a helyet: koppints a térképre, vagy használd a fenti gombok egyikét.');
+      return;
+    }
+    showStep(3);
+  });
+  $('btn-back-3').addEventListener('click', function () { showStep(2); });
+
+  /* ---------------- step 3: description + submit ---------------- */
+
+  $('description').addEventListener('input', function () {
+    $('desc-counter').textContent = this.value.length + ' / 500';
+  });
+
+  $('report-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    /* Enter inside a step-2 input must not skip the flow */
+    if (state.step !== 3) return;
+    submitReport();
+  });
+
+  $('btn-retry').addEventListener('click', submitReport);
+
+  function submitReport() {
+    if (state.submitting) return;
+    if (!state.photo) {
+      showStep(1);
+      setMsg($('step1-msg'), 'Előbb készíts vagy válassz egy fotót.');
+      return;
+    }
+    state.submitting = true;
+    var btn = $('btn-submit');
+    var btnLabel = $('btn-submit-label');
+    btn.disabled = true;
+    btnLabel.textContent = 'Küldés…';
+    setMsg($('step3-msg'), '');
+    $('retry-row').hidden = true;
+
+    var fd = new FormData();
+    fd.append('photo', state.photo.blob, state.photo.name);
+    fd.append('lat', state.lat.toFixed(6));
+    fd.append('lon', state.lng.toFixed(6));
+    var where = $('location-text').value.trim();
+    fd.append('description', [$('description').value.trim(), where ? 'Hely: ' + where : ''].filter(Boolean).join(' · ').slice(0, 500));
+    fd.append('incidentId', state.incidentId);
+
+    fetchWithTimeout('/api/witness/report', { method: 'POST', body: fd }, SUBMIT_TIMEOUT_MS)
+      .then(function (res) {
+        if (res.status === 413) {
+          throw new Error('too_large');
+        }
+        if (res.status === 404) throw new Error('no_incident');
+        if (res.status === 429) throw new Error('busy');
+        if (!res.ok) throw new Error('http_' + res.status);
+        return res.json().catch(function () { return null; });
+      })
+      .then(function (data) {
+        var id = data && (data.reportId || data.id || (data.report && data.report.id));
+        if (!id) throw new Error('no_id');
+        state.reportId = String(id);
+        remember();
+        showDone();
+      })
+      .catch(function (err) {
+        if (err && err.message === 'too_large') {
+          setMsg($('step3-msg'), 'A fotó túl nagy a feltöltéshez. Válassz kisebbet, és próbáld újra.');
+        } else if (err && err.message === 'no_incident') {
+          setMsg($('step3-msg'), 'Ez az eset nem található, vagy már lezárult. Olvasd be újra a QR-kódot a diszpécser képernyőjéről.');
+        } else if (err && err.message === 'busy') {
+          setMsg($('step3-msg'), 'Most túl sok jelentés érkezik. Várj egy percet, és próbáld újra.');
+        } else if (err && (err.name === 'AbortError' || err.name === 'TypeError')) {
+          setMsg($('step3-msg'), 'Sikertelen küldés. Ellenőrizd az internetkapcsolatot, és próbáld újra.');
+        } else {
+          setMsg($('step3-msg'), 'Sikertelen küldés. Próbáld újra.');
+        }
+        $('retry-row').hidden = false;
+      })
+      .finally(function () {
+        state.submitting = false;
+        btn.disabled = false;
+        btnLabel.textContent = 'Jelentés küldése';
+      });
+  }
+
+  /* ---------------- done + chat ---------------- */
+
+  function showDone() {
+    $('report-form').hidden = true;
+    $('stepper').hidden = true;
+    $('done').hidden = false;
+    $('hero').hidden = true;
+    openChat();
+    var h = $('done-h');
+    try { h.focus({ preventScroll: true }); } catch (e) { h.focus(); }
+    scrollToEl($('done'));
+  }
+
+  function openChat() {
+    $('chat-wrap').hidden = false;
+    loadChat();
+    if (!state.chatTimer) {
+      state.chatTimer = setInterval(function () {
+        if (!document.hidden && !$('chat-wrap').hidden) loadChat();
+      }, CHAT_POLL_MS);
+    }
+  }
+
+  function stopChat() {
+    if (state.chatTimer) {
+      clearInterval(state.chatTimer);
+      state.chatTimer = null;
+    }
+    state.chatKey = null;
+    state.chatFails = 0;
+    $('chat-log').textContent = '';
+    setMsg($('chat-msg'), '');
+    $('chat-status').textContent = '';
+    $('chat-wrap').hidden = true;
+  }
+
+  function chatUrl() {
+    return '/api/witness/chat/' + encodeURIComponent(state.reportId);
+  }
+
+  function loadChat() {
+    if (!state.reportId) return;
+    fetchWithTimeout(chatUrl(), { headers: { accept: 'application/json' } }, CHAT_TIMEOUT_MS)
+      .then(function (res) {
+        if (!res.ok) throw new Error('http');
+        return res.json();
+      })
+      .then(function (data) {
+        state.chatFails = 0;
+        $('chat-status').textContent = '';
+        var msgs = Array.isArray(data) ? data : (data && data.messages) || [];
+        renderChat(msgs);
+      })
+      .catch(function () {
+        state.chatFails += 1;
+        if (state.chatFails >= 3) {
+          $('chat-status').textContent = 'A kapcsolat megszakadt – próbálkozunk tovább, az üzenetek hamarosan frissülnek.';
+        }
+      });
+  }
+
+  function renderChat(msgs) {
+    var norm = msgs.map(function (m, i) {
+      var from = m.senderType === 'witness' || m.senderType === 'dispatcher' ? m.senderType : 'system';
+      return {
+        id: String(m.id != null ? m.id : i),
+        from: from,
+        text: String(m.message || ''),
+        at: m.createdAt || null
+      };
+    });
+    var key = norm.map(function (m) { return m.id; }).join(',');
+    if (key === state.chatKey) return;
+    var first = state.chatKey === null;
+    state.chatKey = key;
+
+    var log = $('chat-log');
+    var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+    log.textContent = '';
+    var name = $('witness-name').value.trim();
+    norm.forEach(function (m) {
+      var b = document.createElement('div');
+      b.className = 'bubble ' + m.from;
+      if (m.from !== 'system') {
+        var who = document.createElement('span');
+        who.className = 'who';
+        who.textContent = m.from === 'witness' ? (name || 'Te') : 'Diszpécser';
+        b.appendChild(who);
+      }
+      var t = document.createElement('span');
+      t.textContent = m.text;
+      b.appendChild(t);
+      if (m.at) {
+        var d = new Date(m.at);
+        if (!isNaN(d)) {
+          var when = document.createElement('span');
+          when.className = 'when';
+          when.textContent = d.toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
+          b.appendChild(when);
+        }
+      }
+      log.appendChild(b);
+    });
+    if (first || nearBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  $('chat-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (state.chatSending || !state.reportId) return;
+    var input = $('chat-input');
+    var text = input.value.trim();
+    if (!text) return;
+    state.chatSending = true;
+    $('btn-chat-send').disabled = true;
+    setMsg($('chat-msg'), '');
+    fetchWithTimeout(chatUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ message: text, senderName: $('witness-name').value.trim().slice(0, 64) || 'Szemtanú' })
+    }, CHAT_TIMEOUT_MS)
+      .then(function (res) {
+        if (!res.ok) throw new Error('http');
+        input.value = '';
+        loadChat();
+      })
+      .catch(function () {
+        setMsg($('chat-msg'), 'Az üzenet nem ment el. Próbáld újra.');
+      })
+      .finally(function () {
+        state.chatSending = false;
+        $('btn-chat-send').disabled = false;
+        input.focus();
+      });
+  });
+
+  /* ---------------- new report ---------------- */
+
+  $('btn-new').addEventListener('click', function () {
+    stopChat();
+    clearPhoto();
+    clearPoint();
+    state.reportId = null;
+    remember();
+    $('hero').hidden = false;
+    setMsg($('geo-msg'), '');
+    state.lat = null;
+    state.lng = null;
+    $('report-form').reset();
+    $('desc-counter').textContent = '0 / 500';
+    setMsg($('step1-msg'), '');
+    setMsg($('step2-msg'), '');
+    setMsg($('step3-msg'), '');
+    setMsg($('geo-msg'), '');
+    $('retry-row').hidden = true;
+    $('done').hidden = true;
+    $('report-form').hidden = false;
+    $('stepper').hidden = false;
+    showStep(1);
+  });
+
+  /* ---------------- start ---------------- */
+
+  $('btn-incident').addEventListener('click', function () {
+    var id = $('incident-id').value.trim();
+    if (!id) { setMsg($('nolink-msg'), 'Írd be az eset azonosítóját.'); return; }
+    location.hash = 'eset=' + encodeURIComponent(id);
+  });
+  /* a new QR code scanned into the same tab */
+  window.addEventListener('hashchange', function () { location.reload(); });
+  start();
+})();
+</script>
+</body>
+</html>

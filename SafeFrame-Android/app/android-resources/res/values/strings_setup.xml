@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Setup, SOS and chat polish (2026-12-22) -->
+<resources>
+    <string name="parent_google_fact_child">A gyerek telefonján nincs ilyen lépés</string>
+    <string name="parent_google_fact_next">Utána beolvasod a gyerek QR-kódját</string>
+    <string name="parent_google_fact_kept">A párosítás megmarad, nem kell újra QR-kód</string>
+    <string name="chat_earlier">Korábbi üzenetek (%1$d)</string>
+    <string name="sos2_who_goes">Ki megy?</string>
+    <string name="sos2_chat_hint">Üzenet…</string>
+</resources>

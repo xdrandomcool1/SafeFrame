@@ -9,6 +9,10 @@ import { MemoryStore } from '../src/database/in-memory-store.js';
 import { detectionLogIn } from '../src/telemetry/detection-log-storage.js';
 import { client, newDevice, register } from './test-helpers.js';
 
+/** 1.19.2: the host-only ops endpoints need this Bearer token (SF_OPERATOR_TOKEN on a relay). */
+const OPERATOR_TOKEN = 'o'.repeat(48);
+const operator = { authorization: `Bearer ${OPERATOR_TOKEN}` };
+
 describe('detection log', () => {
   let dir: string;
   let app: FastifyInstance;
@@ -25,7 +29,7 @@ describe('detection log', () => {
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'sf-detections-'));
-    app = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender(), detections: detectionLogIn(dir), rateLimitPerMinute: 10_000 });
+    app = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender(), detections: detectionLogIn(dir), rateLimitPerMinute: 10_000, operatorToken: OPERATOR_TOKEN });
   });
   afterEach(async () => {
     await app.close();
@@ -54,7 +58,7 @@ describe('detection log', () => {
     await register(app, d, 'android');
     await client(app)(d, 'POST', '/debug/detections', batch);
 
-    const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' });
+    const res = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1', headers: operator });
     expect(res.statusCode).toBe(200);
     const s = res.json();
     expect(s).toMatchObject({ devices: 1, frames: 120, detections: 3 });
@@ -65,11 +69,11 @@ describe('detection log', () => {
     expect(covered.max).toBe(0.88);
     expect(covered.median).toBe(0.88);
 
-    const text = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text' });
+    const text = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text', headers: operator });
     expect(text.body).toContain('FEMALE_BREAST_EXPOSED');
     expect(text.body).toContain('median');
 
-    const viaTunnel = await app.inject({ method: 'GET', url: '/debug/detections/summary', headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    const viaTunnel = await app.inject({ method: 'GET', url: '/debug/detections/summary', headers: { ...operator, 'cf-connecting-ip': '203.0.113.7' } });
     expect(viaTunnel.statusCode).toBe(404);
   });
 
@@ -77,6 +81,34 @@ describe('detection log', () => {
     const bare = await buildApp({ store: new MemoryStore(), push: new RecordingPushSender() });
     expect((await bare.inject({ method: 'GET', url: '/debug/detections/summary' })).statusCode).toBe(404);
     await bare.close();
+  });
+
+  it('answers 429 when a device exceeds its daily byte quota (1.19.2)', async () => {
+    const quotaDir = mkdtempSync(join(tmpdir(), 'sf-detections-quota-'));
+    const quotaApp = await buildApp({
+      store: new MemoryStore(),
+      push: new RecordingPushSender(),
+      detections: detectionLogIn(quotaDir, { dailyBytesPerDevice: 1 }),
+      rateLimitPerMinute: 10_000,
+    });
+    try {
+      const d = newDevice();
+      await register(quotaApp, d, 'android');
+      const res = await client(quotaApp)(d, 'POST', '/debug/detections', batch);
+      expect(res.status).toBe(429);
+    } finally {
+      await quotaApp.close();
+      rmSync(quotaDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a frames record with more than 200 app keys (1.19.2)', async () => {
+    const d = newDevice();
+    await register(app, d, 'android');
+    const frames: Record<string, number> = {};
+    for (let i = 0; i < 201; i++) frames[`com.example.app${i}`] = 1;
+    const res = await client(app)(d, 'POST', '/debug/detections', { ...batch, frames });
+    expect(res.status).toBe(400);
   });
 
   describe('2.5.0 fields', () => {
@@ -131,7 +163,7 @@ describe('detection log', () => {
       const d = newDevice();
       await register(app, d, 'android');
       await client(app)(d, 'POST', '/debug/detections', batch25);
-      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' })).json();
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1', headers: operator })).json();
       expect(s.detections).toBe(5);
       expect(s.repeats).toBe(1);
       const chest = s.classes.find((c: { cls: number }) => c.cls === 5);
@@ -152,7 +184,7 @@ describe('detection log', () => {
           perfMinutes: 2,
         },
       ]);
-      const text = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text' })).body;
+      const text = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=text', headers: operator })).body;
       expect(text).toContain('Xiaomi 25010PN30G');
       expect(text).toContain('repeats');
       expect(text).toContain('MALE_BREAST_EXPOSED');
@@ -165,9 +197,9 @@ describe('detection log', () => {
       const events = reasons.map((why, i) => ({ t: 1_000_000 + i * 20_000, app: 'a.b', cls: 5, s: 0.9, a: 0.05, m: false, why }));
       const res = await client(app)(d, 'POST', '/debug/detections', { appVersion: '2.17.0', model: 'm.onnx', frames: {}, events });
       expect(res.status).toBe(204);
-      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=json' })).json();
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=json', headers: operator })).json();
       expect(s.byWhy).toEqual({ below: 0, ...Object.fromEntries(reasons.map((r) => [r, 1])) });
-      const csv = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv' })).body;
+      const csv = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv', headers: operator })).body;
       expect(csv).toContain(',ge_0.95,huge,aspect,flat,edge,chrome');
     });
 
@@ -175,7 +207,7 @@ describe('detection log', () => {
       const d = newDevice();
       await register(app, d, 'android');
       await client(app)(d, 'POST', '/debug/detections', batch);
-      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1' })).json();
+      const s = (await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1', headers: operator })).json();
       expect(s.devicesByType[0]).toMatchObject({ device: '(unknown)', detections: 3, latencyP50: null, tempMax: null });
     });
   });

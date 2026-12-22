@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 
 /**
@@ -6,11 +7,10 @@ import { inflateRawSync } from 'node:zlib';
  * AndroidManifest.xml. The operator uploads a file; the manifest is what phones will compare
  * against, so the relay reads it instead of trusting a typed-in version number.
  *
- * Deliberately not here: signature verification. A v2/v3 APK signature block is a whole
- * implementation, and the check that matters already runs on the phone — `AppUpdater.signedLikeMe`
- * refuses an APK that is not signed with the installed app's key, before PackageInstaller sees it.
- * The relay's job is to serve bytes the right phones will accept, and to refuse an obvious mistake
- * (wrong package, a downgrade) at upload time rather than at install time.
+ * 1.19.2 adds the signing certificate's SHA-256 fingerprint (`readApkSigningCertSha256`): when
+ * SF_ALLOWED_APK_CERT_SHA256 is set, publishRelease refuses an APK whose signer is not on the
+ * allowlist, because the relay serves these bytes to every phone's public download page. The
+ * phone's own `AppUpdater.signedLikeMe` check remains the last line of defence at install time.
  */
 
 interface ZipEntry {
@@ -226,4 +226,89 @@ export function readApk(buf: Buffer): ApkInfo | null {
     ),
   ].sort();
   return { ...manifest, abis };
+}
+
+// --- APK Signature Scheme v2/v3 block (1.19.2: publish-time signer allowlist) ---
+
+const APK_SIG_BLOCK_MAGIC = 'APK Sig Block 42';
+const ID_V2_SIGNATURE = 0x7109871a;
+const ID_V3_SIGNATURE = 0xf05368c0;
+
+/** Reads a little-endian uint32 length-prefixed field; returns [value, nextOffset] or null. */
+function lpField(buf: Buffer, at: number): [Buffer, number] | null {
+  if (at + 4 > buf.length) return null;
+  const len = buf.readUInt32LE(at);
+  if (len > buf.length - at - 4) return null;
+  return [buf.subarray(at + 4, at + 4 + len), at + 4 + len];
+}
+
+/** Reads a little-endian uint64 length-prefixed field (APK Sig Block uses 8-byte lengths). */
+function lp64Field(buf: Buffer, at: number): [Buffer, number] | null {
+  if (at + 8 > buf.length) return null;
+  const len = Number(buf.readBigUInt64LE(at));
+  if (len > buf.length - at - 8) return null;
+  return [buf.subarray(at + 8, at + 8 + len), at + 8 + len];
+}
+
+/**
+ * 1.19.2: the SHA-256 fingerprint (lowercase hex) of the first X.509 certificate in the APK
+ * Signature Scheme v2 or v3 block, or null when the APK is unsigned or the block is malformed.
+ *
+ * The signing block sits immediately before the zip central directory:
+ *   [size:8][pairs…][size:8]["APK Sig Block 42":16]
+ * each pair is [len:8][id:4][value:len-4]. The v2/v3 value is a length-prefixed sequence of
+ * signers; a signer is [signedData][signatures][publicKey] (each length-prefixed), and signedData
+ * is [digests][certificates][attributes]. The first certificate of the first signer is what
+ * `apksigner verify --print-certs` reports as the signer, and what the phone pins against.
+ */
+export function readApkSigningCertSha256(buf: Buffer): string | null {
+  const eocd = findEocd(buf);
+  if (eocd < 0) return null;
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  // The 24 bytes before the central directory must be [size:8][magic:16].
+  if (cdOffset < 24 || cdOffset > buf.length) return null;
+  const magicAt = cdOffset - 16;
+  if (buf.toString('utf8', magicAt, magicAt + 16) !== APK_SIG_BLOCK_MAGIC) return null;
+  const blockSize = Number(buf.readBigUInt64LE(cdOffset - 24));
+  const blockStart = cdOffset - blockSize - 8;
+  if (blockSize < 24 || blockStart < 0) return null;
+  // Sanity: the size at the start of the block must match the one at the end.
+  if (Number(buf.readBigUInt64LE(blockStart)) !== blockSize) return null;
+
+  let p = blockStart + 8;
+  const pairsEnd = cdOffset - 24;
+  while (p + 8 <= pairsEnd) {
+    const pair = lp64Field(buf, p);
+    if (!pair) return null;
+    const [pairValue, next] = pair;
+    if (pairValue.length < 4) return null;
+    const id = pairValue.readUInt32LE(0);
+    const value = pairValue.subarray(4);
+    if (id === ID_V2_SIGNATURE || id === ID_V3_SIGNATURE) {
+      const cert = firstSignerCertificate(value);
+      if (cert) return createHash('sha256').update(cert).digest('hex');
+    }
+    p = next;
+  }
+  return null;
+}
+
+/** The first X.509 certificate (DER) of the first signer in a v2/v3 signature block value. */
+function firstSignerCertificate(v2value: Buffer): Buffer | null {
+  // signers: length-prefixed sequence of length-prefixed signer
+  const signers = lpField(v2value, 0);
+  if (!signers) return null;
+  const signer = lpField(signers[0], 0);
+  if (!signer) return null;
+  // signer: [signedData][signatures][publicKey], each length-prefixed
+  const signedData = lpField(signer[0], 0);
+  if (!signedData) return null;
+  // signedData: [digests][certificates][additionalAttributes]
+  const digests = lpField(signedData[0], 0);
+  if (!digests) return null;
+  const certificates = lpField(signedData[0], digests[1]);
+  if (!certificates) return null;
+  // certificates: length-prefixed sequence of length-prefixed X.509 certs
+  const firstCert = lpField(certificates[0], 0);
+  return firstCert ? firstCert[0] : null;
 }

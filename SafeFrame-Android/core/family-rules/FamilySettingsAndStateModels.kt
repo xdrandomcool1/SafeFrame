@@ -342,7 +342,20 @@ data class FamilyState(
      */
     val sosFreeTextChildIds: Set<String> = emptySet(),
     /** Newest processed heartbeat timestamp per authenticated child, for stale-report rejection. */
-    val sosFreeTextHeartbeatAt: Map<String, Long> = emptyMap()
+    val sosFreeTextHeartbeatAt: Map<String, Long> = emptyMap(),
+    /**
+     * 4.1.0 dispatcher demo: dispatcher ↔ family chat messages, newest last, across all
+     * incidents (capped per incident by [DispatcherRules.MAX_CHAT_PER_INCIDENT]).
+     */
+    val dispatcherChat: List<DispatcherChatMessage> = emptyList(),
+    /** 4.1.0 dispatcher demo: the latest dispatcher status per incident id. */
+    val dispatcherStatuses: Map<String, DispatcherStatusUpdate> = emptyMap(),
+    /** 4.1.0 dispatcher demo: witness report alerts, newest first. */
+    val witnessReports: List<WitnessReportAlert> = emptyList(),
+    /** §11b: the child's quiet dispatcher requests (child: its own; parent: the child's), newest first. */
+    val dispatcherRequests: List<DispatcherRequest> = emptyList(),
+    /** The family's DISPATCHER member device id at the last sync (null = none). Not persisted. */
+    val dispatcherMemberId: String? = null
 ) {
     /** Newest local, sent or child-confirmed limits revision; recorded when a pause snapshot is captured. */
     val limitsRevision: Long

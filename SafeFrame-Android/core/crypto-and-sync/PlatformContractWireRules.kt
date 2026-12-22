@@ -45,10 +45,10 @@ object PlatformWireContract {
     data class TypeRule(val type: String, val direction: Direction)
 
     /**
-     * Every type [WireMessage] defines today (17 legacy + 7 SOS 2.0), with the receiver-side
-     * direction `FamilyMessageBuilders.kt` / `IncomingMessageStateUpdater.swift` apply. Adding a
-     * type means adding it here on BOTH platforms and in the shared vectors — never editing an
-     * existing entry's meaning.
+     * Every type [WireMessage] defines today (17 legacy + 7 SOS 2.0 + 3 dispatcher demo), with
+     * the receiver-side direction `FamilyMessageBuilders.kt` /
+     * `IncomingMessageStateUpdater.swift` apply. Adding a type means adding it here on BOTH
+     * platforms and in the shared vectors — never editing an existing entry's meaning.
      */
     val KNOWN_TYPES: Map<String, TypeRule> = linkedMapOf(
         WireMessage.TIME_REQUEST to TypeRule(WireMessage.TIME_REQUEST, Direction.CHILD_TO_PARENT),
@@ -93,7 +93,19 @@ object PlatformWireContract {
         /** Both roles send and both roles apply incident chat. */
         WireMessage.SOS_CHAT to TypeRule(WireMessage.SOS_CHAT, Direction.BOTH),
         /** Child resolves; parents receive (same reachability argument as sos_incident). */
-        WireMessage.SOS_RESOLVE to TypeRule(WireMessage.SOS_RESOLVE, Direction.CHILD_TO_PARENT)
+        WireMessage.SOS_RESOLVE to TypeRule(WireMessage.SOS_RESOLVE, Direction.CHILD_TO_PARENT),
+        // --- Dispatcher demo (4.1.0, docs/PAIRING_PROTOCOL.md §11, vectors docs/test-vectors/dispatcher.json) ---
+        // The dispatcher is a virtual family member (relay role DISPATCHER). Senders are enforced
+        // fail-closed in DispatcherRules.senderRoleAllowed (not modeled here, not weakened);
+        // the directions below are the receiver-side rules [decide] applies.
+        /** Both directions: the dispatcher chats with the family and the family replies. */
+        WireMessage.DISPATCHER_CHAT to TypeRule(WireMessage.DISPATCHER_CHAT, Direction.BOTH),
+        /** Dispatcher → family: every receiver role applies the status (shared incident state). */
+        WireMessage.DISPATCHER_STATUS to TypeRule(WireMessage.DISPATCHER_STATUS, Direction.BOTH),
+        /** Dispatcher → family: every receiver role sees the witness report alert. */
+        WireMessage.WITNESS_REPORT_ALERT to TypeRule(WireMessage.WITNESS_REPORT_ALERT, Direction.BOTH),
+        /** §11b child → family + dispatcher: the child's quiet request; parents apply it. */
+        WireMessage.DISPATCHER_REQUEST to TypeRule(WireMessage.DISPATCHER_REQUEST, Direction.CHILD_TO_PARENT)
     )
 
     enum class TypeClass {
@@ -235,6 +247,32 @@ object PlatformWireContract {
         WireMessage.SOS_RESOLVE to listOf(
             FieldRule("incidentId", FieldKind.STRING),
             FieldRule("resolvedAt", FieldKind.NUMBER)
+        ),
+        // --- Dispatcher demo (4.1.0): required keys exactly as dispatcherChatJson /
+        // dispatcherStatusJson / witnessReportAlertJson build them ---
+        WireMessage.DISPATCHER_CHAT to listOf(
+            FieldRule("id", FieldKind.STRING),
+            FieldRule("incidentId", FieldKind.STRING),
+            FieldRule("message", FieldKind.STRING),
+            FieldRule("senderName", FieldKind.STRING),
+            FieldRule("senderRole", FieldKind.STRING),
+            FieldRule("atMillis", FieldKind.NUMBER)
+        ),
+        WireMessage.DISPATCHER_STATUS to listOf(
+            FieldRule("incidentId", FieldKind.STRING),
+            FieldRule("status", FieldKind.STRING),
+            FieldRule("atMillis", FieldKind.NUMBER)
+        ),
+        WireMessage.WITNESS_REPORT_ALERT to listOf(
+            FieldRule("incidentId", FieldKind.STRING),
+            FieldRule("reportId", FieldKind.STRING),
+            FieldRule("hasPhoto", FieldKind.BOOLEAN),
+            FieldRule("atMillis", FieldKind.NUMBER)
+        ),
+        WireMessage.DISPATCHER_REQUEST to listOf(
+            FieldRule("id", FieldKind.STRING),
+            FieldRule("active", FieldKind.BOOLEAN),
+            FieldRule("at", FieldKind.NUMBER)
         )
     )
 

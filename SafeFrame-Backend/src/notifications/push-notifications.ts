@@ -142,7 +142,10 @@ export function createPushSender(cfg: Config): PushSender {
             : fcm && (await fcm.send(device.pushToken, payload));
         if (status == null) return 'skipped';
         if (status === 200) return 'sent';
-        if (status === 400 || status === 404 || status === 410) return 'invalid_token';
+        // 1.19.2: only 404/410 mean the token itself is dead. FCM v1 answers 400 (INVALID_ARGUMENT)
+        // for a malformed request too, not just a bad token, so a 400 used to erase perfectly
+        // good tokens. A 400 is now a plain failure: the token stays, the send is retried next time.
+        if (status === 404 || status === 410) return 'invalid_token';
         return 'failed';
       } catch {
         return 'failed';

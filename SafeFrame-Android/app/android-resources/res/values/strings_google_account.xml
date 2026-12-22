@@ -8,8 +8,7 @@
 <resources>
     <!-- Settings → Account section header and explainer -->
     <string name="google_account_header">Mentés Google-fiókkal</string>
-    <string name="google_account_badges">Kötelező szülői belépés · A mentés választható</string>
-    <string name="google_account_explainer">A szülői apphoz Google-bejelentkezés kell; a gyerek telefonján nincs ilyen lépés. A mentést külön kapcsolhatod be: egy új telefonon ezzel a Google-fiókkal és egy visszaállító kóddal visszakapod a családot – újrapárosítás nélkül. Ez nem SafeFrame-fiók és nem a gyerek fiókja. A szerver csak titkosított mentést lát, a kódot nem.</string>
+    <string name="google_account_explainer">Új telefonon ezzel a Google-fiókkal és egy visszaállító kóddal újrapárosítás nélkül visszakapod a családot. A szerver csak titkosított mentést lát, a kódot nem.</string>
 
     <!-- Sign-in row (not yet signed in) -->
     <string name="google_sign_in_title">Belépés Google-lel</string>
@@ -31,6 +30,7 @@
     <string name="google_err_no_account">Nincs Google-fiók ezen a telefonon. Először adj hozzá egyet a telefon Beállításaiban.</string>
     <string name="google_err_code_wrong">Ez a kód nem nyitja a mentést. Ellenőrizd a karaktereket, és próbáld újra.</string>
     <string name="google_err_disabled">A Google-belépés nincs bekapcsolva a SafeFrame szerveren.</string>
+    <string name="google_err_detail">Hibakód: %1$s</string>
     <string name="google_err_failed">A Google-belépés nem sikerült. Próbáld újra.</string>
 
     <!-- Onboarding: restore entry point -->

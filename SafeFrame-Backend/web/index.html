@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0F1411">
 <link rel="preload" href="/static/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
-<link rel="preload" href="/static/img/arch-tall.webp" as="image" type="image/webp">
+<link rel="preload" href="/static/fonts/anton.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta property="og:type" content="website">
@@ -54,37 +54,61 @@
 </svg>
 
 <a class="skip" href="#tartalom">Ugrás a tartalomhoz</a>
-<div class="grain" aria-hidden="true"></div>
 
 <header class="nav" id="nav" data-theme="dark" aria-label="Fejléc">
   <div class="container nav__in">
     <a class="brand" href="/" aria-label="SafeFrame, kezdőlap">
-      <span class="brand__mark" aria-hidden="true"><svg><use href="#sf-logo"/></svg></span>
+      <svg aria-hidden="true"><use href="#sf-logo"/></svg>
       <b>SafeFrame</b>
     </a>
     <nav class="nav__links" aria-label="Oldal részei">
-      <a href="#vedelem">Védelem</a>
       <a href="#hogyan">Hogyan működik</a>
       <a href="#csalad">Családi keret</a>
       <a href="#gyik">Kérdések</a>
-      <a href="#letoltes">Letöltés</a>
+      <a class="nav__get" href="#letoltes">Letöltés</a>
     </nav>
     <span class="chip" id="build-chip">Android</span>
   </div>
-  <i class="nav__progress" aria-hidden="true"></i>
 </header>
 
 <main id="tartalom">
 
-  <!-- The film (relay 1.17.1): the top of the page, full width, a line under it, then the rest.
-       Its captions are burned in, so it may start muted, once: no loop, it stops on its last frame.
-       site.js starts it only without reduced motion, Save-Data, a 2g/3g link or a low battery;
-       otherwise it stays the still with a play button. Nothing of the film loads before that.
-       The MP4 files are not in git (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Website film"): if they do not answer, the
-       section hides itself. Without JavaScript it is the still alone. -->
+  <!-- The opening. A wall of drawn pictures fills the screen in the dark; the phone-shaped frame
+       lights the part it is over, and every tile marked as sensitive that enters it gets the
+       protection plate. site.js draws it on one canvas and stops drawing when nothing moves.
+       Without JavaScript the headline stands alone on the night background. -->
+  <section class="hero" id="vedelem" data-theme="dark" aria-labelledby="hero-title">
+    <canvas class="hero__wall" id="wall" aria-hidden="true"></canvas>
+    <i class="hero__scrim" aria-hidden="true"></i>
+    <button class="lens" id="lens" type="button" hidden aria-label="Mozgatható keret. Húzd, vagy használd a nyílbillentyűket: ami érzékeny kép belekerül, azt letakarja.">
+      <span class="lens__chip" aria-hidden="true"><i></i><span id="lens-n">Védelem be</span></span>
+    </button>
+    <div class="container hero__in">
+      <div class="hero__copy" id="hero-copy">
+        <h1 id="hero-title" class="big hero__title">
+          <span class="ln"><span>Védett</span></span> <span class="ln"><span>képernyő,</span></span><br>
+          <span class="ln"><span>nyugodt</span></span> <span class="ln"><span>szülő.</span></span>
+        </h1>
+        <p class="hero__lede">A SafeFrame a gyerek telefonján fut, és letakarja a meztelen képeket. A kép közben nem hagyja el a készüléket.</p>
+        <div class="hero__cta">
+          <a class="btn btn--terra" href="#letoltes">Letöltés Androidra</a>
+          <!-- The interactive demo (/demo). Hidden until site.js has seen /demo answer, so the
+               button never leads to a 404; without JavaScript it simply stays hidden. -->
+          <a class="btn btn--glass" id="try-demo" href="/demo" hidden>Próbáld ki</a>
+        </div>
+      </div>
+    </div>
+    <p class="hero__hint" id="lens-hint" hidden>Mozgasd a keretet. Minden kép rajzolt minta.</p>
+  </section>
+
+  <!-- The film (relay 1.17.1). Its captions are burned in, so it may start muted, once: no loop,
+       it stops on its last frame. site.js starts it when it comes into view, only without reduced
+       motion, Save-Data, a 2g/3g link or a low battery; otherwise it stays the still with a play
+       button. The MP4 files are not in git (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Website film"):
+       if they do not answer, the section hides itself. -->
   <section class="vhero" id="film" data-theme="dark" aria-label="SafeFrame bemutatófilm">
     <div class="vhero__frame">
-      <img class="vhero__poster" id="film-poster" src="/static/film/poster.webp" alt="" width="1920" height="1080" decoding="async" fetchpriority="high">
+      <img class="vhero__poster" id="film-poster" src="/static/film/poster.webp" alt="" width="1920" height="1080" decoding="async" loading="lazy">
       <video class="vhero__video" id="film-video" muted playsinline preload="none"
              aria-label="SafeFrame bemutatófilm, 45 másodperc, beégetett felirattal"
              data-src-small="/static/film/safeframe-film-540.mp4"
@@ -95,7 +119,6 @@
         <button class="vbtn" id="film-sound" type="button" aria-label="Hang be, a film elölről indul"><span>Hang be</span></button>
       </div>
     </div>
-    <i class="vhero__line" aria-hidden="true"></i>
     <p class="container vhero__note">
       A takarás internet nélkül is működik; a kérések és a jelzések akkor érnek át a szülőhöz,
       amikor a telefonnak van kapcsolata. A film jeleneteit mesterséges intelligenciával
@@ -103,224 +126,242 @@
     </p>
   </section>
 
-  <!-- 01 / Védelem -->
-  <section class="hero" id="vedelem" data-theme="dark" aria-labelledby="hero-title">
-    <div class="hero__bg" aria-hidden="true">
-      <i class="hero__pool"></i>
-      <img class="branch branch--hero" src="/static/img/shadow.webp" alt="" width="900" height="698" decoding="async">
-      <canvas class="dust" data-dust="beam"></canvas>
-    </div>
-
-    <div class="container hero__in">
-      <div class="hero__copy">
-        <p class="label a-rise" style="--d:0">01 / Védelem</p>
-        <h1 id="hero-title" class="hero__title words">
-          <span class="w"><span style="--w:0">Védett</span></span>
-          <span class="w"><span style="--w:1">képernyő,</span></span><br>
-          <span class="w"><span style="--w:2">nyugodt</span></span>
-          <span class="w"><span style="--w:3">szülő.</span></span>
-        </h1>
-        <p class="hero__lede a-rise" style="--d:3">
-          A SafeFrame a gyerek telefonján fut. Eltakarja a meztelen, felnőtteknek szóló képeket,
-          tartja a napi keretet, amiben megegyeztetek, és küldés előtt szól, ha egy üzenet bánthat.
-          A képernyőt a telefon maga elemzi: a kép nem hagyja el a készüléket.
-        </p>
-        <div class="hero__cta a-rise" style="--d:4">
-          <a class="btn btn--terra" href="#letoltes" data-magnetic>Letöltés Androidra</a>
-          <!-- The interactive demo (/demo). Hidden until site.js has seen /demo answer, so the
-               button never leads to a 404; without JavaScript it simply stays hidden. -->
-          <a class="btn btn--glass" id="try-demo" href="/demo" hidden data-magnetic><svg aria-hidden="true"><use href="#i-play"/></svg>Próbáld ki</a>
-          <a class="link-arrow hero__how" href="#hogyan">Hogyan működik? <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+  <!-- The journey of one picture: seen, covered, forgotten; only a number leaves the phone.
+       Pinned and driven by the scroll position (forwards and backwards). Without motion the four
+       steps are a plain list beside the finished phone. -->
+  <section class="trip" id="hogyan" data-theme="dark" aria-labelledby="trip-title">
+    <h2 class="sr" id="trip-title">Hogyan működik</h2>
+    <div class="trip__sticky">
+      <div class="container trip__in">
+        <div class="trip__words" id="trip-words">
+          <article class="step on">
+            <h3 class="big"><span>Megnézi.</span></h3>
+            <p>A gyerek telefonja maga elemzi a képernyőt, az appba épített modellel. Internet nem kell hozzá.</p>
+          </article>
+          <article class="step">
+            <h3 class="big"><span>Letakarja.</span></h3>
+            <p>Ahol meztelenséget talál, oda fekete lap kerül. Ha a kép nagy része az, az egész képernyőre.</p>
+          </article>
+          <article class="step">
+            <h3 class="big"><span>Elfelejti.</span></h3>
+            <p>A képkocka csak a memóriában van. Elemzés után eldobja: nincs mentés, nincs feltöltés.</p>
+          </article>
+          <article class="step">
+            <h3 class="big big--s"><span>Hozzád a <br class="br3">kép <br class="br2">nem <br class="br3">jut el.</span></h3>
+            <p>Annyit látsz, hogy mikor és hányszor takart. Azt, hogy mit, nem.</p>
+          </article>
+          <div class="trip__bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         </div>
-      </div>
-
-      <div class="hero__art" aria-hidden="true">
-        <div class="stage-arch">
-          <i class="glow"></i>
-          <i class="floor"></i>
-          <img class="arch-tall a-arch" src="/static/img/arch-tall.webp" alt="" width="900" height="1266" decoding="async" fetchpriority="high">
-          <i class="contact"></i>
-          <div class="phone phone--hero a-phone">
-            <div class="phone__bezel"><div class="phone__screen">
-              <div class="sbar"><span>9:41</span><i class="island"></i><svg class="sicons"><use href="#i-status"/></svg></div>
-              <div class="apphead">
-                <svg class="apphead__logo"><use href="#sf-logo"/></svg>
-                <b>SafeFrame</b>
-                <span class="apphead__on">védelem be</span>
-              </div>
-              <div class="feed">
-                <div class="feed__col">
-                  <div class="tile tile--masked">
-                    <svg viewBox="0 0 100 120" preserveAspectRatio="xMidYMid slice"><rect width="100" height="120" fill="#e9dfcf"/><circle cx="30" cy="40" r="30" fill="#c9a27f"/><circle cx="72" cy="78" r="34" fill="#8fa07c"/><circle cx="58" cy="30" r="18" fill="#d8b896"/><circle cx="22" cy="96" r="22" fill="#b58a68"/></svg>
-                    <!-- The protection plate sweeping onto the tile. The real app draws an opaque dark
-                         plate (GEMINI.md §7); the page softens it into dark frosted glass. -->
-                    <div class="mask"><i class="mask__fill a-mask"></i><i class="mask__edge a-edge"></i><svg class="a-shield"><use href="#sf-logo"/></svg></div>
-                  </div>
-                  <div class="tile tile--tall tile--photo"><img src="/static/img/feed1.webp" alt="" width="900" height="502" decoding="async" style="object-position:22% 60%"></div>
-                  <div class="tile">
-                    <svg viewBox="0 0 100 70" preserveAspectRatio="xMidYMid slice"><rect width="100" height="70" fill="#cdbfa9"/><g transform="rotate(-8 50 35)"><rect x="20" y="12" width="60" height="44" rx="2" fill="#f1ece0"/><path d="M50 12v44" stroke="#d9cdb8"/><path d="M27 24h17M27 30h15M56 24h17M56 30h13M56 36h16" stroke="#cbbfa9" stroke-width="1.5"/></g><path d="M64 60 86 46" stroke="#6b7f5b" stroke-width="3" stroke-linecap="round"/></svg>
-                  </div>
-                  <div class="tile tile--tall">
-                    <svg viewBox="0 0 100 118" preserveAspectRatio="xMidYMid slice"><rect width="100" height="118" fill="#e4e6dd"/><circle cx="72" cy="30" r="12" fill="#efe2c6"/><path d="M0 78 Q30 60 58 72 T100 66 V118 H0Z" fill="#9aa889"/><path d="M0 96 Q44 82 100 92 V118 H0Z" fill="#6b7f5b"/></svg>
-                  </div>
-                </div>
-                <div class="feed__col">
-                  <div class="tile">
-                    <svg viewBox="0 0 100 74" preserveAspectRatio="xMidYMid slice"><rect width="100" height="74" fill="#e9e8df"/><path d="M0 54 Q50 44 100 52 V74 H0Z" fill="#93a275"/><path d="M0 62 Q50 56 100 62 V74 H0Z" fill="#7b8d60"/><rect x="58" y="34" width="3" height="18" fill="#4b4637"/><ellipse cx="60" cy="30" rx="17" ry="11" fill="#58694a"/><ellipse cx="51" cy="34" rx="9" ry="7" fill="#4c5c40"/></svg>
-                  </div>
-                  <div class="tile">
-                    <svg viewBox="0 0 100 70" preserveAspectRatio="xMidYMid slice"><rect width="100" height="70" fill="#ebe4d6"/><rect x="18" y="46" width="66" height="10" rx="2" fill="#b89c79"/><rect x="24" y="36" width="58" height="10" rx="2" fill="#7e8f6a"/><rect x="20" y="27" width="62" height="9" rx="2" fill="#d6c3a5"/><path d="M26 31h40" stroke="#efe6d6" stroke-width="1.4"/></svg>
-                  </div>
-                  <div class="tile">
-                    <svg viewBox="0 0 100 70" preserveAspectRatio="xMidYMid slice"><rect width="100" height="70" fill="#ded3c0"/><path d="M50 20 Q32 13 14 18 V54 Q32 50 50 56Z" fill="#f6f1e5"/><path d="M50 20 Q68 13 86 18 V54 Q68 50 50 56Z" fill="#efe8d9"/><path d="M20 26q12-3 24 1M20 32q12-3 24 1M20 38q12-3 24 1M56 27q12-4 24-1M56 33q12-4 24-1" stroke="#cfc3ae" stroke-width="1.2" fill="none"/></svg>
-                  </div>
-                  <div class="tile tile--tall tile--photo"><img src="/static/img/feed1.webp" alt="" width="900" height="502" decoding="async" style="object-position:88% 20%"></div>
-                  <div class="tile tile--photo"><img src="/static/img/feed1.webp" alt="" width="900" height="502" decoding="async" style="object-position:40% 95%"></div>
-                </div>
-              </div>
-              <i class="phone__home"></i>
-            </div></div>
+        <div class="trip__stage" id="trip-stage" aria-hidden="true">
+          <i class="trip__wire"></i>
+          <div class="dev dev--kid">
+            <div class="dev__screen"><canvas id="trip"></canvas></div>
+            <span class="dev__name">A gyerek telefonja</span>
           </div>
-        </div>
-      </div>
-    </div>
-    <p class="scroll-cue" aria-hidden="true"><i></i>Görgess</p>
-  </section>
-
-  <!-- 02 / Hogyan működik -->
-  <section class="how" id="hogyan" data-theme="dark" aria-labelledby="how-title">
-    <div class="deco" aria-hidden="true">
-      <img class="branch branch--how" src="/static/img/shadow.webp" alt="" width="900" height="698" loading="lazy" decoding="async">
-    </div>
-    <div class="how__pin" id="how-pin">
-      <div class="how__sticky">
-        <div class="container">
-          <div class="steps3" id="steps3">
-            <div class="steps3__head">
-              <p class="label rv">02 / Hogyan működik</p>
-              <h2 id="how-title" class="how__title words">
-                <span class="w"><span style="--w:0">Ami</span></span>
-                <span class="w"><span style="--w:1">nem</span></span>
-                <span class="w"><span style="--w:2">neki</span></span>
-                <span class="w"><span style="--w:3">való,</span></span><br>
-                <span class="w"><span style="--w:4">azt</span></span>
-                <span class="w"><span style="--w:5">letakarja.</span></span>
-              </h2>
-              <div class="steps3__count" aria-hidden="true">
-                <span class="steps3__num"><b id="step-now">01</b>/03</span>
-                <span class="steps3__bar"><i></i></span>
-              </div>
+          <div class="dev dev--par">
+            <div class="dev__screen dev__screen--par">
+              <small>Ma</small>
+              <b>3</b>
+              <span>alkalommal takart</span>
+              <em><svg><use href="#i-eye-off"/></svg>A képet te sem látod</em>
             </div>
-            <!-- Connectors from card 1 to 2 and from 2 to 3. The script computes them from the real
-                 card boxes (edge anchors, never across a card); without it they are simply absent. -->
-            <svg class="steps3__line" id="steps3-line" aria-hidden="true">
-              <path class="l1" pathLength="1"/>
-              <path class="l2" pathLength="1"/>
-              <circle class="dot d1" r="5"/><circle class="dot d2" r="5"/>
-              <circle class="dot d3" r="5"/><circle class="dot d4" r="5"/>
-            </svg>
-            <i class="blob blob--1" aria-hidden="true"></i>
-            <i class="blob blob--3" aria-hidden="true"></i>
-
-            <article class="scard scard--1" data-step="0" data-tilt>
-              <span class="scard__n" aria-hidden="true">01</span>
-              <h3>A telefonon ismeri fel</h3>
-              <p>Bekapcsolva a gyerek telefonja maga nézi a képernyőt, egy az appba épített modellel. Internet nem kell hozzá.</p>
-              <div class="scard__art" aria-hidden="true">
-                <span class="ico ico--lg"><svg><use href="#i-waves"/></svg><svg><use href="#i-phone"/></svg></span>
-                <span class="mini mini--scan"><i></i><i></i><i></i><b></b><em></em></span>
-              </div>
-            </article>
-
-            <article class="scard scard--2" data-step="1" data-tilt>
-              <span class="scard__n" aria-hidden="true">02</span>
-              <h3>Lapot tesz rá</h3>
-              <p>Ahol meztelenséget talál, azt a részt letakarja. Ha a kép nagy része az, az egész képernyőt.</p>
-              <div class="scard__art" aria-hidden="true">
-                <span class="ico ico--lg"><svg><use href="#i-eye-off"/></svg></span>
-                <span class="mini mini--plate"><i></i><i></i><b><svg><use href="#sf-logo"/></svg>SafeFrame</b><i></i></span>
-              </div>
-            </article>
-
-            <article class="scard scard--3" data-step="2" data-tilt>
-              <span class="scard__n" aria-hidden="true">03</span>
-              <h3>A kép nem megy sehova</h3>
-              <p>A képkocka csak a memóriában van, elemzés után eldobja. Hozzád annyi jut el, hogy ma hányszor takart.</p>
-              <div class="scard__art" aria-hidden="true">
-                <span class="ico ico--lg"><svg><use href="#i-lock"/></svg></span>
-                <span class="pill-chip"><svg><use href="#i-lock"/></svg>Kép: csak a telefonon <span class="pill-chip__ok"><i></i><svg><use href="#i-check"/></svg></span></span>
-              </div>
-            </article>
+            <span class="dev__name">A te telefonod</span>
           </div>
+          <span class="trip__num"><svg><use href="#i-lock"/></svg>3</span>
         </div>
       </div>
     </div>
-
-    <p class="container how__note rv">A képernyővédelem alapból ki van kapcsolva. Bekapcsoláskor az Android minden alkalommal engedélyt kér, és a gyerek egy értesítésben látja, hogy fut.</p>
+    <p class="container trip__note">A képernyővédelem alapból ki van kapcsolva. Bekapcsoláskor az Android mindig engedélyt kér, és a gyerek egy értesítésben látja, hogy fut.</p>
   </section>
 
-  <!-- 03 / Családi keret -->
-  <section class="fam" id="csalad" data-theme="dark" aria-labelledby="fam-title">
-    <div class="fam__sticky">
-      <div class="container fam__head">
-        <p class="label">03 / Családi keret</p>
-        <h2 id="fam-title" class="fam__title words">
-          <span class="w"><span style="--w:0">A</span></span>
-          <span class="w"><span style="--w:1">keretet</span></span>
-          <span class="w"><span style="--w:2">te</span></span>
-          <span class="w"><span style="--w:3">szabod</span></span>
-          <span class="w"><span style="--w:4">meg.</span></span>
-        </h2>
-      </div>
+  <!-- The family's own frame: every tile works, none of them sends anything. -->
+  <section class="kit" id="csalad" data-theme="light" aria-labelledby="kit-title">
+    <div class="container">
+      <h2 class="big kit__title" id="kit-title">A keretet <br>te szabod meg.</h2>
+      <p class="kit__lede">Próbáld ki itt. Minden csempe minta, semmit nem küld el.</p>
 
-      <div class="fam__stage" id="fam-stage">
-        <!-- Sand only ever behind the phone: the image and the particle canvas sit under it. -->
-        <img class="swirl" src="/static/img/sand.webp" alt="" width="1300" height="616" loading="lazy" decoding="async">
-        <canvas class="dust dust--orbit" data-dust="orbit" aria-hidden="true"></canvas>
-
-        <div class="fam__phone">
-          <div class="phone phone--fam">
-            <div class="phone__bezel"><div class="phone__screen kid">
-              <div class="sbar"><span>9:41</span><i class="island"></i><svg class="sicons"><use href="#i-status"/></svg></div>
-              <p class="kid__hello">Jó reggelt, Bence</p>
-              <p class="kid__day">Ma</p>
-              <div class="kid__card">
-                <div class="kid__ring">
-                  <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="trk"/><circle cx="60" cy="60" r="50" class="arc" pathLength="100"/></svg>
-                  <span><b>96</b>perc maradt</span>
-                </div>
-                <div class="kid__stats"><span><b>1 ó 24 p</b>Ma eddig</span><span><b>3 óra</b>Időkeret</span></div>
-              </div>
-              <div class="kid__row"><i class="kid__ico"><svg><use href="#i-clock"/></svg></i><span><b>Kérésed elküldve: 25 perc</b>A szülőd a Szülői módban hagyhatja jóvá</span></div>
-              <div class="kid__row"><i class="kid__ico kid__ico--plate"></i><span><b>Képernyővédelem</b>A szülőd bekapcsolta</span></div>
-              <div class="kid__nav"><span class="on">Ma</span><i><svg><use href="#i-check"/></svg></i><i><svg><use href="#i-eye"/></svg></i></div>
-              <i class="phone__home"></i>
-            </div></div>
+      <div class="kit__grid">
+        <article class="t t--time">
+          <div class="t__txt">
+            <h3>Napi keret</h3>
+            <p>Hétköznapra és hétvégére külön. Ha elfogy, jön a „Mára ennyi volt” képernyő, és a gyerek kérhet még.</p>
           </div>
-          <i class="fam__shadow" aria-hidden="true"></i>
+          <svg class="dial" viewBox="0 0 400 400" aria-hidden="true">
+            <circle class="dial__t" cx="200" cy="200" r="168" pathLength="120"/>
+            <circle class="dial__a" id="dial-arc" cx="200" cy="200" r="168" pathLength="360" style="stroke-dasharray:180 360"/>
+          </svg>
+          <output class="big t__fig" id="limit-out" for="limit">3 óra</output>
+          <div class="t__ctl">
+            <div class="seg" role="group" aria-label="Melyik napokra">
+              <button type="button" id="day-week" aria-pressed="true">Hétköznap</button>
+              <button type="button" id="day-end" aria-pressed="false">Hétvége</button>
+            </div>
+            <input class="range" id="limit" type="range" min="30" max="360" step="15" value="180" aria-label="Napi keret percben" aria-valuetext="3 óra">
+          </div>
+        </article>
+
+        <article class="t t--kbd">
+          <h3>Szól, mielőtt elküldi</h3>
+          <p>A SafeFrame billentyűzet jelez, ha egy üzenet bántó, kockázatos vagy túl személyes.</p>
+          <div class="chat">
+            <div class="chat__log" id="chat-log"><span class="bub">Jössz holnap?</span></div>
+            <p class="chat__nudge" id="chat-nudge" role="status"></p>
+            <div class="chat__box"><span id="chat-text">Olyan béna vagy, hagyj békén</span></div>
+            <div class="chat__pick" role="group" aria-label="Mintaüzenetek">
+              <button type="button" data-kind="bully" aria-pressed="true">Bántó</button>
+              <button type="button" data-kind="personal" aria-pressed="false">Személyes</button>
+              <button type="button" data-kind="ok" aria-pressed="false">Rendes</button>
+            </div>
+          </div>
+          <p class="t__foot">A szöveg a telefonon marad. Hozzád csak a jelzés témája jut el.</p>
+        </article>
+
+        <article class="t t--sos">
+          <h3>SOS</h3>
+          <p>A telefonod hangosan jelez. Ha a gyerek engedte a helyét, térképen is látod.</p>
+          <div class="sos" id="sos" data-state="0">
+            <i></i><i></i>
+            <button type="button" id="sos-btn">SOS</button>
+          </div>
+          <p class="t__foot" id="sos-say" role="status">Koppints rá</p>
+        </article>
+
+        <article class="t t--pin">
+          <h3>Családi PIN</h3>
+          <p>A leállítás ehhez kötött. A szerver soha nem látja.</p>
+          <div class="pin" id="pin" aria-label="Minta PIN-billentyűzet" role="group">
+            <span class="pin__dots" id="pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+            <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+            <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+          </div>
+        </article>
+
+        <article class="t t--apps">
+          <h3>Figyelt appok</h3>
+          <p>Te választod ki, hol és milyen gyakran nézze a képernyőt.</p>
+          <ul class="apps" id="apps" role="list">
+            <li><button type="button" role="switch" aria-checked="true">Közösségi app<i></i></button></li>
+            <li><button type="button" role="switch" aria-checked="true">Böngésző<i></i></button></li>
+            <li><button type="button" role="switch" aria-checked="true">Videók<i></i></button></li>
+            <li><button type="button" role="switch" aria-checked="false">Térkép<i></i></button></li>
+          </ul>
+        </article>
+
+        <article class="t t--e2e">
+          <div class="t__txt">
+            <h3>A szerver csak ezt látja</h3>
+            <p>Minden családi üzenet végponttól végpontig titkosított. Írj be valamit.</p>
+          </div>
+          <div class="wirebox">
+            <label class="wirebox__in"><span>A gyerek telefonja</span>
+              <input id="e2e-in" type="text" maxlength="26" value="Kaphatok még 25 percet?" autocomplete="off" spellcheck="false"></label>
+            <p class="wirebox__mid"><span>Szerver (szemléltetés)</span><b id="e2e-mid" aria-hidden="true">9f·K2x#7Lq0·vR8m+tZ4e/Wa1</b></p>
+            <p class="wirebox__out"><span>A te telefonod</span><b id="e2e-out">Kaphatok még 25 percet?</b></p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Two phones, one decision: the parent's buttons really move the child's ring. -->
+  <section class="duo" id="dontes" data-theme="terra" aria-labelledby="duo-title">
+    <div class="container duo__in">
+      <div class="duo__copy">
+        <h2 class="big" id="duo-title"><span>Ő kér.</span><br><span>Te döntesz.</span></h2>
+        <p>A kérés pár koppintás, a válasz egy. Nyomd meg a jobb oldali telefonon.</p>
+      </div>
+      <div class="dev dev--duo dev--l">
+        <div class="dev__screen kid">
+          <p class="kid__hi">Jó reggelt, Bence</p>
+          <div class="kid__ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50"/><circle class="arc" id="duo-arc" cx="60" cy="60" r="50" pathLength="100" style="stroke-dasharray:53 100"/></svg>
+            <span><b class="num" id="duo-min">96</b>perc maradt</span>
+          </div>
+          <p class="kid__row" id="duo-kid" role="status">Kérésed elküldve: 25 perc</p>
+        </div>
+        <span class="dev__name">Bence telefonja</span>
+      </div>
+      <div class="dev dev--duo dev--r">
+        <div class="dev__screen par">
+          <p class="par__top"><svg aria-hidden="true"><use href="#sf-logo"/></svg>SafeFrame</p>
+          <div class="par__ok"><i></i><span><b>Védelem fut</b>Ma 3 alkalommal takart</span></div>
+          <div class="par__req" id="duo-req">
+            <b id="duo-ask">Bence +25 percet kér</b>
+            <span id="duo-sub">Befejezem a játékot</span>
+            <div><button type="button" id="duo-no">Most nem</button><button type="button" id="duo-yes">Mehet</button></div>
+            <button type="button" id="duo-again" hidden>Újra</button>
+          </div>
+        </div>
+        <span class="dev__name">A te telefonod</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- What never goes up, in the product's own gesture: the plate. The text next to every row says
+       it in full, so nothing is lost when the word is covered. -->
+  <section class="never" id="soha" data-theme="light" aria-labelledby="never-title">
+    <div class="container">
+      <h2 class="never__title" id="never-title">Ami soha nem megy fel a szerverre:</h2>
+      <ul class="never__list" role="list">
+        <li><span class="big">Képernyőkép<i aria-hidden="true"></i></span><p>Képernyőkép, fotó és videó sem. Az elemzés a telefon memóriájában történik.</p></li>
+        <li><span class="big">Üzenet<i aria-hidden="true"></i></span><p>Amit a gyerek beír, azt a billentyűzet a telefonon ellenőrzi.</p></li>
+        <li><span class="big">Jelszó<i aria-hidden="true"></i></span><p>A jelszómezőket a billentyűzet kihagyja.</p></li>
+        <li><span class="big">Helyelőzmény<i aria-hidden="true"></i></span><p>Csak a legfrissebb pozíció megy át a szülőnek, titkosítva.</p></li>
+      </ul>
+      <p class="never__more"><a class="link" href="/adatvedelem">Mit tárol a szerver?</a></p>
+    </div>
+  </section>
+
+  <!-- Letöltés: version, checksum, counter, steps. -->
+  <section class="dl" id="letoltes" data-theme="light" aria-labelledby="dl-title">
+    <div class="container">
+      <h2 id="dl-title" class="big dl__title">Egy fájl, <br>mindkét telefonra.</h2>
+
+      <div class="dl__grid">
+        <div class="dlcard" data-theme="dark">
+          <p class="dlcard__k">Legfrissebb verzió</p>
+          <p class="big dlcard__v snap" id="version">—</p>
+          <p class="meta" id="meta">betöltés…</p>
+          <p class="notes" id="notes" hidden></p>
+          <div class="actions">
+            <a class="btn btn--terra" id="download" href="/letoltes"><svg aria-hidden="true"><use href="#i-down"/></svg><span id="download-label">APK letöltése</span></a>
+            <a class="btn btn--glass" id="checksum-toggle" href="#ellenorzes">Ellenőrzőösszeg</a>
+          </div>
+          <p class="stat"><b id="dl-total">—</b> letöltés indult <span id="dl-note" hidden></span></p>
+          <noscript><p class="meta">A letöltések száma a <a href="/allapot">/allapot</a> oldalon olvasható.</p></noscript>
+          <div class="chips" id="chips"></div>
         </div>
 
-        <ul class="fcards" role="list">
-          <li class="fcard fcard--a" data-tilt>
-            <h3><svg aria-hidden="true"><use href="#i-clock"/></svg>Napi keret</h3>
-            <p>Hétköznapra és hétvégére külön. Ha elfogy, jön a „Mára ennyi volt” képernyő; több időt kérni lehet, te döntesz.</p>
-          </li>
-          <li class="fcard fcard--b" data-tilt>
-            <h3><svg aria-hidden="true"><use href="#i-eye"/></svg>Figyelt appok</h3>
-            <p>Te választod ki, melyik appban és milyen gyakran nézze a képernyőt a védelem.</p>
-          </li>
-          <li class="fcard fcard--c" data-tilt>
-            <h3><svg aria-hidden="true"><use href="#i-kbd"/></svg>SafeFrame billentyűzet</h3>
-            <p>Küldés előtt szól, ha egy üzenet bántó, kockázatos vagy túl személyes. A szöveg a telefonon marad, hozzád csak a jelzés témája jut el.</p>
-          </li>
-          <li class="fcard fcard--d" data-tilt>
-            <h3><svg aria-hidden="true"><use href="#i-pin"/></svg>Családi PIN</h3>
-            <p>A gyerek telefonján állítod be, párosításkor a saját telefonodon igazolod. A szerver a PIN-t soha nem látja.</p>
-          </li>
-        </ul>
+        <ol class="steps">
+          <li><b>Töltsd le.</b> Ez a fájl minden Android-telefonra jó, <span class="nb">10-estől</span> felfelé.</li>
+          <li><b>Nyisd meg.</b> Ha a telefon kérdezi, engedélyezd a böngészőnek az ismeretlen forrásból telepítést.</li>
+          <li><b>Párosítsd.</b> Kiválasztod, kié a telefon, aztán egy QR-kód és a családi PIN összeköti a kettőt.</li>
+          <li class="steps__after">Ezután magától frissül: az app szól, ha van új verzió.</li>
+        </ol>
       </div>
 
-      <p class="container fam__note">A két telefon között minden kérés és jelzés végponttól végpontig titkosítva megy.</p>
+      <div class="dl__more">
+        <!-- The parent's iPhone app, said as it is: it exists, it is not in the App Store, and the
+             child's phone is always Android. -->
+        <div class="note" id="iphone">
+          <h3>Szülőként iPhone-od van?</h3>
+          <p>Van külön szülői app iPhone-ra (iOS 26 vagy újabb). Ezzel is párosíthatsz, állíthatod a keretet és a védelmet, és válaszolhatsz a kérésekre. A gyerek telefonja mindig Android.</p>
+          <p>Őszintén: még nincs az App Store-ban, és innen nem tölthető le. Oldalra töltéssel (Sideloadly vagy AltStore) telepíthető, és az ingyenes Apple-aláírás 7 napig él. Addig a legegyszerűbb, ha te is Android-telefont használsz hozzá.</p>
+        </div>
+        <div class="note" id="ellenorzes">
+          <h3>Ugyanaz a fájl?</h3>
+          <p>Csak az ezen az oldalon kiadott APK-t telepítsd. Ha máshonnan van meg, hasonlítsd össze ezzel:</p>
+          <table>
+            <tbody>
+              <tr><th scope="row">Verzió</th><td id="sum-version">—</td></tr>
+              <tr><th scope="row">Fájl</th><td class="mono" id="sum-file">—</td></tr>
+              <tr><th scope="row">SHA-256</th><td class="mono" id="sum-sha">—</td></tr>
+              <tr><th scope="row">Méret</th><td id="sum-size">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -328,24 +369,14 @@
        keyboard. The answers only say what the code does today (see GEMINI.md). -->
   <section class="faq" id="gyik" data-theme="dark" aria-labelledby="faq-title">
     <div class="container faq__in">
-      <div class="faq__head">
-        <p class="label rv">Gyakori kérdések</p>
-        <h2 id="faq-title" class="faq__title words">
-          <span class="w"><span style="--w:0">Amit</span></span>
-          <span class="w"><span style="--w:1">a</span></span>
-          <span class="w"><span style="--w:2">szülők</span></span>
-          <span class="w"><span style="--w:3">kérdezni</span></span>
-          <span class="w"><span style="--w:4">szoktak.</span></span>
-        </h2>
-        <p class="faq__lede rv" style="--d:1">Ha valamire itt nem találsz választ, az <a href="/adatvedelem">adatvédelmi oldal</a> pontosan leírja, mi megy át a szerveren, és mi nem.</p>
-      </div>
+      <h2 id="faq-title" class="big faq__title">Amit a szülők <br>kérdezni szoktak.</h2>
 
       <div class="faq__list">
         <details class="qa" open>
           <summary><span>Látja a szülő, mit néz a gyerek?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
           <div class="qa__a">
             <p>Nem. A képernyőt a gyerek telefonja elemzi, a képkocka csak a memóriában van, és elemzés után eldobja. Képet vagy képernyőképet nem küld senkinek.</p>
-            <p>Hozzád annyi jut el, hogy ma hányszor takart. Ha a billentyűzet szólt egy üzenetnél, a jelzés témája és súlyossága, a szöveg soha.</p>
+            <p>Hozzád annyi jut el, hogy ma hányszor takart, és takarásról egy jelzés az időpontjával, kép nélkül. Ha a billentyűzet szólt egy üzenetnél, a jelzés témája és súlyossága, a szöveg soha.</p>
           </div>
         </details>
         <details class="qa">
@@ -371,7 +402,7 @@
         <details class="qa">
           <summary><span>Mennyire meríti az akkumulátort?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
           <div class="qa__a">
-            <p>Mozgó képnél másodpercenként 5 képkockát néz (görgetés közben 8-at, de akkumulátorkímélő módban nem gyorsít), álló képnél 2-t, és amin nem változott semmi, azt nem elemzi újra. Azt is te döntöd el, melyik appokban és milyen gyakran nézzen.</p>
+            <p>Mozgó képnél másodpercenként legfeljebb 10 képkockát néz (görgetés közben 15-öt, de akkumulátorkímélő módban nem gyorsít), álló képnél 4-et, és amin nem változott semmi, azt nem elemzi újra. Azt is te döntöd el, melyik appokban és milyen gyakran nézzen.</p>
             <p>A fogyasztás telefononként más. Minden telefonra érvényes, mért számot ezért nem ígérünk.</p>
           </div>
         </details>
@@ -391,7 +422,8 @@
         <details class="qa">
           <summary><span>Mit tud rólunk a szerver?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
           <div class="qa__a">
-            <p>Annyit, amennyi a két telefon összekötéséhez kell: eszközazonosítókat, kulcsokat és titkosított üzeneteket, amiket nem tud elolvasni. Nincs benne név, perc, szöveg vagy IP-cím, és nincs fiók sem, hacsak a szülő be nem kapcsolja a Google-mentést.</p>
+            <p>Annyit, amennyi a két telefon összekötéséhez kell: eszközazonosítókat, kulcsokat és titkosított üzeneteket, amiket nem tud elolvasni. A családi postaládáról az adatbázisban nincs név, perc, szöveg vagy IP-cím (kivétel a diszpécser-demó, ha a szülő meghívja: erről az adatvédelmi oldal ír). A szülő Google-fiókkal lép be; ebből a szerver csak egy lenyomatot (hasht) tárol. A gyereknek nem kell fiók.</p>
+            <p>A gyerek telefonja emellett diagnosztikai számokat küld nekünk, hogy a felismerést javíthassuk: időpontot, az elöl lévő app nevét, pontszámokat, a telefon típusát. Képet és szöveget soha.</p>
             <p><a class="link-arrow link-arrow--light" href="/adatvedelem">Részletesen az adatvédelmi oldalon <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
           </div>
         </details>
@@ -399,206 +431,20 @@
     </div>
   </section>
 
-  <!-- Letöltés: the light moment. The download page's own content: version, checksum, counter, steps. -->
-  <section class="dl" id="letoltes" data-theme="light" aria-labelledby="dl-title">
-    <div class="dl__peek" aria-hidden="true">
-      <img src="/static/img/arch-tall.webp" alt="" width="900" height="1266" loading="lazy" decoding="async">
-    </div>
-    <div class="container">
-      <div class="dl__intro">
-        <p class="label rv">Letöltés / Android 10+</p>
-        <h2 id="dl-title" class="dl__title words">
-          <span class="w"><span style="--w:0">Egy</span></span>
-          <span class="w"><span style="--w:1">fájl,</span></span>
-          <span class="w"><span style="--w:2">mindkét</span></span>
-          <span class="w"><span style="--w:3">telefonra.</span></span>
-        </h2>
-        <p class="dl__lede rv" style="--d:2">
-          Ugyanazt az appot telepíted a gyerek és a saját Android-telefonodra. Az első indításkor
-          kiválasztod, kié a telefon; utána egy QR-kóddal és a családi PIN-nel párosítjátok őket.
-        </p>
-      </div>
-
-      <div class="dl__grid">
-        <div class="dlcard rv" data-tilt data-tilt-soft>
-          <p class="label label--sm">Legfrissebb verzió</p>
-          <div class="version-row">
-            <span class="version" id="version">—</span>
-            <span class="meta" id="meta">betöltés…</span>
-          </div>
-
-          <p class="notes" id="notes" hidden></p>
-
-          <div class="actions">
-            <a class="btn btn--terra" id="download" href="/letoltes" data-magnetic><svg aria-hidden="true"><use href="#i-down"/></svg><span id="download-label">APK letöltése</span></a>
-            <a class="btn btn--ghost" id="checksum-toggle" href="#ellenorzes">Ellenőrzőösszeg</a>
-          </div>
-
-          <p class="stat-row">
-            <span class="stat-value" id="dl-total">—</span>
-            <span class="stat-label">letöltés indult</span>
-          </p>
-          <p class="stat-note" id="dl-note" hidden></p>
-          <noscript>
-            <p class="meta">A letöltések száma a <a href="/allapot">/allapot</a> oldalon olvasható.</p>
-          </noscript>
-
-          <div class="chips" id="chips"></div>
-        </div>
-
-        <div class="install rv" style="--d:1">
-          <p class="label label--sm">Telepítés</p>
-          <h3 class="install__title">Három lépés</h3>
-          <ol class="steps">
-            <li>Töltsd le az APK-t a gombbal. <b>Ez a fájl minden Android-telefonra jó</b>, nem kell tudni, milyen processzora van.</li>
-            <li>Nyisd meg a letöltött fájlt. Ha a telefon kérdezi, engedélyezd az <b>ismeretlen forrásból</b> telepítést a böngészőnek (Beállítások → Alkalmazások → a böngésző → Telepítés ismeretlen alkalmazásokból).</li>
-            <li>Utána már magától frissül: az app indításkor megnézi, van-e újabb verzió, és ha van, letölti.</li>
-          </ol>
-        </div>
-      </div>
-
-      <div class="dl__pair">
-        <div class="note-card note-card--green rv">
-          <p class="label label--sm">Amit a telefon tesz</p>
-          <h3>Helyben, hálózat nélkül is</h3>
-          <p>
-            Az elemzés a készüléken fut, a képek nem mennek fel a szerverre. A szülői kapcsolat
-            üzenetei végpontok között titkosítottak; a szerver csak továbbítja őket.
-          </p>
-          <p><a class="link-arrow link-arrow--light" href="/adatvedelem">Mit tárol a szerver? <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
-        </div>
-        <div class="note-card rv" style="--d:1">
-          <p class="label label--sm">Frissítés</p>
-          <h3>Nem kell újra letölteni</h3>
-          <p>
-            Aki már telepítette, annak elég megnyitnia az appot: fél órán belül felajánlja az új
-            verziót. Ez az oldal csak az első telepítéshez kell.
-          </p>
-        </div>
-      </div>
-
-      <!-- The parent's iPhone app, said as it is: it exists, it is not in the App Store, and the
-           child's phone is always Android. -->
-      <div class="note-card note-card--wide rv" id="iphone">
-        <div>
-          <p class="label label--sm">Szülőként iPhone-od van?</p>
-          <h3>SafeFrame Szülő iPhone-ra</h3>
-        </div>
-        <div>
-          <p>
-            Van külön szülői app iPhone-ra (iOS 26 vagy újabb). Ezzel is párosíthatod a gyerek
-            telefonját, beállíthatod a napi keretet és a képernyővédelmet, és jóváhagyhatod a
-            kéréseket. A gyerek telefonja ettől függetlenül mindig Android, oda ezt az APK-t kell
-            telepíteni.
-          </p>
-          <p>
-            Őszintén: az iPhone-os app most még nincs az App Store-ban, és innen nem tölthető le.
-            Oldalra töltéssel (Sideloadly vagy AltStore) telepíthető, és az ingyenes Apple-aláírás
-            7 napig él, utána újra kell telepíteni. Addig a legegyszerűbb, ha a szülő is
-            Android-telefonról, ugyanezzel az APK-val kezeli.
-          </p>
-        </div>
-      </div>
-
-      <div class="verify rv" id="ellenorzes">
-        <div class="verify__head">
-          <p class="label label--sm">Ellenőrzés</p>
-          <h3>Ugyanaz a fájl?</h3>
-          <p>
-            Ha máshonnan is letöltötted, ezzel a SHA-256 értékkel hasonlíthatod össze. Csak a
-            hivatalos, ezen az oldalon kiadott APK-t telepítsd.
-          </p>
-        </div>
-        <table>
-          <tbody>
-            <tr><th scope="row">Verzió</th><td class="mono" id="sum-version">—</td></tr>
-            <tr><th scope="row">Fájl</th><td class="mono" id="sum-file">—</td></tr>
-            <tr><th scope="row">SHA-256</th><td class="mono" id="sum-sha">—</td></tr>
-            <tr><th scope="row">Méret</th><td class="mono" id="sum-size">—</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
 </main>
 
-<!-- 04 / Az utolsó réteg: the closing footer. The arch rises, the phone stands inside it and the
-     wordmark assembles letter by letter as the page reaches its end. -->
-<footer class="finale" id="vege" data-theme="light" aria-label="Lábléc">
-  <div class="deco" aria-hidden="true">
-    <i class="finale__pool"></i>
-    <img class="branch branch--f1" src="/static/img/shadow.webp" alt="" width="900" height="698" loading="lazy" decoding="async">
-    <img class="branch branch--f2" src="/static/img/shadow.webp" alt="" width="900" height="698" loading="lazy" decoding="async">
+<!-- The arch rises behind the wordmark and the frame closes around it at the end of the page. -->
+<footer class="end" id="vege" data-theme="dark" aria-label="Lábléc">
+  <div class="end__stage" aria-hidden="true">
+    <img class="end__arch" src="/static/img/arch-tall.webp" alt="" width="900" height="1266" loading="lazy" decoding="async">
+    <p class="end__word big"><span>SafeFrame</span></p>
   </div>
-  <div class="finale__top">
-    <p class="label">04 / Az utolsó réteg</p>
-    <p class="label finale__mind">Nyugodt szívvel</p>
-    <a class="finale__get" href="#letoltes" data-magnetic><span>APK letöltése</span><i class="finale__pill" aria-hidden="true"><svg><use href="#i-arrow"/></svg></i></a>
-  </div>
-  <nav class="finale__links" aria-label="Lábléc linkek">
+  <nav class="container end__links" aria-label="Lábléc linkek">
     <span>© 2026 CSG Technology</span>
+    <a href="#letoltes">APK letöltése</a>
     <a href="/adatvedelem">Adatvédelem</a>
     <a href="/allapot">Rendszerállapot</a>
   </nav>
-
-  <div class="finale__stage" aria-hidden="true">
-    <div class="farch">
-      <i class="glow glow--warm"></i>
-      <img class="arch-tall" src="/static/img/arch-tall.webp" alt="" width="900" height="1266" loading="lazy" decoding="async">
-      <i class="contact"></i>
-      <div class="phone phone--parent">
-        <div class="phone__bezel"><div class="phone__screen">
-          <div class="pbar">
-            <div class="sbar sbar--light"><span>9:41</span><i class="island"></i><svg class="sicons"><use href="#i-status"/></svg></div>
-            <div class="pbar__title"><svg><use href="#sf-logo"/></svg>SafeFrame</div>
-          </div>
-          <div class="pbody">
-            <p class="pday">Ma</p>
-            <div class="pcard pcard--status">
-              <i class="pdot"></i>
-              <b>Védelem állapota</b>
-              <span>Fut a gyerek telefonján · Ma 3 alkalommal takart</span>
-            </div>
-            <div class="pcard pcard--ring">
-              <div class="pring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="48" class="trk"/><circle cx="60" cy="60" r="48" class="arc" pathLength="100"/></svg><span>1:24<small>ma</small></span></div>
-              <div><b class="pname">Bence</b><span>Még 96 perc van mára</span><em><svg><use href="#i-clock"/></svg>Keret: 3 óra</em></div>
-            </div>
-            <div class="pcard pcard--req">
-              <b>Bence +25 percet kér</b>
-              <span>Befejezem a játékot · most</span>
-              <div class="preq__btns"><i>Most nem</i><i class="go">Mehet</i></div>
-            </div>
-            <div class="ptiles"><i>+15 perc</i><i>Szünet</i><i>Alvásidő</i></div>
-          </div>
-          <div class="pnav"><span class="on">Ma</span><i></i><i></i><i></i><i></i></div>
-          <i class="phone__home"></i>
-        </div></div>
-      </div>
-    </div>
-    <svg class="wordmark" viewBox="0 -14 4882 1028" preserveAspectRatio="xMidYMax meet">
-      <defs>
-        <linearGradient id="wm-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="4882" y2="0">
-          <stop offset="0" stop-color="#1f2a22"/>
-          <stop offset=".36" stop-color="#2e3a2f"/>
-          <stop offset=".7" stop-color="#5a6d4d"/>
-          <stop offset="1" stop-color="#8b9c79"/>
-        </linearGradient>
-      </defs>
-      <!-- Letterforms: Anton by Vernon Adams (SIL Open Font License 1.1), converted to paths. -->
-      <g fill="url(#wm-grad)">
-        <g class="wm-l" style="--i:0"><path d="M258 1009.1Q121 1009.1 60.5 940.9Q0 872.7 0 723.9V626.1H197.7V751.1Q197.7 785.8 208.2 805.4Q218.8 825 244.9 825Q272.2 825 282.7 809.1Q293.2 793.2 293.2 756.8Q293.2 710.8 284.1 679.8Q275 648.9 252.6 620.7Q230.1 592.6 190.3 555.1L100.6 469.9Q0 375 0 252.8Q0 125 59.4 58Q118.8 -9.1 231.2 -9.1Q368.8 -9.1 426.4 64.2Q484.1 137.5 484.1 286.9H280.7V218.2Q280.7 197.7 269 186.4Q257.4 175 237.5 175Q213.6 175 202.6 188.4Q191.5 201.7 191.5 222.7Q191.5 243.7 202.8 268.2Q214.2 292.6 247.7 324.4L363.1 435.2Q397.7 468.2 426.7 504.8Q455.7 541.5 473.3 590.1Q490.9 638.6 490.9 708.5Q490.9 849.4 438.9 929.3Q386.9 1009.1 258 1009.1Z"/></g>
-        <g class="wm-l" style="--i:1"><path d="M524.1 1000 620.7 -0H959.9L1054.8 1000H865.6L851.4 838.6H730.9L718.4 1000ZM745.1 679H836L792.3 170.5H783.2Z"/></g>
-        <g class="wm-l" style="--i:2"><path d="M1110.2 1000V-0H1510.2V194.9H1311.3V354H1499.9V546.6H1311.3V1000Z"/></g>
-        <g class="wm-l" style="--i:3"><path d="M1568.4 1000V-0H1968.4V193.2H1771.8V388.1H1960.4V576.1H1771.8V805.1H1981.4V1000Z"/></g>
-        <g class="wm-l" style="--i:4"><path d="M2041.3 1000V-0H2441.3V194.9H2242.5V354H2431.1V546.6H2242.5V1000Z"/></g>
-        <g class="wm-l" style="--i:5"><path d="M2499.5 1000V-0H2806.4Q2883.1 -0 2922.3 34.9Q2961.5 69.9 2974.8 132.7Q2988.2 195.5 2988.2 280.1Q2988.2 361.9 2967.4 410.8Q2946.7 459.7 2889.3 478.4Q2936.5 488.1 2955.5 525.3Q2974.5 562.5 2974.5 621.6V1000H2777.4V608.5Q2777.4 564.8 2759.5 554.3Q2741.6 543.8 2701.8 543.8V1000ZM2703 370.5H2751.2Q2792.7 370.5 2792.7 280.1Q2792.7 221.6 2783.6 203.4Q2774.5 185.2 2749.5 185.2H2703Z"/></g>
-        <g class="wm-l" style="--i:6"><path d="M3020.8 1000 3117.4 -0H3456.6L3551.5 1000H3362.3L3348.1 838.6H3227.6L3215.1 1000ZM3241.8 679H3332.8L3289 170.5H3279.9Z"/></g>
-        <g class="wm-l" style="--i:7"><path d="M3606.9 1000V-0H3911.4L3995.5 609.7L4079 -0H4386.4V1000H4203.5V279.5L4088.7 1000H3909.1L3787.5 279.5V1000Z"/></g>
-        <g class="wm-l" style="--i:8"><path d="M4469 1000V-0H4869V193.2H4672.5V388.1H4861.1V576.1H4672.5V805.1H4882.1V1000Z"/></g>
-      </g>
-    </svg>
-  </div>
-  <p class="sr">SafeFrame</p>
 </footer>
 
 </body>

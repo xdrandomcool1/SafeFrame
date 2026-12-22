@@ -19,13 +19,15 @@ struct SettingsScreen: View {
         List {
             if model.isDemo {
                 Section {
-                    Button { model.demoAskForTime() } label: { RowLabel(title: "Időkérés a gyerektől", symbol: "clock.badge.questionmark") }
-                    Button { model.demoSOS() } label: { RowLabel(title: "SOS a gyerektől", symbol: "sos", tint: SfPalette.negative) }
-                    Button { model.restartDemo() } label: { RowLabel(title: "Bemutató újraindítása", symbol: "arrow.counterclockwise") }
+                    AdaptiveStack(spacing: 8) {
+                        demoButton("Időkérés", "clock.badge.questionmark", SfPalette.sageLight, spoken: "Időkérés a gyerektől") { model.demoAskForTime() }
+                        demoButton("SOS", "sos", SfPalette.negative, spoken: "SOS a gyerektől") { model.demoSOS() }
+                        demoButton("Újraindítás", "arrow.counterclockwise", SfPalette.sageLight, spoken: "Bemutató újraindítása") { model.restartDemo() }
+                    }
                 } header: {
                     SfHeader("Bemutató mód")
                 } footer: {
-                    SfFooter("A szimulált gyerek telefon ugyanazokat az üzeneteket küldi és fogadja, mint egy valódi androidos SafeFrame. 20 mp után időt kér, 50 mp után zaklatást jelez.")
+                    SfFooter("Szimulált gyerek telefon: 20 mp után magától időt kér, 50 mp után zaklatást jelez.")
                 }
                 .sfRows()
             }
@@ -46,7 +48,7 @@ struct SettingsScreen: View {
                         Text(s.protection.enabled ? "Be" : "Ki")
                             .foregroundStyle(s.protection.enabled ? SfPalette.positive : SfPalette.attention)
                     } label: {
-                        RowLabel(title: "Védelem", subtitle: "AI-képernyővédelem, figyelt appok, DNS-szűrő",
+                        RowLabel(title: "Védelem", subtitle: "Képernyő, appok, DNS-szűrő",
                                  symbol: "checkmark.shield",
                                  tint: s.protection.enabled ? SfPalette.sageLight : SfPalette.attention)
                     }
@@ -63,8 +65,6 @@ struct SettingsScreen: View {
                 }
             } header: {
                 SfHeader("Szabályok")
-            } footer: {
-                SfFooter("Ezek a beállítások titkosítva mennek a gyerek telefonjára; a Korlátok és a Védelem oldalon látszik, hogy a telefon megkapta-e a legutóbbi változást.")
             }
             .sfRows()
 
@@ -80,13 +80,23 @@ struct SettingsScreen: View {
                         RowLabel(title: "A gyerek neve", symbol: "person")
                     }
                 }
-                // The count is the row's badge (trailing, before the chevron); as LabeledContent
-                // value it wrapped under the two-line label (1.4.0 screenshot 50).
                 NavigationLink(value: Route.childPhone) {
-                    RowLabel(title: "A gyerek telefonja", subtitle: "Billentyűzet, rezgés, hibakeresés, engedélyek",
-                             symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
+                    LabeledContent {
+                        if todo > 0 { Text("\(todo) teendő").foregroundStyle(SfPalette.attention) }
+                    } label: {
+                        RowLabel(title: "A gyerek telefonja", subtitle: "Billentyűzet, engedélyek",
+                                 symbol: "iphone.gen3", tint: todo > 0 ? SfPalette.attention : SfPalette.sageLight)
+                    }
                 }
-                .badge(todo > 0 ? Text("\(todo) teendő").foregroundStyle(SfPalette.attention) : nil)
+                // 4.1.0: the simulated dispatcher, per child (SIMULÁCIÓ – DEMÓ).
+                NavigationLink(value: Route.dispatcher) {
+                    LabeledContent {
+                        Text(s.dispatcherLink == nil ? "Nincs" : "Bevonva")
+                            .foregroundStyle(s.dispatcherLink == nil ? SfPalette.ink2 : SfPalette.positive)
+                    } label: {
+                        RowLabel(title: "Diszpécser (DEMÓ)", subtitle: "Szimuláció az SOS-hez", symbol: "light.beacon.max")
+                    }
+                }
                 if !model.isDemo {
                     let kids = model.children
                     if kids.count > 1 {
@@ -113,7 +123,9 @@ struct SettingsScreen: View {
             } header: {
                 SfHeader("Család")
             } footer: {
-                SfFooter("A gyerek telefonjának beállításai innen mennek, titkosítva. Minden gyerek külön családban van: a korlátok, a hely és a kérések csak hozzá tartoznak, a testvérek nem látják egymást. A családi PIN-kód közös.")
+                if model.children.count > 1 {
+                    SfFooter("Minden gyerek külön családban van, a testvérek nem látják egymást. A családi PIN-kód közös.")
+                }
             }
             .sfRows()
 
@@ -190,6 +202,7 @@ struct SettingsScreen: View {
         }
         .sfPageBackground()
         .navigationTitle("Beállítások")
+        .toolbarTitleDisplayMode(.inlineLarge)
         .childSwitcher(model)
         .alert("A gyerek neve", isPresented: $editingName) {
             TextField("Név", text: $name).textInputAutocapitalization(.words)
@@ -210,6 +223,21 @@ struct SettingsScreen: View {
         } message: {
             Text(model.isDemo ? "A szimulált adatok eltűnnek." : "A párosítás megszűnik, és minden adat törlődik erről a telefonról és a szerverről. Ez nem vonható vissza.")
         }
+    }
+
+    private func demoButton(_ title: String, _ symbol: String, _ tint: Color, spoken: String, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(tint).frame(height: 24)
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(SfPalette.ink).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(SfPalette.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(SfPressStyle())
+        .accessibilityLabel(spoken)
     }
 
     static var version: String {

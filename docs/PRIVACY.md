@@ -63,7 +63,8 @@ The relay ([SafeFrame-Backend](../SafeFrame-Backend)) is a blind mailbox:
 - encrypted envelopes (ciphertext + family id, sender id, message id, time), deleted once every
   recipient has fetched them, and at the latest after 7 days.
 
-It stores no names, no minutes, no categories, no text and no IP addresses in its database. Logs
+For the family mailbox it stores no names, no minutes, no categories, no text and no IP addresses
+in its database (the one exception is the dispatcher demo below). Logs
 contain method, route and status only. There is no SafeFrame password account, no ads and no
 third-party trackers or third-party analytics. The first-party, always-on diagnostic telemetry is
 documented below; the only external account link is the parent-only Google sign-in, required by the
@@ -160,6 +161,18 @@ phone (a child's watch can only ask for time).
   started and updated locally on the phone. If push-to-start is ever enabled it may only carry
   "Kérés vár · +N perc".
 
+
+## Dispatcher demo (only when a parent invites it)
+
+The dispatcher is simulated; no real emergency service is behind it. When a parent invites it, the
+server receives that family's key and can read its mail. It stores **in plaintext**: the child's
+name, the SOS (or "show me on the dispatcher map") position and the chat with the dispatcher. These
+are not deleted automatically yet. Removing the dispatcher deletes the server's copy of the key.
+
+A witness who reports to an open case sends a photo, a position, a description and chat messages.
+The dispatcher sees them; the description and position may also reach the child's family. The
+relay deletes them after 72 hours (`SF_WITNESS_RETENTION_HOURS`); database backups can keep the
+text for up to 14 more days. See [DISPATCHER_BRIDGE.md](DISPATCHER_BRIDGE.md).
 
 ## Erasure
 

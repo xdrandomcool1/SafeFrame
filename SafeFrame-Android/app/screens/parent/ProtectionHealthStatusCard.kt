@@ -151,22 +151,18 @@ fun ProtectionHealthCard(state: FamilyState, now: Long = System.currentTimeMilli
 fun ProtectionHealthRow(state: FamilyState) {
     if (state.role != DeviceRole.PARENT) return
     val status = healthStatus(state, localRunning = false)
-    val child = state.child
-    // Locals, not the nullable properties: ChildStatus lives in another module, so no smart cast.
-    val battery = child.batteryPct
-    val covered = child.coveredToday
-    // Only what the heartbeat actually has, joined: status, battery, covers today.
-    val parts = ArrayList<String>(3)
-    parts += stringResource(status.label)
-    if (battery != null) parts += stringResource(R.string.chip_battery, battery)
-    if (covered != null) {
-        parts += if (covered > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.covered_today, covered, covered)
+    // A local, not the nullable property: ChildStatus lives in another module, so no smart cast.
+    val covered = state.child.coveredToday
+    // Only what the heartbeat actually has: how often it covered something. The battery is on the
+    // day card above, the status is the title.
+    val subtitle = covered?.let {
+        if (covered > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.covered_today, covered, covered)
         else stringResource(R.string.parent28_health_row_zero)
     }
-    val subtitle = parts.joinToString(" · ")
+    val running = state.protection.enabled && state.childProtectionRunning == true
     InsetGroup {
         GroupRow(
-            title = stringResource(R.string.parent28_health_row_title),
+            title = stringResource(if (running) R.string.home_protection_on else status.label),
             subtitle = subtitle,
             leading = { PlateMark() },
             trailing = { StatusDot(status.color, Modifier.padding(start = 8.dp)) }

@@ -40,8 +40,9 @@ and `BOTH` types, a `CHILD` receiver applies `PARENT_TO_CHILD` and `BOTH`; anyth
 `IGNORE_WRONG_DIRECTION` (known type, wrong direction) — ignored, never applied. Fail-closed:
 null/invalid types are rejected and unknown types ignored; neither is ever `APPLY`.
 
-The registry covers all 24 `WireMessage` types: the 17 legacy ones plus the seven SOS 2.0 types
-(docs/PAIRING_PROTOCOL.md §10, vectors `docs/test-vectors/sos2.json`):
+The registry covers all 27 `WireMessage` types: the 17 legacy ones plus the seven SOS 2.0 types
+(docs/PAIRING_PROTOCOL.md §10, vectors `docs/test-vectors/sos2.json`) plus the three dispatcher
+demo types (docs/PAIRING_PROTOCOL.md §11, vectors `docs/test-vectors/dispatcher.json`):
 
 | Type | Direction (receiver-side) | Why |
 |---|---|---|
@@ -52,6 +53,9 @@ The registry covers all 24 `WireMessage` types: the 17 legacy ones plus the seve
 | `sos_primary_accept` | `CHILD_TO_PARENT` | the creating child applies its own accept locally; parents receive it on the wire (receiver checks: incident active, `createdBy == sender`, claim PENDING). This is the **only** acceptance path |
 | `sos_location` | `PARENT_TO_CHILD` | Kotlin receiver guard is `role == CHILD`; the parent-only iOS app has no `sos_location` case and ignores them |
 | `sos_chat` | `BOTH` | both roles send and both roles apply |
+| `dispatcher_chat` | `BOTH` | dispatcher demo (§11): dispatcher ↔ family chat; every receiver role applies it; senders are DISPATCHER/PARENT/CHILD per `DispatcherRules.senderRoleAllowed` |
+| `dispatcher_status` | `BOTH` | dispatcher demo (§11): dispatcher → family status update; every receiver role applies it; senders are DISPATCHER-only |
+| `witness_report_alert` | `BOTH` | dispatcher demo (§11): dispatcher → family witness report alert; every receiver role applies it; senders are DISPATCHER-only |
 
 **Sender-side enforcement is separate and deliberately not modeled here.** The fail-closed sender
 checks live in `SosRules.senderRoleAllowedForSosType` (Kotlin `core/family-rules/SosIncidentModels.kt`

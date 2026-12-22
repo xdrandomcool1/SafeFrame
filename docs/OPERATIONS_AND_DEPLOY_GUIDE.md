@@ -39,7 +39,9 @@ it later, put the real files into `secrets/`, set `APNS_*` in `.env`, `docker co
 3. Set the same URL as `SAFEFRAME_API_BASE_URL` in the Codemagic environment group
    `safeframe_ios` (historic name; read by the Android workflow) and rebuild the app.
 
-Do **not** expose `/metrics` publicly: add a Cloudflare Access policy or route only `/health`,
+Do **not** expose `/metrics` publicly: since relay 1.19.2 it requires the operator token
+(`SF_OPERATOR_TOKEN`, sent as `Authorization: Bearer …`) and a request through Cloudflare still
+gets 404 — keep it that way, and add a Cloudflare Access policy or route only `/health`,
 `/devices*`, `/pairing*`, `/families*`.
 
 ## Enable Android push (FCM, optional)
@@ -58,7 +60,8 @@ background). With it the relay sends a data-only wake-up and the phone syncs at 
 3. Project settings → Service accounts → Generate new private key. Copy the JSON to the relay:
    `secrets/fcm_service_account.json` (owner `1000:1000`), then `docker compose up -d api`.
 4. Check: after a time request, `safeframe_push_total{platform="android",result="sent"}` grows on
-   `/metrics` (from inside the LAN).
+   `/metrics` (from inside the LAN, with the operator token: `curl -H "Authorization: Bearer
+   $SF_OPERATOR_TOKEN" http://127.0.0.1:8080/metrics`).
 
 ## Enable Google sign-in (mandatory parent app, optional family restore)
 
@@ -72,17 +75,19 @@ these ids the parent gate shows an honest configuration error and stays closed; 
 2. **Clients → Create client**, twice:
    - **Web application** "SafeFrame relay" → its client id is `GOOGLE_WEB_CLIENT_ID`.
    - **Android**, package `com.childsafety.engine`, SHA-1 of the **current** release signer
-     `CF:EF:7B:0E:16:14:C9:B6:FD:E8:27:A8:43:DF:BB:C7:88:B5:70:E9`
-     (`apksigner verify --print-certs SafeFrame-v*.apk`, checked on 2.18.2). Nothing to copy from
-     it. The APKs are signed with a key lineage (2.6.0+, "Signing key"); `90:9E:02:5F:…:94:05` is
-     the first key of the lineage and does **not** work here. Without this client the account
+     `10:1B:12:E7:F4:D2:25:CA:8D:1D:52:F2:C7:22:B9:A1:60:4C:D1:40`
+     (`apksigner verify --print-certs SafeFrame-v*.apk`, checked on 4.0.7 and 4.1.0; the key set changed in 3.7.4). Nothing to copy from
+     it. The APKs are signed with a key lineage (2.6.0+, "Signing key"); `DE:BE:80:A0:…:71:72:83` is
+     the first key of the lineage (debug APKs are signed with it); register it as a **second** Android
+     client, because Android reports the oldest certificate to callers of the old signature API. Without this client the account
      picker fails on Android with a developer error even though the web id is right.
    - **iOS** (SafeFrame Szülő 1.5.0+), bundle id `com.childsafety.parent`, no App Store id or team
      needed. Its client id (`<number>-<…>.apps.googleusercontent.com`) is `GOOGLE_IOS_CLIENT_ID`.
      The iPhone signs in without the Google SDK (PKCE, `openid` only, no client secret) and is
      redirected to `com.googleusercontent.apps.<number>-<…>:/oauth2redirect`; nothing else to set.
 3. Android: `GOOGLE_WEB_CLIENT_ID=…` in `SafeFrame-Android/local.properties`, rebuild.
-   iOS: `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
+   iOS: on the build Mac `GOOGLE_IOS_CLIENT_ID = …` in `SafeFrame-iOS-Parent/Config/Local.xcconfig`
+   (gitignored; a Release build stops without it); `GOOGLE_IOS_CLIENT_ID` as a GitHub repository secret (`.github/workflows/ios-parent-ipa.yml`)
    and in the Codemagic `safeframe_ios` group, or in the environment of `xtool/build.sh`. Empty =
    the real parent gate stays closed with a configuration error (demo/wipe remain explicit).
    A client id is not a secret, but keep it out of tracked files like the other build settings.
@@ -143,7 +148,8 @@ phone actually uses and exits non-zero with a readable message on the first mism
 
 - `/health` — 200 and the expected version (`--expect-version`, otherwise only reachable).
 - `/health/deep` — 200 only when the store, the releases disk and the detections directory all
-  pass; a 503 names the failing check.
+  pass; a 503 names the failing check. Relay 1.19.2+ requires the operator token here: run the
+  script with `SF_OPERATOR_TOKEN` in the environment when checking on the host.
 - `/app/android/config` — 200 with the parsed fields, or 404 when no config is published.
 - `/app/android/latest` — an unsigned request must still return the stable version.
 
@@ -154,7 +160,8 @@ Run it after `deploy-relay.sh` and before publishing an app release. No `jq` nee
 The relay gzips day files older than 2 days (`detections-YYYY-MM-DD.ndjson.gz`) and deletes anything
 older than `SAFEFRAME_DETECTIONS_RETENTION_DAYS` (default 30, allowed 2–365). Rotation runs once at
 startup and then daily on an unref'd timer, never on a request path. The summary endpoint reads both
-plain and gzipped files. Watch the disk with `/health/deep` (it reports the free bytes).
+plain and gzipped files. Watch the disk with `/health/deep` (it reports the free bytes; the
+operator token is required since relay 1.19.2).
 
 ## Signing keys (app 2.6.0+)
 
@@ -507,10 +514,11 @@ server: `mkdir -p detections && chown 1000:1000 detections`, then `docker compos
 2. Use the phone normally (TikTok etc.). Every detection scored 0.25 or more is logged, masked or
    not, and uploaded every 30 seconds (the settings row shows the count and time sent). Diagnostic
    numbers and package names only, never screenshots or text (docs/PRIVACY.md "Detection telemetry").
-3. On the server (the summary never answers through Cloudflare):
+3. On the server (the summary never answers through Cloudflare, and since relay 1.19.2 it needs
+   the operator token):
    ```bash
-   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
-   curl -s 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
+   curl -s -H "Authorization: Bearer $SF_OPERATOR_TOKEN" 'http://127.0.0.1:8080/debug/detections/summary?days=1&format=text'
+   curl -s -H "Authorization: Bearer $SF_OPERATOR_TOKEN" 'http://127.0.0.1:8080/debug/detections/summary?days=7&app=com.zhiliaoapp.musically&format=text'
    ```
    The table shows, per NudeNet class, the median and max score, how many the phone masked, and how
    many detections each threshold (0.30 … 0.95) would have masked. Relay 1.5.0 counts the same box
@@ -568,12 +576,21 @@ The same numbers in a browser, on its own hostname, behind a password. It is the
 follow a measurement while tuning; the `curl` summary above stays for scripts and for the host.
 
 **Live:** <https://telemetria.csg.technology/> (or `/telemetria`). Log in with the password set in
-`SAFEFRAME_TELEMETRY_PASSWORD`; the browser keeps only a signed, HttpOnly cookie (12 h).
+`SAFEFRAME_TELEMETRY_PASSWORD`; the browser keeps only a signed, HttpOnly cookie (4 h since the
+2026-12-21 hardening).
 
-1. **Server.** Set `SAFEFRAME_TELEMETRY_PASSWORD` (at least 8 chars; the owner's choice is short,
-   so the failed-login lock-out is what protects it) in
+1. **Server.** Set `SAFEFRAME_TELEMETRY_PASSWORD` (at least 12 chars since the 2026-12-21 security
+   audit; shorter is refused at startup) in
    `SafeFrame-Backend/.env` on the server, then restart the api service. Without it the page and its
-   data answer 404 — there is no token fallback.
+   data answer 404 — there is no token fallback. The session cookie's signing key is derived from
+   the password with PBKDF2-HMAC-SHA256 (100 000 iterations) over a random salt, so a stolen cookie
+   does not allow fast offline password guessing. The salt resolves from `SAFEFRAME_TELEMETRY_SESSION_SALT`
+   (or `..._SALT_FILE`, Docker-secrets style), else a generated random salt persisted at
+   `SAFEFRAME_TELEMETRY_SALT_FILE` (default `~/.safeframe/telemetry-session-salt`, mode 0600) so
+   sessions survive a restart. Rotating the password (edit the env var, restart) changes the derived
+   key and invalidates every outstanding session — there is no change-password endpoint.
+   **Deploying the hardening logs every operator out once** (the key label versioned to v2); that is
+   expected on an operator tool.
 2. **Hostname.** `SAFEFRAME_TELEMETRY_HOSTS` (default `telemetria.csg.technology`) lists the
    hostnames that serve the page through Cloudflare; any other public host serves 404 there. The
    page answers on the host itself without that setting, for `curl`/an SSH tunnel.
@@ -582,7 +599,15 @@ follow a measurement while tuning; the `curl` summary above stays for scripts an
    `http://api:8080`. Both live in the Cloudflare dashboard (Zero Trust → Networks → Tunnels → the
    relay's tunnel → Public Hostnames).
 4. **Log in.** Open `https://telemetria.csg.technology/`, type the password. Ten wrong passwords from
-   one address lock it for 15 min.
+   one address lock it for 15 min. The lock-out counters are per-process memory: fine on the intended
+   single-replica deployment, but do not run several replicas (each would count on its own). Startup
+   logs `WARNING: FailedLoginLimiter is per-process, do not run multiple replicas` as a reminder; a
+   Redis-backed shared limiter exists (`RedisFailedLoginLimiter` / `openSharedFailedLoginLimiter()` in
+   `src/telemetry/telemetry-dashboard-api.ts`, env `SF_REDIS_URL`) and only needs the one-line wiring
+   in `api/http-routes.ts` (owned by that file's session). The cookie itself is `HttpOnly;
+   SameSite=Strict; Path=/telemetria`, plus `Secure` whenever the visitor's scheme is HTTPS — the
+   flags are set on the login route in `api/http-routes.ts`, and the page refuses plain HTTP through
+   Cloudflare anyway.
 5. **What it shows.** Time range (1–30 days) and app filter; frames and detections per day; per class
    the count, masked, median/max score, the score histogram and what each threshold would mask; why
    detections were not masked (all nine reasons); latency p50/p90 and battery temperature per phone
@@ -623,9 +648,25 @@ The relay's code does not depend on the name: it is one env value.
 2. Replace `secrets/fcm_service_account.json`, `docker compose up -d api`.
 3. Delete the old key in Google Cloud IAM.
 
+## Witness reports (dispatcher demo): retention and disk limits
+
+The witness upload is public while `SF_DISPATCHER_TOKEN` is set, so its storage is bounded:
+
+- `SF_WITNESS_RETENTION_HOURS` (default 72, which `web/witness.html` promises: change both
+  together): older reports are deleted with their photo, position, text and chat, at startup and
+  every 10 minutes, also when the demo is switched off. The seeded demo reports are kept. Database
+  dumps (below) still hold the text and position of deleted reports until they expire.
+- `SF_WITNESS_PHOTOS_MAX_BYTES` (default 1 GiB): total size of the photo directory.
+- `SF_MIN_FREE_BYTES` (default 64 MiB, shared with release publishing): free space that must remain.
+
+Over either limit the upload answers `507 insufficient_storage`; nothing is written.
+
 ## Backups and restore
 
 The `backup` service writes `backups/safeframe-YYYY-MM-DD.dump` nightly and keeps 14 days.
+A dump is written to `.dump.tmp`, checked with `pg_restore -l` and only then renamed; older dumps are
+deleted only after a good new one. A failure is logged (`docker compose logs backup`) and retried
+after 10 minutes.
 
 ```bash
 docker compose stop api
@@ -640,7 +681,9 @@ docker compose start api
 - `/metrics` – Prometheus: `safeframe_http_requests_total{route,status}`,
   `safeframe_push_total{platform,result}`, `safeframe_messages_total`, Node defaults; from 1.7.0
   also `safeframe_http_request_duration_seconds{route}`, `safeframe_pairing_total{step,result}`
-  and `safeframe_purged_total{kind}`.
+  and `safeframe_purged_total{kind}`. Since 1.19.2 it requires the operator token
+  (`SF_OPERATOR_TOKEN`): give the scraper `authorization: credentials: <token>` (Bearer), and keep
+  the endpoint off Cloudflare (a request through it gets 404).
 - Logs are JSON (pino) with method, route, status and the request id only – no bodies, headers
   or tokens. Every response carries `x-request-id` (1.7.0); a phone's failing call can be found by it.
 - Rate limit: `RATE_LIMIT_PER_MINUTE` (default 240 per device/IP since relay 1.19.1, 120 before); pairing has its own 20/min, and
@@ -648,7 +691,9 @@ docker compose start api
   default 12 per device), so one misbehaving phone cannot spend the global budget.
 - `/health/deep` (1.8.0) – 200 only when the store, the releases disk and the detections directory
   all pass, otherwise 503 naming the failing check. Host-only (a request through Cloudflare gets
-  404). Use it in a monitor that should page you; keep Uptime Kuma on `/ready`.
+  404) and since 1.19.2 it requires the operator token (`SF_OPERATOR_TOKEN`, Bearer) — the missing
+  cf-connecting-ip header alone was never authentication. Use it in a monitor that should page
+  you; keep Uptime Kuma on `/ready`.
 
 ### Relay 1.8.0 / app 2.8.0 order
 

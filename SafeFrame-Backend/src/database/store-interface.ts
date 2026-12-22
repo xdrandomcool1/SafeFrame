@@ -1,8 +1,17 @@
 // Everything the relay persists. Note what is absent: no names, no minutes, no categories,
 // no plaintext of any kind. `envelope` is opaque ciphertext JSON.
 
+import { sha256 } from '../api/signature-crypto.js';
+
 export type Platform = 'ios' | 'android';
-export type Role = 'PARENT' | 'CHILD';
+/**
+ * 4.1.0 dispatcher demo: 'DISPATCHER' is a virtual family member — the dispatcher web dashboard
+ * registers a device identity and joins the family with this role, then posts E2E-encrypted
+ * envelopes like any other member. The relay still sees only ciphertext; the apps accept its
+ * messages because the sender is in the member list and the role row says DISPATCHER.
+ * See docs/PAIRING_PROTOCOL.md §11.
+ */
+export type Role = 'PARENT' | 'CHILD' | 'DISPATCHER';
 
 export interface DeviceRow {
   id: string;
@@ -72,6 +81,42 @@ export interface MessageRow {
 }
 
 /**
+ * Audit finding (GDPR erasure): `messages.sender` has no foreign key, so deleting a device leaves
+ * the messages it sent behind in every family that still has members, with the sender id and the
+ * ciphertext metadata readable until the mailbox TTL purges them. `anonymizeDeviceMessages` is the
+ * store-level fix: the sender becomes an unlinkable pseudonym and the payload is wiped. The
+ * DELETE /devices/:id route must call it (docs/GDPR_DELETION.md).
+ */
+export const ANONYMIZED_SENDER_PREFIX = 'deleted_';
+
+/**
+ * The pseudonym a deleted device's messages keep. The device id is itself a 132-bit key hash, so
+ * a plain SHA-256 of it cannot be reversed, and the original id is gone from every other table
+ * once deleteDevice has run: the messages stay deliverable but no longer identify anyone.
+ */
+export function anonymizedSenderFor(deviceId: string): string {
+  return ANONYMIZED_SENDER_PREFIX + sha256(deviceId).toString('hex').slice(0, 16);
+}
+
+/**
+ * Defense in depth under the http layer's own validation: a familyId is an opaque relay-generated
+ * id (`f_` + base64url, docs/PAIRING_PROTOCOL.md). Reads treat a malformed id as "no such family"
+ * (empty result, exactly like an unknown id); writes that would persist one refuse it.
+ */
+export const FAMILY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export function isValidFamilyId(familyId: string): boolean {
+  return FAMILY_ID_PATTERN.test(familyId);
+}
+
+/** GDPR Art. 20 export: everything the relay holds about one family, as plain JSON-able rows. */
+export interface FamilyDataExport {
+  family: { id: string; createdAt: number } | null;
+  members: MemberRow[];
+  messages: MessageRow[];
+  backups: BackupRow[];
+}
+
+/**
  * Optional parent account (Google sign-in) for restoring a family on a new phone. The id is a
  * hash of the Google subject; no e-mail or name is stored. `blob` is the family key sealed under
  * a key derived from the parent's 12-character restore code, which the relay never sees.
@@ -85,12 +130,115 @@ export interface BackupRow {
   updatedAt: number;
 }
 
+// --- Dispatcher system (demo competition: SOS map, witness reports, chat, simulated units) ---
+// These tables are separate from the E2E wire protocol. The relay never sees plaintext family
+// messages; dispatcher incidents are reported through their own endpoint for the demo.
+
+export type DispatcherIncidentStatus = 'active' | 'resolved';
+
+export interface DispatcherIncidentRow {
+  id: string;
+  familyId: string;
+  childName: string;
+  lat: number;
+  lon: number;
+  accuracy: number | null;
+  severity: string;
+  status: DispatcherIncidentStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WitnessReportRow {
+  id: string;
+  incidentId: string | null;
+  lat: number;
+  lon: number;
+  description: string | null;
+  photoPath: string;
+  photoMime: string;
+  createdAt: number;
+}
+
+/** 'family' = a parent's or the child's reply that came in through the encrypted bridge. */
+export type ChatSenderType = 'dispatcher' | 'witness' | 'family';
+
+export interface DispatcherChatRow {
+  id: string;
+  incidentId: string | null;
+  reportId: string | null;
+  senderType: ChatSenderType;
+  senderName: string;
+  message: string;
+  createdAt: number;
+}
+
+export type DispatchedUnitType = 'police' | 'ambulance';
+export type DispatchedUnitStatus = 'dispatched' | 'on_scene' | 'returned';
+
+export interface DispatchedUnitRow {
+  id: string;
+  incidentId: string;
+  unitType: DispatchedUnitType;
+  unitCount: number;
+  status: DispatchedUnitStatus;
+  lat: number | null;
+  lon: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// --- Dispatcher bridge (demo, docs/DISPATCHER_BRIDGE.md, PAIRING_PROTOCOL.md §11a) ---
+// ADD-ONLY block owned by the encrypted family bridge (src/dispatcher/bridge/). Kept separate
+// from the dispatcher simulation's rows above so the two can be merged independently.
+
+/** The bridge's own device identity (x25519 + ed25519 private keys), sealed with SF_DISPATCHER_BRIDGE_SECRET. */
+export interface DispatcherBridgeIdentityRow {
+  id: string;
+  sealed: string;
+  createdAt: number;
+}
+
+/** A single-use dashboard invite (15 min). Only a SHA-256 of the 16-byte secret is kept. */
+export interface DispatcherBridgeInviteRow {
+  id: string;
+  secretHash: string;
+  expiresAt: number;
+  usedAt: number | null;
+  createdAt: number;
+}
+
+export type DispatcherBridgeFamilyState = 'active' | 'removed';
+
+/** A family that invited the dispatcher. `sealedFamilyKey` is null once removed (key deleted). */
+export interface DispatcherBridgeFamilyRow {
+  familyId: string;
+  childName: string;
+  parentDeviceId: string;
+  sealedFamilyKey: string | null;
+  cursor: number;
+  joinedAt: number;
+  lastSeenAt: number | null;
+  state: DispatcherBridgeFamilyState;
+}
+
 export interface Store {
   getDevice(id: string): Promise<DeviceRow | null>;
   insertDevice(row: DeviceRow): Promise<void>;
   setPushToken(id: string, token: string | null): Promise<void>;
   /** Erases the device, its memberships, nonces and families left without members. */
   deleteDevice(id: string): Promise<void>;
+  /**
+   * GDPR erasure (docs/GDPR_DELETION.md): anonymizes the sender of every message the device sent
+   * (to `deleted_<hash>`, unlinkable without the deleted id) and wipes the payload. Returns how
+   * many messages were anonymized. Idempotent: a second call anonymizes nothing.
+   */
+  anonymizeDeviceMessages(deviceId: string): Promise<number>;
+  /**
+   * GDPR Art. 20 data export (docs/GDPR_DELETION.md): every row the relay holds for one family.
+   * Null when the family does not exist (or the id is malformed).
+   */
+  exportFamilyData(familyId: string): Promise<FamilyDataExport | null>;
 
   /** Returns false when the nonce was already used (replay). */
   useNonce(deviceId: string, nonce: string, expiresAt: number): Promise<boolean>;
@@ -107,10 +255,17 @@ export interface Store {
   /** Removes the member; deletes the family (and its mailbox) if it becomes empty. */
   removeMember(familyId: string, deviceId: string): Promise<void>;
   setAckCursor(familyId: string, deviceId: string, cursor: number): Promise<void>;
+  /** 1.19.2: the newest cursor in the family's mailbox (0 when empty); the ack and join clamps. */
+  maxCursor(familyId: string): Promise<number>;
 
   insertPairing(row: PairingRow): Promise<void>;
   getPairing(sid: string): Promise<PairingRow | null>;
   updatePairing(sid: string, patch: Partial<PairingRow>): Promise<void>;
+  /**
+   * 1.19.2: claims a session atomically — the patch applies only while the status is still
+   * 'open'. Returns false when another claim won the race (the route answers 409 already_claimed).
+   */
+  claimPairing(sid: string, patch: Partial<PairingRow>): Promise<boolean>;
   deletePairing(sid: string): Promise<void>;
 
   /** 1.11.0: the child device's wrong-PIN lockout, or null. */
@@ -133,9 +288,54 @@ export interface Store {
   /** Removes the account, its device links and backups. */
   deleteAccount(accountId: string): Promise<void>;
 
-  /** TTL purge: expired pairings, nonces, messages, and messages every recipient acked. */
-  purge(now: number): Promise<{ pairings: number; nonces: number; messages: number }>;
+  /**
+   * TTL purge: expired pairings, nonces, messages, messages every recipient acked, and device rows
+   * older than the inactivity window that belong to no family (1.19.2).
+   */
+  purge(now: number): Promise<{ pairings: number; nonces: number; messages: number; devices: number }>;
   /** Relay 1.7.0 (`GET /ready`): throws when the database cannot be reached. */
   ping(): Promise<void>;
   close(): Promise<void>;
+
+  // --- Dispatcher system (demo) ---
+
+  insertDispatcherIncident(row: DispatcherIncidentRow): Promise<void>;
+  getDispatcherIncident(id: string): Promise<DispatcherIncidentRow | null>;
+  listDispatcherIncidents(status?: DispatcherIncidentStatus): Promise<DispatcherIncidentRow[]>;
+  updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>): Promise<void>;
+
+  insertWitnessReport(row: WitnessReportRow): Promise<void>;
+  getWitnessReport(id: string): Promise<WitnessReportRow | null>;
+  listWitnessReports(incidentId?: string): Promise<WitnessReportRow[]>;
+  /** Deletes the reports and their chat threads (the photo files belong to WitnessPhotos). */
+  deleteWitnessReports(ids: string[]): Promise<void>;
+
+  insertDispatcherChat(row: DispatcherChatRow): Promise<void>;
+  listDispatcherChat(incidentId: string): Promise<DispatcherChatRow[]>;
+  listWitnessChat(reportId: string): Promise<DispatcherChatRow[]>;
+
+  insertDispatchedUnit(row: DispatchedUnitRow): Promise<void>;
+  getDispatchedUnit(id: string): Promise<DispatchedUnitRow | null>;
+  listDispatchedUnits(incidentId?: string): Promise<DispatchedUnitRow[]>;
+  listActiveDispatchedUnits(): Promise<DispatchedUnitRow[]>;
+  updateDispatchedUnit(id: string, patch: Partial<DispatchedUnitRow>): Promise<void>;
+
+  // --- Dispatcher bridge (demo) — ADD-ONLY block, see DispatcherBridge*Row above ---
+
+  /** The stored identity, or null. */
+  getDispatcherBridgeIdentity(id: string): Promise<DispatcherBridgeIdentityRow | null>;
+  /** Inserts the identity unless one exists (first write wins); returns the stored row. */
+  initDispatcherBridgeIdentity(row: DispatcherBridgeIdentityRow): Promise<DispatcherBridgeIdentityRow>;
+  insertDispatcherBridgeInvite(row: DispatcherBridgeInviteRow): Promise<void>;
+  getDispatcherBridgeInvite(id: string): Promise<DispatcherBridgeInviteRow | null>;
+  /** Atomically marks the invite used while it is unused and unexpired; false = someone else won / expired. */
+  useDispatcherBridgeInvite(id: string, now: number): Promise<boolean>;
+  /** Drops invites that expired before [before]; returns how many. */
+  deleteExpiredDispatcherBridgeInvites(before: number): Promise<number>;
+  /** Inserts or replaces the family's row (a re-invite after removal replaces it). */
+  upsertDispatcherBridgeFamily(row: DispatcherBridgeFamilyRow): Promise<void>;
+  getDispatcherBridgeFamily(familyId: string): Promise<DispatcherBridgeFamilyRow | null>;
+  /** Every bridged family, oldest join first. */
+  listDispatcherBridgeFamilies(): Promise<DispatcherBridgeFamilyRow[]>;
+  updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>): Promise<void>;
 }

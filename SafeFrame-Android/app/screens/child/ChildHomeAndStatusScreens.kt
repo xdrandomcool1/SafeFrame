@@ -25,8 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.childsafety.engine.ui.components.SurfaceCard
-import com.childsafety.engine.ui.components.SecondaryButton
-import com.childsafety.engine.ui.components.StatTile
 import com.childsafety.engine.ui.components.TimeRing
 import com.childsafety.engine.ui.theme.SfPalette
 import com.childsafety.engine.ui.theme.SfIcons
@@ -34,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Text
@@ -77,6 +76,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
     var asking by rememberSaveable { mutableStateOf(false) }
     // 3.7.6: the launcher shortcuts "Időt kérek" / "SOS" open the sheet / the SOS confirmation here.
     var sosConfirmRequested by rememberSaveable { mutableStateOf(false) }
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the coveredToday counter.
+    var showCoveredDemo by rememberSaveable { mutableStateOf(false) }
     val navTarget by com.childsafety.engine.ui.PendingNavigation.pending.collectAsStateWithLifecycle()
     LaunchedEffect(navTarget) {
         when (navTarget?.destination) {
@@ -104,7 +105,8 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         }
     }
 
-    Page(title = stringResource(R.string.tab_today), eyebrow = greeting(state.childName, now)) {
+    // The headline greets the child; the tab bar already says "Ma".
+    Page(title = greeting(state.childName, now) ?: stringResource(R.string.tab_today), titleSize = 34) {
         val status = when {
             state.pauseUntil > now -> stringResource(R.string.child_paused)
             LimitPolicy.isDowntime(state, now) -> stringResource(R.string.child_downtime, formatClock(state.limits.downtime.endMinute))
@@ -118,7 +120,7 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         SurfaceCard(padding = PaddingValues(24.dp), paper = true, sheen = true) {
             TimeRing(
                 progress = if (left != null && limit > 0) usage.totalMinutes / limit.toFloat() else 0f,
-                size = 236.dp,
+                size = 252.dp,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .semantics(mergeDescendants = true) { contentDescription = ringA11y }
@@ -126,14 +128,23 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (left != null && status == null) {
                         val shown = com.childsafety.engine.ui.components.rememberCountUp(left)
-                        Text("$shown", style = Sf.numeral.copy(fontSize = 76.sp, lineHeight = 80.sp), color = Sf.colors.ink)
-                        Text(stringResource(R.string.child_minutes_left_unit), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Sf.colors.secondary)
+                        // Sized in dp: the ring does not grow with the font scale, so neither may the
+                        // figure in it (at 1.3x the unit below ran into the arc).
+                        val figure = with(androidx.compose.ui.platform.LocalDensity.current) { 88.dp.toSp() }
+                        Text("$shown", style = Sf.numeral.copy(fontSize = figure, lineHeight = figure), color = Sf.colors.ink)
+                        Text(
+                            stringResource(R.string.child_minutes_left_unit),
+                            style = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                MaterialTheme.typography.titleSmall.copy(fontSize = 16.dp.toSp(), lineHeight = 20.dp.toSp())
+                            },
+                            color = Sf.colors.secondary
+                        )
                     } else {
                         // 2.8.0 (idea 104): three lines at 1.3x font scale still fit the 230 dp
                         // ring, so the status wraps inside it instead of running over the arc.
                         Text(
                             status ?: "",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             color = Sf.colors.ink,
                             textAlign = TextAlign.Center,
                             maxLines = 3,
@@ -144,14 +155,15 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(stringResource(R.string.child_used_label), formatMinutes(usage.totalMinutes), Modifier.weight(1f))
-                StatTile(
-                    stringResource(R.string.child_limit_label),
-                    if (limit == 0) stringResource(R.string.limits_none) else formatMinutes(limit),
-                    Modifier.weight(1f)
-                )
-            }
+            // One quiet line instead of two boxes: the ring above already is the picture of it.
+            Text(
+                if (limit == 0) stringResource(R.string.home_used_only, formatMinutes(usage.totalMinutes))
+                else stringResource(R.string.home_used_of, formatMinutes(usage.totalMinutes), formatMinutes(limit)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Sf.colors.secondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
             // 2.7.0: how long until downtime, from two hours before; and the days kept within the limit.
             val untilDowntime = LimitPolicy.minutesUntilDowntime(state, now)
             val streak = LimitPolicy.streak(state.limits, week, now)
@@ -224,9 +236,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     subtitle = when {
                         expiredPause -> stringResource(R.string.child_request_expired_sub)
-                        pendingPause -> stringResource(
-                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_pause_request_pending_paired
-                            else R.string.child_pause_request_pending_sub
+                        pendingPause -> pendingRequestSubtitle(
+                            pairedString = R.string.child_pause_request_pending_paired,
+                            sendingString = R.string.child_pause_request_pending_sending,
+                            unpairedString = R.string.child_pause_request_pending_sub
                         )
                         // 3.7.6: the parent's short note with the answer.
                         else -> latestPause.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
@@ -255,9 +268,10 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
                     },
                     subtitle = when {
                         expiredTime -> stringResource(R.string.child_request_expired_sub)
-                        pendingTime -> stringResource(
-                            if (com.childsafety.engine.sync.FamilySync.isPaired) R.string.child_request_pending_paired
-                            else R.string.child_request_pending_sub
+                        pendingTime -> pendingRequestSubtitle(
+                            pairedString = R.string.child_request_pending_paired,
+                            sendingString = R.string.child_request_pending_sending,
+                            unpairedString = R.string.child_request_pending_sub
                         )
                         else -> latestTime.parentNote?.let { stringResource(R.string.answer_note_prefix, it) }
                     },
@@ -275,33 +289,17 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         // 4.0.3: with the screen protection already off there is nothing to stop, so no "Leállítás".
         val protectionWanted = state.protection.enabled || state.screenProtectionEnabled
         val canAskPause = !pendingPause && protectionWanted
-        if (!pendingTime || canAskPause) {
-            // 2.8.0 (idea 104): the pills say what they do, also to TalkBack. The description is
+        if (!pendingTime) {
+            // 2.8.0 (idea 104): the pill says what it does, also to TalkBack. The description is
             // merged onto the button's own (clickable) node, so it is one stop, not two.
             val askMoreA11y = stringResource(R.string.child28_ask_more_a11y)
-            val pauseA11y = stringResource(R.string.child28_pause_a11y)
-            if (!pendingTime) {
-                PrimaryButton(
-                    stringResource(R.string.child_ask_more),
-                    { asking = true },
-                    icon = SfIcons.Clock,
-                    height = 64.dp,
-                    modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = askMoreA11y }
-                )
-            }
-            // 3.7.0: "Szünetet kérek" asks the parent to turn AI screen protection off (distinct from extra time).
-            if (canAskPause) {
-                if (!pendingTime) Spacer(Modifier.height(8.dp))
-                CapsuleButton(
-                    text = stringResource(R.string.child28_pause_ask),
-                    onClick = { FamilyActions.requestProtectionPause() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) { contentDescription = pauseA11y },
-                    icon = SfIcons.Pause,
-                    height = 48.dp
-                )
-            }
+            PrimaryButton(
+                stringResource(R.string.child_ask_more),
+                { asking = true },
+                icon = SfIcons.Clock,
+                height = 64.dp,
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = askMoreA11y }
+            )
             Spacer(Modifier.height(18.dp))
         }
 
@@ -313,6 +311,19 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             ProtectionStateBanner(protectionState, onRestart = { guiding = true })
             Spacer(Modifier.height(14.dp))
         }
+        // 2.10.1: SOS. Right under the request button: findable without shouting,
+        // the same frame and row as everything else, one calm sentence under the title.
+        if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
+            SosBlock(openConfirm = sosConfirmRequested, onOpenConsumed = { sosConfirmRequested = false })
+            // 4.0 SOS 2.0: the shared incident's live status under the SOS row — active/resolved
+            // state, each parent's latest response, primary claims, latest location shares and the
+            // incident chat. Hidden when there is no incident.
+            Sos2ChildIncidentSection(state)
+            // 4.1.0 dispatcher demo (§11b): "Megjelenés a diszpécser térképén" + its chat, only
+            // when a parent invited the dispatcher. Not an SOS.
+            DispatcherChildSection(state)
+        }
+        Spacer(Modifier.height(14.dp))
         when {
             // The strip above carries the restart, so the card would only repeat it.
             protectionState == ProtectionState.Stopped -> Unit
@@ -331,31 +342,46 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
             state.protection.enabled -> {
                 // 2.8.0 (idea 100): the day's count only. Never what was under the plate.
                 val covered = FamilyStore.coveredToday(state, now)
-                InsetGroup(footer = stringResource(R.string.child28_covered_sub)) {
+                InsetGroup {
                     GroupRow(
                         title = stringResource(R.string.child_protection_running),
                         subtitle = if (covered > 0) pluralStringResource(R.plurals.child28_covered_count, covered, covered)
                         else stringResource(R.string.child28_covered_zero),
                         leading = { com.childsafety.engine.ui.components.PlateMark() },
-                        trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) }
+                        trailing = { com.childsafety.engine.ui.components.StatusDot(Sf.colors.ok, Modifier.padding(start = 8.dp)) },
+                        // 4.0.8: a tap on the count opens the "Mit takart ma?" demo sheet.
+                        showChevron = true,
+                        onClick = { showCoveredDemo = true },
+                        modifier = Modifier.semantics {
+                            contentDescription = context.getString(R.string.child28_covered_demo_a11y)
+                        }
                     )
                 }
             }
         }
 
-        // 2.10.1: SOS. Above the help line and below the day's cards: findable without shouting,
-        // the same frame and row as everything else, one calm sentence under the title.
-        if (state.role == com.childsafety.engine.family.DeviceRole.CHILD) {
-            SosBlock(openConfirm = sosConfirmRequested, onOpenConsumed = { sosConfirmRequested = false })
-            // 4.0 SOS 2.0: the shared incident's live status under the SOS row — active/resolved
-            // state, each parent's latest response, primary claims, latest location shares and the
-            // incident chat. Hidden when there is no incident.
-            Sos2ChildIncidentSection(state)
-        }
-        Spacer(Modifier.height(18.dp))
 
-        // Not in the Figma frame (it has no way back to the parent view): kept as a quiet link.
-        SecondaryButton(stringResource(R.string.parent_mode_title), onOpenParentMode, color = Sf.colors.secondary)
+        // The two rare actions share one quiet line at the foot of the page.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 3.7.0: "Szünetet kérek" asks the parent to turn AI screen protection off (distinct from extra time).
+            if (canAskPause) {
+                val pauseA11y = stringResource(R.string.child28_pause_a11y)
+                CapsuleButton(
+                    text = stringResource(R.string.child28_pause_ask),
+                    onClick = { FamilyActions.requestProtectionPause() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) { contentDescription = pauseA11y },
+                    icon = SfIcons.Pause
+                )
+            }
+            CapsuleButton(
+                text = stringResource(R.string.parent_mode_title),
+                onClick = onOpenParentMode,
+                modifier = Modifier.weight(1f),
+                icon = Icons.Outlined.Lock
+            )
+        }
     }
 
     if (asking) {
@@ -366,6 +392,13 @@ fun ChildTodayScreen(state: FamilyState, actions: AppActions, onOpenParentMode: 
         InstallGuideSheet(
             onStart = { guiding = false; actions.startScreenProtection() },
             onDismiss = { guiding = false }
+        )
+    }
+    // 4.0.8: "Mit takart ma?" — the one-tap demo behind the coveredToday counter.
+    if (showCoveredDemo) {
+        com.childsafety.engine.ui.components.CoveredTodayDemoSheet(
+            coveredCount = FamilyStore.coveredToday(state, now),
+            onDismiss = { showCoveredDemo = false }
         )
     }
 }
@@ -385,6 +418,22 @@ fun greeting(name: String, now: Long): String? {
 }
 
 /**
+ * 4.0.8: which "pending request" subtitle is honest right now. "A szüleid értesítést kaptak"
+ * only when the outbox is empty (the relay acked the request) and access is not lost;
+ * while envelopes are still queued or the relay refused this phone, "A kérés úton van…".
+ */
+@Composable
+private fun pendingRequestSubtitle(pairedString: Int, sendingString: Int, unpairedString: Int): String {
+    val sync = com.childsafety.engine.sync.FamilySync
+    if (!sync.isPaired) return stringResource(unpairedString)
+    val stillQueued = sync.pendingOutboxCount() > 0 || sync.isAccessLost()
+    return stringResource(if (stillQueued) sendingString else pairedString)
+}
+
+/** 4.0.8: honest SOS delivery states — the row never claims delivery before the relay acked. */
+private enum class SosSendState { IDLE, SENDING, QUEUED, DELIVERED }
+
+/**
  * 2.10.1: the SOS row on the child's "Ma" screen. Calm on purpose: the same glass frame and row as
  * every other card, a phone glyph in the ordinary secondary tint, no red and nothing moving. It is
  * still one tap away at any time, above the help line, so it is found by looking for it.
@@ -397,14 +446,17 @@ fun greeting(name: String, now: Long): String? {
  * waiting for a fix) and starts a sync right away; since 4.0 that send is the SOS 2.0 dual-send
  * ([FamilyActions.sosCreateIncident]): the legacy location + SOS signal go out first, exactly as
  * before, then the shared `sos_incident` that [Sos2ChildIncidentSection] follows below this row.
- * The row then says "Elküldve" for a few seconds and is a normal row again, so a second SOS is
- * still one tap.
+ *
+ * 4.0.8: the row then walks through three honest states — "Küldés…" while [SosSender.send] runs,
+ * "Úton van…" while the envelope sits in the outbox (offline: "Úton van… (offline)"), and
+ * "Kézbesítve" only once the outbox is empty, meaning the relay accepted it. The state clears
+ * itself after a few seconds so a second SOS is still one tap.
  */
 @Composable
 private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf(false) }
-    var sent by rememberSaveable { mutableStateOf(false) }
+    var sendState by rememberSaveable { mutableStateOf(SosSendState.IDLE) }
     // 3.7.6: the "SOS" launcher shortcut lands here and only opens the same confirmation.
     LaunchedEffect(openConfirm) {
         if (openConfirm) {
@@ -412,21 +464,56 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
             onOpenConsumed()
         }
     }
-    // "Elküldve" is a moment, not a state: it clears itself instead of staying on the screen.
-    LaunchedEffect(sent) {
-        if (sent) {
-            kotlinx.coroutines.delay(SOS_SENT_MS)
-            sent = false
+    // 4.0.8: while the SOS is queued in the outbox, poll until the relay acks it (outbox empty)
+    // or the state times out. "Delivered" then shows for a few seconds and clears itself.
+    LaunchedEffect(sendState) {
+        when (sendState) {
+            SosSendState.QUEUED -> {
+                val deadline = System.currentTimeMillis() + SOS_SENT_MS
+                while (System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(SOS_POLL_MS)
+                    val sync = com.childsafety.engine.sync.FamilySync
+                    if (sync.pendingOutboxCount() == 0 && !sync.isAccessLost()) {
+                        sendState = SosSendState.DELIVERED
+                        break
+                    }
+                }
+                if (sendState == SosSendState.QUEUED) sendState = SosSendState.IDLE
+            }
+            SosSendState.DELIVERED -> {
+                kotlinx.coroutines.delay(SOS_SENT_MS)
+                sendState = SosSendState.IDLE
+            }
+            else -> Unit
         }
+    }
+    val sync = com.childsafety.engine.sync.FamilySync
+    val subtitle = when (sendState) {
+        SosSendState.IDLE -> stringResource(R.string.sos101_sub)
+        SosSendState.SENDING -> stringResource(R.string.sos101_sending_sub)
+        SosSendState.QUEUED -> stringResource(
+            if (sync.isAccessLost()) R.string.sos101_queued_offline_sub else R.string.sos101_queued_sub
+        )
+        SosSendState.DELIVERED -> stringResource(R.string.sos101_delivered_sub)
+    }
+    val icon = when (sendState) {
+        SosSendState.DELIVERED -> Icons.Outlined.CheckCircle
+        SosSendState.SENDING, SosSendState.QUEUED -> Icons.Outlined.Schedule
+        SosSendState.IDLE -> SfIcons.Phone
+    }
+    val iconTint = when (sendState) {
+        SosSendState.DELIVERED -> Sf.colors.ok
+        SosSendState.SENDING, SosSendState.QUEUED -> Sf.colors.secondary
+        SosSendState.IDLE -> Sf.colors.secondary
     }
     SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
         GroupRow(
             title = stringResource(R.string.sos101_title),
-            subtitle = stringResource(if (sent) R.string.sos101_sent_sub else R.string.sos101_sub),
-            icon = if (sent) Icons.Outlined.CheckCircle else SfIcons.Phone,
-            iconTint = if (sent) Sf.colors.ok else Sf.colors.secondary,
-            showChevron = !sent,
-            onClick = { confirming = true },
+            subtitle = subtitle,
+            icon = icon,
+            iconTint = iconTint,
+            showChevron = sendState == SosSendState.IDLE,
+            onClick = { if (sendState == SosSendState.IDLE) confirming = true },
             modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
         )
     }
@@ -439,11 +526,17 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
-                    sent = true
+                    sendState = SosSendState.SENDING
                     // A plain thread, not a coroutine: the first send opens the Keystore and talks
                     // to the relay, and leaving this screen must never cancel an SOS halfway.
                     val app = context.applicationContext
-                    Thread({ SosSender.send(app) }, "SafeFrame-Sos").start()
+                    Thread({
+                        SosSender.send(app)
+                        // 4.0.8: after send() returns, flushOnly() has already run — an empty
+                        // outbox means the relay accepted the envelope; otherwise it is queued.
+                        val delivered = com.childsafety.engine.sync.FamilySync.pendingOutboxCount() == 0
+                        sendState = if (delivered) SosSendState.DELIVERED else SosSendState.QUEUED
+                    }, "SafeFrame-Sos").start()
                 }) { Text(stringResource(R.string.sos101_send), color = Sf.colors.ink) }
             },
             dismissButton = {
@@ -455,8 +548,10 @@ private fun SosBlock(openConfirm: Boolean = false, onOpenConsumed: () -> Unit = 
     }
 }
 
-/** How long "Elküldve" stays on the SOS row. */
+/** How long "Kézbesítve" / "Úton van…" stays on the SOS row before it clears itself. */
 private const val SOS_SENT_MS = 8_000L
+/** 4.0.8: how often the queued SOS state polls the outbox for the relay ack. */
+private const val SOS_POLL_MS = 2_000L
 
 /**
  * 2.8.0 (idea 99): the last mask as numbers only, for the transparency screen. Nothing fills

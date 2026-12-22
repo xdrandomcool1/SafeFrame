@@ -415,4 +415,42 @@ describe('publishing from the website', () => {
       rollout: false,
     });
   });
+
+  // --- 1.19.2 security fixes ---
+
+  it('rejects a versionName that is not plain semver (path traversal, separators)', async () => {
+    // The admin upload endpoint is rate-limited to 6/min, so keep the bad cases under that.
+    for (const bad of ['../evil', '1.0.0/../../x', '1.0', '1.0.0-beta', 'v1.0.0']) {
+      const apk = fakeApk({ versionCode: 61, versionName: bad });
+      const req = multipart(apk, 'x.apk');
+      const res = await app.inject({ method: 'POST', url: '/admin/releases/release', headers: req.headers, payload: req.payload });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'bad_version_name' });
+    }
+  });
+
+  it('still publishes a valid semver versionName after the rejections', async () => {
+    const good = multipart(fakeApk({ versionCode: 61, versionName: '2.9.1' }), 'SafeFrame-v2.9.1.apk');
+    expect((await app.inject({ method: 'POST', url: '/admin/releases/release', headers: good.headers, payload: good.payload })).statusCode).toBe(201);
+  });
+
+  it('rejects the publish when SF_ALLOWED_APK_CERT_SHA256 is set and the APK is unsigned', async () => {
+    process.env.SF_ALLOWED_APK_CERT_SHA256 = 'ab'.repeat(32);
+    try {
+      // fakeApk builds no signing block, so the cert parser returns null → apk_unsigned.
+      const req = multipart(fakeApk({ versionCode: 62, versionName: '2.9.2' }), 'SafeFrame-v2.9.2.apk');
+      const res = await app.inject({ method: 'POST', url: '/admin/releases/release', headers: req.headers, payload: req.payload });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'apk_unsigned' });
+    } finally {
+      delete process.env.SF_ALLOWED_APK_CERT_SHA256;
+    }
+  });
+
+  it('publishes normally when SF_ALLOWED_APK_CERT_SHA256 is unset', async () => {
+    delete process.env.SF_ALLOWED_APK_CERT_SHA256;
+    const req = multipart(fakeApk({ versionCode: 63, versionName: '2.9.3' }), 'SafeFrame-v2.9.3.apk');
+    const res = await app.inject({ method: 'POST', url: '/admin/releases/release', headers: req.headers, payload: req.payload });
+    expect(res.statusCode).toBe(201);
+  });
 });

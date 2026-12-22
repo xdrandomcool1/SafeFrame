@@ -22,6 +22,14 @@ public enum ParentEffect: Equatable, Sendable {
     case sosChatReceived(SosChatMessage)
     /// 4.0: the child resolved an incident.
     case sosIncidentResolved(String)
+    /// 4.1.0 dispatcher demo: a dispatcher chat message arrived.
+    case dispatcherChatReceived(DispatcherChatMessage)
+    /// 4.1.0 dispatcher demo: a dispatcher status update arrived.
+    case dispatcherStatusReceived(DispatcherStatusUpdate)
+    /// 4.1.0 dispatcher demo: a witness report alert arrived.
+    case witnessReportReceived(WitnessReportAlert)
+    /// §11b: the child asked to be shown on the dispatcher's map (not an SOS).
+    case dispatcherRequestOpened(DispatcherRequest)
 }
 
 /// An outgoing message: type and body, sealed and queued by the sync layer.
@@ -54,8 +62,14 @@ public enum ParentReducer {
             wireType == WireMessage.sosPrimary || wireType == WireMessage.sosPrimaryAccept ||
             wireType == WireMessage.sosLocation ||
             wireType == WireMessage.sosChat || wireType == WireMessage.sosResolve
+        // 4.1.0 dispatcher demo: same fail-closed pattern, own role matrix (DispatcherRules).
+        let isDispatcherType = wireType == WireMessage.dispatcherChat ||
+            wireType == WireMessage.dispatcherStatus || wireType == WireMessage.witnessReportAlert ||
+            wireType == WireMessage.dispatcherRequest
         if isSosType {
             guard SosRules.senderRoleAllowedForSosType(wireType, senderRole: incoming.senderRole) else { return [] }
+        } else if isDispatcherType {
+            guard DispatcherRules.senderRoleAllowed(wireType, senderRole: incoming.senderRole) else { return [] }
         } else if !SosRules.senderRoleAllowedForLegacyType(wireType, senderRole: incoming.senderRole) {
             return []
         }
@@ -85,8 +99,14 @@ public enum ParentReducer {
                   !s.signals.contains(where: { $0.category == c && $0.atMillis == at }) else { return [] }
             var loc: ChildLocation?
             if c == .sos, let lat = b.double("lat"), let lon = b.double("lon") {
-                let l = ChildLocation(latitude: lat, longitude: lon, accuracy: b.double("accuracy") ?? 0,
-                                      speed: b.double("speed") ?? -1, atMillis: b.int64("locAt") ?? at)
+                // Mirrors Android `parseSignalLocation` (~1031-1037): a MISSING accuracy means
+                // -1 → rejected by `isValid` (accuracy >= 0), not silently accepted as 0.
+                // `locAt` is clamped like every SOS 2.0 timestamp (never in the future).
+                let accuracy = b.double("accuracy") ?? -1
+                let speed = b.double("speed") ?? -1
+                let rawAt = b.int64("locAt").flatMap { $0 > 0 ? $0 : nil } ?? at
+                let l = ChildLocation(latitude: lat, longitude: lon, accuracy: accuracy,
+                                      speed: speed, atMillis: SosIncident.clampTimestamp(rawAt, now: now))
                 if l.isValid { loc = l }
             }
             let signal = SafetySignal(category: c, severity: sev, atMillis: at, location: loc)
@@ -160,10 +180,13 @@ public enum ParentReducer {
             if let l = b.int("limitMinutes"), !limitsPending, !limitsPauseActive {
                 s.limits.dailyLimitMinutes = min(max(l, 0), Limits.maxLimitMinutes)
             }
-            if let v = b.int("bonusMinutes") { s.bonusMinutes = v }
+            // Mirror fields from the heartbeat, clamped like Android FamilyMessageBuilders
+            // (~1483-1488): a buggy or tampered child build cannot wedge the parent's mirror
+            // with absurd values (e.g. pauseUntil = Int64.max = "eternal pause").
+            if let v = b.int("bonusMinutes") { s.bonusMinutes = min(max(v, 0), Limits.maxLimitMinutes) }
             if let v = b.int64("bonusDay") { s.bonusDay = v }
-            if let v = b.int64("pauseUntil") { s.pauseUntil = v }
-            if let v = b.int64("bedtimeFrom") { s.bedtimeFrom = v }
+            if let v = b.int64("pauseUntil") { s.pauseUntil = min(max(v, 0), now + 24 * 3_600_000) }
+            if let v = b.int64("bedtimeFrom") { s.bedtimeFrom = min(max(v, 0), now + 3_600_000) }
             if let used = b.int("usedMinutes") {
                 s.usedMinutes = max(used, 0)
                 s.usedDayKey = b.int64("dayKey") ?? LimitPolicy.dayKey(now)
@@ -287,6 +310,67 @@ public enum ParentReducer {
             s.sosIncidents[idx] = SosRules.close(s.sosIncidents[idx], resolvedBy: incoming.sender, now: resolvedAt)
             return [.sosIncidentResolved(incidentId)]
 
+        // MARK: 4.1.0 dispatcher demo (docs/PAIRING_PROTOCOL.md §11)
+        // DEMO ONLY: the dispatcher is simulated, not a real emergency service.
+
+        case WireMessage.dispatcherChat:
+            guard let msg = DispatcherRules.parseChat(id: b.string("id"),
+                                                      incidentId: b.string("incidentId"),
+                                                      senderId: incoming.sender,
+                                                      senderName: b.string("senderName"),
+                                                      senderRole: b.string("senderRole"),
+                                                      message: b.string("message"),
+                                                      atMillis: b.int64("atMillis") ?? 0,
+                                                      now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyChat(s.dispatcherChat, msg) else { return [] }
+            s.dispatcherChat = next
+            return [.dispatcherChatReceived(msg)]
+
+        case WireMessage.dispatcherStatus:
+            guard let update = DispatcherRules.parseStatus(incidentId: b.string("incidentId"),
+                                                           status: b.string("status"),
+                                                           message: b.string("message"),
+                                                           estimatedArrivalMin: b.int("estimatedArrivalMin"),
+                                                           atMillis: b.int64("atMillis") ?? 0,
+                                                           now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyStatus(s.dispatcherStatuses[update.incidentId], update)
+            else { return [] }
+            s.dispatcherStatuses[update.incidentId] = next
+            return [.dispatcherStatusReceived(next)]
+
+        case WireMessage.witnessReportAlert:
+            guard let alert = DispatcherRules.parseWitnessReport(incidentId: b.string("incidentId"),
+                                                                 reportId: b.string("reportId"),
+                                                                 hasPhoto: b.bool("hasPhoto") ?? false,
+                                                                 description: b.string("description"),
+                                                                 lat: b.double("lat"),
+                                                                 lon: b.double("lon"),
+                                                                 atMillis: b.int64("atMillis") ?? 0,
+                                                                 now: now)
+            else { return [] }
+            guard let next = DispatcherRules.applyWitnessReport(s.witnessReports, alert) else { return [] }
+            s.witnessReports = next
+            return [.witnessReportReceived(alert)]
+
+        // §11b: the child's quiet request (never an alarm).
+        case WireMessage.dispatcherRequest:
+            guard let parsed = DispatcherRules.parseRequest(id: b.string("id"), active: b.bool("active"),
+                                                            at: b.int64("at") ?? 0, lat: b.double("lat"),
+                                                            lon: b.double("lon"), senderId: incoming.sender, now: now)
+            else { return [] }
+            if let open = parsed.open {
+                guard let next = DispatcherRules.applyRequestOpen(s.dispatcherRequests, open, now: now) else { return [] }
+                s.dispatcherRequests = next
+                return [.dispatcherRequestOpened(open)]
+            }
+            let at = SosIncident.clampTimestamp(b.int64("at") ?? now, now: now)
+            if let next = DispatcherRules.applyRequestClose(s.dispatcherRequests, id: parsed.id, senderId: incoming.sender, at: at) {
+                s.dispatcherRequests = next
+            }
+            return []
+
         default:
             return []
         }
@@ -374,8 +458,13 @@ public enum ParentReducer {
 
     /// Answers a time request or a protection-pause request. Approving a protection pause also
     /// turns AI screen protection off and emits `protection_update` so the child stops immediately.
+    /// Fail closed (mirrors Android `FamilyMessageBuilders.answer` ~744): a request that can no
+    /// longer be answered (already approved/denied) returns before any wire message is emitted —
+    /// a stale notification or a double-tap on the "Ma" card cannot send a duplicate answer.
     public static func answerAll(requestId: Int64, approve: Bool, granted: Int?, note: String? = nil, state s: inout ParentState, now: Int64) -> [Outgoing] {
         guard let i = s.requests.firstIndex(where: { $0.id == requestId }) else { return [] }
+        // Android `canBeAnswered`: PENDING or EXPIRED. Already answered → send nothing.
+        guard s.requests[i].status == .pending || s.requests[i].status == .expired else { return [] }
         s.requests[i].parentNote = AnswerNote.clean(note)
         if s.requests[i].isProtectionPause {
             s.requests[i].status = approve ? .approved : .denied
@@ -441,9 +530,9 @@ public enum ParentReducer {
     }
 
     /// 1.3.0: tells the child's phone this app manages the moved settings (it then hides them).
-    public static func hello(versionName: String, state s: inout ParentState, now: Int64) -> Outgoing {
+    public static func hello(versionName: String, versionCode: Int, state s: inout ParentState, now: Int64) -> Outgoing {
         s.helloSentAt = now
-        return Outgoing(WireMessage.parentHello, WireCodec.hello(versionName: versionName, at: now))
+        return Outgoing(WireMessage.parentHello, WireCodec.hello(versionName: versionName, versionCode: versionCode, at: now))
     }
 
     /// Once a day is enough; also after pairing (helloSentAt reset to 0).
@@ -487,12 +576,27 @@ public enum ParentReducer {
     }
 
     /// Parent phone: shares this phone's position for an active incident (opt-in, expiring).
+    /// Fail closed (mirrors Android `FamilyMessageBuilders.sosShareLocation`): returns nil —
+    /// sends nothing — when the incident is unknown/inactive, the coordinates are invalid
+    /// (lat -90...90, lon -180...180, accuracy >= 0), or `expiresAt` is not in the future or
+    /// exceeds `SosLocationShare.maxTtlMs` from `atMillis`.
     public static func sosShareLocation(incidentId: String, latitude: Double, longitude: Double,
                                         accuracy: Double, atMillis: Int64, expiresAt: Int64,
-                                        shareId: String) -> Outgoing {
-        Outgoing(WireMessage.sosLocation,
-                 WireCodec.sosLocation(id: shareId, incidentId: incidentId, lat: latitude, lon: longitude,
-                                       accuracy: accuracy, at: atMillis, expiresAt: expiresAt))
+                                        shareId: String, now: Int64, state s: ParentState) -> Outgoing? {
+        // (a) The incident must exist and be active.
+        guard let incident = s.sosIncidents.first(where: { $0.incident.id == incidentId }),
+              incident.incident.isActive
+        else { return nil }
+        // (b) Coordinates must be valid.
+        guard (-90...90).contains(latitude), (-180...180).contains(longitude), accuracy >= 0,
+              latitude.isFinite, longitude.isFinite, accuracy.isFinite
+        else { return nil }
+        // (c) expiresAt must be in the future and within the max TTL from atMillis.
+        let maxExpires = atMillis + SosLocationShare.maxTtlMs
+        guard expiresAt > now, expiresAt <= maxExpires else { return nil }
+        return Outgoing(WireMessage.sosLocation,
+                        WireCodec.sosLocation(id: shareId, incidentId: incidentId, lat: latitude, lon: longitude,
+                                              accuracy: accuracy, at: atMillis, expiresAt: expiresAt))
     }
 
     /// Parent phone: sends an incident chat message (quick reply, or free text when allowed).
@@ -521,6 +625,27 @@ public enum ParentReducer {
         return Outgoing(WireMessage.sosChat,
                         WireCodec.sosChat(id: messageId, incidentId: incidentId, kind: kind,
                                           text: clean, atMillis: now, alias: alias))
+    }
+
+    // MARK: 4.1.0 dispatcher demo outgoing (parent role)
+
+    /// Parent phone: replies to the dispatcher in an incident chat. The dispatcher is a virtual
+    /// family member, so this goes through the ordinary send path. Returns nil when the message
+    /// or name is unusable. DEMO ONLY (docs/PAIRING_PROTOCOL.md §11).
+    public static func dispatcherChatReply(incidentId: String, message: String, senderName: String,
+                                           messageId: String, now: Int64,
+                                           state s: inout ParentState) -> Outgoing? {
+        guard let clean = DispatcherRules.cleanText(message, max: DispatcherRules.maxChatChars),
+              let cleanName = DispatcherRules.cleanSenderName(senderName)
+        else { return nil }
+        let msg = DispatcherChatMessage(id: messageId, incidentId: incidentId, senderId: "local",
+                                        senderName: cleanName, senderRole: .parent,
+                                        message: clean, atMillis: now)
+        if let next = DispatcherRules.applyChat(s.dispatcherChat, msg) { s.dispatcherChat = next }
+        return Outgoing(WireMessage.dispatcherChat,
+                        WireCodec.dispatcherChat(id: messageId, incidentId: incidentId,
+                                                 senderName: cleanName, senderRole: .parent,
+                                                 message: clean, atMillis: now))
     }
 
     // MARK: Saved places (never leave this phone)

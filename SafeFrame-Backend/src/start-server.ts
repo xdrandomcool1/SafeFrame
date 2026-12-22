@@ -3,12 +3,21 @@ import { loadConfig } from './server-config.js';
 import { googleVerifier } from './api/google-signin-verify.js';
 import { createPushSender } from './notifications/push-notifications.js';
 import { releasesFrom } from './releases/app-update-releases.js';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { StoreDispatcherPort } from './dispatcher/store-port.js';
+import { createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
+import type { BridgeLogger } from './dispatcher/bridge/bridge.js';
+import { loadDemoSeed } from './dispatcher/demo-seed-loader.js';
 import { remoteConfigFrom } from './releases/remote-config.js';
 import { detectionLogIn } from './telemetry/detection-log-storage.js';
+import { limiterDeploymentWarning } from './telemetry/telemetry-dashboard-api.js';
 import { MemoryStore } from './database/in-memory-store.js';
 import { PgStore } from './database/postgres-store.js';
 
 const PURGE_INTERVAL_MS = 60_000;
+const WITNESS_PURGE_INTERVAL_MS = 10 * 60_000;
 /**
  * 1.8.0: gzip detection files older than 2 days and drop expired ones. Once a day is enough (the
  * file names carry the date, so nothing has to be caught at a particular moment), and the startup
@@ -19,6 +28,10 @@ const DETECTIONS_MAINTAIN_MS = 24 * 3600_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const cfg = loadConfig();
+// 2026-12-21 security audit: the failed-login limiter's counters are per-process memory unless
+// Redis is wired in (api/http-routes.ts, owned by another session). Say so at startup, once.
+const limiterWarning = limiterDeploymentWarning();
+if (limiterWarning) console.warn(limiterWarning);
 if (!cfg.databaseUrl && process.env.NODE_ENV === 'production') {
   throw new Error('DATABASE_URL is required in production');
 }
@@ -29,27 +42,55 @@ const releases = cfg.releasesDir ? releasesFrom(cfg.releasesDir) : undefined;
 // config.json lives next to latest.json (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Remote config").
 const remoteConfig = cfg.releasesDir ? remoteConfigFrom(cfg.releasesDir) : undefined;
 const detections = cfg.detectionsDir
-  ? detectionLogIn(cfg.detectionsDir, { retentionDays: cfg.detectionsRetentionDays })
+  ? detectionLogIn(cfg.detectionsDir, {
+      retentionDays: cfg.detectionsRetentionDays,
+      dailyBytesPerDevice: cfg.detectionsDailyBytesPerDevice,
+    })
   : undefined;
+// Dispatcher demo (docs/DISPATCHER_BRIDGE.md): the port turns dashboard actions into family
+// notices and family SOS into dashboard incidents; the bridge (SF_DISPATCHER_DEMO=true) carries
+// them over the E2E mailbox. Built before the app so its routes can be registered; the logger is
+// bound to the app's once it exists.
+const logSink: { log?: BridgeLogger } = {};
+const bridgeLog: BridgeLogger = {
+  info: (o, m) => logSink.log?.info(o, m),
+  warn: (o, m) => logSink.log?.warn(o, m),
+};
+const dispatcherPort = cfg.dispatcherToken ? new StoreDispatcherPort({ store, log: bridgeLog }) : undefined;
+const dispatcherBridge = dispatcherPort
+  ? await createDispatcherBridge({ store, port: dispatcherPort, log: bridgeLog })
+  : null;
+
 const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
   logger: true, trustProxy: cfg.trustProxy, rateLimitPerMinute: cfg.rateLimitPerMinute,
   detectionsRatePerMinute: cfg.detectionsRatePerMinute,
   // Relay 1.9.0: set, the website can publish a release; unset, it has no admin page at all.
   adminToken: cfg.adminToken,
+  // Relay 1.19.2: the host-only ops endpoints (/health/deep, /metrics, /debug/detections/summary)
+  // need this Bearer token; unset, they answer 404 (fail closed).
+  operatorToken: cfg.operatorToken,
   // Relay 1.11.0: refuse pairing without the family PIN check once every phone runs 2.15.0.
   requirePinPairing: cfg.requirePinPairing,
   // Relay 1.12.0: the hostnames that show the telemetry page, and the password it asks for.
   telemetryHosts: cfg.telemetryHosts,
   telemetryPassword: cfg.telemetryPassword,
+  // Dispatcher demo: the token that unlocks /api/dispatcher/*.
+  dispatcherToken: cfg.dispatcherToken,
+  dispatcherHooks: dispatcherPort,
+  // 1.20.0: a writable volume on the server (docker-compose.yml); default data/witness-photos.
+  witnessPhotosDir: process.env.SF_WITNESS_PHOTOS_DIR || undefined,
+  witnessPhotosMaxBytes: cfg.witnessPhotosMaxBytes,
+  dispatcherBridge,
 });
+logSink.log = app.log;
 
 const purge = setInterval(() => {
   store.purge(Date.now()).then(
     (r) => {
       app.recordPurge(r);
       // 1.7.0: logged only when something went, not once a minute for nothing.
-      if (r.pairings + r.nonces + r.messages > 0) app.log.info(r, 'purge');
+      if (r.pairings + r.nonces + r.messages + r.devices > 0) app.log.info(r, 'purge');
     },
     (e: Error) => app.log.error({ err: e.message }, 'purge failed'),
   );
@@ -66,6 +107,19 @@ maintenance?.unref();
 // Once at startup: a relay that was off for a week rotates on the first boot, not an hour later.
 detections?.maintain(Date.now()).catch((e: Error) => app.log.error({ err: e.message }, 'detection maintenance failed'));
 
+// Runs with the dispatcher demo off too: reports from an earlier demo must still expire.
+const purgeWitness = () => {
+  app.purgeWitnessReports(Date.now() - cfg.witnessRetentionHours * 3600_000).then(
+    (n) => {
+      app.recordPurge({ witnessReports: n });
+      if (n > 0) app.log.info({ witnessReports: n }, 'purge');
+    },
+    (e: Error) => app.log.error({ err: e.message }, 'witness report purge failed'),
+  );
+};
+const witnessPurge = setInterval(purgeWitness, WITNESS_PURGE_INTERVAL_MS);
+purgeWitness();
+
 let stopping = false;
 async function shutdown() {
   // A second signal while stopping exits at once.
@@ -73,7 +127,9 @@ async function shutdown() {
   stopping = true;
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   clearInterval(purge);
+  clearInterval(witnessPurge);
   if (maintenance) clearInterval(maintenance);
+  await dispatcherBridge?.stop();
   await app.close();
   push.close();
   await store.close();
@@ -82,4 +138,22 @@ async function shutdown() {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
+// SF_DEMO_MODE=true: the dashboard starts with the incidents of data/demo-seed.json
+// (scripts/demo-seed.ts writes it). Idempotent, so a restart adds nothing twice.
+if (/^(true|1)$/i.test(process.env.SF_DEMO_MODE ?? '')) {
+  const seedFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'demo-seed.json');
+  if (existsSync(seedFile)) {
+    try {
+      app.log.info(await loadDemoSeed(store, seedFile), 'demo seed loaded');
+    } catch (e) {
+      app.log.warn({ err: (e as Error).message }, 'demo seed not loaded');
+    }
+  } else {
+    app.log.warn({ seedFile }, 'SF_DEMO_MODE is on but the demo seed file is missing (npx tsx scripts/demo-seed.ts)');
+  }
+}
+
 await app.listen({ port: cfg.port, host: cfg.host });
+// After listen: the bridge registers its own device on this relay (retries every tick).
+dispatcherBridge?.start();
+if (dispatcherBridge) app.log.info({}, 'dispatcher bridge started (DEMO)');

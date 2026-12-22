@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Checkbox
@@ -62,6 +63,7 @@ fun AiProtectionScreen(
     val name = state.childName.ifBlank { stringResource(R.string.child_default_name) }
     // 2.8.0: the plain-language tuning sheet (ideas 113, 114); parent view only, so PIN-gated.
     var tuningOpen by rememberSaveable { mutableStateOf(false) }
+    var techOpen by rememberSaveable { mutableStateOf(false) }
     if (tuningOpen) TuningSheet(
         childApps = state.childApps,
         watchedApps = p.watchedApps,
@@ -80,10 +82,7 @@ fun AiProtectionScreen(
         }) else null
     ) {
         // 2.17.0: whether the child's phone has applied the last change, never a guess.
-        ApplyStatusLine(state, RemoteArea.PROTECTION)
-
-        // 2.8.0 (idea 111): first question first – does it actually work on the child's phone?
-        ProtectionHealthCard(state)
+        ApplyStatusLine(state, RemoteArea.PROTECTION, reserve = state.role == com.childsafety.engine.family.DeviceRole.PARENT)
 
         // The moment: what the protection does on the child's phone, next to whether it runs.
         val running = p.enabled && state.childProtectionRunning == true
@@ -179,10 +178,6 @@ fun AiProtectionScreen(
             }
 
             AppsSection(state, p, ::change)
-
-            // 2.8.0 (idea 112): honest "why did it not mask" – today's cover count if the heartbeat
-            // has it, "nincs adat" for the reasons until a source exists.
-            WhyNotMaskedSection(coveredToday = state.child.coveredToday)
         }
 
         // 2.17.0: the family DNS filter moved here from the child's parent mode. Only the choice:
@@ -203,6 +198,20 @@ fun AiProtectionScreen(
                 showChevron = true,
                 onClick = { tuningOpen = true }
             )
+            RowDivider()
+            com.childsafety.engine.ui.components.ExpandRow(
+                title = stringResource(R.string.ai_tech_title),
+                subtitle = stringResource(R.string.ai_tech_sub),
+                icon = Icons.Outlined.QueryStats,
+                expanded = techOpen,
+                onToggle = { techOpen = !techOpen }
+            )
+        }
+        // The numbers behind the status card (ideas 111, 112): most say "nincs adat" until the
+        // heartbeat carries them, so they wait here instead of opening the page.
+        if (techOpen) {
+            ProtectionHealthCard(state)
+            if (p.enabled) WhyNotMaskedSection(coveredToday = state.child.coveredToday)
         }
     }
 }

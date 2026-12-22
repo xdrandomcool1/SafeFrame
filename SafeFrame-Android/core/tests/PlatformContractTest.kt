@@ -54,7 +54,9 @@ class PlatformContractTest {
             WireMessage.CHECKIN,
             WireMessage.SOS_INCIDENT, WireMessage.SOS_RESPONSE, WireMessage.SOS_PRIMARY,
             WireMessage.SOS_PRIMARY_ACCEPT,
-            WireMessage.SOS_LOCATION, WireMessage.SOS_CHAT, WireMessage.SOS_RESOLVE
+            WireMessage.SOS_LOCATION, WireMessage.SOS_CHAT, WireMessage.SOS_RESOLVE,
+            WireMessage.DISPATCHER_CHAT, WireMessage.DISPATCHER_STATUS, WireMessage.WITNESS_REPORT_ALERT,
+            WireMessage.DISPATCHER_REQUEST
         )
         assertTrue(
             "registered types must exist in WireMessage: ${PlatformWireContract.KNOWN_TYPES.keys - wireTypes}",
@@ -128,6 +130,21 @@ class PlatformContractTest {
             .put("id", "e1").put("incidentId", "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
             .put("response", "CAN_GO").put("atMillis", 1L).put("alias", "Anyuka")
         assertTrue(PlatformWireContract.validateBody(WireMessage.SOS_RESPONSE, body).isEmpty())
+    }
+
+    @Test
+    fun dispatcherTypesAreRegisteredWithDocumentedReceiverDirections() {
+        // 4.1.0 dispatcher demo: all three types are BOTH receiver-side (the dispatcher is a
+        // virtual family member; every receiver role applies its messages). Sender-side
+        // fail-closed checks stay in DispatcherRules.senderRoleAllowed (vectors in
+        // docs/test-vectors/dispatcher.json).
+        assertEquals(Direction.BOTH, PlatformWireContract.KNOWN_TYPES.getValue(WireMessage.DISPATCHER_CHAT).direction)
+        assertEquals(Direction.BOTH, PlatformWireContract.KNOWN_TYPES.getValue(WireMessage.DISPATCHER_STATUS).direction)
+        assertEquals(Direction.BOTH, PlatformWireContract.KNOWN_TYPES.getValue(WireMessage.WITNESS_REPORT_ALERT).direction)
+        assertEquals(RoleDecision.APPLY, PlatformWireContract.decide(WireMessage.DISPATCHER_CHAT, PlatformRole.PARENT))
+        assertEquals(RoleDecision.APPLY, PlatformWireContract.decide(WireMessage.DISPATCHER_CHAT, PlatformRole.CHILD))
+        assertEquals(RoleDecision.APPLY, PlatformWireContract.decide(WireMessage.DISPATCHER_STATUS, PlatformRole.PARENT))
+        assertEquals(RoleDecision.APPLY, PlatformWireContract.decide(WireMessage.WITNESS_REPORT_ALERT, PlatformRole.CHILD))
     }
 
     @Test

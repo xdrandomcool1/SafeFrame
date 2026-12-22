@@ -10,6 +10,10 @@ import { MemoryStore } from '../src/database/in-memory-store.js';
 import { detectionLogIn, summaryCsv } from '../src/telemetry/detection-log-storage.js';
 import { client, envelopeFor, newDevice, pair, register } from './test-helpers.js';
 
+/** 1.19.2: the host-only ops endpoints need this Bearer token (SF_OPERATOR_TOKEN on a relay). */
+const OPERATOR_TOKEN = 'o'.repeat(48);
+const operator = { authorization: `Bearer ${OPERATOR_TOKEN}` };
+
 describe('relay 1.7.0', () => {
   let dir: string;
   let app: FastifyInstance;
@@ -24,6 +28,7 @@ describe('relay 1.7.0', () => {
       remoteConfig: remoteConfigFrom(dir),
       detections: detectionLogIn(dir),
       rateLimitPerMinute: 10_000,
+      operatorToken: OPERATOR_TOKEN,
     });
   });
   afterEach(async () => {
@@ -111,7 +116,7 @@ describe('relay 1.7.0', () => {
     };
     const res = await client(app)(d, 'POST', '/debug/detections', batch);
     expect(res.status).toBe(204);
-    const summary = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv' });
+    const summary = await app.inject({ method: 'GET', url: '/debug/detections/summary?days=1&format=csv', headers: operator });
     expect(summary.headers['content-type']).toContain('text/csv');
     const [head, row] = summary.body.trim().split('\n');
     expect(head).toContain('shape');

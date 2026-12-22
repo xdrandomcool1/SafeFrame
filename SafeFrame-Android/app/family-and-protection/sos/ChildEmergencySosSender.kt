@@ -35,7 +35,7 @@ object SosSender {
     }
 
     @SuppressLint("MissingPermission") // checked below
-    private fun lastKnown(context: Context): ChildLocation? {
+    internal fun lastKnown(context: Context): ChildLocation? {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return null

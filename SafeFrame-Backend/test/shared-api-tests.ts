@@ -7,6 +7,10 @@ import { RecordingPushSender } from '../src/notifications/push-notifications.js'
 import type { Store } from '../src/database/store-interface.js';
 import { client, envelopeFor, newDevice, pair, register, signedHeaders, type TestDevice } from './test-helpers.js';
 
+/** 1.19.2: the host-only ops endpoints need this Bearer token (SF_OPERATOR_TOKEN on a relay). */
+const OPERATOR_TOKEN = 'o'.repeat(48);
+const operator = { authorization: `Bearer ${OPERATOR_TOKEN}` };
+
 export function apiSuite(name: string, makeStore: () => Promise<Store>) {
   describe(name, () => {
     let store: Store;
@@ -24,7 +28,9 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
         if (!t.startsWith('google-token:')) throw new Error('bad');
         return { sub: t.slice('google-token:'.length) };
       };
-      app = await buildApp({ store, push, google, now: () => clock, rateLimitPerMinute: 10_000 });
+      // One test registers ten devices from the same address; the per-client registration limit
+      // (10/min by default) would sit exactly at the edge, so the suite raises it.
+      app = await buildApp({ store, push, google, now: () => clock, rateLimitPerMinute: 10_000, deviceRegistrationsPerMinute: 10_000, operatorToken: OPERATOR_TOKEN });
       call = client(app);
     });
     afterEach(async () => {
@@ -39,10 +45,12 @@ export function apiSuite(name: string, makeStore: () => Promise<Store>) {
       expect(typeof res.json().uptimeSeconds).toBe('number');
     });
 
-    it('serves metrics on the host only, not through Cloudflare', async () => {
-      const local = await app.inject({ method: 'GET', url: '/metrics' });
+    it('serves metrics on the host only, with the operator token, not through Cloudflare', async () => {
+      // 1.19.2: the missing cf-connecting-ip header was never authentication.
+      expect((await app.inject({ method: 'GET', url: '/metrics' })).statusCode).toBe(401);
+      const local = await app.inject({ method: 'GET', url: '/metrics', headers: operator });
       expect(local.statusCode).toBe(200);
-      const viaTunnel = await app.inject({ method: 'GET', url: '/metrics', headers: { 'cf-connecting-ip': '203.0.113.7' } });
+      const viaTunnel = await app.inject({ method: 'GET', url: '/metrics', headers: { ...operator, 'cf-connecting-ip': '203.0.113.7' } });
       expect(viaTunnel.statusCode).toBe(404);
     });
 

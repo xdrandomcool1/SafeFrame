@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two "Ma" home screens (2026-12-21 simplification) -->
+<resources>
+    <string name="home_used_of">Ma eddig %1$s · keret %2$s</string>
+    <string name="home_used_only">Ma eddig %1$s</string>
+    <string name="home_used_unit">ma eddig, időkeret nélkül</string>
+    <string name="home_no_data">A telefon még nem küldött adatot</string>
+    <string name="home_ring_of">/ %1$s</string>
+    <string name="home_protection_on">A védelem fut</string>
+    <string name="home_protection_on_local">A védelem fut ezen a telefonon</string>
+    <string name="home_protection_waiting">A védelem állapota még ismeretlen</string>
+    <string name="settings_pin_privacy_header">PIN és adatvédelem</string>
+    <string name="ai_tech_title">Műszaki részletek</string>
+    <string name="ai_tech_sub">Modell, sebesség, takarások okai</string>
+    <string name="limits_age_sub">Kész beállítás egy koppintással</string>
+    <string name="apply_hint">Amit itt átállítasz, a gyerek telefonjára is átmegy.</string>
+</resources>

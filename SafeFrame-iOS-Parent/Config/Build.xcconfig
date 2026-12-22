@@ -1,0 +1,5 @@
+// Build settings that differ per machine. The value lives in Config/Local.xcconfig (gitignored):
+//   GOOGLE_IOS_CLIENT_ID = <number>-<...>.apps.googleusercontent.com
+// CI passes it on the xcodebuild command line instead, which wins over both files.
+GOOGLE_IOS_CLIENT_ID =
+#include? "Local.xcconfig"
