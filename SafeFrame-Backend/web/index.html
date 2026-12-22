@@ -6,7 +6,7 @@
 <title>SafeFrame — védett képernyő, nyugodt szülő</title>
 <meta name="description" content="A SafeFrame Android-alkalmazás legfrissebb verziója. A képernyővédelmet a telefon végzi, a felvétel nem hagyja el a készüléket.">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0F1411">
+<meta name="theme-color" content="#0B0F0D">
 <link rel="preload" href="/static/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="/static/fonts/anton.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -22,13 +22,19 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="SafeFrame: védett képernyő, nyugodt szülő.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/static/site.css?v=20f1f90578">
+<link rel="stylesheet" href="/static/site.css?v=0440cffc83">
+<link rel="stylesheet" href="/static/app-screens.css?v=251d6b9afc">
 <!-- Motion is opt-in: only a browser that runs scripts and does not ask for reduced motion hides
      anything before it animates in. Without JavaScript every section is simply visible. -->
 <script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('motion')</script>
-<script src="/static/site.js?v=834aba8ce2" defer></script>
+<script src="/static/app-ring.js?v=0a8bdd5961" defer></script>
+<script src="/static/aura.js?v=87bd9aa3e0" defer></script>
+<script src="/static/site.js?v=5e3d95b75e" defer></script>
 </head>
-<body>
+<body class="home">
+
+<!-- The aura (static/aura.js): one light behind the page that travels with the scroll. -->
+<div class="aura" aria-hidden="true"><canvas id="aura"></canvas></div>
 
 <svg class="sprite" aria-hidden="true" focusable="false">
   <defs>
@@ -49,6 +55,16 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></symbol>
     <symbol id="i-waves" viewBox="0 0 24 24"><path d="M4.2 8.5a7 7 0 0 0 0 7M19.8 8.5a7 7 0 0 1 0 7M1.8 6.5a10.5 10.5 0 0 0 0 11M22.2 6.5a10.5 10.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M5.8 18.2l1.5-1.5M16.7 7.3l1.5-1.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.3"/><path d="M12 4v2.600M12 17.400V20M4 12h2.600M17.400 12H20M6.340 6.340l1.840 1.840M15.820 15.820l1.840 1.840M6.340 17.660l1.840-1.840M15.820 8.180l1.840-1.840"/><circle cx="12" cy="12" r="5.400" stroke-dasharray="2.400 1.840" stroke-dashoffset="1.200"/></symbol>
+    <symbol id="i-call" viewBox="0 0 24 24"><path d="M6.500 4h3l1.600 4.200-2 1.500a11 11 0 0 0 5.200 5.200l1.500-2 4.200 1.600v3a2 2 0 0 1-2.200 2A16 16 0 0 1 4.500 6.200 2 2 0 0 1 6.500 4Z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.500 6 6 6-6 6"/></symbol>
+    <symbol id="i-hour" viewBox="0 0 24 24"><path d="M7 3.500h10M7 20.500h10M8 3.500v3.700L12 12l4-4.800V3.500M8 20.500v-3.700L12 12l4 4.800v3.700"/></symbol>
+    <symbol id="i-batt" viewBox="0 0 24 24"><path d="M10 3.500h4V6h1.500a1 1 0 0 1 1 1v12.500a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10Z" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.200A8 8 0 0 1 9.800 4.500a8 8 0 1 0 9.700 9.700Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.500v13M15 5.500v13"/></symbol>
+    <symbol id="i-loc" viewBox="0 0 24 24"><path d="M12 21c4.6-4.6 7-8 7-11a7 7 0 1 0-14 0c0 3 2.4 6.4 7 11Z"/><circle cx="12" cy="10" r="2.4"/></symbol>
     <symbol id="i-status" viewBox="0 0 40 10"><rect x="0" y="6" width="2.4" height="4" rx=".6"/><rect x="3.6" y="4.5" width="2.4" height="5.5" rx=".6"/><rect x="7.2" y="2.5" width="2.4" height="7.5" rx=".6"/><path d="M15 4.2a6 6 0 0 1 8 0l-1.2 1.3a4.2 4.2 0 0 0-5.6 0Zm2.3 2.5a2.7 2.7 0 0 1 3.4 0L19 8.6Z"/><rect x="27" y="2" width="11" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1"/><rect x="28.4" y="3.4" width="7.6" height="4.2" rx="1"/></symbol>
   </defs>
 </svg>
@@ -73,32 +89,34 @@
 
 <main id="tartalom">
 
-  <!-- The opening. A wall of drawn pictures fills the screen in the dark; the phone-shaped frame
-       lights the part it is over, and every tile marked as sensitive that enters it gets the
-       protection plate. site.js draws it on one canvas and stops drawing when nothing moves.
-       Without JavaScript the headline stands alone on the night background. -->
+  <!-- The opening. One phone in its own light, a word on each side. Scrolling parts the words and
+       opens the wall of drawn pictures behind the phone; every tile marked as sensitive that enters
+       the phone gets the protection plate. site.js draws it on one canvas and stops drawing when
+       nothing moves. Without JavaScript the words stand alone on the night background. -->
   <section class="hero" id="vedelem" data-theme="dark" aria-labelledby="hero-title">
-    <canvas class="hero__wall" id="wall" aria-hidden="true"></canvas>
-    <i class="hero__scrim" aria-hidden="true"></i>
-    <button class="lens" id="lens" type="button" hidden aria-label="Mozgatható keret. Húzd, vagy használd a nyílbillentyűket: ami érzékeny kép belekerül, azt letakarja.">
-      <span class="lens__chip" aria-hidden="true"><i></i><span id="lens-n">Védelem be</span></span>
-    </button>
-    <div class="container hero__in">
-      <div class="hero__copy" id="hero-copy">
-        <h1 id="hero-title" class="big hero__title">
-          <span class="ln"><span>Védett</span></span> <span class="ln"><span>képernyő,</span></span><br>
-          <span class="ln"><span>nyugodt</span></span> <span class="ln"><span>szülő.</span></span>
+    <div class="hero__pin" id="hero-pin">
+      <canvas class="hero__wall" id="wall" aria-hidden="true"></canvas>
+      <button class="lens" id="lens" type="button" hidden aria-label="Mozgatható telefon. Húzd, vagy használd a nyílbillentyűket: ami érzékeny kép belekerül, azt letakarja.">
+        <span class="lens__chip" aria-hidden="true"><i></i><span id="lens-n">Védelem be</span></span>
+      </button>
+      <div class="container hero__copy" id="hero-copy">
+        <h1 id="hero-title" class="hero__title">
+          <span class="hero__l" id="hero-l"><span class="ln"><span>Védett</span></span> <span class="ln"><span>képernyő,</span></span></span>
+          <span class="hero__r" id="hero-r"><span class="ln"><span>nyugodt</span></span> <span class="ln"><span>szülő.</span></span></span>
         </h1>
-        <p class="hero__lede">A SafeFrame a gyerek telefonján fut, és letakarja a meztelen képeket. A kép közben nem hagyja el a készüléket.</p>
-        <div class="hero__cta">
+        <p class="hero__lede" id="hero-lede">A SafeFrame a gyerek telefonján fut, és letakarja a meztelen képeket. A kép közben nem hagyja el a készüléket.</p>
+        <div class="hero__cta" id="hero-cta">
           <a class="btn btn--terra" href="#letoltes">Letöltés Androidra</a>
           <!-- The interactive demo (/demo). Hidden until site.js has seen /demo answer, so the
                button never leads to a 404; without JavaScript it simply stays hidden. -->
           <a class="btn btn--glass" id="try-demo" href="/demo" hidden>Próbáld ki</a>
         </div>
       </div>
+      <div class="container hero__after" id="hero-after">
+        <p>Ami érzékeny, azt letakarja.</p>
+        <p id="lens-hint" hidden>Mozgasd a telefont. Minden kép rajzolt minta.</p>
+      </div>
     </div>
-    <p class="hero__hint" id="lens-hint" hidden>Mozgasd a keretet. Minden kép rajzolt minta.</p>
   </section>
 
   <!-- The film (relay 1.17.1). Its captions are burned in, so it may start muted, once: no loop,
@@ -107,7 +125,7 @@
        button. The MP4 files are not in git (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Website film"):
        if they do not answer, the section hides itself. -->
   <section class="vhero" id="film" data-theme="dark" aria-label="SafeFrame bemutatófilm">
-    <div class="vhero__frame">
+    <div class="vhero__frame" id="film-frame">
       <img class="vhero__poster" id="film-poster" src="/static/film/poster.webp" alt="" width="1920" height="1080" decoding="async" loading="lazy">
       <video class="vhero__video" id="film-video" muted playsinline preload="none"
              aria-label="SafeFrame bemutatófilm, 45 másodperc, beégetett felirattal"
@@ -135,19 +153,19 @@
       <div class="container trip__in">
         <div class="trip__words" id="trip-words">
           <article class="step on">
-            <h3 class="big"><span>Megnézi.</span></h3>
+            <h3 class="say"><span>Megnézi.</span></h3>
             <p>A gyerek telefonja maga elemzi a képernyőt, az appba épített modellel. Internet nem kell hozzá.</p>
           </article>
           <article class="step">
-            <h3 class="big"><span>Letakarja.</span></h3>
+            <h3 class="say"><span>Letakarja.</span></h3>
             <p>Ahol meztelenséget talál, oda fekete lap kerül. Ha a kép nagy része az, az egész képernyőre.</p>
           </article>
           <article class="step">
-            <h3 class="big"><span>Elfelejti.</span></h3>
+            <h3 class="say"><span>Elfelejti.</span></h3>
             <p>A képkocka csak a memóriában van. Elemzés után eldobja: nincs mentés, nincs feltöltés.</p>
           </article>
           <article class="step">
-            <h3 class="big big--s"><span>Hozzád a <br class="br3">kép <br class="br2">nem <br class="br3">jut el.</span></h3>
+            <h3 class="say say--s"><span>Hozzád a kép <br>nem jut el.</span></h3>
             <p>Annyit látsz, hogy mikor és hányszor takart. Azt, hogy mit, nem.</p>
           </article>
           <div class="trip__bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -159,25 +177,32 @@
             <span class="dev__name">A gyerek telefonja</span>
           </div>
           <div class="dev dev--par">
-            <div class="dev__screen dev__screen--par">
-              <small>Ma</small>
-              <b>3</b>
-              <span>alkalommal takart</span>
-              <em><svg><use href="#i-eye-off"/></svg>A képet te sem látod</em>
-            </div>
+            <!-- The parent app's own "Mai összefoglaló": the count, and the sentence under it. -->
+            <div class="dev__screen"><div class="phone__screen"><div class="scrwrap forest"><div class="sbar"><span>18:20</span><i class="punch"></i><span class="sbar__r">64%</span></div><div class="scr scr--tabs">
+              <span class="back"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Ma</span><p class="h1">Mai összefoglaló</p>
+              <p class="sech">Védelem</p><div class="card"><div class="grow"><i class="tile36 tile36--plate"><b></b></i><span class="grow__t"><b>Eltakart tartalom</b></span><span class="grow__v grow__v--big">3</span></div></div>
+              <p class="foot-note">Csak a darabszám jön át. Hogy mi volt a képernyőn, azt senki nem látja, te sem.</p>
+              <p class="sech">Mai jelzések</p><div class="paper"><div class="grow"><i class="tile36 tile36--plate"><b></b></i><span class="grow__t"><b>Felnőtt tartalom a képernyőn</b><span>Figyelmet érdemel · 16:35</span></span><i class="dot dot--warn"></i></div><div class="grow"><i class="tile36 tile36--plate"><b></b></i><span class="grow__t"><b>Felnőtt tartalom a képernyőn</b><span>Figyelmet érdemel · 15:10</span></span><i class="dot dot--warn"></i></div></div></div><div class="tabs" aria-hidden="true"><button type="button" tabindex="-1" aria-current="true"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span>Ma</span></button><button type="button" tabindex="-1" aria-current="false"><svg class="ic" aria-hidden="true"><use href="#i-loc"/></svg><span>Térkép</span></button><button type="button" tabindex="-1" aria-current="false"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>Beállítások</span></button></div><i class="gest gest--still"></i></div></div></div>
             <span class="dev__name">A te telefonod</span>
           </div>
           <span class="trip__num"><svg><use href="#i-lock"/></svg>3</span>
         </div>
       </div>
     </div>
-    <p class="container trip__note">A képernyővédelem alapból ki van kapcsolva. Bekapcsoláskor az Android mindig engedélyt kér, és a gyerek egy értesítésben látja, hogy fut.</p>
+  </section>
+
+  <!-- One sentence that lights up word by word as it is read. It says what the switch-on really
+       looks like; the words come from the answers further down. -->
+  <section class="vow" id="egyutt" data-theme="dark" aria-label="Nyíltan, együtt">
+    <div class="container vow__in">
+      <p class="vow__text" id="vow">Nem fut titokban. A képernyővédelem alapból ki van kapcsolva, bekapcsoláskor az Android mindig engedélyt kér, és amíg fut, a gyerek egy értesítésben látja. <b>Arra készült, hogy megbeszéljétek, ne arra, hogy elrejtsétek.</b></p>
+    </div>
   </section>
 
   <!-- The family's own frame: every tile works, none of them sends anything. -->
   <section class="kit" id="csalad" data-theme="light" aria-labelledby="kit-title">
     <div class="container">
-      <h2 class="big kit__title" id="kit-title">A keretet <br>te szabod meg.</h2>
+      <h2 class="say kit__title" id="kit-title">A keretet <br>te szabod meg.</h2>
       <p class="kit__lede">Próbáld ki itt. Minden csempe minta, semmit nem küld el.</p>
 
       <div class="kit__grid">
@@ -187,6 +212,8 @@
             <p>Hétköznapra és hétvégére külön. Ha elfogy, jön a „Mára ennyi volt” képernyő, és a gyerek kérhet még.</p>
           </div>
           <svg class="dial" viewBox="0 0 400 400" aria-hidden="true">
+            <defs><linearGradient id="dial-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2b8"/><stop offset=".45" stop-color="#ff8a52"/><stop offset="1" stop-color="#c0432a"/></linearGradient></defs>
+            <circle class="dial__h" id="dial-halo" cx="200" cy="200" r="168" pathLength="360" style="stroke-dasharray:180 360"/>
             <circle class="dial__t" cx="200" cy="200" r="168" pathLength="120"/>
             <circle class="dial__a" id="dial-arc" cx="200" cy="200" r="168" pathLength="360" style="stroke-dasharray:180 360"/>
           </svg>
@@ -265,34 +292,32 @@
   </section>
 
   <!-- Two phones, one decision: the parent's buttons really move the child's ring. -->
-  <section class="duo" id="dontes" data-theme="terra" aria-labelledby="duo-title">
+  <section class="duo" id="dontes" data-theme="dark" aria-labelledby="duo-title">
     <div class="container duo__in">
       <div class="duo__copy">
-        <h2 class="big" id="duo-title"><span>Ő kér.</span><br><span>Te döntesz.</span></h2>
+        <h2 class="say" id="duo-title"><span>Ő kér.</span><br><span>Te döntesz.</span></h2>
         <p>A kérés pár koppintás, a válasz egy. Nyomd meg a jobb oldali telefonon.</p>
       </div>
       <div class="dev dev--duo dev--l">
-        <div class="dev__screen kid">
-          <p class="kid__hi">Jó reggelt, Bence</p>
-          <div class="kid__ring">
-            <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="50"/><circle class="arc" id="duo-arc" cx="60" cy="60" r="50" pathLength="100" style="stroke-dasharray:53 100"/></svg>
-            <span><b class="num" id="duo-min">96</b>perc maradt</span>
-          </div>
-          <p class="kid__row" id="duo-kid" role="status">Kérésed elküldve: 25 perc</p>
-        </div>
+        <div class="dev__screen"><div class="phone__screen"><div class="scrwrap forest"><div class="sbar"><span>18:24</span><i class="punch"></i><span class="sbar__r">80%</span></div><div class="scr scr--tabs">
+          <p class="h1">Jó estét, Bence</p>
+          <div class="paper hero-k"><div class="bigring"><span class="bigring__svg" id="duo-ring"></span><span><b id="duo-min">24</b>perc maradt</span></div><p id="duo-used">Ma eddig 1 ó 36 p · keret 2 óra</p></div>
+          <div class="card"><div class="grow"><i class="tile36"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></i><span class="grow__t" role="status"><b id="duo-kid">Kérésed elküldve: 25 perc</b><span id="duo-kid2">A szüleid értesítést kaptak. Ha döntöttek, itt látod.</span></span></div></div>
+          <div class="card"><div class="grow"><i class="tile36"><svg class="ic" aria-hidden="true"><use href="#i-call"/></svg></i><span class="grow__t"><b>SOS a szülőnek</b><span>Ha baj van, itt szólhatsz. Küldés előtt rákérdezünk.</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></div></div>
+          <div class="card"><div class="grow"><i class="tile36 tile36--plate"><b></b></i><span class="grow__t"><b>Képernyővédelem bekapcsolva</b><span>Ma 3 takarás</span></span><i class="dot"></i></div></div>
+          </div><div class="tabs" aria-hidden="true"><button type="button" tabindex="-1" aria-current="true"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span>Ma</span></button><button type="button" tabindex="-1" aria-current="false"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span>Mit lát?</span></button></div><i class="gest gest--still"></i></div></div></div>
         <span class="dev__name">Bence telefonja</span>
       </div>
       <div class="dev dev--duo dev--r">
-        <div class="dev__screen par">
-          <p class="par__top"><svg aria-hidden="true"><use href="#sf-logo"/></svg>SafeFrame</p>
-          <div class="par__ok"><i></i><span><b>Védelem fut</b>Ma 3 alkalommal takart</span></div>
-          <div class="par__req" id="duo-req">
-            <b id="duo-ask">Bence +25 percet kér</b>
-            <span id="duo-sub">Befejezem a játékot</span>
-            <div><button type="button" id="duo-no">Most nem</button><button type="button" id="duo-yes">Mehet</button></div>
-            <button type="button" id="duo-again" hidden>Újra</button>
-          </div>
-        </div>
+        <div class="dev__screen"><div class="phone__screen"><div class="scrwrap forest"><div class="sbar"><span>18:24</span><i class="punch"></i><span class="sbar__r">64%</span></div><div class="scr scr--tabs">
+          <div class="ph"><div><p class="eb">KEDD, DEC. 22.</p><p class="h1">Bence</p></div><i class="av">B</i></div>
+          <div class="paper req" id="duo-req"><div class="grow grow--req"><i class="tile36"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></i><span class="grow__t"><b id="duo-ask">Bence +25 percet kér</b><span id="duo-sub">Befejezem a játékot · most</span></span></div>
+            <div class="two"><button type="button" class="caps caps--paper" id="duo-no">Most nem</button><button type="button" class="caps caps--ink" id="duo-yes"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mehet</button></div>
+            <button type="button" class="caps caps--paper" id="duo-again" hidden>Újra</button></div>
+          <div class="card hero-p"><div class="hero-p__t"><div><b class="fig" id="duo-min2">24</b><span>perc maradt</span><span class="info"><svg class="ic" aria-hidden="true"><use href="#i-batt"/></svg>Akku 80%</span></div><div class="smallring"><span class="bigring__svg" id="duo-ring2"></span><span><b>1:36</b><i id="duo-of">/ 2 óra</i></span></div></div></div>
+          <div class="quick"><div class="qt"><i><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></i>+15 perc</div><div class="qt"><i><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></i>Szünet</div><div class="qt"><i><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg></i>Alvásidő</div></div>
+          <div class="card"><div class="grow"><i class="tile36 tile36--plate"><b></b></i><span class="grow__t"><b>A védelem fut</b><span>Ma 3 alkalommal takart</span></span><i class="dot"></i></div></div>
+          </div><div class="tabs" aria-hidden="true"><button type="button" tabindex="-1" aria-current="true"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span>Ma</span></button><button type="button" tabindex="-1" aria-current="false"><svg class="ic" aria-hidden="true"><use href="#i-loc"/></svg><span>Térkép</span></button><button type="button" tabindex="-1" aria-current="false"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>Beállítások</span></button></div><i class="gest gest--still"></i></div></div></div>
         <span class="dev__name">A te telefonod</span>
       </div>
     </div>
@@ -304,24 +329,24 @@
     <div class="container">
       <h2 class="never__title" id="never-title">Ami soha nem megy fel a szerverre:</h2>
       <ul class="never__list" role="list">
-        <li><span class="big">Képernyőkép<i aria-hidden="true"></i></span><p>Képernyőkép, fotó és videó sem. Az elemzés a telefon memóriájában történik.</p></li>
-        <li><span class="big">Üzenet<i aria-hidden="true"></i></span><p>Amit a gyerek beír, azt a billentyűzet a telefonon ellenőrzi.</p></li>
-        <li><span class="big">Jelszó<i aria-hidden="true"></i></span><p>A jelszómezőket a billentyűzet kihagyja.</p></li>
-        <li><span class="big">Helyelőzmény<i aria-hidden="true"></i></span><p>Csak a legfrissebb pozíció megy át a szülőnek, titkosítva.</p></li>
+        <li><span class="say">Képernyőkép<i aria-hidden="true"></i></span><p>Képernyőkép, fotó és videó sem. Az elemzés a telefon memóriájában történik.</p></li>
+        <li><span class="say">Üzenet<i aria-hidden="true"></i></span><p>Amit a gyerek beír, azt a billentyűzet a telefonon ellenőrzi.</p></li>
+        <li><span class="say">Jelszó<i aria-hidden="true"></i></span><p>A jelszómezőket a billentyűzet kihagyja.</p></li>
+        <li><span class="say">Helyelőzmény<i aria-hidden="true"></i></span><p>Csak a legfrissebb pozíció megy át a szülőnek, titkosítva.</p></li>
       </ul>
       <p class="never__more"><a class="link" href="/adatvedelem">Mit tárol a szerver?</a></p>
     </div>
   </section>
 
   <!-- Letöltés: version, checksum, counter, steps. -->
-  <section class="dl" id="letoltes" data-theme="light" aria-labelledby="dl-title">
+  <section class="dl" id="letoltes" data-theme="dark" aria-labelledby="dl-title">
     <div class="container">
-      <h2 id="dl-title" class="big dl__title">Egy fájl, <br>mindkét telefonra.</h2>
+      <h2 id="dl-title" class="say dl__title">Egy fájl, <br>mindkét telefonra.</h2>
 
       <div class="dl__grid">
-        <div class="dlcard" data-theme="dark">
+        <div class="dlcard" id="dl-card">
           <p class="dlcard__k">Legfrissebb verzió</p>
-          <p class="big dlcard__v snap" id="version">—</p>
+          <p class="big dlcard__v" id="version">—</p>
           <p class="meta" id="meta">betöltés…</p>
           <p class="notes" id="notes" hidden></p>
           <div class="actions">
@@ -369,7 +394,7 @@
        keyboard. The answers only say what the code does today (see GEMINI.md). -->
   <section class="faq" id="gyik" data-theme="dark" aria-labelledby="faq-title">
     <div class="container faq__in">
-      <h2 id="faq-title" class="big faq__title">Amit a szülők <br>kérdezni szoktak.</h2>
+      <h2 id="faq-title" class="say faq__title">Amit a szülők <br>kérdezni szoktak.</h2>
 
       <div class="faq__list">
         <details class="qa" open>
@@ -433,11 +458,10 @@
 
 </main>
 
-<!-- The arch rises behind the wordmark and the frame closes around it at the end of the page. -->
+<!-- The light comes up behind the wordmark at the end of the page. -->
 <footer class="end" id="vege" data-theme="dark" aria-label="Lábléc">
   <div class="end__stage" aria-hidden="true">
-    <img class="end__arch" src="/static/img/arch-tall.webp" alt="" width="900" height="1266" loading="lazy" decoding="async">
-    <p class="end__word big"><span>SafeFrame</span></p>
+    <p class="end__word big" id="end-word"><span>S</span><span>a</span><span>f</span><span>e</span><span>F</span><span>r</span><span>a</span><span>m</span><span>e</span></p>
   </div>
   <nav class="container end__links" aria-label="Lábléc linkek">
     <span>© 2026 CSG Technology</span>

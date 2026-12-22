@@ -6,7 +6,7 @@
 <title>SafeFrame demó — próbáld ki a böngésződben</title>
 <meta name="description" content="A SafeFrame szimulálva: a gyerek telefonja és a szülő telefonja egymás mellett, kipróbálható takarással, időkerettel, kérésekkel és jelzésekkel. Nincs benne valódi tartalom, és semmit nem küld a hálózatra.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0E1310">
+<meta name="theme-color" content="#0B0F0D">
 <link rel="preload" href="/static/fonts/inter-var.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -17,11 +17,18 @@
 <meta property="og:description" content="A gyerek és a szülő telefonja egymás mellett, szimulálva. Nincs valódi tartalom, nincs hálózati forgalom.">
 <meta property="og:url" content="https://safeframe.csg.technology/demo">
 <meta property="og:image" content="https://safeframe.csg.technology/static/og-image.jpg">
-<link rel="stylesheet" href="/static/demo.css?v=e0393934cc">
-<script src="/static/demo-model.js?v=fe59ed25f1" defer></script>
-<script src="/static/demo.js?v=e7282b0623" defer></script>
+<link rel="stylesheet" href="/static/app-screens.css?v=251d6b9afc">
+<link rel="stylesheet" href="/static/demo.css?v=89cc3ae20c">
+<script src="/static/demo-model.js?v=163e3442c1" defer></script>
+<script src="/static/app-ring.js?v=0a8bdd5961" defer></script>
+<script src="/static/aura.js?v=87bd9aa3e0" defer></script>
+<script src="/static/demo-aura.js?v=6a7693256c" defer></script>
+<script src="/static/demo.js?v=49f86669cd" defer></script>
 </head>
 <body>
+
+<!-- The same light as on the home page (static/aura.js); static/demo-aura.js gives it its meaning here. -->
+<div class="aura" aria-hidden="true"><canvas id="aura"></canvas></div>
 
 <svg class="sprite" aria-hidden="true" focusable="false">
   <defs>
@@ -39,6 +46,39 @@
     <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></symbol>
     <symbol id="i-del" viewBox="0 0 24 24"><path d="M9 6h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 18H9l-5.5-6Z"/><path d="m11.5 9.5 5 5M16.5 9.5l-5 5"/></symbol>
+    <symbol id="sf-kid" viewBox="200 180 624 704"><path d="M512 196 C624 250 716 268 796 272 L796 516 C796 690 676 800 512 862 C348 800 228 690 228 516 L228 272 C308 268 400 250 512 196 Z"/><g class="face"><circle cx="410" cy="440" r="42"/><circle cx="614" cy="440" r="42"/><path d="M400 580Q512 680 624 580"/></g></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M5.8 18.2l1.5-1.5M16.7 7.3l1.5-1.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.3"/><path d="M12 4v2.600M12 17.400V20M4 12h2.600M17.400 12H20M6.340 6.340l1.840 1.840M15.820 15.820l1.840 1.840M6.340 17.660l1.840-1.840M15.820 8.180l1.840-1.840"/><circle cx="12" cy="12" r="5.400" stroke-dasharray="2.400 1.840" stroke-dashoffset="1.200"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c4.6-4.6 7-8 7-11a7 7 0 1 0-14 0c0 3 2.4 6.4 7 11Z"/><circle cx="12" cy="10" r="2.4"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4.5 3.5 7v12.5L9 17l6 2.5 5.500-2.500V4.500L15 7ZM9 4.500V17M15 7v12.500"/></symbol>
+    <symbol id="i-call" viewBox="0 0 24 24"><path d="M6.500 4h3l1.600 4.200-2 1.500a11 11 0 0 0 5.200 5.200l1.500-2 4.200 1.600v3a2 2 0 0 1-2.200 2A16 16 0 0 1 4.500 6.200 2 2 0 0 1 6.500 4Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.500v13M15 5.500v13"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.500 14.200A8 8 0 0 1 9.800 4.500a8 8 0 1 0 9.700 9.700Z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.500 6 6 6-6 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="m8.500 12.300 2.500 2.500 4.800-5"/></symbol>
+    <symbol id="i-hour" viewBox="0 0 24 24"><path d="M7 3.500h10M7 20.500h10M8 3.500v3.700L12 12l4-4.800V3.500M8 20.500v-3.700L12 12l4 4.800v3.700"/></symbol>
+    <symbol id="i-id" viewBox="0 0 24 24"><rect x="3.500" y="6" width="17" height="12" rx="2.500"/><circle cx="9" cy="12" r="1.800"/><path d="M14 10.500h3M14 13.500h3"/></symbol>
+    <symbol id="i-watch" viewBox="0 0 24 24"><circle cx="12" cy="13.500" r="7"/><path d="M12 10v3.500M9.500 3h5M18 7l1.500-1.500"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M6 6h.01M12 6h.01M18 6h.01M6 12h.01M12 12h.01M18 12h.01M6 18h.01M12 18h.01M18 18h.01"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M5 19l1-4L16.500 4.500a2 2 0 0 1 3 3L9 18Z"/></symbol>
+    <symbol id="i-kbd" viewBox="0 0 24 24"><rect x="3" y="6.500" width="18" height="11" rx="2"/><path d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8.500 14h7"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.500c2.300 1.200 4.500 1.700 7 1.800v6c0 4.300-3 7.200-7 9.200-4-2-7-4.900-7-9.200v-6c2.500-.1 4.700-.6 7-1.800Z"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><rect x="8" y="8" width="8" height="11" rx="4"/><path d="M9.500 8a2.500 2.500 0 0 1 5 0M4.500 13H8M16 13h3.500M5.500 8.500 8 10M18.500 8.500 16 10M5.500 18 8 16.500M18.500 18 16 16.500"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.500 12 5l8 6.500M6.500 10v9h11v-9"/></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M7.500 7.500h9a4 4 0 0 1 3.900 3.200l.9 4.300a2.300 2.300 0 0 1-4 2L15.500 15h-7l-1.800 2a2.300 2.300 0 0 1-4-2l.9-4.300a4 4 0 0 1 3.900-3.200ZM8.500 10v3M7 11.500h3M15.500 11.500h.01"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><circle cx="7.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/><path d="M10 17.500V6.500l9-2v11"/></symbol>
+    <symbol id="i-cloudoff" viewBox="0 0 24 24"><path d="M7 18.500a4 4 0 0 1-.6-7.900 5.500 5.500 0 0 1 10.500-.9 4.300 4.300 0 0 1 1.600 8.300M4.500 4.500l15 15"/></symbol>
+    <symbol id="i-batt" viewBox="0 0 24 24"><path d="M10 3.500h4V6h1.500a1 1 0 0 1 1 1v12.500a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10Z" fill="currentColor"/></symbol>
+    <symbol id="i-shift" viewBox="0 0 24 24"><path d="M12 4.500 4.500 12.500H8.500v6h7v-6h4Z"/></symbol>
+    <symbol id="i-emoji" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M9 10h.01M15 10h.01M8.500 14.200a4.300 4.300 0 0 0 7 0"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15ZM10 20.500h4"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M6 19v-6M12 19V6M18 19v-9"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="3.500"/><path d="M5 19.500a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 19.500C6 15.500 4 12.500 4 9.500a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 3-2 6-8 10Z"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></symbol>
   </defs>
 </svg>
@@ -49,7 +89,7 @@
   <div class="wrap top__in">
     <a class="brand" href="/" aria-label="SafeFrame, kezdőlap">
       <svg class="brand__mark" aria-hidden="true"><use href="#sf-logo"/></svg>
-      <b>SAFEFRAME</b>
+      <b>SafeFrame</b>
     </a>
     <nav class="top__nav" aria-label="Oldalak">
       <a href="/">Főoldal</a>
@@ -59,45 +99,38 @@
 </header>
 
 <main id="tartalom">
-  <section class="intro wrap">
-    <p class="eyebrow">Demó · szimuláció a böngésződben</p>
+  <!-- On a wide screen the two phones stand left and right, the words and the controls between them,
+       so a press and what it does are seen together. On a phone they follow one another. -->
+  <div class="desk wrap">
+  <section class="intro">
     <h1>Próbáld ki a SafeFrame-et</h1>
-    <p class="lede">Bal oldalt a gyerek telefonja, jobbra a szülőé. A Tesztpanelen idő telik, kép érkezik, kiesik a net, leáll a védelem, és közben látod, mi megy át a két telefon között.</p>
-    <ul class="promises" role="list">
-      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Nincs benne valódi gyerektartalom: a képek rajzok, a „felnőtt kép” egy minta.</li>
-      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A demó semmit nem küld a hálózatra, és nem követ. Minden ebben a lapban fut.</li>
-      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A szövegek és a színek az appéi (2.18.3). A billentyűzet-ellenőrzés itt egy rövid szólista, az app a saját, telefonon futó modelljével dönt.</li>
-    </ul>
+    <p class="lede">A gyerek telefonja és a szülőé. Nyomj meg valamit, és nézd, mi történik a másikon.</p>
   </section>
 
   <noscript>
-    <p class="wrap nojs">A kipróbálható demóhoz JavaScript kell. Lent, a „Mi marad a telefonon?” részben JavaScript nélkül is látod, mi hagyja el a telefont.</p>
+    <p class="nojs">A kipróbálható demóhoz JavaScript kell. Lent, a „Mi marad a telefonon?” részben JavaScript nélkül is látod, mi hagyja el a telefont.</p>
   </noscript>
 
   <section class="demo wrap" id="demo" aria-label="Kipróbálható demó" hidden>
-    <div class="switch" role="tablist" aria-label="Melyik telefon látszik">
+    <div class="switch" id="phones" role="tablist" aria-label="Melyik telefon látszik">
       <button type="button" role="tab" id="tab-kid" aria-controls="phone-kid" aria-selected="true" data-act="show-phone" data-v="kid">Gyerek telefonja</button>
       <button type="button" role="tab" id="tab-par" aria-controls="phone-par" aria-selected="false" data-act="show-phone" data-v="par">Szülő telefonja</button>
     </div>
 
     <div class="stage" id="stage" data-show="kid">
-      <figure class="device" id="phone-kid" role="tabpanel" aria-labelledby="tab-kid">
-        <figcaption><span class="device__label">Gyerek telefonja</span> <span class="device__who" id="kid-who"></span></figcaption>
-        <div class="phone"><div class="phone__screen" id="kid-screen" aria-live="off"></div></div>
-      </figure>
-
-      <figure class="device" id="phone-par" role="tabpanel" aria-labelledby="tab-par">
-        <figcaption><span class="device__label">Szülő telefonja</span> <span class="device__who">SafeFrame szülői mód</span></figcaption>
-        <div class="phone"><div class="phone__screen" id="par-screen" aria-live="off"></div></div>
-      </figure>
-
-      <aside class="panel" id="panel" aria-label="Tesztpanel">
+      <aside class="panel" id="panel" data-group="kep" aria-label="Tesztpanel">
         <div class="panel__head">
-          <h2>Tesztpanel</h2>
-          <p class="clock">Szimulált idő: <b id="sim-clock">16:20</b> <span id="sim-day"></span></p>
+          <div class="groups" role="group" aria-label="Mit próbálsz ki?" id="groups">
+            <button type="button" data-act="group" data-v="kep" aria-pressed="true">Kép</button>
+            <button type="button" data-act="group" data-v="ido" aria-pressed="false">Idő</button>
+            <button type="button" data-act="group" data-v="uzenet" aria-pressed="false">Üzenet</button>
+            <button type="button" data-act="group" data-v="net" aria-pressed="false">Kapcsolat</button>
+            <button type="button" data-act="group" data-v="csalad" aria-pressed="false">Család</button>
+            <button type="button" data-act="group" data-v="nezet" aria-pressed="false">Nézet</button>
+          </div>
         </div>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="ido">
           <legend>Idő</legend>
           <div class="btns">
             <button type="button" data-act="advance" data-v="1">+1 perc</button>
@@ -112,10 +145,10 @@
           </div>
         </fieldset>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="kep">
           <legend>Képernyővédelem</legend>
           <div class="btns">
-            <button type="button" data-act="adult" id="btn-adult">Felnőtt kép érkezik</button>
+            <button type="button" class="main" data-act="adult" id="btn-adult">Felnőtt kép érkezik</button>
             <button type="button" data-act="adult-off">A kép eltűnik</button>
           </div>
           <div class="btns">
@@ -125,7 +158,7 @@
           <p class="hint" id="hint-protect">A felnőtt kép egy rajzolt minta. A fekete lap ott jelenik meg, ahol a modell találatot jelez.</p>
         </fieldset>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="uzenet">
           <legend>Billentyűzet</legend>
           <p class="hint">Beírja a gyerek telefonján az Üzenetek appba. Küldéshez nyomj Entert (vagy a nyilat).</p>
           <div class="btns btns--col">
@@ -138,7 +171,7 @@
           </div>
         </fieldset>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="net">
           <legend>Kapcsolat</legend>
           <div class="btns">
             <button type="button" class="toggle" id="net-child" data-act="net" data-v="child" aria-pressed="true">Gyerek telefonja online</button>
@@ -155,7 +188,7 @@
           <p class="hint">Net nélkül is minden szabály a gyerek telefonján fut. Ami vár, az a kapcsolat visszatérésekor megy át.</p>
         </fieldset>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="csalad">
           <legend>Család</legend>
           <div class="btns" id="kids-picker" role="group" aria-label="Melyik gyerek"></div>
           <div class="btns">
@@ -164,7 +197,7 @@
           <p class="hint" id="kids-hint">Egy szülő telefonján legfeljebb 8 gyerek lehet, mindegyik külön családként, saját kulccsal.</p>
         </fieldset>
 
-        <fieldset class="grp">
+        <fieldset class="grp" data-g="nezet">
           <legend>Megjelenés</legend>
           <div class="btns">
             <button type="button" class="toggle" id="rm" data-act="rm" aria-pressed="false">Animációk eltávolítása</button>
@@ -172,7 +205,18 @@
           </div>
           <p class="hint">Mint az Android „Animációk eltávolítása” beállítása: minden rögtön a végállapotában jelenik meg. A rendszered beállítását is követi.</p>
         </fieldset>
+        <p class="clock">Szimulált idő: <b id="sim-clock">16:20</b> <span id="sim-day"></span></p>
       </aside>
+
+      <figure class="device" id="phone-kid" role="tabpanel" aria-labelledby="tab-kid">
+        <div class="phone"><div class="phone__screen" id="kid-screen" aria-live="off"></div></div>
+        <figcaption><span class="device__label">Gyerek telefonja</span> <span class="device__who" id="kid-who"></span></figcaption>
+      </figure>
+
+      <figure class="device" id="phone-par" role="tabpanel" aria-labelledby="tab-par">
+        <div class="phone"><div class="phone__screen" id="par-screen" aria-live="off"></div></div>
+        <figcaption class="device__os"><span class="device__label">Szülő telefonja</span> <span class="osseg" role="group" aria-label="A szülő telefonja"><button type="button" data-act="os" data-v="android" aria-pressed="true">Android</button><button type="button" data-act="os" data-v="ios" aria-pressed="false">iPhone</button></span></figcaption>
+      </figure>
     </div>
 
     <section class="wire" aria-labelledby="wire-h">
@@ -184,10 +228,10 @@
       <p class="wire__empty" id="wire-empty">Még nem ment át semmi. Kérj több időt a gyerek telefonján, vagy állíts át valamit a szülőén.</p>
     </section>
   </section>
+  </div>
 
   <section class="stays wrap" id="mi-marad" aria-labelledby="stays-h">
-    <p class="eyebrow">Mi marad a telefonon?</p>
-    <h2 id="stays-h">A kép a gyerek telefonján születik és ott is hal meg</h2>
+    <h2 id="stays-h">Mi marad a telefonon?</h2>
     <p class="lede">A képernyőt a telefon a memóriában nézi meg, a modell is a telefonon fut, a fekete lapot is a telefon rajzolja. A szerver csak lezárt borítékokat továbbít: egy kérést, egy jelzés témáját, egy számot.</p>
 
     <div class="flow" role="img" aria-label="A gyerek telefonján: képernyőkép a memóriában, AI modell, fekete lap. A szerverhez csak titkosított boríték megy: kérés, jelzés témája, takarások száma. A szülő telefonja ezt nyitja ki.">
@@ -225,6 +269,12 @@
         </ul>
       </div>
     </div>
+
+    <ul class="promises" role="list">
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Nincs benne valódi gyerektartalom: a képek rajzok, a „felnőtt kép” egy minta.</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A demó semmit nem küld a hálózatra, és nem követ. Minden ebben a lapban fut.</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>A szövegek és a színek az appéi (4.2.0). A billentyűzet-ellenőrzés itt egy rövid szólista, az app a saját, telefonon futó modelljével dönt.</li>
+    </ul>
   </section>
 </main>
 
@@ -232,6 +282,7 @@
   <p>SafeFrame demó. A gyerek appja csak Androidon fut; a szülő Androidon vagy iPhone-on kezelheti. <a href="/">Vissza a főoldalra</a> · <a href="/adatvedelem">Adatvédelem</a></p>
 </footer>
 
+<p class="nosim" id="nosim" role="status" hidden>Ezt a demó nem szimulálja, az appban működik.</p>
 <div class="sr-only" id="announce" aria-live="polite"></div>
 </body>
 </html>
