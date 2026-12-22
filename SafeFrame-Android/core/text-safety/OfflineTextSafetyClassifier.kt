@@ -79,19 +79,20 @@ class LexiconTextRiskClassifier(
         // Inflection-tolerant standalone stems ("sexelni", "drogozok", "öngyilkosság").
         for (rule in lexicon.directStems) {
             val excluded = rule.exclude.isNotEmpty() && tokens.any { tok -> rule.exclude.any { it.matches(tok) } }
-            if (!excluded && tokens.any { rule.stem.matches(it) }) {
+            if (!excluded && tokens.any { rule.stem.counts(it, normalized) }) {
                 add(rule.category, rule.weight)
             }
         }
         // Order-independent co-occurrence rules ("Drogokat árulok", "Sexelni akarok", "Kést viszek suliba").
         for (rule in lexicon.coOccurrences) {
-            if (rule.matches(tokens)) add(rule.category, rule.weight)
+            if (rule.matches(tokens, normalized)) add(rule.category, rule.weight)
         }
         // An insult alone is LOW; aimed at someone ("hülye vagy", "you're ugly") it is MEDIUM.
         // 3.6.2 (owner): a swear word not aimed at anyone counts nothing, so plain swearing never
         // reaches the parent; the keyboard shows its own warning with "OK" instead.
         tokens.forEachIndexed { i, token ->
-            if (lexicon.isInsult(token) || lexicon.isStrongInsult(token)) {
+            val insult = lexicon.isStrongInsult(token) || (lexicon.isInsult(token) && !isNegated(tokens, i))
+            if (insult) {
                 val from = maxOf(0, i - TARGET_WINDOW)
                 val to = minOf(tokens.lastIndex, i + TARGET_WINDOW)
                 val targeted = (from..to).any { it != i && tokens[it] in lexicon.targetMarkers }
@@ -112,6 +113,21 @@ class LexiconTextRiskClassifier(
     companion object {
         const val MAX_CHARS = 500
         private const val TARGET_WINDOW = 3
+
+        private val NEGATION_FILLERS = setOf("te", "olyan", "anyira", "so", "that")
+
+        /** "Nem vagy hülye", "you are not stupid": the word before says the opposite. */
+        internal fun isNegated(tokens: List<String>, i: Int): Boolean {
+            val at = if (i > 0 && tokens[i - 1] in NEGATION_FILLERS) i - 1 else i
+            if (at < 2) return false
+            val verb = tokens[at - 1]
+            return when (tokens[at - 2]) {
+                "nem", "sem" -> verb == "vagy"
+                "are", "youre", "ure", "ur" -> verb == "not"
+                "you" -> verb == "arent"
+                else -> false
+            }
+        }
 
         /** Tie-break: the more serious category wins. */
         private val PRIORITY = listOf(

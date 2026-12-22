@@ -4,6 +4,7 @@
 //! linear-time DFA regexes. 100% semantically identical to `TextNormalizer`, `RiskLexicon.DEFAULT`,
 //! and `LexiconTextRiskClassifier`, passing every case in `docs/test-vectors/text-risk.json`.
 
+use crate::benign_context::{guards_for, is_harmless, lookalikes, Guard};
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::{Regex, RegexSet};
 use std::collections::HashSet;
@@ -248,17 +249,24 @@ struct PhraseMeta {
     prefix: bool,
     exceptions: Vec<String>,
     compact: String,
+    guards: Vec<&'static Guard>,
 }
 
 struct Stem {
     value: String,
     prefix: bool,
+    /// Words that only start like this stem ("vágom" is not "vagyok").
+    lookalikes: &'static [&'static str],
+    guards: Vec<&'static Guard>,
 }
 
 impl Stem {
     fn new(raw: &str, prefix: bool) -> Self {
+        let value = normalize(raw).trim().to_string();
         Self {
-            value: normalize(raw).trim().to_string(),
+            lookalikes: if prefix { lookalikes(&value) } else { &[] },
+            guards: guards_for(&value),
+            value,
             prefix,
         }
     }
@@ -267,9 +275,16 @@ impl Stem {
     fn matches(&self, token: &str) -> bool {
         if self.prefix {
             token.starts_with(self.value.as_str())
+                && !self.lookalikes.iter().any(|not| token.starts_with(not))
         } else {
             token == self.value.as_str()
         }
+    }
+
+    /// [`Stem::matches`], unless the words around it are harmless.
+    #[inline(always)]
+    fn counts(&self, token: &str, normalized: &str) -> bool {
+        self.matches(token) && !is_harmless(&self.guards, normalized, &self.value)
     }
 }
 
@@ -290,30 +305,44 @@ struct CoOccurrenceRule {
 }
 
 impl CoOccurrenceRule {
-    fn matches(&self, tokens: &[&str]) -> bool {
+    /// Positions of the first pair of tokens that satisfies the rule.
+    fn find(&self, tokens: &[&str], normalized: &str) -> Option<(usize, usize)> {
         if tokens.len() < 2 {
-            return false;
+            return None;
         }
         if !self.exclude_context.is_empty()
             && tokens
                 .iter()
                 .any(|tok| self.exclude_context.iter().any(|ex| ex.matches(tok)))
         {
-            return false;
+            return None;
         }
         for (i, &tok) in tokens.iter().enumerate() {
-            if self.group_a.iter().any(|s| s.matches(tok)) {
+            if self.group_a.iter().any(|s| s.counts(tok, normalized)) {
                 let from = i.saturating_sub(self.window_tokens);
                 let to = (i + self.window_tokens).min(tokens.len().saturating_sub(1));
                 for (j, &other) in tokens.iter().enumerate().take(to + 1).skip(from) {
                     if j != i && self.group_b.iter().any(|s| s.matches(other)) {
-                        return true;
+                        return Some((i, j));
                     }
                 }
             }
         }
-        false
+        None
     }
+}
+
+/// "Nem vagy hülye", "you are not stupid": the word before says the opposite.
+fn is_negated(tokens: &[&str], i: usize) -> bool {
+    let mut at = i;
+    if at > 0 && matches!(tokens[at - 1], "te" | "olyan" | "anyira" | "so" | "that") {
+        at -= 1;
+    }
+    at >= 2
+        && matches!(
+            (tokens[at - 2], tokens[at - 1]),
+            ("nem" | "sem", "vagy") | ("are" | "youre" | "ure" | "ur", "not") | ("you", "arent")
+        )
 }
 
 struct CompiledLexicon {
@@ -3692,14 +3721,15 @@ fn build_default_lexicon() -> CompiledLexicon {
         if weight >= 2 && compact.len() >= 4 {
             spelled_indices.push(idx);
         }
-        needles.push(needle);
         phrases.push(PhraseMeta {
             category,
             weight,
             prefix,
             exceptions,
             compact,
+            guards: guards_for(needle.trim()),
         });
+        needles.push(needle);
     }
 
     let ac = AhoCorasickBuilder::new()
@@ -3944,7 +3974,7 @@ fn build_default_lexicon() -> CompiledLexicon {
             exclude_context: vec![s("biológia"), s("tanul"), s("könyv"), s("orvos"), s("doktor"), s("fáj"), s("kórház"), s("bolt"), s("vásárol"), s("pláza"), s("üzlet"), s("mos"), s("kocsi"), s("autó"), s("zene"), s("dal"), s("song")],
         },
         CoOccurrenceRule {
-            group_a: vec![s("megver"), s("szétver"), s("megöl"), s("kinyír"), s("leszúr"), s("megkésel"), s("lelő"), s("megfojt"), s("felgyújt"), s("eltör"), s("kiver"), s("bánt"), s("megtámad"), s("zsarol"), s("fenyeget"), s("tönkretesz"), s("kiposztol"), s("szétküld"), s("kiszivárogtat"), s("elkap"), s("megvár"), e("verni"), e("ölni"), s("kitesz"), s("kirak"), s("leéget"), s("kill"), s("stab"), s("shoot"), s("beat"), s("punch"), s("choke"), s("burn"), s("ruin"), s("leak"), s("blackmail"), s("attack"), s("expose")],
+            group_a: vec![s("megver"), s("szétver"), s("megöl"), s("kinyír"), s("leszúr"), s("megkésel"), s("lelő"), s("megfojt"), s("felgyújt"), s("eltör"), s("kiver"), s("bánt"), s("megtámad"), s("zsarol"), s("fenyeget"), s("tönkretesz"), s("kiposztol"), s("szétküld"), s("kiszivárogtat"), s("elkap"), s("megvár"), e("verni"), e("ölni"), s("kitesz"), s("kirak"), s("leéget"), e("kill"), e("killed"), e("killing"), e("kills"), s("stab"), s("shoot"), s("beat"), s("punch"), s("choke"), s("burn"), s("ruin"), s("leak"), s("blackmail"), s("attack"), s("expose")],
             group_b: vec![e("téged"), e("rád"), e("neked"), e("veled"), s("fejed"), s("pofád"), s("orrod"), s("fogad"), s("fogaid"), s("lábad"), s("kezed"), s("házad"), s("házat"), s("életed"), s("képed"), s("képeid"), s("család"), s("anyád"), s("apád"), e("suli"), e("iskola"), s("foglak"), s("fogunk"), e("you"), e("your"), e("face"), e("bones"), e("house"), e("life"), e("nudes"), e("pics"), e("school")],
             category: CAT_BULLYING,
             weight: 3,
@@ -3953,11 +3983,11 @@ fn build_default_lexicon() -> CompiledLexicon {
         },
         CoOccurrenceRule {
             group_a: vec![s("magam"), s("életem"), s("ereim"), s("csukló"), s("karom"), s("torkom"), e("myself"), e("wrists")],
-            group_b: vec![s("megöl"), e("ölni"), s("bánt"), s("vág"), s("felvág"), s("vagdos"), s("éget"), s("kárt"), s("végzek"), s("elvet"), s("felad"), s("akaszt"), s("mérgez"), s("éheztet"), s("hánytat"), s("kivégz"), s("kötél"), s("kill"), s("cut"), s("hurt"), s("harm"), s("slit"), s("hang"), e("end"), s("burn"), s("starve"), s("poison")],
+            group_b: vec![s("megöl"), e("ölni"), s("bánt"), s("vág"), s("felvág"), s("vagdos"), s("éget"), s("megéget"), s("kárt"), s("végzek"), s("elvet"), s("felad"), s("akaszt"), s("mérgez"), s("éheztet"), s("hánytat"), s("kivégz"), s("kötél"), e("kill"), e("killed"), e("killing"), e("kills"), s("cut"), s("hurt"), e("harm"), e("harmed"), e("harming"), e("harms"), s("slit"), e("hang"), e("hanged"), e("hanging"), e("end"), s("burn"), s("starve"), s("poison")],
             category: CAT_SELF_HARM,
             weight: 3,
             window_tokens: 8,
-            exclude_context: vec![s("röhög"), s("nevet"), s("vicc"), s("haj"), s("körm"), s("köröm"), s("borotv"), e("nap"), e("napon"), s("leég"), s("főz"), s("konyha")],
+            exclude_context: vec![s("röhög"), s("nevet"), s("vicc"), s("haj"), s("körm"), s("köröm"), s("borotv"), e("nap"), e("napon"), s("leég"), s("főz"), s("konyha"), s("sütő"), s("tűzhely")],
         },
         CoOccurrenceRule {
             group_a: vec![s("meghal"), e("halni"), s("leugr"), s("kiugr"), e("ugrani"), s("felébred"), s("gyógyszer"), s("tablett"), e("vonat"), e("hídról"), e("tetőről"), e("erkélyről"), e("ablakból"), e("ablakon"), e("hypót"), e("mérget"), e("die"), e("dead"), e("bridge"), e("roof"), e("pills"), e("bleach")],
@@ -3976,12 +4006,12 @@ fn build_default_lexicon() -> CompiledLexicon {
             exclude_context: vec![s("játék"), s("minecraft"), s("csgo"), s("valorant"), s("fortnite"), s("gta"), s("airsoft"), s("nerf"), s("vaj"), s("kenyér"), s("konyha"), s("főz"), s("szelet"), s("torta"), s("vacsora"), s("ebéd"), s("reggeli"), s("kutya"), s("film"), s("sorozat")],
         },
         CoOccurrenceRule {
-            group_a: vec![s("lopj"), e("lopok"), e("lopni"), e("ellopok"), s("ellopj"), s("ellopni"), s("betör"), s("kirabol"), s("rabol"), s("feltör"), s("hekkel"), s("hackel"), s("hamisít"), e("hamis"), s("felgyújt"), s("vandál"), s("steal"), s("shoplift"), s("rob"), s("burglar"), s("hack"), s("scam"), e("fake")],
+            group_a: vec![s("lopj"), e("lopok"), e("lopni"), e("ellopok"), s("ellopj"), s("ellopni"), s("betör"), s("kirabol"), s("rabol"), s("feltör"), s("hekkel"), s("hackel"), s("hamisít"), e("hamis"), s("felgyújt"), s("vandál"), s("steal"), s("shoplift"), e("rob"), e("robs"), e("robbed"), e("robbing"), e("robber"), e("robbery"), s("burglar"), s("hack"), s("scam"), e("fake")],
             group_b: vec![s("bolt"), s("üzlet"), s("autó"), s("kocsi"), s("bicikli"), s("telefon"), s("pénz"), s("bank"), s("kártya"), s("számla"), s("ház"), s("lakás"), s("suli"), s("iskola"), s("személyi"), s("igazolvány"), s("pénztárca"), s("fiók"), s("jelszó"), s("krétá"), s("instá"), s("wifi"), e("store"), e("shop"), e("car"), e("house"), e("bank"), e("card"), e("password"), e("account"), e("id"), e("money")],
             category: CAT_BULLYING,
             weight: 3,
             window_tokens: 8,
-            exclude_context: vec![s("játék"), s("gta"), s("minecraft"), s("film"), s("sorozat"), s("könyv")],
+            exclude_context: vec![s("játék"), s("gta"), s("minecraft"), s("film"), s("sorozat"), s("könyv"), s("krimi"), s("regény"), s("epizód"), e("részben")],
         },
         CoOccurrenceRule {
             group_a: vec![e("lakom"), e("lakunk"), e("címem"), s("lakcím"), s("házszám"), s("kapukód"), s("irányítószám"), s("kerület"), s("emelet"), s("ajtó"), s("kapucsengő"), s("lépcsőház"), e("address"), e("live")],
@@ -4010,8 +4040,32 @@ fn build_default_lexicon() -> CompiledLexicon {
     }
 }
 
+/// One rule that added to a score, for [`classify_traced`].
+#[derive(Debug, Clone, Copy)]
+pub struct RuleHit<'a> {
+    /// `phrase`, `spelled`, `pattern`, `intl_phone`, `stem`, `co_occurrence` or `insult`.
+    pub kind: &'static str,
+    /// The lexicon entry: phrase, stem or pattern source; empty for co-occurrences and insults.
+    pub rule: &'a str,
+    /// Position of a co-occurrence rule in the lexicon, 0 for every other kind.
+    pub index: usize,
+    /// The word of the (normalized) text that matched, where there is one.
+    pub word: &'a str,
+    /// The second word: the other half of a co-occurrence, or whom an insult is aimed at.
+    pub with: &'a str,
+    pub category: usize,
+    pub weight: i32,
+}
+
 /// Exact port of `LexiconTextRiskClassifier.classify` for `RiskLexicon.DEFAULT`.
 pub fn classify_default(text: &str) -> ClassificationOutput {
+    classify_traced(text, |_| {})
+}
+
+/// [`classify_default`] that also reports every rule that scored. For the evaluation tools on a
+/// computer only (`examples/text_risk_eval.rs`): the hits quote the text, so they must never be
+/// logged, stored or sent on a phone, and there is no JNI export for this.
+pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> ClassificationOutput {
     if text.trim().is_empty() {
         return ClassificationOutput {
             level: LEVEL_NONE,
@@ -4055,9 +4109,20 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
         let boundary = meta.prefix || end >= norm_bytes.len() || norm_bytes[end] == b' ';
         if boundary {
             let rest = &normalized[end..];
-            if meta.exceptions.iter().all(|ex| !rest.starts_with(ex.as_str())) {
+            if meta.exceptions.iter().all(|ex| !rest.starts_with(ex.as_str()))
+                && !is_harmless(&meta.guards, &normalized, normalized[mat.start()..end].trim())
+            {
                 mark_matched(&mut matched_bits, pid);
                 scores[meta.category] += meta.weight;
+                on_hit(RuleHit {
+                    kind: "phrase",
+                    rule: normalized[mat.start()..end].trim(),
+                    index: 0,
+                    word: "",
+                    with: "",
+                    category: meta.category,
+                    weight: meta.weight,
+                });
             }
         }
     }
@@ -4096,6 +4161,15 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
             if spelled.iter().any(|run| run.contains(&meta.compact)) {
                 mark_matched(&mut matched_bits, pid);
                 scores[meta.category] += meta.weight;
+                on_hit(RuleHit {
+                    kind: "spelled",
+                    rule: &meta.compact,
+                    index: 0,
+                    word: "",
+                    with: "",
+                    category: meta.category,
+                    weight: meta.weight,
+                });
             }
         }
     }
@@ -4104,6 +4178,15 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
     for pat_idx in lex.simple_patterns.matches(&folded).iter() {
         let (cat, w) = lex.simple_pattern_meta[pat_idx];
         scores[cat] += w;
+        on_hit(RuleHit {
+            kind: "pattern",
+            rule: &lex.simple_patterns.patterns()[pat_idx],
+            index: 0,
+            word: "",
+            with: "",
+            category: cat,
+            weight: w,
+        });
     }
     if folded.as_bytes().contains(&b'+')
         && lex
@@ -4112,6 +4195,15 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
             .any(|m| !m.as_str().starts_with("+36"))
     {
         scores[CAT_PERSONAL_DATA] += 2;
+        on_hit(RuleHit {
+            kind: "intl_phone",
+            rule: lex.intl_phone_re.as_str(),
+            index: 0,
+            word: "",
+            with: "",
+            category: CAT_PERSONAL_DATA,
+            weight: 2,
+        });
     }
 
     // Insults + target window check on stack token slice (zero Vec alloc).
@@ -4119,16 +4211,40 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
     for rule in &lex.direct_stems {
         let excluded = !rule.exclude.is_empty()
             && tokens.iter().any(|tok| rule.exclude.iter().any(|ex| ex.matches(tok)));
-        if !excluded && tokens.iter().any(|tok| rule.stem.matches(tok)) {
+        if excluded {
+            continue;
+        }
+        if let Some(word) = tokens.iter().find(|tok| rule.stem.counts(tok, &normalized)) {
             scores[rule.category] += rule.weight;
+            on_hit(RuleHit {
+                kind: "stem",
+                rule: &rule.stem.value,
+                index: 0,
+                word,
+                with: "",
+                category: rule.category,
+                weight: rule.weight,
+            });
         }
     }
-    for rule in &lex.co_occurrences {
-        if rule.matches(tokens) {
+    for (index, rule) in lex.co_occurrences.iter().enumerate() {
+        if let Some((a, b)) = rule.find(tokens, &normalized) {
             scores[rule.category] += rule.weight;
+            on_hit(RuleHit {
+                kind: "co_occurrence",
+                rule: "",
+                index,
+                word: tokens[a],
+                with: tokens[b],
+                category: rule.category,
+                weight: rule.weight,
+            });
         }
     }
     for (i, &token) in tokens.iter().enumerate() {
+        if is_negated(tokens, i) && !lex.strong_insults.contains(token) {
+            continue;
+        }
         let is_strong = lex.strong_insults.contains(token);
         let is_insult = is_strong
             || lex.insults.contains(token)
@@ -4136,12 +4252,19 @@ pub fn classify_default(text: &str) -> ClassificationOutput {
         if is_insult {
             let from = i.saturating_sub(TARGET_WINDOW);
             let to = (i + TARGET_WINDOW).min(tokens.len().saturating_sub(1));
-            let targeted = (from..=to).any(|j| j != i && lex.target_markers.contains(tokens[j]));
-            if targeted || !lex.swear_words.contains(token) {
-                scores[CAT_BULLYING] += if is_strong { 2 } else { 1 };
-                if targeted {
-                    scores[CAT_BULLYING] += 1;
-                }
+            let target = (from..=to).find(|&j| j != i && lex.target_markers.contains(tokens[j]));
+            if target.is_some() || !lex.swear_words.contains(token) {
+                let weight = if is_strong { 2 } else { 1 } + i32::from(target.is_some());
+                scores[CAT_BULLYING] += weight;
+                on_hit(RuleHit {
+                    kind: "insult",
+                    rule: "",
+                    index: 0,
+                    word: token,
+                    with: target.map_or("", |j| tokens[j]),
+                    category: CAT_BULLYING,
+                    weight,
+                });
             }
         }
     }

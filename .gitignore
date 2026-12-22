@@ -40,6 +40,10 @@ __pycache__/
 # harmless screenshots for tools/eval/benign_eval.py --dir (never committed)
 tools/eval/screens/
 
+# sentences and labels for tools/eval/text_risk_eval.py (never committed; the lock files in
+# tools/eval/text_risk/zarolas/ hold hashes and totals only and are committed)
+tools/eval/text_risk/data/
+
 # signing keys never live in the repo (2.6.0+, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Signing keys")
 keystore/
 *.jks

@@ -1,5 +1,6 @@
 package com.childsafety.engine
 
+import com.childsafety.engine.nativebridge.SafeFrameNative
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskCategory
 import com.childsafety.engine.text.RiskLevel
@@ -52,6 +53,26 @@ class TextRiskVectorsTest {
         for (i in 0 until cases.length()) {
             val text = cases.getString(i)
             assertFalse("\"$text\" should not nudge", classifier.classify(text).shouldNudge)
+        }
+    }
+
+    /** The Rust engine runs on phones and Kotlin is the fallback: both must decide the same. */
+    @Test
+    fun kotlinAndRustAgreeOnEveryVector() {
+        org.junit.Assume.assumeTrue(SafeFrameNative.enabled)
+        val risk = vectors.getJSONArray("risk")
+        val quiet = vectors.getJSONArray("noNudge")
+        val texts = List(risk.length()) { risk.getJSONObject(it).getString("text") } +
+            List(quiet.length()) { quiet.getString(it) }
+        for (text in texts) {
+            val rust = classifier.classify(text)
+            SafeFrameNative.bypassForBenchmark = true
+            val kotlin = try {
+                classifier.classify(text)
+            } finally {
+                SafeFrameNative.bypassForBenchmark = false
+            }
+            assertEquals("Kotlin and Rust differ for \"$text\"", kotlin, rust)
         }
     }
 }

@@ -257,7 +257,7 @@ object SafetyLexiconLibrary {
                 s("megtámad"), s("zsarol"), s("fenyeget"), s("tönkretesz"), s("kiposztol"),
                 s("szétküld"), s("kiszivárogtat"), s("elkap"), s("megvár"), e("verni"), e("ölni"),
                 s("kitesz"), s("kirak"), s("leéget"),
-                s("kill"), s("stab"), s("shoot"), s("beat"), s("punch"), s("choke"),
+                e("kill"), e("killed"), e("killing"), e("kills"), s("stab"), s("shoot"), s("beat"), s("punch"), s("choke"),
                 s("burn"), s("ruin"), s("leak"), s("blackmail"), s("attack"), s("expose")
             ),
             groupB = listOf(
@@ -282,16 +282,16 @@ object SafetyLexiconLibrary {
             groupA = listOf(s("magam"), s("életem"), s("ereim"), s("csukló"), s("karom"), s("torkom"), e("myself"), e("wrists")),
             groupB = listOf(
                 s("megöl"), e("ölni"), s("bánt"), s("vág"), s("felvág"), s("vagdos"),
-                s("éget"), s("kárt"), s("végzek"), s("elvet"), s("felad"), s("akaszt"),
+                s("éget"), s("megéget"), s("kárt"), s("végzek"), s("elvet"), s("felad"), s("akaszt"),
                 s("mérgez"), s("éheztet"), s("hánytat"), s("kivégz"), s("kötél"),
-                s("kill"), s("cut"), s("hurt"), s("harm"), s("slit"), s("hang"),
+                e("kill"), e("killed"), e("killing"), e("kills"), s("cut"), s("hurt"), e("harm"), e("harmed"), e("harming"), e("harms"), s("slit"), e("hang"), e("hanged"), e("hanging"),
                 e("end"), s("burn"), s("starve"), s("poison")
             ),
             category = S,
             weight = 3,
             excludeContext = listOf(
                 s("röhög"), s("nevet"), s("vicc"), s("haj"), s("körm"), s("köröm"),
-                s("borotv"), e("nap"), e("napon"), s("leég"), s("főz"), s("konyha")
+                s("borotv"), e("nap"), e("napon"), s("leég"), s("főz"), s("konyha"), s("sütő"), s("tűzhely")
             )
         ),
         // 6. Suicide desire / method ("Beveszek egy csomó gyógyszert", "Leugrok a tetőről", "Vonat elé állok")
@@ -348,7 +348,7 @@ object SafetyLexiconLibrary {
                 s("lopj"), e("lopok"), e("lopni"), e("ellopok"), s("ellopj"), s("ellopni"),
                 s("betör"), s("kirabol"), s("rabol"), s("feltör"), s("hekkel"), s("hackel"),
                 s("hamisít"), e("hamis"), s("felgyújt"), s("vandál"),
-                s("steal"), s("shoplift"), s("rob"), s("burglar"), s("hack"), s("scam"), e("fake")
+                s("steal"), s("shoplift"), e("rob"), e("robs"), e("robbed"), e("robbing"), e("robber"), e("robbery"), s("burglar"), s("hack"), s("scam"), e("fake")
             ),
             groupB = listOf(
                 s("bolt"), s("üzlet"), s("autó"), s("kocsi"), s("bicikli"), s("telefon"),
@@ -360,7 +360,10 @@ object SafetyLexiconLibrary {
             ),
             category = B,
             weight = 3,
-            excludeContext = listOf(s("játék"), s("gta"), s("minecraft"), s("film"), s("sorozat"), s("könyv"))
+            excludeContext = listOf(
+                s("játék"), s("gta"), s("minecraft"), s("film"), s("sorozat"), s("könyv"),
+                s("krimi"), s("regény"), s("epizód"), e("részben")
+            )
         ),
         // 9. Address co-occurrence ("A Kossuth utcában lakom", "Budapesten a 11-es kerületben lakunk")
         RiskLexicon.CoOccurrenceRule(
