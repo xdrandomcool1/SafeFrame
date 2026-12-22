@@ -135,7 +135,19 @@ final class AppModel {
 
     func clearSosFocus() { sosFocus = nil }
 
-    var now: Int64 { Date().millis }
+    /// The current time. A page that reads it is redrawn with `pulse`, so "3 perce", an ended pause and
+    /// an expired request stay right even when no message arrives and without a connection.
+    var now: Int64 { _ = pulse; return Date().millis }
+    private var pulse = 0
+    @ObservationIgnored private var lastPulse: Int64 = 0
+
+    private func pulseIfDue() {
+        let t = Date().millis
+        guard abs(t - lastPulse) >= Self.quietSyncMs else { return }
+        lastPulse = t
+        pulse += 1
+        widgetsChanged()
+    }
     var childName: String { state.childName.isEmpty ? "A gyerek" : state.childName }
 
     // MARK: Children (1.5.0)
@@ -157,9 +169,12 @@ final class AppModel {
     }
 
     private func refreshChildren() {
+        let list = isDemo ? [] : RelayService.families.enumerated().map { i, f in
+            Child(familyId: f.familyId, name: displayName(stateOf(f.familyId), index: i))
+        }
+        guard list != children else { return }
+        children = list
         widgetsChanged()
-        guard !isDemo else { children = []; return }
-        children = RelayService.families.enumerated().map { i, f in Child(familyId: f.familyId, name: displayName(stateOf(f.familyId), index: i)) }
     }
 
     var canAddChild: Bool { !isDemo && !RelayService.household.isFull }
@@ -234,6 +249,7 @@ final class AppModel {
     func scenePhaseChanged(_ p: ScenePhase) {
         switch p {
         case .active:
+            PinVault.forgetBiometry()
             if let bg = lastBackground, Date().timeIntervalSince(bg) > 30, lockEnabled, hasPin, phase == .ready { locked = true }
             lastBackground = nil
             startLoop()
@@ -244,6 +260,7 @@ final class AppModel {
             BackgroundRefresh.schedule()
             // The widgets and Live Activities show the newest state once the parent leaves the app.
             WidgetPublisher.shared.publishNow(widgetSnapshot())
+            StateFile.flush()
         default:
             break
         }
@@ -254,6 +271,7 @@ final class AppModel {
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.syncOnce()
+                self?.pulseIfDue()
                 // The Android parent polls every 5 s while open; the demo child ticks every 3 s.
                 let seconds: UInt64 = (self?.isDemo ?? false) ? 3 : 5
                 try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
@@ -290,9 +308,8 @@ final class AppModel {
             case .ok:
                 let messages = await collected.all
                 let kids = await relay.childMembers(id)
-                update(id) { s in
+                syncRound(id) { s in
                     self.apply(messages, to: &s, familyId: id, index: index, multi: families.count > 1)
-                    s.lastSyncAt = self.now
                     if kids >= 0 { s.familyChildren = kids }
                 }
             case .offline:
@@ -308,9 +325,26 @@ final class AppModel {
                 forgetChildLocally(id)
             }
         }
-        offline = anyOffline
+        if offline != anyOffline { offline = anyOffline }
         refreshChildren()
-        queued = await relay.queued
+        let waiting = await relay.queued
+        if queued != waiting { queued = waiting }
+    }
+
+    /// How stale the "Frissítve" time may get while nothing else changes. It is shown in minutes.
+    private static let quietSyncMs: Int64 = 30_000
+
+    /// The end of one sync round for one child. 4.2.2: a round comes every 5 s and usually brings
+    /// nothing; it used to redraw every page and write the state file each time. Now an empty round
+    /// touches nothing until `quietSyncMs` has passed. `pulse` keeps the times on the pages right.
+    private func syncRound(_ familyId: String, _ f: (inout ParentState) -> Void) {
+        let before = stateOf(familyId)
+        var after = before
+        f(&after)
+        let t = now
+        if after == before, t - before.lastSyncAt < Self.quietSyncMs, t >= before.lastSyncAt { return }
+        after.lastSyncAt = t
+        update(familyId) { $0 = after }
     }
 
     /// Changes one child's state: the one on screen, or another child's (kept and saved to its file).
@@ -1036,6 +1070,7 @@ final class AppModel {
         runPendingWidgetActions()
         await syncOnce()
         WidgetPublisher.shared.publishNow(widgetSnapshot())
+        StateFile.flush()
     }
 
     // MARK: Widgets (Widgets/, App/Services/WidgetBridge.swift)
@@ -1085,6 +1120,7 @@ final class AppModel {
         }
         await deliverOutbox()
         WidgetPublisher.shared.publishNow(widgetSnapshot())
+        StateFile.flush()
     }
 
     /// Actions a widget queued while the app could not take them (WidgetSharedStore.enqueue).
@@ -1147,26 +1183,38 @@ private actor Collected {
 
 /// ParentState as one JSON file per child in Application Support, protected until first unlock:
 /// `parent_state.json` for the first child (as in 1.4.0), `parent_state@<familyId>.json` for the others.
+///
+/// 4.2.2: encoding and writing happen on one serial queue, off the main thread; everything that reads,
+/// moves or deletes a file goes through the same queue, so it sees every earlier save. `flush` waits
+/// for the saves before iOS may suspend the app.
 enum StateFile {
+    private static let queue = DispatchQueue(label: "com.childsafety.parent.state", qos: .utility)
+
+    static func flush() { queue.sync {} }
+
     static func url(slot: String) -> URL {
         RelayService.supportDir.appendingPathComponent(slot.isEmpty ? "parent_state.json" : "parent_state@\(Household.safeName(slot)).json")
     }
 
     static func load(slot: String) -> ParentState? {
-        (try? Data(contentsOf: url(slot: slot))).flatMap { try? JSONDecoder().decode(ParentState.self, from: $0) }
+        queue.sync { (try? Data(contentsOf: url(slot: slot))).flatMap { try? JSONDecoder().decode(ParentState.self, from: $0) } }
     }
 
     static func save(_ s: ParentState, slot: String) {
-        guard let data = try? JSONEncoder().encode(s) else { return }
-        try? data.write(to: url(slot: slot), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        queue.async {
+            guard let data = try? JSONEncoder().encode(s) else { return }
+            try? data.write(to: url(slot: slot), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
-    static func delete(slot: String) { try? FileManager.default.removeItem(at: url(slot: slot)) }
+    static func delete(slot: String) { queue.sync { try? FileManager.default.removeItem(at: url(slot: slot)) } }
 
     static func move(from: String, to: String) {
-        try? FileManager.default.removeItem(at: url(slot: to))
-        try? FileManager.default.moveItem(at: url(slot: from), to: url(slot: to))
+        queue.sync {
+            try? FileManager.default.removeItem(at: url(slot: to))
+            try? FileManager.default.moveItem(at: url(slot: from), to: url(slot: to))
+        }
     }
 
-    static func deleteAll() { RelayService.removeFiles(prefix: "parent_state") }
+    static func deleteAll() { queue.sync { RelayService.removeFiles(prefix: "parent_state") } }
 }

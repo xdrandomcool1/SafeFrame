@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SafeFrameParentKit
 import SwiftUI
 
@@ -16,11 +17,20 @@ enum Fmt {
     /// formatClock: "21:00", "8:30".
     static func clock(_ minuteOfDay: Int) -> String { String(format: "%d:%02d", minuteOfDay / 60, minuteOfDay % 60) }
 
+    /// One formatter per pattern, kept: making one costs far more than using it, and a page shows
+    /// a dozen dates. Formatting is thread-safe; the lock guards only the table.
+    private static let formatters = OSAllocatedUnfairLock(uncheckedState: [String: DateFormatter]())
+
     private static func formatter(_ format: String) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = hu
-        f.dateFormat = format
-        return f
+        formatters.withLockUnchecked { table in
+            if let f = table[format] { return f }
+            let f = DateFormatter()
+            f.locale = hu
+            f.timeZone = .autoupdatingCurrent
+            f.dateFormat = format
+            table[format] = f
+            return f
+        }
     }
 
     static func time(_ millis: Int64) -> String { formatter("H:mm").string(from: Date(millis: millis)) }

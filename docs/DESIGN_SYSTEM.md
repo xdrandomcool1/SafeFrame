@@ -138,8 +138,12 @@ older iOS notes below disagree (sand day card, arch, olive branch, bordered butt
   | `blaze` | an active SOS |
   | `dawn` | the family: a request, the welcome pages |
   | `sage` | calm: the lock, a closed SOS |
-- **Nothing loops.** The light comes up in 1.5 s, drifts only with the scroll position, sends one wave
-  when a quick action went out, and then no frame is drawn. Reduce Motion / Low Power Mode: still.
+- **Nothing loops, and scrolling draws nothing.** The light comes up in 1.5 s, sends one wave when a
+  quick action went out, and then no frame is drawn; scrolling moves the finished picture. 4.2.1 redrew
+  it with the scroll position, which stuttered on a real iPhone. Reduce Motion / Low Power Mode: still.
+- **Flat while moving (4.2.2):** card fills, paper and the dial are one texture each (`drawingGroup`),
+  shadows belong to the fill, no blur in the page's entrance. Never read the Keychain, make a
+  formatter or write a file while a page is drawn (`RelayService.families` and `Fmt` keep copies).
 - **How it is drawn:** `AuraMetalView` (CAMetalLayer, one pixel per point) with the shader of
   `web/static/aura.js`, compiled on the phone at first use. Do not turn it into a `.metal` file: that
   needs Xcode's separate Metal toolchain on every build machine and does not build with xtool. No

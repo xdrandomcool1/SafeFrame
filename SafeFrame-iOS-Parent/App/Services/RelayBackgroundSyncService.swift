@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SafeFrameParentKit
 
 /// Owns this iPhone's device identity, the relay client, the family secrets and the outbox.
@@ -82,8 +83,31 @@ final class RelayService: @unchecked Sendable {
     // MARK: Families (one per child)
 
     /// The first child's family (1.4.0's only one).
-    static var family: FamilySecrets? { Keychain.get(FamilySecrets.self, .family) }
-    static var extraFamilies: [FamilySecrets] { Keychain.get([FamilySecrets].self, .familiesExtra) ?? [] }
+    static var family: FamilySecrets? { storedFamilies().first }
+    static var extraFamilies: [FamilySecrets] { storedFamilies().extra }
+
+    private struct StoredFamilies { var first: FamilySecrets?; var extra: [FamilySecrets] }
+
+    /// The families as last read from the Keychain. 4.2.2: every Keychain read is a call to another
+    /// process, and "Ma" and Beállítások asked for the families each time they were drawn. Only this
+    /// class writes them, always through `putFamilies`, which drops the copy.
+    private static let familyCache = OSAllocatedUnfairLock<StoredFamilies?>(uncheckedState: nil)
+
+    private static func storedFamilies() -> StoredFamilies {
+        familyCache.withLockUnchecked { cached in
+            if let cached { return cached }
+            let first = Keychain.read(.family), extra = Keychain.read(.familiesExtra)
+            let families = StoredFamilies(first: first.data.flatMap { try? JSONDecoder().decode(FamilySecrets.self, from: $0) },
+                                          extra: extra.data.flatMap { try? JSONDecoder().decode([FamilySecrets].self, from: $0) } ?? [])
+            if first.definitive && extra.definitive { cached = families }
+            return families
+        }
+    }
+
+    private static func putFamilies(_ write: () -> Void) {
+        write()
+        familyCache.withLockUnchecked { $0 = nil }
+    }
     /// Every child's family, in the order they were added.
     static var families: [FamilySecrets] { (family.map { [$0] } ?? []) + extraFamilies }
     static func secrets(for familyId: String) -> FamilySecrets? { families.first { $0.familyId == familyId } }
@@ -102,9 +126,9 @@ final class RelayService: @unchecked Sendable {
         if let first = RelayService.family, first.familyId != secrets.familyId {
             var extra = RelayService.extraFamilies.filter { $0.familyId != secrets.familyId }
             extra.append(secrets)
-            Keychain.put(extra, .familiesExtra)
+            RelayService.putFamilies { Keychain.put(extra, .familiesExtra) }
         } else {
-            Keychain.put(secrets, .family)
+            RelayService.putFamilies { Keychain.put(secrets, .family) }
         }
         RelayService.selectedFamilyId = secrets.familyId
         dropEngines()
@@ -120,13 +144,13 @@ final class RelayService: @unchecked Sendable {
             if let next = h.promoted(by: familyId), let secrets = RelayService.secrets(for: next) {
                 let from = RelayService.syncURL(slot: h.slot(of: next))
                 try? FileManager.default.moveItem(at: from, to: RelayService.syncURL(slot: Household.primarySlot))
-                Keychain.put(secrets, .family)
-                Keychain.put(RelayService.extraFamilies.filter { $0.familyId != next }, .familiesExtra)
+                RelayService.putFamilies { Keychain.put(secrets, .family) }
+                RelayService.putFamilies { Keychain.put(RelayService.extraFamilies.filter { $0.familyId != next }, .familiesExtra) }
             } else {
-                Keychain.delete(.family)
+                RelayService.putFamilies { Keychain.delete(.family) }
             }
         } else {
-            Keychain.put(RelayService.extraFamilies.filter { $0.familyId != familyId }, .familiesExtra)
+            RelayService.putFamilies { Keychain.put(RelayService.extraFamilies.filter { $0.familyId != familyId }, .familiesExtra) }
         }
         if RelayService.selectedFamilyId == familyId { RelayService.selectedFamilyId = nil }
         dropEngines()
@@ -179,8 +203,8 @@ final class RelayService: @unchecked Sendable {
     }
 
     func forgetLocally() {
-        Keychain.delete(.family)
-        Keychain.delete(.familiesExtra)
+        RelayService.putFamilies { Keychain.delete(.family) }
+        RelayService.putFamilies { Keychain.delete(.familiesExtra) }
         Keychain.delete(.backupKey)
         RelayService.selectedFamilyId = nil
         RelayService.removeFiles(prefix: "sync_state")

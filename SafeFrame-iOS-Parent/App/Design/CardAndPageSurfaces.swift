@@ -86,6 +86,7 @@ extension View {
                         shape.fill(EllipticalGradient(colors: [SfPalette.sageLight.opacity(0.30), .clear], center: .bottomLeading,
                                                       startRadiusFraction: 0, endRadiusFraction: 0.6))
                     }
+                    .drawingGroup()
             }
             .environment(\.sfInk, .paper)
             .environment(\.colorScheme, .light)
@@ -128,7 +129,8 @@ private struct TopEdge: ViewModifier {
     }
 }
 
-/// The dark glass surface (see `sfCard`). Static: drawn once, nothing animates in it.
+/// The dark glass surface (see `sfCard`). Static: flattened into one texture (`drawingGroup`), so
+/// scrolling moves a picture instead of blending three masked gradients per card on every frame.
 struct SfCardFill<S: InsettableShape>: View {
     let shape: S
 
@@ -141,6 +143,7 @@ struct SfCardFill<S: InsettableShape>: View {
                                               startRadiusFraction: 0, endRadiusFraction: 0.8))
             }
             .sfRim(shape)
+            .drawingGroup()
     }
 }
 

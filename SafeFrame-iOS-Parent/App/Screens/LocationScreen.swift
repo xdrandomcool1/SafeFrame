@@ -230,7 +230,7 @@ private struct ChildMap: View {
             }
             .annotationTitles(.hidden)
         }
-        .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
+        .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls { }
         .environment(\.colorScheme, .dark)
         .onAppear { center(c, animated: false) }
