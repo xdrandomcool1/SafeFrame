@@ -121,13 +121,25 @@ SafeFrame-Backend/scripts/deploy-relay.sh             # host pve, container 133
 SafeFrame-Backend/scripts/deploy-relay.sh --host pve --ct 133 --dir /path/to/SafeFrame-Backend
 ```
 
+**Only a current checkout deploys.** The script fetches `origin/main` and stops if HEAD does not
+contain it (or if the fetch fails), because that would put older code back on the server.
+`--allow-behind` deploys anyway, for a deliberate step back. A dry run only warns.
+
+**One deploy at a time.** In the container the script takes an exclusive `flock` on
+`/run/lock/safeframe-relay-deploy.lock` before it reads or changes anything, and keeps it until the
+health check or the rollback has finished. A second run stops with `another relay deploy is running`
+and the holder's version, user, host, branch, commit and start time; wait for it, then run again.
+The kernel frees the lock when the processes are gone, so there is nothing to delete by hand. If a
+run is killed during `docker compose build`, the lock stays until that build ends. A checkout from
+before this change has no lock: merge `origin/main` into it before deploying from it.
+
 1. Tars only what the image needs: `src web drizzle package.json package-lock.json tsconfig*.json
    drizzle.config.ts Dockerfile .dockerignore docker-compose.yml .env.example scripts`
    (`web` is the download page, relay 1.9.0). Never `secrets/`, `.env`, `releases/`, `detections/`
    or `backups/`.
 2. `scp` to the node, `pct push 133` into the container. The relay directory is read from the
    running api container's compose labels (`--dir` overrides).
-3. In the container: the files it will replace go to `<dir>/.bak_<timestamp>.tgz`, the running
+3. In the container, holding the lock: the files it will replace go to `<dir>/.bak_<timestamp>.tgz`, the running
    image is tagged `safeframe-backend:rollback`.
 4. Unpacks with `tar --no-same-owner`. It never runs `chown` (the owners in `secrets/` differ on
    purpose: 1000 for the api, 65532 for cloudflared).
@@ -136,6 +148,12 @@ SafeFrame-Backend/scripts/deploy-relay.sh --host pve --ct 133 --dir /path/to/Saf
    build fails), it removes the files the new version added, unpacks the backup and starts
    `safeframe-backend:rollback`; it then exits with 1 and prints where to look
    (`docker compose logs --tail 100 api`).
+   **No rollback over somebody else's deploy:** if the running version is neither the one before
+   this deploy nor the one being deployed, the script says so, changes nothing more and exits
+   with 1. The files may then be a mix: redeploy the newest code.
+
+The run's own files in `/tmp` (node and container) are removed however it ends. If it was killed
+hard, the next deploy removes `sf-relay-*` leftovers older than two hours.
 
 Old `.bak_*.tgz` files can be deleted by hand once the new version runs well.
 
@@ -453,7 +471,8 @@ version stays on it until it is offered a higher one.
   with a **higher** versionCode than the bad one, e.g. bad 53 → `versionCode = 54`, same old
   versionName with a suffix if you like (`2.4.1`), then `./gradlew publishUpdate` and copy as
   usual. The phones "update" to the old code.
-- Relay: the deploy script rolls back by itself when `/health` fails. By hand:
+- Relay: the deploy script rolls back by itself when `/health` fails (not over another deploy, see
+  "Deploy script"). By hand:
   `SAFEFRAME_IMAGE=safeframe-backend:rollback docker compose up -d --no-build api`, or unpack the
   newest `.bak_*.tgz` and `docker compose up -d --build api`.
 
