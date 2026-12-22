@@ -26,6 +26,12 @@ diszpécsernek írt üzeneteket használja, a többit eldobja. Ha a szülő elt�
 szerverén. A családkulcs egy külön szerveroldali titokkal van lezárva. Eltávolításkor a családkulcsot nem cseréljük le:
 ez ismert, leírt korlát ([DISPATCHER_BRIDGE.md](DISPATCHER_BRIDGE.md)).
 
+### 3/b. És ki léphet be a diszpécser felületére?
+
+Csak akit az üzemeltető név szerint, egy szervhez felvett: regisztráció nincs, a belépéshez jelszó és hitelesítő kód
+is kell, és naplózzuk, ki melyik esetet nyitotta meg. A helyi demó ettől eltér: ott egy közös, nyilvános token van, mert
+minden adata kitalált. Állami szervvel ma nincs megállapodásunk, ezt ne sugalld.
+
 ### 4. Nem kémprogram ez? Mit tud róla a gyerek?
 
 A képernyő képe és a begépelt szöveg nem hagyja el a telefont. Kockázatos üzenetnél a szülő kategóriát, súlyosságot és

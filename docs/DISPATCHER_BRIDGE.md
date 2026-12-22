@@ -108,7 +108,7 @@ the family is removed.
 | `SAFEFRAME_API_BASE_URL` | public URL written into the invite link (`u`); unset → invite answers `503 public_url_missing` |
 | `SF_DISPATCHER_BRIDGE_POLL_MS` | poll interval, default 3000, minimum 500 |
 
-Wiring (`src/start-server.ts`, done): with `SF_DISPATCHER_TOKEN` set the server builds a
+Wiring (`src/start-server.ts`, done): with the dispatcher on (docs/DISPATCHER_ACCESS.md) the server builds a
 `StoreDispatcherPort` and `createDispatcherBridge({ store, port })` before `buildApp`, passes them
 as `dispatcherHooks` / `dispatcherBridge` (buildApp registers the bridge routes with its own
 `requireDispatcher`), starts the port, `listen`s, then `bridge.start()`; shutdown stops both.
@@ -139,4 +139,5 @@ about 20–25 requests per family per minute, so roughly 8–10 bridged families
   encrypted. The witness page is public and does not verify who reports.
 - **Correlation state is in memory**: after a restart, a held legacy SOS (≤ 10 s) is lost and
   open incidents are re-learned from new messages only.
-- Demo only: no SLA, no audit trail, no real emergency routing.
+- Demo only: no SLA, no real emergency routing. Who opened what is logged since 1.22.0
+  (docs/DISPATCHER_ACCESS.md).

@@ -14,12 +14,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Store } from '../database/store-interface.js';
 import { FAMILY_ID_PATTERN } from '../database/store-interface.js';
+import type { DispatcherActor, DispatcherAuditAction } from '../dispatcher/accounts.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 
 export interface DispatcherBridgeRouteDeps {
   store: Store;
   /** The dashboard session check (throws 401/404 like http-routes' requireDispatcher). */
-  requireDispatcher: (req: FastifyRequest) => Promise<void>;
+  requireDispatcher: (req: FastifyRequest) => Promise<DispatcherActor>;
+  audit: (who: DispatcherActor, action: DispatcherAuditAction, target?: string) => Promise<void>;
   bridge: DispatcherBridge | null;
   config?: {
     /** `POST /join` per client per minute (default 10). */
@@ -54,14 +56,15 @@ const clientKey = (req: FastifyRequest) => {
 };
 
 export function registerDispatcherBridgeRoutes(app: FastifyInstance, deps: DispatcherBridgeRouteDeps): void {
-  const { bridge, requireDispatcher } = deps;
+  const { bridge, requireDispatcher, audit } = deps;
   const disabled = (reply: FastifyReply) => reply.status(404).send({ error: 'bridge_disabled' });
 
   app.post('/api/dispatcher/bridge/invite', async (req, reply) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     if (!bridge) return disabled(reply);
     const invite = await bridge.createInvite();
     if (!invite) return reply.status(503).send({ error: 'public_url_missing' });
+    await audit(who, 'invite_created');
     return reply.status(201).send(invite);
   });
 
@@ -89,11 +92,12 @@ export function registerDispatcherBridgeRoutes(app: FastifyInstance, deps: Dispa
   });
 
   app.delete<{ Params: { familyId: string } }>('/api/dispatcher/bridge/families/:familyId', async (req, reply) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     if (!bridge) return disabled(reply);
     if (!FAMILY_ID_PATTERN.test(req.params.familyId)) return reply.status(400).send({ error: 'invalid_request' });
     const r = await bridge.removeFamily(req.params.familyId);
     if (!r.found) return reply.status(404).send({ error: 'unknown_family' });
+    await audit(who, 'family_removed', req.params.familyId);
     return reply.send({ ok: true, state: 'removed', relayLeft: r.relayLeft });
   });
 }

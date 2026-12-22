@@ -169,6 +169,10 @@ server receives that family's key and can read its mail. It stores **in plaintex
 name, the SOS (or "show me on the dispatcher map") position and the chat with the dispatcher. These
 are not deleted automatically yet. Removing the dispatcher deletes the server's copy of the key.
 
+Since relay 1.22.0 only people the operator named can open the dashboard. The server stores their name,
+organization, e-mail address, password hash and authenticator secret, and for one year a log of who opened
+or handled which case ([DISPATCHER_ACCESS.md](DISPATCHER_ACCESS.md)).
+
 A witness who reports to an open case sends a photo, a position, a description and chat messages.
 The dispatcher sees them; the description and position may also reach the child's family. The
 relay deletes them after 72 hours (`SF_WITNESS_RETENTION_HOURS`); database backups can keep the

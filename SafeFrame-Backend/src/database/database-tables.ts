@@ -1,4 +1,4 @@
-import { bigint, bigserial, doublePrecision, integer, pgTable, primaryKey, text, index } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, doublePrecision, integer, pgTable, primaryKey, text, index, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const ms = (name: string) => bigint(name, { mode: 'number' });
 
@@ -206,3 +206,49 @@ export const dispatcherBridgeFamilies = pgTable('dispatcher_bridge_families', {
   lastSeenAt: ms('last_seen_at'),
   state: text('state', { enum: ['active', 'removed'] }).notNull().default('active'),
 });
+
+// --- Dispatcher access (relay 1.22.0, docs/DISPATCHER_ACCESS.md) — migration 0006 ---
+
+export const dispatcherAccounts = pgTable(
+  'dispatcher_accounts',
+  {
+    id: text('id').primaryKey(),
+    organization: text('organization').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    passwordHash: text('password_hash'),
+    sealedTotpSecret: text('sealed_totp_secret').notNull(),
+    totpLastStep: ms('totp_last_step').notNull().default(0),
+    setupHash: text('setup_hash'),
+    setupExpiresAt: ms('setup_expires_at'),
+    createdAt: ms('created_at').notNull(),
+    lastLoginAt: ms('last_login_at'),
+  },
+  (t) => [uniqueIndex('dispatcher_accounts_email').on(t.email), uniqueIndex('dispatcher_accounts_setup').on(t.setupHash)],
+);
+
+export const dispatcherSessions = pgTable(
+  'dispatcher_sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    accountId: text('account_id').notNull().references(() => dispatcherAccounts.id, { onDelete: 'cascade' }),
+    createdAt: ms('created_at').notNull(),
+    expiresAt: ms('expires_at').notNull(),
+  },
+  (t) => [index('dispatcher_sessions_account').on(t.accountId), index('dispatcher_sessions_expires').on(t.expiresAt)],
+);
+
+/** No foreign key on purpose: the log keeps who did what after the account is deleted. */
+export const dispatcherAudit = pgTable(
+  'dispatcher_audit',
+  {
+    seq: bigserial('seq', { mode: 'number' }).primaryKey(),
+    at: ms('at').notNull(),
+    accountId: text('account_id'),
+    actor: text('actor').notNull(),
+    organization: text('organization').notNull(),
+    action: text('action').notNull(),
+    target: text('target'),
+  },
+  (t) => [index('dispatcher_audit_at').on(t.at)],
+);

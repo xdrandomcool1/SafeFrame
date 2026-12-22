@@ -30,8 +30,11 @@ import { WitnessPhotos, WitnessStorageFullError } from '../dispatcher/witness-ph
 import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
+import { registerDispatcherAccess } from './dispatcher-access-routes.js';
+import type { DispatcherAccounts } from '../dispatcher/accounts.js';
+import { HttpError, parse } from './http-error.js';
 
-export const VERSION = '1.21.1';
+export const VERSION = '1.22.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -143,7 +146,7 @@ export function requestIdFrom(header: unknown): string {
  * them); scripts get no 'unsafe-inline' at all. connect-src 'self' is the fetch/XHR upload.
  */
 const ADMIN_CSP =
-  "default-src 'none'; script-src 'sha256-p79bBInS7+gWvx1FVqTyDLvRAIXgYMOHitREXqbH4QM='; " +
+  "default-src 'none'; script-src 'sha256-RwjaJFarL438jVL02DG3E6q0o04d+8Ejcb4Af5m5d2Q='; " +
   "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -230,10 +233,18 @@ export interface AppDeps {
   telemetryPassword?: string;
   /**
   /**
-   * Dispatcher demo: the token that unlocks /api/dispatcher/*. The dispatcher logs in with it once;
-   * the relay answers with a signed, HttpOnly session cookie (8 h). Unset = the dispatcher API
-   * answers 404.
+   * 1.22.0: named dispatcher accounts (docs/DISPATCHER_ACCESS.md). Without them and without
+   * `dispatcherToken` the dispatcher API is off (404).
    */
+  dispatcherAccounts?: DispatcherAccounts;
+  /** 1.22.0: the only hostnames the dashboard answers on through Cloudflare; empty = every one. */
+  dispatcherHosts?: string[];
+  /**
+   * 1.22.0: the relay device id of the one approved dispatcher. A parent can add no other device as
+   * a family's dispatcher; undefined = none at all (fail closed).
+   */
+  approvedDispatcherDeviceId?: () => string | undefined;
+  /** The shared token of the local, in-memory competition demo; start-server.ts never passes it with a database. */
   dispatcherToken?: string;
   /** Dispatcher demo: directory for witness report photos; default `data/witness-photos/`. */
   witnessPhotosDir?: string;
@@ -317,32 +328,16 @@ const envelopeSchema = z
   })
   .strict();
 
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    /** Extra fields for the error body (e.g. serverTime on a stale signature). */
-    readonly extra?: Record<string, unknown>,
-  ) {
-    super(code);
-  }
-}
-
 /** 1.19.1: a request path for the log: no query, at most 120 characters, only URL-safe characters. */
 export function logPath(url: string): string {
   return (url.split('?')[0] ?? '').slice(0, 120).replace(/[^A-Za-z0-9/._~%-]/g, '?');
-}
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value);
-  if (!r.success) throw new HttpError(400, 'invalid_request');
-  return r.data;
 }
 
 const codeHash = (sid: string, code: string) => sha256(`${sid}:${code}`).toString('hex');
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { store, push } = deps;
+  const dispatcherOn = !!(deps.dispatcherAccounts || deps.dispatcherToken);
   const now = deps.now ?? Date.now;
 
   const startedAt = now();
@@ -460,7 +455,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // 1.9.0: release uploads (docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Publishing from the website"). Attached only when the
   // operator token is configured, so nothing changes on a relay that does not publish this way.
   // Dispatcher demo: also attached when the dispatcher token is set, for witness photo uploads.
-  if (deps.adminToken || deps.dispatcherToken) {
+  if (deps.adminToken || dispatcherOn) {
     await app.register(multipart, {
       limits: { fileSize: LIMITS.uploadBytes, files: 1, fields: 8, parts: 10 },
     });
@@ -504,7 +499,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     maxAge: 0,
     // 1.12.0: the telemetry page goes out only through its own routes (host gate, no-store, CSP).
     // 1.17.0: the demo page only through /demo, which adds its Content-Security-Policy.
-    allowedPath: (pathName) => pathName !== '/telemetria.html' && pathName !== '/demo.html',
+    allowedPath: (pathName) => !['/telemetria.html', '/demo.html', '/dispatcher.html'].includes(pathName),
   });
 
   // --- telemetry page (relay 1.12.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Telemetry page") ---
@@ -556,6 +551,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       reply.header('strict-transport-security', 'max-age=31536000');
     }
   }
+
+  // --- dispatcher dashboard (relay 1.22.0, docs/DISPATCHER_ACCESS.md) ---
+  const dispatcherHosts = (deps.dispatcherHosts ?? []).map((h) => hostOf(h)).filter(Boolean);
+  /** The telemetry gate's rules on the dispatcher's own hostnames. No hostname set = no gate. */
+  function dispatcherGate(req: FastifyRequest) {
+    if (dispatcherHosts.length === 0) return;
+    if (!req.headers['cf-connecting-ip']) {
+      if (isLocalRequest(req)) return;
+      throw new HttpError(404, 'not_found');
+    }
+    if (!dispatcherHosts.includes(hostOf(req.headers.host))) throw new HttpError(404, 'not_found');
+    if (visitorScheme(req.headers) !== 'https') throw new HttpError(403, 'https_required');
+  }
+  async function dispatcherPage(req: FastifyRequest, reply: FastifyReply) {
+    if (!dispatcherOn) throw new HttpError(404, 'not_found');
+    dispatcherGate(req);
+    telemetryHeaders(req, reply);
+    // Own scripts only; the map tiles are the one thing from another origin.
+    reply.header(
+      'content-security-policy',
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; " +
+        "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; " +
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    return reply.sendFile('dispatcher.html', { cacheControl: false });
+  }
+
   async function telemetryPage(req: FastifyRequest, reply: FastifyReply) {
     telemetryHeaders(req, reply);
     // Own assets only; the data comes from the same origin with the session cookie.
@@ -576,8 +598,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // The telemetry hostname's front page is the telemetry page; every other host keeps the
     // download page exactly as before.
     if (req.headers['cf-connecting-ip'] && telemetryHosts.has(hostOf(req.headers.host))) return telemetryPage(req, reply);
+    if (req.headers['cf-connecting-ip'] && dispatcherHosts.includes(hostOf(req.headers.host))) return dispatcherPage(req, reply);
     return reply.sendFile('index.html');
   });
+  app.get('/dispatcher.html', dispatcherPage);
   app.get('/telemetria', telemetryPage);
   // The retention explainer (docs/PRIVACY.md, in plain language): what the relay stores and what it
   // never stores. A page, not JSON, and it needs no script: the content is the HTML.
@@ -767,8 +791,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     deps.poiDataFile ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'hu-pois.geojson'),
   );
   app.get<{ Querystring: { type?: string; bbox?: string } }>('/api/pois', async (req, reply) => {
-    // 1.20.0: part of the dispatcher demo; a relay without a dispatcher token has no map.
-    if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+    // 1.20.0: part of the dispatcher demo; a relay without a dispatcher has no map.
+    if (!dispatcherOn) throw new HttpError(404, 'dispatcher_disabled');
     const type = parsePoiType(req.query.type);
     if (type === null) throw new HttpError(400, 'invalid_type');
     const bbox = parseBbox(req.query.bbox);
@@ -1543,15 +1567,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
    * E2E-encrypted envelopes (dispatcher_chat / dispatcher_status / witness_report_alert) through
    * the ordinary POST /families/:id/messages — the relay forwards them like any other member's
    * mail, sees only ciphertext, and the apps accept them because the sender is in the member
-   * list. DEMO ONLY: the "dispatcher" is simulated, not a real emergency service. In production
-   * this endpoint would be gated behind a separate dispatcher auth flow; here any PARENT member
-   * may add one dispatcher device per family.
+   * list. DEMO ONLY: the "dispatcher" is simulated, not a real emergency service.
+   * 1.22.0: only the approved dispatcher device (this relay's own bridge) can be added; before,
+   * any registered device could be made a family's dispatcher.
    */
   app.post<{ Params: { id: string } }>('/families/:id/dispatcher', async (req, reply) => {
     const device = await auth(req);
     const { me, members } = await requireMember(req.params.id, device.id);
     if (me.role !== 'PARENT') throw new HttpError(403, 'not_parent');
     const body = parse(z.object({ deviceId: z.string().min(1).max(128) }), req.body);
+    const approved = deps.approvedDispatcherDeviceId?.();
+    if (!approved) throw new HttpError(404, 'dispatcher_disabled');
+    if (body.deviceId !== approved) throw new HttpError(403, 'dispatcher_not_approved');
     if (members.some((m) => m.role === 'DISPATCHER')) throw new HttpError(409, 'dispatcher_exists');
     const target = await store.getDevice(body.deviceId);
     if (!target) throw new HttpError(404, 'unknown_device');
@@ -1780,40 +1807,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // These endpoints are separate from the E2E wire protocol: the relay never sees plaintext
   // family messages. Dispatcher incidents are reported through POST /api/dispatcher/incidents/report.
 
-  const DISPATCHER_SESSION_COOKIE = 'sf_disp';
-  const DISPATCHER_SESSION_TTL_MS = 8 * 3600_000; // 8 hours
   const WITNESS_PHOTO_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
   const WITNESS_DESCRIPTION_MAX = 500;
   const CHAT_MESSAGE_MAX = 500;
 
-  // Dispatcher session signer: same pattern as the telemetry page but with its own key label,
-  // so a dispatcher cookie never collides with a telemetry one.
-  const dispatcherSessions = deps.dispatcherToken
-    ? new SessionSigner(`dispatcher:${deps.dispatcherToken}`, DISPATCHER_SESSION_TTL_MS)
-    : null;
-
-  function dispatcherSessionCookie(req: FastifyRequest): string | undefined {
-    const raw = req.headers.cookie;
-    if (typeof raw !== 'string') return undefined;
-    for (const part of raw.split(';')) {
-      const eq = part.indexOf('=');
-      if (eq > 0 && part.slice(0, eq).trim() === DISPATCHER_SESSION_COOKIE) return part.slice(eq + 1).trim();
-    }
-    return undefined;
-  }
-
-  /** Throws 404 when the dispatcher API is disabled, 401 when the session is missing or expired. */
-  async function requireDispatcher(req: FastifyRequest) {
-    if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
-    const key = clientKey(req);
-    const wait = failedLogins.blockedFor(key, now());
-    if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
-    if (!dispatcherSessions.verify(dispatcherSessionCookie(req), now())) {
-      failedLogins.fail(key, now());
-      throw new HttpError(401, 'unauthorized');
-    }
-    failedLogins.succeed(key);
-  }
+  const { requireDispatcher, audit, auditView } = registerDispatcherAccess(app, {
+    store,
+    now,
+    accounts: deps.dispatcherAccounts,
+    demoToken: deps.dispatcherToken,
+    gate: dispatcherGate,
+    requireAdmin,
+    clientKey,
+    dashboardHost: dispatcherHosts[0],
+    adminCsp: ADMIN_CSP,
+  });
 
   /** Dashboard → family notices through the bridge; never lets a hook failure fail the request. */
   const hooks = deps.dispatcherHooks;
@@ -1827,7 +1835,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   if (deps.dispatcherBridge !== undefined) {
-    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, bridge: deps.dispatcherBridge });
+    registerDispatcherBridgeRoutes(app, { store, requireDispatcher, audit, bridge: deps.dispatcherBridge });
   }
 
   const witnessPhotosDir =
@@ -1844,41 +1852,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Exposed for start-server.ts, which runs the purge loop.
   app.decorate('purgeWitnessReports', (before: number) => witnessPhotos.purge(store, before));
 
-  // --- Dispatcher auth ---
-
-  app.post<{ Body: { token?: unknown } }>(
-    '/api/dispatcher/login',
-    {
-      config: {
-        rateLimit: { max: 20, timeWindow: '1 minute', groupId: 'dispatcher-login', keyGenerator: (req: FastifyRequest) => clientKey(req) },
-      },
-    },
-    async (req, reply) => {
-      if (!deps.dispatcherToken || !dispatcherSessions) throw new HttpError(404, 'dispatcher_disabled');
-      const key = clientKey(req);
-      const wait = failedLogins.blockedFor(key, now());
-      if (wait > 0) throw new HttpError(429, 'too_many_attempts', { retryAfterSeconds: Math.ceil(wait / 1000) });
-      const given = typeof req.body?.token === 'string' ? req.body.token : '';
-      const ok = timingSafeEqual(sha256(given), sha256(deps.dispatcherToken));
-      if (!ok) {
-        failedLogins.fail(key, now());
-        throw new HttpError(401, 'unauthorized');
-      }
-      failedLogins.succeed(key);
-      reply.header(
-        'set-cookie',
-        `${DISPATCHER_SESSION_COOKIE}=${dispatcherSessions.issue(now())}; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=${DISPATCHER_SESSION_TTL_MS / 1000}` +
-          (visitorScheme(req.headers) === 'https' ? '; Secure' : ''),
-      );
-      return { ok: true };
-    },
-  );
-
-  app.post('/api/dispatcher/logout', async (req, reply) => {
-    reply.header('set-cookie', `${DISPATCHER_SESSION_COOKIE}=; Path=/api/dispatcher; HttpOnly; SameSite=Strict; Max-Age=0`);
-    return { ok: true };
-  });
-
   // --- SOS incident reporting (demo ingestion: the simulator or child app reports metadata here) ---
 
   app.post(
@@ -1891,7 +1864,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     async (req, reply) => {
       // 1.20.0: never public. Family SOS reaches the dashboard through the encrypted bridge; this
       // manual ingestion is for the logged-in dispatcher only.
-      await requireDispatcher(req);
+      const who = await requireDispatcher(req);
       const body = parse(
         z.object({
           familyId: z.string().min(1).max(64),
@@ -1917,6 +1890,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         createdAt: t,
         updatedAt: t,
       });
+      await audit(who, 'incident_created', id);
       return reply.status(201).send({ ok: true, incidentId: id });
     },
   );
@@ -1943,9 +1917,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id', async (req) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const incident = await store.getDispatcherIncident(req.params.id);
     if (!incident) throw new HttpError(404, 'incident_not_found');
+    await auditView(req, who, 'incident_viewed', incident.id);
     const [chat, reports] = await Promise.all([
       store.listDispatcherChat(incident.id),
       store.listWitnessReports(incident.id),
@@ -1984,12 +1959,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- Dispatcher: resolve incident ---
 
   app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req, reply) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const incident = await store.getDispatcherIncident(req.params.id);
     if (!incident) throw new HttpError(404, 'incident_not_found');
     const wasActive = incident.status === 'active';
     await store.updateDispatcherIncident(incident.id, { status: 'resolved', updatedAt: now() });
-    if (wasActive) notifyFamily((h) => h.resolvedByDispatcher(incident));
+    if (wasActive) {
+      await audit(who, 'incident_resolved', incident.id);
+      notifyFamily((h) => h.resolvedByDispatcher(incident));
+    }
     return reply.send({ ok: true });
   });
 
@@ -2005,7 +1983,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
     async (req, reply) => {
       // 1.20.0: the public witness page exists only while the dispatcher demo is on.
-      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      if (!dispatcherOn) throw new HttpError(404, 'dispatcher_disabled');
       if (!req.isMultipart()) throw new HttpError(400, 'not_multipart');
       // Before the body is read; save() checks again with the real size.
       await witnessPhotos.assertRoom().catch(insufficientStorage);
@@ -2081,9 +2059,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Two paths, one handler: the session cookie is scoped to Path=/api/dispatcher, so the dashboard's
   // <img> tags use the /api/dispatcher/… one (the old path only works with an explicit Cookie header).
   const witnessPhoto = async (req: FastifyRequest<{ Params: { reportId: string } }>, reply: FastifyReply) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const report = await store.getWitnessReport(req.params.reportId);
     if (!report) throw new HttpError(404, 'report_not_found');
+    await auditView(req, who, 'photo_viewed', report.id);
     const { createReadStream } = await import('node:fs');
     const { stat } = await import('node:fs/promises');
     try {
@@ -2105,13 +2084,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string }; Body: { message?: unknown; senderName?: unknown } }>(
     '/api/dispatcher/incidents/:id/chat',
     async (req, reply) => {
-      await requireDispatcher(req);
+      const who = await requireDispatcher(req);
       const incident = await store.getDispatcherIncident(req.params.id);
       if (!incident) throw new HttpError(404, 'incident_not_found');
+      // The sender is the signed-in organization, never a name from the request (1.22.0).
+      const senderName = who.organization;
       const body = parse(
         z.object({
           message: z.string().min(1).max(CHAT_MESSAGE_MAX),
-          senderName: z.string().min(1).max(64).default('Diszpécser'),
           // Set = a reply to one witness: it lands in that witness's thread and never reaches the
           // family. Unset = a message to the family, which no witness can read.
           reportId: z.string().min(1).max(64).optional(),
@@ -2129,12 +2109,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         incidentId: incident.id,
         reportId: body.reportId ?? null,
         senderType: 'dispatcher',
-        senderName: body.senderName,
+        senderName,
         message: body.message,
         createdAt: at,
       });
+      await audit(who, 'chat_sent', incident.id);
       if (!body.reportId) {
-        notifyFamily((h) => h.dispatcherChat(incident, { id, senderName: body.senderName, message: body.message, atMillis: at }));
+        notifyFamily((h) => h.dispatcherChat(incident, { id, senderName, message: body.message, atMillis: at }));
       }
       return reply.status(201).send({ ok: true, messageId: id });
     },
@@ -2143,9 +2124,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- Chat: dispatcher lists incident thread ---
 
   app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/chat', async (req) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const incident = await store.getDispatcherIncident(req.params.id);
     if (!incident) throw new HttpError(404, 'incident_not_found');
+    await auditView(req, who, 'incident_viewed', incident.id);
     const rows = await store.listDispatcherChat(incident.id);
     return {
       messages: rows.map((c) => ({
@@ -2169,7 +2151,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req, reply) => {
-      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      if (!dispatcherOn) throw new HttpError(404, 'dispatcher_disabled');
       const report = await store.getWitnessReport(req.params.reportId);
       if (!report) throw new HttpError(404, 'report_not_found');
       const body = parse(
@@ -2204,7 +2186,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     async (req) => {
-      if (!deps.dispatcherToken) throw new HttpError(404, 'dispatcher_disabled');
+      if (!dispatcherOn) throw new HttpError(404, 'dispatcher_disabled');
       const report = await store.getWitnessReport(req.params.reportId);
       if (!report) throw new HttpError(404, 'report_not_found');
       const rows = await store.listWitnessChat(report.id);
@@ -2226,7 +2208,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- Demo incident generator ---
 
   app.post('/api/dispatcher/demo-incident', async (req, reply) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const demo = createDemoIncident();
     const t = now();
     await store.insertDispatcherIncident({
@@ -2241,6 +2223,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       createdAt: t,
       updatedAt: t,
     });
+    await audit(who, 'incident_created', demo.id);
     return reply.status(201).send({ ok: true, incident: demo });
   });
 

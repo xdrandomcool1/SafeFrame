@@ -222,6 +222,43 @@ export interface DispatcherBridgeFamilyRow {
   state: DispatcherBridgeFamilyState;
 }
 
+// --- Dispatcher access (relay 1.22.0, docs/DISPATCHER_ACCESS.md) ---
+
+/** One person of one organization. Without a password hash the account is still being set up. */
+export interface DispatcherAccountRow {
+  id: string;
+  organization: string;
+  name: string;
+  /** Lower case, unique. */
+  email: string;
+  passwordHash: string | null;
+  sealedTotpSecret: string;
+  /** The newest TOTP time step that was accepted; a code never works twice. */
+  totpLastStep: number;
+  /** SHA-256 of the one-time setup token; null once used. */
+  setupHash: string | null;
+  setupExpiresAt: number | null;
+  createdAt: number;
+  lastLoginAt: number | null;
+}
+
+export interface DispatcherSessionRow {
+  tokenHash: string;
+  accountId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface DispatcherAuditRow {
+  seq: number;
+  at: number;
+  accountId: string | null;
+  actor: string;
+  organization: string;
+  action: string;
+  target: string | null;
+}
+
 export interface Store {
   getDevice(id: string): Promise<DeviceRow | null>;
   insertDevice(row: DeviceRow): Promise<void>;
@@ -338,4 +375,28 @@ export interface Store {
   /** Every bridged family, oldest join first. */
   listDispatcherBridgeFamilies(): Promise<DispatcherBridgeFamilyRow[]>;
   updateDispatcherBridgeFamily(familyId: string, patch: Partial<Omit<DispatcherBridgeFamilyRow, 'familyId'>>): Promise<void>;
+
+  // --- Dispatcher access (relay 1.22.0) ---
+
+  /** False when the e-mail address already has an account. */
+  insertDispatcherAccount(row: DispatcherAccountRow): Promise<boolean>;
+  getDispatcherAccount(id: string): Promise<DispatcherAccountRow | null>;
+  getDispatcherAccountByEmail(email: string): Promise<DispatcherAccountRow | null>;
+  getDispatcherAccountBySetupHash(setupHash: string): Promise<DispatcherAccountRow | null>;
+  /** Oldest first. */
+  listDispatcherAccounts(): Promise<DispatcherAccountRow[]>;
+  updateDispatcherAccount(id: string, patch: Partial<Omit<DispatcherAccountRow, 'id'>>): Promise<void>;
+  /** Deletes the account and its sessions; the audit log stays. */
+  deleteDispatcherAccount(id: string): Promise<void>;
+  /** Atomically moves the last accepted TOTP step forward; false = this step (or a later one) was already used. */
+  useDispatcherTotpStep(id: string, step: number): Promise<boolean>;
+  insertDispatcherSession(row: DispatcherSessionRow): Promise<void>;
+  getDispatcherSession(tokenHash: string): Promise<DispatcherSessionRow | null>;
+  deleteDispatcherSession(tokenHash: string): Promise<void>;
+  deleteDispatcherSessionsOf(accountId: string): Promise<void>;
+  insertDispatcherAudit(row: Omit<DispatcherAuditRow, 'seq'>): Promise<void>;
+  /** Newest first; `before` = only rows with a smaller `seq`. */
+  listDispatcherAudit(limit: number, before?: number): Promise<DispatcherAuditRow[]>;
+  /** Drops sessions expired at `now` and audit rows older than `auditBefore`. */
+  purgeDispatcherAccess(now: number, auditBefore: number): Promise<{ sessions: number; audit: number }>;
 }

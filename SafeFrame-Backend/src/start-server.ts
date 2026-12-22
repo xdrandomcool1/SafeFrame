@@ -7,7 +7,9 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StoreDispatcherPort } from './dispatcher/store-port.js';
-import { createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
+import { bridgeConfigFromEnv, createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
+import { AtRestSealer, assertBridgeSecret } from './dispatcher/bridge/identity.js';
+import { DISPATCHER_AUDIT_RETENTION_MS, DispatcherAccounts } from './dispatcher/accounts.js';
 import type { BridgeLogger } from './dispatcher/bridge/bridge.js';
 import { loadDemoSeed } from './dispatcher/demo-seed-loader.js';
 import { remoteConfigFrom } from './releases/remote-config.js';
@@ -56,9 +58,22 @@ const bridgeLog: BridgeLogger = {
   info: (o, m) => logSink.log?.info(o, m),
   warn: (o, m) => logSink.log?.warn(o, m),
 };
-const dispatcherPort = cfg.dispatcherToken ? new StoreDispatcherPort({ store, log: bridgeLog }) : undefined;
+// 1.22.0 (docs/DISPATCHER_ACCESS.md): the shared token works only in the local demo, which keeps
+// everything in memory. Everywhere else the dashboard needs a named account.
+const demoMode = /^(true|1)$/i.test(process.env.SF_DEMO_MODE ?? '');
+const dispatcherToken = demoMode && !cfg.databaseUrl ? cfg.dispatcherToken : undefined;
+if (cfg.dispatcherToken && !dispatcherToken) {
+  console.warn('SF_DISPATCHER_TOKEN is ignored: the dispatcher dashboard uses named accounts (docs/DISPATCHER_ACCESS.md)');
+}
+const bridgeConfig = bridgeConfigFromEnv();
+let dispatcherAccounts: DispatcherAccounts | undefined;
+if (bridgeConfig.enabled && !dispatcherToken) {
+  assertBridgeSecret(bridgeConfig.secret);
+  dispatcherAccounts = new DispatcherAccounts({ store, sealer: new AtRestSealer(bridgeConfig.secret) });
+}
+const dispatcherPort = dispatcherAccounts || dispatcherToken ? new StoreDispatcherPort({ store, log: bridgeLog }) : undefined;
 const dispatcherBridge = dispatcherPort
-  ? await createDispatcherBridge({ store, port: dispatcherPort, log: bridgeLog })
+  ? await createDispatcherBridge({ store, port: dispatcherPort, config: bridgeConfig, log: bridgeLog })
   : null;
 
 const app = await buildApp({
@@ -75,8 +90,10 @@ const app = await buildApp({
   // Relay 1.12.0: the hostnames that show the telemetry page, and the password it asks for.
   telemetryHosts: cfg.telemetryHosts,
   telemetryPassword: cfg.telemetryPassword,
-  // Dispatcher demo: the token that unlocks /api/dispatcher/*.
-  dispatcherToken: cfg.dispatcherToken,
+  dispatcherAccounts,
+  dispatcherToken,
+  dispatcherHosts: cfg.dispatcherHosts,
+  approvedDispatcherDeviceId: () => dispatcherBridge?.identity.deviceId,
   dispatcherHooks: dispatcherPort,
   // 1.20.0: a writable volume on the server (docker-compose.yml); default data/witness-photos.
   witnessPhotosDir: process.env.SF_WITNESS_PHOTOS_DIR || undefined,
@@ -117,6 +134,15 @@ const purgeWitness = () => {
     (e: Error) => app.log.error({ err: e.message }, 'witness report purge failed'),
   );
 };
+// Runs with the dispatcher off too, like the witness purge.
+const purgeDispatcherAccess = () => {
+  const t = Date.now();
+  store.purgeDispatcherAccess(t, t - DISPATCHER_AUDIT_RETENTION_MS).catch((e: Error) =>
+    app.log.error({ err: e.message }, 'dispatcher access purge failed'),
+  );
+};
+const accessPurge = setInterval(purgeDispatcherAccess, WITNESS_PURGE_INTERVAL_MS);
+purgeDispatcherAccess();
 const witnessPurge = setInterval(purgeWitness, WITNESS_PURGE_INTERVAL_MS);
 purgeWitness();
 
@@ -128,6 +154,7 @@ async function shutdown() {
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   clearInterval(purge);
   clearInterval(witnessPurge);
+  clearInterval(accessPurge);
   if (maintenance) clearInterval(maintenance);
   await dispatcherBridge?.stop();
   await app.close();
@@ -140,7 +167,7 @@ process.on('SIGINT', shutdown);
 
 // SF_DEMO_MODE=true: the dashboard starts with the incidents of data/demo-seed.json
 // (scripts/demo-seed.ts writes it). Idempotent, so a restart adds nothing twice.
-if (/^(true|1)$/i.test(process.env.SF_DEMO_MODE ?? '')) {
+if (demoMode) {
   const seedFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'demo-seed.json');
   if (existsSync(seedFile)) {
     try {

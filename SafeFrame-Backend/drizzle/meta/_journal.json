@@ -36,6 +36,13 @@
       "when": 1796500000000,
       "tag": "0005_dispatcher_bridge",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0006_dispatcher_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -121,7 +121,7 @@ button { font-family: inherit; }
 
 .field { margin-bottom: 16px; }
 .field label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
-input[type='password'], input[type='text'] {
+input[type='password'], input[type='text'], input[type='email'] {
   width: 100%;
   min-height: 46px;
   padding: 10px 14px;
@@ -172,6 +172,14 @@ input:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color
 .login-card .fineprint { margin-top: 22px; font-size: 12.5px; color: var(--text-3); border-top: 1px solid var(--hair); padding-top: 16px; }
 .login-card .fineprint b { color: var(--warn); }
 
+.login-card .fineprint span { display: block; margin-bottom: 10px; }
+.setup-who { margin-bottom: 18px; }
+.setup-who b { display: block; font-size: 17px; }
+.setup-who span { color: var(--text-2); font-size: 14px; }
+.setup-step { margin: 18px 0 12px; font-size: 14.5px; font-weight: 600; }
+.setup-secret { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.setup-secret code { display: block; margin-top: 4px; color: var(--text); font-size: 14px; letter-spacing: 0.06em; overflow-wrap: anywhere; user-select: all; }
+
 /* ---------- app frame ---------- */
 
 .app { display: flex; flex-direction: column; height: 100dvh; }
@@ -202,6 +210,8 @@ input:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color
 .dot--err { background: var(--sos); }
 .dot--wait { background: var(--warn); }
 .clock { font-variant-numeric: tabular-nums; color: var(--text); margin-left: 8px; }
+.topbar__who { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); }
+.topbar__who:empty { display: none; }
 .topbar__actions { display: flex; gap: 10px; }
 
 .layout { flex: 1 1 auto; display: flex; min-height: 0; }
@@ -625,6 +635,7 @@ input:focus { outline: 2px solid var(--terra); outline-offset: 1px; border-color
 .qr { background: #fff; border-radius: 16px; padding: 4px; }
 .qr svg { display: block; width: 100%; height: auto; }
 .qr--invite { width: min(300px, 100%); margin: 0 auto 14px; }
+.qr--setup { width: min(220px, 100%); margin: 0 auto; }
 .qr-row { display: flex; gap: 28px; align-items: center; margin-top: 16px; }
 .qr-row .qr { flex: 0 0 min(360px, 48%); }
 .qr-row__text { font-size: 14.5px; color: var(--text-2); }
