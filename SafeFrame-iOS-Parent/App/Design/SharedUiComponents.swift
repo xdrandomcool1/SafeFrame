@@ -121,12 +121,13 @@ struct SfCapsuleStyle: ButtonStyle {
                     .foregroundStyle(enabled ? SfPalette.onTerra : ink.muted)
                     .background {
                         if enabled {
-                            Capsule().fill(tint)
+                            // The shadow belongs to the fill: a shadow on the finished view would need
+                            // an extra offscreen pass per frame.
+                            Capsule().fill(tint.shadow(.drop(color: SfPalette.glow.opacity(ink.isPaper ? 0.30 : 0.42), radius: 16, y: 7)))
                                 .overlay {
                                     Capsule().strokeBorder(LinearGradient(colors: [Color(hex: 0xFFE2B8, alpha: 0.55), .clear],
                                                                           startPoint: .top, endPoint: .center), lineWidth: 1)
                                 }
-                                .shadow(color: SfPalette.glow.opacity(ink.isPaper ? 0.30 : 0.42), radius: 16, y: 7)
                         } else {
                             Capsule().fill(ink.primary.opacity(0.10))
                         }
@@ -274,6 +275,11 @@ struct TimeRing<Content: View>: View {
                     .padding(inset)
             }
             .rotationEffect(.degrees(-90))
+            // One texture, with room for the glow: the blur is computed once, not on every frame
+            // the card moves.
+            .padding(line * 3)
+            .drawingGroup()
+            .padding(-line * 3)
             content
         }
         .frame(width: size, height: size)
@@ -416,8 +422,8 @@ struct SfTile<Label: View>: View {
             .padding(.horizontal, 6)
             .background {
                 if active {
-                    shape.fill(LinearGradient(colors: [SfPalette.terraButton, Color(hex: 0x934731)], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: SfPalette.glow.opacity(0.35), radius: 12, y: 5)
+                    shape.fill(LinearGradient(colors: [SfPalette.terraButton, Color(hex: 0x934731)], startPoint: .top, endPoint: .bottom)
+                        .shadow(.drop(color: SfPalette.glow.opacity(0.35), radius: 12, y: 5)))
                 } else {
                     shape.fill(ink.primary.opacity(0.08))
                 }

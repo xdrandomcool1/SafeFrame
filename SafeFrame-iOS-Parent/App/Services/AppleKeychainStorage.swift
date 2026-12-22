@@ -18,13 +18,17 @@ enum Keychain {
 
     private static let service = "com.childsafety.parent"
 
-    static func data(_ account: Account) -> Data? {
+    static func data(_ account: Account) -> Data? { read(account).data }
+
+    /// [definitive] is false when the Keychain could not answer (the phone was not unlocked since the
+    /// restart): "nothing there" must not be remembered then.
+    static func read(_ account: Account) -> (data: Data?, definitive: Bool) {
         var query = base(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess else { return nil }
-        return out as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        return (status == errSecSuccess ? out as? Data : nil, status == errSecSuccess || status == errSecItemNotFound)
     }
 
     static func get<T: Decodable>(_ type: T.Type, _ account: Account) -> T? {

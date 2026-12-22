@@ -6,14 +6,13 @@ import simd
 // Draws the aura (AuraLight.swift): the website's fragment shader (web/static/aura.js) on a
 // CAMetalLayer. The shader is compiled on the phone at first use, so no build (Xcode, CI, xtool) needs
 // the Metal toolchain. A frame is drawn only when something changed: the arrival (1.5 s), one wave
-// (1.3 s), the scroll position. At rest nothing runs.
+// (1.3 s), a new size. At rest and while scrolling nothing runs: the layer keeps its last picture.
 
 struct AuraLook: Equatable {
     var mood: AuraMood
     var reach: CGFloat
     var radius: CGFloat
     var spread: CGFloat
-    var drift: CGFloat
 }
 
 struct AuraSurface: UIViewRepresentable {
@@ -40,6 +39,8 @@ final class AuraMetalView: UIView {
     private var pulse: Double?
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
+    /// The layer holds a picture of the current look and size.
+    private var drawn = false
 
     init(look: AuraLook, wave: Int, still: Bool) {
         self.look = look
@@ -79,7 +80,9 @@ final class AuraMetalView: UIView {
         guard let layer = layer as? CAMetalLayer else { return }
         layer.contentsScale = Self.pixels
         let size = CGSize(width: max(bounds.width * Self.pixels, 1).rounded(), height: max(bounds.height * Self.pixels, 1).rounded())
-        if layer.drawableSize != size { layer.drawableSize = size }
+        // Layout also runs without a new size (every pass around it): only a new size needs a new picture.
+        guard layer.drawableSize != size || !drawn else { return }
+        layer.drawableSize = size
         wake()
     }
 
@@ -127,13 +130,14 @@ final class AuraMetalView: UIView {
         var u = AuraUniforms(core: look.mood.core.simd, glow: look.mood.glow.simd, far: look.mood.far.simd,
                              size: SIMD2(Float(bounds.width), Float(bounds.height)), scale: Float(Self.pixels),
                              reach: Float(look.reach), radius: Float(look.radius), spread: Float(look.spread),
-                             flow: Float(1.9 + 1.3 * t + Double(look.drift)), power: Float(t), pulse: Float(pulse ?? 1))
+                             flow: Float(1.9 + 1.3 * t), power: Float(t), pulse: Float(pulse ?? 1))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&u, length: MemoryLayout<AuraUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
+        drawn = true
     }
 }
 

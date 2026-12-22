@@ -5,8 +5,9 @@ import SwiftUI
 // Rules, the same as on the site (docs/DESIGN_SYSTEM.md "The aura in the iPhone app"):
 //  - one light per page, on the one thing the page is about at that moment;
 //  - its colour means something (`AuraMood`), it is never decoration on a second card;
-//  - nothing loops: it comes up once, drifts only with the scroll position, sends one wave when
-//    something was sent, and rests. Reduce Motion and Low Power Mode show it still.
+//  - nothing loops: it comes up once, sends one wave when something was sent, and rests. Scrolling
+//    only moves the finished picture (4.2.2: redrawing it with the scroll position made the page
+//    stutter on a real iPhone). Reduce Motion and Low Power Mode show it still.
 
 /// What the light says. The colours are the site's (`LIGHT` in web/static/aura.js).
 enum AuraMood: Equatable {
@@ -83,8 +84,6 @@ struct AuraLight: View {
     var spread: CGFloat = 74
     var wave = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
-    /// The card's place in its scroll view moves the folds of the light: scrolling back plays it backwards.
-    @State private var scrolled: CGFloat = 0
 
     private var reach: CGFloat { spread * 2.7 }
 
@@ -92,10 +91,8 @@ struct AuraLight: View {
         let still = reduce || MotionPolicy.shared.lowPower
         Group {
             if AuraRenderer.shared != nil {
-                AuraSurface(look: AuraLook(mood: mood, reach: reach, radius: radius, spread: spread,
-                                           drift: still ? 0 : -scrolled * 0.0035), wave: wave, still: still)
+                AuraSurface(look: AuraLook(mood: mood, reach: reach, radius: radius, spread: spread), wave: wave, still: still)
                     .padding(-reach)
-                    .onGeometryChange(for: CGFloat.self) { ($0.frame(in: .scrollView(axis: .vertical)).minY / 2).rounded() * 2 } action: { scrolled = $0 }
             } else {
                 fallback
             }

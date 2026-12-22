@@ -1,5 +1,6 @@
 import Foundation
 import LocalAuthentication
+import os
 import SafeFrameParentKit
 
 /// The family PIN on this iPhone. Only the PBKDF2 record is kept (Keychain); the child's Android
@@ -51,7 +52,23 @@ enum PinVault {
 
     // MARK: Face ID
 
+    /// Asked once per visit (`forgetBiometry` when the app becomes active): the answer comes from
+    /// another process, and Beállítások shows it on every redraw.
     static var biometryName: String? {
+        biometry.withLock { cached in
+            if let cached { return cached.name }
+            let name = askBiometryName()
+            cached = Biometry(name: name)
+            return name
+        }
+    }
+
+    static func forgetBiometry() { biometry.withLock { $0 = nil } }
+
+    private struct Biometry { let name: String? }
+    private static let biometry = OSAllocatedUnfairLock<Biometry?>(initialState: nil)
+
+    private static func askBiometryName() -> String? {
         let ctx = LAContext()
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
         switch ctx.biometryType {

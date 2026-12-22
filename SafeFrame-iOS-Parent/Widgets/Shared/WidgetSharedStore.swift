@@ -12,7 +12,8 @@ enum WidgetSharedStore {
     private static let snapshotName = "widget_snapshot.json"
     private static let pendingName = "widget_pending_actions.json"
 
-    static var container: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) }
+    /// Fixed for the life of the process, so asked once.
+    static let container: URL? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
     static var isAvailable: Bool { container != nil }
 
     // MARK: Snapshot (app writes, extension reads)

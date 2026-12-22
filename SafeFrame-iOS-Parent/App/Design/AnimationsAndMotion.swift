@@ -51,13 +51,13 @@ private struct Reveal: ViewModifier {
 
     func body(content: Content) -> some View {
         let still = reduce || MotionPolicy.shared.lowPower
-        // 2.0: the card also comes into focus (a short blur) and grows the last 2 %, so the page
-        // assembles itself instead of merely fading in. One shot, ~0.9 s, nothing repeats.
+        // 2.0: the card also grows the last 2 %, so the page assembles itself instead of merely
+        // fading in. One shot, ~0.9 s, nothing repeats. 4.2.2: no blur, it re-filtered whole cards
+        // on every frame of the first second.
         content
             .opacity(still || shown ? 1 : 0)
             .offset(y: still || shown ? 0 : 22)
             .scaleEffect(still || shown ? 1 : 0.975, anchor: .top)
-            .blur(radius: still || shown ? 0 : 6)
             .onAppear {
                 guard !still, !shown else { return }
                 withAnimation(SfEase.outExpo(0.9).delay(Double(min(index, 8)) * 0.075)) { shown = true }
