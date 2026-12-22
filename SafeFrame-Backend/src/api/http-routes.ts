@@ -8,7 +8,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
 import { z } from 'zod';
-import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest } from './signature-crypto.js';
+import { b64u, canonicalRequest, deviceIdFor, sha256, verifyRequest, type Envelope } from './signature-crypto.js';
 import { downloadCounterIn } from '../releases/public-apk-downloads.js';
 import type { GoogleVerifier } from './google-signin-verify.js';
 import { describeReleases, publishRelease, PublishError, type Channel } from '../releases/admin-release-publisher.js';
@@ -31,10 +31,15 @@ import type { DispatcherDashboardHooks } from '../dispatcher/store-port.js';
 import type { DispatcherBridge } from '../dispatcher/bridge/bridge.js';
 import { registerDispatcherBridgeRoutes } from './dispatcher-bridge-routes.js';
 import { registerDispatcherAccess } from './dispatcher-access-routes.js';
+import { registerDispatcherCaseRoutes } from './dispatcher-case-routes.js';
+import { CLOSE_NOTE_MAX } from '../dispatcher/case-wire.js';
+import type { DispatcherCases } from '../dispatcher/cases.js';
+import { cleanText } from '../dispatcher/bridge/wire.js';
+import { DISPATCHER_CLOSE_REASONS, type DispatcherIncidentRow } from '../database/store-interface.js';
 import type { DispatcherAccounts } from '../dispatcher/accounts.js';
 import { HttpError, parse } from './http-error.js';
 
-export const VERSION = '1.22.0';
+export const VERSION = '1.23.0';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,
@@ -146,7 +151,7 @@ export function requestIdFrom(header: unknown): string {
  * them); scripts get no 'unsafe-inline' at all. connect-src 'self' is the fetch/XHR upload.
  */
 const ADMIN_CSP =
-  "default-src 'none'; script-src 'sha256-RwjaJFarL438jVL02DG3E6q0o04d+8Ejcb4Af5m5d2Q='; " +
+  "default-src 'none'; script-src 'sha256-zcqZ1o+vNef0G+dHyHo9GHVvewz9nZLqh5TVIMqmB3o='; " +
   "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -237,6 +242,8 @@ export interface AppDeps {
    * `dispatcherToken` the dispatcher API is off (404).
    */
   dispatcherAccounts?: DispatcherAccounts;
+  /** 1.23.0: cases opened by the child's phone (PAIRING_PROTOCOL.md §12); absent = 404 dispatcher_disabled. */
+  dispatcherCases?: DispatcherCases;
   /** 1.22.0: the only hostnames the dashboard answers on through Cloudflare; empty = every one. */
   dispatcherHosts?: string[];
   /**
@@ -1542,13 +1549,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Params: { id: string } }>('/families/:id', async (req) => {
     const device = await auth(req);
     const { members } = await requireMember(req.params.id, device.id);
+    const cases = deps.dispatcherCases;
     const rows = await Promise.all(
       members.map(async (m) => {
         const d = await store.getDevice(m.deviceId);
         return { deviceId: m.deviceId, role: m.role, x25519Public: d?.x25519Public, ed25519Public: d?.ed25519Public };
       }),
     );
-    return { familyId: req.params.id, members: rows };
+    return {
+      familyId: req.params.id,
+      members: rows,
+      // 1.23.0 (§12): the switch of this child, and which dispatcher this relay talks to.
+      dispatcher: { available: !!cases, sharing: !!cases && (await store.dispatcherSharing(req.params.id)), ...(cases ? cases.publicInfo : {}) },
+    };
   });
 
   app.delete<{ Params: { id: string; deviceId: string } }>('/families/:id/members/:deviceId', async (req, reply) => {
@@ -1580,6 +1593,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!approved) throw new HttpError(404, 'dispatcher_disabled');
     if (body.deviceId !== approved) throw new HttpError(403, 'dispatcher_not_approved');
     if (members.some((m) => m.role === 'DISPATCHER')) throw new HttpError(409, 'dispatcher_exists');
+    // 1.23.0: with the §12 switch on, nobody needs the family key any more.
+    if (await store.dispatcherSharing(req.params.id)) throw new HttpError(409, 'dispatcher_exists');
     const target = await store.getDevice(body.deviceId);
     if (!target) throw new HttpError(404, 'unknown_device');
     // 1.20.0: the dispatcher starts at the family's current cursor (like confirm/restore), so the
@@ -1599,9 +1614,63 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
+  /** §4: the envelope belongs to this family and this device, and its clock is plausible. */
+  function checkEnvelope(env: Envelope, familyId: string, deviceId: string) {
+    if (env.familyId !== familyId || env.sender !== deviceId) throw new HttpError(400, 'envelope_mismatch');
+    // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
+    if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
+    // 1.19.2: too far in the past is refused too (a clock stuck in 1970, an ancient replay). The
+    // bound equals messageTtlMs: an envelope is sealed when the phone queues it, so one that was
+    // offline sends an old ts on purpose — anything younger than the relay's own mailbox
+    // retention must still be accepted.
+    if (env.ts < now() - LIMITS.envelopePastMs) throw new HttpError(400, 'envelope_too_old');
+  }
+
+  /** Stores the envelope for the family and pushes everyone but the sender. Null = already stored. */
+  async function deliver(familyId: string, senderId: string, env: Envelope): Promise<number | null> {
+    const members = await store.members(familyId);
+    if (members.length === 0) return null; // the family is gone; only the dispatcher can get here
+    const envelopeJson = JSON.stringify(env);
+    const cursor = await store.insertMessage({
+      id: env.id,
+      familyId,
+      sender: senderId,
+      envelope: envelopeJson,
+      expiresAt: now() + LIMITS.messageTtlMs,
+    });
+    if (cursor == null) return null;
+    relayed.inc();
+    // Push after answering: a slow or failing FCM call must not hold up the sender's sync round.
+    const payload = pushPayloadFor(familyId, cursor, envelopeJson);
+    void Promise.all(
+      members.filter((m) => m.deviceId !== senderId).map(async (m) => {
+        const target = await store.getDevice(m.deviceId);
+        if (!target) return;
+        const result = await push.send(target, payload);
+        pushes.inc({ platform: target.platform, result });
+        if (result === 'invalid_token') await store.setPushToken(target.id, null);
+      }),
+    ).catch((e: Error) => app.log.error({ err: e.message }, 'push failed'));
+    return cursor;
+  }
+
+  registerDispatcherCaseRoutes(app, {
+    store,
+    cases: deps.dispatcherCases,
+    auth,
+    requireMember,
+    envelopeSchema,
+    checkEnvelope,
+    deliver,
+    async removeInvitedDispatcher(familyId, deviceId) {
+      await store.removeMember(familyId, deviceId);
+      await deps.dispatcherBridge?.removeFamily(familyId); // deletes its copy of the family key
+    },
+  });
+
   app.post<{ Params: { id: string } }>('/families/:id/messages', async (req, reply) => {
     const device = await auth(req);
-    const { members } = await requireMember(req.params.id, device.id);
+    await requireMember(req.params.id, device.id);
     // 1.19.2: the cap is measured on the raw request body in bytes, not on the re-serialized
     // JSON — stringify normalizes (whitespace, escapes, key order), so an over-cap body could
     // shrink under the limit. Checked before the schema parse so an over-cap body always gets
@@ -1615,14 +1684,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
     }
     const env = parse(envelopeSchema, req.body);
-    if (env.familyId !== req.params.id || env.sender !== device.id) throw new HttpError(400, 'envelope_mismatch');
-    // 1.7.0: a timestamp a day ahead is a broken clock; it would also outlive the 7-day mailbox logic.
-    if (env.ts > now() + LIMITS.envelopeFutureMs) throw new HttpError(400, 'envelope_from_future');
-    // 1.19.2: too far in the past is refused too (a clock stuck in 1970, an ancient replay). The
-    // bound equals messageTtlMs: an envelope is sealed when the phone queues it, so one that was
-    // offline sends an old ts on purpose — anything younger than the relay's own mailbox
-    // retention must still be accepted.
-    if (env.ts < now() - LIMITS.envelopePastMs) throw new HttpError(400, 'envelope_too_old');
+    checkEnvelope(env, req.params.id, device.id);
     const envelopeJson = JSON.stringify(env);
     // 1.19.2: bytes, not characters — the cap is a byte budget (the body limit counts bytes too).
     // Secondary check after schema parse; the authoritative raw-body check is above (pre-parse).
@@ -1634,28 +1696,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       throw new HttpError(413, 'too_large', { limit: LIMITS.envelopeBytes });
     }
 
-    const cursor = await store.insertMessage({
-      id: env.id,
-      familyId: env.familyId,
-      sender: device.id,
-      envelope: envelopeJson,
-      expiresAt: now() + LIMITS.messageTtlMs,
-    });
+    const cursor = await deliver(env.familyId, device.id, env);
     if (cursor == null) return reply.status(200).send({ duplicate: true });
-    relayed.inc();
-
-    // Push after answering: a slow or failing FCM call must not hold up the sender's sync round.
-    const payload = pushPayloadFor(env.familyId, cursor, envelopeJson);
-    const recipients = members.filter((m) => m.deviceId !== device.id);
-    void Promise.all(
-      recipients.map(async (m) => {
-        const target = await store.getDevice(m.deviceId);
-        if (!target) return;
-        const result = await push.send(target, payload);
-        pushes.inc({ platform: target.platform, result });
-        if (result === 'invalid_token') await store.setPushToken(target.id, null);
-      }),
-    ).catch((e: Error) => app.log.error({ err: e.message }, 'push failed'));
     return reply.status(201).send({ cursor });
   });
 
@@ -1834,6 +1876,45 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   }
 
+  /**
+   * 1.23.0: a new case is open to every organization; once one takes it, only that one sees it.
+   * `act` (answering, closing) needs the case to be taken by the caller's organization.
+   */
+  async function incidentFor(req: FastifyRequest, id: string, mode: 'view' | 'act') {
+    const who = await requireDispatcher(req);
+    const incident = await store.getDispatcherIncident(id);
+    if (!incident) throw new HttpError(404, 'incident_not_found');
+    if (incident.organization !== null && incident.organization !== who.organization) {
+      throw new HttpError(403, 'case_taken', { organization: incident.organization });
+    }
+    if (mode === 'act') {
+      if (incident.status !== 'active') throw new HttpError(409, 'case_closed');
+      if (incident.organization === null) throw new HttpError(409, 'case_not_taken');
+    }
+    return { who, incident };
+  }
+  const isCase = (i: DispatcherIncidentRow) => i.createdBy !== null;
+  const incidentView = (r: DispatcherIncidentRow) => ({
+    id: r.id,
+    familyId: r.familyId,
+    childName: r.childName,
+    lat: r.lat,
+    lon: r.lon,
+    accuracy: r.accuracy,
+    locatedAt: r.locatedAt,
+    timestamp: r.createdAt,
+    status: r.status,
+    severity: r.severity,
+    organization: r.organization,
+    takenAt: r.takenAt,
+    closeReason: r.closeReason,
+    closeNote: r.closeNote,
+    closedAt: r.status === 'resolved' ? r.updatedAt : null,
+    familyEndedAt: r.familyEndedAt,
+    // False once the parent withdrew the consent: nobody at the family can be written to.
+    familyReachable: !isCase(r) || r.sealedCaseKey !== null,
+  });
+
   if (deps.dispatcherBridge !== undefined) {
     registerDispatcherBridgeRoutes(app, { store, requireDispatcher, audit, bridge: deps.dispatcherBridge });
   }
@@ -1898,45 +1979,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- Dispatcher: list incidents ---
 
   app.get<{ Querystring: { status?: string } }>('/api/dispatcher/incidents', async (req) => {
-    await requireDispatcher(req);
+    const who = await requireDispatcher(req);
     const q = parse(z.object({ status: z.enum(['active', 'resolved']).optional() }), req.query);
     const rows = await store.listDispatcherIncidents(q.status as DispatcherIncidentStatus | undefined);
     return {
-      incidents: rows.map((r) => ({
-        id: r.id,
-        familyId: r.familyId,
-        childName: r.childName,
-        lat: r.lat,
-        lon: r.lon,
-        accuracy: r.accuracy,
-        timestamp: r.createdAt,
-        status: r.status,
-        severity: r.severity,
-      })),
+      incidents: rows.flatMap((r): object[] => {
+        if (r.organization === null || r.organization === who.organization) return [incidentView(r)];
+        // Another organization's open case: only that it exists and who handles it.
+        return r.status === 'active'
+          ? [{ id: r.id, status: r.status, timestamp: r.createdAt, organization: r.organization, restricted: true }]
+          : [];
+      }),
     };
   });
 
   app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id', async (req) => {
-    const who = await requireDispatcher(req);
-    const incident = await store.getDispatcherIncident(req.params.id);
-    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const { who, incident } = await incidentFor(req, req.params.id, 'view');
     await auditView(req, who, 'incident_viewed', incident.id);
     const [chat, reports] = await Promise.all([
       store.listDispatcherChat(incident.id),
       store.listWitnessReports(incident.id),
     ]);
     return {
-      incident: {
-        id: incident.id,
-        familyId: incident.familyId,
-        childName: incident.childName,
-        lat: incident.lat,
-        lon: incident.lon,
-        accuracy: incident.accuracy,
-        timestamp: incident.createdAt,
-        status: incident.status,
-        severity: incident.severity,
-      },
+      incident: incidentView(incident),
       chat: chat.map((c) => ({
         id: c.id,
         senderType: c.senderType,
@@ -1956,19 +2021,35 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
   });
 
-  // --- Dispatcher: resolve incident ---
+  // --- Dispatcher: take, hand back, close (1.23.0) ---
 
-  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req, reply) => {
-    const who = await requireDispatcher(req);
-    const incident = await store.getDispatcherIncident(req.params.id);
-    if (!incident) throw new HttpError(404, 'incident_not_found');
-    const wasActive = incident.status === 'active';
-    await store.updateDispatcherIncident(incident.id, { status: 'resolved', updatedAt: now() });
-    if (wasActive) {
-      await audit(who, 'incident_resolved', incident.id);
-      notifyFamily((h) => h.resolvedByDispatcher(incident));
-    }
-    return reply.send({ ok: true });
+  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/take', async (req) => {
+    const { who, incident } = await incidentFor(req, req.params.id, 'view');
+    if (incident.status !== 'active') throw new HttpError(409, 'case_closed');
+    if (incident.organization === who.organization) return { ok: true };
+    if (!(await store.takeDispatcherIncident(incident.id, who.organization, now()))) throw new HttpError(409, 'case_taken');
+    await audit(who, 'incident_taken', incident.id);
+    if (isCase(incident)) await deps.dispatcherCases?.sendStatus((await store.getDispatcherIncident(incident.id))!, 'taken');
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/release', async (req) => {
+    const { who, incident } = await incidentFor(req, req.params.id, 'act');
+    await store.updateDispatcherIncident(incident.id, { organization: null, takenAt: null, updatedAt: now() });
+    await audit(who, 'incident_released', incident.id);
+    if (isCase(incident)) await deps.dispatcherCases?.sendStatus({ ...incident, organization: null }, 'received');
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req) => {
+    const { who, incident } = await incidentFor(req, req.params.id, 'act');
+    const body = parse(z.object({ reason: z.enum(DISPATCHER_CLOSE_REASONS), note: z.string().max(500).optional() }), req.body);
+    const patch = { status: 'resolved' as const, closeReason: body.reason, closeNote: cleanText(body.note, CLOSE_NOTE_MAX), updatedAt: now() };
+    await store.updateDispatcherIncident(incident.id, patch);
+    await audit(who, 'incident_resolved', incident.id);
+    if (isCase(incident)) await deps.dispatcherCases?.sendStatus({ ...incident, ...patch }, 'closed');
+    else notifyFamily((h) => h.resolvedByDispatcher(incident));
+    return { ok: true };
   });
 
   // --- Witness report (public, rate-limited) ---
@@ -2048,7 +2129,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         createdAt: now(),
       });
       const at = now();
-      notifyFamily((h) => h.witnessReport(linked, { id: reportId, hasPhoto: true, description, lat: lat as number, lon: lon as number, atMillis: at }));
+      const report = { hasPhoto: true, lat: lat as number, lon: lon as number, atMillis: at };
+      if (isCase(linked)) {
+        await deps.dispatcherCases?.sendEvent(linked, {
+          kind: 'witness', familyId: linked.familyId, incidentId: linked.id, reportId, description: description ?? undefined, ...report,
+        });
+      } else notifyFamily((h) => h.witnessReport(linked, { id: reportId, description, ...report }));
 
       return reply.status(201).send({ ok: true, reportId });
     },
@@ -2059,9 +2145,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Two paths, one handler: the session cookie is scoped to Path=/api/dispatcher, so the dashboard's
   // <img> tags use the /api/dispatcher/… one (the old path only works with an explicit Cookie header).
   const witnessPhoto = async (req: FastifyRequest<{ Params: { reportId: string } }>, reply: FastifyReply) => {
-    const who = await requireDispatcher(req);
+    await requireDispatcher(req);
     const report = await store.getWitnessReport(req.params.reportId);
-    if (!report) throw new HttpError(404, 'report_not_found');
+    if (!report?.incidentId) throw new HttpError(404, 'report_not_found');
+    const { who } = await incidentFor(req, report.incidentId, 'view');
     await auditView(req, who, 'photo_viewed', report.id);
     const { createReadStream } = await import('node:fs');
     const { stat } = await import('node:fs/promises');
@@ -2084,9 +2171,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string }; Body: { message?: unknown; senderName?: unknown } }>(
     '/api/dispatcher/incidents/:id/chat',
     async (req, reply) => {
-      const who = await requireDispatcher(req);
-      const incident = await store.getDispatcherIncident(req.params.id);
-      if (!incident) throw new HttpError(404, 'incident_not_found');
+      const { who, incident } = await incidentFor(req, req.params.id, 'act');
       // The sender is the signed-in organization, never a name from the request (1.22.0).
       const senderName = who.organization;
       const body = parse(
@@ -2101,6 +2186,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (body.reportId) {
         const report = await store.getWitnessReport(body.reportId);
         if (!report || report.incidentId !== incident.id) throw new HttpError(404, 'report_not_found');
+      } else if (isCase(incident) && !incident.sealedCaseKey) {
+        throw new HttpError(409, 'family_unreachable');
       }
       const id = randomUUID();
       const at = now();
@@ -2114,8 +2201,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         createdAt: at,
       });
       await audit(who, 'chat_sent', incident.id);
+      await store.updateDispatcherIncident(incident.id, { updatedAt: at });
       if (!body.reportId) {
-        notifyFamily((h) => h.dispatcherChat(incident, { id, senderName, message: body.message, atMillis: at }));
+        const chat = { id, senderName, message: body.message, atMillis: at };
+        if (isCase(incident)) await deps.dispatcherCases?.sendEvent(incident, { kind: 'chat', familyId: incident.familyId, incidentId: incident.id, ...chat });
+        else notifyFamily((h) => h.dispatcherChat(incident, chat));
       }
       return reply.status(201).send({ ok: true, messageId: id });
     },
@@ -2124,9 +2214,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // --- Chat: dispatcher lists incident thread ---
 
   app.get<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/chat', async (req) => {
-    const who = await requireDispatcher(req);
-    const incident = await store.getDispatcherIncident(req.params.id);
-    if (!incident) throw new HttpError(404, 'incident_not_found');
+    const { who, incident } = await incidentFor(req, req.params.id, 'view');
     await auditView(req, who, 'incident_viewed', incident.id);
     const rows = await store.listDispatcherChat(incident.id);
     return {

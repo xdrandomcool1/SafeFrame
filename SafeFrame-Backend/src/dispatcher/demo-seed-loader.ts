@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { ChatSenderType, DispatcherIncidentRow, Store } from '../database/store-interface.js';
+import type { ChatSenderType, NewDispatcherIncident, Store } from '../database/store-interface.js';
 
 interface SeedIncident {
   id: string;
@@ -64,11 +64,11 @@ export async function loadDemoSeed(store: Store, file: string, opts: { now?: () 
   const seed = JSON.parse(readFileSync(file, 'utf8')) as DemoSeedFile;
   const dataDir = dirname(file);
   const result: DemoSeedResult = { incidents: 0, witnessReports: 0, chatMessages: 0 };
-  const fresh = new Map<string, DispatcherIncidentRow>();
+  const fresh = new Map<string, NewDispatcherIncident>();
 
   for (const inc of seed.incidents ?? []) {
     if (await store.getDispatcherIncident(inc.id)) continue;
-    const row: DispatcherIncidentRow = {
+    const row: NewDispatcherIncident = {
       id: inc.id,
       familyId: `f_demo_${cityKey(inc.city)}`,
       childName: inc.alias,

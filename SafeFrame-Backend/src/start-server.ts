@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { StoreDispatcherPort } from './dispatcher/store-port.js';
 import { bridgeConfigFromEnv, createDispatcherBridge } from './dispatcher/bridge/start-bridge.js';
 import { AtRestSealer, assertBridgeSecret } from './dispatcher/bridge/identity.js';
+import { DispatcherCases } from './dispatcher/cases.js';
 import { DISPATCHER_AUDIT_RETENTION_MS, DispatcherAccounts } from './dispatcher/accounts.js';
 import type { BridgeLogger } from './dispatcher/bridge/bridge.js';
 import { loadDemoSeed } from './dispatcher/demo-seed-loader.js';
@@ -76,6 +77,11 @@ const dispatcherBridge = dispatcherPort
   ? await createDispatcherBridge({ store, port: dispatcherPort, config: bridgeConfig, log: bridgeLog })
   : null;
 
+// 1.23.0: cases opened by the child's phone, with the bridge's device identity as the dispatcher's key.
+const dispatcherCases = dispatcherBridge
+  ? new DispatcherCases({ store, identity: dispatcherBridge.identity, sealer: new AtRestSealer(bridgeConfig.secret!) })
+  : undefined;
+
 const app = await buildApp({
   store, push, google, releases, remoteConfig, detections,
   logger: true, trustProxy: cfg.trustProxy, rateLimitPerMinute: cfg.rateLimitPerMinute,
@@ -91,6 +97,7 @@ const app = await buildApp({
   telemetryHosts: cfg.telemetryHosts,
   telemetryPassword: cfg.telemetryPassword,
   dispatcherAccounts,
+  dispatcherCases,
   dispatcherToken,
   dispatcherHosts: cfg.dispatcherHosts,
   approvedDispatcherDeviceId: () => dispatcherBridge?.identity.deviceId,
@@ -139,6 +146,10 @@ const purgeDispatcherAccess = () => {
   const t = Date.now();
   store.purgeDispatcherAccess(t, t - DISPATCHER_AUDIT_RETENTION_MS).catch((e: Error) =>
     app.log.error({ err: e.message }, 'dispatcher access purge failed'),
+  );
+  store.purgeDispatcherIncidents(t - cfg.dispatcherRetentionDays * 24 * 3600_000).then(
+    (n) => n > 0 && app.log.info({ dispatcherIncidents: n }, 'purge'),
+    (e: Error) => app.log.error({ err: e.message }, 'dispatcher case purge failed'),
   );
 };
 const accessPurge = setInterval(purgeDispatcherAccess, WITNESS_PURGE_INTERVAL_MS);

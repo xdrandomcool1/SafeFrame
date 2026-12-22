@@ -1,4 +1,4 @@
-import { bigint, bigserial, doublePrecision, integer, pgTable, primaryKey, text, index, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, boolean, doublePrecision, integer, pgTable, primaryKey, text, index, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const ms = (name: string) => bigint(name, { mode: 'number' });
 
@@ -24,6 +24,8 @@ export const nonces = pgTable(
 export const families = pgTable('families', {
   id: text('id').primaryKey(),
   createdAt: ms('created_at').notNull(),
+  /** 1.23.0: a parent lets this child's SOS reach the dispatcher (PAIRING_PROTOCOL.md §12). */
+  dispatcherSharing: boolean('dispatcher_sharing').notNull().default(false),
 });
 
 export const members = pgTable(
@@ -118,15 +120,27 @@ export const dispatcherIncidents = pgTable(
     id: text('id').primaryKey(),
     familyId: text('family_id').notNull(),
     childName: text('child_name').notNull(),
-    lat: doublePrecision('lat').notNull(),
-    lon: doublePrecision('lon').notNull(),
+    lat: doublePrecision('lat'),
+    lon: doublePrecision('lon'),
     accuracy: doublePrecision('accuracy'),
     severity: text('severity').notNull().default('HIGH'),
     status: text('status', { enum: ['active', 'resolved'] }).notNull().default('active'),
     createdAt: ms('created_at').notNull(),
     updatedAt: ms('updated_at').notNull(),
+    locatedAt: ms('located_at'),
+    organization: text('organization'),
+    takenAt: ms('taken_at'),
+    closeReason: text('close_reason'),
+    closeNote: text('close_note'),
+    familyEndedAt: ms('family_ended_at'),
+    createdBy: text('created_by'),
+    sealedCaseKey: text('sealed_case_key'),
   },
-  (t) => [index('dispatcher_incidents_status').on(t.status), index('dispatcher_incidents_family').on(t.familyId)],
+  (t) => [
+    index('dispatcher_incidents_status').on(t.status),
+    index('dispatcher_incidents_family').on(t.familyId),
+    index('dispatcher_incidents_updated').on(t.updatedAt),
+  ],
 );
 
 export const witnessReports = pgTable(

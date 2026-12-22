@@ -1,9 +1,9 @@
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/api/http-routes.js';
 import { registerDispatcherBridgeRoutes } from '../src/api/dispatcher-bridge-routes.js';
-import { b64u, deviceIdFor, open, seal, type Envelope } from '../src/api/signature-crypto.js';
+import { b64u, open, seal, type Envelope } from '../src/api/signature-crypto.js';
 import { MemoryStore } from '../src/database/in-memory-store.js';
 import type { DispatcherEvent, DispatcherSimulationPort, FamilyChatInput, FamilySosInput } from '../src/dispatcher/dispatcher-port.js';
 import type { DispatcherBridge } from '../src/dispatcher/bridge/bridge.js';
@@ -11,7 +11,7 @@ import { createDispatcherBridge } from '../src/dispatcher/bridge/start-bridge.js
 import type { RelayTransport } from '../src/dispatcher/bridge/relay-client.js';
 import { parseInviteLink, wrapFamilyKey } from '../src/dispatcher/bridge/wire.js';
 import { RecordingPushSender } from '../src/notifications/push-notifications.js';
-import { client, pair, register, type TestDevice } from './test-helpers.js';
+import { client, pair, register, keyedDevice, type KeyedDevice } from './test-helpers.js';
 
 /**
  * End to end with the real relay in-process: child + parent own a family, the parent invites the
@@ -21,17 +21,6 @@ import { client, pair, register, type TestDevice } from './test-helpers.js';
 
 const SECRET = 'bridge-secret-for-tests-0123456789abcdef';
 const SESSION = { 'x-test-dispatcher': 'ok' };
-
-interface KeyedDevice extends TestDevice {
-  xPrivate: Buffer;
-}
-
-function keyedDevice(): KeyedDevice {
-  const ed = generateKeyPairSync('ed25519');
-  const x = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
-  const edRaw = Buffer.from(ed.publicKey.export({ format: 'jwk' }).x!, 'base64url');
-  return { id: deviceIdFor(edRaw), edPublic: b64u.encode(edRaw), xPublic: x.x!, xPrivate: b64u.decode(x.d!), privateKey: ed.privateKey };
-}
 
 class FakePort implements DispatcherSimulationPort {
   sos: FamilySosInput[] = [];

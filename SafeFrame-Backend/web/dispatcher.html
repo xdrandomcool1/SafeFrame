@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <!-- Leaflet 1.9.4 (BSD-2-Clause) saját másolatból: internet nélkül is elindul a felület. -->
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=337bfca5ca">
-<link rel="stylesheet" href="/static/dispatcher.css?v=4ccb479b7c">
+<link rel="stylesheet" href="/static/dispatcher.css?v=92ad434843">
 </head>
 <body>
 
@@ -156,7 +156,8 @@
       <section id="detail-view" class="detail-view hidden">
         <header class="detail__head">
           <div class="detail__bar">
-            <button id="back-btn" class="btn ghost small" type="button">← Összes eset</button>
+            <button id="back-btn" class="btn ghost small" type="button">← Esetek</button>
+            <button id="release-btn" class="btn small ghost hidden" type="button">Visszaadom</button>
             <button id="resolve-btn" class="btn small ghost" type="button">Eset lezárása</button>
           </div>
           <div class="detail__title">
@@ -165,6 +166,22 @@
             <span id="d-elapsed" class="elapsed" title="A beérkezés óta eltelt idő"></span>
           </div>
           <p class="detail__sub"><span id="d-type">—</span> · <span id="d-place">—</span></p>
+          <p id="d-notice" class="detail__notice hidden" role="status"></p>
+          <button id="take-btn" class="btn detail__take hidden" type="button">Átveszem az esetet</button>
+          <form id="close-form" class="close-form hidden">
+            <fieldset>
+              <legend>Miért zárod le? A család is látja.</legend>
+              <label><input type="radio" name="close-reason" value="SAFE"> A gyerek biztonságban van</label>
+              <label><input type="radio" name="close-reason" value="FALSE_ALARM"> Téves riasztás volt</label>
+              <label><input type="radio" name="close-reason" value="HANDED_OVER"> Átadtuk másnak</label>
+              <label><input type="radio" name="close-reason" value="UNREACHABLE"> Nem sikerült elérni</label>
+            </fieldset>
+            <input id="close-note" type="text" maxlength="120" autocomplete="off" aria-label="Megjegyzés a családnak" placeholder="Megjegyzés (nem kötelező)">
+            <div class="close-form__row">
+              <button id="close-confirm" class="btn small" type="submit">Lezárom</button>
+              <button id="close-cancel" class="btn small ghost" type="button">Mégsem</button>
+            </div>
+          </form>
           <div class="msg" id="resolve-msg" role="status"></div>
         </header>
 
@@ -269,6 +286,6 @@
 
 <script src="/static/vendor/leaflet/leaflet.js?v=db49d009c8"></script>
 <script src="/static/vendor/qrcode-generator/qrcode.js?v=18ae399f81"></script>
-<script src="/static/dispatcher.js?v=f8cfe89e4b"></script>
+<script src="/static/dispatcher.js?v=a1dc9bf3fd"></script>
 </body>
 </html>

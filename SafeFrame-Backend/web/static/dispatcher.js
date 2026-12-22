@@ -177,11 +177,34 @@
   /** Seeded and button-made incidents: no family phone is behind them. */
   function isDemo(inc) { return String(inc.familyId || '').indexOf('f_demo_') === 0; }
 
+  /** 1.23.0: an open case is new, ours, or (in the list only) another organization's. */
+  function isOurs(inc) { return isOpen(inc) && !!inc.organization && !inc.restricted; }
+
+  function hasPlace(inc) { return isFinite(Number(inc.lat)) && isFinite(Number(inc.lon)); }
+
+  /** null means "not known": Number(null) would put the child at 0, 0. */
+  function withPlace(inc) {
+    if (inc.lat === null || inc.lon === null) inc.lat = inc.lon = undefined;
+    return inc;
+  }
+
+  var CLOSE_REASONS = {
+    SAFE: 'a gyerek biztonságban van', FALSE_ALARM: 'téves riasztás', HANDED_OVER: 'átadva másnak', UNREACHABLE: 'nem sikerült elérni'
+  };
+
+  var CASE_ERRORS = {
+    case_taken: 'Ezt az esetet közben egy másik szerv átvette.',
+    case_not_taken: 'Előbb vedd át az esetet.',
+    case_closed: 'Ez az eset már le van zárva.',
+    family_unreachable: 'A család nem érhető el: a szülő kikapcsolta a megosztást.'
+  };
+  function caseError(err) { return CASE_ERRORS[err.message] || err.message; }
+
   function nameOf(inc) { return inc.childName || 'A gyerek'; }
 
   function paintChip(chip, inc) {
-    chip.className = 'chip ' + (!isOpen(inc) ? 'chip--resolved' : isRequest(inc) ? 'chip--request' : 'chip--active');
-    chip.textContent = !isOpen(inc) ? 'Lezárva' : isRequest(inc) ? 'Jelentkezés' : 'SOS';
+    chip.className = 'chip ' + (!isOpen(inc) ? 'chip--resolved' : inc.organization ? 'chip--taken' : isRequest(inc) ? 'chip--request' : 'chip--active');
+    chip.textContent = !isOpen(inc) ? 'Lezárva' : inc.restricted ? 'Másnál' : inc.organization ? 'Nálunk' : isRequest(inc) ? 'Jelentkezés' : 'Új SOS';
   }
 
   /* ---------------- map ---------------- */
@@ -414,8 +437,11 @@
     return api('/api/dispatcher/incidents').then(function (data) {
       applyIncidents(listFrom(data, 'incidents'));
       if (state.selectedId) {
-        var stillThere = state.incidents.some(function (i) { return i.id === state.selectedId; });
-        if (stillThere) loadDetail(state.selectedId, true);
+        var current = state.incidents.find(function (i) { return i.id === state.selectedId; });
+        if (current && current.restricted) {
+          toast('Az esetet közben átvette: ' + current.organization + '.');
+          deselectIncident();
+        } else if (current) loadDetail(state.selectedId, true);
       }
     }).catch(function (err) {
       if (err.status !== 401) setConn('err', 'Kapcsolat hiba');
@@ -426,7 +452,8 @@
   function applyIncidents(incidents) {
     var first = state.knownIncidents === null;
     var known = state.knownIncidents || new Set();
-    var fresh = incidents.filter(function (i) { return isOpen(i) && !known.has(i.id); });
+    incidents.forEach(withPlace);
+    var fresh = incidents.filter(function (i) { return isOpen(i) && !i.organization && !known.has(i.id); });
     state.incidents = incidents;
     state.knownIncidents = new Set(incidents.map(function (i) { return i.id; }));
     setConn('ok', 'Élő');
@@ -461,16 +488,19 @@
     var item = el('button', 'incident-item' + (isOpen(inc) ? '' : ' incident-item--closed'));
     item.type = 'button';
     var top = el('div', 'incident-item__top');
-    top.appendChild(el('span', 'incident-item__alias', nameOf(inc)));
+    if (inc.restricted) {
+      item = el('div', 'incident-item incident-item--other');
+      top.appendChild(el('span', 'incident-item__alias', inc.organization));
+    } else top.appendChild(el('span', 'incident-item__alias', nameOf(inc)));
     var chip = el('span');
     paintChip(chip, inc);
     top.appendChild(chip);
     item.appendChild(top);
     var sub = el('div', 'incident-item__place');
-    sub.appendChild(el('span', null, placeOf(Number(inc.lat), Number(inc.lon))));
+    sub.appendChild(el('span', null, inc.restricted ? 'Ők intézik' : isOpen(inc) && inc.familyEndedAt ? 'A gyerek lezárta, ellenőrizd' : placeOf(Number(inc.lat), Number(inc.lon))));
     sub.appendChild(el('span', 'incident-item__time', relTime(inc.timestamp)));
     item.appendChild(sub);
-    item.addEventListener('click', function () { selectIncident(inc.id); });
+    if (!inc.restricted) item.addEventListener('click', function () { selectIncident(inc.id); });
     var li = el('li');
     li.appendChild(item);
     return li;
@@ -501,7 +531,7 @@
       var lat = Number(inc.lat), lng = Number(inc.lon);
       if (!isFinite(lat) || !isFinite(lng)) return;
       seen.add(inc.id);
-      var look = [inc.status, inc.severity, inc.childName, inc.id === state.selectedId].join('|');
+      var look = [inc.status, inc.severity, inc.organization, inc.childName, inc.id === state.selectedId].join('|');
       var marker = incidentMarkers.get(inc.id);
       if (!marker) {
         marker = L.marker([lat, lng], {
@@ -544,13 +574,15 @@
     state.chat = [];
     state.chatJson = '';
     state.chatTo = null;
+    state.placedId = null;
     state.knownWitnesses = null;
     show($('list-view'), false);
     show($('detail-view'), true);
     $('detail-scroll').scrollTop = 0;
     $('chat-input').value = '';
     clear($('d-chat'));
-    disarmResolve();
+    show($('close-form'), false);
+    $('close-form').reset();
     setMsg('resolve-msg', '', '');
     renderIncidentMarkers();
 
@@ -558,15 +590,23 @@
     if (inc) {
       state.detail = { incident: inc, witnessReports: [] };
       renderDetail(false);
-      if (isFinite(Number(inc.lat)) && isFinite(Number(inc.lon))) fly([Number(inc.lat), Number(inc.lon)], 15);
+      flyToFirstPlace(inc);
     }
     loadDetail(id, false);
     startChatPoll();
     if (window.innerWidth <= 920) $('sidebar').classList.add('expanded');
   }
 
+  /** Once per opened case: when it is opened, or when a case without a position gets its first one. */
+  function flyToFirstPlace(inc) {
+    if (state.placedId === inc.id || !hasPlace(inc)) return;
+    state.placedId = inc.id;
+    fly([Number(inc.lat), Number(inc.lon)], 15);
+  }
+
   function deselectIncident() {
     state.selectedId = null;
+    state.placedId = null;
     state.detail = null;
     stopChatPoll();
     layers.witnesses.clearLayers();
@@ -582,7 +622,7 @@
   function loadDetail(id, quiet) {
     return api('/api/dispatcher/incidents/' + encodeURIComponent(id)).then(function (data) {
       if (state.selectedId !== id) return;
-      var inc = (data && data.incident) || {};
+      var inc = withPlace((data && data.incident) || {});
       var witnesses = listFrom(data, 'witnessReports').slice().sort(function (a, b) { return timeOf(b.createdAt) - timeOf(a.createdAt); });
       var known = state.knownWitnesses;
       var fresh = known ? witnesses.filter(function (w) { return !known.has(w.id); }) : [];
@@ -598,14 +638,14 @@
       }
       if (fresh.length || (!known && witnesses.length)) frameIncident();
     }).catch(function (err) {
-      if (err.status !== 401 && !quiet) toast('A részletek betöltése nem sikerült: ' + err.message, true);
+      if (err.status !== 401 && !quiet) toast('A részletek betöltése nem sikerült: ' + caseError(err), true);
     });
   }
 
   /** Frames the incident with its witness reports that are close enough to share a view. */
   function frameIncident() {
     var d = state.detail;
-    if (!d) return;
+    if (!d || !hasPlace(d.incident)) return;
     var here = [Number(d.incident.lat), Number(d.incident.lon)];
     var points = [here];
     d.witnessReports.forEach(function (w) {
@@ -630,18 +670,39 @@
 
     $('d-alias').textContent = nameOf(inc);
     paintChip($('d-status'), inc);
-    $('d-place').textContent = placeOf(Number(inc.lat), Number(inc.lon)) +
-      ' (' + Number(inc.lat).toFixed(4) + ', ' + Number(inc.lon).toFixed(4) + ')';
+    $('d-place').textContent = !hasPlace(inc) ? 'A helyzete még nem ismert' : placeOf(Number(inc.lat), Number(inc.lon)) +
+      ' (' + Number(inc.lat).toFixed(4) + ', ' + Number(inc.lon).toFixed(4) + ')' +
+      (isOpen(inc) && inc.locatedAt ? ' · ' + fmtClock(inc.locatedAt).slice(0, 5) + '-kor' : '');
     $('d-type').textContent = isRequest(inc) ? 'A gyerek kérte, nem SOS' : (isDemo(inc) ? 'Szimulált SOS' : 'SOS a gyerek telefonjáról');
     show($('d-elapsed'), isOpen(inc));
-    show($('resolve-btn'), isOpen(inc));
-    show($('witness-btn'), isOpen(inc));
+    var ours = isOurs(inc);
+    show($('take-btn'), isOpen(inc) && !inc.organization);
+    show($('release-btn'), ours);
+    show($('resolve-btn'), ours);
+    if (!ours) show($('close-form'), false);
+    show($('witness-btn'), ours && hasPlace(inc));
+    show($('near-block'), hasPlace(inc));
+    flyToFirstPlace(inc);
+    var notice = noticeOf(inc);
+    $('d-notice').textContent = notice;
+    show($('d-notice'), !!notice);
     tick();
     renderWitnessList(freshIds);
     renderWitnessMarkers(freshIds);
     renderNear();
     renderTimeline();
     renderChatTo();
+  }
+
+  /** What the dispatcher must not miss about an open case. */
+  function noticeOf(inc) {
+    if (!isOpen(inc)) return '';
+    if (inc.familyReachable === false) return 'A szülő kikapcsolta a megosztást. A helyzet nem frissül, és a családnak nem tudsz írni.';
+    if (inc.familyEndedAt) {
+      return 'A gyerek ' + fmtClock(inc.familyEndedAt).slice(0, 5) + '-kor lezárta a saját SOS-ét, ezért a helyzete már nem frissül. ' +
+        'Lehet, hogy más záratta le vele: lezárás előtt győződj meg róla, hogy jól van.';
+    }
+    return '';
   }
 
   /* ----- timeline: only what the server really recorded ----- */
@@ -653,6 +714,11 @@
     if (!d) return;
     var start = timeOf(d.incident.timestamp);
     var events = [{ at: start, text: isRequest(d.incident) ? 'Jelentkezés beérkezett' : 'SOS beérkezett' }];
+    if (d.incident.takenAt) events.push({ at: d.incident.takenAt, text: 'Átvette: ' + d.incident.organization });
+    if (d.incident.familyEndedAt) events.push({ at: d.incident.familyEndedAt, text: d.incident.familyReachable === false && isOpen(d.incident) ? 'A szülő kikapcsolta a megosztást' : 'A gyerek lezárta a saját SOS-ét' });
+    if (d.incident.closedAt) {
+      events.push({ at: d.incident.closedAt, text: 'Lezárva: ' + (CLOSE_REASONS[d.incident.closeReason] || 'a család zárta le') + (d.incident.closeNote ? ' („' + d.incident.closeNote + '”)' : '') });
+    }
     d.witnessReports.forEach(function (w) { events.push({ at: timeOf(w.createdAt), text: 'Szemtanú-jelentés' }); });
     var reply = state.chat.find(function (m) { return m.senderType === 'dispatcher'; });
     if (reply) events.push({ at: timeOf(reply.createdAt), text: 'A diszpécser első üzenete' });
@@ -735,37 +801,38 @@
     }
   }
 
-  /* ---------------- resolve ---------------- */
+  /* ---------------- take, hand back, close ---------------- */
 
-  /* Two taps in the page instead of a browser dialog: the second one within 4 s closes the case. */
-  var resolveTimer = null;
-
-  function disarmResolve() {
-    if (resolveTimer) { clearTimeout(resolveTimer); resolveTimer = null; }
-    var btn = $('resolve-btn');
-    btn.textContent = 'Eset lezárása';
-    btn.classList.add('ghost');
+  function caseAction(btn, action) {
+    var id = state.selectedId;
+    if (!id) return;
+    btn.disabled = true;
+    setMsg('resolve-msg', '', '');
+    api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: {} }).then(function () {
+      toast(action === 'take' ? 'Az eset nálatok van.' : 'Visszaadva: újra minden szerv látja.');
+    }).catch(function (err) {
+      if (err.status !== 401) toast(caseError(err), true);
+    }).finally(function () {
+      btn.disabled = false;
+      return pollIncidents();
+    });
   }
 
   function resolveSelected(btn) {
     var id = state.selectedId;
     if (!id) return;
-    if (!resolveTimer) {
-      btn.textContent = 'Biztos? Lezárom';
-      btn.classList.remove('ghost');
-      resolveTimer = setTimeout(disarmResolve, 4000);
-      return;
-    }
-    disarmResolve();
+    var reason = document.querySelector('input[name="close-reason"]:checked');
+    if (!reason) { setMsg('resolve-msg', 'err', 'Válaszd ki, miért zárod le.'); return; }
     btn.disabled = true;
     setMsg('resolve-msg', '', '');
     var inc = state.detail && state.detail.incident;
-    api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/resolve', { method: 'POST', body: {} }).then(function () {
-      toast(inc && !isDemo(inc) ? 'Az eset lezárva. A család is látja.' : 'Az eset lezárva.');
+    var tell = inc && !isDemo(inc) && inc.familyReachable !== false;
+    api('/api/dispatcher/incidents/' + encodeURIComponent(id) + '/resolve', { method: 'POST', body: { reason: reason.value, note: $('close-note').value } }).then(function () {
+      toast(tell ? 'Az eset lezárva. A család is látja.' : 'Az eset lezárva.');
       deselectIncident();
       return pollIncidents();
     }).catch(function (err) {
-      if (err.status !== 401) setMsg('resolve-msg', 'err', 'A lezárás nem sikerült: ' + err.message);
+      if (err.status !== 401) setMsg('resolve-msg', 'err', 'A lezárás nem sikerült: ' + caseError(err));
     }).finally(function () {
       btn.disabled = false;
     });
@@ -816,7 +883,7 @@
     var out = d.witnessReports.map(function (w, i) {
       return { id: w.id, label: n > 1 ? 'Szemtanú ' + (n - i) : 'Szemtanú' };
     });
-    if (!isDemo(d.incident)) out.unshift({ id: 'family', label: 'Család' });
+    if (!isDemo(d.incident) && d.incident.familyReachable !== false) out.unshift({ id: 'family', label: 'Család' });
     return out;
   }
 
@@ -841,10 +908,11 @@
       });
     }
     var open = !!state.detail && isOpen(state.detail.incident);
-    var can = open && !!state.chatTo;
+    var ours = open && isOurs(state.detail.incident);
+    var can = ours && !!state.chatTo;
     $('chat-input').disabled = !can;
     $('chat-send').disabled = !can;
-    $('chat-input').placeholder = !open ? 'Az eset lezárva' : !state.chatTo ? 'Az első szemtanú-jelentés után írhatsz'
+    $('chat-input').placeholder = !open ? 'Az eset lezárva' : !ours ? 'Írni átvétel után lehet' : !state.chatTo ? 'Az első szemtanú-jelentés után írhatsz'
       : state.chatTo === 'family' ? 'Üzenet a családnak…' : 'Üzenet: ' + targetLabel(state.chatTo) + '…';
     if (!state.chat.length) renderChat([]);
   }
@@ -881,7 +949,7 @@
       pollChat();
     }).catch(function (err) {
       if (!$('chat-input').value) $('chat-input').value = text; // nothing typed is lost
-      if (err.status !== 401) toast('Az üzenet küldése nem sikerült: ' + err.message, true);
+      if (err.status !== 401) toast('Az üzenet küldése nem sikerült: ' + caseError(err), true);
     });
   }
 
@@ -910,7 +978,7 @@
      browsers do not send to the server, so they stay out of access logs. */
   function witnessLink() {
     var inc = state.detail && state.detail.incident;
-    if (!inc) return '';
+    if (!inc || !hasPlace(inc)) return '';
     return location.origin + '/witness.html#eset=' + encodeURIComponent(inc.id) +
       '&k=' + Number(inc.lat).toFixed(2) + ',' + Number(inc.lon).toFixed(2);
   }
@@ -1237,7 +1305,14 @@
     $('back-btn').addEventListener('click', deselectIncident);
 
     /* resolve */
-    $('resolve-btn').addEventListener('click', function () { resolveSelected(this); });
+    $('take-btn').addEventListener('click', function () { caseAction(this, 'take'); });
+    $('release-btn').addEventListener('click', function () { caseAction(this, 'release'); });
+    $('resolve-btn').addEventListener('click', function () {
+      show($('close-form'), $('close-form').classList.contains('hidden'));
+      setMsg('resolve-msg', '', '');
+    });
+    $('close-cancel').addEventListener('click', function () { show($('close-form'), false); });
+    $('close-form').addEventListener('submit', function (e) { e.preventDefault(); resolveSelected($('close-confirm')); });
 
     /* chat */
     $('chat-form').addEventListener('submit', function (e) {

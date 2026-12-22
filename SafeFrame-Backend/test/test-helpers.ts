@@ -69,3 +69,21 @@ export async function pair(app: FastifyInstance, child: TestDevice, parent: Test
   if (confirm.status !== 200) throw new Error(`confirm ${confirm.status}`);
   return confirm.json.familyId as string;
 }
+
+/** A device whose x25519 private key the test holds (key agreement). */
+export interface KeyedDevice extends TestDevice {
+  xPrivate: Buffer;
+}
+
+export function keyedDevice(): KeyedDevice {
+  const ed = generateKeyPairSync('ed25519');
+  const x = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
+  const edRaw = Buffer.from(ed.publicKey.export({ format: 'jwk' }).x!, 'base64url');
+  return { id: deviceIdFor(edRaw), edPublic: b64u.encode(edRaw), xPublic: x.x!, xPrivate: b64u.decode(x.d!), privateKey: ed.privateKey };
+}
+
+/** The bytes behind an authenticator secret (RFC 4648 base32, no padding). */
+export const unbase32 = (s: string): Buffer => {
+  const bits = [...s].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  return Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+};

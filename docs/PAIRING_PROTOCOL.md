@@ -560,6 +560,8 @@ the reply to every other member including the dispatcher.
 
 ## 11a. Inviting the dispatcher into a family (4.1.0, relay 1.20.0)
 
+> Superseded by §12 for apps from 4.3.0; kept for older ones.
+
 **DEMO ONLY.** The dispatcher is a simulated service. A parent invites it explicitly, per child
 (= per family), and can remove it at any time; nothing happens automatically.
 
@@ -628,6 +630,8 @@ Vectors: `docs/test-vectors/dispatcher-invite.json` (link, shared secret, `dispa
 
 ## 11b. The child appears on the dispatcher's map (4.1.0, relay 1.20.0)
 
+> Removed from the apps in 4.3.0 (§12).
+
 **DEMO ONLY.** A quiet request, **not an SOS**: no alarm on the parents' phones, no `signal`.
 The child's app offers "Megjelenés a diszpécser térképén" only when the family has a `DISPATCHER`
 member (the relay member list of the last sync), i.e. a parent invited the dispatcher (§11a).
@@ -649,3 +653,68 @@ member (the relay member list of the last sync), i.e. a parent invited the dispa
   (`docs/test-vectors/migration4.json`); a child receiver ignores it.
 
 Vectors: `docs/test-vectors/dispatcher.json` (`senderRoleEnforcement`, `dispatcherRequest`).
+
+## 12. Dispatcher cases (relay 1.23.0, apps 4.3.0)
+
+**DEMO ONLY**, like §11. Replaces the invite of §11a and the request of §11b: the parent flips a switch,
+nobody scans a QR code, and the family key never leaves the family. Older apps keep using §11 until the
+relay stops accepting it.
+
+**The dispatcher's key is built into the apps** (device id + x25519 public key). `GET /families/:id` also
+returns `dispatcher: {available, sharing, deviceId, x25519Public}`; an app only *compares* it. If it
+differs from the built-in one, the app shows that an update is needed and opens no case. It never uses a
+key that came over the network.
+
+**The switch.** `PUT /families/:id/dispatcher/sharing {"enabled": bool}`, signed by a PARENT, per child
+(= per family), off by default. The child's phone reads `sharing` on its ordinary sync and shows it.
+Turning it on removes a §11a dispatcher member. Turning it off deletes the dispatcher's keys to this
+family's open cases at once. A child app that can open cases announces the cap `dispatcher_case`; without
+it the parent app must say that the child's phone needs an update, not that the switch works.
+
+**Opening.** On an SOS the child first sends everything of §10 unchanged, then, if `sharing` is on:
+
+1. `caseId` = the `sos_incident` id; `caseKey` = 32 random bytes. The `sos_incident` body gains the optional
+   `caseKey` (base64url), so the parents can read and write in the case. Older parents ignore it.
+2. `shared = X25519(child x25519 private, dispatcher x25519 public)`,
+   `wrapKey = HKDF-SHA256(shared, salt = UTF-8(caseId), info = "safeframe/dispatcher-case/v1", 32)`.
+3. `wrappedKey` = a §4 envelope with `familyId = "dispatcher-case"`, `sender` = child device id,
+   `id = caseId`, key `wrapKey`, plaintext the raw 32 bytes.
+4. `POST /families/:id/dispatcher/cases {"caseId", "dispatcher": <built-in device id>, "wrappedKey",
+   "opening"}`, where `opening` is a `case_open` sealed with `caseKey`. `201`, or `200 {"duplicate": true}`
+   for a retry. Without a position the case opens anyway; the position follows as `case_location`.
+
+The dispatcher's answer to an SOS must never delay or block the SOS to the parents.
+
+**Messages.** All are §4 envelopes with the real `familyId` and sender, sealed with `caseKey`.
+Family → dispatcher goes to `POST /families/:id/dispatcher/cases/:caseId/messages`; dispatcher → family
+arrives in the ordinary family mailbox. An app that cannot open an envelope with the family key tries the
+keys of its cases; older apps skip it. A message counts as the dispatcher's **only** when the envelope's
+`sender` is the built-in dispatcher device id (the relay lets nobody else use it).
+
+| Type | Direction | Body |
+| --- | --- | --- |
+| `case_open` | child → dispatcher | `{"incidentId", "createdAt": ms, "childName"?: ≤40, "lat"?, "lon"?, "accuracy"?, "locAt"?: ms}` |
+| `case_location` | child → dispatcher | `{"incidentId", "lat", "lon", "accuracy"?, "at": ms}` |
+| `case_end` | child → dispatcher | `{"incidentId", "at": ms}` |
+| `case_chat` | all | `{"id": uuid, "incidentId", "senderName": ≤40, "message": ≤280, "atMillis": ms}`; a family member's message is also put into the family mailbox for the others |
+| `case_status` | dispatcher → family | `{"incidentId", "status": "received"\|"taken"\|"closed", "atMillis": ms, "organization"?: ≤40, "reason"?, "note"?: ≤120}` |
+| `case_witness` | dispatcher → family | the body of `witness_report_alert` (§11) |
+
+`reason` is `SAFE`, `FALSE_ALARM`, `HANDED_OVER` or `UNREACHABLE`. `received` after `taken` means the
+organization handed the case back.
+
+**Ending.** The child's end of its SOS (`sos_resolve`) also sends `case_end`: the position stops, the
+dispatcher sees "a gyerek lezárta", and **the case stays open** until the dispatcher closes it, because
+someone may have forced the child. The dispatcher's `closed` does not end the family's SOS; the child's
+app offers to close it with one tap. After `closed` the relay deletes the case key.
+
+**Errors.** `404 dispatcher_disabled`, `403 sharing_off`, `403 not_child`, `403 not_parent`,
+`403 not_case_creator`, `409 dispatcher_changed` (the app is too old), `409 case_conflict`,
+`400 bad_case_key`, `400 bad_case_message`, `429 too_many_cases` (10 open per family), `404 unknown_case`,
+`409 case_ended` (no position after the child's end), `409 case_closed`. The last two are final: do not retry.
+
+**Not hidden from the dispatcher's server:** the content of the case (name, position, chat), in plaintext,
+for 30 days after its last change.
+
+Vectors: `docs/test-vectors/dispatcher-cases.json` (generated by
+`SafeFrame-Backend/scripts/generate-dispatcher-case-vectors.ts`).

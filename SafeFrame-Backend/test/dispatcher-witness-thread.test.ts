@@ -39,7 +39,7 @@ describe('dispatcher reply to a witness', () => {
     for (const id of ['i1', 'i2']) {
       await store.insertDispatcherIncident({
         id, familyId: 'f_1', childName: 'Teszt', lat: 47.5, lon: 19, accuracy: null,
-        severity: 'HIGH', status: 'active', createdAt: 1, updatedAt: 1,
+        severity: 'HIGH', status: 'active', createdAt: 1, updatedAt: 1, organization: 'Diszpécser',
       });
     }
     for (const id of ['w1', 'w2']) {

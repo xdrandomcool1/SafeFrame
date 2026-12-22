@@ -12,7 +12,7 @@
 | Dashboard | az a cím, amit a script kiír: `http://<a gép IP-je>:8080/dispatcher.html` |
 | Tartalék cím, telefon nélkül | `http://localhost:8080/dispatcher.html` |
 | Token | `demo-dispatcher-token-2026` |
-| Sorrend | Belépés → Demo incidens → Szemtanú bevonása → jelentés → chat → Eset lezárása |
+| Sorrend | Belépés → Demo incidens → **Átveszem az esetet** → Szemtanú bevonása → jelentés → chat → Eset lezárása |
 | Alaphelyzet | Ctrl+C, majd újra a script |
 
 ---
@@ -66,6 +66,13 @@ A korábban megnézett térképrészeket a böngésző rövid ideig megőrzi, er
 > „Szimulált SOS. Ugyanezen a felületen jelenik meg a valódi alkalmazásból érkező is, ha a szülő
 > meghívta a diszpécsert."
 
+### 2/b. Átvétel
+
+- Kattints: **Átveszem az esetet**. E nélkül nem lehet szemtanút bevonni, írni és lezárni.
+- **Látszik:** a piros „Új SOS” jelzésből zöld „Nálunk” lesz.
+
+> „Az új esetet minden szerv látja. Aki átveszi, onnantól csak ő látja a részleteit."
+
 ### 3. Szemtanú
 
 - Kattints: **Szemtanú bevonása**. Megjelenik a nagy QR-kód.
@@ -91,7 +98,7 @@ A korábban megnézett térképrészeket a böngésző rövid ideig megőrzi, er
 
 ### 5. Lezárás
 
-- **Eset lezárása** → a gomb **Biztos? Lezárom** feliratra vált → kattints újra (4 másodperced van).
+- **Eset lezárása** → válaszd: **A gyerek biztonságban van** → **Lezárom**.
 - **Látszik:** „Az eset lezárva.”, a térkép visszaáll az áttekintésre, az eset a **Lezárt esetek** közé kerül.
 
 ### Ha a zsűri is kipróbálná

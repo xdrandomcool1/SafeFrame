@@ -161,14 +161,16 @@
           <h2>Ki léphet be a dashboardra?</h2>
           <p>
             Regisztráció nincs: csak az lép be, akit itt felveszel. Az új ember egyszer használható
-            linket kap, azon állít be jelszót és hitelesítő appot.
+            linket kap, azon állít be jelszót és hitelesítő appot. Az azonos szervhez felvett emberek ugyanazokat
+            az eseteket látják; más szerv a már átvett esetet nem nyithatja meg.
           </p>
           <div class="msg" id="disp-off"></div>
           <div id="disp-on" class="hidden">
             <div class="grid two" style="margin-top: 18px;">
               <div class="field">
                 <label for="disp-org">Szerv (a család ezt látja feladóként)</label>
-                <input id="disp-org" type="text" maxlength="40" autocomplete="off">
+                <input id="disp-org" type="text" maxlength="40" autocomplete="off" list="disp-orgs">
+                <datalist id="disp-orgs"></datalist>
               </div>
               <div class="field">
                 <label for="disp-name">Név</label>
@@ -489,7 +491,7 @@
   var ACTIONS = {
     account_created: 'Hozzáférést hozott létre', account_reset: 'Új beállító linket adott', account_deleted: 'Hozzáférést törölt',
     setup_completed: 'Beállította a fiókját', login: 'Belépett', login_failed: 'Sikertelen belépés', logout: 'Kilépett',
-    incident_viewed: 'Megnyitott egy esetet', photo_viewed: 'Megnézett egy fotót', chat_sent: 'Üzenetet küldött',
+    incident_taken: 'Átvett egy esetet', incident_released: 'Visszaadott egy esetet', incident_viewed: 'Megnyitott egy esetet', photo_viewed: 'Megnézett egy fotót', chat_sent: 'Üzenetet küldött',
     incident_resolved: 'Lezárt egy esetet', incident_created: 'Próbaesetet hozott létre',
     invite_created: 'Családi meghívót készített', family_removed: 'Kilépett egy családból'
   };
@@ -542,6 +544,12 @@
   function renderAccounts(list) {
     var body = el('disp-list');
     body.textContent = '';
+    el('disp-orgs').textContent = '';
+    Array.from(new Set(list.map(function (a) { return a.organization; }))).forEach(function (name) {
+      var o = document.createElement('option');
+      o.value = name;
+      el('disp-orgs').appendChild(o);
+    });
     if (!list.length) {
       var none = document.createElement('tr');
       cell(none, 'Még senkinek nincs hozzáférése.').colSpan = 3;

@@ -16,6 +16,7 @@ import {
   type DispatcherChatRow,
   type DispatcherIncidentRow,
   type DispatcherIncidentStatus,
+  type NewDispatcherIncident,
   type DispatcherSessionRow,
   type FamilyDataExport,
   type MemberRow,
@@ -84,7 +85,7 @@ export class PgStore implements Store {
       .from(s.accountBackups)
       .where(eq(s.accountBackups.familyId, familyId))) as BackupRow[];
     if (!family && members.length === 0 && messages.length === 0 && backups.length === 0) return null;
-    return { family: family ?? null, members, messages, backups };
+    return { family: family ? { id: family.id, createdAt: family.createdAt } : null, members, messages, backups };
   }
 
   async useNonce(deviceId: string, nonce: string, expiresAt: number) {
@@ -275,8 +276,30 @@ export class PgStore implements Store {
 
   // --- Dispatcher system (demo) ---
 
-  async insertDispatcherIncident(row: DispatcherIncidentRow) {
+  async insertDispatcherIncident(row: NewDispatcherIncident) {
     await this.db.insert(s.dispatcherIncidents).values(row).onConflictDoNothing();
+  }
+  async takeDispatcherIncident(id: string, organization: string, at: number) {
+    const rows = await this.db
+      .update(s.dispatcherIncidents)
+      .set({ organization, takenAt: at, updatedAt: at })
+      .where(and(eq(s.dispatcherIncidents.id, id), eq(s.dispatcherIncidents.status, 'active'), isNull(s.dispatcherIncidents.organization)))
+      .returning({ id: s.dispatcherIncidents.id });
+    return rows.length === 1;
+  }
+  async purgeDispatcherIncidents(before: number) {
+    const rows = await this.db
+      .delete(s.dispatcherIncidents) // cascades chat; witness reports only lose their link
+      .where(lt(s.dispatcherIncidents.updatedAt, before))
+      .returning({ id: s.dispatcherIncidents.id });
+    return rows.length;
+  }
+  async dispatcherSharing(familyId: string) {
+    const [row] = await this.db.select({ on: s.families.dispatcherSharing }).from(s.families).where(eq(s.families.id, familyId));
+    return row?.on ?? false;
+  }
+  async setDispatcherSharing(familyId: string, on: boolean) {
+    await this.db.update(s.families).set({ dispatcherSharing: on }).where(eq(s.families.id, familyId));
   }
   async getDispatcherIncident(id: string) {
     const [row] = await this.db.select().from(s.dispatcherIncidents).where(eq(s.dispatcherIncidents.id, id));
