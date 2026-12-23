@@ -56,13 +56,24 @@ A 4.3.1 óta a szabályok a környező szavakat is nézik: a „megoldom neked�
 
 **Amit tudni kell róla:** a körülírt veszélyt többnyire nem ismeri fel, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
 
+Fejlesztői benchmark, ugyanaz a 10 000 mondat a két változaton (5000 kockázatos, 5000 ártalmatlan):
+
+| | 4.3.0 | 4.3.1 |
+|---|---|---|
+| Helyes döntés | 6517 | **6784** |
+| Téves jelzés ártalmatlan mondatra | 290 | **27** |
+| Kihagyott kockázatos mondat | 3174 | 3170 |
+| Jó jelzés, rossz kategória | 19 | 19 |
+
+A 4.3.1 a nyíltan kimondott veszély 69,8 %-át, a körülírtnak 3,4 %-át ismerte fel. **Ez nem pontossági adat:** a mondatokat AI által írt vázakból generáltuk, és a szabályokat ugyanezeken a hibákon javítottuk, ezért a 27 a valóságnál kedvezőbb.
+
 Kipróbálás a repó gyökeréből (Python 3.8+ és Rust kell hozzá):
 
 ```bash
 python3 tools/eval/text_risk_bench.py --mondat "kinyírlak a parkban, nem a játékban"
 ```
 
-Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 generált mondatos fejlesztői benchmark fut le, amely csak két változat összehasonlítására való. A mérés menete: [docs/TEXT_RISK_EVAL.md](docs/TEXT_RISK_EVAL.md).
+Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 generált mondatos fejlesztői benchmark fut le. A mérés menete: [docs/TEXT_RISK_EVAL.md](docs/TEXT_RISK_EVAL.md).
 
 ## Adatvédelem
 
