@@ -263,6 +263,13 @@ class Benchmark(unittest.TestCase):
         clean = [self.item(f) for f in range(10) for _ in range(100)]
         self.assertAlmostEqual(b.frame_interval(clean, b.is_warned)[1], t.wilson(0, 10)[1])
 
+    def test_control_sentences_are_not_benchmark_sentences(self):
+        fresh = b.load_fresh()
+        self.assertEqual({i["kind"] for i in fresh}, set(b.FRESH_KINDS))
+        folded = {t.fold(i["text"]) for i in fresh}
+        self.assertEqual(len(folded), len(fresh))
+        self.assertFalse(folded & {t.fold(i["text"]) for i in b.generate(2000, 5)})
+
     def test_only_rules_of_the_winning_category_are_blamed(self):
         blamed = {"kind": "phrase", "rule": "fogd be", "index": 0, "word": "", "with": "", "category": 0, "weight": 2}
         other = dict(blamed, rule="masik", category=3, weight=1)

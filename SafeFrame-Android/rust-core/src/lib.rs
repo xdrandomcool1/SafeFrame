@@ -13,6 +13,7 @@ pub mod change_detector;
 pub mod crypto;
 pub mod detector_post;
 pub mod dns_packet;
+pub mod indirect_wording;
 pub mod jni_bridge;
 pub mod keyboard_math;
 pub mod skin_edge;

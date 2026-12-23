@@ -39,6 +39,7 @@ import com.childsafety.engine.keyboard.logic.ClipHistory
 import com.childsafety.engine.keyboard.logic.EnterGate
 import com.childsafety.engine.keyboard.logic.PrivateFieldRules
 import com.childsafety.engine.keyboard.logic.ShiftState
+import com.childsafety.engine.keyboard.logic.SignalHold
 import com.childsafety.engine.keyboard.logic.TextRules
 import com.childsafety.engine.keyboard.model.FieldKind
 import com.childsafety.engine.keyboard.model.Key
@@ -64,6 +65,7 @@ import com.childsafety.engine.text.HungarianProfanity
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskAssessment
 import com.childsafety.engine.text.RiskCategory
+import com.childsafety.engine.text.TextNormalizer
 import com.childsafety.engine.text.TextRiskClassifier
 import java.util.concurrent.Executors
 
@@ -116,6 +118,9 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private var profanityDismissed = false
     private var generation = 0
     private val classifyRunnable = Runnable { classifyNow() }
+    /** Parent signals wait for the end of the sentence; the nudge does not. */
+    private val signalHold = SignalHold()
+    private val signalRunnable = Runnable { recordHeldSignal() }
 
     /** 4.0.8: an Enter press whose text is being classified off the main thread. */
     private data class PendingEnter(val action: Int, val newline: Boolean, val textHash: Int, val gen: Int)
@@ -236,6 +241,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        recordHeldSignal()
         unlockReceiver?.let { r -> runCatching { unregisterReceiver(r) } }
         unlockReceiver = null
         runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) }
@@ -404,6 +410,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        recordHeldSignal() // of the field before this one
         if (!unlockedInitDone && com.childsafety.engine.ChildSafetyApplication.isUserUnlocked(this)) {
             onUserUnlocked()
         }
@@ -467,6 +474,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     override fun onFinishInputView(finishingInput: Boolean) {
         if (::keyboard.isInitialized) keyboard.cancelAll()
         resetWord()
+        recordHeldSignal()
         super.onFinishInputView(finishingInput)
     }
 
@@ -1020,6 +1028,26 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     private fun scheduleClassify() {
         main.removeCallbacks(classifyRunnable)
         main.postDelayed(classifyRunnable, DEBOUNCE_MS)
+        scheduleHeldSignal()
+    }
+
+    /** Every keystroke puts the held signal off, up to [SignalHold.MAX_MS] in all. */
+    private fun scheduleHeldSignal() {
+        main.removeCallbacks(signalRunnable)
+        if (signalHold.waiting) main.postDelayed(signalRunnable, signalHold.delay(SystemClock.uptimeMillis()))
+    }
+
+    private fun recordHeldSignal() {
+        main.removeCallbacks(signalRunnable)
+        signalHold.release()?.let(::recordSignal)
+    }
+
+    private fun recordSignal(signal: SignalHold.Signal) {
+        FamilyStore.recordSignal(
+            SignalCategory.from(signal.category), Severity.from(signal.level), dedupKey = signal.textHash
+        )
+        signalLatchHash = signal.textHash
+        cleanSinceSignal = false
     }
 
     private fun currentFieldText(): String? {
@@ -1047,30 +1075,27 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             // with the Kék Vonal under self-harm, always wins). Off the main thread like the rest.
             val swearing = !result.shouldNudge && HungarianProfanity.contains(text)
             val hash = text.hashCode()
-            main.post { if (gen == generation) onAssessed(result, hash, swearing) }
+            val normalized = TextNormalizer.normalize(text)
+            main.post { if (gen == generation) onAssessed(result, hash, normalized, swearing) }
         }
     }
 
-    private fun onAssessed(result: RiskAssessment, textHash: Int, swearing: Boolean = false) {
+    private fun onAssessed(result: RiskAssessment, textHash: Int, normalized: String, swearing: Boolean = false) {
         val previous = assessment
         assessment = result
         lastAssessedHash = textHash
+        // 4.0.8: a new signal for a substantively new risky text, not per keystroke: the category
+        // changed, the level rose, or a clean assessment re-armed the dedup and the text hash
+        // differs from the signalled one. The same text re-submitted still merges (same hash), in
+        // the keyboard and again in FamilyStore's keyed dedup.
+        val newText = cleanSinceSignal && textHash != signalLatchHash
+        val startsSignal = previous.category != result.category || previous.level < result.level || newText
+        signalHold.assess(normalized, result, textHash, startsSignal, SystemClock.uptimeMillis())?.let(::recordSignal)
+        scheduleHeldSignal()
         // 4.0.8: a clean text re-arms the content dedup — the next risky text is a new episode.
         if (!result.shouldNudge && signalLatchHash != 0) cleanSinceSignal = true
         val category = result.category
         if (result.shouldNudge && category != null) {
-            // 4.0.8: a new signal for a substantively new risky text, not per keystroke: the
-            // category changed, the level rose, or a clean assessment re-armed the dedup and the
-            // text hash differs from the signalled one. The same text re-submitted still merges
-            // (same hash), in the keyboard and again in FamilyStore's keyed dedup.
-            val newText = cleanSinceSignal && textHash != signalLatchHash
-            if (previous.category != category || previous.level < result.level || newText) {
-                FamilyStore.recordSignal(
-                    SignalCategory.from(category), Severity.from(result.level), dedupKey = textHash
-                )
-                signalLatchHash = textHash
-                cleanSinceSignal = false
-            }
             // The input view may not exist (selection moved with the IME hidden, hardware
             // keyboard): the signal is still recorded, only the nudge UI is skipped. (2.14.1:
             // touching nudgeText here used to crash the whole keyboard process.)
@@ -1216,7 +1241,8 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
                 pendingEnter = PendingEnter(action, newline, hash, gen)
                 worker.execute {
                     val result = classifier.classify(currentText)
-                    main.post { if (gen == enterGeneration) onEnterClassified(result, hash) }
+                    val normalized = TextNormalizer.normalize(currentText)
+                    main.post { if (gen == enterGeneration) onEnterClassified(result, hash, normalized) }
                 }
             }
         }
@@ -1225,6 +1251,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     /** Performs the Enter's action: a newline, or the editor action (send/search/go/...). */
     private fun commitEnter(ic: InputConnection, action: Int, newline: Boolean) {
         pendingEnter = null
+        recordHeldSignal()
         if (newline) {
             ic.commitText("\n", 1)
             scheduleClassify()
@@ -1239,6 +1266,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     /** Shows the nudge instead of the Enter's action; "OK" acknowledges this exact text. */
     private fun showEnterNudge(newline: Boolean) {
+        recordHeldSignal() // the child wanted to send it
         if (!::nudge.isInitialized) return
         nudgeIsRisk = true
         // 4.0.8: a blocked newline says so honestly; a blocked send keeps the category message.
@@ -1249,7 +1277,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
     }
 
     /** The worker-thread classification of an Enter press came back: gate or commit. */
-    private fun onEnterClassified(result: RiskAssessment, hash: Int) {
+    private fun onEnterClassified(result: RiskAssessment, hash: Int, normalized: String) {
         val pending = pendingEnter ?: return
         pendingEnter = null
         if (pending.gen != enterGeneration) return
@@ -1259,7 +1287,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         // new text and the next Enter gates again).
         if ((currentFieldText()?.hashCode() ?: 0) != hash) {
             if (result.shouldNudge && result.category != null) {
-                onAssessed(result, hash, swearing = false)
+                onAssessed(result, hash, normalized)
                 if (FamilyStore.state.value.keyboardNudges && !isAcknowledged()) {
                     showEnterNudge(pending.newline)
                 }
@@ -1269,7 +1297,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
             return
         }
         if (result.shouldNudge && result.category != null) {
-            onAssessed(result, hash, swearing = false)
+            onAssessed(result, hash, normalized)
             if (FamilyStore.state.value.keyboardNudges && !isAcknowledged()) {
                 showEnterNudge(pending.newline)
                 return

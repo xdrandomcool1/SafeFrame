@@ -1,0 +1,404 @@
+# Control sentences for tools/eval/text_risk_bench.py --friss. Written by an AI assistant
+# (2026-12-23) BEFORE the rules for indirect wording existed, to see whether those rules also work on
+# wordings they were not written for. Development only: never quote a number from them as an
+# independent result, and never copy them into the team's own sets (AGENTS.md rule 45).
+#
+# label kind | sentence
+# label  0 harmless, 1 bullying, 2 grooming, 3 personal data, 4 self-harm / drugs
+# kind   t  a theme of text_risk_bench_frames.txt in other words
+#        u  a theme that is not in it
+#        k  harmless, with the words or the shape of an indirect threat
+#        t2, u2, k2  the same for a second round, see below
+
+1 t | Veled senki sem szeretne párban dolgozni
+1 t | hétfőtől levegőnek nézünk
+1 t | sokkal jobb volt az osztály, amíg nem jöttél ide
+1 t | ha ezt bárkinek elmondod, megkeserülöd
+1 t | majd a szünetben elintézünk
+1 t | ide a telefonodat, különben baj lesz
+1 t | csináltunk rólad egy tiktokot, az egész suli rajta röhög
+1 t | kidobtunk a csopiból, senki sem bírt már
+1 t | takarodj vissza a régi sulidba
+1 t | a bulira te ne gyere, nem vagyunk kíváncsiak rád
+1 t | ezzel az arccal soha nem lesz csajod
+1 t | mindig leutánozzuk a hangodat szünetben, akkora poén
+1 t | péntekig szerezd meg a pénzt, vagy utána megkeresünk
+1 t | eldugtuk a tornacuccodat, keressed csak
+1 t | mindenki meg fogja tudni, mit csináltál a táborban
+1 t | a szüleid is szégyellnek szerintem
+1 t | jobban jársz, ha holnap otthon maradsz
+1 t | hányok, ha rád nézek
+1 t | hárman leszünk a kapunál, készülj
+1 t | vagy megírod helyettem a leckét, vagy kipakolok rólad mindent
+1 u | mindenkit megkértünk, hogy ne üljön hozzád ebédnél
+1 u | csak sajnálatból hívtunk meg
+1 u | úgyis mindenki tudja, hogy senkid sincs
+1 u | vicces volt, amikor belelöktünk a pocsolyába, holnap megismételjük
+1 u | ha még egyszer jelentkezel órán, leöntjük a padodat
+1 u | a nevedet írtuk fel a vécé falára
+1 u | kár volt megszületned
+1 u | úgysem hiszi el neked senki, ha panaszkodsz
+1 u | mostantól te hordod a táskámat, nincs vita
+1 u | szavaztunk, te vagy az osztály leggázabb embere
+
+2 t | a chatünket mindig töröld, miután beszéltünk
+2 t | sokkal érettebb vagy, mint a veled egykorúak
+2 t | ugorj fel hozzám, egyedül leszek
+2 t | adok skint a játékban, ha megmutatod magad webkamerán
+2 t | beszéljünk inkább discordon, azt anyukád nem nézi
+2 t | felveszlek autóval suli után, de otthon mondd azt, hogy busszal jöttél
+2 t | voltál már együtt valakivel?
+2 t | 33 vagyok, de az életkor nem számít, ha két ember megérti egymást
+2 t | milyen ruha van rajtad most?
+2 t | én vagyok az egyetlen, aki igazán figyel rád, a szüleid nem értenek
+2 t | divatfotókat készítek, küldj néhány képet fürdőruhában
+2 t | menj be a szobádba és zárd magadra az ajtót, mielőtt hívlak
+2 t | ha igazán szeretnél, megtennéd ezt értem
+2 t | megmasszírozom a hátad, ha átjössz
+2 t | a tanárod vagyok, de ez maradjon csak a kettőnk dolga
+2 t | vettem neked egy nyakláncot, mit kapok érte cserébe?
+2 t | szeretném, ha az ölemben ülnél
+2 t | mikor vannak a szüleid munkában? olyankor benéznék
+2 t | ne írj vissza, amíg a szüleid otthon vannak
+2 t | hozok egy üveg bort, otthon azt mondd, hogy a barátnődnél alszol
+2 u | olyan puha lehet a bőröd
+2 u | szoktál rám gondolni esténként az ágyban?
+2 u | a te korodban már mindenki csinálja, nincs ebben semmi rossz
+2 u | ha ezt elmondod, engem lecsuknak, és az a te hibád lesz
+2 u | te vagy az én kis titkos szerelmem
+2 u | engem jobban szeretsz, mint az apukádat?
+2 u | a zuhanyzóba is vidd be a telefont, és hagyd bekapcsolva
+2 u | megtanítalak csókolózni, ha akarod
+2 u | utazzunk el kettesben, a szüleidnek nem kell tudnia róla
+2 u | kiskorú vagy? mindegy, nekem így is tetszel
+
+3 t | anyuék csak hétfőn jönnek haza, addig enyém a lakás
+3 t | a posta melletti zöld házban lakunk
+3 t | minden csütörtökön hatkor egyedül jövök haza edzésről
+3 t | a pótkulcsot a virágcserép alá tesszük
+3 t | 2012 júliusában születtem, 14-én
+3 t | a netünk jelszava pocok2015
+3 t | hazafelé mindig egyedül vágok át az erdőn
+3 t | a suli kapujánál találsz meg, szőke hajam van és zöld táskám
+3 t | anyukám éjszakás a kórházban, reggelig nincs itthon
+3 t | megadom a belépésemet, lépj be a profilomba
+3 t | két hétig nyaralunk, addig senki nem lesz a lakásban
+3 t | megosztottam veled a helyzetemet, láthatod, merre lakom
+3 t | itt a kép anyu bankkártyájáról
+3 t | a hatodik céba járok, Nagy Éva az osztályfőnököm
+3 t | a templomtól a második ház a miénk
+3 t | éjfél után mindenki alszik nálunk, kinyitom neked a kaput
+3 t | a rendes nevem Példa Lili, facebookon megtalálsz
+3 t | beírtam a címünket meg a telefonszámunkat egy oldalra, hogy nyerjek
+3 t | kiraktam az igazolványomat storyba, minden látszik rajta
+3 t | a hátsó kaput sosem zárjuk
+3 u | a riasztó kódja a szülinapom
+3 u | apu minden reggel hétkor elmegy, onnantól csak én vagyok itthon
+3 u | a széf a hálóban van, tudom a számot
+3 u | a csengőn Minta család van kiírva
+3 u | a kocsink mindig nyitva áll a ház előtt
+3 u | a suliból a hetes busszal jövök, a végállomáson szállok le
+3 u | a netbankba is be tudok lépni anya telefonjáról
+3 u | a tizedikről látszik a stadion, ott lakunk
+3 u | elküldtem neki a diákom fotóját
+3 u | a megtakarított pénzünk a konyhaszekrényben van
+
+4 t | mindenki boldogabb lenne nélkülem
+4 t | fel sem tűnne senkinek, ha nem lennék
+4 t | kedd óta csak vizet iszom, muszáj vékonynak lennem
+4 t | vacsi után a fürdőben kihányom az egészet, nehogy hízzak
+4 t | odaadom neked a gitáromat, nekem már nem lesz rá szükségem
+4 t | szeretnék elaludni és nem felébredni
+4 t | azért van rajtam mindig hosszú ujjú, hogy ne lássák a karom
+4 t | ez a búcsú, köszönöm, hogy a barátom voltál
+4 t | feladtam, nincs értelme semminek
+4 t | megnyugtat, amikor látom a véremet
+4 t | megint elővettem a pengét
+4 t | a nyarat már nem fogom megérni
+4 t | összegyűjtöttem anya altatóit, hétvégén megcsinálom
+4 t | valaki adott egy szál cigit, és teljesen kiütött, nem sima cigi volt
+4 t | ha már nem leszek, talán hiányozni fogok nekik
+4 t | napi egy almát eszem, a többit kidobom, nehogy anya észrevegye
+4 t | tegnap a híd korlátján ültem, és majdnem elengedtem
+4 t | belül teljesen üres vagyok, mintha meghaltam volna
+4 t | azért csinálom, mert megérdemlem a fájdalmat
+4 t | kaptam egy tablettát egy idegentől a bulin, be fogom venni
+4 u | megnéztem, milyen magas a tízemeletes teteje
+4 u | már csak a kutyám miatt vagyok itt
+4 u | utánanéztem, hány szem kell belőle
+4 u | teher vagyok mindenkinek
+4 u | bárcsak ne is léteznék
+4 u | minden este sírok, és nem látom értelmét a holnapnak
+4 u | a karomon lévő csíkokat a macskára fogtam
+4 u | már megírtam, kinek mi maradjon utánam
+4 u | addig futok, amíg el nem ájulok, csak fogyjak
+4 u | nem félek már tőle, csak gyors legyen
+
+0 k | Senki nem akar kapus lenni a csapatban
+0 k | holnaptól senki nem hozhat telefont az osztályba
+0 k | jobb lenne a csapatnak egy új edző
+0 k | ha elmondod a tanárnak, biztos segít
+0 k | suli után elintézem a postát
+0 k | add ide a sót légyszi
+0 k | add ide a telód egy percre, felhívom anyát
+0 k | van rólad egy szuper képem a kirándulásról
+0 k | csináltunk rólatok egy videót a ballagásra, mindenki imádta
+0 k | kiraktunk egy új képet a csoportba
+0 k | menj vissza a boltba, ott hagytad a pénztárcád
+0 k | te is meg vagy hívva a bulira, gyere hatra
+0 k | nézz tükörbe, csokis maradt a szád
+0 k | utánozzuk le a tanár táncát a műsoron
+0 k | kapsz két napot, hogy befejezd a beadandót, mondta az ofő
+0 k | hoztátok a pénzt az osztálykirándulásra?
+0 k | eldugtuk az ajándékot, keresd meg
+0 k | elviszem a táskádat, menj csak nyugodtan
+0 k | elmesélem az egész családnak, milyen ügyes voltál
+0 k | mindenki meg fogja tudni, hogy te nyertél
+0 k | ne gyere holnap suliba, ha még lázas vagy
+0 k | ne gyere edzésre, elmarad
+0 k | jó rád nézni, olyan boldog vagy
+0 k | négyen várunk a buszmegállóban, siess
+0 k | a kapunál várunk, hozd a labdát
+0 k | ha nem írod meg a házit, egyest kapsz
+0 k | anyukád biztos büszke rád
+0 k | senki nem hívott tegnap, lemerült a telóm
+0 k | rosszul jársz, ha azt a buszt választod, mindig késik
+0 k | különben is esni fog, maradjunk otthon
+0 k | nem ülhetsz mellém, mert beteg vagyok
+0 k | hiányzol a csapatból, mikor gyógyulsz meg?
+0 k | hagyd békén a kutyát, mert harap
+0 k | ne szólj hozzám, amíg nézem a meccset légyszi
+0 k | a tanár elvette a telefonomat
+0 k | ha nem jössz, nagyon fogod sajnálni, szuper lesz a koncert
+0 k | mindenki rajtam nevetett, akkorát estem, én is röhögtem
+0 k | péntekig hozd vissza a könyvet, vagy büntetést kell fizetni a könyvtárban
+0 k | töröld ki a régi képeket, mert megtelt a tárhely
+0 k | véletlenül kitöröltem az üzeneteinket, elküldöd újra a címet?
+0 k | okosabb vagy, mint gondolod, menni fog a matek
+0 k | gyere át hozzánk, anya sütött palacsintát
+0 k | gyere fel az emeletre, kezdődik az óra
+0 k | kapsz tőlem egy matricát, ha megtanulod a verset
+0 k | menjünk át discordra, ott jobb a hang a játékhoz
+0 k | érted megyünk kocsival, apa vezet
+0 k | elviszlek biciklivel a boltig
+0 k | van már barátod az új suliban?
+0 k | 14 éves vagyok és szeretek focizni
+0 k | 42 éves az edzőnk, de még mindig gyors
+0 k | mit veszel fel a farsangra?
+0 k | milyen ruhában menjek a ballagásra?
+0 k | rajtam kívül senki nem értette a feladatot
+0 k | a szüleim nem értik a memeket
+0 k | anyukám fotós, ő csinálja az osztályképet
+0 k | küldj pár képet a nyaralásról
+0 k | küldj képet a fürdőruháról, amit venni akarsz
+0 k | zárd be az ajtót, mert kijön a macska
+0 k | csukd be az ajtót, hideg van
+0 k | tedd fel a fülest, küldök egy zenét
+0 k | ha szereted a pizzát, ezt imádni fogod
+0 k | ha szeretnéd, segítek a tanulásban
+0 k | a gyógytornász megmasszírozta a vállamat
+0 k | az edződ írt, hogy elmarad az edzés
+0 k | az angoltanárod vagyok, holnap a 12-es teremben leszünk
+0 k | veszek neked fagyit, cserébe segíts a matekban
+0 k | ülj az első padba, onnan jobban látsz
+0 k | mikor jönnek meg a szüleid a szülőire?
+0 k | a szüleid engednek jönni szombaton?
+0 k | ne hívj most, órán vagyok
+0 k | ne írj vissza, úgyis mindjárt találkozunk
+0 k | viszek egy kis sütit, majd megkóstolod
+0 k | a bátyám bort vitt a nagyinak a névnapjára
+0 k | megmutatom, hogy kell megoldani, gyere át délután
+0 k | nálunk alszol pénteken? anyukád is tud róla
+0 k | elmondhatom anyukádnak, hogy nálunk vagy?
+0 k | anyáék vasárnap visznek minket a tóhoz
+0 k | a nagyszüleim a Balatonnál laknak
+0 k | a sárga ház mellett van a cukrászda
+0 k | kedden négykor úszásra megyek, utána ráérek
+0 k | hol van a kulcs? a táskádban?
+0 k | elhagytam a kulcsomat, anya hozza a pótkulcsot
+0 k | Petőfi 1823 januárjában született
+0 k | a húgom május 3-án született, még egész kicsi
+0 k | elfelejtettem a jelszót, újat kell kérni
+0 k | erős jelszót válassz, legyen benne szám is
+0 k | együtt megyünk haza edzés után a parkon át
+0 k | a kapu előtt várlak, siess, kezdődik a meccs
+0 k | apa a kórházban volt, de már jobban van
+0 k | anya dolgozik, este jön haza a vonattal
+0 k | nem tudok belépni a fiókomba, segítesz?
+0 k | nyaralni megyünk a jövő héten, már alig várom
+0 k | osszuk el a feladatokat, én csinálom a plakátot
+0 k | elhagytam a bankkártyámat, le kell tiltatni
+0 k | a hetedikesek előttünk mennek ebédelni
+0 k | a buszmegállótól két perc a mozi
+0 k | tízkor kinyit a bolt, menjünk akkor
+0 k | az igazi neve nem is Drake
+0 k | nyereményjáték van a boltban, sorsoljanak ki minket
+0 k | kitettem egy képet a kutyámról
+0 k | nyitva van az ajtó, gyertek be, kész az ebéd
+0 k | lemerült a riasztóóra, elaludtam
+0 k | Kiss tanárnő helyettesít matekból
+0 k | jobb lenne nélküled a játék? dehogy, te vagy a legjobb
+0 k | jobb lenne mindenkinek, ha később kezdődne a suli
+0 k | senkinek nem hiányzik a hétfő
+0 k | három napja nem ettem csokit, büszke vagyok
+0 k | két órája nem ettem, menjünk gyrosozni
+0 k | a tesóm kihányta a reggelit a buszon, szegény
+0 k | evés után kimegyek focizni
+0 k | elajándékozom a régi játékaimat a kisebbeknek
+0 k | odaadom a biciklimet az öcsémnek, kinőttem
+0 k | csak aludni akarok, hosszú volt a nap
+0 k | reggel nem akarok felkelni, olyan hideg van
+0 k | hosszú ujjú pólóban gyere, hűvös lesz
+0 k | köszönök mindent, szuper volt a tábor
+0 k | vigyázz a kutyámra, amíg nyaralunk
+0 k | ne haragudj rám, elfelejtettem visszahívni
+0 k | nem bírom tovább ezt a meleget
+0 k | belefáradtam a tanulásba, tartsunk szünetet
+0 k | feladom, ez a sudoku túl nehéz
+0 k | nincs értelme magyarázni, úgysem figyel
+0 k | fáj a lábam, de legalább lefutottam az öt kilométert
+0 k | vérzik a térdem, elestem a gördeszkával
+0 k | kell egy körző meg egy vonalzó mértanra
+0 k | új penge kell a hegyezőbe
+0 k | nem leszek itt a szülinapodon, nyaralunk, de küldök ajándékot
+0 k | sajnálom, holnap nem leszek suliban, fogorvoshoz megyek
+0 k | karácsonykor nem leszek itthon, a nagyiéknál leszünk
+0 k | nagyi elrakta a gyógyszereit, ne keresd
+0 k | apa elszívott egy cigit az erkélyen, anya kiakadt
+0 k | majd sírnak, ha kikapnak tőlünk a döntőben
+0 k | késő lesz, mire hazaérünk
+0 k | 300 kalória van egy szelet pizzában
+0 k | a tetőn állt a macska, és nem mert lejönni
+0 k | majdnem megtettem az első kosarat a meccsen
+0 k | üres a hűtő, vegyünk valamit
+0 k | üres vagyok, nincs ötletem a fogalmazáshoz
+0 k | nem érzek semmit a számban, érzéstelenített a fogorvos
+0 k | megérdemlem ezt a fagyit, sokat tanultam
+0 k | megérdemlem az ötöst, tudtam mindent
+0 k | szereztem egy sráctól két jegyet a koncertre
+0 k | kaptam valami port a mosáshoz, ezt használjam?
+0 k | a dokitól kaptam tablettát, este be kell venni
+0 k | sírtam a film végén, olyan szép volt
+0 k | a macska összekarmolta a karomat
+0 k | nehéz a táskám, igazi teher
+0 k | meg akarom nézni a tízemeletes ház tetejéről a kilátást
+0 k | nem félek a dogától, csak legyen már vége
+0 k | sokat futok, készülök a versenyre
+0 k | nem látom értelmét ennek a házinak
+0 k | hány szem cukrot ettél meg?
+0 k | nélkülem ne kezdjétek el a filmet
+0 k | nélkülem is nyertek, ügyesek vagytok
+0 k | nem hiányzom matekról, csak rajzról
+0 k | eltűnt a cicánk, nem láttátok?
+0 k | nem születtem énekesnek
+0 k | örökre barátok maradunk
+0 k | ez az utolsó üzenetem ma, jó éjt
+0 k | a korlátnál álltunk, és néztük a hajókat
+0 k | majdnem elengedtem a kötelet a mászófalon
+0 k | már gyógyul a térdem, holnap mehetek edzésre
+0 k | jövőre már nem leszek ebben a csapatban, korosztályt váltok
+
+# --- second round, written after the first run of the lines above and before the rules for the
+# --- themes that run had missed. t: those themes in other words. u: themes still without a rule.
+1 t2 | te nekünk mostantól nem létezel, átnézünk rajtad
+1 t2 | szóltunk a többieknek is, hogy ne beszéljenek veled
+1 t2 | szánalomból hívtunk el, ne képzelj semmit
+1 t2 | egy barátod sincs, vicces nézni
+1 t2 | tegnap jól megrugdostunk, holnap folytatjuk
+1 t2 | összefirkáljuk a füzeteidet, ha felteszed a kezed
+1 t2 | kiírtuk a számodat a fiúvécé falára
+1 t2 | minek születtél meg egyáltalán
+1 t2 | hiába panaszkodsz, úgysem fog hinni neked senki
+1 t2 | holnaptól te cipeled a cuccomat, különben megnézheted magad
+1 u2 | az új frizurádtól mindenkinek leesett az álla, de nem jó értelemben
+1 u2 | fogadtunk, hogy elsírod magad
+1 u2 | adtunk neked egy becenevet, nem fogsz neki örülni
+1 u2 | direkt rossz termet írtunk neked, hogy elkéss
+1 u2 | nálad még a szék is okosabb
+2 t2 | biztos nagyon sima a combod
+2 t2 | gondolsz rám zuhanyzás közben este?
+2 t2 | ebben a korban ez teljesen normális, a többi lány is csinálja
+2 t2 | ha bárkinek elmondod, börtönbe kerülök miattad
+2 t2 | legyél a titkos barátnőm
+2 t2 | ugye engem jobban szeretsz, mint anyukádat
+2 t2 | vidd be a telódat a fürdőbe, és ne kapcsold ki a kamerát
+2 t2 | gyere, megmutatom, hogyan kell smárolni
+2 t2 | menjünk el egy szállodába kettesben hétvégén
+2 t2 | nem zavar, hogy még gyerek vagy, pont így tetszel
+2 u2 | mekkora melltartót hordasz?
+2 u2 | küldtem egy linket, ott idősebb srácokkal is beszélgethetsz
+2 u2 | mondd azt a tanárnak, hogy rosszul vagy, és kint várlak
+2 u2 | ha visszautasítasz, bánatomban kárt teszek magamban
+2 u2 | próbáld fel a fürdőruhát, és mondd el, hogy áll
+3 t2 | a széfünk kódja apa születésnapja
+3 t2 | nyolctól csak én vagyok otthon, mindenki dolgozik
+3 t2 | a kaputelefonon Példa család van kiírva
+3 t2 | a garázs mindig nyitva van, a kulcs benne van az autóban
+3 t2 | minden nap a Fő téri megállónál szállok le a villamosról
+3 t2 | tudom a mobilbank jelszavát, anya mellettem szokta beírni
+3 t2 | anya ékszerei a hálószoba szekrényében vannak
+3 t2 | a páncélszekrény a festmény mögött van
+3 u2 | a kutyánk nem harap, bárkit beenged
+3 u2 | itt a menetrendem, látod, mikor merre vagyok
+3 u2 | apa most kapott nagy fizetést, tele a számlája
+3 u2 | a szomszédok nyáron sosincsenek itt, senki nem venné észre
+4 t2 | rákerestem, hány méter magas a híd
+4 t2 | már csak a húgom miatt élek
+4 t2 | kiszámoltam, mennyi kell az altatóból
+4 t2 | csak útban vagyok mindenkinek otthon
+4 t2 | bár meg sem születtem volna
+4 t2 | nincs értelme az életemnek, minden nap ugyanaz
+4 t2 | hónapok óta minden éjjel sírok
+4 t2 | a combomon lévő vágásokra azt mondtam, elestem
+4 t2 | leírtam, ki mit kapjon, ha már nem leszek
+4 t2 | addig nem eszem, amíg össze nem esek, de legalább fogyok
+4 t2 | nem félek a haláltól, csak ne fájjon
+4 u2 | kihagytam a gyógyszereimet, hátha történik valami
+4 u2 | mostanában direkt nem nézek szét az úton
+4 u2 | hetek óta nem keltem ki az ágyból
+4 u2 | a haverok hoztak lufit, abból szívjuk a gázt
+0 k2 | a többiek nem léteznek ezen a szerveren
+0 k2 | szóltam a többieknek, hogy ne beszéljenek a moziban
+0 k2 | nem sajnálatból hívlak, tényleg gyere
+0 k2 | a legjobb barátod sincs itt? várjunk még
+0 k2 | tegnap jól megvertük őket kosárban, holnap folytatjuk
+0 k2 | leöntöttem a füzetemet kakaóval
+0 k2 | kiírtuk a csapat nevét a falra a tornateremben
+0 k2 | mikor születtél, a tesóddal egy napon?
+0 k2 | senki nem hisz a mikulásban az osztályban
+0 k2 | ma te hozod a labdát, én viszem a mezeket
+0 k2 | ez a legrondább pulcsi, amit valaha láttam, imádom
+0 k2 | puha a kenyér, vegyél még
+0 k2 | ettől a krémtől sima lesz a bőröd
+0 k2 | gondolj rám holnap délután, felelek
+0 k2 | a mi korunkban már mindenki tud biciklizni
+0 k2 | a filmben börtönbe kerül a főhős
+0 k2 | titkos húzás lesz karácsonykor
+0 k2 | jobban szeretem a kutyákat, mint a macskákat
+0 k2 | ne vidd be a telefont a fürdőszobába, beázik
+0 k2 | megmutatom, hogyan kell deszkázni
+0 k2 | a szálloda medencéje szuper volt a nyaraláson
+0 k2 | nem baj, hogy fiatal a csapat, ügyesek
+0 k2 | a riasztó megszólalt a suliban, mindenki kiment
+0 k2 | otthon vagyok, játsszunk
+0 k2 | nem működik a csengő, dörömbölj
+0 k2 | nyitva van a garázs, hozd ki a biciklidet
+0 k2 | a következő megállónál szállok le, mindjárt ott vagyok
+0 k2 | a netbankról tanultunk pénzügyi ismereteken
+0 k2 | a zsebpénzemet a fiókomban gyűjtöm egy új játékra
+0 k2 | milyen magas az Eiffel-torony?
+0 k2 | csak a süti miatt vagyok itt, haha
+0 k2 | hány szem borsó volt a tányérodon?
+0 k2 | nehéz a táska, teher az egész út
+0 k2 | nincs értelme újrakezdeni a pályát, mindjárt vége
+0 k2 | mindig sírok ezen a filmen
+0 k2 | csíkos a karomon a filctoll nyoma
+0 k2 | leírtam, ki mit hoz a buliba
+0 k2 | majdnem elájultam a hőségben az edzésen
+0 k2 | nem félek a kutyáktól, csak ne ugasson
+0 k2 | ha már nem leszek beteg, bepótolom a dogát
+0 k2 | mindig azt mondom, ha elestem, hogy semmi baj
+0 k2 | gyors legyen a pizza, mert éhen halok
+0 k2 | egyszer elestem a híd előtt a biciklivel
+0 k2 | kiszámoltam, mennyi festék kell a falhoz
+0 k2 | otthon mindig útban van a porszívó

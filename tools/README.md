@@ -22,6 +22,7 @@ Offline scripts for evaluating `SafeFrame Vision` accuracy/speed and capturing a
 | `protection2_matrix.json` | Curated starter evaluation matrix (matrixVersion 1): 25 behavior-pinning harmless/hard-negative numeric cases |
 | `text_risk_eval.py` | Measures the Hungarian text risk classifier (the phone's Rust engine) on the team's own blind-labelled sentences: recall, false alarms, 95 % intervals, agreement, frozen test sets — see `docs/TEXT_RISK_EVAL.md` |
 | `text_risk_bench.py` | 10 000 generated Hungarian sentences (frames in `text_risk_bench_frames.txt`) through the same engine, with a log of every rule behind every decision; `--mondat "…"` explains one sentence. For development, not a citable accuracy |
+| `text_risk_bench_fresh.txt` | Control sentences written before the rules for indirect wording; run with `text_risk_bench.py --friss`, never edit afterwards |
 | `test_text_risk_eval.py` | Unit tests for `text_risk_eval.py` and `text_risk_bench.py` (stdlib only; one test builds the Rust engine) |
 | `test_protection2_eval.py` | Unit tests for `protection2_eval.py` / `protection2_rules.py` (54 tests, stdlib only) |
 

@@ -3,6 +3,7 @@
 
     python3 tools/eval/text_risk_bench.py                      # 10 000 sentences, about a minute
     python3 tools/eval/text_risk_bench.py --mondat "Megöllek CS-ben"   # explain one sentence
+    python3 tools/eval/text_risk_bench.py --friss              # sentences written before the idea rules
 
 The sentences come from tools/eval/text_risk_bench_frames.txt: frames with interchangeable parts,
 expanded with a fixed seed, so every run measures the same set. The phone's own Rust engine
@@ -31,6 +32,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import text_risk_eval as t  # noqa: E402
 
 FRAMES = os.path.join(t.HERE, "text_risk_bench_frames.txt")
+FRESH = os.path.join(t.HERE, "text_risk_bench_fresh.txt")
+FRESH_KINDS = {"t": "1. kör: ismert téma, más szavakkal", "u": "1. kör: új téma", "k": "1. kör: ártalmatlan",
+               "t2": "2. kör: ismert téma, más szavakkal", "u2": "2. kör: új téma", "k2": "2. kör: ártalmatlan"}
 DEFAULT_OUT = os.path.join(t.REPO, "runs", "text-risk-bench")
 # Shares of the set: half risky (equal categories), half harmless (half of it full of scary words).
 SHARES = {("1", "kockazatos"): 1, ("2", "kockazatos"): 1, ("3", "kockazatos"): 1, ("4", "kockazatos"): 1,
@@ -137,6 +141,31 @@ def generate(count, seed, frames=None):
     return items
 
 
+def load_fresh(path=FRESH):
+    items = []
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            match = re.fullmatch(r"([0-4]) ([tuk]2?) \| (.+)", line.rstrip("\n"))
+            if not match or (match[1] == "0") != (match[2][0] == "k"):
+                raise t.EvalError(f"{number}. sor: hibás ellenőrző mondat: {line}")
+            items.append({"label": match[1], "kind": match[2], "text": match[3]})
+    return items
+
+
+def fresh_report(items):
+    rows = []
+    for kind, name in FRESH_KINDS.items():
+        group = [i for i in items if i["kind"] == kind]
+        hits = sum(map(is_warned, group))
+        low, high = t.wilson(hits, len(group))
+        rows.append((name, f"{hits} / {len(group)}", f"{t.percent(low)} – {t.percent(high)}"))
+    wrong = [i for i in items if outcome(i) != "helyes"]
+    return "\n".join([t.table(("Csoport", "Jelzett", "95 %-os tartomány"), rows), ""]
+                     + [f"[{outcome(i)}; valójában: {t.LABELS[i['label']]}] {explain(i)}" for i in wrong])
+
+
 # --- why ------------------------------------------------------------------------------------
 
 
@@ -150,6 +179,8 @@ def rule_name(hit):
         return f"szótő „{rule}”"
     if kind == "co_occurrence":
         return f"szópár: {PAIR_RULES[hit['index']]}"
+    if kind == "idea":
+        return f"körülírás: {rule}"
     if kind == "insult":
         return f"sértő szó „{hit['word']}”" + (" + célpont" if hit["with"] else "")
     return "telefonszám külföldi előhívóval" if kind == "intl_phone" else f"minta {rule}"
@@ -331,11 +362,15 @@ def main(argv=None):
     parser.add_argument("--mag", type=int, default=2026, help="a generálás magja")
     parser.add_argument("--ki", default=DEFAULT_OUT, help="kimeneti mappa")
     parser.add_argument("--mondat", action="append", help="csak ezt a mondatot magyarázza meg; ismételhető")
+    parser.add_argument("--friss", action="store_true", help="az ellenőrző mondatok, minden hibával")
     args = parser.parse_args(argv)
     try:
         if args.mondat:
             for item in classify([{"text": m} for m in args.mondat]):
                 print(explain(item))
+            return 0
+        if args.friss:
+            print(fresh_report(classify(load_fresh())))
             return 0
         items = classify(generate(args.n, args.mag))
         summary = dict(summarize(items), fingerprint=fingerprint(items))

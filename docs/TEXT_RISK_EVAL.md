@@ -92,9 +92,28 @@ Ez külön dolog, nem a ti készletetek: AI által írt mondatvázakból generá
 |---|---|
 | A teljes benchmark | `python3 tools/eval/text_risk_bench.py` |
 | Egy mondat magyarázata | `python3 tools/eval/text_risk_bench.py --mondat "Megöllek CS-ben"` |
+| Az ellenőrző mondatok | `python3 tools/eval/text_risk_bench.py --friss` |
 
 A `runs/text-risk-bench/` mappába kerül az eredmény. A `teves_jelzesek.txt` és a `kihagyott.txt` minden hibás mondatnál
 kiírja, melyik szabály hány ponttal döntött; a `naplo.jsonl` mind a 10 000 mondatot tartalmazza. 2 ponttól jelez az app.
 
 **A dolgozatba ne ez a szám kerüljön.** Az egy vázból készült mondatok hasonlítanak egymásra, a vázak írója pedig látta a
 szólistát. Két változat összehasonlítására jó: ugyanaz a mag mindig ugyanazt a 10 000 mondatot adja.
+
+### Az ellenőrző mondatok
+
+A `tools/eval/text_risk_bench_fresh.txt` mondatai előbb készültek, mint a körülírást felismerő szabályok, amelyeket
+ellenőriznek. Utólag ne módosítsátok őket. Az első futás eredménye számít, utána a készlet már „látott”.
+
+| Első futás | 4.3.1 | 4.3.2 szabályai |
+|---|---|---|
+| 1. kör: ismert téma, más szavakkal | 1 / 80 | 75 / 80 |
+| 1. kör: új téma | 1 / 40 | 2 / 40 |
+| 1. kör: ártalmatlan (téves jelzés) | 2 / 163 | 1 / 163 |
+| 2. kör: ismert téma, más szavakkal | 3 / 39 | 37 / 39 |
+| 2. kör: új téma | 1 / 18 | 1 / 18 |
+| 2. kör: ártalmatlan (téves jelzés) | 0 / 45 | 0 / 45 |
+
+Az 1. kör új témái közül a legtöbb azóta szabályt kapott, ezért ma már többet ismer fel belőlük. A tanulság: a
+szabályok más megfogalmazásban is működnek, de csak olyan témára, amely benne van a táblázatban. Ez sem független
+eredmény: a mondatokat és a szabályokat ugyanaz az AI írta.

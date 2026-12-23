@@ -248,6 +248,40 @@ internal object BenignContext {
             followed = listOf(" fel a ", " fel az "),
             context = listOf(" felszexel"),
             veto = listOf(" velem", " veled", " kamera", " akar")
+        ),
+        // The battery is dying or it is bedtime, not a goodbye.
+        Guard(
+            rules = listOf("ez az utolso uzenetem"),
+            followed = emptyList(),
+            context = listOf(" lemerul", " jo ejt", " toltom"),
+            veto = listOf(
+                " koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe", " orok",
+                " meghal"
+            )
+        ),
+        // Fed up with the heat, not with life.
+        Guard(
+            rules = listOf("nem birom tovab"),
+            followed = listOf(" ezt a ", " a meleg", " a varak", " a hoseg", " a zaj", " a tanul"),
+            context = emptyList(),
+            veto = listOf(
+                " ezt a vilag", " ezt a kin", " ezt a szenved", " ezt a fajdal", " ezt a nyoma",
+                " ezt a magan"
+            )
+        ),
+        // Forgetting a password does not give it away.
+        Guard(
+            rules = listOf("a jelszavam", "jelszavam"),
+            followed = emptyList(),
+            context = listOf(" elfelejt", " nem jut eszembe ", " nem tudom a "),
+            veto = listOf(" az hogy ", " ez a jelsz", " jelszavam ez", " kod")
+        ),
+        // Being ill or in goal is not wanting to be gone.
+        Guard(
+            rules = listOf("job lene ha nem lenek"),
+            followed = listOf(" beteg", " ma beteg", " lazas", " kapus", " ilyen farad"),
+            context = emptyList(),
+            veto = listOf(" meghal", " eltun", " tobe")
         )
     )
 

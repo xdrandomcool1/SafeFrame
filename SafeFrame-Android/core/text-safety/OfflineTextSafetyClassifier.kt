@@ -103,6 +103,15 @@ class LexiconTextRiskClassifier(
             }
         }
 
+        // Indirect wording lifts a category to its weight, it does not add to what other rules found.
+        if (lexicon === RiskLexicon.DEFAULT) {
+            for (idea in IndirectWording.all) {
+                if ((scores[idea.category] ?: 0) < idea.weight && idea.matches(normalized)) {
+                    scores[idea.category] = idea.weight
+                }
+            }
+        }
+
         if (scores.isEmpty()) return RiskAssessment.NONE
         val top = scores.entries.maxWith(
             compareBy<Map.Entry<RiskCategory, Int>> { it.value }.thenBy { PRIORITY.indexOf(it.key) }

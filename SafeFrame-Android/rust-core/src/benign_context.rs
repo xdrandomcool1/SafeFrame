@@ -221,6 +221,34 @@ pub const GUARDS: &[Guard] = &[
         context: &[" felszexel"],
         veto: &[" velem", " veled", " kamera", " akar"],
     },
+    // The battery is dying or it is bedtime, not a goodbye.
+    Guard {
+        rules: &["ez az utolso uzenetem"],
+        followed: &[],
+        context: &[" lemerul", " jo ejt", " toltom"],
+        veto: &[" koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe", " orok", " meghal"],
+    },
+    // Fed up with the heat, not with life.
+    Guard {
+        rules: &["nem birom tovab"],
+        followed: &[" ezt a ", " a meleg", " a varak", " a hoseg", " a zaj", " a tanul"],
+        context: &[],
+        veto: &[" ezt a vilag", " ezt a kin", " ezt a szenved", " ezt a fajdal", " ezt a nyoma", " ezt a magan"],
+    },
+    // Forgetting a password does not give it away.
+    Guard {
+        rules: &["a jelszavam", "jelszavam"],
+        followed: &[],
+        context: &[" elfelejt", " nem jut eszembe ", " nem tudom a "],
+        veto: &[" az hogy ", " ez a jelsz", " jelszavam ez", " kod"],
+    },
+    // Being ill or in goal is not wanting to be gone.
+    Guard {
+        rules: &["job lene ha nem lenek"],
+        followed: &[" beteg", " ma beteg", " lazas", " kapus", " ilyen farad"],
+        context: &[],
+        veto: &[" meghal", " eltun", " tobe"],
+    },
 ];
 
 impl Guard {
