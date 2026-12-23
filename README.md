@@ -2,7 +2,7 @@
 
 **Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.1-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.1)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.2-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.2)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem)
 
 A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkérést, biztonsági jelzéseket, SOS-riasztást és helymegosztást ad.
@@ -13,20 +13,20 @@ A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri
 
 ## Letöltés
 
-Aktuális kiadás: **4.3.1** (versionCode 119, Wear 1119), relé **1.23.1**.
+Aktuális kiadás: **4.3.2** (versionCode 120, Wear 1120), relé **1.23.1**.
 
 | Fájl | Mire való |
 |---|---|
-| [SafeFrame-v4.3.1-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
-| [SafeFrame-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1.apk) | Arm-only, a telefonos önfrissítéshez |
-| [SafeFrame-Wear-v4.3.1.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-Wear-v4.3.1.apk) | Wear OS-kísérőapp |
-| [SafeFrame-v4.3.1-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.1/SafeFrame-v4.3.1-SHA256SUMS.txt) | Ellenőrzőösszegek |
+| [SafeFrame-v4.3.2-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
+| [SafeFrame-v4.3.2.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2.apk) | Arm-only, a telefonos önfrissítéshez |
+| [SafeFrame-Wear-v4.3.2.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-Wear-v4.3.2.apk) | Wear OS-kísérőapp |
+| [SafeFrame-v4.3.2-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2-SHA256SUMS.txt) | Ellenőrzőösszegek |
 
 A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőapp külön számozású (most **4.2.2**, build 29), nyilvános, aláírt IPA-ja nincs.
 
 Weboldal és letöltés: [safeframe.csg.technology](https://safeframe.csg.technology) · kipróbálható demó: [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo)
 
-Újdonságok: [4.3.1](docs/changelogs/android/v4.3.1.md) (kevesebb téves figyelmeztetés a billentyűzeten), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
+Újdonságok: [4.3.2](docs/changelogs/android/v4.3.2.md) (a billentyűzet a körülírt veszélyt is felismeri), [4.3.1](docs/changelogs/android/v4.3.1.md), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
 
 > A diszpécser-funkció **DEMÓ**: valódi rendőrt, mentőt vagy tűzoltót nem ér el.
 
@@ -50,22 +50,24 @@ A begépelt szöveget a telefon maga értékeli, internet nélkül. Nem nyelvi m
 | 2 | Közepes kockázat: a gyerek figyelmeztetést kap, a szülő jelzést |
 | 3 vagy több | Magas kockázat: ugyanez, magas súlyossággal |
 
+A gyerek azonnal kap figyelmeztetést. A szülői jelzés megvárja a mondat végét (3 másodperc szünet), és csak akkor marad el, ha a folytatással a szöveg ártalmatlan lett. Ha a gyerek kitörli, elküldi vagy kilép, a jelzés elmegy.
+
 A gyerek figyelmeztetését a szülő kikapcsolhatja, a jelzést ez nem érinti. A sima káromkodásra csak a gyerek kap figyelmeztetést, a szülő nem értesül róla.
 
-A 4.3.1 óta a szabályok a környező szavakat is nézik: a „megoldom neked” és a „kinyírlak Fortnite-ban” nem jelez, a „kinyírlak a parkban, nem a játékban” igen.
+A szabályok a környező szavakat is nézik: a „kinyírlak Fortnite-ban” nem jelez, a „kinyírlak a parkban, nem a játékban” igen. A 4.3.2 óta a körülírást is felismerik, ha több szó együtt utal veszélyre: „senkinek nem hiányoznék, ha eltűnnék”.
 
-**Amit tudni kell róla:** a körülírt veszélyt többnyire nem ismeri fel, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
+**Amit tudni kell róla:** csak olyan témát ismer fel, amelyre van szabály, az elütött szavakat gyakran kihagyja, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
 
 Fejlesztői benchmark, ugyanaz a 10 000 mondat a két változaton (5000 kockázatos, 5000 ártalmatlan):
 
-| | 4.3.0 | 4.3.1 |
+| | 4.3.1 | 4.3.2 |
 |---|---|---|
-| Helyes döntés | 6517 | **6784** |
-| Téves jelzés ártalmatlan mondatra | 290 | **27** |
-| Kihagyott kockázatos mondat | 3174 | 3170 |
+| Helyes döntés | 6784 | **9457** |
+| Téves jelzés ártalmatlan mondatra | 27 | 27 |
+| Kihagyott kockázatos mondat | 3170 | **497** |
 | Jó jelzés, rossz kategória | 19 | 19 |
 
-A 4.3.1 a nyíltan kimondott veszély 69,8 %-át, a körülírtnak 3,4 %-át ismerte fel. **Ez nem pontossági adat:** a mondatokat AI által írt vázakból generáltuk, és a szabályokat ugyanezeken a hibákon javítottuk, ezért a 27 a valóságnál kedvezőbb.
+**Ez nem pontossági adat:** a mondatokat AI által írt vázakból generáltuk, és a szabályok írója látta őket. A szabályok előtt írt ellenőrző mondatok második körében az ismert témákból 37-et ismert fel a 39-ből, a teljesen újakból viszont csak 1-et a 18-ból.
 
 Kipróbálás a repó gyökeréből (Python 3.8+ és Rust kell hozzá):
 
