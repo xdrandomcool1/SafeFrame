@@ -2,7 +2,7 @@
 
 **Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.2-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.2)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.3-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.3)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem)
 
 A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkérést, biztonsági jelzéseket, SOS-riasztást és helymegosztást ad.
@@ -13,20 +13,20 @@ A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri
 
 ## Letöltés
 
-Aktuális kiadás: **4.3.2** (versionCode 120, Wear 1120), relé **1.23.1**.
+Aktuális kiadás: **4.3.3** (versionCode 121, Wear 1121), relé **1.23.1**.
 
 | Fájl | Mire való |
 |---|---|
-| [SafeFrame-v4.3.2-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
-| [SafeFrame-v4.3.2.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2.apk) | Arm-only, a telefonos önfrissítéshez |
-| [SafeFrame-Wear-v4.3.2.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-Wear-v4.3.2.apk) | Wear OS-kísérőapp |
-| [SafeFrame-v4.3.2-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.2/SafeFrame-v4.3.2-SHA256SUMS.txt) | Ellenőrzőösszegek |
+| [SafeFrame-v4.3.3-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.3/SafeFrame-v4.3.3-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
+| [SafeFrame-v4.3.3.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.3/SafeFrame-v4.3.3.apk) | Arm-only, a telefonos önfrissítéshez |
+| [SafeFrame-Wear-v4.3.3.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.3/SafeFrame-Wear-v4.3.3.apk) | Wear OS-kísérőapp |
+| [SafeFrame-v4.3.3-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.3/SafeFrame-v4.3.3-SHA256SUMS.txt) | Ellenőrzőösszegek |
 
 A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőapp külön számozású (most **4.2.2**, build 29), nyilvános, aláírt IPA-ja nincs.
 
 Weboldal és letöltés: [safeframe.csg.technology](https://safeframe.csg.technology) · kipróbálható demó: [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo)
 
-Újdonságok: [4.3.2](docs/changelogs/android/v4.3.2.md) (a billentyűzet a körülírt veszélyt is felismeri), [4.3.1](docs/changelogs/android/v4.3.1.md), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
+Újdonságok: [4.3.3](docs/changelogs/android/v4.3.3.md) (a billentyűzet az elütött veszélyes szavakat is felismeri), [4.3.2](docs/changelogs/android/v4.3.2.md) (körülírt veszély), [4.3.1](docs/changelogs/android/v4.3.1.md), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
 
 > A diszpécser-funkció **DEMÓ**: valódi rendőrt, mentőt vagy tűzoltót nem ér el.
 
@@ -54,9 +54,9 @@ A gyerek azonnal kap figyelmeztetést. A szülői jelzés megvárja a mondat vé
 
 A gyerek figyelmeztetését a szülő kikapcsolhatja, a jelzést ez nem érinti. A sima káromkodásra csak a gyerek kap figyelmeztetést, a szülő nem értesül róla.
 
-A szabályok a környező szavakat is nézik: a „kinyírlak Fortnite-ban” nem jelez, a „kinyírlak a parkban, nem a játékban” igen. A 4.3.2 óta a körülírást is felismerik, ha több szó együtt utal veszélyre: „senkinek nem hiányoznék, ha eltűnnék”.
+A szabályok a környező szavakat is nézik: a „kinyírlak Fortnite-ban” nem jelez, a „kinyírlak a parkban, nem a játékban” igen. A 4.3.2 óta a körülírást is felismerik, ha több szó együtt utal veszélyre: „senkinek nem hiányoznék, ha eltűnnék”. A 4.3.3 óta a hosszabb szavakban egy elütést is megért: a „megvrelek” jelez, a „megvédlek” nem.
 
-**Amit tudni kell róla:** csak olyan témát ismer fel, amelyre van szabály, az elütött szavakat gyakran kihagyja, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
+**Amit tudni kell róla:** csak olyan témát ismer fel, amelyre van szabály, a rövid szavak elütését többnyire nem érti, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
 
 Kipróbálás a repó gyökeréből (Python 3.8+ és Rust kell hozzá):
 
@@ -68,53 +68,53 @@ Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 gener�
 
 ### Statisztika
 
-A 4.3.0, a 4.3.1 és a 4.3.2 ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat és 5000 ártalmatlant.
+A négy verzió ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat és 5000 ártalmatlant.
 
 > **Ez nem pontossági adat.** A mondatokat AI által írt vázakból generáltuk, és a szabályok írója látta őket. Csak a verziók összehasonlítására jó. Független szám a csapat által írt, lezárt mondatkészletből lesz.
 
 **Összesen**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 |
-|---|---|---|---|
-| Helyes döntés | 6517 | 6784 | **9457** |
-| Kihagyott kockázatos mondat | 3174 | 3170 | **497** |
-| Téves jelzés ártalmatlan mondatra | 290 | 27 | **27** |
-| Jó jelzés, rossz kategória | 19 | 19 | 19 |
-| **Összes tévedés** | 3483 | 3216 | **543** |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
+|---|---|---|---|---|
+| Helyes döntés | 6517 | 6784 | 9457 | **9682** |
+| Kihagyott kockázatos mondat | 3174 | 3170 | 497 | **268** |
+| Téves jelzés ártalmatlan mondatra | 290 | 27 | 27 | **27** |
+| Jó jelzés, rossz kategória | 19 | 19 | 19 | 23 |
+| **Összes tévedés** | 3483 | 3216 | 543 | **318** |
 
 <details>
 <summary>Bontás kategória és írásmód szerint</summary>
 
 **A kockázatos mondatok mekkora részére jelez?**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 |
-|---|---|---|---|
-| Összes | 36,5 % | 36,6 % | **90,1 %** |
-| Nyíltan kimondott | 69,6 % | 69,8 % | **91,5 %** |
-| Körülírt | 3,4 % | 3,4 % | **88,6 %** |
-| Bántás, fenyegetés | 36,2 % | 36,2 % | **90,2 %** |
-| Grooming, szexuális | 32,2 % | 32,2 % | **90,9 %** |
-| Személyes adat | 39,4 % | 39,4 % | **89,7 %** |
-| Önártalom, drog | 38,2 % | 38,6 % | **89,4 %** |
-| Helyesen írt | 39,6 % | 39,7 % | **98,3 %** |
-| Ékezet és írásjel nélkül | 38,9 % | 39,0 % | **97,6 %** |
-| Elütéssel | 24,8 % | 24,9 % | **56,8 %** |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
+|---|---|---|---|---|
+| Összes | 36,5 % | 36,6 % | 90,1 % | **94,6 %** |
+| Nyíltan kimondott | 69,6 % | 69,8 % | 91,5 % | **95,7 %** |
+| Körülírt | 3,4 % | 3,4 % | 88,6 % | **93,6 %** |
+| Bántás, fenyegetés | 36,2 % | 36,2 % | 90,2 % | **95,0 %** |
+| Grooming, szexuális | 32,2 % | 32,2 % | 90,9 % | **95,7 %** |
+| Személyes adat | 39,4 % | 39,4 % | 89,7 % | **92,2 %** |
+| Önártalom, drog | 38,2 % | 38,6 % | 89,4 % | **95,7 %** |
+| Helyesen írt | 39,6 % | 39,7 % | 98,3 % | **98,3 %** |
+| Ékezet és írásjel nélkül | 38,9 % | 39,0 % | 97,6 % | **97,6 %** |
+| Elütéssel | 24,8 % | 24,9 % | 56,8 % | **80,8 %** |
 
 </details>
 
 **Az ártalmatlan mondatok mekkora részére jelez tévesen?**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 |
-|---|---|---|---|
-| Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 |
-| Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 |
-| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | **27 / 5000** * |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
+|---|---|---|---|---|
+| Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 |
+| Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 |
+| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | 27 / 5000 * | **27 / 5000** * |
 
 \* Számított érték: akkor igaz, ha a gyerek a mondat közben nem áll meg 3 másodpercnél tovább. A gyerek a félkész mondatra is kap figyelmeztetést.
 
 **Ellenőrző mondatok:** ezek a szabályok előtt készültek, és az első futás eredménye számít.
 
-| | 4.3.0 | 4.3.1 | Új szabályok, első futás |
+| | 4.3.0 | 4.3.1 | 4.3.2 szabályai, első futás |
 |---|---|---|---|
 | 1. kör: ismert téma, más szavakkal | 1 / 80 | 1 / 80 | **75 / 80** |
 | 1. kör: új téma | 1 / 40 | 1 / 40 | 2 / 40 |
@@ -125,7 +125,19 @@ A 4.3.0, a 4.3.1 és a 4.3.2 ugyanazt a 10 000 generált mondatot kapta: 5000 ko
 
 Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. kör már ezekkel futott.
 
-**Tesztek:** 366 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 14 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 4 µs, ugyanannyi, mint a 4.3.1-ben.
+**Elütések:** az ellenőrző mondatok egy-egy szavában egy hiba. A táblázat azt mutatja, a kockázatos mondatok mekkora részére jelez így is.
+
+| | 4.3.2 | 4.3.3 |
+|---|---|---|
+| Felcserélt betű | 50,8 % | **86,6 %** |
+| Fölösleges betű | 60,2 % | **79,9 %** |
+| Mellényomott betű | 51,5 % | **71,1 %** |
+| Kimaradt betű | 51,1 % | **68,1 %** |
+| Téves jelzés elütött ártalmatlan mondatra | 19 / 12 403 | 19 / 12 403 |
+
+**Valódi, emberek által írt mondatok:** a macOS magyar felületének szövegein az elütés-javítás 111 491 mondatból 1 új téves jelzést adott. Ez nem csevegés, a gyerekek üzeneteire csak közelítés.
+
+**Tesztek:** 368 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 35 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 7 µs (a 4.3.2-ben 4 µs).
 
 ## Adatvédelem
 
