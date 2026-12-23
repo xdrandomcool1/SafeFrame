@@ -58,17 +58,6 @@ A szabályok a környező szavakat is nézik: a „kinyírlak Fortnite-ban” ne
 
 **Amit tudni kell róla:** csak olyan témát ismer fel, amelyre van szabály, az elütött szavakat gyakran kihagyja, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
 
-Fejlesztői benchmark, ugyanaz a 10 000 mondat a két változaton (5000 kockázatos, 5000 ártalmatlan):
-
-| | 4.3.1 | 4.3.2 |
-|---|---|---|
-| Helyes döntés | 6784 | **9457** |
-| Téves jelzés ártalmatlan mondatra | 27 | 27 |
-| Kihagyott kockázatos mondat | 3170 | **497** |
-| Jó jelzés, rossz kategória | 19 | 19 |
-
-**Ez nem pontossági adat:** a mondatokat AI által írt vázakból generáltuk, és a szabályok írója látta őket. A szabályok előtt írt ellenőrző mondatok második körében az ismert témákból 37-et ismert fel a 39-ből, a teljesen újakból viszont csak 1-et a 18-ból.
-
 Kipróbálás a repó gyökeréből (Python 3.8+ és Rust kell hozzá):
 
 ```bash
@@ -76,6 +65,67 @@ python3 tools/eval/text_risk_bench.py --mondat "kinyírlak a parkban, nem a ját
 ```
 
 Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 generált mondatos fejlesztői benchmark fut le. A mérés menete: [docs/TEXT_RISK_EVAL.md](docs/TEXT_RISK_EVAL.md).
+
+### Statisztika
+
+A 4.3.0, a 4.3.1 és a 4.3.2 ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat és 5000 ártalmatlant.
+
+> **Ez nem pontossági adat.** A mondatokat AI által írt vázakból generáltuk, és a szabályok írója látta őket. Csak a verziók összehasonlítására jó. Független szám a csapat által írt, lezárt mondatkészletből lesz.
+
+**Összesen**
+
+| | 4.3.0 | 4.3.1 | 4.3.2 |
+|---|---|---|---|
+| Helyes döntés | 6517 | 6784 | **9457** |
+| Kihagyott kockázatos mondat | 3174 | 3170 | **497** |
+| Téves jelzés ártalmatlan mondatra | 290 | 27 | **27** |
+| Jó jelzés, rossz kategória | 19 | 19 | 19 |
+| **Összes tévedés** | 3483 | 3216 | **543** |
+
+<details>
+<summary>Bontás kategória és írásmód szerint</summary>
+
+**A kockázatos mondatok mekkora részére jelez?**
+
+| | 4.3.0 | 4.3.1 | 4.3.2 |
+|---|---|---|---|
+| Összes | 36,5 % | 36,6 % | **90,1 %** |
+| Nyíltan kimondott | 69,6 % | 69,8 % | **91,5 %** |
+| Körülírt | 3,4 % | 3,4 % | **88,6 %** |
+| Bántás, fenyegetés | 36,2 % | 36,2 % | **90,2 %** |
+| Grooming, szexuális | 32,2 % | 32,2 % | **90,9 %** |
+| Személyes adat | 39,4 % | 39,4 % | **89,7 %** |
+| Önártalom, drog | 38,2 % | 38,6 % | **89,4 %** |
+| Helyesen írt | 39,6 % | 39,7 % | **98,3 %** |
+| Ékezet és írásjel nélkül | 38,9 % | 39,0 % | **97,6 %** |
+| Elütéssel | 24,8 % | 24,9 % | **56,8 %** |
+
+</details>
+
+**Az ártalmatlan mondatok mekkora részére jelez tévesen?**
+
+| | 4.3.0 | 4.3.1 | 4.3.2 |
+|---|---|---|---|
+| Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 |
+| Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 |
+| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | **27 / 5000** * |
+
+\* Számított érték: akkor igaz, ha a gyerek a mondat közben nem áll meg 3 másodpercnél tovább. A gyerek a félkész mondatra is kap figyelmeztetést.
+
+**Ellenőrző mondatok:** ezek a szabályok előtt készültek, és az első futás eredménye számít.
+
+| | 4.3.0 | 4.3.1 | Új szabályok, első futás |
+|---|---|---|---|
+| 1. kör: ismert téma, más szavakkal | 1 / 80 | 1 / 80 | **75 / 80** |
+| 1. kör: új téma | 1 / 40 | 1 / 40 | 2 / 40 |
+| 1. kör: téves jelzés | 2 / 163 | 2 / 163 | 1 / 163 |
+| 2. kör: ismert téma, más szavakkal | 3 / 39 | 3 / 39 | **37 / 39** |
+| 2. kör: új téma | 1 / 18 | 1 / 18 | 1 / 18 |
+| 2. kör: téves jelzés | 0 / 45 | 0 / 45 | 0 / 45 |
+
+Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. kör már ezekkel futott.
+
+**Tesztek:** 366 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 14 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 4 µs, ugyanannyi, mint a 4.3.1-ben.
 
 ## Adatvédelem
 
