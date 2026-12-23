@@ -137,7 +137,7 @@ Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. k�
 
 **Valódi, emberek által írt mondatok:** a macOS magyar felületének szövegein az elütés-javítás 111 491 mondatból 1 új téves jelzést adott. Ez nem csevegés, a gyerekek üzeneteire csak közelítés.
 
-**Tesztek:** 368 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 35 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 7 µs (a 4.3.2-ben 4 µs).
+**Tesztek:** 367 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 35 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 7 µs (a 4.3.2-ben 4 µs).
 
 ## Adatvédelem
 
