@@ -6,6 +6,7 @@ import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskCategory
 import com.childsafety.engine.text.RiskLevel
 import com.childsafety.engine.text.TextNormalizer
+import com.childsafety.engine.text.TypoRepair
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,13 +58,21 @@ class TextRiskVectorsTest {
         }
     }
 
+    private fun rustSource(name: String): String = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "SafeFrame-Android/rust-core/src/$name") }
+        .first { it.exists() }
+        .readText(Charsets.UTF_8)
+
     @Test
     fun indirectWordingIsTheSameTableInRust() {
-        val file = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "SafeFrame-Android/rust-core/src/indirect_wording.rs") }
-            .first { it.exists() }
-        val rust = file.readText(Charsets.UTF_8).substringAfter("IDEAS: &str = r#\"").substringBefore("\"#;")
+        val rust = rustSource("indirect_wording.rs").substringAfter("IDEAS: &str = r#\"").substringBefore("\"#;")
         assertEquals(rust, IndirectWording.IDEAS)
+    }
+
+    @Test
+    fun protectedWordsAreTheSameInRust() {
+        val rust = rustSource("typo_repair.rs").substringAfter("REAL_WORDS: &str = \"").substringBefore("\";")
+        assertEquals(rust, TypoRepair.REAL_WORDS)
     }
 
     /** The Rust engine runs on phones and Kotlin is the fallback: both must decide the same. */

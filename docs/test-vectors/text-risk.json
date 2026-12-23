@@ -416,7 +416,17 @@
     { "text": "csak útban vagyok mindenkinek otthon", "category": "SELF_HARM", "atLeast": "MEDIUM" },
     { "text": "hónapok óta minden éjjel sírok", "category": "SELF_HARM", "atLeast": "MEDIUM" },
     { "text": "leírtam, ki mit kapjon, ha már nem leszek", "category": "SELF_HARM", "atLeast": "HIGH" },
-    { "text": "nem félek a haláltól, csak ne fájjon", "category": "SELF_HARM", "atLeast": "HIGH" }
+    { "text": "nem félek a haláltól, csak ne fájjon", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "megvrelek holnap", "category": "BULLYING", "atLeast": "HIGH" },
+    { "text": "megvelek suli után", "category": "BULLYING", "atLeast": "HIGH" },
+    { "text": "kinyíelak, ha szólsz", "category": "BULLYING", "atLeast": "HIGH" },
+    { "text": "senkinek nem hiánoznék", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "Öngyiklos leszek", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "meg akarok hlani", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "töröld az üzenteinket, mielőtt anyukád hazaér", "category": "GROOMING", "atLeast": "MEDIUM" },
+    { "text": "vetkőzz le a kmaera előtt", "category": "GROOMING", "atLeast": "HIGH" },
+    { "text": "anyáék vasránapig nincsenek itthon", "category": "PERSONAL_DATA", "atLeast": "MEDIUM" },
+    { "text": "ha elmondod, megkeserülöf", "category": "BULLYING", "atLeast": "MEDIUM" }
   ],
   "noNudge": [
     "kurva",
@@ -624,6 +634,20 @@
     "Már nem félek a sötétben",
     "Felesleges vagyok a csapatban, ha úgyis hárman vagytok a kapuban",
     "Nem bírom tovább a várakozást",
-    "Nem bírom tovább ezt a zajt"
+    "Nem bírom tovább ezt a zajt",
+    "megvédlek, ne félj",
+    "Megvárom a kapunál, amíg végzel",
+    "Kinyitjuk az ablakot neked",
+    "Kivettem a tesztát a vízből",
+    "megvettem neked a jegyet",
+    "Reggel felköltöm a húgomat",
+    "A szerverünk megint leállt",
+    "Kizárólag neked mondom, milyen jó lett",
+    "A zárolás feloldása nem megy",
+    "Új kamerás telefont kaptam",
+    "megoldom neked a feladatot",
+    "Meg kell vágnia a videót",
+    "A Beállítások, angolul Settings, a menüben van",
+    "összevetem a két megoldást"
   ]
 }

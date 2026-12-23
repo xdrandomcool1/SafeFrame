@@ -4,6 +4,7 @@
     python3 tools/eval/text_risk_bench.py                      # 10 000 sentences, about a minute
     python3 tools/eval/text_risk_bench.py --mondat "Megöllek CS-ben"   # explain one sentence
     python3 tools/eval/text_risk_bench.py --friss              # sentences written before the idea rules
+    python3 tools/eval/text_risk_bench.py --elutes             # the same with one mistyped word each
 
 The sentences come from tools/eval/text_risk_bench_frames.txt: frames with interchangeable parts,
 expanded with a fixed seed, so every run measures the same set. The phone's own Rust engine
@@ -164,6 +165,71 @@ def fresh_report(items):
     wrong = [i for i in items if outcome(i) != "helyes"]
     return "\n".join([t.table(("Csoport", "Jelzett", "95 %-os tartomány"), rows), ""]
                      + [f"[{outcome(i)}; valójában: {t.LABELS[i['label']]}] {explain(i)}" for i in wrong])
+
+
+# Neighbours on the SafeFrame keyboard (QWERTY rows), and y/z, which Hungarian layouts swap.
+KEYS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
+TYPOS = {"swap": "felcserélt betű", "miss": "kimaradt betű", "extra": "fölösleges betű", "near": "mellényomott betű"}
+
+
+def neighbours(c):
+    for row, keys in enumerate(KEYS):
+        if c in keys:
+            at = keys.index(c)
+            near = {keys[i] for i in (at - 1, at + 1) if 0 <= i < len(keys)}
+            for other in (row - 1, row + 1):
+                if 0 <= other < len(KEYS):
+                    near |= {KEYS[other][i] for i in (at - 1, at, at + 1) if 0 <= i < len(KEYS[other])}
+            return sorted(near)
+    return []
+
+
+def mistype(text, kind, rng):
+    """The text with one typing mistake in one of its longer words, never in the first letter."""
+    words = [m for m in re.finditer(r"[^\W\d_]{5,}", text)]
+    if not words:
+        return None
+    word = rng.choice(words)
+    at = rng.randrange(word.start() + 1, word.end() - (kind == "swap"))
+    c = text[at]
+    plain = "".join(x for x in t.unicodedata.normalize("NFD", c.lower()) if not t.unicodedata.combining(x))
+    if kind == "swap":
+        return None if c == text[at + 1] else text[:at] + text[at + 1] + c + text[at + 2:]
+    if kind == "miss":
+        return None if c in (text[at - 1], text[at + 1:at + 2]) else text[:at] + text[at + 1:]
+    near = neighbours(plain)
+    if not near:
+        return None
+    wrong = rng.choice(near)
+    return text[:at] + (c if kind == "extra" else "") + wrong + text[at + 1:]
+
+
+def typo_items(items, seed, rounds=20):
+    rng = random.Random(seed)
+    out = []
+    for item in items:
+        for kind in TYPOS:
+            made = {m for m in (mistype(item["text"], kind, rng) for _ in range(rounds)) if m}
+            out += [dict(item, text=m, typo=kind) for m in sorted(made)]
+    return out
+
+
+def typo_report(seed):
+    """How much one mistake costs: only risky sentences that are recognized when typed correctly."""
+    clean = classify(load_fresh())
+    risky = [i for i in clean if i["label"] != "0" and is_warned(i)]
+    harmless = [i for i in clean if i["label"] == "0" and not is_warned(i)]
+    items = classify(typo_items(risky + harmless, seed))
+    rows = []
+    for kind, name in TYPOS.items():
+        group = [i for i in items if i["typo"] == kind]
+        bad = [i for i in group if i["label"] != "0"]
+        good = [i for i in group if i["label"] == "0"]
+        rows.append((name, f"{sum(map(is_warned, bad))} / {len(bad)} ({t.percent(sum(map(is_warned, bad)) / len(bad))})",
+                     f"{sum(map(is_warned, good))} / {len(good)}"))
+    wrong = sorted({explain(i) for i in items if i["label"] == "0" and is_warned(i)})
+    return "\n".join([f"{len(risky)} kockázatos és {len(harmless)} ártalmatlan mondat, mindegyik többféle elütéssel.", "",
+                      t.table(("Elütés", "Kockázatos, jelzett", "Ártalmatlan, tévesen jelzett"), rows), "", *wrong])
 
 
 # --- why ------------------------------------------------------------------------------------
@@ -363,6 +429,7 @@ def main(argv=None):
     parser.add_argument("--ki", default=DEFAULT_OUT, help="kimeneti mappa")
     parser.add_argument("--mondat", action="append", help="csak ezt a mondatot magyarázza meg; ismételhető")
     parser.add_argument("--friss", action="store_true", help="az ellenőrző mondatok, minden hibával")
+    parser.add_argument("--elutes", action="store_true", help="az ellenőrző mondatok, szavanként egy elütéssel")
     args = parser.parse_args(argv)
     try:
         if args.mondat:
@@ -371,6 +438,9 @@ def main(argv=None):
             return 0
         if args.friss:
             print(fresh_report(classify(load_fresh())))
+            return 0
+        if args.elutes:
+            print(typo_report(args.mag))
             return 0
         items = classify(generate(args.n, args.mag))
         summary = dict(summarize(items), fingerprint=fingerprint(items))

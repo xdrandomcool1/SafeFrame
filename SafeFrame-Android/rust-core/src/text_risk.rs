@@ -4,8 +4,9 @@
 //! linear-time DFA regexes. 100% semantically identical to `TextNormalizer`, `RiskLexicon.DEFAULT`,
 //! and `LexiconTextRiskClassifier`, passing every case in `docs/test-vectors/text-risk.json`.
 
-use crate::benign_context::{guards_for, is_harmless, lookalikes, Guard};
+use crate::benign_context::{guards_for, GUARDS, is_harmless, lookalikes, Guard};
 use crate::indirect_wording::Ideas;
+use crate::typo_repair::Vocabulary;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::{Regex, RegexSet};
 use std::collections::HashSet;
@@ -361,6 +362,7 @@ struct CompiledLexicon {
     direct_stems: Vec<DirectStem>,
     co_occurrences: Vec<CoOccurrenceRule>,
     ideas: Ideas,
+    vocabulary: Vocabulary,
 }
 
 static DEFAULT_LEXICON: OnceLock<CompiledLexicon> = OnceLock::new();
@@ -4025,6 +4027,26 @@ fn build_default_lexicon() -> CompiledLexicon {
         },
     ];
 
+    let ideas = Ideas::new();
+    // Every word a rule looks at, harmless ones too: a mistyped "Fortnite" has to be found as well.
+    let mut vocabulary = Vocabulary::default();
+    for (needle, meta) in needles.iter().zip(&phrases) {
+        vocabulary.add(needle, meta.prefix);
+    }
+    let pairs = co_occurrences.iter().flat_map(|c| c.group_a.iter().chain(&c.group_b).chain(&c.exclude_context));
+    for stem in direct_stems.iter().flat_map(|d| std::iter::once(&d.stem).chain(&d.exclude)).chain(pairs) {
+        vocabulary.add(&stem.value, stem.prefix);
+    }
+    for word in insults.iter().chain(&strong_insults).chain(&swear_words) {
+        vocabulary.add(word, false);
+    }
+    for word in &insult_prefixes {
+        vocabulary.add(word, true);
+    }
+    for cue in ideas.cues().chain(GUARDS.iter().flat_map(|g| g.followed.iter().chain(g.context).chain(g.veto)).copied()) {
+        vocabulary.add(cue, !cue.ends_with(' '));
+    }
+
     CompiledLexicon {
         ac,
         phrases,
@@ -4039,7 +4061,8 @@ fn build_default_lexicon() -> CompiledLexicon {
         swear_words,
         direct_stems,
         co_occurrences,
-        ideas: Ideas::new(),
+        ideas,
+        vocabulary: vocabulary.finish(),
     }
 }
 
@@ -4062,13 +4085,18 @@ pub struct RuleHit<'a> {
 
 /// Exact port of `LexiconTextRiskClassifier.classify` for `RiskLexicon.DEFAULT`.
 pub fn classify_default(text: &str) -> ClassificationOutput {
-    classify_traced(text, |_| {})
+    decide(text, false, |_| {})
 }
 
 /// [`classify_default`] that also reports every rule that scored. For the evaluation tools on a
 /// computer only (`examples/text_risk_eval.rs`): the hits quote the text, so they must never be
 /// logged, stored or sent on a phone, and there is no JNI export for this.
-pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> ClassificationOutput {
+pub fn classify_traced(text: &str, on_hit: impl FnMut(RuleHit)) -> ClassificationOutput {
+    decide(text, true, on_hit)
+}
+
+/// Judges the text as typed, then with its mistyped words repaired.
+fn decide(text: &str, trace: bool, on_hit: impl FnMut(RuleHit)) -> ClassificationOutput {
     if text.trim().is_empty() {
         return ClassificationOutput {
             level: LEVEL_NONE,
@@ -4092,8 +4120,24 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
     let lex = default_lexicon();
     // Fold once and reuse for both pattern matching and normalization (eliminates 2nd NFD pass).
     let folded = fold_for_patterns(tail);
-    let normalized = normalize_from_folded(&folded);
+    let typed = normalize_from_folded(&folded);
 
+    let as_typed = score(lex, &folded, &typed, |_| {});
+    let repaired = if as_typed.level < LEVEL_MEDIUM { lex.vocabulary.repaired(&typed) } else { None };
+    let (chosen, words) = match repaired.map(|text| (score(lex, &folded, &text, |_| {}), text)) {
+        // The repair may only add a warning. Letting it take one away as well lost a tenth of the
+        // threats on the control sentences: it can also make up a harmless word.
+        Some((better, text)) if better.level >= LEVEL_MEDIUM => (better, text),
+        _ => (as_typed, typed),
+    };
+    if trace {
+        score(lex, &folded, &words, on_hit);
+    }
+    chosen
+}
+
+/// One pass of every rule over the text.
+fn score(lex: &CompiledLexicon, folded: &str, normalized: &str, mut on_hit: impl FnMut(RuleHit)) -> ClassificationOutput {
     let mut scores = [0i32; 4];
     // Fixed stack bitset (1024 bits covers all lexicon phrases with zero heap allocation).
     let mut matched_bits = [0u64; 64];
@@ -4102,7 +4146,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
 
     // Single-pass overlapping Aho-Corasick scan over ALL lexicon phrases.
     let norm_bytes = normalized.as_bytes();
-    for mat in lex.ac.find_overlapping_iter(&normalized) {
+    for mat in lex.ac.find_overlapping_iter(normalized) {
         let pid = mat.pattern().as_usize();
         if is_matched(&matched_bits, pid) {
             continue;
@@ -4113,7 +4157,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
         if boundary {
             let rest = &normalized[end..];
             if meta.exceptions.iter().all(|ex| !rest.starts_with(ex.as_str()))
-                && !is_harmless(&meta.guards, &normalized, normalized[mat.start()..end].trim())
+                && !is_harmless(&meta.guards, normalized, normalized[mat.start()..end].trim())
             {
                 mark_matched(&mut matched_bits, pid);
                 scores[meta.category] += meta.weight;
@@ -4155,7 +4199,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
     }
 
     if has_spelled {
-        let spelled = spelled_runs(&normalized);
+        let spelled = spelled_runs(normalized);
         for &pid in &lex.spelled_indices {
             if is_matched(&matched_bits, pid) {
                 continue;
@@ -4178,7 +4222,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
     }
 
     // Compiled DFA RegexSet patterns (single linear pass, covers digits, '@', and district patterns).
-    for pat_idx in lex.simple_patterns.matches(&folded).iter() {
+    for pat_idx in lex.simple_patterns.matches(folded).iter() {
         let (cat, w) = lex.simple_pattern_meta[pat_idx];
         scores[cat] += w;
         on_hit(RuleHit {
@@ -4194,7 +4238,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
     if folded.as_bytes().contains(&b'+')
         && lex
             .intl_phone_re
-            .find_iter(&folded)
+            .find_iter(folded)
             .any(|m| !m.as_str().starts_with("+36"))
     {
         scores[CAT_PERSONAL_DATA] += 2;
@@ -4217,7 +4261,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
         if excluded {
             continue;
         }
-        if let Some(word) = tokens.iter().find(|tok| rule.stem.counts(tok, &normalized)) {
+        if let Some(word) = tokens.iter().find(|tok| rule.stem.counts(tok, normalized)) {
             scores[rule.category] += rule.weight;
             on_hit(RuleHit {
                 kind: "stem",
@@ -4231,7 +4275,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
         }
     }
     for (index, rule) in lex.co_occurrences.iter().enumerate() {
-        if let Some((a, b)) = rule.find(tokens, &normalized) {
+        if let Some((a, b)) = rule.find(tokens, normalized) {
             scores[rule.category] += rule.weight;
             on_hit(RuleHit {
                 kind: "co_occurrence",
@@ -4273,7 +4317,7 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
     }
 
     // Indirect wording lifts a category to its weight, it does not add to what other rules found.
-    for (idea, words) in lex.ideas.find(&normalized) {
+    for (idea, words) in lex.ideas.find(normalized) {
         let missing = idea.weight - scores[idea.category];
         if missing > 0 {
             scores[idea.category] = idea.weight;
@@ -4322,4 +4366,17 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
         category: best_cat,
         scores,
     }
+}
+
+/// The lexicon word the typo repair sees in a single word, and the letters it takes for it. For
+/// `examples/typo_collisions.rs` on a computer only.
+pub fn repair_for_tools(word: &str) -> Option<(String, String)> {
+    let typed = normalize(word);
+    let typed = typed.trim();
+    default_lexicon().vocabulary.explain(typed).map(|(meant, used)| (typed[..used].to_string(), meant.to_string()))
+}
+
+/// The words the typo repair knows, for `examples/typo_collisions.rs` on a computer only.
+pub fn vocabulary_for_tools() -> Vec<String> {
+    default_lexicon().vocabulary.all().map(|(word, _)| word.to_string()).collect()
 }

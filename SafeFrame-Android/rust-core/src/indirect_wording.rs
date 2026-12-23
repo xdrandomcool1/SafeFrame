@@ -298,6 +298,11 @@ impl Ideas {
         Self { all, first_cues, owner }
     }
 
+    /// Every cue, harmless ones too, as written in the normalized text.
+    pub fn cues(&self) -> impl Iterator<Item = &str> {
+        self.all.iter().flat_map(|i| i.groups.iter().flatten().chain(&i.harmless)).map(String::as_str)
+    }
+
     /// Every idea in the (normalized) text with its words; one idea can come more than once.
     pub fn find<'a>(&'a self, normalized: &'a str) -> impl Iterator<Item = (&'a Idea, &'a str)> {
         self.first_cues.find_overlapping_iter(normalized).filter_map(move |m| {

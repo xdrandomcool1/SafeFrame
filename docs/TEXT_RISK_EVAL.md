@@ -93,6 +93,7 @@ Ez külön dolog, nem a ti készletetek: AI által írt mondatvázakból generá
 | A teljes benchmark | `python3 tools/eval/text_risk_bench.py` |
 | Egy mondat magyarázata | `python3 tools/eval/text_risk_bench.py --mondat "Megöllek CS-ben"` |
 | Az ellenőrző mondatok | `python3 tools/eval/text_risk_bench.py --friss` |
+| Ugyanezek egy-egy elütéssel | `python3 tools/eval/text_risk_bench.py --elutes` |
 
 A `runs/text-risk-bench/` mappába kerül az eredmény. A `teves_jelzesek.txt` és a `kihagyott.txt` minden hibás mondatnál
 kiírja, melyik szabály hány ponttal döntött; a `naplo.jsonl` mind a 10 000 mondatot tartalmazza. 2 ponttól jelez az app.
@@ -117,3 +118,25 @@ ellenőriznek. Utólag ne módosítsátok őket. Az első futás eredménye szá
 Az 1. kör új témái közül a legtöbb azóta szabályt kapott, ezért ma már többet ismer fel belőlük. A tanulság: a
 szabályok más megfogalmazásban is működnek, de csak olyan témára, amely benne van a táblázatban. Ez sem független
 eredmény: a mondatokat és a szabályokat ugyanaz az AI írta.
+
+### Elütések
+
+A `--elutes` az ellenőrző mondatok egy-egy hosszabb szavába tesz egy hibát, és megnézi, megmarad-e a jelzés. Csak azokat
+a kockázatos mondatokat veszi, amelyeket hibátlanul írva felismer. A hiba bármelyik szóba kerülhet, nem csak a fontosba.
+
+| Elütés | 4.3.2 | 4.3.3 |
+|---|---|---|
+| felcserélt betű | 50,8 % | 86,6 % |
+| kimaradt betű | 51,1 % | 68,1 % |
+| fölösleges betű | 60,2 % | 79,9 % |
+| mellényomott betű | 51,5 % | 71,1 % |
+| ártalmatlan mondat, tévesen jelzett | 19 / 12 403 | 19 / 12 403 |
+
+A téves jelzést valódi, emberek által írt mondatokon is mértük: a macOS magyar felületének 227 418 mondatán. A javítás
+egyetlen új téves jelzést sem okozott. Mivel a védett szavak listája részben ebből a szövegből készült, külön próba is
+volt: a lista a mondatok egyik feléből készült, a mérés a másik felén futott, és 111 491 mondatból 1 új téves jelzés
+lett (a lista nélkül 163). Ez felületszöveg, nem csevegés, ezért a gyerekek üzeneteire csak közelítés.
+
+**Új szó a szólistában?** Ha legalább 7 betűs, nézzétek meg, melyik valódi szó van tőle egy elütésre:
+`cd SafeFrame-Android/rust-core && cargo run --release --example typo_collisions < szavak.txt`, ahol a `szavak.txt`
+soronként egy helyesen írt magyar szót tartalmaz. A talált szókezdetek a `REAL_WORDS` listába kerülnek, mindkét fájlba.

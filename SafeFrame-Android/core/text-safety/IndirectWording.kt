@@ -186,6 +186,9 @@ nem-kellek-senkinek S2 1 | senkinek nem kellek, senkinek sem kellek, senkinek se
         IDEAS.lines().filter { it.isNotEmpty() && !it.startsWith("# ") }.map(::parse)
     }
 
+    /** Every cue, harmless ones too, as written in the normalized text. */
+    val cues: Sequence<String> get() = all.asSequence().flatMap { it.cues }
+
     class Idea(
         val category: RiskCategory,
         val weight: Int,
@@ -193,6 +196,8 @@ nem-kellek-senkinek S2 1 | senkinek nem kellek, senkinek sem kellek, senkinek se
         private val groups: List<List<String>>,
         private val harmless: List<String>
     ) {
+        val cues: Sequence<String> get() = groups.asSequence().flatten() + harmless
+
         fun matches(normalized: String): Boolean {
             for (first in groups[0]) {
                 var at = normalized.indexOf(first)
