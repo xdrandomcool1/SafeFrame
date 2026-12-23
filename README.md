@@ -35,10 +35,34 @@ Weboldal és letöltés: [safeframe.csg.technology](https://safeframe.csg.techno
 - **AI-képernyővédelem:** helyben futó ONNX-modell (SafeFrame Vision, 320×320, FP32) és natív Rust motor, 4–15 FPS a mozgástól függően.
 - **Képernyőidő:** napi és hétvégi keret, tiltott időszakok, mindig engedélyezett appok, idő- és szünetkérés.
 - **SOS:** Androidon 5 másodperces riasztás Ne zavarjanak módban is, térképpel; közös SOS-esemény a szülők között, chattel.
-- **Billentyűzet:** offline SafeFrame billentyűzet, amely kockázatos üzenetnél figyelmeztet. Szabályalapú: a nyíltan kimondott veszélyt jobban felismeri, a körülírtat többnyire nem.
+- **Billentyűzet:** offline SafeFrame billentyűzet, amely kockázatos üzenetnél figyelmeztet. [Így működik](#így-figyel-a-billentyűzet).
 - **Diszpécser (DEMÓ):** gyerekenkénti kapcsoló az androidos szülőappban, alapból kikapcsolva; bekapcsolva az SOS a szülők után a szimulált diszpécserhez is eljut.
 - **Több gyerek:** szülői telefononként legfeljebb 8, mindegyik külön titkosítási kulccsal.
 - **Widgetek** Androidon és iPhone-on, Wear OS csempe.
+
+## Így figyel a billentyűzet
+
+A begépelt szöveget a telefon maga értékeli, internet nélkül. Nem nyelvi modell dönt, hanem szabályok: kifejezések, szótövek és együtt előforduló szavak adnak pontot.
+
+| Pont | Mi történik? |
+|---|---|
+| 0–1 | Nincs kockázati jelzés |
+| 2 | Közepes kockázat: a gyerek figyelmeztetést kap, a szülő jelzést |
+| 3 vagy több | Magas kockázat: ugyanez, magas súlyossággal |
+
+A gyerek figyelmeztetését a szülő kikapcsolhatja, a jelzést ez nem érinti. A sima káromkodásra csak a gyerek kap figyelmeztetést, a szülő nem értesül róla.
+
+A 4.3.1 óta a szabályok a környező szavakat is nézik: a „megoldom neked” és a „kinyírlak Fortnite-ban” nem jelez, a „kinyírlak a parkban, nem a játékban” igen.
+
+**Amit tudni kell róla:** a körülírt veszélyt többnyire nem ismeri fel, és ártalmatlan mondatra is jelezhet. Független pontossági adat még nincs: ahhoz a csapat által írt, címkézett és lezárt mondatkészlet kell.
+
+Kipróbálás a repó gyökeréből (Python 3.8+ és Rust kell hozzá):
+
+```bash
+python3 tools/eval/text_risk_bench.py --mondat "kinyírlak a parkban, nem a játékban"
+```
+
+Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 generált mondatos fejlesztői benchmark fut le, amely csak két változat összehasonlítására való. A mérés menete: [docs/TEXT_RISK_EVAL.md](docs/TEXT_RISK_EVAL.md).
 
 ## Adatvédelem
 
