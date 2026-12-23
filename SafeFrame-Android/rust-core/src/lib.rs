@@ -19,6 +19,7 @@ pub mod keyboard_math;
 pub mod skin_edge;
 pub mod text_risk;
 pub mod tile_pack;
+pub mod typo_repair;
 
 #[cfg(target_os = "android")]
 pub mod android_bitmap;

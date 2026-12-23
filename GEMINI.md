@@ -1183,5 +1183,18 @@ signal back until typing pauses for 3 s (15 s at most). It is dropped only when 
 text and the whole text is harmless; deleting, sending, clearing or leaving the field records it. The child's
 nudge and the Enter gate are as immediate as before. Nothing on the wire changed.
 
-What it cannot do: a theme without a row in the table stays unseen (1 of 18 on the second control round), and so
-does most text with a mistyped key word (57 % recognized on the benchmark). Numbers: docs/TEXT_RISK_EVAL.md.
+What it cannot do: a theme without a row in the table stays unseen (1 of 18 on the second control round), and a
+mistyped key word often hid the threat (57 % recognized on the benchmark; §49 improves that). Numbers: docs/TEXT_RISK_EVAL.md.
+
+## 49. Mistyped words in the keyboard's text classifier (Android 4.3.3 / 121)
+
+`rust-core/src/typo_repair.rs` = `core/text-safety/TypoRepair.kt`. A text without a warning is judged a second time
+with its mistyped words repaired: "megvrelek" as "megverlek". A word is repaired when exactly one mistake (letters
+swapped, one missing, one extra, one from a neighbouring key) separates it from a word of the lexicon with at least
+7 letters (5 or 6 for a swap). The first letter has to be right, a word that only ends early may still be typed, and
+`REAL_WORDS` lists beginnings that are real words: "megvédlek" is one letter from "megverlek", "kinyitjuk" from
+"kinyírjuk", "szerverünk" from "szétverünk". The repair may only add a warning, never take one away. Shorter words stay
+unrepaired on purpose: too many real ones are one letter apart.
+
+After adding a word of 7 or more letters to the lexicon, look for new collisions with
+`cargo run --release --example typo_collisions` (docs/TEXT_RISK_EVAL.md) and put them into `REAL_WORDS` in both files.

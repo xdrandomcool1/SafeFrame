@@ -24,6 +24,7 @@ class RiskLexicon(
         /** Words that only start like this stem ("vágom" is not "vagyok"). */
         private val lookalikes = if (prefix) BenignContext.LOOKALIKES[value].orEmpty() else emptyList()
         private val guards = BenignContext.guardsFor(value)
+        internal val entry get() = TypoRepair.Vocabulary.Entry(value, prefix)
 
         fun matches(token: String): Boolean =
             if (prefix) token.startsWith(value) && lookalikes.none { token.startsWith(it) } else token == value
@@ -86,6 +87,7 @@ class RiskLexicon(
         private val needle = TextNormalizer.normalize(raw).trimEnd() // " ne mond el senkinek"
         private val exceptions = unlessFollowedBy.map { TextNormalizer.normalize(it).trimEnd() }
         private val guards = BenignContext.guardsFor(needle.trim())
+        internal val entry get() = TypoRepair.Vocabulary.Entry(needle, prefix)
         /** The phrase without spaces, squeezed ("kilyourself"), for text spelled letter by letter. */
         val compact: String = TextNormalizer.squeeze(needle.replace(" ", ""))
 
@@ -130,6 +132,19 @@ class RiskLexicon(
         token in insultSet || insultPrefixList.any { token.startsWith(it) }
 
     private fun token(raw: String) = TextNormalizer.normalize(raw).trim()
+
+    /** Every word a rule looks at, harmless ones too: a mistyped "Fortnite" has to be found as well. */
+    internal val vocabulary: TypoRepair.Vocabulary by lazy {
+        val stems = directStems.asSequence().flatMap { sequenceOf(it.stem) + it.exclude } +
+            coOccurrences.asSequence().flatMap { it.groupA.asSequence() + it.groupB + it.excludeContext }
+        val guards = BenignContext.GUARDS.asSequence().flatMap { it.followed.asSequence() + it.context + it.veto }
+        TypoRepair.Vocabulary(
+            phrases.asSequence().map { it.entry } + stems.map { it.entry } +
+                (insultSet.asSequence() + strongSet + swearSet).map { TypoRepair.Vocabulary.Entry(it, false) } +
+                insultPrefixList.map { TypoRepair.Vocabulary.Entry(it, true) } +
+                (IndirectWording.cues + guards).map { TypoRepair.Vocabulary.Entry(it, !it.endsWith(' ')) }
+        )
+    }
 
     companion object {
         val DEFAULT = RiskLexicon(

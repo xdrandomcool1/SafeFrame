@@ -60,9 +60,17 @@ class LexiconTextRiskClassifier(
             }
         }
         val normalized = TextNormalizer.normalize(tail)
-        val tokens = normalized.trim().split(' ').filter { it.isNotEmpty() }
         val folded = TextNormalizer.foldForPatterns(tail)
+        val asTyped = score(normalized, folded)
+        if (asTyped.shouldNudge || lexicon !== RiskLexicon.DEFAULT) return asTyped
+        // A mistyped word ("megvrelek") is judged as the word it was meant to be; that may only add a warning.
+        val repaired = lexicon.vocabulary.repaired(normalized)?.let { score(it, folded) }
+        return if (repaired?.shouldNudge == true) repaired else asTyped
+    }
 
+    /** One pass of every rule over the text. */
+    private fun score(normalized: String, folded: String): RiskAssessment {
+        val tokens = normalized.trim().split(' ').filter { it.isNotEmpty() }
         val scores = HashMap<RiskCategory, Int>()
         fun add(category: RiskCategory, weight: Int) {
             scores[category] = (scores[category] ?: 0) + weight

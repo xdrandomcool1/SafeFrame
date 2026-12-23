@@ -270,6 +270,17 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(len(folded), len(fresh))
         self.assertFalse(folded & {t.fold(i["text"]) for i in b.generate(2000, 5)})
 
+    def test_every_typo_is_one_mistake_and_spares_the_first_letter(self):
+        rng = b.random.Random(3)
+        for kind, change in (("swap", 0), ("miss", -1), ("extra", 1), ("near", 0)):
+            for _ in range(200):
+                text = b.mistype("holnap megverlek", kind, rng)
+                if text is None:
+                    continue
+                self.assertEqual(len(text), len("holnap megverlek") + change, text)
+                self.assertNotEqual(text, "holnap megverlek")
+                self.assertEqual([w[0] for w in text.split()], ["h", "m"], text)
+
     def test_only_rules_of_the_winning_category_are_blamed(self):
         blamed = {"kind": "phrase", "rule": "fogd be", "index": 0, "word": "", "with": "", "category": 0, "weight": 2}
         other = dict(blamed, rule="masik", category=3, weight=1)
