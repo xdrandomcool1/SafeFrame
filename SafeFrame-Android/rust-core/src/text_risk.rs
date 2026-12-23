@@ -5,6 +5,7 @@
 //! and `LexiconTextRiskClassifier`, passing every case in `docs/test-vectors/text-risk.json`.
 
 use crate::benign_context::{guards_for, is_harmless, lookalikes, Guard};
+use crate::indirect_wording::Ideas;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::{Regex, RegexSet};
 use std::collections::HashSet;
@@ -359,6 +360,7 @@ struct CompiledLexicon {
     swear_words: HashSet<String>,
     direct_stems: Vec<DirectStem>,
     co_occurrences: Vec<CoOccurrenceRule>,
+    ideas: Ideas,
 }
 
 static DEFAULT_LEXICON: OnceLock<CompiledLexicon> = OnceLock::new();
@@ -4037,13 +4039,14 @@ fn build_default_lexicon() -> CompiledLexicon {
         swear_words,
         direct_stems,
         co_occurrences,
+        ideas: Ideas::new(),
     }
 }
 
 /// One rule that added to a score, for [`classify_traced`].
 #[derive(Debug, Clone, Copy)]
 pub struct RuleHit<'a> {
-    /// `phrase`, `spelled`, `pattern`, `intl_phone`, `stem`, `co_occurrence` or `insult`.
+    /// `phrase`, `spelled`, `pattern`, `intl_phone`, `stem`, `co_occurrence`, `insult` or `idea`.
     pub kind: &'static str,
     /// The lexicon entry: phrase, stem or pattern source; empty for co-occurrences and insults.
     pub rule: &'a str,
@@ -4266,6 +4269,23 @@ pub fn classify_traced(text: &str, mut on_hit: impl FnMut(RuleHit)) -> Classific
                     weight,
                 });
             }
+        }
+    }
+
+    // Indirect wording lifts a category to its weight, it does not add to what other rules found.
+    for (idea, words) in lex.ideas.find(&normalized) {
+        let missing = idea.weight - scores[idea.category];
+        if missing > 0 {
+            scores[idea.category] = idea.weight;
+            on_hit(RuleHit {
+                kind: "idea",
+                rule: idea.name,
+                index: 0,
+                word: words,
+                with: "",
+                category: idea.category,
+                weight: missing,
+            });
         }
     }
 

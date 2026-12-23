@@ -1167,3 +1167,21 @@ start like a stem ("vagyok" for "vág"), `GUARDS` the surroundings in which a ru
 words that keep it ("leszúrlak, mint a filmben"). A guard may only lower a score. Shared cases are in
 `docs/test-vectors/text-risk.json`; `TextRiskVectorsTest` checks that Kotlin and Rust agree on each. Measuring:
 docs/TEXT_RISK_EVAL.md. Rules: AGENTS.md 30 and 45; details: docs/changelogs/android/v4.3.1.md.
+
+## 48. Indirect wording and half sentences (Android 4.3.2 / 120)
+
+`rust-core/src/indirect_wording.rs` = `core/text-safety/IndirectWording.kt`: one table of ideas, the same word
+for word in both files (`TextRiskVectorsTest.indirectWordingIsTheSameTableInRust`). An idea is two to four groups
+of cues that must stand close together, with harmless words that cancel it ("Senkinek nem hiányoznék, ha
+eltűnnék"). It lifts a category to its weight and never adds to other rules, so it cannot turn a MEDIUM into a
+HIGH by counting twice. The syntax is described at the top of the Rust file.
+
+The keyboard classifies 150 ms after a keystroke, so it also judges half sentences. Until 4.3.1 that sent the
+parent a signal for "kinyírlak" before "Fortnite-ban" was typed: of 5000 harmless benchmark sentences 27 warn when
+finished, but 263 did at some word on the way. `SignalHold` (app/keyboard/typing-rules) now keeps the parent
+signal back until typing pauses for 3 s (15 s at most). It is dropped only when the risky words are still in the
+text and the whole text is harmless; deleting, sending, clearing or leaving the field records it. The child's
+nudge and the Enter gate are as immediate as before. Nothing on the wire changed.
+
+What it cannot do: a theme without a row in the table stays unseen (1 of 18 on the second control round), and so
+does most text with a mistyped key word (57 % recognized on the benchmark). Numbers: docs/TEXT_RISK_EVAL.md.

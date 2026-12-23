@@ -1,6 +1,7 @@
 package com.childsafety.engine
 
 import com.childsafety.engine.nativebridge.SafeFrameNative
+import com.childsafety.engine.text.IndirectWording
 import com.childsafety.engine.text.LexiconTextRiskClassifier
 import com.childsafety.engine.text.RiskCategory
 import com.childsafety.engine.text.RiskLevel
@@ -54,6 +55,15 @@ class TextRiskVectorsTest {
             val text = cases.getString(i)
             assertFalse("\"$text\" should not nudge", classifier.classify(text).shouldNudge)
         }
+    }
+
+    @Test
+    fun indirectWordingIsTheSameTableInRust() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "SafeFrame-Android/rust-core/src/indirect_wording.rs") }
+            .first { it.exists() }
+        val rust = file.readText(Charsets.UTF_8).substringAfter("IDEAS: &str = r#\"").substringBefore("\"#;")
+        assertEquals(rust, IndirectWording.IDEAS)
     }
 
     /** The Rust engine runs on phones and Kotlin is the fallback: both must decide the same. */

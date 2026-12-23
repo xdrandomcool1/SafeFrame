@@ -44,7 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_ROOT = os.path.join(HERE, "text_risk")
 RUST_DIR = os.path.join(REPO, "SafeFrame-Android", "rust-core")
-ENGINE_SOURCES = [os.path.join(RUST_DIR, "src", name) for name in ("text_risk.rs", "benign_context.rs")]
+ENGINE_SOURCES = [os.path.join(RUST_DIR, "src", name) for name in ("text_risk.rs", "benign_context.rs", "indirect_wording.rs")]
 KNOWN_SOURCES = [
     os.path.join(REPO, "docs", "test-vectors", "text-risk.json"),
     os.path.join(REPO, "SafeFrame-Android", "core", "tests", "TextRiskClassifierTest.kt"),
