@@ -68,47 +68,47 @@ Kiírja, melyik szabály hány pontot adott. Paraméter nélkül a 10 000 gener�
 
 ### Statisztika
 
-A négy verzió ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat és 5000 ártalmatlant.
+Az öt verzió ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat és 5000 ártalmatlant.
 
 > **Ez nem pontossági adat.** A mondatokat AI által írt vázakból generáltuk, és a szabályok írója látta őket. Csak a verziók összehasonlítására jó. Független szám a csapat által írt, lezárt mondatkészletből lesz.
 
 **Összesen**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
-|---|---|---|---|---|
-| Helyes döntés | 6517 | 6784 | 9457 | **9682** |
-| Kihagyott kockázatos mondat | 3174 | 3170 | 497 | **268** |
-| Téves jelzés ártalmatlan mondatra | 290 | 27 | 27 | **27** |
-| Jó jelzés, rossz kategória | 19 | 19 | 19 | 23 |
-| **Összes tévedés** | 3483 | 3216 | 543 | **318** |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 | 4.3.4 |
+|---|---|---|---|---|---|
+| Helyes döntés | 6517 | 6784 | 9457 | 9682 | **9682** |
+| Kihagyott kockázatos mondat | 3174 | 3170 | 497 | 268 | **268** |
+| Téves jelzés ártalmatlan mondatra | 290 | 27 | 27 | 27 | **27** |
+| Jó jelzés, rossz kategória | 19 | 19 | 19 | 23 | 23 |
+| **Összes tévedés** | 3483 | 3216 | 543 | 318 | **318** |
 
 <details>
 <summary>Bontás kategória és írásmód szerint</summary>
 
 **A kockázatos mondatok mekkora részére jelez?**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
-|---|---|---|---|---|
-| Összes | 36,5 % | 36,6 % | 90,1 % | **94,6 %** |
-| Nyíltan kimondott | 69,6 % | 69,8 % | 91,5 % | **95,7 %** |
-| Körülírt | 3,4 % | 3,4 % | 88,6 % | **93,6 %** |
-| Bántás, fenyegetés | 36,2 % | 36,2 % | 90,2 % | **95,0 %** |
-| Grooming, szexuális | 32,2 % | 32,2 % | 90,9 % | **95,7 %** |
-| Személyes adat | 39,4 % | 39,4 % | 89,7 % | **92,2 %** |
-| Önártalom, drog | 38,2 % | 38,6 % | 89,4 % | **95,7 %** |
-| Helyesen írt | 39,6 % | 39,7 % | 98,3 % | **98,3 %** |
-| Ékezet és írásjel nélkül | 38,9 % | 39,0 % | 97,6 % | **97,6 %** |
-| Elütéssel | 24,8 % | 24,9 % | 56,8 % | **80,8 %** |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 | 4.3.4 |
+|---|---|---|---|---|---|
+| Összes | 36,5 % | 36,6 % | 90,1 % | 94,6 % | **94,6 %** |
+| Nyíltan kimondott | 69,6 % | 69,8 % | 91,5 % | 95,7 % | **95,7 %** |
+| Körülírt | 3,4 % | 3,4 % | 88,6 % | 93,6 % | **93,6 %** |
+| Bántás, fenyegetés | 36,2 % | 36,2 % | 90,2 % | 95,0 % | **95,0 %** |
+| Grooming, szexuális | 32,2 % | 32,2 % | 90,9 % | 95,7 % | **95,7 %** |
+| Személyes adat | 39,4 % | 39,4 % | 89,7 % | 92,2 % | **92,2 %** |
+| Önártalom, drog | 38,2 % | 38,6 % | 89,4 % | 95,7 % | **95,7 %** |
+| Helyesen írt | 39,6 % | 39,7 % | 98,3 % | 98,3 % | **98,3 %** |
+| Ékezet és írásjel nélkül | 38,9 % | 39,0 % | 97,6 % | 97,6 % | **97,6 %** |
+| Elütéssel | 24,8 % | 24,9 % | 56,8 % | 80,8 % | **80,8 %** |
 
 </details>
 
 **Az ártalmatlan mondatok mekkora részére jelez tévesen?**
 
-| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 |
-|---|---|---|---|---|
-| Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 |
-| Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 |
-| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | 27 / 5000 * | **27 / 5000** * |
+| | 4.3.0 | 4.3.1 | 4.3.2 | 4.3.3 | 4.3.4 |
+|---|---|---|---|---|---|
+| Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 |
+| Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 |
+| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | 27 / 5000 * | 27 / 5000 * | **27 / 5000** * |
 
 \* Számított érték: akkor igaz, ha a gyerek a mondat közben nem áll meg 3 másodpercnél tovább. A gyerek a félkész mondatra is kap figyelmeztetést.
 
@@ -127,17 +127,17 @@ Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. k�
 
 **Elütések:** az ellenőrző mondatok egy-egy szavában egy hiba. A táblázat azt mutatja, a kockázatos mondatok mekkora részére jelez így is.
 
-| | 4.3.2 | 4.3.3 |
-|---|---|---|
-| Felcserélt betű | 50,8 % | **86,6 %** |
-| Fölösleges betű | 60,2 % | **79,9 %** |
-| Mellényomott betű | 51,5 % | **71,1 %** |
-| Kimaradt betű | 51,1 % | **68,1 %** |
-| Téves jelzés elütött ártalmatlan mondatra | 19 / 12 403 | 19 / 12 403 |
+| | 4.3.2 | 4.3.3 | 4.3.4 |
+|---|---|---|---|
+| Felcserélt betű | 50,8 % | 86,6 % | **86,6 %** |
+| Fölösleges betű | 60,2 % | 79,9 % | **79,9 %** |
+| Mellényomott betű | 51,5 % | 71,1 % | **71,1 %** |
+| Kimaradt betű | 51,1 % | 68,1 % | **68,1 %** |
+| Téves jelzés elütött ártalmatlan mondatra | 19 / 12 403 | 19 / 12 403 | 19 / 12 403 |
 
-**Valódi, emberek által írt mondatok:** a macOS magyar felületének szövegein az elütés-javítás 111 491 mondatból 1 új téves jelzést adott. Ez nem csevegés, a gyerekek üzeneteire csak közelítés.
+**Valódi, emberek által írt mondatok** (a 4.3.3-mal mérve): a macOS magyar felületének szövegein az elütés-javítás 111 491 mondatból 1 új téves jelzést adott. Ez nem csevegés, a gyerekek üzeneteire csak közelítés.
 
-**Tesztek:** 367 core- és 774 app-teszt hiba nélkül. A Rust és a Kotlin motor 35 922 mondaton egyformán döntött. Egy rövid mondat értékelése a fejlesztői Macen kb. 7 µs (a 4.3.2-ben 4 µs).
+**Tesztek (4.3.4):** 368 core-teszt (ebből 3 kihagyva) és 783 app-teszt hiba nélkül, a közös Kotlin–Rust tesztmondatokkal együtt. A 4.3.4 szövegfigyelője a fenti mérésekben ugyanazt adja, mint a 4.3.3.
 
 ## Adatvédelem
 
