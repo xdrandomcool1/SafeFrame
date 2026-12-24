@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -19,8 +19,13 @@ describe('Android self-update', () => {
 
   function publish(manifest: Record<string, unknown>, bytes: Buffer | null = apk) {
     if (bytes) writeFileSync(join(dir, 'SafeFrame-v2.2.0.apk'), bytes);
-    writeFileSync(join(dir, 'latest.json'), JSON.stringify(manifest));
+    const latest = join(dir, 'latest.json');
+    writeFileSync(latest, JSON.stringify(manifest));
+    // The relay tells manifests apart by time and size; two writes can share one file system tick.
+    published += 1;
+    utimesSync(latest, published, published);
   }
+  let published = 1_000_000;
   const good = { versionCode: 48, versionName: '2.2.0', file: 'SafeFrame-v2.2.0.apk', sha256, size: apk.length };
 
   beforeEach(async () => {
