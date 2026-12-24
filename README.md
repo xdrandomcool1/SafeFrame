@@ -108,7 +108,7 @@ Az öt verzió ugyanazt a 10 000 generált mondatot kapta: 5000 kockázatosat é
 |---|---|---|---|---|---|
 | Hétköznapi mondat | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 | 0 / 2500 |
 | Csapda (ártalmatlan, de ijesztő szóval) | 290 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 | 27 / 2500 |
-| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | 27 / 5000 * | 27 / 5000 * | **27 / 5000** * |
+| Gépelés közben, félkész mondatra a szülőnek | 334 / 5000 | 263 / 5000 | 27 / 5000 * | 27 / 5000 * | nem mérve |
 
 \* Számított érték: akkor igaz, ha a gyerek a mondat közben nem áll meg 3 másodpercnél tovább. A gyerek a félkész mondatra is kap figyelmeztetést.
 
