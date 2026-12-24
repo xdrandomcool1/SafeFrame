@@ -8,6 +8,7 @@ struct UnlockScreen: View {
     @State private var message: String?
     @State private var lockedFor = 0
     @State private var errors = 0
+    @State private var checking = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,7 +19,7 @@ struct UnlockScreen: View {
             Spacer(minLength: 20)
             PinPad(title: "Add meg a családi PIN-kódot", entered: $pin,
                    message: lockedFor > 0 ? "Túl sok próbálkozás. Próbáld újra \(lockedFor) mp múlva." : message,
-                   isError: lockedFor > 0 || message != nil, enabled: lockedFor == 0, errors: errors)
+                   isError: lockedFor > 0 || message != nil, enabled: lockedFor == 0 && !checking, errors: errors)
             Spacer(minLength: 12)
             if let bio = PinVault.biometryName {
                 Button {
@@ -42,7 +43,7 @@ struct UnlockScreen: View {
             lockedFor -= 1
         }
         .onChange(of: pin) { _, p in
-            if p.count == PinPad.length { check(p) } else if !p.isEmpty { message = nil }
+            if p.count == PinPad.length, !checking { check(p) } else if !p.isEmpty { message = nil }
         }
     }
 
@@ -51,13 +52,16 @@ struct UnlockScreen: View {
     }
 
     private func check(_ p: String) {
+        guard !checking else { return }
+        checking = true
         Task {
+            defer { checking = false; pin = "" }
             switch await PinVault.check(p) {
             case .ok, .noPin: model.locked = false
             case .wrong: message = "Hibás PIN-kód"; errors += 1; Haptics.warn()
             case .locked(let s): lockedFor = s; errors += 1; Haptics.warn()
+            case .unavailable: message = "A kulcstartó nem érhető el. Próbáld újra."; errors += 1; Haptics.warn()
             }
-            pin = ""
         }
     }
 }

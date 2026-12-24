@@ -28,7 +28,13 @@ struct ProtectionScreen: View {
             ApplyStatusSection(area: .protection)
 
             Section {
-                Toggle(isOn: Binding(get: { p.enabled }, set: { on in change { $0.enabled = on } })) {
+                Toggle(isOn: Binding(get: { p.enabled }, set: { on in
+                    if on, model.state.protectionPauseActive {
+                        model.resumeAllProtection()
+                    } else {
+                        change { $0.enabled = on }
+                    }
+                })) {
                     RowLabel(title: "AI képernyővédelem", subtitle: "A felnőtt tartalmat fekete négyzet takarja, más appok felett is.",
                              symbol: "checkmark.shield")
                 }

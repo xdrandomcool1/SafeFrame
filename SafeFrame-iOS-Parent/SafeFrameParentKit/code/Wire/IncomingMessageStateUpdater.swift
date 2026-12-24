@@ -150,7 +150,7 @@ public enum ParentReducer {
 
         case WireMessage.heartbeat:
             let before = s.child
-            let week = (b.array("week") ?? []).compactMap { JSONBody.number($0).map { min(max(Int($0), 0), 24 * 60) } }
+            let week = (b.array("week") ?? []).compactMap { JSONBody.int64Value($0).map { min(max(Int(clamping: $0), 0), 24 * 60) } }
             let sentAt = incoming.message.sentAt > 0 ? min(incoming.message.sentAt, now) : now
             var st = before
             st.lastSeenAt = max(before.lastSeenAt, sentAt)
@@ -432,7 +432,8 @@ public enum ParentReducer {
                protectionCurrent, settingsCurrent {
                 s.protectionPauseActive = false
             }
-        } else if reportedProtection?.enabled == false, reportedLimits?.hasProtectionPauseShape == true {
+        } else if reportedProtection?.enabled == false, reportedLimits?.hasProtectionPauseShape == true,
+                  applied.protection >= s.sent.protection {
             s.protectionPauseActive = true
         }
 
@@ -552,6 +553,27 @@ public enum ParentReducer {
         return Outgoing(WireMessage.protectionUpdate, ["protection": WireCodec.protection(p)])
     }
 
+    /// Mirrors Android `FamilyActions.resumeAllProtection`: one action restores AI screen
+    /// protection, turns keyboard nudges (and diagnostic telemetry) back on, and re-sends the
+    /// preserved pre-pause limits. Clears `protectionPauseActive` locally.
+    public static func resumeAllProtection(state s: inout ParentState, now: Int64) -> [Outgoing] {
+        let protRev = max(now, max(s.protection.revision, s.sent.protection) + 1)
+        let settingsRev = max(now, max(s.childSettings.revision, s.sent.settings) + 1)
+        let limitsRev = max(now, s.sent.limits + 1)
+        var p = s.protection
+        p.enabled = true
+        var c = s.childSettings
+        c.keyboardNudges = true
+        c.detectionLog = true
+        let l = s.limits
+        s.protectionPauseActive = false
+        return [
+            updateProtection(p, state: &s, now: protRev),
+            updateChildSettings(c, state: &s, now: settingsRev),
+            updateLimits(l, state: &s, now: limitsRev)
+        ]
+    }
+
     public static func requestAppList(now: Int64) -> Outgoing { Outgoing(WireMessage.appListRequest, ["at": now]) }
 
     public static func pin(_ r: PinRecord) -> Outgoing { Outgoing(WireMessage.pinUpdate, WireCodec.pin(r)) }
@@ -559,11 +581,16 @@ public enum ParentReducer {
     // MARK: 4.0 SOS 2.0 outgoing (parent role)
 
     /// Parent phone: responds to an incident (SEEN / CAN_GO / CANNOT_GO / GOING).
+    /// Fail closed (mirrors Android `FamilyMessageBuilders.sosRespond`): returns nil — sends
+    /// nothing — when the incident is unknown or already resolved.
     public static func sosRespond(incidentId: String, response: SosResponse, alias: String? = nil,
-                                  eventId: String, now: Int64) -> Outgoing {
-        Outgoing(WireMessage.sosResponse,
-                 WireCodec.sosResponse(id: eventId, incidentId: incidentId, response: response,
-                                       atMillis: now, alias: alias))
+                                  eventId: String, now: Int64, state s: ParentState) -> Outgoing? {
+        guard let incident = s.sosIncidents.first(where: { $0.incident.id == incidentId }),
+              incident.incident.isActive
+        else { return nil }
+        return Outgoing(WireMessage.sosResponse,
+                        WireCodec.sosResponse(id: eventId, incidentId: incidentId, response: response,
+                                              atMillis: now, alias: alias))
     }
 
     /// Parent phone: claims the primary responder role. 4.0 hardening: claim-only — `supersedesId`
@@ -606,15 +633,16 @@ public enum ParentReducer {
     /// enables free text; quick replies always work, and older/unknown children remain blocked.
     public static func sosChat(incidentId: String, kind: SosChatKind, text: String, alias: String? = nil,
                                messageId: String, now: Int64, state s: ParentState) -> Outgoing? {
+        guard let incident = s.sosIncidents.first(where: { $0.incident.id == incidentId }),
+              incident.incident.isActive
+        else { return nil }
         let clean: String
         switch kind {
         case .quickReply:
             guard let q = SosQuickReply.fromWire(text) else { return nil }
             clean = q.rawValue
         case .freeText:
-            guard let incident = s.sosIncidents.first(where: { $0.incident.id == incidentId }),
-                  incident.incident.isActive,
-                  !incident.incident.createdBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard !incident.incident.createdBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   s.sosFreeTextChildIds.contains(incident.incident.createdBy),
                   (s.sosFreeTextHeartbeatAt[incident.incident.createdBy] ?? 0) > 0,
                   (s.sosFreeTextHeartbeatAt[incident.incident.createdBy] ?? 0) <= now

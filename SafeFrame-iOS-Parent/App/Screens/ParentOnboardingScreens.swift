@@ -103,6 +103,7 @@ struct ParentProfileOnboardingView: View {
     // is still here and the parent only taps through again.
     @State private var nameText = ParentProfile.shared.name
     @State private var draft: Limits
+    @State private var editedDraft = false
 
     init(initialLimits: Limits, step: Step = .name) {
         _draft = State(initialValue: initialLimits)
@@ -122,6 +123,12 @@ struct ParentProfileOnboardingView: View {
                 }
             }
             .animation(reduce ? .easeOut(duration: 0.15) : .smooth(duration: 0.35), value: step)
+            .onChange(of: step) { _, newStep in
+                if newStep == .personalize, !editedDraft { draft = model.state.limits }
+            }
+            .onChange(of: model.state.limits) { _, fresh in
+                if !editedDraft { draft = fresh }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { StepDots(current: stepIndex, count: 3) }
@@ -228,10 +235,12 @@ struct ParentProfileOnboardingView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 OnboardingWindowRow(title: "Alvásidő", text: "Csak hívás és a mindig engedélyezett appok",
-                                    symbol: "moon.fill", window: $draft.downtime)
+                                    symbol: "moon.fill",
+                                    window: Binding(get: { draft.downtime }, set: { editedDraft = true; draft.downtime = $0 }))
                 Divider().overlay(SfPalette.hairline)
                 OnboardingWindowRow(title: "Iskolaidő", text: "Hétköznap a kiválasztott apptípusok szünetelnek",
-                                    symbol: "graduationcap.fill", window: $draft.school)
+                                    symbol: "graduationcap.fill",
+                                    window: Binding(get: { draft.school }, set: { editedDraft = true; draft.school = $0 }))
             }
             .sfCard()
             .sfReveal(2)
@@ -246,6 +255,7 @@ struct ParentProfileOnboardingView: View {
         let next = min(max(draft.dailyLimitMinutes + delta, 0), Limits.maxLimitMinutes)
         return Button {
             Haptics.selection()
+            editedDraft = true
             draft.dailyLimitMinutes = next
         } label: {
             Image(systemName: symbol).font(.title3.weight(.semibold)).frame(width: 34, height: 34)

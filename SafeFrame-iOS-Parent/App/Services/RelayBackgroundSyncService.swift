@@ -11,15 +11,33 @@ import SafeFrameParentKit
 final class RelayService: @unchecked Sendable {
     static let shared = RelayService()
 
-    let identity: DeviceIdentity
     private let lock = NSLock()
+    private var _identity: DeviceIdentity?
     private var _api: RelayClient?
     private var engines: [String: SyncEngine] = [:]
     private var configuredURL: URL?
 
     private init() {
-        identity = RelayService.loadOrCreateIdentity()
         rebuild()
+    }
+
+    /// Loaded lazily so a transient Keychain lock (before first unlock) never permanently caches
+    /// a newly generated fake identity.
+    var identity: DeviceIdentity? { lock.withLock { ensureIdentityLocked() } }
+
+    private func ensureIdentityLocked() -> DeviceIdentity? {
+        if let id = _identity { return id }
+        guard let id = RelayService.loadOrCreateIdentity() else { return nil }
+        _identity = id
+        return id
+    }
+
+    private func ensureApiLocked() -> RelayClient? {
+        if let api = _api { return api }
+        guard let url = configuredURL, let id = ensureIdentityLocked() else { return nil }
+        let client = RelayClient(baseURL: url, identity: id)
+        _api = client
+        return client
     }
 
     // MARK: Relay address
@@ -58,19 +76,19 @@ final class RelayService: @unchecked Sendable {
         lock.withLock {
             configuredURL = RelayService.customURL ?? RelayService.buildURL
             engines = [:]
-            guard let url = configuredURL else { _api = nil; return }
-            _api = RelayClient(baseURL: url, identity: identity)
+            _api = nil
+            _ = ensureApiLocked()
         }
     }
 
-    var api: RelayClient? { lock.withLock { _api } }
+    var api: RelayClient? { lock.withLock { ensureApiLocked() } }
 
     /// The sync engine of one child's family. Its outbox file follows the family's storage slot, so
     /// engines are dropped whenever the slots change (a child removed).
     func engine(_ familyId: String) -> SyncEngine? {
         lock.withLock {
             if let e = engines[familyId] { return e }
-            guard let api = _api, RelayService.secrets(for: familyId) != nil else { return nil }
+            guard let api = ensureApiLocked(), RelayService.secrets(for: familyId) != nil else { return nil }
             let url = RelayService.syncURL(slot: RelayService.household.slot(of: familyId))
             let e = SyncEngine(api: api, secrets: { RelayService.secrets(for: familyId) }, store: FileSyncStore(url: url))
             engines[familyId] = e
@@ -78,6 +96,7 @@ final class RelayService: @unchecked Sendable {
         }
     }
 
+    private func dropEngine(_ familyId: String) { lock.withLock { _ = engines.removeValue(forKey: familyId) } }
     private func dropEngines() { lock.withLock { engines = [:] } }
 
     // MARK: Families (one per child)
@@ -90,23 +109,32 @@ final class RelayService: @unchecked Sendable {
 
     /// The families as last read from the Keychain. 4.2.2: every Keychain read is a call to another
     /// process, and "Ma" and Beállítások asked for the families each time they were drawn. Only this
-    /// class writes them, always through `putFamilies`, which drops the copy.
+    /// class writes them, always through `mutateFamilies`, which holds the lock across the Keychain
+    /// write and invalidates the cache.
     private static let familyCache = OSAllocatedUnfairLock<StoredFamilies?>(uncheckedState: nil)
+
+    private static func readFamiliesUnlocked() -> (families: StoredFamilies, definitive: Bool) {
+        let first = Keychain.read(.family), extra = Keychain.read(.familiesExtra)
+        let families = StoredFamilies(first: first.data.flatMap { try? JSONDecoder().decode(FamilySecrets.self, from: $0) },
+                                      extra: extra.data.flatMap { try? JSONDecoder().decode([FamilySecrets].self, from: $0) } ?? [])
+        return (families, first.definitive && extra.definitive)
+    }
 
     private static func storedFamilies() -> StoredFamilies {
         familyCache.withLockUnchecked { cached in
             if let cached { return cached }
-            let first = Keychain.read(.family), extra = Keychain.read(.familiesExtra)
-            let families = StoredFamilies(first: first.data.flatMap { try? JSONDecoder().decode(FamilySecrets.self, from: $0) },
-                                          extra: extra.data.flatMap { try? JSONDecoder().decode([FamilySecrets].self, from: $0) } ?? [])
-            if first.definitive && extra.definitive { cached = families }
+            let (families, definitive) = readFamiliesUnlocked()
+            if definitive { cached = families }
             return families
         }
     }
 
-    private static func putFamilies(_ write: () -> Void) {
-        write()
-        familyCache.withLockUnchecked { $0 = nil }
+    private static func mutateFamilies(_ write: (StoredFamilies) -> Void) {
+        familyCache.withLockUnchecked { cached in
+            let current = cached ?? readFamiliesUnlocked().families
+            write(current)
+            cached = nil
+        }
     }
     /// Every child's family, in the order they were added.
     static var families: [FamilySecrets] { (family.map { [$0] } ?? []) + extraFamilies }
@@ -123,15 +151,23 @@ final class RelayService: @unchecked Sendable {
 
     /// Adds a child's family (the first one takes the 1.4.0 place) and selects it.
     func addFamily(_ secrets: FamilySecrets) {
-        if let first = RelayService.family, first.familyId != secrets.familyId {
-            var extra = RelayService.extraFamilies.filter { $0.familyId != secrets.familyId }
-            extra.append(secrets)
-            RelayService.putFamilies { Keychain.put(extra, .familiesExtra) }
-        } else {
-            RelayService.putFamilies { Keychain.put(secrets, .family) }
+        var replacedPrimary = false
+        RelayService.mutateFamilies { current in
+            if let first = current.first, first.familyId != secrets.familyId {
+                var extra = current.extra.filter { $0.familyId != secrets.familyId }
+                extra.append(secrets)
+                Keychain.put(extra, .familiesExtra)
+            } else {
+                Keychain.put(secrets, .family)
+                replacedPrimary = true
+            }
         }
         RelayService.selectedFamilyId = secrets.familyId
-        dropEngines()
+        if replacedPrimary {
+            dropEngines()
+        } else {
+            dropEngine(secrets.familyId)
+        }
     }
 
     /// Forgets one child's family on this iPhone (the relay side is the caller's). When it was the
@@ -140,20 +176,29 @@ final class RelayService: @unchecked Sendable {
         let h = RelayService.household
         guard h.familyIds.contains(familyId) else { return }
         try? FileManager.default.removeItem(at: RelayService.syncURL(slot: h.slot(of: familyId)))
-        if familyId == h.primary {
-            if let next = h.promoted(by: familyId), let secrets = RelayService.secrets(for: next) {
-                let from = RelayService.syncURL(slot: h.slot(of: next))
-                try? FileManager.default.moveItem(at: from, to: RelayService.syncURL(slot: Household.primarySlot))
-                RelayService.putFamilies { Keychain.put(secrets, .family) }
-                RelayService.putFamilies { Keychain.put(RelayService.extraFamilies.filter { $0.familyId != next }, .familiesExtra) }
+        let promoted = familyId == h.primary ? h.promoted(by: familyId) : nil
+        if let promoted {
+            let from = RelayService.syncURL(slot: h.slot(of: promoted))
+            try? FileManager.default.moveItem(at: from, to: RelayService.syncURL(slot: Household.primarySlot))
+        }
+        RelayService.mutateFamilies { current in
+            if familyId == h.primary {
+                if let next = promoted, let secrets = current.extra.first(where: { $0.familyId == next }) {
+                    Keychain.put(secrets, .family)
+                    Keychain.put(current.extra.filter { $0.familyId != next }, .familiesExtra)
+                } else {
+                    Keychain.delete(.family)
+                }
             } else {
-                RelayService.putFamilies { Keychain.delete(.family) }
+                Keychain.put(current.extra.filter { $0.familyId != familyId }, .familiesExtra)
             }
-        } else {
-            RelayService.putFamilies { Keychain.put(RelayService.extraFamilies.filter { $0.familyId != familyId }, .familiesExtra) }
         }
         if RelayService.selectedFamilyId == familyId { RelayService.selectedFamilyId = nil }
-        dropEngines()
+        if promoted != nil {
+            dropEngines()
+        } else {
+            dropEngine(familyId)
+        }
     }
 
     func register() async throws {
@@ -203,8 +248,10 @@ final class RelayService: @unchecked Sendable {
     }
 
     func forgetLocally() {
-        RelayService.putFamilies { Keychain.delete(.family) }
-        RelayService.putFamilies { Keychain.delete(.familiesExtra) }
+        RelayService.mutateFamilies { _ in
+            Keychain.delete(.family)
+            Keychain.delete(.familiesExtra)
+        }
         Keychain.delete(.backupKey)
         RelayService.selectedFamilyId = nil
         RelayService.removeFiles(prefix: "sync_state")
@@ -236,14 +283,22 @@ final class RelayService: @unchecked Sendable {
 
     private struct StoredIdentity: Codable { let seed: Data; let agreement: Data }
 
-    private static func loadOrCreateIdentity() -> DeviceIdentity {
-        if let s = Keychain.get(StoredIdentity.self, .identity),
+    private static func loadOrCreateIdentity() -> DeviceIdentity? {
+        let res = Keychain.read(.identity)
+        if let data = res.data,
+           let s = try? JSONDecoder().decode(StoredIdentity.self, from: data),
            let signing = try? WireCrypto.SigningKey(seed: s.seed),
            let agreement = try? WireCrypto.AgreementKey(privateKey: s.agreement) {
             return DeviceIdentity(signing: signing, agreement: agreement)
         }
+        // Only create a new identity when the Keychain answered definitively (not found, or stored
+        // bytes are definitively corrupt). Before first unlock (`!definitive`), return nil so sync
+        // treats the phone as offline and retries once unlocked instead of generating a fake id.
+        guard res.definitive else { return nil }
         let id = DeviceIdentity.generate()
-        Keychain.put(StoredIdentity(seed: id.signing.seed, agreement: id.agreement.privateKey), .identity)
+        guard Keychain.put(StoredIdentity(seed: id.signing.seed, agreement: id.agreement.privateKey), .identity) else {
+            return nil
+        }
         return id
     }
 }

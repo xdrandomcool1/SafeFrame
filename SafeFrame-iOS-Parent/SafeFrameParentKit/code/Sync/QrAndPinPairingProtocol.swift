@@ -115,8 +115,9 @@ public actor ParentPairing {
             throw PairingError.childAppTooOld
         }
         guard let saltText = r.string("salt"), let salt = Base64URL.decode(saltText),
-              let iter = r.int("iter"), iter > 0 else { throw PairingError.relay("bad_pin_params") }
-        let ch = PinChallenge(salt: salt, iterations: UInt32(iter), attemptsLeft: r.int("attemptsLeft") ?? -1,
+              let rawIter = r.int64("iter"), let iter = UInt32(exactly: rawIter),
+              PinRecord.validIterations.contains(iter) else { throw PairingError.relay("bad_pin_params") }
+        let ch = PinChallenge(salt: salt, iterations: iter, attemptsLeft: r.int("attemptsLeft") ?? -1,
                               childHasFamily: r.bool("childHasFamily") ?? false,
                               separateFamilies: r.bool("separateFamilies") ?? false)
         if newFamily, existing != nil, !ch.separateFamilies { throw PairingError.relayTooOldForChildren }
@@ -152,7 +153,7 @@ public actor ParentPairing {
         // The relay returns the child's key; it must be the one in the QR (MITM check).
         guard r.object("child")?.string("x25519Public") == invite.childX25519 else { throw PairingError.qrKeyMismatch }
         // An older relay ignores newFamily and answers with the family this iPhone already has.
-        if newFamily, let existing, r.string("familyId") == existing.familyId { throw PairingError.relayTooOldForChildren }
+        if newFamily, !ch.childHasFamily, let existing, r.string("familyId") == existing.familyId { throw PairingError.relayTooOldForChildren }
         self.invite = invite
         secrets = sec
         familyId = r.string("familyId")

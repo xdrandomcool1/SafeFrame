@@ -168,7 +168,8 @@ public enum DispatcherRules {
     public static func parseChat(id: String?, incidentId: String?, senderId: String,
                                  senderName: String?, senderRole: String?,
                                  message: String?, atMillis: Int64, now: Int64) -> DispatcherChatMessage? {
-        guard let id, !id.isEmpty, let incidentId, SosIncident.isValidId(incidentId),
+        guard let id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let incidentId, SosIncident.isValidId(incidentId),
               !senderId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         let role: DispatcherSenderRole
@@ -210,7 +211,8 @@ public enum DispatcherRules {
     /// `senderId` is the authenticated envelope sender. An invalid position is dropped, not the request.
     public static func parseRequest(id: String?, active: Bool?, at: Int64, lat: Double?, lon: Double?,
                                     senderId: String, now: Int64) -> (id: String, open: DispatcherRequest?)? {
-        guard let id, SosIncident.isValidId(id), let active, at > 0, !senderId.isEmpty else { return nil }
+        guard let id, SosIncident.isValidId(id), let active, at > 0,
+              !senderId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard active else { return (id, nil) }
         var pLat: Double?, pLon: Double?
         if let lat, let lon, lat.isFinite, lon.isFinite, (-90...90).contains(lat), (-180...180).contains(lon) {
@@ -246,7 +248,7 @@ public enum DispatcherRules {
                                           description: String?, lat: Double?, lon: Double?,
                                           atMillis: Int64, now: Int64) -> WitnessReportAlert? {
         guard let incidentId, SosIncident.isValidId(incidentId),
-              let reportId, !reportId.isEmpty
+              let reportId, !reportId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         // Coordinates are optional: nil/absent means the report carried no fix.
         let validLat = lat.flatMap { ($0.isFinite && -90...90 ~= $0) ? $0 : nil }

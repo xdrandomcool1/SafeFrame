@@ -23,6 +23,8 @@ final class SosLocationSharing {
     private var delegate: Delegate?
     /// The incident this iPhone is currently sharing its position for (nil = not sharing).
     private(set) var sharingIncidentId: String?
+    /// The child's family id that owns the current share (nil in demo mode or when not sharing).
+    private(set) var sharingFamilyId: String?
     /// The last fix sent, for the UI's "shared X ago" line.
     private(set) var lastSharedAt: Int64 = 0
     private(set) var lastError: String?
@@ -59,17 +61,18 @@ final class SosLocationSharing {
     ///
     /// When the status is `.notDetermined`, the system alert is shown; the pending share is
     /// resumed by `handleAuthorizationChange` once the user answers.
-    func startSharing(incidentId: String, onFix: @escaping (CLLocation) -> Void) -> Bool {
+    func startSharing(incidentId: String, familyId: String? = nil, onFix: @escaping (CLLocation) -> Void) -> Bool {
         switch manager.authorizationStatus {
         case .notDetermined:
             pendingShare = onFix
             sharingIncidentId = incidentId
+            sharingFamilyId = familyId
             lastError = nil
             manager.requestWhenInUseAuthorization()
             return true
         case .authorizedWhenInUse, .authorizedAlways:
             sharingIncidentId = incidentId
-            pendingShare = onFix
+            sharingFamilyId = familyId
             lastError = nil
             manager.requestLocation()
             return true
@@ -87,8 +90,14 @@ final class SosLocationSharing {
     /// is discarded by the `sharingIncidentId` guard in `handleLocation`.
     func stopSharing() {
         sharingIncidentId = nil
+        sharingFamilyId = nil
         pendingShare = nil
         manager.stopUpdatingLocation()
+    }
+
+    /// Called when a child is removed locally: stops sharing if that child owns the active share.
+    func stopSharing(forFamily familyId: String) {
+        if sharingFamilyId == familyId { stopSharing() }
     }
 
     /// Called by the app when an incident resolves: sharing stops at once.
@@ -114,6 +123,7 @@ final class SosLocationSharing {
             if pendingShare != nil || sharingIncidentId != nil {
                 pendingShare = nil
                 sharingIncidentId = nil
+                sharingFamilyId = nil
                 lastError = "A helymeghatározás nincs engedélyezve. Kapcsold be a Beállításokban."
             }
         case .notDetermined:

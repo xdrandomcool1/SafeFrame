@@ -413,7 +413,13 @@ private struct ProtectionAlert: View {
         case .off:
             card(title: "A védelem ki van kapcsolva",
                  text: "Amíg nincs bekapcsolva, a gyerek telefonján semmi nem takaródik el.",
-                 action: "Védelem bekapcsolása") { var p = state.protection; p.enabled = true; model.updateProtection(p) }
+                 action: "Védelem bekapcsolása") {
+                if state.protectionPauseActive {
+                    model.resumeAllProtection()
+                } else {
+                    var p = state.protection; p.enabled = true; model.updateProtection(p)
+                }
+            }
         case .stopped:
             card(title: "A védelem leállt a gyerek telefonján",
                  text: "Be van kapcsolva, de a gyerek telefonján most nem fut. Ott egyszer újra engedélyezni kell a képernyő elemzését.",

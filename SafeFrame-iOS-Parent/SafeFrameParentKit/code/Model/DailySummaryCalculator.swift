@@ -65,8 +65,10 @@ public struct DaySummary: Hashable, Sendable {
                 expired += 1
             }
         }
+        let coveredStale = (s.usedDayKey != 0 && s.usedDayKey != LimitPolicy.dayKey(now))
+            || (s.child.lastSeenAt > 0 && s.child.lastSeenAt < midnight)
         return DaySummary(
-            covered: s.child.coveredToday.map { max($0, 0) },
+            covered: coveredStale ? nil : s.child.coveredToday.map { max($0, 0) },
             signals: high + medium + low, high: high, medium: medium, low: low,
             latestSignal: latest,
             requests: requests, approved: approved, denied: denied, waiting: waiting, expired: expired,

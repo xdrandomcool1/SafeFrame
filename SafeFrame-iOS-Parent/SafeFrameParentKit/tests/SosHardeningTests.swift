@@ -116,12 +116,15 @@ final class SosHardeningTests: XCTestCase {
 
     func testSosChatQuickRepliesStayAllowedWithoutAnyCap() {
         // New builds announce free text; an older child without the cap stays blocked.
-        // Quick replies are not capability-gated.
-        let s = ParentState()
+        // Quick replies are not capability-gated, but still require an active incident.
+        let s = stateWithIncident(createdBy: childId)
         XCTAssertNotNil(ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply, text: "ON_MY_WAY",
                                               messageId: "m4", now: now, state: s))
         XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply, text: "NOT_A_REPLY",
                                            messageId: "m5", now: now, state: s))
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply, text: "ON_MY_WAY",
+                                           messageId: "m6", now: now, state: ParentState()),
+                     "unknown incident must fail closed for quick replies too")
     }
 
     func testSosChatReceiveGateMatchesTheSendGateAndCreatorGuard() {
