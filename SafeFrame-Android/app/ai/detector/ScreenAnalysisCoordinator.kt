@@ -356,6 +356,7 @@ class SafetyCascadeEngine(
      */
     fun setPlateRegions(regions: FloatArray?) {
         plateRegions = regions
+        spatialDetector.plateRegions = regions
         changeDetector.setExemptRegions(regions)
     }
 

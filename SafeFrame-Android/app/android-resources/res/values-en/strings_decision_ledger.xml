@@ -34,6 +34,7 @@
     <string name="ledger10_token_flat">Flat surface</string>
     <string name="ledger10_token_edge">Full of edges</string>
     <string name="ledger10_token_chrome">System bar</string>
+    <string name="ledger10_token_scale">Only seen magnified</string>
 
     <!-- Histogram -->
     <string name="ledger10_hist_header">Why it said no</string>

@@ -213,4 +213,67 @@ class GridSchedulerTest {
         assertEquals(0, s.revisitSlots(-1))
         assertEquals(0, s.revisitSlots(99))
     }
+
+    // --- 4.3.5: skin-first order ---
+
+    private fun skin(vararg best: String) = IntArray(GridRegions.COUNT).also { p ->
+        best.forEachIndexed { i, name -> p[region(name)] = 100 - i }
+    }
+
+    private fun slot(priority: IntArray, score: Float = 0f): List<Int> {
+        s.nextPair(GridRegions.ALL_MASK, pair, priority)
+        for (r in pair) if (r >= 0) s.onResult(r, score)
+        return pair.toList()
+    }
+
+    @Test
+    fun skinFirstStartsWithTheBestBigAndTheBestSmallSquare() {
+        assertEquals(listOf(region("b3"), region("s7")), slot(skin("s7", "b3", "s5")))
+        // Then the next best small one; without any skin the lower number goes first.
+        assertEquals(listOf(region("b1"), region("s5")), slot(skin("s7", "b3", "s5")))
+    }
+
+    @Test
+    fun skinFirstStillSeesEverySquareInSixSlots() {
+        val seen = HashSet<Int>()
+        repeat(6) { seen.addAll(slot(skin("b2", "s1"))) }
+        assertEquals((0 until GridRegions.COUNT).toSet(), seen)
+    }
+
+    @Test
+    fun aChangeRestartsTheRoundAtTheBestSquare() {
+        slot(skin("b1", "s1"))
+        slot(skin("b1", "s1"))
+        s.contentChanged()
+        assertEquals(listOf(region("b1"), region("s1")), slot(skin("b1", "s1")))
+    }
+
+    @Test
+    fun aConstantlyChangingScreenStillReachesEverySquare() {
+        val last = IntArray(GridRegions.COUNT) { 0 }
+        for (n in 1..200) {
+            s.contentChanged()
+            for (r in slot(skin("b1", "s1", "s2"))) if (r >= 0) last[r] = n
+            if (n > 11) for (r in last.indices) {
+                assertTrue("${GridRegions.name(r)} not seen for ${n - last[r]} slots", n - last[r] <= 11)
+            }
+        }
+    }
+
+    @Test
+    fun trackingKeepsTheHotSquareAndSweepsTheRestSkinFirst() {
+        heat("s4")
+        assertEquals(MODE_TRACK, s.mode)
+        val p = skin("s8", "b2")
+        val seen = ArrayList<Int>()
+        repeat(GridRegions.COUNT - 1) {
+            s.nextPair(GridRegions.ALL_MASK, pair, p)
+            s.onResult(pair[0], 0.9f)
+            assertEquals(region("s4"), pair[0])
+            seen.add(pair[1])
+        }
+        // The big squares first, the best of them leading, then the small ones.
+        assertEquals(listOf("b2", "b1", "b3", "s8"), seen.take(4).map { GridRegions.name(it) })
+        assertEquals(GridRegions.COUNT - 1, seen.toSet().size)
+    }
 }

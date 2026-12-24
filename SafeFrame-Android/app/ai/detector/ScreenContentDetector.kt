@@ -85,6 +85,9 @@ class PreciseSpatialDetector(
             }
         }
 
+        /** One more than [CrossScaleCheck] keeps, so that it notices an overflow. */
+        private const val MAX_LOW = CrossScaleCheck.PER_SQUARE + 1
+
         private const val MODEL_RETRY_INTERVAL_MS = 30_000L
         /** 2.7.0: this many failed runs in a row and the session is rebuilt (self-heal). */
         private const val MAX_CONSECUTIVE_FAILURES = 5
@@ -199,6 +202,13 @@ class PreciseSpatialDetector(
         var cachedSkinRule = 0
         var cachedAdmitLow = false
 
+        /** 4.3.5: a big square's boxes far under every threshold, for [CrossScaleCheck]. */
+        var wantLow = false
+        var lowCount = 0
+        val lowScore = FloatArray(MAX_LOW)
+        val lowPart = IntArray(MAX_LOW)
+        val lowBox = FloatArray(4 * MAX_LOW)
+
         // 3.4.0 (#2): this lane's pack and ORT run of the current frame (nanoseconds), written by
         // the lane's worker and read after the join (the handoff is a monitor). -1 = not run.
         var packNanos = -1L
@@ -265,6 +275,17 @@ class PreciseSpatialDetector(
      */
     @Volatile var incomingEdge = -1
     private var edgeTurn = false
+
+    /** 4.3.5: our plates on screen (normalized l, t, r, b), or null; written by the cascade per frame. */
+    @Volatile var plateRegions: FloatArray? = null
+    private val scaleCheck = CrossScaleCheck()
+    private val skinOrder = SkinFirstOrder()
+    /** Small squares whose last run asked for a big square's look (bit per square), and the pair to run next. */
+    private var scaleAsked = 0
+    private var askedSquare = -1
+    private var askedBig = -1
+    /** The big squares' bounds in this frame, normalized quadruples ([CrossScaleCheck.bestSquare]). */
+    private val bigBounds = FloatArray(4 * GridRegions.BIG_COUNT)
     /** 4.0.3: when the kept boxes were last moved by a measured scroll ([onTranslation]). */
     private var lastTranslatedAtMs = 0L
     /** 3.6.2: wall time of the last scene cut whose old boxes may still be kept (0 = none). */
@@ -740,7 +761,27 @@ class PreciseSpatialDetector(
         } else {
             eligibleMask
         }
-        scheduler.nextPair(effectiveEligible, pairBox)
+        for (q in 0 until GridRegions.BIG_COUNT) {
+            GridGeometry.bounds(q, rx, ry, rw, rh, tileBox)
+            bigBounds[4 * q] = tileBox[0].toFloat() / srcW
+            bigBounds[4 * q + 1] = tileBox[1].toFloat() / srcH
+            bigBounds[4 * q + 2] = tileBox[2].toFloat() / srcW
+            bigBounds[4 * q + 3] = tileBox[3].toFloat() / srcH
+        }
+        val asked = askedSquare
+        askedSquare = -1
+        if (asked >= 0 && !scrollMode) {
+            // 4.3.5: a small square's hit waits for the big square: both look at this very frame.
+            pairBox[0] = askedBig
+            pairBox[1] = asked
+        } else {
+            val order = if (tuning.skinFirstOn && !scrollMode && Integer.bitCount(effectiveEligible) > 2) {
+                skinOrder.measure(srcBitmap, rx, ry, rw, rh)
+            } else {
+                null
+            }
+            scheduler.nextPair(effectiveEligible, pairBox, order)
+        }
         // The incoming scroll edge is analysed in every slot; the second lane alternates between the
         // other big squares, so none waits longer than 2 slots.
         val edge = incomingEdge
@@ -795,9 +836,14 @@ class PreciseSpatialDetector(
                 p2RechecksUsed = 0
                 p2Tracker.beginFrame()
             }
-            commitGridLane(r0, laneSet0, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
-            if (r1 >= 0) {
-                commitGridLane(r1, laneSet1, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
+            // A big square first: what it saw decides about the small square of the same slot (4.3.5).
+            val bigSecond = r1 in 0 until GridRegions.BIG_COUNT && r0 >= GridRegions.BIG_COUNT
+            if (bigSecond) {
+                commitGridLane(r1, tileLanes[1], laneSet1, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
+            }
+            commitGridLane(r0, tileLanes[0], laneSet0, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
+            if (r1 >= 0 && !bigSecond) {
+                commitGridLane(r1, tileLanes[1], laneSet1, tuning, logging, activeCount, slotAtMs, slotMs, sweepNowMs, changes, scrollMode)
             }
             pendingConfirmation = pendingRegions != 0
             sweepPending = sweep.pending
@@ -868,21 +914,36 @@ class PreciseSpatialDetector(
         lane.spanY = lane.tileRect.height().toFloat() / srcH
         lane.admitLow = admitLow
         lane.skinRule = skinRule
+        lane.wantLow = region < GridRegions.BIG_COUNT
         lane.packNanos = -1L
         lane.runNanos = -1L
     }
 
     private fun commitGridLane(
-        region: Int, laneSet: Array<CandidateSet>, tuning: DetectionTuning, logging: Boolean,
+        region: Int, lane: TileLane, laneSet: Array<CandidateSet>, tuning: DetectionTuning, logging: Boolean,
         activeCount: Int, slotAtMs: Long, slotMs: Long, sweepNowMs: Long, changes: TileChangeSource?,
         scrollMode: Boolean = false
     ) {
         val history = regionTemporal.begin(region, slotAtMs)
         pendingConfirmation = false
         val count = LaneMerge.merge(laneSet, 1, merged)
+        if (region < GridRegions.BIG_COUNT) {
+            val q = 4 * region
+            scaleCheck.begin(
+                region, slotAtMs, bigBounds[q], bigBounds[q + 1], bigBounds[q + 2], bigBounds[q + 3], plateRegions
+            )
+            val low = lane.lowBox
+            for (k in 0 until lane.lowCount) {
+                scaleCheck.add(
+                    region, lane.lowPart[k], lane.lowScore[k], low[4 * k], low[4 * k + 1], low[4 * k + 2], low[4 * k + 3]
+                )
+            }
+        }
+        val askedBefore = askedSquare
         hotScore.reset()
         val fresh = finish(count, logging, tuning, activeCount, history, hotScore, region, slotAtMs, scrollMode)
         history.end()
+        scaleAsked = if (askedSquare != askedBefore) scaleAsked or (1 shl region) else scaleAsked and (1 shl region).inv()
         pendingRegions = if (pendingConfirmation) {
             pendingRegions or (1 shl region)
         } else {
@@ -932,6 +993,7 @@ class PreciseSpatialDetector(
         pendingRegions = 0
         lastSlotAtMs = -1L
         lastTranslatedAtMs = 0L
+        clearScaleCheck()
         p2Tracker.reset()
         sweepPending = gridActive && sweep.pending
         bigSweepPending = gridActive && sweep.bigPending
@@ -944,6 +1006,7 @@ class PreciseSpatialDetector(
     @Synchronized
     fun markScreenChanged() {
         sweep.markChanged()
+        scheduler.contentChanged()
         sweepPending = gridActive
         bigSweepPending = gridActive
     }
@@ -986,6 +1049,7 @@ class PreciseSpatialDetector(
     fun onTranslation(dy: Float, nowMs: Long) {
         lastTranslatedAtMs = nowMs
         board.shift(dy, nowMs, regionAnalysedAt, PlateMemory.MOTION_HOLD_MS, moveBox)
+        clearScaleCheck()
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()
         sweep.markChanged()
@@ -1008,6 +1072,8 @@ class PreciseSpatialDetector(
             board.clear()
             p2Tracker.reset()
         }
+        clearScaleCheck()
+        scheduler.contentChanged()
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()
         sweep.markChanged()
@@ -1023,6 +1089,7 @@ class PreciseSpatialDetector(
     @Synchronized
     fun onBlankFrame() {
         board.clear()
+        clearScaleCheck()
         sweep.clearDirty()
         regionCachedAt.fill(0L)
         tileChanges?.invalidateLanes()
@@ -1031,6 +1098,12 @@ class PreciseSpatialDetector(
         p2Tracker.reset()
         sweepPending = false
         bigSweepPending = false
+    }
+
+    private fun clearScaleCheck() {
+        scaleCheck.clear()
+        scaleAsked = 0
+        askedSquare = -1
     }
 
     /** Tile reuse: whether [lane]'s candidates still describe this frame's tile (see [TileReuse]). */
@@ -1070,6 +1143,8 @@ class PreciseSpatialDetector(
             lane.runNanos = System.nanoTime() - runStart
             lane.packNanos = runStart - packStart
             collectLane(lane, g, lane.admitLow, lane.offX, lane.offY, lane.spanX, lane.spanY)
+            lane.lowCount = 0
+            if (lane.wantLow) collectLow(lane, g)
         } finally {
             lock.unlock()
         }
@@ -1242,6 +1317,35 @@ class PreciseSpatialDetector(
     }
 
     /**
+     * 4.3.5: every box of the lane's square whose best detected class reaches
+     * [CrossScaleCheck.SAME_PART_SCORE]. Runs inside the lane lock, after [collectLane] is done with
+     * the scan scratch.
+     */
+    private fun collectLow(lane: TileLane, g: LetterboxGeometry) {
+        val out = ModelRuntime.lanes[lane.index].outputBuffer
+        val n = NUM_ANCHORS
+        OutputScan.scanClasses(out, n, MaskRules.DETECTED_CLASSES, lane.scanRow, lane.scanBest, lane.scanClass)
+        var k = 0
+        for (col in 0 until n) {
+            val score = lane.scanBest[col]
+            if (lane.scanClass[col] < 0 || !(score >= CrossScaleCheck.SAME_PART_SCORE)) continue
+            if (k == MAX_LOW) break
+            val cx = out.get(col)
+            val cy = out.get(n + col)
+            val hw = out.get(2 * n + col) / 2f
+            val hh = out.get(3 * n + col) / 2f
+            lane.lowScore[k] = score
+            lane.lowPart[k] = TemporalConfirm.part(lane.scanClass[col])
+            lane.lowBox[4 * k] = lane.offX + g.toNormX(cx - hw) * lane.spanX
+            lane.lowBox[4 * k + 1] = lane.offY + g.toNormY(cy - hh) * lane.spanY
+            lane.lowBox[4 * k + 2] = lane.offX + g.toNormX(cx + hw) * lane.spanX
+            lane.lowBox[4 * k + 3] = lane.offY + g.toNormY(cy + hh) * lane.spanY
+            k++
+        }
+        lane.lowCount = k
+    }
+
+    /**
      * One NMS over every tile's candidates (overlap duplicates collapse), then per survivor the
      * class threshold, the size rule and the skin/halo check (MaskRules), and the log.
      */
@@ -1339,6 +1443,10 @@ class PreciseSpatialDetector(
                     spread = candSpread[i], edgeDensity = candEdge[i], chrome = chrome
                 )
             }
+            // 4.3.5: a small square's hit needs the big square to see something there as well.
+            if (decision == MaskRules.MASK && regionIndex >= GridRegions.BIG_COUNT && tuning.scaleCheckOn) {
+                decision = checkScale(i, cls, score, regionIndex, slotAtMs)
+            }
             // Post-filter score, before the temporal check.
             hot?.offer(decision, score)
             // Only remember covered boxes that actually passed the bikini Skin Halo (never plain shirts).
@@ -1410,6 +1518,38 @@ class PreciseSpatialDetector(
             )
         }
         return result ?: emptyList()
+    }
+
+    /**
+     * 4.3.5: [CrossScaleCheck] for merged candidate [i], which the mask rules would mask. MASK keeps
+     * it; SKIP_SCALE = the big square looked at the same picture and found nothing; SKIP_UNCONFIRMED
+     * = no big square has looked yet, both run in the next slot. It waits once, then it is masked.
+     */
+    private fun checkScale(i: Int, cls: Int, score: Float, region: Int, slotAtMs: Long): Int {
+        if (!CrossScaleCheck.applies(cls, score)) return MaskRules.MASK
+        val l = candL[i]
+        val t = candT[i]
+        val r = candR[i]
+        val b = candB[i]
+        // The shorter side of the box in the big square's 320 px input.
+        val bigSide = (bigBounds[2] - bigBounds[0]) * frameW
+        if (min((r - l) * frameW, (b - t) * frameH) * INPUT_SIZE < CrossScaleCheck.MIN_BIG_PX * bigSide) return MaskRules.MASK
+        return when (scaleCheck.verdict(candPart[i], l, t, r, b, slotAtMs, slotAtMs, tileChanges, plateRegions)) {
+            CrossScaleCheck.SUPPORTED -> {
+                scaleCheck.remember(l, t, r, b, slotAtMs)
+                MaskRules.MASK
+            }
+            CrossScaleCheck.REFUTED -> MaskRules.SKIP_SCALE
+            CrossScaleCheck.STALE -> if ((scaleAsked and (1 shl region)) != 0) {
+                MaskRules.MASK
+            } else {
+                askedSquare = region
+                askedBig = scaleCheck.bestSquare(l, t, r, b, bigBounds)
+                pendingConfirmation = true
+                MaskRules.SKIP_UNCONFIRMED
+            }
+            else -> MaskRules.MASK
+        }
     }
 
     /**

@@ -28,6 +28,7 @@ class Protection2ReasonCodeStabilityTest {
         assertEquals(8, MaskRules.SKIP_FLAT)
         assertEquals(9, MaskRules.SKIP_EDGE)
         assertEquals(10, MaskRules.SKIP_CHROME)
+        assertEquals(16, MaskRules.SKIP_SCALE)
     }
 
     @Test
@@ -75,7 +76,7 @@ class Protection2ReasonCodeStabilityTest {
         // None collides with a legacy token.
         val legacy = setOf(
             "mask", "below", "skin", "size", "wait", "shape",
-            "huge", "aspect", "flat", "edge", "chrome"
+            "huge", "aspect", "flat", "edge", "chrome", "scale"
         )
         for (t in tokens) assertFalse("token $t collides with legacy", legacy.contains(t))
     }

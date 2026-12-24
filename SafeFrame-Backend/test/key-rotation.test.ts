@@ -142,7 +142,7 @@ describe('summary formats (relay 1.8.0)', () => {
     expect(chest.medianArea).toBe(0.01);
 
     // Why not masked: 1 under threshold, 1 size, 1 skin, 0 wait, 0 shape.
-    expect(json.byWhy).toEqual({ below: 1, size: 1, skin: 1, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 });
+    expect(json.byWhy).toEqual({ below: 1, size: 1, skin: 1, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0, scale: 0 });
 
     // Per day, from digest.ts: the same frames and masked counts. Grouped by the server receive
     // time (rt), which is the day file the lines went into.

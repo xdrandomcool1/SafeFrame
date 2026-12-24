@@ -54,7 +54,7 @@ rsync -az --delete \
   --exclude '.git/' --exclude '.gradle/' --exclude 'build/' --exclude '.cxx/' --exclude '.kotlin/' \
   --exclude 'rust-core/target/' --exclude 'node_modules/' --exclude '.build/' \
   --exclude 'SafeFrame-iOS-Parent/' --exclude 'SafeFrame-Backend/' --exclude '_backup/' --exclude '_tmp_*' --exclude '.claude/' \
-  --exclude 'local.properties' --exclude '*.apk' --exclude '*.ipa' --exclude 'runs/' --exclude 'dist/' \
+  --exclude 'safeframe.skill*' --exclude 'local.properties' --exclude '*.apk' --exclude '*.ipa' --exclude 'runs/' --exclude 'dist/' \
   "$REPO/" "$HOST:$REMOTE_DIR/"
 
 # The VM's local.properties: its own sdk.dir plus the non-secret build settings from the Mac.

@@ -34,6 +34,7 @@
     <string name="ledger10_token_flat">Sík felület</string>
     <string name="ledger10_token_edge">Tele élekkel</string>
     <string name="ledger10_token_chrome">Rendszersáv</string>
+    <string name="ledger10_token_scale">Csak nagyítva látszott</string>
 
     <!-- Histogram -->
     <string name="ledger10_hist_header">Miért mondott nemet</string>

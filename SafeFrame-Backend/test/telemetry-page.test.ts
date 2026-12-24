@@ -288,7 +288,7 @@ describe('telemetry page (relay 1.12.0)', () => {
       expect(breast).toMatchObject({ count: 2, masked: 0, appThreshold: 0.38, max: 0.45 });
       expect(breast.skipped.skin).toBe(1);
       expect(breast.atOrAbove['0.40']).toBe(1);
-      expect(body.byWhy).toEqual({ below: 1, skin: 1, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 1 });
+      expect(body.byWhy).toEqual({ below: 1, skin: 1, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 1, scale: 0 });
       expect(body.byPhoneType).toEqual([
         expect.objectContaining({ device: 'Xiaomi 25010PN30G', phones: 1, latencyP50: 41, latencyP90: 63, tempMax: 33.5, lastSeen: expect.any(Number) }),
       ]);

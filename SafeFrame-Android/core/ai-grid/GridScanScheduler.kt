@@ -135,6 +135,10 @@ class GridScheduler(private val clock: Clock) {
     private var slot = 0
     private var lastHitAt = 0L
 
+    /** 4.3.5, skin-first order: squares already picked in this round, and whether it may not restart. */
+    private var roundSeen = 0
+    private var roundMustFinish = false
+
     /** Results under [HOT_SCORE] in a row, per square. */
     private val missStreak = IntArray(GridRegions.COUNT)
 
@@ -144,15 +148,26 @@ class GridScheduler(private val clock: Clock) {
      * Picks up to 2 distinct regions to run in parallel in this slot and writes them into [out] as
      * `[r0, r1]` (`out[1] = -1` when only one region is eligible). [eligibleMask] is an 11-bit mask
      * of regions that need analysis; when 0 (forced still-screen rescan), all 11 are eligible.
+     *
+     * 4.3.5: with [priority] (one value per square, higher first) a sweep starts where the content
+     * is: search mode pairs the best big square with the best small one, tracking mode sweeps the
+     * cool squares in that order. Every square still runs once per round. Null = the fixed order.
      */
-    fun nextPair(eligibleMask: Int = GridRegions.ALL_MASK, out: IntArray) {
+    fun nextPair(eligibleMask: Int = GridRegions.ALL_MASK, out: IntArray, priority: IntArray? = null) {
         if (mode != MODE_SEARCH && clock.nowMs() - lastHitAt >= IDLE_TO_SEARCH_MS) enterSearch()
         val eligible = (eligibleMask and GridRegions.ALL_MASK).let { if (it == 0) GridRegions.ALL_MASK else it }
         if (Integer.bitCount(eligible) == 1) {
             val only = Integer.numberOfTrailingZeros(eligible)
             advanceCursorsPast(only)
+            roundSeen = roundSeen or (1 shl only)
             out[0] = only
             out[1] = -1
+            return
+        }
+        if (mode == MODE_SEARCH && priority != null) {
+            val r0 = nextByPriority(eligible, GridRegions.BIG_MASK, priority)
+            out[0] = r0
+            out[1] = nextByPriority(eligible and (1 shl r0).inv(), GridRegions.SMALL_MASK, priority)
             return
         }
         if (mode == MODE_SEARCH) {
@@ -168,7 +183,11 @@ class GridScheduler(private val clock: Clock) {
             hotEligible != 0 && coolEligible != 0 -> {
                 // Parallel dual-lane magic: Lane 0 tracks hot regions, Lane 1 sweeps cool regions.
                 out[0] = nextHot(hotEligible)
-                out[1] = nextCool(coolEligible)
+                out[1] = if (priority != null) {
+                    nextByPriority(coolEligible, GridRegions.BIG_MASK, priority)
+                } else {
+                    nextCool(coolEligible)
+                }
             }
             hotEligible != 0 -> {
                 val r0 = nextHot(hotEligible)
@@ -197,6 +216,34 @@ class GridScheduler(private val clock: Clock) {
         val hotSlot = slot == 0
         slot = (slot + 1) % HOT_EVERY_SLOTS
         return if (hotSlot) nextHot(hotEligible) else nextCool(coolEligible)
+    }
+
+    /**
+     * 4.3.5: the screen changed, so the skin-first round starts again at the best square. A round
+     * cut short is always followed by a complete one: on a constantly changing picture every
+     * square is still reached.
+     */
+    fun contentChanged() {
+        if (roundSeen == 0 || roundMustFinish) return
+        roundSeen = 0
+        roundMustFinish = true
+    }
+
+    /** The best square of [mask] not seen in this round, from [first] while it has any; marks it seen. */
+    private fun nextByPriority(mask: Int, first: Int, priority: IntArray): Int {
+        var due = mask and roundSeen.inv()
+        if (due == 0) {
+            roundSeen = 0
+            roundMustFinish = false
+            due = mask
+        }
+        val from = if ((due and first) != 0) due and first else due
+        var best = -1
+        for (r in 0 until GridRegions.COUNT) {
+            if ((from and (1 shl r)) != 0 && (best < 0 || priority[r] > priority[best])) best = r
+        }
+        roundSeen = roundSeen or (1 shl best)
+        return best
     }
 
     /**
@@ -251,6 +298,8 @@ class GridScheduler(private val clock: Clock) {
         hotCursor = 0
         coolCursor = 0
         slot = 0
+        roundSeen = 0
+        roundMustFinish = false
     }
 
     private fun advanceCursorsPast(region: Int) {

@@ -2,7 +2,7 @@
 
 **Szülői felügyelet, amely megvédi a gyereket – nem kémkedik utána.**
 
-[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.4-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.4)
+[![Aktuális kiadás](https://img.shields.io/badge/Release-4.3.5-2E7D32.svg?style=flat)](https://github.com/xdrandomcool1/SafeFrame/releases/tag/v4.3.5)
 [![Adatvédelem](https://img.shields.io/badge/Képernyő%20%2B%20gépelés-helyben%20feldolgozva-6A3DAA.svg?style=flat)](#adatvédelem)
 
 A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri fel és takarja el valós időben a felnőtt tartalmat. Emellett képernyőidő-keretet, idő- és szünetkérést, biztonsági jelzéseket, SOS-riasztást és helymegosztást ad.
@@ -13,20 +13,20 @@ A SafeFrame a **gyerek telefonján futó mesterséges intelligenciával** ismeri
 
 ## Letöltés
 
-Aktuális kiadás: **4.3.4** (versionCode 122, Wear 1122), relé **1.23.1**.
+Aktuális kiadás: **4.3.5** (versionCode 123, Wear 1123), relé **1.23.3**.
 
 | Fájl | Mire való |
 |---|---|
-| [SafeFrame-v4.3.4-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.4/SafeFrame-v4.3.4-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
-| [SafeFrame-v4.3.4.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.4/SafeFrame-v4.3.4.apk) | Arm-only, a telefonos önfrissítéshez |
-| [SafeFrame-Wear-v4.3.4.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.4/SafeFrame-Wear-v4.3.4.apk) | Wear OS-kísérőapp |
-| [SafeFrame-v4.3.4-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.4/SafeFrame-v4.3.4-SHA256SUMS.txt) | Ellenőrzőösszegek |
+| [SafeFrame-v4.3.5-universal.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.5/SafeFrame-v4.3.5-universal.apk) | Általános letöltés (arm64 + armv7 + x86_64) |
+| [SafeFrame-v4.3.5.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.5/SafeFrame-v4.3.5.apk) | Arm-only, a telefonos önfrissítéshez |
+| [SafeFrame-Wear-v4.3.5.apk](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.5/SafeFrame-Wear-v4.3.5.apk) | Wear OS-kísérőapp |
+| [SafeFrame-v4.3.5-SHA256SUMS.txt](https://github.com/xdrandomcool1/SafeFrame/releases/download/v4.3.5/SafeFrame-v4.3.5-SHA256SUMS.txt) | Ellenőrzőösszegek |
 
 A 3.7.4 óta minden kiadás ugyanazzal a kulccsal van aláírva, így a meglévő telepítéseket frissíti. 3.7.4 előtti verzióról újratelepítés és újrapárosítás kell. Az iPhone-os szülőapp külön számozású (most **4.2.3**, build 30), nyilvános, aláírt IPA-ja nincs.
 
 Weboldal és letöltés: [safeframe.csg.technology](https://safeframe.csg.technology) · kipróbálható demó: [safeframe.csg.technology/demo](https://safeframe.csg.technology/demo)
 
-Újdonságok: [4.3.4](docs/changelogs/android/v4.3.4.md) (hibajavítások a teljes átvizsgálás után), [4.3.3](docs/changelogs/android/v4.3.3.md) (a billentyűzet az elütött veszélyes szavakat is felismeri), [4.3.2](docs/changelogs/android/v4.3.2.md) (körülírt veszély), [4.3.1](docs/changelogs/android/v4.3.1.md), [4.3.0](docs/changelogs/android/v4.3.0.md) és [4.2.0](docs/changelogs/android/v4.2.0.md) changelog.
+Újdonságok: [4.3.5](docs/changelogs/android/v4.3.5.md) (kevesebb téves takarás, az új tartalmat hamarabb megtalálja), [4.3.4](docs/changelogs/android/v4.3.4.md) (hibajavítások a teljes átvizsgálás után), [4.3.3](docs/changelogs/android/v4.3.3.md) (a billentyűzet az elütött veszélyes szavakat is felismeri), [4.3.2](docs/changelogs/android/v4.3.2.md) (körülírt veszély) és [4.3.1](docs/changelogs/android/v4.3.1.md) changelog.
 
 > A diszpécser-funkció **DEMÓ**: valódi rendőrt, mentőt vagy tűzoltót nem ér el.
 
@@ -141,17 +141,18 @@ Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. k�
 
 ## Mérések
 
-2026. december 24-i mérések, a 4.3.4-es kódon. Kivétel a valódi telefonok táblázata: azok korábbi verziók naplózott adatai.
+2026. december 24-i mérések, a 4.3.5-ös kódon. Kivétel a valódi telefonok táblázata: azok korábbi verziók naplózott adatai.
 
 | Mit mértünk? | Eredmény |
 |---|---|
+| Téves takarás csevegésen, menün, szöveges poszton, egyszínű képernyőn és rajzolt, felöltözött figurán | **0 / 510** (95 %-os tartomány: 0–0,7 %) |
+| Téves takarás a teljes, szándékosan nehéz készleten | 15,8 % helyett **11,3 %** |
+| Új kép a csevegésben: az első lépésben megtalálja | 59 % helyett **90 %** |
 | Egy képkocka elemzése Xiaomi 11T-n (4.0.2–4.0.4) | **71 ms**, a lassabb képkockáknál 112 ms |
-| Téves takarás csevegésen, menün, szöveges poszton, egyszínű képernyőn és rajzolt, felöltözött figurán | **0 / 486** (95 %-os tartomány: 0–0,8 %) |
-| Téves takarás a teljes, szándékosan nehéz készleten | **171 / 1000** (17,1 %) |
 | Bőrszínű doboz, amelyet a bőrszín-szűrő tévesen eldob | 52,9 % helyett **2,4 %** |
 | Egy üzenet szövegének értékelése (szerverprocesszoron) | kb. **0,025 ms** |
 | Relé, egyetlen folyamattal | **725 kérés/mp**, hibás válasz nélkül |
-| Automatikus tesztek | **2263**, ebből 3 kihagyva, hibás nincs |
+| Automatikus tesztek | **2288**, ebből 3 kihagyva, hibás nincs |
 
 ### Sebesség valódi telefonon
 
@@ -167,17 +168,44 @@ A p50 és a p90 a percenkénti értékek mediánja. A POCO sora sok régi verzi�
 
 ### Téves takarás
 
-1000 programmal rajzolt, ártalmatlan képernyő, mindegyik mind a 11 elemzett négyzetben megnézve. Itt minden takarás hiba.
+1000 programmal rajzolt, ártalmatlan képernyő, olyanok, amelyeket a szabályok írásakor nem láttunk. Itt minden takarás hiba.
 
-| Képernyő | Téves takarás |
-|---|---|
-| Csevegés, menü, szöveges poszt, egyszínű, felöltözött figura | 0 / 486 |
-| Közeli kép pólós felsőtestről | 24 / 175 (13,7 %) |
-| Képes hírfolyam | 21 / 113 (18,6 %) |
-| Bélyegképes rács | 40 / 114 (35,1 %) |
-| Bőrszínű absztrakt formák | 86 / 112 (76,8 %) |
+| Képernyő | 4.3.4 | 4.3.5 |
+|---|---|---|
+| Csevegés, menü, szöveges poszt, egyszínű, felöltözött figura | 0 / 510 | **0 / 510** |
+| Közeli kép pólós felsőtestről | 22 / 173 (12,7 %) | **10 / 173 (5,8 %)** |
+| Képes hírfolyam | 21 / 115 (18,3 %) | **12 / 115 (10,4 %)** |
+| Bélyegképes rács | 30 / 90 (33,3 %) | **18 / 90 (20,0 %)** |
+| Bőrszínű absztrakt formák | 85 / 112 (75,9 %) | **73 / 112 (65,2 %)** |
+| **Összesen** | 158 / 1000 (15,8 %) | **113 / 1000 (11,3 %)** |
+| Összesen, az absztrakt formák nélkül | 73 / 888 (8,2 %) | **40 / 888 (4,5 %)** |
 
-**Mit jelent ez?** A szöveges képernyőket nem zavarja, a bőrszínű foltokat és az apró képeket viszont gyakran félreérti. A hibák nagy részét a 8 kis négyzet okozza: a 3 nagy négyzet önmagában 44 képernyőt takarna el, a kicsikkel együtt 171-et. A kis négyzetek az apró tartalom felismeréséhez kellenek, ez a kettő közti csere ára. A készlet nem a valódi használat arányait követi, és a mérőeszköz az app néhány szabályát (kitakart testrészek, több képkockás megerősítés) nem utánozza.
+**Mi változott?** Az app 11 négyzetben nézi a képernyőt: 3 nagyban és 8 kicsiben. A kicsi felnagyítja a képet, de nem látja, mi van körülötte, ezért egy sima bőrszínű foltot testrésznek vélhet. A 4.3.5 óta a találatot a nagy négyzetnek is látnia kell. Bizonytalan esetben a takarás marad.
+
+**Elveszik-e közben valódi találat?** Egy arcfotóval ellenőriztük, sok méretben, sötéten és elmosva is: 277 ellenőrzött találatból **1** veszett el. Ez csak közelítés, mert arcot a modell könnyebben ismer fel, mint más testrészt.
+
+**Más képeken:** 149, ember nélküli háttérképekből összerakott képernyőn 5 helyett 3 téves takarás volt, 100 emojis csevegésen egy sem.
+
+**Ami megmaradt:** az absztrakt, bőrszínű formákat a modell minden nézetből testnek látja. Ezen már csak jobb modell segít, új szabály nem.
+
+Az igazi app 150 képernyőn, arm64 emulátoron ugyanazt adta, mint a mérőeszköz: 17 helyett 10 téves takarás. Egy lépés 29 helyett 30 ms.
+
+> **Javítás:** itt korábban 17,1 % állt a 4.3.4-re. Azt a mérőeszköz 360 képpont széles képen mérte, az app viszont 640-eset elemez. A fenti számok már a helyes méretből valók.
+
+### Milyen gyorsan találja meg az új tartalmat?
+
+Ha változik a képernyő, a 11 négyzet 6 lépésben kerül sorra, lépésenként kettő. Eddig a sorrend rögzített volt, a 4.3.5 azokkal kezd, ahol a legtöbb a bőrszín. Egyetlen négyzet sem marad ki.
+
+| Új kép ezen a háttéren | | 4.3.4 | 4.3.5 |
+|---|---|---|---|
+| Emojis csevegés | az első lépésben megvan | 59 % | **90 %** |
+| | átlagos lépésszám | 2,1 | **1,2** |
+| | ha csak kis négyzetben látszik | 4,0 | **1,5** |
+| Vegyes képernyők | az első lépésben megvan | 63 % | **69 %** |
+| | átlagos lépésszám | 1,9 | **1,6** |
+| | ha csak kis négyzetben látszik | 3,9 | **2,6** |
+
+Szimuláció 214 képpel, telefonon nem mértük.
 
 ### Bőrszín szerinti egyenlőség
 
@@ -228,8 +256,8 @@ Mind a négy mérésben 0 hibás válasz volt; a relé a kapcsolatos mérésekn�
 
 | | |
 |---|---|
-| Hidegindítás a kezdőképernyőig (arm64 emulátor, 10 indítás mediánja) | 310 ms |
-| Memória a kezdőképernyőn, védelem nélkül | 41 MB |
+| Hidegindítás a kezdőképernyőig (4.3.4, arm64 emulátor, 10 indítás mediánja) | 310 ms |
+| Memória a kezdőképernyőn, védelem nélkül (4.3.4) | 41 MB |
 | Telepítőfájl: arm / általános / Wear OS | 70,1 / 102,4 / 4,0 MB |
 | Ebből a modell | 12,2 MB |
 
@@ -237,8 +265,8 @@ Mind a négy mérésben 0 hibás válasz volt; a relé a kapcsolatos mérésekn�
 
 | Rész | Teszt |
 |---|---|
-| Android core | 368 (3 kihagyva) |
-| Android app | 783 |
+| Android core | 373 (3 kihagyva) |
+| Android app | 803 |
 | Rust motor | 12 |
 | Relé, valódi PostgreSQL-lel | 668 |
 | iPhone szülőapp | 318 |
@@ -246,10 +274,12 @@ Mind a négy mérésben 0 hibás válasz volt; a relé a kapcsolatos mérésekn�
 
 **Kódméret** (nem üres sorok, tesztekkel): Kotlin 81 000, Swift 21 600, TypeScript (relé) 21 300, Rust 9 800.
 
-**Újramérés** a repó gyökeréből (`pip install onnxruntime==1.23.2 numpy pillow onnx`):
+**Újramérés** a repó gyökeréből (Rust és `pip install onnxruntime==1.23.2 numpy pillow onnx scikit-image`):
 
 ```bash
-for s in 101 102 103 104; do python3 tools/eval/false_positive_eval.py -n 250 --seed $s --grid --capture-scale 3; done
+for s in 301 302 303 304; do python3 tools/eval/grid_eval.py -n 250 --seed $s; done
+python3 tools/eval/grid_eval.py --faces -n 330 --seed 313
+python3 tools/eval/grid_eval.py --order --emoji -n 120 --seed 413
 python3 tools/eval/skin_fairness.py --rules strict,fair,skin --share 0.9 --min 0.70 --reps 5
 python3 tools/eval/onnx_benchmark.py --pairs 200 --gap 0.1
 ```
@@ -261,7 +291,7 @@ A Rust-mérés a `SafeFrame-Android/rust-core` mappában `cargo run --release --
 **Amit nem mértünk:**
 
 - A valódi felnőtt tartalom hány százalékát ismeri fel: ilyen képet szándékosan nem használunk.
-- A 4.3.4 sebességét valódi telefonon.
+- A 4.3.5-öt valódi telefonon, sem a sebességét, sem a takarásait.
 - Az akkufogyasztást.
 
 ## Adatvédelem

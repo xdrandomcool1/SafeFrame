@@ -25,7 +25,7 @@ export const UNKNOWN_APP = '(unknown)';
  * phone keeps resending it (the five app 2.8.0 reasons were missing until relay 1.11.2).
  * The app's list is in DetectionLog.flush.
  */
-export const SKIP_REASONS = ['skin', 'size', 'wait', 'shape', 'huge', 'aspect', 'flat', 'edge', 'chrome'] as const;
+export const SKIP_REASONS = ['skin', 'size', 'wait', 'shape', 'huge', 'aspect', 'flat', 'edge', 'chrome', 'scale'] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 export type SkipCounts = Record<SkipReason, number>;
 export const noSkips = (): SkipCounts => Object.fromEntries(SKIP_REASONS.map((r) => [r, 0])) as SkipCounts;

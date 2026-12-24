@@ -312,7 +312,7 @@ describe('Android self-update', () => {
     });
 
     it('serves the 3.6.2 motion switch both ways (relay 1.19.0)', async () => {
-      for (const cfg of [{ motion: 0 }, { motion: 1, scheduler: 1 }]) {
+      for (const cfg of [{ motion: 0 }, { motion: 1, scheduler: 1 }, { scaleCheck: 0, skinFirst: 0 }, { scaleCheck: 1 }]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
         const res = await app.inject({ method: 'GET', url: '/app/android/config' });
         expect(res.statusCode, JSON.stringify(cfg)).toBe(200);
@@ -330,6 +330,7 @@ describe('Android self-update', () => {
         { skinRule: 0 }, { skinRule: 3 }, { confirmWindow: 0 }, { confirmWindow: 3 }, { confirmWindow: 1.5 },
         { scheduler: 2 }, { scheduler: -1 }, { scheduler: 0.5 }, { scheduler: '0' }, { scheduler: true },
         { motion: 2 }, { motion: -1 }, { motion: 0.5 }, { motion: '0' }, { motion: false },
+        { scaleCheck: 2 }, { scaleCheck: true }, { skinFirst: -1 }, { skinFirst: '1' },
       ]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(bad));
         // a new mtime for every write

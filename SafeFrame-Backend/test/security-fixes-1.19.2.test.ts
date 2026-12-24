@@ -222,7 +222,7 @@ describe('fix #9: CSV and terminal injection escaping', () => {
       apps: [{ app: '\x1b[31mcom.evil\x1b[0m', frames: 10, detections: 1, masked: 0 }],
       classes: [], devicesByType: [{
         device: '\x1b[2Jcom.phone', phones: 1, frames: 10, detections: 1, masked: 0,
-        skipped: { skin: 0, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 },
+        skipped: { skin: 0, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0, scale: 0 },
         latencyP50: null, latencyP90: null, tempMax: null, oneTileMinutes: 0, perfMinutes: 0,
       }],
       byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 }, appsSeen: [], lastSeenByType: {},
@@ -239,7 +239,7 @@ describe('fix #9: CSV and terminal injection escaping', () => {
       classes: [{
         cls: 0, name: '=HYPERLINK("http://evil")', count: 1, masked: 0, median: 0.5, max: 0.9,
         atOrAbove: {}, histogram: {}, medianArea: 0, medianSkin: null,
-        skipped: { skin: 0, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0 },
+        skipped: { skin: 0, size: 0, wait: 0, shape: 0, huge: 0, aspect: 0, flat: 0, edge: 0, chrome: 0, scale: 0 },
       }],
       devicesByType: [], byDay: [], heat: { oneTileMinutes: 0, perfMinutes: 0 }, appsSeen: [], lastSeenByType: {},
     };
