@@ -9,8 +9,8 @@ public struct JSONBody: @unchecked Sendable {
 
     public func has(_ k: String) -> Bool { raw[k] != nil && !(raw[k] is NSNull) }
 
-    public func int64(_ k: String) -> Int64? { JSONBody.number(raw[k]).map { Int64($0) } }
-    public func int(_ k: String) -> Int? { JSONBody.number(raw[k]).map { Int(clamping: Int64($0)) } }
+    public func int64(_ k: String) -> Int64? { JSONBody.int64Value(raw[k]) }
+    public func int(_ k: String) -> Int? { JSONBody.int64Value(raw[k]).map { Int(clamping: $0) } }
     public func double(_ k: String) -> Double? { JSONBody.number(raw[k]) }
     public func string(_ k: String) -> String? { raw[k] as? String }
     public func object(_ k: String) -> JSONBody? { (raw[k] as? [String: Any]).map(JSONBody.init) }
@@ -29,6 +29,36 @@ public struct JSONBody: @unchecked Sendable {
         #else
         return type(of: v) == Bool.self || String(describing: type(of: v)).contains("Boolean")
         #endif
+    }
+
+    /// Extracts an `Int64` without routing exact 64-bit integers through `Double` or trapping on
+    /// out-of-range floats (e.g. `Int64.max`, `UInt64.max`, `1e30`, `NaN`, `Inf`).
+    static func int64Value(_ v: Any?) -> Int64? {
+        guard let v, !(v is NSNull), !isBoolean(v) else { return nil }
+        #if canImport(Darwin)
+        if let n = v as? NSNumber {
+            if CFNumberIsFloatType(n) {
+                let d = n.doubleValue
+                guard d.isFinite, d >= -9223372036854775808.0, d < 9223372036854775808.0 else { return nil }
+                return Int64(d)
+            }
+            if n.compare(NSNumber(value: Int64.max)) == .orderedDescending ||
+               n.compare(NSNumber(value: Int64.min)) == .orderedAscending {
+                return nil
+            }
+            return n.int64Value
+        }
+        #endif
+        if let i = v as? Int64 { return i }
+        if let i = v as? Int { return Int64(i) }
+        if let i = v as? Int32 { return Int64(i) }
+        if let i = v as? UInt64 { return Int64(exactly: i) }
+        if let i = v as? UInt { return Int64(exactly: i) }
+        if let d = v as? Double {
+            guard d.isFinite, d >= -9223372036854775808.0, d < 9223372036854775808.0 else { return nil }
+            return Int64(d)
+        }
+        return nil
     }
 
     static func number(_ v: Any?) -> Double? {

@@ -1,8 +1,9 @@
 # GDPR erasure and data export — relay store support and the required route changes
 
-> **Status: PROPOSAL.** The store layer is implemented and tested (relay `Store` interface,
-> `PgStore`, `MemoryStore`). The HTTP route changes listed in §3 are **not** implemented here —
-> `src/api/http-routes.ts` is owned by another workstream. This document is the handoff spec.
+> **Status: PARTIALLY IMPLEMENTED.** The store layer and `DELETE /devices/:id` anonymization
+> (`anonymizeDeviceMessages` before `deleteDevice`, plus empty-envelope skipping in
+> `GET /families/:id/messages`) are implemented and tested in `src/api/http-routes.ts` and the
+> stores. `GET /accounts/export` (§3b) remains a future proposal.
 
 Security audit findings addressed here:
 

@@ -252,7 +252,8 @@ final class Sos2FreeTextCapTests: XCTestCase {
         withCap.childCaps = [Caps.sos2FreeText]
         withCap.sosFreeTextChildIds = [childId]
         withCap.sosFreeTextHeartbeatAt = [childId: now]
-        let noCap = ParentState()
+        var noCap = ParentState()
+        noCap.sosIncidents = [SosIncidentState(incident: SosIncident(id: incidentId, createdBy: childId, createdAt: now))]
         // Valid free text WITH the incident creator's cap → produces an Outgoing.
         let out = ParentReducer.sosChat(incidentId: incidentId, kind: .freeText,
                                         text: "  hello   world  ", messageId: "m1", now: now, state: withCap)
@@ -270,10 +271,13 @@ final class Sos2FreeTextCapTests: XCTestCase {
         let badQuick = ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply,
                                              text: "NONEXISTENT", messageId: "m3", now: now, state: noCap)
         XCTAssertNil(badQuick)
-        // Quick reply with valid wire name → Outgoing, no cap needed (quick replies stay allowed).
+        // Quick reply with valid wire name → Outgoing on an active incident, no cap needed.
         let goodQuick = ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply,
                                               text: "ON_MY_WAY", messageId: "m4", now: now, state: noCap)
         XCTAssertNotNil(goodQuick)
+        // Quick reply on unknown incident → nil (fail closed).
+        XCTAssertNil(ParentReducer.sosChat(incidentId: incidentId, kind: .quickReply,
+                                           text: "ON_MY_WAY", messageId: "m5", now: now, state: ParentState()))
     }
 }
 

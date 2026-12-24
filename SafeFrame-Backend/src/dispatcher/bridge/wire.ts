@@ -60,7 +60,8 @@ export function decodePlaintext(bytes: Buffer): WirePlaintext | null {
   try {
     const o = JSON.parse(bytes.toString('utf8')) as unknown;
     if (!isObj(o) || typeof o.type !== 'string') return null;
-    return { type: o.type, body: isObj(o.body) ? o.body : {}, sentAt: typeof o.sentAt === 'number' ? o.sentAt : 0 };
+    const sentAt = isSafeTimestamp(o.sentAt) ? o.sentAt : 0;
+    return { type: o.type, body: isObj(o.body) ? o.body : {}, sentAt };
   } catch {
     return null;
   }
@@ -75,7 +76,7 @@ export function parseEnvelope(v: unknown): Envelope | null {
   if (!isObj(v)) return null;
   const { id, familyId, sender, ts, nonce, ct } = v;
   if (v.v !== 1 || typeof id !== 'string' || typeof familyId !== 'string' || typeof sender !== 'string') return null;
-  if (typeof ts !== 'number' || typeof nonce !== 'string' || typeof ct !== 'string') return null;
+  if (!isSafeTimestamp(ts) || typeof nonce !== 'string' || typeof ct !== 'string') return null;
   return { v: 1, id, familyId, sender, ts, nonce, ct };
 }
 
@@ -145,11 +146,14 @@ export interface Fix {
 
 export const isLat = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= -90 && v <= 90;
 export const isLon = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= -180 && v <= 180;
+/** Non-negative safe integer epoch timestamp; rejects floats and out-of-int64 values before Postgres bigint columns. */
+export const isSafeTimestamp = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 function fixFrom(lat: unknown, lon: unknown, accuracy: unknown, at: unknown, fallbackAt: number): Fix | null {
   if (!isLat(lat) || !isLon(lon)) return null;
   const acc = typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
-  const when = typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : fallbackAt;
+  const when = isSafeTimestamp(at) && at > 0 ? at : isSafeTimestamp(fallbackAt) ? fallbackAt : null;
+  if (when === null) return null;
   return { lat, lon, accuracy: acc, at: when };
 }
 
@@ -159,17 +163,18 @@ export const parseLocation = (b: Record<string, unknown>, sentAt: number): Fix |
 /** Legacy SOS `signal`: `{category:"SOS", severity, atMillis, lat?, lon?, accuracy?, speed?, locAt?}`; null for any other signal. */
 export function parseLegacySos(b: Record<string, unknown>, sentAt: number): { atMillis: number; fix: Fix | null } | null {
   if (b.category !== 'SOS') return null;
-  const atMillis = typeof b.atMillis === 'number' && b.atMillis > 0 ? b.atMillis : sentAt;
+  const atMillis = isSafeTimestamp(b.atMillis) && b.atMillis > 0 ? b.atMillis : isSafeTimestamp(sentAt) ? sentAt : null;
+  if (atMillis === null) return null;
   return { atMillis, fix: fixFrom(b.lat, b.lon, b.accuracy, b.locAt, atMillis) };
 }
 
 export function parseSosIncident(b: Record<string, unknown>): { id: string; createdAt: number } | null {
-  if (!isIncidentId(b.id) || typeof b.createdAt !== 'number' || !(b.createdAt > 0)) return null;
+  if (!isIncidentId(b.id) || !isSafeTimestamp(b.createdAt) || b.createdAt <= 0) return null;
   return { id: b.id, createdAt: b.createdAt };
 }
 
 export function parseSosResolve(b: Record<string, unknown>): { incidentId: string; resolvedAt: number } | null {
-  if (!isIncidentId(b.incidentId) || typeof b.resolvedAt !== 'number') return null;
+  if (!isIncidentId(b.incidentId) || !isSafeTimestamp(b.resolvedAt)) return null;
   return { incidentId: b.incidentId, resolvedAt: b.resolvedAt };
 }
 
@@ -178,7 +183,7 @@ export function parseSosResolve(b: Record<string, unknown>): { incidentId: strin
  * A quiet "show me on the dispatcher's map" request, not an SOS: `active: false` closes it.
  */
 export function parseDispatcherRequest(b: Record<string, unknown>): { id: string; active: boolean; at: number; fix: Fix | null } | null {
-  if (!isIncidentId(b.id) || typeof b.active !== 'boolean' || typeof b.at !== 'number' || !(b.at > 0)) return null;
+  if (!isIncidentId(b.id) || typeof b.active !== 'boolean' || !isSafeTimestamp(b.at) || b.at <= 0) return null;
   return { id: b.id, active: b.active, at: b.at, fix: b.active ? fixFrom(b.lat, b.lon, b.accuracy, b.locAt, b.at) : null };
 }
 
@@ -187,7 +192,7 @@ export function parseFamilyChat(b: Record<string, unknown>): { id: string; incid
   if (typeof b.id !== 'string' || !b.id.trim() || b.id.length > 64 || !isIncidentId(b.incidentId)) return null;
   const senderName = cleanText(b.senderName, LIMITS.senderName);
   const message = cleanText(b.message, LIMITS.chat);
-  if (!senderName || !message || typeof b.atMillis !== 'number') return null;
+  if (!senderName || !message || !isSafeTimestamp(b.atMillis)) return null;
   return { id: b.id, incidentId: b.incidentId, senderName, message, atMillis: b.atMillis };
 }
 
@@ -220,7 +225,9 @@ export function parseInviteLink(link: string): InviteLinkParts | null {
   const q = url.searchParams;
   const [u, d, k, i, s, e] = ['u', 'd', 'k', 'i', 's', 'e'].map((n) => q.get(n));
   if (!u || !d || !k || !i || !s || !e || !/^\d+$/.test(e)) return null;
-  return { baseUrl: b64u.decode(u).toString('utf8'), deviceId: d, x25519Public: k, inviteId: i, inviteSecret: s, expiresAt: Number(e) };
+  const expiresAt = Number(e);
+  if (!Number.isSafeInteger(expiresAt)) return null;
+  return { baseUrl: b64u.decode(u).toString('utf8'), deviceId: d, x25519Public: k, inviteId: i, inviteSecret: s, expiresAt };
 }
 
 /** Parent side of §11a step 3–4 (used by tests and documentation). */

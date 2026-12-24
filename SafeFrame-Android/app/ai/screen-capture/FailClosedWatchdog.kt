@@ -2,6 +2,7 @@ package com.childsafety.engine.capture
 
 import android.content.Context
 import android.os.Handler
+import android.os.SystemClock
 import com.childsafety.engine.policy.PolicyEngine
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -63,11 +64,23 @@ internal enum class WatchdogTrigger {
 }
 
 /**
+ * The watchdog's time source: milliseconds of CPU uptime. Not the wall clock (it jumps) and not
+ * elapsedRealtime (it counts deep sleep): a sleeping phone runs neither the capture thread nor the
+ * watchdog, so the sleep must not count against the pipeline.
+ */
+internal fun interface WatchdogClock {
+    fun nowMs(): Long
+}
+
+/**
  * Cross-thread liveness signals. Written by the capture thread, the analysis lane and the
  * watchdog's ping; read by the watchdog thread. All volatile, all primitives/references already
  * allocated — a tick allocates nothing.
  */
-internal class WatchdogSignals {
+internal class WatchdogSignals(private val clock: WatchdogClock = WatchdogClock { SystemClock.uptimeMillis() }) {
+    /** The clock every timestamp here is written and read with. */
+    fun now(): Long = clock.nowMs()
+
     /** Last time any image callback ran (analysis or not). 0 = none yet. */
     @Volatile var lastImageCallbackAtMs: Long = 0L
     /** Last time a frame completed without inference failure (skipped/blank frames count: the lane is alive). */
@@ -86,7 +99,7 @@ internal class WatchdogSignals {
     @Volatile var coverLatched: Boolean = false
 
     /** Fresh fail window (screen off / unwatched app / pause): the grace restarts on resume. */
-    fun resetWindow(nowMs: Long) {
+    fun resetWindow(nowMs: Long = now()) {
         lastImageCallbackAtMs = nowMs
         lastSuccessfulAnalysisAtMs = nowMs
         lastCapturePingAtMs = nowMs
@@ -108,7 +121,7 @@ internal object WatchdogRules {
     const val MOTION_RUN_MIN = 3
 
     /**
-     * @param nowMs watchdog-thread now (wall clock, same clock as the signals).
+     * @param nowMs watchdog-thread now ([WatchdogSignals.now], same clock as the signals).
      * @param failAfterMs the fail window ([PolicyEngine.FAIL_CLOSED_BLOCK_MS] in production).
      * @param capturing whether the capture should be running right now (screen on, protection
      *        enabled, foreground app watched, processor not released/paused). False: no trigger,
@@ -179,15 +192,14 @@ internal class FailClosedWatchdog(
     private val foregroundTracker = ForegroundAppTracker(context)
 
     /** Reused: one instance for the whole lifetime, never allocated per tick. */
-    private val ping = Runnable { signals.lastCapturePingAtMs = System.currentTimeMillis() }
+    private val ping = Runnable { signals.lastCapturePingAtMs = signals.now() }
 
     @Volatile private var running = false
 
     fun start() {
         if (running) return
         running = true
-        val now = System.currentTimeMillis()
-        signals.resetWindow(now)
+        signals.resetWindow()
         scheduler.scheduleWithFixedDelay({ tick() }, WatchdogRules.CHECK_INTERVAL_MS,
             WatchdogRules.CHECK_INTERVAL_MS, TimeUnit.MILLISECONDS)
     }
@@ -201,7 +213,7 @@ internal class FailClosedWatchdog(
         // Nothing thrown here may kill the watchdog thread silently: a dead watchdog is worse
         // than a noisy one. The next tick retries.
         try {
-            val now = System.currentTimeMillis()
+            val now = signals.now()
             // Heartbeat: proves the capture handler thread is alive even when no image arrives.
             if (!captureHandler.post(ping)) signals.lastCapturePingAtMs = 0L
             if (!shouldBeCapturing()) {
@@ -213,7 +225,8 @@ internal class FailClosedWatchdog(
             var foreground: String? = null
             if (now - signals.lastImageCallbackAtMs >= failAfterMs) {
                 // Only pay the usage-stats binder round trip while the reader is already silent.
-                foregroundTracker.poll(now, force = true)
+                // Usage events are stamped with the wall clock.
+                foregroundTracker.poll(System.currentTimeMillis(), force = true)
                 foreground = foregroundTracker.current
             }
             val trigger = WatchdogRules.trigger(

@@ -121,6 +121,9 @@ enum Notifier {
                      info: [sosIncidentIdKey: ev.incidentId],
                      level: .active)
             case .sosPrimaryClaimReceived(let claim):
+                // 4.0: sos_primary_accept emits .sosPrimaryClaimReceived with .accepted (state
+                // update only, no spurious "valaki jelentkezett" notification).
+                guard claim.status == .pending else { continue }
                 post(id: "sos-claim-\(claim.id)", title: "SOS: elsődleges segítő",
                      body: "\(name) eseményéhez valaki jelentkezett elsődleges segítőnek.",
                      category: nil,
@@ -183,10 +186,21 @@ enum Notifier {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
     }
 
-    /// 4.0: clear all delivered notifications for one SOS incident (when it resolves).
+    /// 4.0: clear delivered active-incident notifications for one SOS incident (when it resolves),
+    /// excluding `"sos-resolved-"` so the resolution notice is never raced away.
     static func clearSosIncident(_ incidentId: String) {
+        let activePrefixes = ["sos-incident-", "sos-response-", "sos-claim-", "sos-chat-"]
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
-            let ids = notes.map { $0.request.identifier }.filter { $0.contains(incidentId) }
+            let ids = notes.compactMap { note -> String? in
+                let id = note.request.identifier
+                guard !id.contains("sos-resolved-"),
+                      activePrefixes.contains(where: { id.contains($0) })
+                else { return nil }
+                let infoId = note.request.content.userInfo[sosIncidentIdKey] as? String
+                guard infoId == incidentId || id.contains(incidentId) else { return nil }
+                return id
+            }
+            guard !ids.isEmpty else { return }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         }
     }

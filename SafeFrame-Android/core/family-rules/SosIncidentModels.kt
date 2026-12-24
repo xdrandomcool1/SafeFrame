@@ -255,6 +255,9 @@ object SosRules {
      */
     fun senderRoleAllowedForLegacyType(wireType: String, senderRole: String?): Boolean {
         if (senderRole == null) return true // older relay: keep legacy behavior
+        // A DISPATCHER (or any unknown non-family role) may never send legacy family types,
+        // including bidirectional ones like pin_update or parent_hello (mirrors SafeFrameParentKit).
+        if (senderRole != ROLE_PARENT && senderRole != ROLE_CHILD) return false
         return when (wireType) {
             // Child → parent/family: only a CHILD role may send these.
             "signal", "location", "heartbeat", "checkin", "time_request", "pause_request", "app_list" ->

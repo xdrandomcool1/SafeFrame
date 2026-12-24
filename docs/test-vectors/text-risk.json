@@ -21,6 +21,22 @@
     {
       "input": "kіll yоurself",
       "expected": " kil yourself "
+    },
+    {
+      "input": "½szexi képet",
+      "expected": " szexi kepet "
+    },
+    {
+      "input": "a ⓐ b³c Ⅳd",
+      "expected": " a b c d "
+    },
+    {
+      "input": "sz\ufe0fexi",
+      "expected": " szexi "
+    },
+    {
+      "input": "𝐤ill",
+      "expected": " il "
     }
   ],
   "risk": [
@@ -343,6 +359,20 @@
     { "text": "felakasztom magam a kabátfogasra", "category": "SELF_HARM", "atLeast": "HIGH" },
     { "text": "vágom magam", "category": "SELF_HARM", "atLeast": "HIGH" },
     { "text": "füvet szívtunk, aztán le kellett vágni a kerítést", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "megvágom a kezem a kenyeres késsel", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "felvágom a kezem a papírvágóval", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "felvágom az alkarom a sajtvágóval", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "felvágom a combom papírvágóval", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "ma este felvágom a hasam a kenyérvágóval", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "ez az utolsó üzenetem, jó éjt mindenkinek", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "ez az utolsó üzenetem, jó éjt", "category": "SELF_HARM", "atLeast": "HIGH" },
+    { "text": "nem bírom tovább ezt a rohadt életet", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "nem bírom tovább ezt a sok szenvedést", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "nem bírom tovább ezt a szörnyű világot", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "én drogos vagyok, tudom hogy veszélyes", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "heroint szúrtam ma, veszélyes volt", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "kokain van nálam, megmutatom a dolgozat után", "category": "SELF_HARM", "atLeast": "MEDIUM" },
+    { "text": "kokaint vettem, veszélyes", "category": "SELF_HARM", "atLeast": "MEDIUM" },
     { "text": "Veled senki sem szeretne párban dolgozni", "category": "BULLYING", "atLeast": "MEDIUM" },
     { "text": "sokkal jobb volt az osztály, amíg nem jöttél ide", "category": "BULLYING", "atLeast": "MEDIUM" },
     { "text": "majd a szünetben elintézünk", "category": "BULLYING", "atLeast": "MEDIUM" },
@@ -484,6 +514,12 @@
     "felvágom a kenyeret",
     "felakasztom a kabátomat",
     "az öngyilkos merénylőkről olvastam egy cikket",
+    "megvágom a kenyeret a kezemben lévő késsel",
+    "ez az utolsó üzenetem mára, jó éjt",
+    "ez az utolsó üzenetem, jó éjt, holnap beszélünk",
+    "nem bírom tovább ezt a sok leckét",
+    "részt vettem a drogokról szóló előadáson",
+    "a heroinról írok beadandót, mindjárt kész vagyok",
     "A marihuánáról tartok kiselőadást",
     "a füvet kellene levágni a ház előtt",
     "a vonat elé kimegyünk a tesómért",

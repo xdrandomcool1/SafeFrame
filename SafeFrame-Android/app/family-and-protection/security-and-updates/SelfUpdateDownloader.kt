@@ -82,7 +82,9 @@ object AppUpdater {
     val state: StateFlow<State> = _state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val startLock = Any()
     private var job: Job? = null
+    @Volatile
     private var lastCheck = 0L
 
     /** True while MainActivity is resumed: Android's install dialog may only open then. */
@@ -149,10 +151,10 @@ object AppUpdater {
         }
     }
 
-    private fun start(app: Context, manual: Boolean): Job? {
+    private fun start(app: Context, manual: Boolean): Job? = synchronized(startLock) {
         if (job?.isActive == true || _state.value is State.Installing) return job
         lastCheck = System.currentTimeMillis()
-        return scope.launch { check(app, manual) }.also { job = it }
+        scope.launch { check(app, manual) }.also { job = it }
     }
 
     private suspend fun check(context: Context, manual: Boolean) {
@@ -170,9 +172,21 @@ object AppUpdater {
             _state.value = if (manual) State.UpToDate else State.Idle
             return
         }
+        if (release.size <= 0L || release.sha256.length != 64 || !release.path.startsWith("/")) {
+            _state.value = if (manual) State.Failed(Reason.CHECK) else State.Idle
+            return
+        }
         val file = apkFile(context, release)
+        if (file.exists() && file.length() == release.size) {
+            // Always verify a cached APK's SHA-256 and signing certificate before installing:
+            // cacheDir files may be stale or modified across runs.
+            if (verifyFile(context, file, release)) {
+                install(context, release)
+                return
+            }
+            file.delete()
+        }
         when {
-            file.length() == release.size -> install(context, release)
             isMetered(context) -> _state.value = State.Available(release)
             else -> download(context, release)
         }
@@ -304,20 +318,46 @@ object AppUpdater {
         }
     }
 
+    /** Verifies SHA-256 and signing certificate of an already-downloaded APK on disk. */
+    private fun verifyFile(context: Context, apk: File, release: Release): Boolean {
+        val hash = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            apk.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return false
+        return hash == release.sha256 && signedLikeMe(context, apk, release)
+    }
+
     private fun install(context: Context, release: Release) {
+        if (release.size <= 0L) {
+            _state.value = State.Failed(Reason.VERIFY)
+            return
+        }
         val pm = context.packageManager
         if (!pm.canRequestPackageInstalls()) {
             _state.value = State.NeedsPermission(release)
             return
         }
         val file = apkFile(context, release)
-        if (file.length() != release.size) {
+        if (!file.exists() || file.length() != release.size) {
             _state.value = State.Failed(Reason.DOWNLOAD)
             return
         }
         _state.value = State.Installing(release)
         scope.launch {
             try {
+                if (!verifyFile(context, file, release)) {
+                    file.delete()
+                    _state.value = State.Failed(Reason.VERIFY)
+                    return@launch
+                }
                 val installer = pm.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(context.packageName)

@@ -158,7 +158,12 @@ internal object BenignContext {
             context = listOf(
                 " kenyer", " hagym", " kolbasz", " torta", " papir", " hust ", " husit ", " sajt", " videot "
             ),
-            veto = listOf(" magam", " karom", " csuklo", " ereim", " erem", " eret ", " labam", " teged")
+            veto = listOf(
+                " magam", " karom", " csuklo", " ereim", " erem", " eret ", " labam", " teged", " kezem ",
+                " kezemet ", " kezemen ", " kezemre ", " kezed ", " kezedet ", " alkar", " combom", " combod",
+                " hasam ", " hasamat ", " hasamon ", " torkom", " nyakam", " melkas", " bokam", " valam ",
+                " valamat ", " boromet ", " ujam ", " ujamat "
+            )
         ),
         // Hanging up a coat or a picture.
         Guard(
@@ -185,7 +190,13 @@ internal object BenignContext {
             veto = listOf(
                 " kiprobal", " arul", " veni ", " veszek ", " veszunk ", " szerez", " szerzek", " elad",
                 " adok", " sziv", " szedek", " szedunk", " hasznalok", " beveszek", " tolunk", " tolni ",
-                " drogozok", " drogozunk"
+                " drogozok", " drogozunk", " drogos vagyok", " vagyok drogos", " vagyok egy drogos",
+                " vagyok mar drogos", " drogos letem", " drogos voltam", " drogfugo", " fugo vagyok",
+                " szurtam", " szurtunk", " beszurtam", " besziv", " drogoztam", " drogoztunk", " szedtem",
+                " bevetem", " hasznaltam", " tolok ", " toltam", " van nalam", " nalam van", " van nalunk",
+                " nalunk van", " taskamban", " zsebemben", " drogot vetem", " kokaint vetem", " heroint vetem",
+                " marihuanat vetem", " kabitoszert vetem", " anyagot vetem", " vetem drog", " vetem kokain",
+                " vetem heroin", " vetem marihuan", " vetem egy kis", " vetem be "
             )
         ),
         // Mowing the lawn.
@@ -253,10 +264,14 @@ internal object BenignContext {
         Guard(
             rules = listOf("ez az utolso uzenetem"),
             followed = emptyList(),
-            context = listOf(" lemerul", " jo ejt", " toltom"),
+            context = listOf(
+                " lemerul", " toltom", " uzenetem mara", " uzenetem ma ", " holnap beszelunk", " holnap talalkozunk",
+                " holnap irok", " regel irok"
+            ),
             veto = listOf(
-                " koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe", " orok",
-                " meghal"
+                " koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe",
+                " orok", " meghal", " mindenkinek", " mindenkitol", " mindenek", " nem leszek", " elkoszon",
+                " bucsu"
             )
         ),
         // Fed up with the heat, not with life.
@@ -266,7 +281,9 @@ internal object BenignContext {
             context = emptyList(),
             veto = listOf(
                 " ezt a vilag", " ezt a kin", " ezt a szenved", " ezt a fajdal", " ezt a nyoma",
-                " ezt a magan"
+                " ezt a magan", " elet ", " eletet ", " eletem", " vilag ", " vilagot", " szenvedes",
+                " fajdalom", " fajdalm", " magany", " kinlod", " kinszenved", " kinomat", " rohadt kint",
+                " sok kint", " orok kint", " lelki kint"
             )
         ),
         // Forgetting a password does not give it away.

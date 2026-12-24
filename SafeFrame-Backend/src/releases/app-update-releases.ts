@@ -125,7 +125,7 @@ export function rolloutBucket(deviceId: string): number {
 
 export function releasesFrom(dir: string): ReleaseSource {
   const manifestPath = join(dir, 'latest.json');
-  let cached: { mtimeMs: number; releases: Releases } | undefined;
+  let cached: { mtimeMs: number; size: number; releases: Releases } | undefined;
 
   // The APK must be there in full: a half-copied upload is not offered.
   async function complete<T extends { file: string; size: number }>(r: T | undefined): Promise<T | null> {
@@ -137,7 +137,7 @@ export function releasesFrom(dir: string): ReleaseSource {
   async function releases(): Promise<Releases> {
     const info = await stat(manifestPath).catch(() => null);
     if (!info) return NONE;
-    if (cached?.mtimeMs === info.mtimeMs) return cached.releases;
+    if (cached?.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.releases;
     let result: Releases = NONE;
     let allComplete = false;
     try {
@@ -152,13 +152,16 @@ export function releasesFrom(dir: string): ReleaseSource {
           // The page's build is optional and never a reason to withhold the update.
           universal: universal && (await complete(universal)) ? universal : null,
         };
-        allComplete = result.stable !== null && (canary === undefined || result.canary !== null);
+        allComplete =
+          result.stable !== null &&
+          (canary === undefined || result.canary !== null) &&
+          (universal === undefined || result.universal !== null);
       }
     } catch {
       result = NONE;
     }
     // Not cached while an APK is still missing, so it shows up once the copy finishes.
-    if (allComplete) cached = { mtimeMs: info.mtimeMs, releases: result };
+    if (allComplete) cached = { mtimeMs: info.mtimeMs, size: info.size, releases: result };
     return result;
   }
 

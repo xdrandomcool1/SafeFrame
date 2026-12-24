@@ -10,11 +10,16 @@ enum PinVault {
     static var record: PinRecord? { Keychain.get(PinRecord.self, .pin) }
     static var isSet: Bool { record != nil }
 
-    enum Check: Equatable { case ok, wrong, locked(seconds: Int), noPin }
+    enum Check: Equatable { case ok, wrong, locked(seconds: Int), noPin, unavailable }
 
     static func check(_ pin: String, now: Int64 = Date().millis) async -> Check {
-        guard let r = record else { return .noPin }
-        var lock = Keychain.get(PinLockout.self, .pinLockout) ?? PinLockout()
+        let pinRes = Keychain.read(.pin)
+        guard pinRes.definitive else { return .unavailable }
+        guard let data = pinRes.data else { return .noPin }
+        guard let r = try? JSONDecoder().decode(PinRecord.self, from: data) else { return .unavailable }
+        let lockRes = Keychain.read(.pinLockout)
+        guard lockRes.definitive else { return .unavailable }
+        var lock = lockRes.data.flatMap { try? JSONDecoder().decode(PinLockout.self, from: $0) } ?? PinLockout()
         let left = lock.remainingSeconds(now: now)
         if left > 0 { return .locked(seconds: left) }
         let ok = await Task.detached(priority: .userInitiated) { r.matches(pin) }.value

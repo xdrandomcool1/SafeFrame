@@ -548,7 +548,7 @@ private struct SosLocationCard: View {
 
     var body: some View {
         let sharing = model.sosLocationSharing
-        let on = sharing.sharingIncidentId == incident.incident.id
+        let on = sharing.sharingIncidentId == incident.incident.id && sharing.sharingFamilyId == model.selectedFamilyId
         let latest = incident.locationShares.filter { $0.senderId == myDeviceId && !$0.isExpired(now: now) }
             .max { $0.atMillis < $1.atMillis }
         VStack(alignment: .leading, spacing: 14) {
@@ -600,11 +600,13 @@ private struct SosLocationCard: View {
 
     private func shareNow() {
         let incidentId = incident.incident.id
-        let started = model.sosLocationSharing.startSharing(incidentId: incidentId) { location in
+        let targetFamilyId = model.selectedFamilyId
+        let started = model.sosLocationSharing.startSharing(incidentId: incidentId, familyId: targetFamilyId) { location in
             model.sosShareLocation(incidentId: incidentId,
                                    latitude: location.coordinate.latitude,
                                    longitude: location.coordinate.longitude,
-                                   accuracy: max(location.horizontalAccuracy, 0))
+                                   accuracy: max(location.horizontalAccuracy, 0),
+                                   familyId: targetFamilyId)
         }
         if !started, !model.sosLocationSharing.isAuthorized {
             showPermissionHelp = true

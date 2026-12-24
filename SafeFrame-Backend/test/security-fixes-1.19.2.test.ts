@@ -31,9 +31,9 @@ function fakeCert(seed: string): Buffer {
 }
 
 /**
- * Builds an APK (zip) with a v2 signing block carrying one fake certificate, so
- * readApkSigningCertSha256 has a real block to parse. The manifest entry is a minimal
- * stored zip entry — readApk is not exercised here, only the signing-block parser.
+ * Builds an APK (zip) with a v2 signing block that only carries a certificate: no digest and no
+ * signature. readApkSigningCertSha256 must refuse it; really signed APKs are in
+ * release-fixes.test.ts. The manifest entry is a minimal stored zip entry.
  */
 function apkWithSigningBlock(cert: Buffer): Buffer {
   // --- v2 signature block value: signers -> signer -> signedData -> [digests][certs][attrs]
@@ -265,8 +265,8 @@ describe('fix #3: APK signing certificate SHA-256 allowlist', () => {
     else process.env.SF_ALLOWED_APK_CERT_SHA256 = origEnv;
   });
 
-  it('readApkSigningCertSha256 extracts the certificate fingerprint from a v2 block', () => {
-    expect(readApkSigningCertSha256(apk)).toBe(certSha);
+  it('readApkSigningCertSha256 refuses a certificate in a v2 block that nothing signed', () => {
+    expect(readApkSigningCertSha256(apk)).toBeNull();
   });
 
   it('readApkSigningCertSha256 returns null for an unsigned zip', () => {
@@ -304,17 +304,7 @@ describe('fix #3: APK signing certificate SHA-256 allowlist', () => {
     expect(readApkSigningCertSha256(Buffer.alloc(0))).toBeNull();
   });
 
-  it('publishRelease refuses an APK whose cert is not on the allowlist', async () => {
-    process.env.SF_ALLOWED_APK_CERT_SHA256 = 'a'.repeat(64); // different fingerprint
-    // We need a minimally valid APK for readApk; reuse the admin-publish test's approach:
-    // here we only verify the cert check fires before the manifest is even read, so a
-    // signing-block-carrying buffer that is not a valid APK still hits the cert path first
-    // only if readApk succeeds. Since readApk needs a real manifest, we test the allowlist
-    // logic through the cert parser directly plus the env parsing.
-    // Full publishRelease integration is covered by the admin-publish tests with real APKs.
-    expect(readApkSigningCertSha256(apk)).toBe(certSha);
-    expect(readApkSigningCertSha256(apk)).not.toBe('a'.repeat(64));
-  });
+  // publishRelease against the allowlist, with really signed APKs: release-fixes.test.ts.
 
   it('parses the allowlist env var tolerating colons and uppercase', async () => {
     // Indirect: set an env var with colons and uppercase, verify the normalized form matches.

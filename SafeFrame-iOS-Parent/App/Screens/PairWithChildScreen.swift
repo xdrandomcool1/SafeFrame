@@ -26,6 +26,7 @@ final class PairingFlow {
     @ObservationIgnored private var pairing: ParentPairing?
     @ObservationIgnored private var invite: PairingInvite?
     @ObservationIgnored private var provenPin: String?
+    @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
 
     func start(with invite: PairingInvite, model: AppModel) {
@@ -38,12 +39,16 @@ final class PairingFlow {
         let p = ParentPairing(api: api, existing: RelayService.family, newFamily: true)
         pairing = p
         self.invite = invite
-        Task {
+        activeTask?.cancel()
+        activeTask = Task {
             do {
                 try await relay.register()
+                guard !Task.isCancelled else { return }
                 let ch = try await p.prepare(invite)
+                guard !Task.isCancelled else { return }
                 step = .pin(attemptsLeft: ch.attemptsLeft, message: nil)
             } catch {
+                guard !Task.isCancelled else { return }
                 step = .failed(Self.message(error))
             }
         }
@@ -52,12 +57,14 @@ final class PairingFlow {
     func submit(pin: String, model: AppModel) {
         guard case .pin(let left, _) = step, let pairing, let invite else { return }
         step = .checking
-        Task {
+        activeTask?.cancel()
+        activeTask = Task {
             // Already in a family: the typed PIN must be the family PIN this iPhone holds. Saying so
             // here costs no attempt on the relay.
             let alreadyFamily = RelayService.family != nil
             if alreadyFamily, let record = PinVault.record {
                 let ok = await Task.detached(priority: .userInitiated) { record.matches(pin) }.value
+                guard !Task.isCancelled else { return }
                 if !ok {
                     pinErrors += 1
                     Haptics.warn()
@@ -67,17 +74,20 @@ final class PairingFlow {
             }
             do {
                 let emoji = try await pairing.claim(invite, pin: pin)
+                guard !Task.isCancelled else { return }
                 provenPin = pin
                 Haptics.tap()
                 step = .emoji(emoji)
                 poll(model: model)
             } catch let e as RelayError where e.code == "wrong_pin" && (e.attemptsLeft ?? 0) > 0 {
+                guard !Task.isCancelled else { return }
                 pinErrors += 1
                 Haptics.warn()
                 var msg = "Hibás PIN-kód. Még \(e.attemptsLeft ?? 0) próbálkozás maradt."
                 if alreadyFamily { msg += " Ha biztosan a családi PIN-t írtad be, a gyerek telefonján más PIN van: ott állítsd át, majd kérj új kódot." }
                 step = .pin(attemptsLeft: e.attemptsLeft ?? 0, message: msg)
             } catch {
+                guard !Task.isCancelled else { return }
                 step = .failed(Self.message(error))
             }
         }
@@ -88,17 +98,21 @@ final class PairingFlow {
         polling = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return }
                 do {
                     if let secrets = try await pairing?.finish() {
+                        guard !Task.isCancelled else { return }
                         Haptics.notify()
                         step = .done
                         let pin = provenPin
                         provenPin = nil
                         try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        guard !Task.isCancelled else { return }
                         await model.paired(with: secrets, familyPin: pin)
                         return
                     }
                 } catch {
+                    guard !Task.isCancelled else { return }
                     step = .failed(Self.message(error))
                     return
                 }
@@ -106,10 +120,15 @@ final class PairingFlow {
         }
     }
 
-    func cancel() { polling?.cancel(); provenPin = nil }
+    func cancel() {
+        activeTask?.cancel(); activeTask = nil
+        polling?.cancel(); polling = nil
+        provenPin = nil
+    }
 
     func retry() {
-        polling?.cancel()
+        activeTask?.cancel(); activeTask = nil
+        polling?.cancel(); polling = nil
         pairing = nil
         invite = nil
         provenPin = nil
@@ -181,6 +200,7 @@ struct PairingView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: takePending)
+        .onDisappear { flow.cancel() }
         .onChange(of: model.pendingInvite) { _, _ in takePending() }
         .onChange(of: model.phase) { _, p in if p == .ready { dismiss() } }
         .onChange(of: model.pairedAt) { _, _ in dismiss() }

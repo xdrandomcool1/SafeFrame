@@ -456,8 +456,7 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             val r = withContext(Dispatchers.IO) { runCatching { p.finish() } }
             val err = r.exceptionOrNull()
             if (err is RelayException && (err.status == 404 || err.status == 410)) { fail(err); return@LaunchedEffect }
-            val secrets: FamilySecrets? = r.getOrNull()
-            if (secrets == null) {
+            if (err != null) {
                 consecutiveFailures++
                 if (consecutiveFailures >= 10) {
                     emojiPollError = true
@@ -468,6 +467,8 @@ fun ParentPairingScreen(onClose: () -> Unit, closable: Boolean = true) {
             }
             consecutiveFailures = 0
             backoffMs = 2_000L
+            // Normal "child has not confirmed yet" poll: keep polling every 2 s without backing off.
+            val secrets: FamilySecrets = r.getOrNull() ?: continue
             // Once finish() returns a family, every local/wire finalization step must complete even
             // when addChild() flips FamilySync.paired and AppRoot removes this composable. Changing
             // step first (or using a cancellable IO block here) used to cancel PinSync/limits midway.

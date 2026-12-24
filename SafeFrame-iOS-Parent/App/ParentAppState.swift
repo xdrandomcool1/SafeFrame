@@ -197,7 +197,7 @@ final class AppModel {
         guard !isDemo else { return false }
         if RelayService.families.count <= 1 { await unpair(); return true }
         guard let api = relay.api else { toast = "Nincs beállítva a SafeFrame szerver címe."; return false }
-        let me = relay.identity.deviceId
+        let me = api.identity.deviceId
         do {
             let rows = (try await api.family(familyId)).array("members") as? [[String: Any]] ?? []
             let otherParent = rows.contains { ($0["role"] as? String) == "PARENT" && ($0["deviceId"] as? String) != me }
@@ -226,6 +226,10 @@ final class AppModel {
 
     /// Drops one child's family, state and outbox; the next child's files move up when the first goes.
     private func forgetChildLocally(_ familyId: String) {
+        if sosLocationSharing.sharingFamilyId == familyId ||
+           (sosLocationSharing.sharingFamilyId == nil && selectedFamilyId == familyId) {
+            sosLocationSharing.stopSharing()
+        }
         let h = RelayService.household
         let promoted = h.promoted(by: familyId)
         StateFile.delete(slot: h.slot(of: familyId))
@@ -446,11 +450,18 @@ final class AppModel {
     func answer(_ requestId: Int64, approve: Bool, minutes: Int? = nil, note: String? = nil, familyId: String? = nil) {
         let t = now
         let elsewhere = familyId.flatMap { $0 != selectedFamilyId && !isDemo ? $0 : nil }
-        if let elsewhere {
-            mutateAll(in: elsewhere) { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, note: note, state: &$0, now: t) }
-        } else {
-            mutateAll { ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, note: note, state: &$0, now: t) }
+        var emitted = false
+        let run: (inout ParentState) -> [Outgoing] = { s in
+            let out = ParentReducer.answerAll(requestId: requestId, approve: approve, granted: minutes, note: note, state: &s, now: t)
+            emitted = !out.isEmpty
+            return out
         }
+        if let elsewhere {
+            mutateAll(in: elsewhere, run)
+        } else {
+            mutateAll(run)
+        }
+        guard emitted else { return }
         Notifier.clearRequest(requestId)
         let requests = elsewhere.map { stateOf($0).requests } ?? state.requests
         let req = requests.first { $0.id == requestId }
@@ -500,6 +511,26 @@ final class AppModel {
         mutate { ParentReducer.updateLimits(l, state: &$0, now: t) }
     }
 
+    /// Edits limits for a specific child (`familyId`), so a debounced picker flush after switching
+    /// children still targets the originating child and never overwrites the newly selected one.
+    func editLimits(for familyId: String?, _ f: (inout Limits) -> Void) {
+        let t = now
+        if let familyId, familyId != selectedFamilyId, !isDemo {
+            guard RelayService.secrets(for: familyId) != nil else { return }
+            mutateAll(in: familyId) { s in
+                var l = s.limits
+                f(&l)
+                guard l != s.limits else { return [] }
+                return [ParentReducer.updateLimits(l, state: &s, now: t)]
+            }
+            return
+        }
+        var l = state.limits
+        f(&l)
+        guard l != state.limits else { return }
+        mutate { ParentReducer.updateLimits(l, state: &$0, now: t) }
+    }
+
     func setChildName(_ name: String) {
         let clean = cleanChildName(name)
         guard !clean.isEmpty, clean != state.childName else { return }
@@ -515,6 +546,13 @@ final class AppModel {
     func updateProtection(_ p: ScreenProtection) {
         let t = now
         mutate { ParentReducer.updateProtection(p, state: &$0, now: t) }
+    }
+
+    /// Mirrors Android `FamilyActions.resumeAllProtection`: restores AI screen protection, keyboard
+    /// warnings, and pre-pause limits in one action, clearing `protectionPauseActive`.
+    func resumeAllProtection() {
+        let t = now
+        mutateAll { ParentReducer.resumeAllProtection(state: &$0, now: t) }
     }
 
     /// 1.3.0: the child phone's settings (nudges, vibration, debug), formerly in its parent mode.
@@ -560,25 +598,32 @@ final class AppModel {
     }
 
     /// This iPhone's device id as the family sees it (the `senderId` of my own SOS events).
-    var myDeviceId: String { isDemo ? "demo-parent-device" : relay.identity.deviceId }
+    var myDeviceId: String { isDemo ? "demo-parent-device" : (relay.identity?.deviceId ?? "") }
 
     /// Responds to an incident (SEEN / CAN_GO / CANNOT_GO / GOING). Latest response per parent wins.
+    /// Fail closed: unknown or inactive incident sends nothing and applies nothing locally.
     func sosRespond(incidentId: String, response: SosResponse) {
+        guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive }) else {
+            toast = "Ez az SOS esemény már nem aktív."
+            return
+        }
         let t = now
         let eventId = UUID().uuidString.lowercased()
         let alias = sosParentAlias
         let senderId = myDeviceId
+        guard !senderId.isEmpty else { return }
         mutate { s in
-            if let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
-               s.sosIncidents[idx].incident.isActive {
-                let ev = SosResponseEvent(id: eventId, incidentId: incidentId, senderId: senderId,
-                                          senderAlias: alias, response: response, atMillis: t)
-                if let next = SosRules.applyResponse(s.sosIncidents[idx].responses, ev) {
-                    s.sosIncidents[idx].responses = next
-                }
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive,
+                  let out = ParentReducer.sosRespond(incidentId: incidentId, response: response, alias: alias,
+                                                     eventId: eventId, now: t, state: s)
+            else { return nil }
+            let ev = SosResponseEvent(id: eventId, incidentId: incidentId, senderId: senderId,
+                                      senderAlias: alias, response: response, atMillis: t)
+            if let next = SosRules.applyResponse(s.sosIncidents[idx].responses, ev) {
+                s.sosIncidents[idx].responses = next
             }
-            return ParentReducer.sosRespond(incidentId: incidentId, response: response, alias: alias,
-                                            eventId: eventId, now: t)
+            return out
         }
     }
 
@@ -592,6 +637,7 @@ final class AppModel {
         let claimId = UUID().uuidString.lowercased()
         let alias = sosParentAlias
         let senderId = myDeviceId
+        guard !senderId.isEmpty else { return }
 
         // Fail closed: unknown or inactive incident → nothing sent, nothing applied.
         guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive })
@@ -628,6 +674,10 @@ final class AppModel {
     /// child's cap never authorizes it. The capability is checked here, not just by hiding the
     /// button — a hidden button is not a security boundary.
     func sosSendChat(incidentId: String, kind: SosChatKind, text: String) {
+        guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive }) else {
+            toast = "Ez az SOS esemény már nem aktív."
+            return
+        }
         if kind == .freeText {
             let allowed = state.sosIncidents.first(where: { $0.incident.id == incidentId }).map {
                 $0.incident.isActive &&
@@ -645,26 +695,26 @@ final class AppModel {
         let messageId = UUID().uuidString.lowercased()
         let alias = sosParentAlias
         let senderId = myDeviceId
+        guard !senderId.isEmpty else { return }
         mutate { s in
-            // The reducer re-checks the incident creator's capability itself (defense in depth);
-            // the app layer check above only gives the honest toast. Local echo (the optimistic apply
-            // below) is preserved and only runs when the outgoing is non-nil.
-            guard let out = ParentReducer.sosChat(incidentId: incidentId, kind: kind, text: text,
+            // The reducer re-checks the active incident and creator capability itself (defense in
+            // depth); the app layer check above only gives the honest toast. Local echo (the
+            // optimistic apply below) is preserved and only runs when the outgoing is non-nil.
+            guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
+                  s.sosIncidents[idx].incident.isActive,
+                  let out = ParentReducer.sosChat(incidentId: incidentId, kind: kind, text: text,
                                                   alias: alias, messageId: messageId, now: t, state: s)
             else { return nil }
-            if let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
-               s.sosIncidents[idx].incident.isActive {
-                let cleanText: String
-                switch kind {
-                case .quickReply: cleanText = text
-                case .freeText: cleanText = SosRules.cleanFreeText(text) ?? text
-                }
-                let msg = SosChatMessage(id: messageId, incidentId: incidentId, senderId: senderId,
-                                         senderAlias: alias, kind: kind, text: cleanText, atMillis: t)
-                if let next = SosRules.applyChat(s.sosIncidents[idx].chat, msg,
-                                                 incidentActive: s.sosIncidents[idx].incident.isActive) {
-                    s.sosIncidents[idx].chat = next
-                }
+            let cleanText: String
+            switch kind {
+            case .quickReply: cleanText = text
+            case .freeText: cleanText = SosRules.cleanFreeText(text) ?? text
+            }
+            let msg = SosChatMessage(id: messageId, incidentId: incidentId, senderId: senderId,
+                                     senderAlias: alias, kind: kind, text: cleanText, atMillis: t)
+            if let next = SosRules.applyChat(s.sosIncidents[idx].chat, msg,
+                                             incidentActive: s.sosIncidents[idx].incident.isActive) {
+                s.sosIncidents[idx].chat = next
             }
             return out
         }
@@ -674,31 +724,44 @@ final class AppModel {
     /// Called by `SosLocationSharing` after the parent opted in and a fix arrived.
     /// Expiring (30 min default, never more than `SosLocationShare.maxTtlMs`), latest-only.
     /// Fail closed (mirrors Android `FamilyMessageBuilders.sosShareLocation`): an unknown or
-    /// inactive incident sends nothing and applies nothing locally.
-    func sosShareLocation(incidentId: String, latitude: Double, longitude: Double, accuracy: Double) {
+    /// inactive incident sends nothing and applies nothing locally. `familyId` binds the share to
+    /// the originating child so switching children mid-fix still delivers to the right family.
+    func sosShareLocation(incidentId: String, latitude: Double, longitude: Double, accuracy: Double, familyId: String? = nil) {
         let t = now
         let shareId = UUID().uuidString.lowercased()
         let senderId = myDeviceId
+        guard !senderId.isEmpty else { return }
         let ttl = min(SosLocationShare.maxTtlMs, 30 * 60_000)
         let expiresAt = t + ttl
+        let targetFamilyId = familyId ?? selectedFamilyId
+        if !isDemo, let targetFamilyId, RelayService.secrets(for: targetFamilyId) == nil { return }
+        let elsewhere = targetFamilyId.flatMap { $0 != selectedFamilyId && !isDemo ? $0 : nil }
+        let targetState = elsewhere.map(stateOf) ?? state
         // Fail closed before mutating: unknown or inactive incident → nothing sent, nothing applied.
-        guard state.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive })
+        guard targetState.sosIncidents.contains(where: { $0.incident.id == incidentId && $0.incident.isActive })
         else {
             toast = "Ez az SOS esemény már nem aktív."
             return
         }
+        let targetName: String = {
+            if let elsewhere {
+                let idx = RelayService.families.firstIndex { $0.familyId == elsewhere } ?? 0
+                return displayName(stateOf(elsewhere), index: idx)
+            }
+            return childName
+        }()
         var sent = false
-        mutate { s in
+        let apply: (inout ParentState) -> [Outgoing] = { s in
             // Re-check inside the mutation (defense in depth).
             guard let idx = s.sosIncidents.firstIndex(where: { $0.incident.id == incidentId }),
                   s.sosIncidents[idx].incident.isActive
-            else { return nil }
+            else { return [] }
             // The reducer validates coordinates and expiry itself; nil means fail closed.
             guard let out = ParentReducer.sosShareLocation(incidentId: incidentId, latitude: latitude,
                                                            longitude: longitude, accuracy: accuracy,
                                                            atMillis: t, expiresAt: expiresAt, shareId: shareId,
                                                            now: t, state: s)
-            else { return nil }
+            else { return [] }
             let share = SosLocationShare(id: shareId, incidentId: incidentId, senderId: senderId,
                                          latitude: latitude, longitude: longitude, accuracy: accuracy,
                                          atMillis: t, expiresAt: expiresAt)
@@ -707,10 +770,15 @@ final class AppModel {
                 s.sosIncidents[idx].locationShares = next
             }
             sent = true
-            return out
+            return [out]
+        }
+        if let elsewhere {
+            mutateAll(in: elsewhere, apply)
+        } else {
+            mutateAll(apply)
         }
         if sent {
-            toast = "Egyszeri helyzeted megosztva \(childName) telefonjával · 30 percig érvényes, nem frissül magától"
+            toast = "Egyszeri helyzeted megosztva \(targetName) telefonjával · 30 percig érvényes, nem frissül magától"
         } else {
             toast = "A helyzet megosztása megtagadva: érvénytelen adat vagy már nem aktív esemény."
         }
@@ -835,6 +903,7 @@ final class AppModel {
 
     func unpair() async {
         stopLoop()
+        sosLocationSharing.stopSharing()
         if isDemo {
             // Merely leaving the demo: the profile (and any real pairing) stays untouched.
             exitDemo()
@@ -856,6 +925,7 @@ final class AppModel {
     private func resetToWelcome() {
         resetNavigation()
         stopLoop()
+        sosLocationSharing.stopSharing()
         StateFile.deleteAll()
         others = [:]
         selectedFamilyId = nil
@@ -976,7 +1046,7 @@ final class AppModel {
     /// Unpair: a dispatcher this iPhone invited leaves the families where no other parent stays.
     private func removeInvitedDispatchersIfLastParent() async {
         guard let api = relay.api else { return }
-        let me = relay.identity.deviceId
+        let me = api.identity.deviceId
         for f in RelayService.families where stateOf(f.familyId).dispatcherLink != nil {
             guard let rows = try? (await api.family(f.familyId)).array("members") as? [[String: Any]] else { continue }
             let otherParent = rows.contains { ($0["role"] as? String) == "PARENT" && ($0["deviceId"] as? String) != me }
@@ -1020,6 +1090,7 @@ final class AppModel {
     func exitDemo() {
         resetNavigation()
         stopLoop()
+        sosLocationSharing.stopSharing()
         UserDefaults.standard.set(false, forKey: "demo_active")
         isDemo = false
         demo = nil

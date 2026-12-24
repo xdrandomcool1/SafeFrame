@@ -143,10 +143,11 @@ public enum FamilyBackup {
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw BackupError.badBlob }
         let j = JSONBody(o)
         guard j.int("v") == 1 else { throw BackupError.unknownVersion }
-        guard let iter = j.int("iter"), iter > 0, let saltText = j.string("salt"), let salt = Base64URL.decode(saltText),
+        guard let rawIter = j.int64("iter"), let saltText = j.string("salt"), let salt = Base64URL.decode(saltText),
               let nonce = j.string("nonce").flatMap(Base64URL.decode), nonce.count == 12,
               let ct = j.string("ct").flatMap(Base64URL.decode), ct.count >= 16 else { throw BackupError.badBlob }
-        return Blob(iter: UInt32(iter), salt: salt, saltText: saltText, nonce: nonce, ct: ct)
+        guard let iter = UInt32(exactly: rawIter), (1000...5_000_000).contains(iter) else { throw BackupError.badIterations }
+        return Blob(iter: iter, salt: salt, saltText: saltText, nonce: nonce, ct: ct)
     }
 
     static func openWith(_ key: Data, familyId: String, _ b: Blob) throws -> FamilySecrets {

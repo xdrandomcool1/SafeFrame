@@ -49,8 +49,12 @@ struct LimitsScreen: View {
                     RowLabel(title: "Alvásidő", symbol: "moon")
                 }
                 if l.downtime.enabled {
-                    TimeRow(title: "Kezdete", minute: l.downtime.startMinute) { m in edit { $0.downtime.startMinute = m } }
-                    TimeRow(title: "Vége", minute: l.downtime.endMinute) { m in edit { $0.downtime.endMinute = m } }
+                    TimeRow(title: "Kezdete", minute: l.downtime.startMinute, familyId: model.selectedFamilyId) { m, fid in
+                        model.editLimits(for: fid) { $0.downtime.startMinute = m }
+                    }
+                    TimeRow(title: "Vége", minute: l.downtime.endMinute, familyId: model.selectedFamilyId) { m, fid in
+                        model.editLimits(for: fid) { $0.downtime.endMinute = m }
+                    }
                     Toggle(isOn: Binding(get: { l.downtimeWeekends }, set: { on in edit { $0.downtimeWeekends = on } })) {
                         RowLabel(title: "Péntek és szombat este is", subtitle: "Kikapcsolva hétvége előtt nincs alvásidő")
                     }
@@ -67,8 +71,12 @@ struct LimitsScreen: View {
                     RowLabel(title: "Iskolaidő hétköznap", symbol: "graduationcap")
                 }
                 if l.school.enabled {
-                    TimeRow(title: "Kezdete", minute: l.school.startMinute) { m in edit { $0.school.startMinute = m } }
-                    TimeRow(title: "Vége", minute: l.school.endMinute) { m in edit { $0.school.endMinute = m } }
+                    TimeRow(title: "Kezdete", minute: l.school.startMinute, familyId: model.selectedFamilyId) { m, fid in
+                        model.editLimits(for: fid) { $0.school.startMinute = m }
+                    }
+                    TimeRow(title: "Vége", minute: l.school.endMinute, familyId: model.selectedFamilyId) { m, fid in
+                        model.editLimits(for: fid) { $0.school.endMinute = m }
+                    }
                     CategoryPicker(title: "Ilyenkor szünetel", selected: l.schoolBlocked) { c, on in
                         edit { if on { $0.schoolBlocked.insert(c) } else { $0.schoolBlocked.remove(c) } }
                     }
@@ -171,35 +179,57 @@ private struct QuickLimits: View {
 }
 
 /// A time of day with the native compact picker. The change is sent when the wheel has been still
-/// for a moment, not on every tick.
+/// for a moment, not on every tick. Bound to the originating `familyId` so switching children
+/// mid-debounce flushes to the original child and never overwrites the newly selected child.
 private struct TimeRow: View {
     let title: String
     let minute: Int
-    let commit: (Int) -> Void
+    let familyId: String?
+    let commit: (Int, String?) -> Void
     @State private var draft: Int?
+    @State private var draftFamilyId: String?
     @State private var pending: Task<Void, Never>?
 
     var body: some View {
-        let shown = draft ?? minute
+        let shown = (draftFamilyId == familyId ? draft : nil) ?? minute
         DatePicker(selection: Binding(
             get: { Calendar.current.date(bySettingHour: shown / 60, minute: shown % 60, second: 0, of: Date()) ?? Date() },
             set: { d in
                 let c = Calendar.current.dateComponents([.hour, .minute], from: d)
                 let m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                let targetFamily = familyId
                 draft = m
+                draftFamilyId = targetFamily
                 pending?.cancel()
                 pending = Task {
                     try? await Task.sleep(nanoseconds: 900_000_000)
                     guard !Task.isCancelled else { return }
-                    commit(m)
-                    draft = nil
+                    commit(m, targetFamily)
+                    if draftFamilyId == targetFamily {
+                        draft = nil
+                        draftFamilyId = nil
+                    }
                 }
             }), displayedComponents: .hourAndMinute) {
             Text(title).foregroundStyle(SfPalette.ink).padding(.leading, 44)
         }
         .environment(\.locale, Fmt.hu)
+        .onChange(of: familyId) { _, _ in
+            flushDraft()
+        }
         .onDisappear {
-            if let d = draft { pending?.cancel(); commit(d); draft = nil }
+            flushDraft()
+        }
+    }
+
+    private func flushDraft() {
+        pending?.cancel()
+        pending = nil
+        if let d = draft {
+            let target = draftFamilyId
+            draft = nil
+            draftFamilyId = nil
+            commit(d, target)
         }
     }
 }

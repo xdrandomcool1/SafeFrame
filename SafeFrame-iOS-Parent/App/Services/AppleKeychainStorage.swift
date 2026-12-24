@@ -35,16 +35,19 @@ enum Keychain {
         data(account).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
 
-    static func put<T: Encodable>(_ value: T, _ account: Account) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
+    @discardableResult
+    static func put<T: Encodable>(_ value: T, _ account: Account) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
         let query = base(account)
         let attrs: [String: Any] = [kSecValueData as String: data,
                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) == errSecItemNotFound {
+        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query
             attrs.forEach { add[$0] = $1 }
-            SecItemAdd(add as CFDictionary, nil)
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
         }
+        return status == errSecSuccess
     }
 
     static func delete(_ account: Account) {

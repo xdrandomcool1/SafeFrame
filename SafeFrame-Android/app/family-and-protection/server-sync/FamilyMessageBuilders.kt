@@ -141,7 +141,11 @@ object FamilyActions {
 
     /** Signals recorded by the keyboard / guard since the last sync: category, severity, time. */
     fun sendNewSignals(lastSentAt: Long): Long {
-        val fresh = FamilyStore.state.value.signals.filter { it.atMillis > lastSentAt }.sortedBy { it.atMillis }
+        // SOS signals are sent immediately by sos() with their attached location; re-sending them
+        // here would queue a duplicate location-less envelope that can race ahead of the real one.
+        val fresh = FamilyStore.state.value.signals
+            .filter { it.atMillis > lastSentAt && it.category != SignalCategory.SOS }
+            .sortedBy { it.atMillis }
         fresh.forEach {
             FamilySync.send(WireMessage.SIGNAL, JSONObject().put("category", it.category.name).put("severity", it.severity.name).put("atMillis", it.atMillis), deliverNow = false)
         }
@@ -669,8 +673,10 @@ object FamilyActions {
 
     /** Parent phone: AI screen protection on/off, which apps and how often, to the child's phone. */
     fun updateProtection(protection: ScreenProtection, now: Long = System.currentTimeMillis()) {
-        val p = protection.copy(revision = now)
-        FamilyStore.update { it.copy(protection = p, sent = it.sent.copy(protection = now)) }
+        val curRev = maxOf(FamilyStore.state.value.protection.revision, FamilyStore.state.value.sent.protection)
+        val rev = if (curRev >= now) curRev + 1 else now
+        val p = protection.copy(revision = rev)
+        FamilyStore.update { it.copy(protection = p, sent = it.sent.copy(protection = rev)) }
         FamilySync.send(WireMessage.PROTECTION_UPDATE, JSONObject().put("protection", protectionJson(p)))
     }
 
@@ -683,8 +689,10 @@ object FamilyActions {
 
     /** Applies and sends one parent edit of nudges, vibration and plate debug. */
     fun updateChildSettings(settings: ChildSettings, now: Long = System.currentTimeMillis()) {
-        val s = outgoingChildSettings(settings, now)
-        FamilyStore.update { it.copy(childSettings = s, sent = it.sent.copy(settings = now)) }
+        val curRev = maxOf(FamilyStore.state.value.childSettings.revision, FamilyStore.state.value.sent.settings)
+        val rev = if (curRev >= now) curRev + 1 else now
+        val s = outgoingChildSettings(settings, rev)
+        FamilyStore.update { it.copy(childSettings = s, sent = it.sent.copy(settings = rev)) }
         FamilySync.send(WireMessage.CHILD_SETTINGS, JSONObject().put("settings", settingsJson(s)))
     }
 

@@ -270,11 +270,13 @@ describe('relay 1.19.2 security fixes', () => {
       const row = await store.getPairing(s.json.sid);
       expect(row?.status).toBe('claimed');
       expect(row?.parentDeviceId).toBe(winner.id);
-      // The loser's speculative family and membership were undone.
+      // The family is created only when the child confirms: until then neither parent is in one.
       expect(await store.familiesOf(loser.id)).toEqual([]);
-      expect((await store.familiesOf(winner.id)).length).toBe(1);
+      expect(await store.familiesOf(winner.id)).toEqual([]);
       // The winner's pairing still confirms end to end.
       expect((await call(child, 'POST', `/pairing/${s.json.sid}/confirm`, {})).status).toBe(200);
+      expect((await store.familiesOf(winner.id)).length).toBe(1);
+      expect(await store.familiesOf(loser.id)).toEqual([]);
     });
 
     it('claimPairing refuses a session that is no longer open (store level)', async () => {

@@ -101,7 +101,11 @@ export class DispatcherCases {
       createdBy: child.id,
       sealedCaseKey: this.sealer.seal(caseKeyLabel(req.caseId), key),
     });
-    await this.sendStatus((await this.store.getDispatcherIncident(req.caseId))!, 'received');
+    const saved = await this.store.getDispatcherIncident(req.caseId);
+    if (!saved || saved.familyId !== familyId || saved.createdBy !== child.id) {
+      throw new HttpError(409, 'case_conflict');
+    }
+    await this.sendStatus(saved, 'received');
     return true;
   }
 
@@ -174,9 +178,13 @@ export class DispatcherCases {
   }
 
   private async send(row: DispatcherIncidentRow, type: string, body: Record<string, unknown>): Promise<void> {
-    const key = this.keyOf(row);
+    // Re-read the incident from the store before unsealing so a concurrent withdraw()
+    // (sealedCaseKey = null) cannot be bypassed by a caller's stale snapshot.
+    const fresh = await this.store.getDispatcherIncident(row.id);
+    if (!fresh || fresh.familyId !== row.familyId) return;
+    const key = this.keyOf(fresh);
     if (!key) return;
-    await this.deliver(row.familyId, this.identity.deviceId, sealFamilyMessage(key, row.familyId, this.identity.deviceId, this.now(), type, body));
+    await this.deliver(fresh.familyId, this.identity.deviceId, sealFamilyMessage(key, fresh.familyId, this.identity.deviceId, this.now(), type, body));
   }
 
   // --- internals ---
@@ -198,6 +206,8 @@ export class DispatcherCases {
 
   private clamp(t: number): number {
     const now = this.now();
+    if (!Number.isSafeInteger(t)) return now;
+    if (t < 0) return 0;
     return t > now + FUTURE_SKEW_MS ? now : t;
   }
   private clamped(fix: Fix): Fix {

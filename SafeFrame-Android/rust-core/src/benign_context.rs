@@ -130,7 +130,12 @@ pub const GUARDS: &[Guard] = &[
         rules: &["megvagom", "felvagom"],
         followed: &[],
         context: &[" kenyer", " hagym", " kolbasz", " torta", " papir", " hust ", " husit ", " sajt", " videot "],
-        veto: &[" magam", " karom", " csuklo", " ereim", " erem", " eret ", " labam", " teged"],
+        veto: &[
+            " magam", " karom", " csuklo", " ereim", " erem", " eret ", " labam", " teged", " kezem ",
+            " kezemet ", " kezemen ", " kezemre ", " kezed ", " kezedet ", " alkar", " combom", " combod",
+            " hasam ", " hasamat ", " hasamon ", " torkom", " nyakam", " melkas", " bokam", " valam ",
+            " valamat ", " boromet ", " ujam ", " ujamat ",
+        ],
     },
     // Hanging up a coat or a picture.
     Guard {
@@ -157,7 +162,13 @@ pub const GUARDS: &[Guard] = &[
         veto: &[
             " kiprobal", " arul", " veni ", " veszek ", " veszunk ", " szerez", " szerzek", " elad", " adok",
             " sziv", " szedek", " szedunk", " hasznalok", " beveszek", " tolunk", " tolni ", " drogozok",
-            " drogozunk",
+            " drogozunk", " drogos vagyok", " vagyok drogos", " vagyok egy drogos", " vagyok mar drogos",
+            " drogos letem", " drogos voltam", " drogfugo", " fugo vagyok", " szurtam", " szurtunk",
+            " beszurtam", " besziv", " drogoztam", " drogoztunk", " szedtem", " bevetem", " hasznaltam",
+            " tolok ", " toltam", " van nalam", " nalam van", " van nalunk", " nalunk van", " taskamban",
+            " zsebemben", " drogot vetem", " kokaint vetem", " heroint vetem", " marihuanat vetem",
+            " kabitoszert vetem", " anyagot vetem", " vetem drog", " vetem kokain", " vetem heroin",
+            " vetem marihuan", " vetem egy kis", " vetem be ",
         ],
     },
     // Mowing the lawn.
@@ -225,15 +236,26 @@ pub const GUARDS: &[Guard] = &[
     Guard {
         rules: &["ez az utolso uzenetem"],
         followed: &[],
-        context: &[" lemerul", " jo ejt", " toltom"],
-        veto: &[" koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe", " orok", " meghal"],
+        context: &[
+            " lemerul", " toltom", " uzenetem mara", " uzenetem ma ", " holnap beszelunk", " holnap talalkozunk",
+            " holnap irok", " regel irok",
+        ],
+        veto: &[
+            " koszonok mindent", " ne haragud", " sajnalom", " bocsas", " szeretlek", " soha tobe", " orok",
+            " meghal", " mindenkinek", " mindenkitol", " mindenek", " nem leszek", " elkoszon", " bucsu",
+        ],
     },
     // Fed up with the heat, not with life.
     Guard {
         rules: &["nem birom tovab"],
         followed: &[" ezt a ", " a meleg", " a varak", " a hoseg", " a zaj", " a tanul"],
         context: &[],
-        veto: &[" ezt a vilag", " ezt a kin", " ezt a szenved", " ezt a fajdal", " ezt a nyoma", " ezt a magan"],
+        veto: &[
+            " ezt a vilag", " ezt a kin", " ezt a szenved", " ezt a fajdal", " ezt a nyoma", " ezt a magan",
+            " elet ", " eletet ", " eletem", " vilag ", " vilagot", " szenvedes", " fajdalom", " fajdalm",
+            " magany", " kinlod", " kinszenved", " kinomat", " rohadt kint", " sok kint", " orok kint",
+            " lelki kint",
+        ],
     },
     // Forgetting a password does not give it away.
     Guard {

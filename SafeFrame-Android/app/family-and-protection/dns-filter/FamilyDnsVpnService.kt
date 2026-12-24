@@ -142,7 +142,11 @@ class FamilyDnsService : VpnService() {
             val udp = DnsPacket.parse(buf, n) ?: continue
             if (udp.dstIp != dnsIp || udp.dstPort != DnsPacket.DNS_PORT || udp.payloadLength <= 0) continue
             val query = buf.copyOfRange(udp.payloadOffset, udp.payloadOffset + udp.payloadLength)
-            workers.execute { answer(output, upstream, query, udp) }
+            try {
+                workers.execute { answer(output, upstream, query, udp) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                break
+            }
         }
         // The tunnel ended under us (closed, revoked, an I/O error): never report a dead filter as on.
         if (tunnelUp) {
@@ -155,10 +159,10 @@ class FamilyDnsService : VpnService() {
     private fun answer(output: FileOutputStream, upstream: List<InetAddress>, query: ByteArray, from: DnsPacket.Udp) {
         for (server in upstream) {
             try {
-                DatagramSocket().use { socket ->
+                val answered = DatagramSocket().use { socket ->
                     // Outside the tunnel: the lookup goes to the resolver over the real network.
                     // A transient protect() failure must not abort both resolvers: try the next.
-                    if (!protect(socket)) return@use
+                    if (!protect(socket)) return@use false
                     socket.soTimeout = TIMEOUT_MS
                     socket.send(DatagramPacket(query, query.size, server, DnsPacket.DNS_PORT))
                     val response = rxScratch.get()!!
@@ -167,8 +171,9 @@ class FamilyDnsService : VpnService() {
                     val out = txScratch.get()!!
                     val len = DnsPacket.build(out, from.dstIp, from.dstPort, from.srcIp, from.srcPort, response, packet.length)
                     synchronized(output) { output.write(out, 0, len) }
+                    true
                 }
-                return
+                if (answered) return
             } catch (_: Exception) {
                 // next server
             }

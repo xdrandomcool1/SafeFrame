@@ -288,7 +288,7 @@ struct ConnectionScreen: View {
                 if !model.isDemo {
                     FactRow(title: "Szerver", value: RelayService.shared.baseURL?.host ?? "Nincs beállítva", symbol: "server.rack")
                     FactRow(title: "Küldésre vár", value: "\(model.queued)", symbol: "tray.and.arrow.up")
-                    FactRow(title: "Eszköz", value: String(RelayService.shared.identity.deviceId.prefix(8)), symbol: "number")
+                    FactRow(title: "Eszköz", value: RelayService.shared.identity.map { String($0.deviceId.prefix(8)) } ?? "–", symbol: "number")
                 }
             } footer: {
                 SfFooter("Nyitott appnál 5 másodpercenként frissül. Az üzenetek végponttól végpontig titkosítva mennek.")
@@ -378,11 +378,12 @@ struct ChangePinScreen: View {
     @State private var first = ""
     @State private var message: String?
     @State private var errors = 0
+    @State private var checking = false
 
     var body: some View {
         VStack {
             Spacer(minLength: 8)
-            PinPad(title: title, entered: $pin, message: message, isError: message != nil, errors: errors)
+            PinPad(title: title, entered: $pin, message: message, isError: message != nil, enabled: !checking, errors: errors)
                 .id(step)
                 .transition(.push(from: .trailing))
             Spacer(minLength: 8)
@@ -397,7 +398,7 @@ struct ChangePinScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !PinVault.isSet { step = .new } }
         .onChange(of: pin) { _, p in
-            guard p.count == PinPad.length else { if !p.isEmpty { message = nil }; return }
+            guard p.count == PinPad.length, !checking else { if !p.isEmpty { message = nil }; return }
             next(p)
         }
     }
@@ -414,11 +415,14 @@ struct ChangePinScreen: View {
         pin = ""
         switch step {
         case .current:
+            checking = true
             Task {
+                defer { checking = false }
                 switch await PinVault.check(p) {
                 case .ok, .noPin: step = .new; message = nil
                 case .wrong: message = "Hibás PIN-kód"; errors += 1; Haptics.warn()
                 case .locked(let s): message = "Túl sok próbálkozás. Próbáld újra \(s) mp múlva."; errors += 1; Haptics.warn()
+                case .unavailable: message = "A kulcstartó nem érhető el. Próbáld újra."; errors += 1; Haptics.warn()
                 }
             }
         case .new:

@@ -218,9 +218,36 @@ public enum WidgetSnapshotBuilder {
             }
 
         let newest = s.signals.filter { $0.atMillis <= now }.max { $0.atMillis < $1.atMillis }
-        let sos = s.signals
-            .filter { $0.category == .sos && now - $0.atMillis >= 0 && now - $0.atMillis < WidgetSnapshot.sosActiveMs }
+        let legacySos = s.signals
+            .filter {
+                $0.category == .sos &&
+                now - $0.atMillis >= 0 &&
+                now - $0.atMillis < WidgetSnapshot.sosActiveMs &&
+                !SosRules.signalClosed(atMillis: $0.atMillis, incidents: s.sosIncidents)
+            }
             .max { $0.atMillis < $1.atMillis }
+        let activeIncident = s.sosIncidents
+            .filter {
+                $0.incident.isActive &&
+                now - $0.incident.createdAt >= 0 &&
+                now - $0.incident.createdAt < WidgetSnapshot.sosActiveMs
+            }
+            .max { $0.incident.createdAt < $1.incident.createdAt }
+        let widgetSos: WidgetSos? = {
+            switch (legacySos, activeIncident) {
+            case let (sig?, inc?):
+                return WidgetSos(at: max(sig.atMillis, inc.incident.createdAt),
+                                 hasLocation: sig.location?.isValid == true || s.location?.isValid == true)
+            case let (sig?, nil):
+                return WidgetSos(at: sig.atMillis,
+                                 hasLocation: sig.location?.isValid == true || s.location?.isValid == true)
+            case let (nil, inc?):
+                return WidgetSos(at: inc.incident.createdAt,
+                                 hasLocation: s.location?.isValid == true)
+            case (nil, nil):
+                return nil
+            }
+        }()
 
         let location = s.location.map { l in
             WidgetLocation(placeName: s.places.first { s.insidePlaces.contains($0.id) }?.name, updatedAt: l.atMillis)
@@ -243,7 +270,7 @@ public enum WidgetSnapshotBuilder {
             batteryPct: s.child.batteryPct,
             charging: s.child.charging,
             lastSeenAt: s.child.lastSeenAt,
-            sos: sos.map { WidgetSos(at: $0.atMillis, hasLocation: $0.location?.isValid == true || s.location?.isValid == true) }
+            sos: widgetSos
         )
     }
 
