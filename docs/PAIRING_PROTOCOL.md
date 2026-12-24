@@ -83,8 +83,8 @@ child phone                          relay                              parent p
   server returned; a mismatch aborts.
 - **Family key**: if the parent already belongs to a family it sends that `familyId` and its
   family key wrapped as an envelope (see §4) with `pairKey`; otherwise it generates a new
-  32-byte family key and the server creates the family on claim. A child that already belongs to
-  another family must unpair first.
+  32-byte family key and the server creates the family on confirm (so aborted/expired claims never
+  leak empty families). A child that already belongs to another family must unpair first.
 - **SAS emoji**: the 24 SAS bits are split into four 6-bit indices into the 64-entry list below.
   A man in the middle would have to make two independent X25519 results collide in 24 bits on
   the first try.

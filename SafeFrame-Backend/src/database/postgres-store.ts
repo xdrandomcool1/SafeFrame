@@ -99,7 +99,7 @@ export class PgStore implements Store {
 
   async createFamily(id: string, now: number) {
     assertValidFamilyId(id);
-    await this.db.insert(s.families).values({ id, createdAt: now });
+    await this.db.insert(s.families).values({ id, createdAt: now }).onConflictDoNothing();
   }
   async familyOf(deviceId: string) {
     // 1.19.2: ORDER BY joinedAt so two families return the same one every time (the oldest
@@ -167,6 +167,15 @@ export class PgStore implements Store {
       .returning({ sid: s.pairings.sid });
     return rows.length === 1;
   }
+  async countPairingTry(sid: string, counter: 'attempts' | 'pinAttempts') {
+    const column = s.pairings[counter];
+    const [row] = await this.db
+      .update(s.pairings)
+      .set({ [counter]: sql`${column} + 1` })
+      .where(and(eq(s.pairings.sid, sid), eq(s.pairings.status, 'open')))
+      .returning({ n: column });
+    return row?.n ?? null;
+  }
   async deletePairing(sid: string) {
     await this.db.delete(s.pairings).where(eq(s.pairings.sid, sid));
   }
@@ -175,11 +184,18 @@ export class PgStore implements Store {
     const [row] = await this.db.select().from(s.pinLocks).where(eq(s.pinLocks.deviceId, deviceId));
     return (row as PinLockRow | undefined) ?? null;
   }
-  async putPinLock(row: PinLockRow) {
-    await this.db
-      .insert(s.pinLocks)
-      .values(row)
-      .onConflictDoUpdate({ target: s.pinLocks.deviceId, set: { lockouts: row.lockouts, lockedUntil: row.lockedUntil } });
+  async addPinLockout(deviceId: string, lockedUntil: (lockouts: number) => number) {
+    return this.db.transaction(async (tx) => {
+      // The upsert locks the row until commit, so a parallel lockout counts on from this one.
+      const [counted] = await tx
+        .insert(s.pinLocks)
+        .values({ deviceId, lockouts: 1, lockedUntil: lockedUntil(1) })
+        .onConflictDoUpdate({ target: s.pinLocks.deviceId, set: { lockouts: sql`${s.pinLocks.lockouts} + 1` } })
+        .returning();
+      const row = { ...counted!, lockedUntil: lockedUntil(counted!.lockouts) };
+      await tx.update(s.pinLocks).set({ lockedUntil: row.lockedUntil }).where(eq(s.pinLocks.deviceId, deviceId));
+      return row;
+    });
   }
   async clearPinLock(deviceId: string) {
     await this.db.delete(s.pinLocks).where(eq(s.pinLocks.deviceId, deviceId));
@@ -246,7 +262,7 @@ export class PgStore implements Store {
     await this.db.delete(s.accounts).where(eq(s.accounts.id, accountId)); // cascades links + backups
   }
 
-  async purge(now: number) {
+  async purge(now: number, protectedDeviceIds: ReadonlySet<string> | readonly string[] = []) {
     const p = await this.db.delete(s.pairings).where(lte(s.pairings.expiresAt, now)).returning({ x: s.pairings.sid });
     const n = await this.db.delete(s.nonces).where(lte(s.nonces.expiresAt, now)).returning({ x: s.nonces.nonce });
     const m = await this.db.execute<{ cursor: number }>(sql`
@@ -258,11 +274,15 @@ export class PgStore implements Store {
       RETURNING m.cursor`);
     // 1.19.2: device rows used to live forever. A device that is in no family cannot sync
     // anything, so one older than the inactivity window is dead weight (a phone that registered
-    // but never paired, or whose family was removed). Devices with memberships are never touched.
+    // but never paired, or whose family was removed). Devices with memberships are never touched,
+    // nor are the caller's protected ones and those in a pairing that has not expired.
+    const kept = [...protectedDeviceIds];
     const d = await this.db.execute<{ id: string }>(sql`
       DELETE FROM devices d
       WHERE d.created_at <= ${now - DEVICE_PURGE_AFTER_MS}
         AND NOT EXISTS (SELECT 1 FROM members m WHERE m.device_id = d.id)
+        AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.child_device_id = d.id OR p.parent_device_id = d.id)
+        ${kept.length > 0 ? sql`AND d.id NOT IN ${kept}` : sql``}
       RETURNING d.id`);
     return { pairings: p.length, nonces: n.length, messages: m.length, devices: d.length };
   }
@@ -286,6 +306,14 @@ export class PgStore implements Store {
       .where(and(eq(s.dispatcherIncidents.id, id), eq(s.dispatcherIncidents.status, 'active'), isNull(s.dispatcherIncidents.organization)))
       .returning({ id: s.dispatcherIncidents.id });
     return rows.length === 1;
+  }
+  async updateTakenDispatcherIncident(id: string, organization: string, patch: Partial<DispatcherIncidentRow>) {
+    const [row] = await this.db
+      .update(s.dispatcherIncidents)
+      .set(patch)
+      .where(and(eq(s.dispatcherIncidents.id, id), eq(s.dispatcherIncidents.status, 'active'), eq(s.dispatcherIncidents.organization, organization)))
+      .returning();
+    return (row as DispatcherIncidentRow | undefined) ?? null;
   }
   async purgeDispatcherIncidents(before: number) {
     const rows = await this.db

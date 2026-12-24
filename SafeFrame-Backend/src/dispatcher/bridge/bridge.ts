@@ -227,6 +227,7 @@ export class DispatcherBridge {
         await this.flushOutbox();
         await this.store.deleteExpiredDispatcherBridgeInvites(this.now() - 3600_000);
       } catch (e) {
+        this.noteRelayError(e);
         this.log.warn({ err: (e as Error).message }, 'dispatcher bridge: tick failed');
       }
     };
@@ -244,6 +245,12 @@ export class DispatcherBridge {
     if (this.registered) return;
     await this.relay.registerDevice();
     this.registered = true;
+  }
+
+  private noteRelayError(e: unknown): void {
+    if (e instanceof RelayError && e.status === 401 && e.code === 'unknown_device') {
+      this.registered = false;
+    }
   }
 
   private async loadFamilies(): Promise<void> {
@@ -314,6 +321,7 @@ export class DispatcherBridge {
     try {
       members = await this.relay.members(req.familyId);
     } catch (e) {
+      this.noteRelayError(e);
       if (e instanceof RelayError && e.accessLost) return fail(403, 'dispatcher_not_member');
       return fail(502, 'relay_unavailable');
     }
@@ -342,6 +350,7 @@ export class DispatcherBridge {
     try {
       cursor = await this.skipHistory(req.familyId);
     } catch (e) {
+      this.noteRelayError(e);
       if (e instanceof RelayError && e.accessLost) return fail(403, 'dispatcher_not_member');
       return fail(502, 'relay_unavailable');
     }
@@ -401,6 +410,7 @@ export class DispatcherBridge {
         await this.relay.leaveFamily(familyId);
         relayLeft = true;
       } catch (e) {
+        this.noteRelayError(e);
         relayLeft = e instanceof RelayError && (e.accessLost || e.status === 404);
       }
     }
@@ -428,6 +438,7 @@ export class DispatcherBridge {
       try {
         await this.pollFamily(rt);
       } catch (e) {
+        this.noteRelayError(e);
         if (e instanceof RelayError && e.accessLost) await this.markRemoved(rt.familyId, e.code);
         else this.log.warn({ familyId: rt.familyId, err: (e as Error).message }, 'dispatcher bridge: poll failed');
       }
@@ -494,7 +505,11 @@ export class DispatcherBridge {
     if (!pt || !HANDLED.has(pt.type)) return;
     const role = rt.members.get(env.sender);
     const now = this.now();
-    const clamp = (t: number) => (t > now + FUTURE_SKEW_MS ? now : t);
+    const clamp = (t: number) => {
+      if (!Number.isSafeInteger(t)) return now;
+      if (t < 0) return 0;
+      return t > now + FUTURE_SKEW_MS ? now : t;
+    };
     switch (pt.type) {
       case 'location': {
         if (role !== 'CHILD') return;
@@ -725,6 +740,7 @@ export class DispatcherBridge {
           await this.relay.postMessage(item.familyId, item.envelope);
           drop();
         } catch (e) {
+          this.noteRelayError(e);
           if (e instanceof RelayError && e.accessLost) {
             await this.markRemoved(item.familyId, e.code);
           } else if (e instanceof RelayError && (e.status === 400 || e.status === 413)) {

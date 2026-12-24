@@ -208,6 +208,8 @@ export interface DetectionLog {
    * startup and once a day; never on a request, so a phone's upload never waits for it.
    */
   maintain(now: number): Promise<void>;
+  /** Devices currently tracked in the in-memory daily byte quota map (tests). */
+  dailyBytesCount?(): number;
 }
 
 const DAY_MS = 24 * 3600_000;
@@ -237,6 +239,13 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
    */
   const dailyBytes = new Map<string, { day: string; bytes: number }>();
   const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  let currentQuotaDay = '';
+
+  function pruneDailyBytes(today: string) {
+    for (const [id, entry] of dailyBytes) {
+      if (entry.day < today) dailyBytes.delete(id);
+    }
+  }
 
   /** Summary results keyed by `${days}|${app ?? ''}`, with their expiry. Cleared on append. */
   const summaryCache = new Map<string, { result: Summary; expiresAt: number }>();
@@ -264,6 +273,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
   }
 
   async function runMaintenance(now: number) {
+    pruneDailyBytes(dayKey(now));
     // Keep the file of the oldest kept day; the name starts with the date, so one comparison
     // covers `detections-*.ndjson` and `detections-*.ndjson.gz` alike.
     const keepFrom = fileFor(now - retentionDays * DAY_MS);
@@ -358,6 +368,10 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
       // because a single huge `app` string costs the same disk as many small lines.
       const bytes = Buffer.byteLength(text, 'utf8');
       const day = dayKey(now);
+      if (day > currentQuotaDay) {
+        pruneDailyBytes(day);
+        currentQuotaDay = day;
+      }
       const used = dailyBytes.get(deviceId);
       const soFar = used && used.day === day ? used.bytes : 0;
       if (soFar + bytes > dailyBytesPerDevice) {
@@ -376,7 +390,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
       if (cached && cached.expiresAt > now) return cached.result;
 
       const files = new Set<string>();
-      for (let i = 0; i < days; i++) files.add(fileFor(now - i * DAY_MS));
+      for (let i = 0; i <= days; i++) files.add(fileFor(now - i * DAY_MS));
       const since = now - days * DAY_MS;
       const devices = new Set<string>();
       const apps = new Map<string, { frames: number; detections: number; masked: number }>();
@@ -578,6 +592,7 @@ export function detectionLogIn(dir: string, options: DetectionLogOptions = {}): 
     },
 
     maintain,
+    dailyBytesCount: () => dailyBytes.size,
   };
 }
 

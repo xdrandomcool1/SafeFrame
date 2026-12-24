@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, statfs, unlink, writeFile } from 'node:fs/promises';
+import { BlockList, isIP } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -154,6 +155,33 @@ const ADMIN_CSP =
   "default-src 'none'; script-src 'sha256-zcqZ1o+vNef0G+dHyHo9GHVvewz9nZLqh5TVIMqmB3o='; " +
   "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
+ * The public witness page, with its two inline scripts pinned like the admin page's
+ * (test/routes-store-fixes.test.ts recomputes the hashes). The map tiles are the one other origin.
+ */
+const WITNESS_CSP =
+  "default-src 'none'; script-src 'self' 'sha256-ljH7gH+WsGELr7DVyt4YPji6My6HgRlYyDtnsKLRuRg=' " +
+  "'sha256-cCKyCS6H49UpPZWBls7tD58a7LuG27rcsSS1k61D9wU='; " +
+  "style-src 'self' 'unsafe-inline'; font-src 'self'; " +
+  "img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; " +
+  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
+ * Socket peers whose Cloudflare headers count: the host itself and private networks, where
+ * cloudflared runs. Anyone else reached the origin directly and wrote the headers themselves.
+ */
+const TUNNEL_PEERS = new BlockList();
+TUNNEL_PEERS.addSubnet('127.0.0.0', 8);
+TUNNEL_PEERS.addSubnet('10.0.0.0', 8);
+TUNNEL_PEERS.addSubnet('172.16.0.0', 12);
+TUNNEL_PEERS.addSubnet('192.168.0.0', 16);
+TUNNEL_PEERS.addAddress('::1', 'ipv6');
+TUNNEL_PEERS.addSubnet('fc00::', 7, 'ipv6');
+export function isTunnelPeer(address: string | undefined): boolean {
+  const version = isIP(address ?? '');
+  return version !== 0 && TUNNEL_PEERS.check(address!, version === 6 ? 'ipv6' : 'ipv4');
+}
 
 /**
  * `/admin` on a relay without SAFEFRAME_ADMIN_TOKEN. A page, not a JSON error: whoever followed the
@@ -367,6 +395,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       : false,
   });
 
+  // First of all hooks, so no limiter, gate or route (here or in another module) sees a forged one.
+  app.addHook('onRequest', async (req) => {
+    if (isTunnelPeer(req.socket.remoteAddress)) return;
+    delete req.raw.headers['cf-connecting-ip'];
+    delete req.raw.headers['cf-visitor'];
+  });
+
   // --- metrics ---
   const registry = new Registry();
   collectDefaultMetrics({ register: registry });
@@ -471,7 +506,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   /**
    * Who a request belongs to for the pre-auth limiters and the failed-login counters: the address
    * Cloudflare saw (`cf-connecting-ip`, which the tunnel overwrites on every proxied request, so
-   * a visitor cannot set it through Cloudflare), else `req.ip`. With the default `trustProxy:
+   * a visitor cannot set it through Cloudflare; dropped unless the peer is a tunnel, see the first
+   * onRequest hook), else `req.ip`. With the default `trustProxy:
    * false` that is the socket address; `req.ip` only follows X-Forwarded-For when the operator
    * configured trusted proxies — never with `trustProxy: true`, which takes the leftmost,
    * client-forged entry (the 1.19.1 bypass). Route-level rate limits inherit this keyGenerator.
@@ -505,8 +541,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // in the HTML, so a short cache keeps a release from needing a hard refresh.
     maxAge: 0,
     // 1.12.0: the telemetry page goes out only through its own routes (host gate, no-store, CSP).
-    // 1.17.0: the demo page only through /demo, which adds its Content-Security-Policy.
-    allowedPath: (pathName) => !['/telemetria.html', '/demo.html', '/dispatcher.html'].includes(pathName),
+    // 1.17.0: the demo page only through /demo, which adds its Content-Security-Policy; the admin
+    // and witness pages likewise.
+    allowedPath: (pathName) =>
+      !['/telemetria.html', '/demo.html', '/dispatcher.html', '/admin.html', '/witness.html'].includes(pathName),
   });
 
   // --- telemetry page (relay 1.12.0, docs/OPERATIONS_AND_DEPLOY_GUIDE.md "Telemetry page") ---
@@ -609,6 +647,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.sendFile('index.html');
   });
   app.get('/dispatcher.html', dispatcherPage);
+  // Linked from the dashboard's QR code; public, but only while there is a dispatcher to report to.
+  app.get('/witness.html', async (req, reply) => {
+    if (!dispatcherOn) throw new HttpError(404, 'not_found');
+    return reply.header('content-security-policy', WITNESS_CSP).sendFile('witness.html');
+  });
   app.get('/telemetria', telemetryPage);
   // The retention explainer (docs/PRIVACY.md, in plain language): what the relay stores and what it
   // never stores. A page, not JSON, and it needs no script: the content is the HTML.
@@ -938,7 +981,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         const bearer = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
         const tokenOk = !!deps.adminToken && timingSafeEqual(sha256(bearer), sha256(deps.adminToken));
         if (!tokenOk) {
-          failedLogins.fail(key, now());
+          // The page asks here before anyone logged in: without a credential it is not a guess.
+          if (header !== undefined || sessionCookie(req)) failedLogins.fail(key, now());
           throw new HttpError(401, 'unauthorized');
         }
       }
@@ -1274,10 +1318,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
-  // GDPR erasure: the device row, push token, nonces, memberships, empty families.
+  // GDPR erasure: the device row, push token, nonces, memberships, empty families, and the sender
+  // and content of what it sent (docs/GDPR_DELETION.md). Messages first: if the second step fails,
+  // the device can still sign a retry.
   app.delete<{ Params: { id: string } }>('/devices/:id', async (req, reply) => {
     const device = await auth(req);
     if (device.id !== req.params.id) throw new HttpError(403, 'forbidden');
+    await store.anonymizeDeviceMessages(device.id);
     await store.deleteDevice(device.id);
     return reply.status(204).send();
   });
@@ -1340,23 +1387,40 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(201).send({ sid, code, expiresAt, childFamilyId, pinCheck: body.pin != null });
   });
 
+  /** The families of a parent's phone; a child's phone never becomes a parent. */
+  async function familiesOfParent(deviceId: string) {
+    const families = await store.familiesOf(deviceId);
+    if (families.some((f) => f.role !== 'PARENT')) throw new HttpError(403, 'not_parent');
+    return families.map((f) => f.familyId);
+  }
+  function assertRoomForFamily(familyIds: string[], familyId: string) {
+    if (!familyIds.includes(familyId) && familyIds.length >= LIMITS.familiesPerParent) {
+      throw new HttpError(409, 'too_many_children', { max: LIMITS.familiesPerParent });
+    }
+  }
+
   async function livePairing(sid: string) {
     const p = await store.getPairing(sid);
     if (!p || p.expiresAt <= now()) throw new HttpError(404, 'pairing_not_found');
     return p;
   }
 
-  /** The 6-digit code from the QR; wrong codes count against the session as before. */
-  async function checkCode(p: { sid: string; codeHash: string; attempts: number }, code: string) {
+  /**
+   * The 6-digit code from the QR; wrong codes count against the session as before. Guesses sent in
+   * parallel all see the same row, so a right one counts only if the session has tries left after
+   * the comparison; past the last try a right and a wrong code get the same answer.
+   */
+  async function checkCode(p: { sid: string; codeHash: string }, code: string) {
     const expected = Buffer.from(p.codeHash, 'hex');
     const given = Buffer.from(codeHash(p.sid, code), 'hex');
     if (!timingSafeEqual(expected, given)) {
       pairings.inc({ step: 'claim', result: 'wrong_code' });
-      const attempts = p.attempts + 1;
-      if (attempts >= LIMITS.pairingMaxAttempts) await store.deletePairing(p.sid);
-      else await store.updatePairing(p.sid, { attempts });
+      const attempts = await store.countPairingTry(p.sid, 'attempts');
+      if (attempts === null || attempts > LIMITS.pairingMaxAttempts) throw new HttpError(404, 'pairing_not_found');
+      if (attempts === LIMITS.pairingMaxAttempts) await store.deletePairing(p.sid);
       throw new HttpError(403, 'wrong_code');
     }
+    if ((await livePairing(p.sid)).attempts >= LIMITS.pairingMaxAttempts) throw new HttpError(404, 'pairing_not_found');
   }
 
   /**
@@ -1409,25 +1473,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (pinChecked) {
       await assertNotPinLocked(p.childDeviceId);
       if (!body.pinProof || !body.pinConfirm) throw new HttpError(426, 'pin_required');
-      const expected = Buffer.from(p.pinVerifier!, 'base64url');
-      const given = Buffer.from(body.pinProof, 'base64url');
-      if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
-        pairings.inc({ step: 'claim', result: 'wrong_pin' });
-        const used = p.pinAttempts + 1;
-        const left = LIMITS.pinMaxAttempts - used;
-        if (left > 0) {
-          await store.updatePairing(p.sid, { pinAttempts: used });
-          throw new HttpError(403, 'wrong_pin', { attemptsLeft: left });
-        }
-        // Out of attempts: the session dies and the child's phone is locked out of new ones for a
-        // while, so trying again with a fresh QR code does not reset the count.
-        await store.deletePairing(p.sid);
-        const lock = await store.getPinLock(p.childDeviceId);
-        const lockouts = (lock?.lockouts ?? 0) + 1;
-        const lockedUntil = now() + pinLockoutMs(lockouts);
-        await store.putPinLock({ deviceId: p.childDeviceId, lockouts, lockedUntil });
-        throw new HttpError(429, 'pin_locked', { retryAfter: Math.ceil((lockedUntil - now()) / 1000), attemptsLeft: 0 });
-      }
     } else if (body.pinProof) {
       // A 2.15.0 parent never sends a proof for a session without a verifier (it refuses the QR
       // code first); answering clearly keeps a confused client from believing the PIN was checked.
@@ -1435,11 +1480,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
 
     // 1.14.0: one family per child. A parent device may be in several families, a child in one.
-    const parentFamilies = await store.familiesOf(parent.id);
-    if (parentFamilies.some((f) => f.role !== 'PARENT')) throw new HttpError(403, 'not_parent');
-    const parentFamilyIds = parentFamilies.map((f) => f.familyId);
+    // Decided before the proof is checked, so a claim that cannot succeed costs no PIN try.
+    const parentFamilyIds = await familiesOfParent(parent.id);
     let familyId: string;
-    let createFamily = false;
     if (body.newFamily) {
       // A 1.14.0+ parent app never pulls this child into a sibling's family.
       if (p.childFamilyId) {
@@ -1450,11 +1493,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       } else {
         if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
         familyId = `f_${b64u.encode(randomBytes(12))}`;
-        createFamily = true;
       }
-      if (!parentFamilyIds.includes(familyId) && parentFamilyIds.length >= LIMITS.familiesPerParent) {
-        throw new HttpError(409, 'too_many_children', { max: LIMITS.familiesPerParent });
-      }
+      assertRoomForFamily(parentFamilyIds, familyId);
     } else {
       // An older parent app: exactly the old behaviour while the parent is in at most one family.
       if (parentFamilyIds.length > 1) throw new HttpError(409, 'family_required');
@@ -1469,17 +1509,35 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       } else {
         if (!body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
         familyId = `f_${b64u.encode(randomBytes(12))}`;
-        createFamily = true;
       }
     }
-    if (createFamily) {
-      await store.createFamily(familyId, now());
-      // A brand-new family has no messages, so its newest cursor is 0 (1.19.2 join rule).
-      await store.addMember({ familyId, deviceId: parent.id, role: 'PARENT', ackCursor: 0, joinedAt: now() });
+
+    if (pinChecked) {
+      // The try is taken before the proof is looked at: parallel requests each get their own number,
+      // and past the last one nobody learns whether the PIN was right.
+      const used = await store.countPairingTry(p.sid, 'pinAttempts');
+      if (used === null || used > LIMITS.pinMaxAttempts) {
+        await assertNotPinLocked(p.childDeviceId);
+        if ((await livePairing(p.sid)).status !== 'open') throw new HttpError(409, 'already_claimed');
+        throw new HttpError(404, 'pairing_not_found');
+      }
+      const expected = Buffer.from(p.pinVerifier!, 'base64url');
+      const given = Buffer.from(body.pinProof!, 'base64url');
+      if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+        pairings.inc({ step: 'claim', result: 'wrong_pin' });
+        const left = LIMITS.pinMaxAttempts - used;
+        if (left > 0) throw new HttpError(403, 'wrong_pin', { attemptsLeft: left });
+        // Out of attempts: the session dies and the child's phone is locked out of new ones for a
+        // while, so trying again with a fresh QR code does not reset the count.
+        const { lockedUntil } = await store.addPinLockout(p.childDeviceId, (n) => now() + pinLockoutMs(n));
+        await store.deletePairing(p.sid);
+        throw new HttpError(429, 'pin_locked', { retryAfter: Math.ceil((lockedUntil - now()) / 1000), attemptsLeft: 0 });
+      }
     }
+
     // 1.19.2: the claim is atomic — the status='open' guard lives in the UPDATE itself, so two
-    // parallel claims cannot both succeed (the check-then-act race this fixes). The loser gets
-    // 409 and, if it had created a family for this claim, that membership is undone again.
+    // parallel claims cannot both succeed. The family exists only in this row until the child
+    // confirms: an abandoned pairing leaves nothing behind.
     const claimed = await store.claimPairing(p.sid, {
       status: 'claimed',
       parentDeviceId: parent.id,
@@ -1487,10 +1545,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       wrappedKeyFromParent: body.wrappedFamilyKey ?? null,
       pinConfirm: pinChecked ? body.pinConfirm! : null,
     });
-    if (!claimed) {
-      if (createFamily) await store.removeMember(familyId, parent.id);
-      throw new HttpError(409, 'already_claimed');
-    }
+    if (!claimed) throw new HttpError(409, 'already_claimed');
     if (pinChecked) await store.clearPinLock(p.childDeviceId);
     const child = await store.getDevice(p.childDeviceId);
     pairings.inc({ step: 'claim', result: 'ok' });
@@ -1532,7 +1587,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (p.status !== 'claimed' || !p.familyId || !p.parentDeviceId) throw new HttpError(409, 'not_claimed');
     const childSupplies = p.wrappedKeyFromParent == null;
     if (childSupplies && !body.wrappedFamilyKey) throw new HttpError(400, 'wrapped_key_required');
+    // Again: a parent can hold several claimed sessions at once, and only confirmed ones count.
+    assertRoomForFamily(await familiesOfParent(p.parentDeviceId), p.familyId);
     const t = now();
+    await store.createFamily(p.familyId, t); // no-op when it exists (a second parent)
     // 1.19.2: a joining member starts at the family's newest cursor, not 0 — the mailbox's
     // history from before it joined is not its to download (the fetch clamps to this cursor).
     const joinedAtCursor = await store.maxCursor(p.familyId);
@@ -1717,10 +1775,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       // the family's cursor at join time (see confirm/restore), so the mailbox's history before
       // it joined stays out of reach even for a client that asks since=0; and what it already
       // acked is gone anyway (the purge deletes it once every recipient acked).
-      const since = Math.max(q.since, me.ackCursor);
-      const rows = await store.messagesSince(req.params.id, device.id, since, q.limit);
+      let since = Math.max(q.since, me.ackCursor);
+      let rows = await store.messagesSince(req.params.id, device.id, since, q.limit);
+      // An erased device's messages have no content left (anonymizeDeviceMessages). The apps take
+      // their next cursor from the messages they get, so a page of nothing but erased ones would
+      // stop them there for good: go on to the next page instead.
+      const hasContent = (r: { envelope: string }) => r.envelope !== '';
+      while (rows.length === q.limit && !rows.some(hasContent)) {
+        since = rows.at(-1)!.cursor;
+        rows = await store.messagesSince(req.params.id, device.id, since, q.limit);
+      }
       return {
-        messages: rows.map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
+        messages: rows.filter(hasContent).map((r) => ({ cursor: r.cursor, envelope: JSON.parse(r.envelope) })),
         next: rows.at(-1)?.cursor ?? since,
         // 1.7.0: a full page means there may be more; older apps ignore the field.
         more: rows.length === q.limit,
@@ -1820,16 +1886,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!body.addFamily || current.some((f) => f.role !== 'PARENT')) throw new HttpError(409, 'different_families');
       if (elsewhere.length >= LIMITS.familiesPerParent) throw new HttpError(409, 'too_many_children', { max: LIMITS.familiesPerParent });
     }
-    // The new phone replaces this account's old phone(s) in the family: a lost phone loses access.
-    const members = await store.members(body.familyId);
-    const mine = new Set(await store.accountDevices(accountId));
-    for (const m of members) {
-      if (m.deviceId !== device.id && m.role === 'PARENT' && mine.has(m.deviceId)) await store.removeMember(body.familyId, m.deviceId);
-    }
     // 1.19.2: the restored phone joins at the family's newest cursor, not 0 (same join rule as
     // pairing confirm): the mailbox's earlier history is not downloaded onto the new phone.
     const joinedAtCursor = await store.maxCursor(body.familyId);
     await store.addMember({ familyId: body.familyId, deviceId: device.id, role: 'PARENT', ackCursor: joinedAtCursor, joinedAt: now() });
+    // The new phone replaces this account's old phone(s) in the family: a lost phone loses access.
+    // Only after it joined: a family without members is deleted, and this backup with it.
+    const mine = new Set(await store.accountDevices(accountId));
+    for (const m of await store.members(body.familyId)) {
+      if (m.deviceId !== device.id && m.role === 'PARENT' && mine.has(m.deviceId)) await store.removeMember(body.familyId, m.deviceId);
+    }
     return reply.send({ familyId: body.familyId });
   });
 
@@ -1892,6 +1958,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (incident.organization === null) throw new HttpError(409, 'case_not_taken');
     }
     return { who, incident };
+  }
+  /** Changes a case its organization holds; if it was closed or taken over since the check, says so. */
+  async function updateTaken(req: FastifyRequest, incident: DispatcherIncidentRow, organization: string, patch: Partial<DispatcherIncidentRow>) {
+    const updated = await store.updateTakenDispatcherIncident(incident.id, organization, patch);
+    if (updated) return updated;
+    await incidentFor(req, incident.id, 'act'); // throws what it is now
+    throw new HttpError(409, 'case_not_taken');
   }
   const isCase = (i: DispatcherIncidentRow) => i.createdBy !== null;
   const incidentView = (r: DispatcherIncidentRow) => ({
@@ -2035,20 +2108,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/release', async (req) => {
     const { who, incident } = await incidentFor(req, req.params.id, 'act');
-    await store.updateDispatcherIncident(incident.id, { organization: null, takenAt: null, updatedAt: now() });
+    const released = await updateTaken(req, incident, who.organization, { organization: null, takenAt: null, updatedAt: now() });
     await audit(who, 'incident_released', incident.id);
-    if (isCase(incident)) await deps.dispatcherCases?.sendStatus({ ...incident, organization: null }, 'received');
+    if (isCase(released)) await deps.dispatcherCases?.sendStatus(released, 'received');
     return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/dispatcher/incidents/:id/resolve', async (req) => {
     const { who, incident } = await incidentFor(req, req.params.id, 'act');
     const body = parse(z.object({ reason: z.enum(DISPATCHER_CLOSE_REASONS), note: z.string().max(500).optional() }), req.body);
-    const patch = { status: 'resolved' as const, closeReason: body.reason, closeNote: cleanText(body.note, CLOSE_NOTE_MAX), updatedAt: now() };
-    await store.updateDispatcherIncident(incident.id, patch);
+    const resolved = await updateTaken(req, incident, who.organization, {
+      status: 'resolved', closeReason: body.reason, closeNote: cleanText(body.note, CLOSE_NOTE_MAX), updatedAt: now(),
+    });
     await audit(who, 'incident_resolved', incident.id);
-    if (isCase(incident)) await deps.dispatcherCases?.sendStatus({ ...incident, ...patch }, 'closed');
-    else notifyFamily((h) => h.resolvedByDispatcher(incident));
+    if (isCase(resolved)) await deps.dispatcherCases?.sendStatus(resolved, 'closed');
+    else notifyFamily((h) => h.resolvedByDispatcher(resolved));
     return { ok: true };
   });
 

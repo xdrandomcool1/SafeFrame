@@ -11,6 +11,7 @@ export type GoogleVerifier = (idToken: string) => Promise<GoogleIdentity>;
 
 const CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
+const JWKS_FORCE_REFRESH_COOLDOWN_MS = 60_000;
 
 export class GoogleTokenError extends Error {}
 
@@ -24,9 +25,9 @@ function decodePart(part: string): Record<string, unknown> {
  */
 export function googleVerifier(clientIds: string[], fetchFn: typeof fetch = fetch, now: () => number = Date.now): GoogleVerifier {
   let cache: { keys: Map<string, JsonWebKey>; expiresAt: number } | null = null;
+  let lastForceRefreshAt = -Infinity;
 
-  async function keys(): Promise<Map<string, JsonWebKey>> {
-    if (cache && cache.expiresAt > now()) return cache.keys;
+  async function fetchKeys(): Promise<Map<string, JsonWebKey>> {
     const res = await fetchFn(CERTS_URL);
     if (!res.ok) throw new GoogleTokenError(`certs ${res.status}`);
     const body = (await res.json()) as { keys: (JsonWebKey & { kid: string })[] };
@@ -35,13 +36,25 @@ export function googleVerifier(clientIds: string[], fetchFn: typeof fetch = fetc
     return cache.keys;
   }
 
+  async function keyFor(kid: string): Promise<JsonWebKey | undefined> {
+    const fromCache = cache !== null && cache.expiresAt > now();
+    const current = fromCache ? cache!.keys : await fetchKeys();
+    const found = current.get(kid);
+    if (found || !fromCache) return found;
+    // Key rotation: allow at most one forced JWKS refresh per 60 s on a cached kid miss.
+    const t = now();
+    if (t - lastForceRefreshAt < JWKS_FORCE_REFRESH_COOLDOWN_MS) return undefined;
+    lastForceRefreshAt = t;
+    return (await fetchKeys()).get(kid);
+  }
+
   return async (idToken) => {
     const parts = idToken.split('.');
     if (parts.length !== 3) throw new GoogleTokenError('malformed');
     const header = decodePart(parts[0]!);
     const payload = decodePart(parts[1]!);
     if (header.alg !== 'RS256' || typeof header.kid !== 'string') throw new GoogleTokenError('alg');
-    const jwk = (await keys()).get(header.kid);
+    const jwk = await keyFor(header.kid);
     if (!jwk) throw new GoogleTokenError('unknown_kid');
     const verify = createVerify('RSA-SHA256');
     verify.update(`${parts[0]}.${parts[1]}`);

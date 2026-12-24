@@ -302,6 +302,7 @@ export interface Store {
   /** Returns false when the nonce was already used (replay). */
   useNonce(deviceId: string, nonce: string, expiresAt: number): Promise<boolean>;
 
+  /** Creates the family; an existing one is left as it is (a repeated pairing confirm). */
   createFamily(id: string, now: number): Promise<void>;
   familyOf(deviceId: string): Promise<string | null>;
   /**
@@ -310,6 +311,7 @@ export interface Store {
    */
   familiesOf(deviceId: string): Promise<{ familyId: string; role: Role }[]>;
   members(familyId: string): Promise<MemberRow[]>;
+  /** No-op for a member; throws when the family does not exist. */
   addMember(row: MemberRow): Promise<void>;
   /** Removes the member; deletes the family (and its mailbox) if it becomes empty. */
   removeMember(familyId: string, deviceId: string): Promise<void>;
@@ -325,11 +327,17 @@ export interface Store {
    * 'open'. Returns false when another claim won the race (the route answers 409 already_claimed).
    */
   claimPairing(sid: string, patch: Partial<PairingRow>): Promise<boolean>;
+  /**
+   * Atomically counts one try against an open session. Returns the new count, or null when the
+   * session is gone or no longer open. Parallel requests each get their own number.
+   */
+  countPairingTry(sid: string, counter: 'attempts' | 'pinAttempts'): Promise<number | null>;
   deletePairing(sid: string): Promise<void>;
 
   /** 1.11.0: the child device's wrong-PIN lockout, or null. */
   getPinLock(deviceId: string): Promise<PinLockRow | null>;
-  putPinLock(row: PinLockRow): Promise<void>;
+  /** Atomically adds one lockout; `lockedUntil` gets the new number of lockouts. */
+  addPinLockout(deviceId: string, lockedUntil: (lockouts: number) => number): Promise<PinLockRow>;
   clearPinLock(deviceId: string): Promise<void>;
 
   /** Returns the new cursor, or null when the id already exists (idempotent retry). */
@@ -349,9 +357,14 @@ export interface Store {
 
   /**
    * TTL purge: expired pairings, nonces, messages, messages every recipient acked, and device rows
-   * older than the inactivity window that belong to no family (1.19.2).
+   * older than the inactivity window that belong to no family (1.19.2). Kept: a device in a live
+   * pairing (it joins its family only at confirm) and `protectedDeviceIds` (the dispatcher bridge,
+   * which is in no family when it only handles §12 cases).
    */
-  purge(now: number): Promise<{ pairings: number; nonces: number; messages: number; devices: number }>;
+  purge(
+    now: number,
+    protectedDeviceIds?: ReadonlySet<string> | readonly string[],
+  ): Promise<{ pairings: number; nonces: number; messages: number; devices: number }>;
   /** Relay 1.7.0 (`GET /ready`): throws when the database cannot be reached. */
   ping(): Promise<void>;
   close(): Promise<void>;
@@ -364,6 +377,15 @@ export interface Store {
   updateDispatcherIncident(id: string, patch: Partial<DispatcherIncidentRow>): Promise<void>;
   /** 1.23.0: atomically gives an open, untaken case to the organization; false = someone else has it, or it is closed. */
   takeDispatcherIncident(id: string, organization: string, at: number): Promise<boolean>;
+  /**
+   * Atomically changes a case only while it is open and belongs to `organization` (hand back,
+   * close). Returns the changed row, or null when it was closed or taken over in the meantime.
+   */
+  updateTakenDispatcherIncident(
+    id: string,
+    organization: string,
+    patch: Partial<DispatcherIncidentRow>,
+  ): Promise<DispatcherIncidentRow | null>;
   /** 1.23.0: deletes cases not touched since `before`, with their chat. Returns how many. */
   purgeDispatcherIncidents(before: number): Promise<number>;
   /** 1.23.0: the parent's switch for this child (§12). */

@@ -20,10 +20,11 @@ import { sha256 } from '../api/signature-crypto.js';
  *                  phone, which is what someone handed a link needs.
  * Both are the same app and the same versionCode; a mismatch is refused.
  *
- * The relay cannot verify an APK signature (a v2/v3 block is its own implementation) and does not
- * pretend to: the phone checks the signer against the installed app before installing anything
- * (`AppUpdater.signedLikeMe`). What the relay does check is everything that would otherwise break
- * an update silently — the package name, the version, a downgrade, a half-uploaded file.
+ * The relay verifies the APK's v2/v3 signature only when SF_ALLOWED_APK_CERT_SHA256 names the
+ * accepted certificates. Either way the phone checks the signer against the installed app before
+ * installing anything (`AppUpdater.signedLikeMe`). What the relay always checks is everything that
+ * would otherwise break an update silently — the package name, the version, a downgrade, a
+ * half-uploaded file.
  */
 
 export const PACKAGE_NAME = 'com.childsafety.engine';
@@ -128,28 +129,142 @@ async function readManifest(dir: string): Promise<Manifest | null> {
 }
 
 /**
+ * Temp files this process is writing right now. `prune` removes every other one: those were left
+ * by an upload that a crash or a restart cut off.
+ */
+const activeTempFiles = new Set<string>();
+
+/**
  * Writes `data` to `target` so a reader never sees a partial file: a temp file in the same
  * directory, fsynced, then renamed over. The relay streams APKs to phones while they are being
  * replaced, so this is what keeps a download from being cut in half.
  */
 async function writeAtomic(target: string, data: Buffer | string): Promise<void> {
   const tmp = `${target}.part-${randomBytes(6).toString('hex')}`;
-  const handle = await open(tmp, 'w');
+  activeTempFiles.add(tmp);
   try {
-    await handle.writeFile(data);
-    await handle.sync();
+    const handle = await open(tmp, 'w');
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(tmp, target);
+  } catch (e) {
+    await unlink(tmp).catch(() => undefined);
+    throw e;
   } finally {
-    await handle.close();
+    activeTempFiles.delete(tmp);
   }
-  await rename(tmp, target);
 }
 
 /** `SafeFrame-v<version>[-universal].apk`, unless the upload already had a plain valid name. */
-function fileNameFor(channel: Channel, info: ApkInfo, uploaded?: string): string {
+function fileNameFor(channel: Channel, info: ApkInfo, uploaded?: string, current?: Manifest | null): string {
   const safe = uploaded?.split(/[\\/]/).pop() ?? '';
-  if (FILE_NAME.test(safe)) return safe;
+  const stableFile = typeof current?.file === 'string' ? current.file : undefined;
   const suffix = channel === 'universal' ? '-universal' : '';
-  return `SafeFrame-v${info.versionName}${suffix}.apk`;
+  const fallback = `SafeFrame-v${info.versionName}${suffix}.apk`;
+  const chosen = FILE_NAME.test(safe) ? safe : fallback;
+  // A universal upload must never overwrite the stable release's APK file on disk.
+  if (channel === 'universal' && stableFile && chosen === stableFile) {
+    return fallback !== stableFile ? fallback : `SafeFrame-v${info.versionName}-universal-${info.versionCode}.apk`;
+  }
+  return chosen;
+}
+
+/**
+ * Everything the APK itself must satisfy, for the buffered and the streaming path alike. The two
+ * used to carry their own copies, and the streaming one missed the 1.19.2 checks.
+ */
+function checkApk(bytes: Buffer): ApkInfo {
+  const info = readApk(bytes);
+  if (!info) throw new PublishError(400, 'not_an_apk');
+  if (info.packageName !== PACKAGE_NAME) throw new PublishError(400, 'wrong_package');
+  if (info.versionCode <= 0) throw new PublishError(400, 'bad_version');
+  // 1.19.2: the versionName lands in the APK file name and in latest.json. A name with "/" or
+  // ".." would escape the releases directory or corrupt the manifest for every phone.
+  if (!VERSION_NAME.test(info.versionName)) throw new PublishError(400, 'bad_version_name');
+
+  // 1.19.2: when SF_ALLOWED_APK_CERT_SHA256 is set, the signing certificate must be on the list.
+  // The relay serves these bytes to every phone's public download page, so a foreign-signed APK
+  // must never reach it — the phone's own check is the last line of defence, not the only one.
+  const allowedCerts = allowedCertSha256();
+  if (allowedCerts) {
+    const certSha256 = readApkSigningCertSha256(bytes);
+    if (!certSha256) throw new PublishError(400, 'apk_unsigned');
+    if (!allowedCerts.has(certSha256)) throw new PublishError(403, 'apk_cert_not_allowed');
+  }
+  return info;
+}
+
+/**
+ * Creates the releases directory and refuses the publish when the disk is nearly full (1.19.2),
+ * before anything is written: a half-written APK would break every download.
+ */
+async function prepareDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const minFree = Number(process.env.SF_MIN_FREE_BYTES) || MIN_FREE_BYTES;
+  const fs = await statfs(dir).catch(() => null);
+  if (fs && Number(fs.bavail) * Number(fs.bsize) < minFree) {
+    throw new PublishError(507, 'insufficient_storage');
+  }
+}
+
+/** Refuses a version that does not fit what is already published. */
+function checkVersion(current: Manifest | null, channel: Channel, info: ApkInfo, digest: string): void {
+  if (channel === 'universal') {
+    if (!current || typeof current.versionCode !== 'number') {
+      throw new PublishError(409, 'publish_release_first');
+    }
+    if (current.versionCode !== info.versionCode || current.versionName !== info.versionName) {
+      // The download page and the self-update would disagree about what "2.9.0" is.
+      throw new PublishError(409, 'version_mismatch');
+    }
+    return;
+  }
+  const stableCode = typeof current?.versionCode === 'number' ? current.versionCode : 0;
+  // Re-uploading the identical APK is fine (an operator retrying a failed upload); anything
+  // older would be a downgrade the phones refuse, and a different build under a used version
+  // number would leave two different APKs behind one version.
+  if (info.versionCode < stableCode) throw new PublishError(409, 'downgrade');
+  if (info.versionCode === stableCode && current?.sha256 !== digest) {
+    throw new PublishError(409, 'version_exists');
+  }
+}
+
+/** Writes `latest.json` for an APK that is already in place, then removes what it replaced. */
+async function writeManifest(
+  dir: string,
+  current: Manifest | null,
+  info: ApkInfo,
+  channel: Channel,
+  apk: UniversalRelease,
+  notes: string | undefined,
+): Promise<Published> {
+  let manifest: Record<string, unknown>;
+  if (channel === 'universal') {
+    manifest = { ...current, universal: apk };
+  } else {
+    // The universal build belongs to one version. It survives a re-upload of that same version; a
+    // new one starts without it, or the old APK would be served under the new versionCode (and
+    // stay in caches for a year, the download is `immutable`).
+    const keepUniversal =
+      current?.versionCode === info.versionCode && typeof current.universal === 'object' && current.universal !== null;
+    manifest = {
+      versionCode: info.versionCode,
+      versionName: info.versionName,
+      ...apk,
+      notes: (notes ?? '').slice(0, 500),
+      // A new stable version ends the canary and the rollout: they pointed at the old build.
+      ...(keepUniversal ? { universal: current.universal } : {}),
+    };
+  }
+  await writeAtomic(join(dir, 'latest.json'), JSON.stringify(manifest) + '\n');
+  await prune(dir, manifest).catch(() => {
+    // Old files piling up is a nuisance, never a reason to fail a publish that already succeeded.
+  });
+  return { ...info, channel, ...apk };
 }
 
 /**
@@ -163,101 +278,31 @@ function fileNameFor(channel: Channel, info: ApkInfo, uploaded?: string): string
  */
 export async function publishRelease(dir: string, input: PublishInput): Promise<Published> {
   if (input.bytes.length === 0) throw new PublishError(400, 'empty_file');
-  const info = readApk(input.bytes);
-  if (!info) throw new PublishError(400, 'not_an_apk');
-  if (info.packageName !== PACKAGE_NAME) throw new PublishError(400, 'wrong_package');
-  if (info.versionCode <= 0) throw new PublishError(400, 'bad_version');
-  // 1.19.2: the versionName lands in the APK file name and in latest.json. A name with "/" or
-  // ".." would escape the releases directory or corrupt the manifest for every phone.
-  if (!VERSION_NAME.test(info.versionName)) throw new PublishError(400, 'bad_version_name');
+  const info = checkApk(input.bytes);
+  await prepareDir(dir);
 
-  // 1.19.2: when SF_ALLOWED_APK_CERT_SHA256 is set, the signing certificate must be on the list.
-  // The relay serves these bytes to every phone's public download page, so a foreign-signed APK
-  // must never reach it — the phone's own check is the last line of defence, not the only one.
-  const allowedCerts = allowedCertSha256();
-  if (allowedCerts) {
-    const certSha256 = readApkSigningCertSha256(input.bytes);
-    if (!certSha256) throw new PublishError(400, 'apk_unsigned');
-    if (!allowedCerts.has(certSha256)) throw new PublishError(403, 'apk_cert_not_allowed');
-  }
-
-  // 1.19.2: refuse the publish when the disk is nearly full, before writing anything. LIMITS
-  // documents this floor but nothing enforced it; a half-written APK would break every download.
-  await mkdir(dir, { recursive: true });
-  const minFree = Number(process.env.SF_MIN_FREE_BYTES) || MIN_FREE_BYTES;
-  const fs = await statfs(dir).catch(() => null);
-  if (fs && Number(fs.bavail) * Number(fs.bsize) < minFree) {
-    throw new PublishError(507, 'insufficient_storage');
-  }
-
-  const file = fileNameFor(input.channel, info, input.fileName);
   const digest = sha256(input.bytes).toString('hex');
   const current = await readManifest(dir);
-
-  if (input.channel === 'universal') {
-    if (!current || typeof current.versionCode !== 'number') {
-      throw new PublishError(409, 'publish_release_first');
-    }
-    if (current.versionCode !== info.versionCode || current.versionName !== info.versionName) {
-      // The download page and the self-update would disagree about what "2.9.0" is.
-      throw new PublishError(409, 'version_mismatch');
-    }
-  } else {
-    const stableCode = typeof current?.versionCode === 'number' ? current.versionCode : 0;
-    // Re-uploading the identical APK is fine (an operator retrying a failed upload); anything
-    // older would be a downgrade the phones refuse, and a different build under a used version
-    // number would leave two different APKs behind one version.
-    if (info.versionCode < stableCode) throw new PublishError(409, 'downgrade');
-    if (info.versionCode === stableCode && current?.sha256 !== digest) {
-      throw new PublishError(409, 'version_exists');
-    }
-  }
+  checkVersion(current, input.channel, info, digest);
 
   // The APK first, the manifest last: the relay only offers a release whose file is there and the
   // right size, so a crash between the two leaves the previous version live.
+  const file = fileNameFor(input.channel, info, input.fileName, current);
   await writeAtomic(join(dir, file), input.bytes);
-
-  const universal: UniversalRelease | undefined =
-    input.channel === 'universal'
-      ? { file, sha256: digest, size: input.bytes.length }
-      : typeof current?.universal === 'object' && current.universal !== null
-        ? (current.universal as UniversalRelease)
-        : undefined;
-
-  const manifest: Record<string, unknown> =
-    input.channel === 'universal'
-      ? { ...current, universal }
-      : {
-          versionCode: info.versionCode,
-          versionName: info.versionName,
-          file,
-          sha256: digest,
-          size: input.bytes.length,
-          notes: (input.notes ?? '').slice(0, 500),
-          // A new stable version ends the canary and the rollout: they pointed at the old build.
-          ...(universal ? { universal } : {}),
-        };
-
-  await writeAtomic(join(dir, 'latest.json'), JSON.stringify(manifest) + '\n');
-  await prune(dir, manifest).catch(() => {
-    // Old files piling up is a nuisance, never a reason to fail a publish that already succeeded.
-  });
-
-  return { ...info, channel: input.channel, file, sha256: digest, size: input.bytes.length };
+  return writeManifest(dir, current, info, input.channel, { file, sha256: digest, size: input.bytes.length }, input.notes);
 }
 
 /**
  * Pipes `stream` to a temp file in `dir` while computing SHA-256 incrementally and enforcing
- * `maxBytes`. Returns the temp file path, the hex digest and the byte count. The caller must
- * `unlink` the temp file when it is not renamed into place. Throws `PublishError(413, 'too_large')`
+ * `maxBytes`. The file is fsynced before this returns. The caller owns `tmpPath` and must `unlink`
+ * it when it is not renamed into place. Throws `PublishError(413, 'too_large')`
  * when the stream exceeds `maxBytes`.
  */
 async function streamToTempFile(
-  dir: string,
+  tmpPath: string,
   stream: Readable,
   maxBytes: number,
-): Promise<{ tmpPath: string; digest: string; size: number }> {
-  const tmpPath = join(dir, `.upload-${randomBytes(6).toString('hex')}.part`);
+): Promise<{ digest: string; size: number }> {
   const hash = createHash('sha256');
   let size = 0;
   let tooLarge = false;
@@ -277,15 +322,14 @@ async function streamToTempFile(
   });
 
   try {
-    await pipeline(stream, meter, createWriteStream(tmpPath));
+    await pipeline(stream, meter, createWriteStream(tmpPath, { flush: true }));
   } catch (e) {
-    await unlink(tmpPath).catch(() => undefined);
     if (tooLarge || (e instanceof Error && e.message === 'too_large')) {
       throw new PublishError(413, 'too_large');
     }
     throw e;
   }
-  return { tmpPath, digest: hash.digest('hex'), size };
+  return { digest: hash.digest('hex'), size };
 }
 
 /**
@@ -296,77 +340,37 @@ async function streamToTempFile(
  * docs/BACKEND_UPLOAD_STREAMING.md.
  */
 export async function publishReleaseStream(dir: string, input: PublishStreamInput): Promise<Published> {
-  const { tmpPath, digest, size } = await streamToTempFile(dir, input.stream, input.maxBytes);
-  if (size === 0) {
-    await unlink(tmpPath).catch(() => undefined);
-    throw new PublishError(400, 'empty_file');
-  }
-
+  await prepareDir(dir);
+  // The same `.part-` marker writeAtomic uses, so `prune` recognises an abandoned upload.
+  const tmpPath = join(dir, `.upload-${randomBytes(6).toString('hex')}.part-stream`);
+  activeTempFiles.add(tmpPath);
   try {
+    const { digest, size } = await streamToTempFile(tmpPath, input.stream, input.maxBytes);
+    if (size === 0) throw new PublishError(400, 'empty_file');
+
     // readApk needs random access (the zip central directory sits at the end of the file), so the
     // temp file is read back once for validation. This is a single transient read, not a
     // per-concurrent-upload heap reservation: the streamed write above is what bounds memory.
-    const bytes = await readFile(tmpPath);
-    const info = readApk(bytes);
-    if (!info) throw new PublishError(400, 'not_an_apk');
-    if (info.packageName !== PACKAGE_NAME) throw new PublishError(400, 'wrong_package');
-    if (info.versionCode <= 0) throw new PublishError(400, 'bad_version');
-
-    const file = fileNameFor(input.channel, info, input.fileName);
+    const info = checkApk(await readFile(tmpPath));
     const current = await readManifest(dir);
-
-    if (input.channel === 'universal') {
-      if (!current || typeof current.versionCode !== 'number') {
-        throw new PublishError(409, 'publish_release_first');
-      }
-      if (current.versionCode !== info.versionCode || current.versionName !== info.versionName) {
-        throw new PublishError(409, 'version_mismatch');
-      }
-    } else {
-      const stableCode = typeof current?.versionCode === 'number' ? current.versionCode : 0;
-      if (info.versionCode < stableCode) throw new PublishError(409, 'downgrade');
-      if (info.versionCode === stableCode && current?.sha256 !== digest) {
-        throw new PublishError(409, 'version_exists');
-      }
-    }
+    checkVersion(current, input.channel, info, digest);
 
     // Rename the fully-written temp file into place (atomic on the same filesystem), then the
     // manifest last — same ordering guarantee as the buffered path.
+    const file = fileNameFor(input.channel, info, input.fileName, current);
     await rename(tmpPath, join(dir, file));
-
-    const universal: UniversalRelease | undefined =
-      input.channel === 'universal'
-        ? { file, sha256: digest, size }
-        : typeof current?.universal === 'object' && current.universal !== null
-          ? (current.universal as UniversalRelease)
-          : undefined;
-
-    const manifest: Record<string, unknown> =
-      input.channel === 'universal'
-        ? { ...current, universal }
-        : {
-            versionCode: info.versionCode,
-            versionName: info.versionName,
-            file,
-            sha256: digest,
-            size,
-            notes: (input.notes ?? '').slice(0, 500),
-            ...(universal ? { universal } : {}),
-          };
-
-    await writeAtomic(join(dir, 'latest.json'), JSON.stringify(manifest) + '\n');
-    await prune(dir, manifest).catch(() => undefined);
-
-    return { ...info, channel: input.channel, file, sha256: digest, size };
+    return await writeManifest(dir, current, info, input.channel, { file, sha256: digest, size }, input.notes);
   } catch (e) {
     // Any rejection leaves no half-written release behind.
     await unlink(tmpPath).catch(() => undefined);
     throw e;
+  } finally {
+    activeTempFiles.delete(tmpPath);
   }
 }
 
 /**
- * Deletes APKs the manifest no longer mentions (and half-written temp files). A phone that is
+ * Deletes APKs the manifest no longer mentions, and temp files no running upload owns. A phone that is
  * mid-download of the previous version keeps working: it already holds the bytes, and the relay
  * serves from the file it opened.
  */
@@ -378,8 +382,9 @@ async function prune(dir: string, manifest: Manifest): Promise<void> {
   const canary = manifest.canary as { file?: unknown } | undefined;
   if (typeof canary?.file === 'string') keep.add(canary.file);
   for (const name of await readdir(dir)) {
-    if (!/\.apk$/.test(name) && !/\.part-/.test(name)) continue;
-    if (keep.has(name)) continue;
+    // `.upload-*.part` is what streamed uploads were called before they got the `.part-` marker.
+    if (!/\.apk$/.test(name) && !/\.part-/.test(name) && !/^\.upload-.*\.part$/.test(name)) continue;
+    if (keep.has(name) || activeTempFiles.has(join(dir, name))) continue;
     await unlink(join(dir, name)).catch(() => undefined);
   }
 }

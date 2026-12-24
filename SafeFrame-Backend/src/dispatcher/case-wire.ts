@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { hkdf, open, seal, x25519Shared, type Envelope } from '../api/signature-crypto.js';
 import type { DispatcherCloseReason } from '../database/store-interface.js';
-import { cleanText, isIncidentId, isLat, isLon, LIMITS, parseFamilyChat, type Fix } from './bridge/wire.js';
+import { cleanText, isIncidentId, isLat, isLon, isSafeTimestamp, LIMITS, parseFamilyChat, type Fix } from './bridge/wire.js';
 
 /** The §4 envelope `familyId` of a wrapped case key. */
 export const CASE_WRAP_FAMILY_ID = 'dispatcher-case';
@@ -55,10 +55,12 @@ type Body = Record<string, unknown>;
 function fixOf(b: Body, at: unknown, fallbackAt: number): Fix | null {
   if (!isLat(b.lat) || !isLon(b.lon)) return null;
   const accuracy = typeof b.accuracy === 'number' && Number.isFinite(b.accuracy) && b.accuracy >= 0 ? b.accuracy : null;
-  return { lat: b.lat, lon: b.lon, accuracy, at: typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : fallbackAt };
+  const when = isSafeTimestamp(at) && at > 0 ? at : isSafeTimestamp(fallbackAt) ? fallbackAt : null;
+  if (when === null) return null;
+  return { lat: b.lat, lon: b.lon, accuracy, at: when };
 }
 
-const time = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+const time = (v: unknown): number | null => (isSafeTimestamp(v) && v > 0 ? v : null);
 
 /** `case_open`: `{incidentId, createdAt, childName?, lat?, lon?, accuracy?, locAt?}`. */
 export function parseCaseOpen(b: Body): { incidentId: string; createdAt: number; childName: string | null; fix: Fix | null } | null {

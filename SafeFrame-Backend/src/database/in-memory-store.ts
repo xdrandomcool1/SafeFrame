@@ -109,7 +109,7 @@ export class MemoryStore implements Store {
 
   async createFamily(id: string, now: number) {
     if (!isValidFamilyId(id)) throw new Error('invalid familyId');
-    this.families.set(id, now);
+    if (!this.families.has(id)) this.families.set(id, now);
   }
   async familyOf(deviceId: string) {
     // Same rule as PgStore (1.19.2): the oldest membership by joinedAt, deterministically.
@@ -128,6 +128,10 @@ export class MemoryStore implements Store {
   }
   async addMember(row: MemberRow) {
     if (!isValidFamilyId(row.familyId)) throw new Error('invalid familyId');
+    // PgStore: members.family_id is a foreign key, so a deleted family never gets an orphan member.
+    if (!this.families.has(row.familyId)) {
+      throw new Error(`insert on table "members" violates foreign key constraint (family_id=${row.familyId})`);
+    }
     if (!this.memberRows.some((m) => m.familyId === row.familyId && m.deviceId === row.deviceId)) {
       this.memberRows.push({ ...row });
     }
@@ -176,6 +180,11 @@ export class MemoryStore implements Store {
     Object.assign(p, patch);
     return true;
   }
+  async countPairingTry(sid: string, counter: 'attempts' | 'pinAttempts') {
+    const p = this.pairings.get(sid);
+    if (!p || p.status !== 'open') return null;
+    return ++p[counter];
+  }
   async deletePairing(sid: string) {
     this.pairings.delete(sid);
   }
@@ -184,8 +193,11 @@ export class MemoryStore implements Store {
     const r = this.pinLocks.get(deviceId);
     return r ? { ...r } : null;
   }
-  async putPinLock(row: PinLockRow) {
-    this.pinLocks.set(row.deviceId, { ...row });
+  async addPinLockout(deviceId: string, lockedUntil: (lockouts: number) => number) {
+    const lockouts = (this.pinLocks.get(deviceId)?.lockouts ?? 0) + 1;
+    const row = { deviceId, lockouts, lockedUntil: lockedUntil(lockouts) };
+    this.pinLocks.set(deviceId, row);
+    return { ...row };
   }
   async clearPinLock(deviceId: string) {
     this.pinLocks.delete(deviceId);
@@ -235,7 +247,7 @@ export class MemoryStore implements Store {
     this.backupRows = this.backupRows.filter((b) => b.accountId !== accountId);
   }
 
-  async purge(now: number) {
+  async purge(now: number, protectedDeviceIds: ReadonlySet<string> | readonly string[] = []) {
     let pairings = 0;
     for (const [sid, p] of this.pairings) {
       if (p.expiresAt <= now) {
@@ -257,9 +269,14 @@ export class MemoryStore implements Store {
       return recipients.some((r) => r.ackCursor < m.cursor);
     });
     // 1.19.2: same device rule as PgStore — no family membership and older than the window.
+    const kept = new Set(protectedDeviceIds);
+    for (const p of this.pairings.values()) {
+      kept.add(p.childDeviceId);
+      if (p.parentDeviceId) kept.add(p.parentDeviceId);
+    }
     let devices = 0;
     for (const [id, d] of this.devices) {
-      if (d.createdAt <= now - DEVICE_PURGE_AFTER_MS && !this.memberRows.some((m) => m.deviceId === id)) {
+      if (d.createdAt <= now - DEVICE_PURGE_AFTER_MS && !kept.has(id) && !this.memberRows.some((m) => m.deviceId === id)) {
         this.devices.delete(id);
         this.accountOfDevice.delete(id);
         this.pinLocks.delete(id);
@@ -286,6 +303,12 @@ export class MemoryStore implements Store {
     if (!r || r.status !== 'active' || r.organization !== null) return false;
     Object.assign(r, { organization, takenAt: at, updatedAt: at });
     return true;
+  }
+  async updateTakenDispatcherIncident(id: string, organization: string, patch: Partial<DispatcherIncidentRow>) {
+    const r = this.dispatcherIncidents.get(id);
+    if (!r || r.status !== 'active' || r.organization !== organization) return null;
+    Object.assign(r, patch);
+    return { ...r };
   }
   async purgeDispatcherIncidents(before: number) {
     let n = 0;

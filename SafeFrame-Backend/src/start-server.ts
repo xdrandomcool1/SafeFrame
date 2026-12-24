@@ -109,8 +109,11 @@ const app = await buildApp({
 });
 logSink.log = app.log;
 
+// The bridge's device is in no family while it only handles §12 cases; the 90-day device purge
+// would delete it, and with it the dispatcher the phones talk to.
+const protectedDeviceIds = dispatcherBridge ? [dispatcherBridge.identity.deviceId] : [];
 const purge = setInterval(() => {
-  store.purge(Date.now()).then(
+  store.purge(Date.now(), protectedDeviceIds).then(
     (r) => {
       app.recordPurge(r);
       // 1.7.0: logged only when something went, not once a minute for nothing.

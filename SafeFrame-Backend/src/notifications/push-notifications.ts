@@ -25,11 +25,17 @@ export function pushPayloadFor(familyId: string, cursor: number, envelopeJson: s
 
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 
-class Apns {
+const PUSH_TIMEOUT_MS = 10_000;
+
+export class Apns {
   private session: ClientHttp2Session | null = null;
   private jwt = { token: '', issuedAt: 0 };
 
-  constructor(private readonly cfg: NonNullable<Config['apns']>) {}
+  constructor(
+    private readonly cfg: NonNullable<Config['apns']>,
+    private readonly connectFn: typeof connect = connect,
+    private readonly timeoutMs = PUSH_TIMEOUT_MS,
+  ) {}
 
   private token(): string {
     const now = Math.floor(Date.now() / 1000);
@@ -47,8 +53,14 @@ class Apns {
 
   private client(): ClientHttp2Session {
     if (!this.session || this.session.closed || this.session.destroyed) {
-      this.session = connect(this.cfg.production ? 'https://api.push.apple.com' : 'https://api.sandbox.push.apple.com');
-      this.session.on('error', () => (this.session = null));
+      const session = this.connectFn(this.cfg.production ? 'https://api.push.apple.com' : 'https://api.sandbox.push.apple.com');
+      const clear = () => {
+        if (this.session === session) this.session = null;
+      };
+      session.on('error', clear);
+      session.on('goaway', clear);
+      session.on('close', clear);
+      this.session = session;
     }
     return this.session;
   }
@@ -60,6 +72,17 @@ class Apns {
       sf: payload,
     });
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const ok = (status: number) => {
+        if (settled) return;
+        settled = true;
+        resolve(status);
+      };
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
       const req = this.client().request({
         ':method': 'POST',
         ':path': `/3/device/${token}`,
@@ -69,23 +92,35 @@ class Apns {
         'apns-priority': '10',
         'content-type': 'application/json',
       });
-      req.setTimeout(10_000, () => req.close());
-      req.on('response', (h) => resolve(Number(h[':status'])));
-      req.on('error', reject);
+      req.setTimeout(this.timeoutMs, () => {
+        fail(new Error('apns timeout'));
+        req.close();
+      });
+      req.on('response', (h) => {
+        req.resume();
+        ok(Number(h[':status']));
+      });
+      req.on('error', fail);
+      req.on('close', () => fail(new Error('apns stream closed')));
       req.end(body);
     });
   }
 
   close() {
     this.session?.close();
+    this.session = null;
   }
 }
 
-class Fcm {
+export class Fcm {
   private readonly account: { project_id: string; client_email: string; private_key: string };
   private access = { token: '', expiresAt: 0 };
 
-  constructor(cfg: NonNullable<Config['fcm']>) {
+  constructor(
+    cfg: NonNullable<Config['fcm']>,
+    private readonly fetchFn: typeof fetch = fetch,
+    private readonly timeoutMs = PUSH_TIMEOUT_MS,
+  ) {
     this.account = JSON.parse(cfg.serviceAccountJson);
   }
 
@@ -105,12 +140,16 @@ class Fcm {
     const signer = createSign('RSA-SHA256');
     signer.update(`${header}.${claims}`);
     const assertion = `${header}.${claims}.${b64u(signer.sign(this.account.private_key))}`;
-    const res = await fetch('https://oauth2.googleapis.com/token', {
+    const res = await this.fetchFn('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!res.ok) throw new Error(`fcm oauth ${res.status}`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`fcm oauth ${res.status}`);
+    }
     const json = (await res.json()) as { access_token: string; expires_in: number };
     this.access = { token: json.access_token, expiresAt: Date.now() + json.expires_in * 1000 };
     return this.access.token;
@@ -119,12 +158,14 @@ class Fcm {
   async send(token: string, payload: PushPayload): Promise<number> {
     const data: Record<string, string> = { familyId: payload.familyId, cursor: String(payload.cursor) };
     if (payload.env) data.env = payload.env;
-    const res = await fetch(`https://fcm.googleapis.com/v1/projects/${this.account.project_id}/messages:send`, {
+    const res = await this.fetchFn(`https://fcm.googleapis.com/v1/projects/${this.account.project_id}/messages:send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await this.accessToken()}`, 'content-type': 'application/json' },
       // Data-only, high priority: the app decrypts and posts the notification itself.
       body: JSON.stringify({ message: { token, data, android: { priority: 'HIGH' } } }),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
+    await res.body?.cancel().catch(() => undefined);
     return res.status;
   }
 }
