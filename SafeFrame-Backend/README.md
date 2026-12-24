@@ -16,6 +16,6 @@ SafeFrame-Backend/
 │   └── notifications/          <-- Push notifications & daily digest builder
 ├── web/                        <-- Public website, interactive demo, admin upload page & telemetry UI
 ├── drizzle/                    <-- PostgreSQL SQL migrations
-├── scripts/                    <-- Server setup, deployment & crypto test-vector scripts
+├── scripts/                    <-- Server setup, deployment & crypto test-vector scripts; `load-test.ts` (local relay only)
 └── test/                       <-- Vitest unit, contract & PostgreSQL integration tests
 ```

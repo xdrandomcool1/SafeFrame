@@ -139,6 +139,131 @@ Az 1. kör után az ott kimaradt témák többsége is szabályt kapott, a 2. k�
 
 **Tesztek (4.3.4):** 368 core-teszt (ebből 3 kihagyva) és 783 app-teszt hiba nélkül, a közös Kotlin–Rust tesztmondatokkal együtt. A 4.3.4 szövegfigyelője a fenti mérésekben ugyanazt adja, mint a 4.3.3.
 
+## Mérések
+
+2026. december 24-i mérések, a 4.3.4-es kódon. Kivétel a valódi telefonok táblázata: azok korábbi verziók naplózott adatai.
+
+| Mit mértünk? | Eredmény |
+|---|---|
+| Egy képkocka elemzése Xiaomi 11T-n (4.0.2–4.0.4) | **71 ms**, a lassabb képkockáknál 112 ms |
+| Téves takarás csevegésen, menün, szöveges poszton, egyszínű képernyőn és rajzolt, felöltözött figurán | **0 / 486** (95 %-os tartomány: 0–0,8 %) |
+| Téves takarás a teljes, szándékosan nehéz készleten | **171 / 1000** (17,1 %) |
+| Bőrszínű doboz, amelyet a bőrszín-szűrő tévesen eldob | 52,9 % helyett **2,4 %** |
+| Egy üzenet szövegének értékelése (szerverprocesszoron) | kb. **0,025 ms** |
+| Relé, egyetlen folyamattal | **725 kérés/mp**, hibás válasz nélkül |
+| Automatikus tesztek | **2263**, ebből 3 kihagyva, hibás nincs |
+
+### Sebesség valódi telefonon
+
+A telefonok saját, percenkénti naplójából, összesen 106 percnyi használatból. Egy képkocka elemzése a kép előkészítését, a modell futását és a szabályokat jelenti, a takarás kirajzolását nem.
+
+| Telefon | Verzió | Mérés | Tipikus (p50) | Lassabb (p90) | Legmelegebb akku |
+|---|---|---|---|---|---|
+| Xiaomi 11T | 4.0.2–4.0.4 | 20 perc, 2 970 képkocka | 71 ms | 112 ms | 34,4 °C |
+| POCO (2511FPC34G) | 2.5.0–4.0.2 | 75 perc, 14 613 képkocka | 78 ms | 107 ms | 39,1 °C |
+| Redmi 13C | 3.5.9–3.6.0 | 11 perc, 1 379 képkocka | 253 ms | 384 ms | 37,0 °C |
+
+A p50 és a p90 a percenkénti értékek mediánja. A POCO sora sok régi verziót fog össze, a 4.0.2-ből csak 1 perc van benne (58 és 72 ms). A Redmi 13C belépő kategóriás telefon: ott másodpercenként legfeljebb 4 képkocka fér bele.
+
+### Téves takarás
+
+1000 programmal rajzolt, ártalmatlan képernyő, mindegyik mind a 11 elemzett négyzetben megnézve. Itt minden takarás hiba.
+
+| Képernyő | Téves takarás |
+|---|---|
+| Csevegés, menü, szöveges poszt, egyszínű, felöltözött figura | 0 / 486 |
+| Közeli kép pólós felsőtestről | 24 / 175 (13,7 %) |
+| Képes hírfolyam | 21 / 113 (18,6 %) |
+| Bélyegképes rács | 40 / 114 (35,1 %) |
+| Bőrszínű absztrakt formák | 86 / 112 (76,8 %) |
+
+**Mit jelent ez?** A szöveges képernyőket nem zavarja, a bőrszínű foltokat és az apró képeket viszont gyakran félreérti. A hibák nagy részét a 8 kis négyzet okozza: a 3 nagy négyzet önmagában 44 képernyőt takarna el, a kicsikkel együtt 171-et. A kis négyzetek az apró tartalom felismeréséhez kellenek, ez a kettő közti csere ára. A készlet nem a valódi használat arányait követi, és a mérőeszköz az app néhány szabályát (kitakart testrészek, több képkockás megerősítés) nem utánozza.
+
+### Bőrszín szerinti egyenlőség
+
+A szűrő akkor hibázik, ha egy valódi bőrfelületet nem ismer fel, mert akkor a takarás elmarad. Szabályonként 12 000 színminta, a Monk-skála 10 bőrszínén, hatféle fényben és négyféle színárnyalattal:
+
+| Szabály | Tévesen eldobott | Legrosszabb bőrszín |
+|---|---|---|
+| 3.0.0 | 52,9 % | 91 % |
+| 3.1.0 | 11,0 % | 42 % |
+| **3.4.0 óta** | **2,4 %** | **5 %** |
+
+A kék, piros, narancs, zöld és lila ruhát mindig kiszűri. A barna, bézs, rózsaszín és krémszínű anyagot viszont bőrnek látja: szín alapján ezek nem választhatók szét.
+
+<details>
+<summary>Rust motor, relé, app mérete, tesztek</summary>
+
+**Kotlin és Rust ugyanarra a feladatra** (a két változat eredménye egyezik)
+
+| Feladat | Kotlin | Rust | Gyorsulás |
+|---|---|---|---|
+| 4 üzenet kockázatának értékelése | 875 µs | 101 µs | 8,6× |
+| 320×320-as kép előkészítése a modellnek | 269 µs | 34 µs | 7,9× |
+| Kulcs készítése a mentés kódjából (600 000 kör) | 524 ms | 72 ms | 7,2× |
+| Átfedő találatok szűrése | 22,7 µs | 6,6 µs | 3,4× |
+| Üzenet titkosítása | 14,7 µs | 4,6 µs | 3,2× |
+| Modell kimenetének feldolgozása | 146 µs | 63 µs | 2,3× |
+| Aláírás ellenőrzése | 111 µs | 97 µs | 1,1× |
+
+**A modell két párhuzamos négyzeten** (ONNX Runtime 1.23.2)
+
+| Gép | p50 | p90 |
+|---|---|---|
+| arm64 Android-emulátor, Apple M1 Pro | 29,7 ms | 31,5 ms |
+| Szerver, AMD EPYC 7B13 | 19,2 ms | 21,4 ms |
+
+**Relé** (1.23.2, helyi PostgreSQL 16; a terhelést ugyanaz a gép adta)
+
+| Terhelés | Kérés/mp | p50 | p95 | p99 |
+|---|---|---|---|---|
+| 1 kapcsolat | 221 | 4,7 ms | 5,7 ms | 6,5 ms |
+| 18 kapcsolat | 726 | 25 ms | 31 ms | 33 ms |
+| 66 kapcsolat | 725 | 90 ms | 106 ms | 118 ms |
+| 2001 szimulált család üres postaládával (gyerek 15, szülő 5 másodpercenként kérdez) | 546 | 5,2 ms | 12,4 ms | 17,0 ms |
+
+Mind a négy mérésben 0 hibás válasz volt; a relé a kapcsolatos méréseknél legfeljebb 218 MB memóriát használt. Az élő relé (1.23.1) `/health` válasza egy magyar otthoni hálózatról 42 ms (p50), új kapcsolattal 125 ms.
+
+**App**
+
+| | |
+|---|---|
+| Hidegindítás a kezdőképernyőig (arm64 emulátor, 10 indítás mediánja) | 310 ms |
+| Memória a kezdőképernyőn, védelem nélkül | 41 MB |
+| Telepítőfájl: arm / általános / Wear OS | 70,1 / 102,4 / 4,0 MB |
+| Ebből a modell | 12,2 MB |
+
+**Tesztek**
+
+| Rész | Teszt |
+|---|---|
+| Android core | 368 (3 kihagyva) |
+| Android app | 783 |
+| Rust motor | 12 |
+| Relé, valódi PostgreSQL-lel | 668 |
+| iPhone szülőapp | 318 |
+| Mérőeszközök | 114 |
+
+**Kódméret** (nem üres sorok, tesztekkel): Kotlin 81 000, Swift 21 600, TypeScript (relé) 21 300, Rust 9 800.
+
+**Újramérés** a repó gyökeréből (`pip install onnxruntime==1.23.2 numpy pillow onnx`):
+
+```bash
+for s in 101 102 103 104; do python3 tools/eval/false_positive_eval.py -n 250 --seed $s --grid --capture-scale 3; done
+python3 tools/eval/skin_fairness.py --rules strict,fair,skin --share 0.9 --min 0.70 --reps 5
+python3 tools/eval/onnx_benchmark.py --pairs 200 --gap 0.1
+```
+
+A Rust-mérés a `SafeFrame-Android/rust-core` mappában `cargo run --release --example bench_kernels`, a relé terhelése a [load-test.ts](SafeFrame-Backend/scripts/load-test.ts) elején leírt módon fut. Telefonos mérés: [docs/PERFORMANCE_BENCHMARK_GUIDE.md](docs/PERFORMANCE_BENCHMARK_GUIDE.md).
+
+</details>
+
+**Amit nem mértünk:**
+
+- A valódi felnőtt tartalom hány százalékát ismeri fel: ilyen képet szándékosan nem használunk.
+- A 4.3.4 sebességét valódi telefonon.
+- Az akkufogyasztást.
+
 ## Adatvédelem
 
 - A képernyő képe és a begépelt szöveg **a gyerek telefonján marad**, a relére nem kerül.
