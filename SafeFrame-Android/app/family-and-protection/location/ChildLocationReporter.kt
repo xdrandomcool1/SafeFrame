@@ -129,9 +129,17 @@ class LocationReceiver : BroadcastReceiver() {
         @Suppress("DEPRECATION")
         val fix = intent.getParcelableExtra<Location>(LocationManager.KEY_LOCATION_CHANGED) ?: return
         val app = context.applicationContext
-        FamilyStore.init(app)
-        FamilySync.init(app)
-        if (FamilyStore.state.value.role != DeviceRole.CHILD) return
-        LocationReporter.onLocation(app, fix)
+        // Keystore init and outbox disk writes must never block the main thread (ANR risk).
+        val pending = goAsync()
+        Thread({
+            try {
+                FamilyStore.init(app)
+                FamilySync.init(app)
+                if (FamilyStore.state.value.role != DeviceRole.CHILD) return@Thread
+                LocationReporter.onLocation(app, fix)
+            } finally {
+                pending.finish()
+            }
+        }, "SafeFrame-LocationRx").start()
     }
 }

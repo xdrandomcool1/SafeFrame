@@ -136,6 +136,9 @@ class ScreenFrameProcessor(
     @Volatile
     var isPaused: Boolean = false
         set(value) {
+            // Resume: the fail window starts again, before the watchdog can see the capture as
+            // running, so nothing from before the pause (the ping above all) counts as silence.
+            if (field && !value) watchdogSignals.resetWindow()
             field = value
             if (!value) foregroundApps.invalidate()
         }
@@ -214,7 +217,7 @@ class ScreenFrameProcessor(
                 if (!released) cascadeEngine.warmUp()
             } finally {
                 // 4.0.8: the lane proved it is alive (warm-up finished, one way or the other).
-                watchdogSignals.lastSuccessfulAnalysisAtMs = System.currentTimeMillis()
+                watchdogSignals.lastSuccessfulAnalysisAtMs = watchdogSignals.now()
                 onLaneIdle()
             }
         }
@@ -386,7 +389,7 @@ class ScreenFrameProcessor(
     /** Capture thread: a new image, or the held one when it is due (3.4.0). Owns [image]. */
     private fun handleFrame(image: Image) {
         // 4.0.8: any image at all proves the reader + capture handler are alive (watchdog signal).
-        watchdogSignals.lastImageCallbackAtMs = System.currentTimeMillis()
+        watchdogSignals.lastImageCallbackAtMs = watchdogSignals.now()
         liveGeneration++
         clearFollowUp()
         if (isPaused || released) {
@@ -791,7 +794,7 @@ class ScreenFrameProcessor(
         // skipped-no-change, blank) proves the lane is alive; the motion run feeds the
         // died-mid-motion trigger. Skipped frames carry no new change information.
         if (!cascadeResult.inferenceFailed) {
-            watchdogSignals.lastSuccessfulAnalysisAtMs = System.currentTimeMillis()
+            watchdogSignals.lastSuccessfulAnalysisAtMs = watchdogSignals.now()
             if (!cascadeResult.frameSkippedDueToNoChange) {
                 val cd = cascadeEngine.changeDetector
                 if (cd.lastFrameBlank) {

@@ -11,7 +11,6 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::{Regex, RegexSet};
 use std::collections::HashSet;
 use std::sync::OnceLock;
-use unicode_normalization::char::canonical_combining_class;
 use unicode_normalization::UnicodeNormalization;
 
 pub const MAX_CHARS: usize = 500;
@@ -39,17 +38,37 @@ pub struct ClassificationOutput {
     pub scores: [i32; 4],
 }
 
-#[inline(always)]
-fn is_combining_mark(c: char) -> bool {
-    canonical_combining_class(c) != 0
-        || matches!(
-            c,
-            '\u{0300}'..='\u{036F}'
-                | '\u{1AB0}'..='\u{1AFF}'
-                | '\u{1DC0}'..='\u{1DFF}'
-                | '\u{20D0}'..='\u{20FF}'
-                | '\u{FE20}'..='\u{FE2F}'
-        )
+/// Whether `c` is in the Unicode general category `class` (cached in `cell`).
+fn in_category(cell: &OnceLock<Regex>, class: &str, c: char) -> bool {
+    let re = cell.get_or_init(|| Regex::new(class).expect("valid unicode class"));
+    re.is_match(c.encode_utf8(&mut [0u8; 4]))
+}
+
+/// Kotlin's `\p{Mn}`: non-spacing marks only, whatever their combining class (accents, but
+/// also variation selectors and the vowel signs of many scripts).
+fn is_nonspacing_mark(c: char) -> bool {
+    static MN: OnceLock<Regex> = OnceLock::new();
+    !c.is_ascii() && in_category(&MN, r"\p{Mn}", c)
+}
+
+/// Kotlin's `Char.isLetter`: general category L. A character outside the BMP is two surrogates
+/// there, so it is never a letter.
+fn is_letter(c: char) -> bool {
+    static L: OnceLock<Regex> = OnceLock::new();
+    if c.is_ascii() {
+        return c.is_ascii_alphabetic();
+    }
+    c.len_utf16() == 1 && in_category(&L, r"\p{L}", c)
+}
+
+/// Kotlin's `Char.isLetterOrDigit`: letters and decimal digits. Not Rust's `is_alphanumeric`,
+/// which also keeps ½, ³, Ⅳ, ⓐ: glued to a word they hid it from the lexicon.
+fn is_letter_or_digit(c: char) -> bool {
+    static ND: OnceLock<Regex> = OnceLock::new();
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
+    }
+    is_letter(c) || (c.len_utf16() == 1 && in_category(&ND, r"\p{Nd}", c))
 }
 
 /// Exact port of `TextNormalizer.foldAccents` with ASCII fast path.
@@ -59,7 +78,7 @@ pub fn fold_accents(text: &str) -> String {
     }
     let mut out = String::with_capacity(text.len());
     for c in text.nfd() {
-        if !is_combining_mark(c) {
+        if !is_nonspacing_mark(c) {
             out.push(c);
         }
     }
@@ -201,14 +220,14 @@ fn normalize_from_folded(folded: &str) -> String {
             None
         } else if is_leet(c) && touches_letter {
             Some(leet(c))
-        } else if c.is_alphanumeric() {
+        } else if is_letter_or_digit(c) {
             Some(c)
         } else {
             Some(' ')
         };
 
         if let Some(m) = mapped {
-            if !(m == last && (m == ' ' || m.is_alphabetic())) {
+            if !(m == last && (m == ' ' || is_letter(m))) {
                 out.push(m);
                 last = m;
             }

@@ -417,10 +417,13 @@ class MediaProjectionService : Service() {
         } catch (e: Exception) {}
         virtualDisplay = null
 
-        try {
-            imageReader?.close()
-        } catch (e: Exception) {}
+        // No new image callbacks; the reader itself is closed only after the processor has
+        // stopped, and on the capture thread (see closeBehindCaptureWork).
+        val reader = imageReader
         imageReader = null
+        try {
+            reader?.setOnImageAvailableListener(null, null)
+        } catch (e: Exception) {}
 
         try {
             mediaProjection?.stop()
@@ -431,6 +434,10 @@ class MediaProjectionService : Service() {
             frameProcessor?.release()
         } catch (e: Exception) {}
         frameProcessor = null
+        if (reader != null) {
+            val captureThread = backgroundHandler
+            closeBehindCaptureWork({ task -> captureThread?.post(task) == true }) { reader.close() }
+        }
         // 3.6.1: a stop through this path is clean for the native crash breaker (idempotent).
         com.childsafety.engine.nativebridge.NativeCrashGuard.onCleanStop()
 

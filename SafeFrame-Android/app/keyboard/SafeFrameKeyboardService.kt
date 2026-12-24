@@ -408,6 +408,25 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
 
     // ================= editor lifecycle =================
 
+    /**
+     * Runs for every field that takes the input, also while the keyboard view stays hidden
+     * (hardware keyboard), when [onStartInputView] does not: the privacy rules follow the field.
+     */
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        attribute?.let(::applyFieldPrivacy)
+    }
+
+    /** Whether [info] is a password field; nothing in one is classified or learned. */
+    private fun applyFieldPrivacy(info: EditorInfo): Boolean {
+        // 4.0.8: expanded password detection (custom inputTypes, password hints) — PrivateFieldRules.
+        val isPassword = PrivateFieldRules.isPasswordField(info.inputType, info.hintText)
+        val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        classifyEnabled = !isPassword
+        privateField = isPassword || noLearning
+        return isPassword
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         recordHeldSignal() // of the field before this one
@@ -417,11 +436,7 @@ class SafeFrameKeyboardService : InputMethodService(), KeyboardView.Listener {
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val flags = info.inputType and InputType.TYPE_MASK_FLAGS
-        // 4.0.8: expanded password detection (custom inputTypes, password hints) — PrivateFieldRules.
-        val isPassword = PrivateFieldRules.isPasswordField(info.inputType, info.hintText)
-        val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
-        classifyEnabled = !isPassword
-        privateField = isPassword || noLearning
+        val isPassword = applyFieldPrivacy(info)
         field = when {
             cls == InputType.TYPE_CLASS_NUMBER -> when {
                 (flags and InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0 -> FieldKind.DECIMAL

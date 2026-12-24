@@ -219,4 +219,18 @@ class FailClosedWatchdogTest {
         s.coverLatched = false
         assertNull(trigger(now, s))
     }
+
+    @Test
+    fun resumeStartsAFreshWindowBeforeTheFirstTick() {
+        // The phone slept: the last ping ran long ago and the one posted by the first tick after
+        // the unlock has not run yet. Without a reset on resume that reads as a dead thread.
+        var now = 100_000L
+        val s = WatchdogSignals { now }
+        s.resetWindow()
+        now += 3_600_000L
+        assertEquals(WatchdogTrigger.CAPTURE_THREAD_DEAD, trigger(now, s))
+        s.resetWindow() // what ScreenFrameProcessor does when it is unpaused
+        assertNull(trigger(now, s))
+    }
+
 }

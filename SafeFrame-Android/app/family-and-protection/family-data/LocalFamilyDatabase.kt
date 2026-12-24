@@ -309,16 +309,16 @@ object FamilyStore {
                 if (approve) {
                     // 3.7.11: "Leállítás" turns off censorship, keyboard nudges/warnings (keeping
                     // SafeFrame Keyboard active), and all screen-time limits until the parent turns
-                    // them back on.
-                    val rev = maxOf(s.protection.revision, now)
-                    val settingsRev = maxOf(s.childSettings.revision, now)
+                    // them back on. Never stamp the child's local clock onto parent-owned revisions:
+                    // if the child's clock runs ahead, a local timestamp would cause later parent
+                    // resume/protection/settings updates to be dropped as "older".
                     s.copy(
                         requests = updated,
                         protectionPauseBackup = s.protectionPauseBackup ?: ProtectionPauseBackup(s.limits, s.limitsRevision),
-                        protection = s.protection.copy(enabled = false, revision = rev),
+                        protection = s.protection.copy(enabled = false),
                         screenProtectionEnabled = false,
                         keyboardNudges = false,
-                        childSettings = s.childSettings.copy(keyboardNudges = false, revision = settingsRev),
+                        childSettings = s.childSettings.copy(keyboardNudges = false),
                         limits = s.limits.pausedForProtectionStop()
                     )
                 } else {
@@ -521,6 +521,14 @@ object FamilyStore {
                 put(JSONObject().put("inc", u.incidentId).put("s", u.status.name).put("t", u.atMillis).apply {
                     u.message?.let { put("m", it) }
                     u.estimatedArrivalMin?.let { put("eta", it) }
+                })
+            }
+        })
+        put("witnessReports", JSONArray().apply {
+            s.witnessReports.take(com.childsafety.engine.family.DispatcherRules.MAX_WITNESS_REPORTS).forEach { w ->
+                put(JSONObject().put("inc", w.incidentId).put("rid", w.reportId).put("hp", w.hasPhoto).put("t", w.atMillis).apply {
+                    w.description?.let { put("d", it) }
+                    if (w.lat != null && w.lon != null) { put("lat", w.lat); put("lon", w.lon) }
                 })
             }
         })
@@ -738,6 +746,19 @@ object FamilyStore {
                     if (u.has("eta")) u.optInt("eta") else null, u.optLong("t")
                 )
             }.toMap(),
+            witnessReports = o.optJSONArray("witnessReports").objects().mapNotNull { w ->
+                val inc = w.optString("inc")
+                val rid = w.optString("rid")
+                if (!SosIncident.isValidId(inc) || rid.isBlank()) return@mapNotNull null
+                val lat = w.optDouble("lat", Double.NaN).takeIf { it.isFinite() && it in -90.0..90.0 }
+                val lon = w.optDouble("lon", Double.NaN).takeIf { it.isFinite() && it in -180.0..180.0 }
+                com.childsafety.engine.family.WitnessReportAlert(
+                    inc, rid, w.optBoolean("hp"), w.optString("d").ifBlank { null },
+                    if (lat != null && lon != null) lat else null,
+                    if (lat != null && lon != null) lon else null,
+                    w.optLong("t")
+                )
+            }.take(com.childsafety.engine.family.DispatcherRules.MAX_WITNESS_REPORTS),
             dispatcherRequests = o.optJSONArray("dispatcherRequests").objects().mapNotNull { r ->
                 val id = r.optString("id")
                 if (!SosIncident.isValidId(id) || r.optString("by").isBlank()) return@mapNotNull null

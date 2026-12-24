@@ -74,8 +74,10 @@ object FamilySync {
         _paired.value = vault.contains(FAMILY)
         Thread({
             ensureReady()
-            _paired.value = primaryFamily != null
-            _familyIds.value = families.map { it.familyId }
+            synchronized(this) {
+                _paired.value = primaryFamily != null
+                _familyIds.value = families.map { it.familyId }
+            }
             schedulePeriodic()
         }, "SafeFrame-SyncInit").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
@@ -240,10 +242,13 @@ object FamilySync {
         }
     }
 
+    @Synchronized
     fun savePairing(secrets: FamilySecrets) {
         vault.put(FAMILY, encodeSecrets(secrets).toString().toByteArray())
         familyCache = secrets
         familyLoaded = true
+        // Drop any cached engine (e.g. a previous accessLost / 6h backoff or old family cursor).
+        synchronized(engines) { engines.clear() }
         _familyIds.value = families.map { it.familyId }
         _paired.value = true
         Push.init(app) // re-sends the push token for this (possibly new) device identity
@@ -324,6 +329,7 @@ object FamilySync {
      * inside the worker would loop).
      */
     fun send(type: String, body: JSONObject, deliverNow: Boolean = true) {
+        if (!::app.isInitialized) return
         ensureReady()
         val f = family ?: return
         val e = engineFor(f.familyId) ?: return
