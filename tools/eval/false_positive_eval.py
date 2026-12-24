@@ -870,21 +870,24 @@ def real_screens(folder):
                 yield "real", im.convert("RGB")
 
 
-def grid_screen(regions, grid):
-    """Adds one screen's 3-square results (detect_grid) to the [grid] counters: per score kind,
-    whether any of the 3 overlapping squares reaches HOT_SCORE."""
+def grid_screen(regions, grid, kind):
+    """Adds one screen's 11-square results (detect_grid) to the [grid] counters: per score kind,
+    whether any square reaches HOT_SCORE; and whether any square, or any of the 3 big ones, masks."""
     best = {"raw": [], "post": []}
-    masked = False
-    for dets in regions:
+    masked = masked_big = False
+    for region, dets in enumerate(regions):
         raw = post = 0.0
         for cls, s, area, skin in dets:
             raw = max(raw, s)
             if decide_250(cls, s, area, skin) == "mask":
                 post = max(post, s)
                 masked = True
+                masked_big = masked_big or region < GRID_BIG_COUNT
         best["raw"].append(raw)
         best["post"].append(post)
     grid["masked"] += int(masked)
+    grid["masked_big"] += int(masked_big)
+    grid["masked:" + kind] += int(masked)
     for score, values in best.items():
         grid[score + "_any"] += int(any(v >= HOT_SCORE for v in values))
 
@@ -952,7 +955,7 @@ def main(argv=None):
         images_masked["2.4.0"][kind] += int(bool(old))
         images_masked["2.5.0"][kind] += int(bool(new))
         if a.grid:
-            grid_screen(det.detect_grid(frame), grid)
+            grid_screen(det.detect_grid(frame), grid, kind)
         del screen, frame
     dt = time.time() - t0
 
@@ -980,7 +983,7 @@ def main(argv=None):
             print(f"  {name:<18} {c['2.4.0']:>4} -> {c['2.5.0']:>4}   skin {c['skin']:>4}   size {c['size']:>4}")
     if a.grid:
         print()
-        print("3.6.0 3-square path, each of the 3 overlapping squares alone (sq1, sq2, sq3). A false switch is")
+        print("Grid path, each of the 11 overlapping squares (3 big, 8 small) alone. A false switch is")
         print(f"a harmless screen where any square scores >= {HOT_SCORE:.2f} and enters tracking mode.")
         for score in ("raw", "post"):
             label = "raw model score" if score == "raw" else "post-filter score (size rule, skin filter...)"
@@ -988,6 +991,10 @@ def main(argv=None):
             print(f"  {label}: {any_i}/{total} ({any_i / total:.1%}) screens switch")
         g_i = grid["masked"]
         print(f"  screens with a mask in some square: {g_i}/{total} ({g_i / total:.1%})")
+        print(f"  screens with a mask in one of the 3 big squares: {grid['masked_big']}/{total}")
+        for kind in [k for k, _, _ in GENERATORS] + ["real"]:
+            if imgs[kind]:
+                print(f"    {kind:<18} {grid['masked:' + kind]:>4}/{imgs[kind]}")
     if imgs["real"]:
         r_i = images_masked["2.5.0"]["real"]
         print()
