@@ -28,8 +28,8 @@ configFiles:
 
 settings:
   base:
-    MARKETING_VERSION: "4.2.2"
-    CURRENT_PROJECT_VERSION: "29"         # above every build already installed (1.2.0 = 2, 1.3.0 = 1, 1.4.0 = 4, 1.5.0 = 5, 1.6.0 = 7, 1.6.1 = 9 from CI, 1.7.0 = 10 and 15, 1.7.1 = 16, 1.7.2 = 17, 1.7.3 = 18, 1.8.0 = 19, 4.0.2 = 20, 4.0.3 = 21, 4.0.4 = 22, 4.0.5 = 23, 4.0.6 = 24, 4.1.0 = 25 and 26, 4.2.0 = 27, 4.2.1 = 28, 4.2.2 = 29); CI may override
+    MARKETING_VERSION: "4.2.3"
+    CURRENT_PROJECT_VERSION: "30"         # above every build already installed (1.2.0 = 2, 1.3.0 = 1, 1.4.0 = 4, 1.5.0 = 5, 1.6.0 = 7, 1.6.1 = 9 from CI, 1.7.0 = 10 and 15, 1.7.1 = 16, 1.7.2 = 17, 1.7.3 = 18, 1.8.0 = 19, 4.0.2 = 20, 4.0.3 = 21, 4.0.4 = 22, 4.0.5 = 23, 4.0.6 = 24, 4.1.0 = 25 and 26, 4.2.0 = 27, 4.2.1 = 28, 4.2.2 = 29, 4.2.3 = 30); CI may override
     DEVELOPMENT_TEAM: ""                  # empty: unsigned IPA, Sideloadly signs it with the Apple ID
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"                  # language mode 5 for the app target; SafeFrameParentKit builds in Swift 6 mode
