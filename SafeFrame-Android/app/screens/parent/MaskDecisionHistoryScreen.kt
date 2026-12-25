@@ -343,6 +343,7 @@ private fun tokenColor(token: String): Color = when (token) {
     Explanation.decisionToken(MaskRules.SKIP_FLAT) -> Color(0xFF6E7A5C)
     Explanation.decisionToken(MaskRules.SKIP_EDGE) -> Color(0xFF5F7A8A)
     Explanation.decisionToken(MaskRules.SKIP_CHROME) -> Color(0xFF7A6A6A)
+    Explanation.decisionToken(MaskRules.SKIP_SCALE) -> Color(0xFF5C8A7A)
     else -> Color(0x12FFFFFF)
 }
 
@@ -360,5 +361,6 @@ private fun ledgerTokenLabel(token: String): String = when (token) {
     Explanation.decisionToken(MaskRules.SKIP_FLAT) -> stringResource(R.string.ledger10_token_flat)
     Explanation.decisionToken(MaskRules.SKIP_EDGE) -> stringResource(R.string.ledger10_token_edge)
     Explanation.decisionToken(MaskRules.SKIP_CHROME) -> stringResource(R.string.ledger10_token_chrome)
+    Explanation.decisionToken(MaskRules.SKIP_SCALE) -> stringResource(R.string.ledger10_token_scale)
     else -> token
 }

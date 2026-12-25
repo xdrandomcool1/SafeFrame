@@ -1198,3 +1198,30 @@ unrepaired on purpose: too many real ones are one letter apart.
 
 After adding a word of 7 or more letters to the lexicon, look for new collisions with
 `cargo run --release --example typo_collisions` (docs/TEXT_RISK_EVAL.md) and put them into `REAL_WORDS` in both files.
+
+## 50. Cross-scale check and skin-first order (Android 4.3.5 / 123, relay 1.23.3)
+
+**Why.** On harmless screens most false masks came from the 8 small squares: 384 px of the 640 px capture, magnified
+to the model's 320 px input, without the surroundings. A smooth skin-coloured blob scored 0.45-0.89 there while the big
+square, which shows the same blob 60-170 px large, gave it next to nothing.
+
+**`CrossScaleCheck`** (app `ai/detector`, pure) keeps what each big square found on its last run, down to a score of 0.10
+(`collectLow`, inside the lane lock), with the plates that were up at that moment. `finish()` asks it about every box of
+a small square that the mask rules would mask: SUPPORTED or NO_VIEW → mask, REFUTED → `SKIP_SCALE` (16, `why: "scale"`),
+STALE → the big and the small square run together in the next slot, and a second STALE is masked. A big square's look
+counts against a box only if the picture under it has not moved since (`TileChangeSource`) or it is the same slot; in a
+slot with both kinds the big square is committed first. A place seen at both scales is believed for 2 s, so a moving
+picture does not make a plate blink. A scene cut, scroll shift, blank frame or app change clears everything.
+
+Boxes match by IoU 0.30 or when 60 % of the small square's box lies in the other one. The second half matters: a small
+square often shows only a part of a body, and with IoU alone 44 of 131 test faces would have been lost.
+
+**`SkinFirstOrder`** counts skin-coloured samples (every 8th pixel, every skin tone, only where the brightness changes)
+per square. `GridScheduler.nextPair(…, priority)` pairs the best big square with the best small one in search mode and
+sweeps the cool squares in that order in tracking mode. `contentChanged()` restarts the round, but never twice before a
+full one, so no square waits more than 11 slots.
+
+**Tried and dropped:** skipping flat squares (at most 5 % of them), a mirrored or a wider second look (the model sees the
+same body in the remaining false masks), a skin gate in front of the model (would miss line drawings).
+
+Measuring: `tools/eval/grid_eval.py`; on a device `GridPipelineTest`. Rules: AGENTS.md 46.

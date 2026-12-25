@@ -23,6 +23,7 @@ object Explanation {
         MaskRules.P2_RECHECK_CLEARED -> "p2_recheck_cleared"
         MaskRules.P2_CONTEXT_SKIP -> "p2_context_skip"
         MaskRules.P2_MULTIVIEW_SKIP -> "p2_multiview_skip"
+        MaskRules.SKIP_SCALE -> "scale"
         else -> "unknown"
     }
 
@@ -30,6 +31,6 @@ object Explanation {
     val TOKENS: List<String> = listOf(
         "mask", "below", "skin", "size", "wait", "shape", "huge", "aspect", "flat", "edge", "chrome",
         "p2_recheck_pending", "p2_recheck_confirmed", "p2_recheck_cleared",
-        "p2_context_skip", "p2_multiview_skip"
+        "p2_context_skip", "p2_multiview_skip", "scale"
     )
 }

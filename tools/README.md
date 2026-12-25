@@ -7,6 +7,7 @@ Offline scripts for evaluating `SafeFrame Vision` accuracy/speed and capturing a
 | File | Purpose |
 | :--- | :--- |
 | `false_positive_eval.py` | Evaluates false-positive rate on harmless synthetic or collected screens; `--grid` adds the live 11-square path, per screen type |
+| `grid_eval.py` | The live 11-square path as the app sees it (640 px capture, shipped Rust engine): false masks before/after `CrossScaleCheck`, faces it would lose (`--faces`), steps until new content is looked at (`--order`), screens for `GridPipelineTest` (`--export`) |
 | `accuracy_diff.py` | Compares two configs or models side-by-side on harmless screens, swatches, and logs |
 | `test_accuracy_diff.py` | Unit tests for `accuracy_diff.py` |
 | `skin_fairness.py` | Tests skin-tone filtering across Monk Skin Tone swatches (light to dark) |

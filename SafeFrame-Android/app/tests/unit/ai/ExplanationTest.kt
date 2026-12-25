@@ -45,9 +45,10 @@ class ExplanationTest {
     @Test
     fun outOfRangeCodesAreUnknown() {
         assertEquals("unknown", Explanation.decisionToken(-1))
-        // 11..15 are the append-only Protection2 codes (valid since this slice);
-        // 16 is the first still-unassigned code.
-        assertEquals("unknown", Explanation.decisionToken(16))
+        // 11..15 are the append-only Protection2 codes, 16 is CrossScaleCheck (4.3.5);
+        // 17 is the first still-unassigned code.
+        assertEquals("scale", Explanation.decisionToken(MaskRules.SKIP_SCALE))
+        assertEquals("unknown", Explanation.decisionToken(17))
         assertEquals("unknown", Explanation.decisionToken(99))
         assertEquals("unknown", Explanation.decisionToken(255))
     }

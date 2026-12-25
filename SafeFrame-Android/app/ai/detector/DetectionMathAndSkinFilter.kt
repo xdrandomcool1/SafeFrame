@@ -869,8 +869,15 @@ data class DetectionTuning(
      * plates are grown ahead in the scroll direction, and the square at the incoming edge is
      * analysed in every slot. [MOTION_OFF] (`"motion": 0` in config.json) restores 3.6.1.
      */
-    val motion: Int = MOTION_ON
+    val motion: Int = MOTION_ON,
+    /** 4.3.5: [CrossScaleCheck] on (1, default) or off (`"scaleCheck": 0`, the 4.3.4 rules). */
+    val scaleCheck: Int = 1,
+    /** 4.3.5: [SkinFirstOrder] on (1, default) or off (`"skinFirst": 0`, the fixed order). */
+    val skinFirst: Int = 1
 ) {
+    val scaleCheckOn: Boolean get() = scaleCheck == 1
+    val skinFirstOn: Boolean get() = skinFirst == 1
+
     /** 3.6.2: whether the motion-following path is on. */
     val motionOn: Boolean get() = motion == MOTION_ON
 
@@ -901,7 +908,9 @@ data class DetectionTuning(
             skinRule = if (skinRule in SkinTone.RULE_STRICT..SkinTone.RULE_SKIN) skinRule else SkinTone.RULE_SKIN,
             confirmWindow = confirmWindow.coerceIn(1, TemporalConfirm.MAX_WINDOW),
             scheduler = if (scheduler == SCHEDULER_TILES || scheduler == SCHEDULER_GRID) scheduler else SCHEDULER_GRID,
-            motion = if (motion == MOTION_OFF || motion == MOTION_ON) motion else MOTION_ON
+            motion = if (motion == MOTION_OFF || motion == MOTION_ON) motion else MOTION_ON,
+            scaleCheck = if (scaleCheck == 0) 0 else 1,
+            skinFirst = if (skinFirst == 0) 0 else 1
         )
     }
 
@@ -1038,6 +1047,8 @@ object MaskRules {
      * did not reproduce it). Default OFF; only produced when the multi-view feature is on.
      */
     const val P2_MULTIVIEW_SKIP = 15
+    /** 4.3.5: found in a small square, while the big square saw nothing there ([CrossScaleCheck]). */
+    const val SKIP_SCALE = 16
 
     /** Bare genitalia / anus at this score or more is masked whatever the size or colour. */
     const val EXPLICIT_ALWAYS = 0.80f

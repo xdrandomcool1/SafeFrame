@@ -40,7 +40,7 @@ import { DISPATCHER_CLOSE_REASONS, type DispatcherIncidentRow } from '../databas
 import type { DispatcherAccounts } from '../dispatcher/accounts.js';
 import { HttpError, parse } from './http-error.js';
 
-export const VERSION = '1.23.2';
+export const VERSION = '1.23.3';
 
 export const LIMITS = {
   clockSkewMs: 5 * 60_000,

@@ -60,4 +60,15 @@ class RemoteConfigTest {
         val t = RemoteConfig.parse(JSONObject("""{"maxArea":0.05}"""))
         assertEquals(0.25f, t.maxArea, 0f)
     }
+
+    @Test
+    fun scaleCheckAndSkinFirstAreOnUnlessSwitchedOff() {
+        val d = RemoteConfig.parse(JSONObject("{}"))
+        assertTrue(d.scaleCheckOn && d.skinFirstOn)
+        val off = RemoteConfig.parse(JSONObject("""{"scaleCheck":0,"skinFirst":0}"""))
+        assertFalse(off.scaleCheckOn || off.skinFirstOn)
+        // Anything else is not a switch position: the default stays.
+        val odd = RemoteConfig.parse(JSONObject("""{"scaleCheck":7,"skinFirst":"no"}"""))
+        assertTrue(odd.scaleCheckOn && odd.skinFirstOn)
+    }
 }

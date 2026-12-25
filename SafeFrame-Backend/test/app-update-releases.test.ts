@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -19,8 +19,13 @@ describe('Android self-update', () => {
 
   function publish(manifest: Record<string, unknown>, bytes: Buffer | null = apk) {
     if (bytes) writeFileSync(join(dir, 'SafeFrame-v2.2.0.apk'), bytes);
-    writeFileSync(join(dir, 'latest.json'), JSON.stringify(manifest));
+    const latest = join(dir, 'latest.json');
+    writeFileSync(latest, JSON.stringify(manifest));
+    // The relay tells manifests apart by time and size; two writes can share one file system tick.
+    published += 1;
+    utimesSync(latest, published, published);
   }
+  let published = 1_000_000;
   const good = { versionCode: 48, versionName: '2.2.0', file: 'SafeFrame-v2.2.0.apk', sha256, size: apk.length };
 
   beforeEach(async () => {
@@ -312,7 +317,7 @@ describe('Android self-update', () => {
     });
 
     it('serves the 3.6.2 motion switch both ways (relay 1.19.0)', async () => {
-      for (const cfg of [{ motion: 0 }, { motion: 1, scheduler: 1 }]) {
+      for (const cfg of [{ motion: 0 }, { motion: 1, scheduler: 1 }, { scaleCheck: 0, skinFirst: 0 }, { scaleCheck: 1 }]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
         const res = await app.inject({ method: 'GET', url: '/app/android/config' });
         expect(res.statusCode, JSON.stringify(cfg)).toBe(200);
@@ -330,6 +335,7 @@ describe('Android self-update', () => {
         { skinRule: 0 }, { skinRule: 3 }, { confirmWindow: 0 }, { confirmWindow: 3 }, { confirmWindow: 1.5 },
         { scheduler: 2 }, { scheduler: -1 }, { scheduler: 0.5 }, { scheduler: '0' }, { scheduler: true },
         { motion: 2 }, { motion: -1 }, { motion: 0.5 }, { motion: '0' }, { motion: false },
+        { scaleCheck: 2 }, { scaleCheck: true }, { skinFirst: -1 }, { skinFirst: '1' },
       ]) {
         writeFileSync(join(dir, 'config.json'), JSON.stringify(bad));
         // a new mtime for every write

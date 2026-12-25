@@ -230,6 +230,7 @@ object DetectionLog {
                                 MaskRules.SKIP_FLAT -> put("why", "flat")
                                 MaskRules.SKIP_EDGE -> put("why", "edge")
                                 MaskRules.SKIP_CHROME -> put("why", "chrome")
+                                MaskRules.SKIP_SCALE -> put("why", "scale") // relay 1.23.3+
                             }
                         }
                 )

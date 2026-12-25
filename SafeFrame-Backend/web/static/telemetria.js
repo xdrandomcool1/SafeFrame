@@ -27,7 +27,8 @@
     ['aspect', 'túl széles', 'osztályonkénti oldalarány-korlát'],
     ['flat', 'sík felület', 'bőrszínű, de teljesen sík (pl. nyomott póló), és kicsi'],
     ['edge', 'tele élekkel', 'kis doboz tele élekkel: szöveg, ikon, kezelőelem'],
-    ['chrome', 'sávban van', 'az állapotsorban, navigációs vagy fülsávban']
+    ['chrome', 'sávban van', 'az állapotsorban, navigációs vagy fülsávban'],
+    ['scale', 'csak nagyítva', 'csak a kis négyzet látta, a nagy négyzet ugyanott semmit (4.3.5+)']
   ];
   var ERRORS = {
     unauthorized: 'Hibás jelszó.',

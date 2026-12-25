@@ -58,6 +58,16 @@ export const remoteConfigSchema = z
      */
     motion: z.union([z.literal(0), z.literal(1)]).optional(),
     /**
+     * Relay 1.23.3, app 4.3.5+: a small square's hit needs the big square to see something there too.
+     * 1 (the app's default) = on; 0 = the 4.3.4 rules (kill switch). Older apps ignore the field.
+     */
+    scaleCheck: z.union([z.literal(0), z.literal(1)]).optional(),
+    /**
+     * Relay 1.23.3, app 4.3.5+: a changed screen is analysed from the square with the most
+     * skin-coloured content. 1 (the app's default) = on; 0 = the fixed order (kill switch).
+     */
+    skinFirst: z.union([z.literal(0), z.literal(1)]).optional(),
+    /**
      * App 2.6.0+: per package, extra threshold per NudeNet class number ("0".."17"). Only raises
      * thresholds, at most 0.3; the app ignores bare genitalia/anus (4, 14, 6) and caps at 0.9.
      */
